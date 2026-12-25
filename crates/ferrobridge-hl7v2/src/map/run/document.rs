@@ -27,7 +27,7 @@ use fhir_types::codec::Value;
 
 use crate::map::convert::primitive;
 use crate::map::encapsulated::{Encapsulated, plain};
-use crate::map::run::{Base, Pending, Run, Slot};
+use crate::map::run::{Base, Kept, Pending, Run, Slot};
 use crate::map::{Outcome, RowRef};
 use crate::parse::{Location, Repetition, Segment};
 
@@ -158,14 +158,9 @@ impl Run<'_> {
         else {
             return;
         };
-        if let Some(document) = self.resources.get_mut(resource) {
-            document.writes.retain(|write| {
-                write
-                    .slots
-                    .first()
-                    .is_none_or(|slot| &*slot.name != "content")
-            });
-        }
+        self.withdraw(resource, |slots| {
+            slots.first().is_some_and(|slot| &*slot.name == "content")
+        });
         self.outcomes.retain(
             |outcome| !matches!(outcome, Outcome::UnknownElement { row, .. } if GUIDE_ROWS.contains(&row.map)),
         );
@@ -198,13 +193,27 @@ impl Run<'_> {
         }
     }
 
+    /// Takes away what the guide's rows wrote of the document `resource` where
+    /// `gone` holds, a code the terminology server has yet to answer for included,
+    /// which is then kept nowhere: this module writes the element itself.
+    fn withdraw(&mut self, resource: usize, gone: impl Fn(&[Slot]) -> bool) {
+        if let Some(document) = self.resources.get_mut(resource) {
+            document.writes.retain(|write| !gone(&write.slots));
+        }
+        for request in &mut self.requests {
+            if request.leaf.resource == resource && gone(&request.leaf.slots) {
+                request.kept = Kept::Nowhere;
+            }
+        }
+    }
+
     /// Writes what the header of the document (TXA) says and no row of the guide
     /// carries into FHIR R4.
     ///
     /// The guide writes TXA-17 into `docStatus` as it stands, which is no code of
     /// FHIR's `composition-status`, and an availability other than `AV` into the
-    /// extension alone, and drops a confidentiality (TXA-18) the terminology server does
-    /// not translate. Here each status keeps the message's own code beside FHIR's,
+    /// extension alone, and a confidentiality (TXA-18) the terminology server does not
+    /// translate would be a text without its table. Here each status keeps the message's own code beside FHIR's,
     /// in the extension the guide names for it, and no table of ours turns one into
     /// the other. No specification governs that: our own design.
     fn header(&mut self, resource: usize) {
@@ -216,17 +225,13 @@ impl Run<'_> {
         else {
             return;
         };
-        if let Some(document) = self.resources.get_mut(resource) {
-            document
-                .writes
-                .retain(|write| match write.slots.as_slice() {
-                    [first, rest @ ..] => {
-                        !["docStatus", "securityLabel"].contains(&&*first.name)
-                            && (rest.is_empty() || &*first.name != "status")
-                    }
-                    [] => true,
-                });
-        }
+        self.withdraw(resource, |slots| match slots {
+            [first, rest @ ..] => {
+                ["docStatus", "securityLabel"].contains(&&*first.name)
+                    || (!rest.is_empty() && &*first.name == "status")
+            }
+            [] => false,
+        });
         let at = |field: usize| self.parsed.location(index).with_field(field);
         let (completion, availability) = (at(17), at(19));
         let mut writes: Vec<Write> = Vec::new();
@@ -256,7 +261,7 @@ impl Run<'_> {
             }
         }
         // NOTE: HL7 v2.5.1 §9.6.1.18: TXA-18 is a code of table 0272. The guide translates it, and a
-        // code without a translation would be lost, so the code of the message is the one written.
+        // code without a translation would be a text alone, so the message's own code is written.
         if let Some(code) = header.text(18) {
             for (member, value) in [("system", LABELS), ("code", code)] {
                 let value = Value::String(String::from(value));
@@ -326,11 +331,9 @@ impl Run<'_> {
             .map(|name| name.subcomponents().join(&joint));
         let mut writes = Vec::new();
         if let Some(code) = part(1).filter(|_code| part(3).is_none()) {
-            if let Some(document) = self.resources.get_mut(resource) {
-                document
-                    .writes
-                    .retain(|write| write.slots.first().is_none_or(|slot| &*slot.name != "type"));
-            }
+            self.withdraw(resource, |slots| {
+                slots.first().is_some_and(|slot| &*slot.name == "type")
+            });
             for (member, value) in [
                 ("system", Some(TYPES)),
                 ("code", Some(code)),
