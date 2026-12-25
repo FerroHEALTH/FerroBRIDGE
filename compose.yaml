@@ -50,8 +50,11 @@
 #   [auth.issuer.clinic]
 #   issuer = "https://auth.example.org/realms/clinic"
 #
+#   # Single FHIR resources, and every set for HL7 v2 messages. Left out are the
+#   # sets for whole documents: eps, euvac, hdr, imaging, laboratory, mpd and
+#   # test-report. With [hl7v2] on and no `shipped`, the sets for its messages run.
 #   [mappings]
-#   shipped = ["annex-x"]
+#   shipped = ["annex-x", "hl7v2-laboratory"]
 #   store_templates = true
 #
 #   [facade]
@@ -80,6 +83,13 @@
 #   TOML
 #   FERROBRIDGE_CONFIG=/etc/ferrobridge/ferrobridge.toml \
 #     docker compose --profile facade up
+#
+# HL7 V2. Add [inbound] enabled = true, [hl7v2] enabled = true and the
+# certificate of its listener to that file, publish port 2575, and name each
+# sender over the operator API
+# (https://ferrobridge.eu/docs/operate/hl7v2-face.html). To see it work first, on
+# one machine and with every server it needs, take compose.quickstart.yaml:
+# https://ferrobridge.eu/docs/tutorials/first-hl7v2-message.html
 #
 # The credentials each of those servers asks for go beside its endpoint, as
 # https://ferrobridge.eu/docs/operate/configuration.html says. On a network only

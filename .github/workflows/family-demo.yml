@@ -6,8 +6,9 @@
 # patient, and a step per lane that sends one input and looks for its result.
 #
 # release.yml calls it with the image it is about to tag, so a result that is
-# missing stops the tags and the release. On a pull request that touches a
-# lane it runs with an image built from the change. A lane that waits on an
+# missing stops the tags and the release. ci.yml calls it on a pull request
+# that touches a lane, with an image built from the change, and the merge waits
+# for it. A lane that waits on an
 # issue (e2e/family/lanes.tsv) shows a warning, and fails once it works and the
 # file still names the issue. No specification governs this: our own design.
 name: Family demo
@@ -16,22 +17,10 @@ on:
   workflow_call:
     inputs:
       bridge-digest:
-        description: The digest of the pushed ferrobridge image index to run.
-        required: true
+        description: The digest of the pushed ferrobridge image index to run; without one the image is built from the checkout.
+        required: false
+        default: ""
         type: string
-  pull_request:
-    paths:
-      - ".github/workflows/family-demo.yml"
-      - "Cargo.lock"
-      - "compose.yaml"
-      - "app/ferrobridge-server/src/**"
-      - "crates/eehrxf/mappings/**"
-      - "crates/eehrxf/templates/**"
-      - "crates/ferrobridge-hl7v2/src/**"
-      - "crates/fhirconnect/src/**"
-      - "docker/Dockerfile"
-      - "e2e/family/**"
-      - "scripts/quickstart/omop.sh"
 
 permissions: {}
 
@@ -152,3 +141,12 @@ jobs:
       - name: The logs of the products
         if: ${{ !cancelled() }}
         run: bash e2e/family/run.sh logs
+
+      # What a person who downloads the release does: the commands of the book's
+      # page, on the same image.
+      - name: Stop the demo
+        if: ${{ !cancelled() }}
+        run: bash e2e/family/run.sh down
+      - name: The HL7 v2 quickstart runs as its page shows it
+        if: ${{ !cancelled() }}
+        run: QUICKSTART_IMAGE="$FAMILY_BRIDGE_IMAGE" bash scripts/quickstart/hl7v2.sh
