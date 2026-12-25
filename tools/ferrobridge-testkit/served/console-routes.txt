@@ -25,6 +25,7 @@ POST /operator/failures/assign
 POST /operator/failures/dismiss
 POST /operator/failures/retry
 GET /operator/failures/{id}
+POST /operator/failures/{id}/move
 POST /operator/failures/{id}/notes
 GET /operator/hl7v2
 GET /operator/hl7v2/concept-maps

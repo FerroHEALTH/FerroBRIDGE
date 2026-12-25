@@ -39,6 +39,10 @@ export const nl: ConsoleMessages = {
         'run-in-progress': 'Er loopt al een run. Start een nieuwe zodra die klaar is.',
         'nothing-to-retry': 'De run weigerde geen record dat de bridge opnieuw kan mappen.',
         'note-added': 'De notitie is bewaard.',
+        'record-moved': 'De compositie is verplaatst naar het dossier van de persoon bij wie ze hoort.',
+        'record-not-moved': 'De compositie is niet verplaatst. De geschiedenis zegt waarom.',
+        'record-move-stopped':
+            'De verplaatsing is niet af, en er is niets verloren. De geschiedenis zegt waar ze stopte; verplaats opnieuw om verder te gaan.',
         checked: 'De controle is uitgevoerd. Het resultaat staat bovenaan de gezondheidscontroles.',
         'checked-all': 'Elke verbinding is gecontroleerd. De lijst toont wat elke controle vond.',
         'event-replayed': 'De consumer neemt het event opnieuw voor zijn volgende pagina.',
@@ -295,17 +299,21 @@ export const nl: ConsoleMessages = {
             hl7v2: 'HL7 v2',
             'change-feed': 'Change feed',
             inbound: 'Inkomend',
+            'patient-record': 'Patiëntdossier',
         },
         states: {
             'needs-mapping-change': 'Mapping moet wijzigen',
             'waiting-to-retry': 'Wacht op nieuwe poging',
             parked: 'Geparkeerd',
+            'needs-decision': 'Vraagt een besluit',
             resolved: 'Opgelost',
             dismissed: 'Afgewezen',
         },
         selectRow: (failure: string) => `Selecteer ${failure}`,
         retry: 'Opnieuw proberen',
         assign: 'Toewijzen',
+        move: 'Naar het juiste dossier verplaatsen',
+        leave: 'Hier laten staan',
         dismiss: 'Afwijzen',
         open: 'Openen',
         clear: 'Filter wissen',
@@ -339,6 +347,11 @@ export const nl: ConsoleMessages = {
             line: 'De fouten sluiten zonder run. Het auditlog bewaart wie ze afwees en waarom.',
             confirm: 'Afwijzen',
         },
+        moving: {
+            title: (count: number) => (count === 1 ? 'Deze compositie verplaatsen?' : `${count} composities verplaatsen?`),
+            line: 'De bridge vraagt de patiëntindex opnieuw, legt de compositie vast in het dossier van de persoon bij wie ze hoort en verwijdert haar daarna in dit dossier. Het CDR bewaart de reden in beide.',
+            confirm: 'Verplaatsen',
+        },
         assigning: {
             title: (count: number) => (count === 1 ? '1 fout toewijzen' : `${count} fouten toewijzen`),
             line: 'Wie de geselecteerde fouten uitzoekt.',
@@ -348,6 +361,8 @@ export const nl: ConsoleMessages = {
     failure: {
         refusedIn: (failure: string, lane: string, run: string) => `${failure} · ${lane} weigerde het in run ${run}.`,
         refused: (failure: string, lane: string) => `${failure} · ${lane} weigerde het.`,
+        found: (failure: string) => `${failure} · Gevonden nadat twee patiënten weer gescheiden zijn.`,
+        foundStep: 'Gevonden',
         tries: (count: number) => (count === 1 ? '1 poging' : `${count} pogingen`),
         assignedTo: (name: string) => `Toegewezen aan ${name}`,
         fix: {
@@ -356,6 +371,8 @@ export const nl: ConsoleMessages = {
             'waiting-to-retry':
                 'Een nieuwe poging is gevraagd. De lane draait het record opnieuw bij haar volgende ronde.',
             parked: 'De lane gaf het op na haar maximum aantal pogingen. Probeer opnieuw zodra de oorzaak is opgelost, of wijs het af.',
+            'needs-decision':
+                'Vergelijk het dossier met de patiëntindex. Verplaats daarna de compositie, of laat ze hier staan als ze goed staat.',
             resolved: 'Een latere run van haar lane nam het record.',
             dismissed: 'Een operator sloot het zonder run.',
         },

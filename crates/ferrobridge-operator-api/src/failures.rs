@@ -26,6 +26,8 @@ pub enum Lane {
     ChangeFeed,
     /// The inbound engine parked a work item.
     Inbound,
+    /// A composition the bridge wrote stands in the record of another person.
+    PatientRecord,
 }
 
 /// Where a failure stands.
@@ -38,6 +40,8 @@ pub enum State {
     WaitingToRetry,
     /// The lane gave up after its bound of attempts.
     Parked,
+    /// A person has to say what happens to the record; nothing runs by itself.
+    NeedsDecision,
     /// A later run of its lane took the record.
     Resolved,
     /// An operator settled it without running it again.
@@ -64,7 +68,7 @@ pub struct Page {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Counts {
-    /// Needs a mapping change, waiting to retry or parked.
+    /// Needs a mapping change or a decision, waiting to retry or parked.
     pub open: u64,
     /// Resolved.
     pub resolved: u64,
@@ -252,4 +256,81 @@ pub enum OutcomeKind {
     /// No run can read the record again, since nothing names it or it was in a file
     /// a load was given; nothing changes.
     NotReadable,
+    /// A person has to decide it by a move or a dismissal, so there is nothing to
+    /// retry; nothing changes.
+    NeedsDecision,
+}
+
+/// The body of `POST /operator/failures/{id}/move`: why the composition goes
+/// to the record of the person it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Move {
+    /// Why, in the operator's words. The CDR keeps it in both audits.
+    pub reason: String,
+}
+
+/// What a finished move answers with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Moved {
+    /// The version that was moved, now followed by a deleted one.
+    pub from: String,
+    /// The version the composition has in the right record.
+    pub to: String,
+}
+
+/// What `POST /operator/failures/patient-records/check` answers with: what
+/// the patient index says of the records whose compositions came in under
+/// more than one patient number.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Checked {
+    /// The records looked at.
+    pub records: u64,
+    /// The compositions that belong to another person.
+    pub misfiled: u64,
+    /// The compositions whose versions came in under the numbers of two
+    /// persons.
+    pub mixed: u64,
+    /// The compositions the patient index gives no answer about that decides
+    /// it.
+    pub undecided: u64,
+}
+
+/// The body of `POST /operator/failures/patient-records/check`: patient
+/// numbers the check asks the patient index about beside the ones it knows.
+///
+/// A person who never had a result under their own number is proven by it.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Check {
+    /// The numbers.
+    pub numbers: Vec<PatientNumber>,
+}
+
+impl core::fmt::Debug for Check {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Check")
+            .field("numbers", &self.numbers.len())
+            .finish()
+    }
+}
+
+/// One patient number with the authority that issued it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PatientNumber {
+    /// The assigning authority, as an `Identifier.system`.
+    pub system: String,
+    /// The number.
+    pub value: String,
+}
+
+impl core::fmt::Debug for PatientNumber {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("PatientNumber")
+            .field("system", &self.system)
+            .finish_non_exhaustive()
+    }
 }

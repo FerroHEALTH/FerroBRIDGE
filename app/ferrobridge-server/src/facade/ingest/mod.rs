@@ -145,6 +145,8 @@ pub enum Cause {
     DomainUnknown,
     /// No loaded mapping takes any entry of the Bundle.
     NothingMapped,
+    /// A person has to decide first in whose record the composition belongs.
+    AwaitsDecision,
 }
 
 impl Refused {

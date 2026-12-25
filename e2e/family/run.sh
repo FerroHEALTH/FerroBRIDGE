@@ -557,9 +557,29 @@ lane_merge_undone() {
   say "FerroPIX answers each number with its own person again"
 }
 
+# decide METHOD PATH [CURL_ARGS...]: a call to FerroBRIDGE's failures queue as its
+# operator, the person who decides about a record.
+decide() {
+  local method="$1" path="$2"
+  shift 2
+  call "$method" "$BRIDGE/operator/failures$path" -u "operator:$(cat "$WORK/demo/operator")" "$@"
+}
+
+# What came in under the second number during the merge stands with the first
+# person, until the operator moves it.
 lane_merge_undone_results() {
+  local id found
   [[ -s "$WORK/second.person" ]] || { say "run the lane merge first"; return 1; }
   two_persons || { say "FerroPIX still answers one person"; return 1; }
+  [[ "$(decide POST /patient-records/check)" == 200 ]] || { say "FerroBRIDGE did not look at the records"; return 1; }
+  [[ "$(decide GET "?lane=patient-record")" == 200 ]] || { say "FerroBRIDGE does not list them"; return 1; }
+  found="$(jq -r '.failures[] | select(.reason_code == "another-persons-record") | .id' "$WORK/answer")"
+  [[ -n "$found" ]] || { say "FerroBRIDGE lists nothing that stands with the wrong person"; return 1; }
+  for id in $found; do
+    [[ "$(decide POST "/$id/move" -H 'Content-Type: application/json' --data '{"reason": "two persons after all"}')" == 200 ]] ||
+      { say "FerroBRIDGE did not move entry $id"; return 1; }
+    say "moved to $(jq -r .to "$WORK/answer")"
+  done
   results_are "$(cat "$WORK/first.person")" "[5.4]" && results_are "$(cat "$WORK/second.person")" "[6.1, 7.2]"
 }
 

@@ -374,6 +374,14 @@ pub trait Store: fmt::Debug + Send + Sync + Visits {
     /// Returns [`StoreError`] when the store cannot be written.
     async fn forget_numbers(&self, of: NumbersOf<'_>) -> Result<(), StoreError>;
 
+    /// Returns whether a person still has to decide in whose record the
+    /// composition `versioned_object_uid` belongs, so nothing may change it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read.
+    async fn awaits_decision(&self, versioned_object_uid: &str) -> Result<bool, StoreError>;
+
     /// Returns the digest of `value` for what `purpose` names, under the
     /// key the store digests identifiers with, so a stored digest cannot be
     /// matched by guessing the value.
@@ -555,6 +563,11 @@ impl Store for MemoryStore {
                 tables.numbers.retain(|_, (_, numbers)| !numbers.is_empty());
             }
         })
+    }
+
+    async fn awaits_decision(&self, _versioned_object_uid: &str) -> Result<bool, StoreError> {
+        // NOTE: the memory store keeps no failures queue, so nobody is asked for a decision.
+        Ok(false)
     }
 
     async fn ehr_of(&self, patient: &PersonId) -> Result<Option<EhrId>, StoreError> {

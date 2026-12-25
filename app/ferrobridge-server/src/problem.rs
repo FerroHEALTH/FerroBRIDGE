@@ -79,6 +79,11 @@ pub enum Kind {
     /// `400`: a failures request names a state or a lane the queue does not
     /// know, selects no failure, or carries an empty or overlong note.
     BadFailuresRequest,
+    /// `409`: the composition of a failure cannot be moved, or not any more.
+    NotMovable,
+    /// `502`: a move stopped, because the CDR or the identity source refused or
+    /// did not answer; the same request goes on with it.
+    MoveStopped,
     /// `503`: the failures queue could not be read or written.
     FailuresUnavailable,
     /// `503`: a settings register could not be read or written.
@@ -126,7 +131,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order the book lists them.
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 47] = [
         Self::InvalidRequest,
         Self::ReasonRequired,
         Self::BadPath,
@@ -151,6 +156,8 @@ impl Kind {
         Self::RunInProgress,
         Self::RunLeaseUnavailable,
         Self::BadFailuresRequest,
+        Self::NotMovable,
+        Self::MoveStopped,
         Self::FailuresUnavailable,
         Self::RegistersUnavailable,
         Self::SourcesUnavailable,
@@ -284,6 +291,16 @@ impl Kind {
                 "bad-failures-request",
                 "The failures request does not read",
                 StatusCode::BAD_REQUEST,
+            ),
+            Self::NotMovable => (
+                "not-movable",
+                "The composition cannot be moved",
+                StatusCode::CONFLICT,
+            ),
+            Self::MoveStopped => (
+                "move-stopped",
+                "The move is not finished",
+                StatusCode::BAD_GATEWAY,
             ),
             Self::FailuresUnavailable => (
                 "failures-unavailable",

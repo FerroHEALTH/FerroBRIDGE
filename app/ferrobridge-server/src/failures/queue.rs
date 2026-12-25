@@ -479,6 +479,27 @@ pub async fn open_keys(
     .await
 }
 
+/// Returns the record key of every failure of `lane` whose key begins with
+/// `prefix` and that is open or dismissed, with whether it is open.
+///
+/// # Errors
+/// Returns [`sqlx::Error`] when the read fails.
+pub async fn kept_keys(
+    pool: &PgPool,
+    lane: Lane,
+    prefix: &str,
+) -> Result<std::collections::BTreeMap<String, bool>, sqlx::Error> {
+    let rows: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT record_key, state <> 'dismissed' FROM failure \
+         WHERE lane = $1 AND starts_with(record_key, $2) AND state <> 'resolved'",
+    )
+    .bind(lane_name(lane))
+    .bind(prefix)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
 /// Returns the listed failure `row` reads as.
 fn summary(row: SummaryRow) -> Result<FailureSummary, sqlx::Error> {
     let (

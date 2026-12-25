@@ -4,10 +4,16 @@
 import type { RunSummary } from '@/types/runs';
 
 /** The lane a failure happened in (`ferrobridge_operator_api::failures::Lane`). */
-export type Lane = 'omop-etl' | 'fhir-facade' | 'hl7v2' | 'change-feed' | 'inbound';
+export type Lane = 'omop-etl' | 'fhir-facade' | 'hl7v2' | 'change-feed' | 'inbound' | 'patient-record';
 
 /** Where a failure stands (`ferrobridge_operator_api::failures::State`). */
-export type FailureState = 'needs-mapping-change' | 'waiting-to-retry' | 'parked' | 'resolved' | 'dismissed';
+export type FailureState =
+    | 'needs-mapping-change'
+    | 'waiting-to-retry'
+    | 'parked'
+    | 'needs-decision'
+    | 'resolved'
+    | 'dismissed';
 
 /** The tab of the queue a list shows (`views::failures::Tab`). */
 export type Tab = 'open' | 'resolved' | 'dismissed';
