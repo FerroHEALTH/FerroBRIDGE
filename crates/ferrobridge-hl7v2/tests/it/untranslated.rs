@@ -74,7 +74,12 @@ async fn a_specimen_and_a_body_site_keep_the_code_the_text_and_the_system_as_sen
         ("type", "ZZT", "Scrapings"),
         ("collection", "ZZS", "Left shoulder blade"),
     ] {
-        let kept = held(&mapped, "Specimen", element);
+        // OBR-15 and the SPM each make a Specimen.
+        let kept: String = resources(mapped.bundle(), "Specimen")
+            .into_iter()
+            .filter_map(|specimen| specimen.get(element))
+            .map(|value| serde_json::to_string(value).expect("JSON"))
+            .collect();
         for part in [
             format!(r#""code":"{code}""#),
             format!(r#""display":"{text}""#),

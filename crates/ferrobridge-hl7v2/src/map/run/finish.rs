@@ -48,7 +48,6 @@ impl Run<'_> {
                 })
                 .collect();
             self.outcomes.extend(unanswered);
-            self.keep_untranslated(false);
             return Ok(0);
         };
         let asked: Vec<Translation> = self
@@ -94,7 +93,7 @@ impl Run<'_> {
             }
         }
         self.outcomes.extend(outcomes);
-        self.keep_untranslated(true);
+        self.keep_untranslated();
         Ok(asked.len())
     }
 
