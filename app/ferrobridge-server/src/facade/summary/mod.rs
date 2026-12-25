@@ -299,7 +299,7 @@ pub(crate) async fn document(
         Subject::Patient(id) => Some(id.as_str()),
         Subject::Identified(_) => None,
     };
-    let unnamed = uuid::Uuid::new_v4().to_string();
+    let unnamed = uuid::Uuid::now_v7().to_string();
     let named = id
         .or_else(|| person.as_ref().map(PersonId::id))
         .unwrap_or(&unnamed);
