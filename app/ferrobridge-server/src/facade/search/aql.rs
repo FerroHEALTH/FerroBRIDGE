@@ -20,6 +20,7 @@
 
 use openehr_its::rest::generated::query::AdhocQueryExecute;
 use openehr_its::rest::generated::query::QueryParameters;
+use openehr_mapping_core::subject;
 use openehr_query::ast::AggregateCall;
 use openehr_query::ast::ArchetypePredicate;
 use openehr_query::ast::ClassExprOperand;
@@ -36,6 +37,7 @@ use openehr_query::ast::ObjectPath;
 use openehr_query::ast::OrderByExpr;
 use openehr_query::ast::PathPart;
 use openehr_query::ast::PathPredicate;
+use openehr_query::ast::Primitive;
 use openehr_query::ast::SelectClause;
 use openehr_query::ast::SelectExpr;
 use openehr_query::ast::SelectQuery;
@@ -48,6 +50,7 @@ use openehr_query::lexer::CompOp;
 use openehr_query::parser;
 use openehr_query::parser::ParseError;
 use openehr_query::printer;
+use openehr_rm::v1_2::model;
 
 use crate::facade::search::declaration::Node;
 
@@ -431,27 +434,84 @@ const ENTRY_ALIAS: &str = "x";
 /// no composition.
 #[must_use]
 pub fn count_query(conditions: &Conditions, entry: Option<&Node>) -> SelectQuery {
-    let from = match entry {
-        Some(entry) if conditions.nodes.is_empty() => facade_from(Some(class(entry, ENTRY_ALIAS))),
-        _ => conditions.from(),
+    let entry = entry.filter(|_| conditions.nodes.is_empty());
+    let from = entry.map_or_else(
+        || conditions.from(),
+        |entry| facade_from(Some(class(entry, ENTRY_ALIAS))),
+    );
+    let count = |path| {
+        ColumnExpr::Aggregate(AggregateCall::Count {
+            distinct: false,
+            path,
+        })
     };
+    let mut columns = vec![column(count(None), "total")];
+    let mut clauses = conditions.clauses.clone();
+    if entry.is_some_and(names_a_subject) {
+        let referenced = attribute_path(ENTRY_ALIAS, &["subject", "external_ref", "id", "value"]);
+        columns.push(column(count(Some(referenced)), "referenced"));
+        clauses.push(about_patient(ENTRY_ALIAS));
+    }
     SelectQuery {
         select: SelectClause {
             distinct: false,
             top: None,
-            columns: vec![column(
-                ColumnExpr::Aggregate(AggregateCall::Count {
-                    distinct: false,
-                    path: None,
-                }),
-                "total",
-            )],
+            columns,
         },
         from,
-        where_: conditions.condition(),
+        where_: all(clauses),
         order_by: Vec::new(),
         limit: None,
     }
+}
+
+/// Whether `node` is the root of an openEHR `ENTRY`, which has a `subject`.
+#[must_use]
+pub fn names_a_subject(node: &Node) -> bool {
+    node.step.is_none() && model::is_a(&node.class, subject::ENTRY)
+}
+
+/// Returns the condition that the entry bound to `alias` is about the patient
+/// ([`subject::of_entry`]).
+///
+/// AQL reads the attributes of `ENTRY.subject` and not its class, so what the
+/// condition admits is a `PARTY_RELATED` of the relationship 0, "self", and a
+/// party with no relationship, name or identifier. That is a `PARTY_SELF`, or a
+/// `PARTY_IDENTIFIED` that has an `external_ref` alone, which the "referenced"
+/// column of the count tells (openEHR RM Common, `PARTY_IDENTIFIED`, the
+/// invariant `Basic_validity`).
+fn about_patient(alias: &str) -> WhereExpr {
+    let path = |attributes: &[&str]| {
+        let mut whole = vec!["subject"];
+        whole.extend_from_slice(attributes);
+        attribute_path(alias, &whole)
+    };
+    let is = |attributes: &[&str], text: &str| {
+        WhereExpr::identified(IdentifiedExpr::Compare {
+            lhs: CompareOperand::Path(path(attributes)),
+            op: CompOp::Eq,
+            rhs: Terminal::Primitive(Primitive::String(text.to_owned())),
+        })
+    };
+    let none = |attributes: &[&str]| not(exists(path(attributes)));
+    let related = WhereExpr::And(
+        Box::new(is(
+            &["relationship", "defining_code", "code_string"],
+            subject::SELF_RELATIONSHIP,
+        )),
+        Box::new(is(
+            &["relationship", "defining_code", "terminology_id", "value"],
+            subject::OPENEHR,
+        )),
+    );
+    let unnamed = WhereExpr::And(
+        Box::new(none(&["relationship", "value"])),
+        Box::new(WhereExpr::And(
+            Box::new(none(&["name"])),
+            Box::new(none(&["identifiers", "id"])),
+        )),
+    );
+    WhereExpr::Or(Box::new(related), Box::new(unnamed))
 }
 
 /// Returns the text of the count query `conditions` describe.
