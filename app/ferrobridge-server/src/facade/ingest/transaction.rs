@@ -561,7 +561,8 @@ impl Ingest<'_> {
             };
             let rooted = writing_under(&entry.program, &revision)?;
             if rooted.program().inbound_place() != entry.program.program().inbound_place() {
-                self.rebuild(entry, rooted, provenance).await?;
+                let order = self.order_under(&rooted, &revision).await?;
+                self.rebuild(entry, rooted, provenance, &order).await?;
             }
             let spliced = splice(&entry.program, &entry.built, &revision)?;
             *entry.composition = strict_read(&spliced)?;

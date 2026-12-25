@@ -26,7 +26,6 @@ use fhirconnect::engine::seam::identity::DerivedIdentity;
 use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
 use openehr_mapping_core::composition::CanonicalComposition;
-use openehr_mapping_core::steps::Later;
 
 use crate::facade::engine;
 use crate::facade::ingest::Refused;
@@ -43,7 +42,8 @@ use crate::terminology::Translator;
 /// An element no value came from may come back all the same, so the
 /// composition is mapped back out when the program writes one of them. A
 /// resource that is stored whole, or that lost only what no mapping knows,
-/// costs no second run.
+/// costs no second run. `order` is what became of the order it writes
+/// ([`super::order`]).
 ///
 /// # Errors
 ///
@@ -54,23 +54,19 @@ pub(crate) async fn not_kept(
     program: &Loaded,
     document: &Value,
     built: &Outcome<CanonicalComposition>,
+    order: &Standing,
 ) -> Result<Vec<Missing>, EngineError> {
     let missing = missing(program.program(), document, built.arrived());
     if !may_come_back(program.program(), document, &missing) {
         return Ok(missing);
     }
-    // What this write stores was ordered a moment ago, here, so no step can name it yet.
-    let written = Standing {
-        own: true,
-        later: vec![Later::NoneFound],
-    };
     let back = translator
         .run(Direction::ToFhir, |terminology| {
             engine::outbound(
                 program.program(),
                 program.index(),
                 built.value(),
-                (&DerivedIdentity, &written),
+                (&DerivedIdentity, order),
                 terminology,
                 demographics,
             )
@@ -148,7 +144,7 @@ fn issue(missing: &Missing) -> Issue {
     );
     Issue::error(IssueType::NotSupported)
         .diagnosing(format!(
-            "the record has no place for {what}, and without it the record would say something else than the resource does, so nothing is stored"
+            "the record would not give back {what}: it has no place for it, or a later entry of the record says otherwise. It would then say something else than the resource does, so nothing is stored"
         ))
         .at(path)
 }

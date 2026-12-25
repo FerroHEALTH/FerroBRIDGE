@@ -152,14 +152,22 @@ pub(super) fn became(standing: &Standing) -> Became {
         .unwrap_or(Became::Unknown)
 }
 
-/// Returns what `steps` say, which are of one moment: an order shown as valid
-/// after its end is the worse mistake, so a step that ends it wins.
+/// Returns what `steps` say, which are of one moment.
+///
+/// An order shown as valid after its end is the worse mistake, so a step that
+/// ends it wins over one that does not. Two that end it in different ways say
+/// opposite things, and nobody knows which of them holds.
 fn ended_first(steps: &[Step]) -> Became {
     let states: Vec<Became> = steps.iter().map(state).collect();
     if states.contains(&Became::Unknown) {
         return Became::Unknown;
     }
-    states.into_iter().max().unwrap_or(Became::Unknown)
+    let last = states.iter().max().copied().unwrap_or(Became::Unknown);
+    let ended = |state: &Became| *state >= Became::Expired;
+    if states.iter().any(|state| ended(state) && *state != last) {
+        return Became::Unknown;
+    }
+    last
 }
 
 /// Returns what the state of `step` says of its order.

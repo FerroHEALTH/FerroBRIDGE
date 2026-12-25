@@ -44,6 +44,7 @@ use super::claim::unclaimed;
 use super::linked::Built;
 use super::linked::Linker;
 use super::linked::with_committed;
+use super::order::just_written;
 use super::pairing::same_content;
 use super::reconcile::one_composition;
 use super::refusal::cdr_refusal;
@@ -113,7 +114,12 @@ impl Ingest<'_> {
         let known = if let Some(known) = exact {
             if source.version_id().is_some() {
                 let built = self
-                    .run_linking(program, inbound, provenance, Some(&Linker::default()))
+                    .run_linking(
+                        program,
+                        inbound,
+                        provenance,
+                        (Some(&Linker::default()), &just_written()),
+                    )
                     .await
                     .map_err(|error| engine_refusal(&error))?
                     .composition;
@@ -158,7 +164,12 @@ impl Ingest<'_> {
             instant,
             ..
         } = self
-            .run_linking(program, inbound, provenance, Some(&Linker::default()))
+            .run_linking(
+                program,
+                inbound,
+                provenance,
+                (Some(&Linker::default()), &just_written()),
+            )
             .await
             .map_err(|error| engine_refusal(&error))?;
         let standing = self.standing(&known).await?;
@@ -173,7 +184,12 @@ impl Ingest<'_> {
         } else {
             let rooted = rooted_at(program, &entry)?;
             let engined = self
-                .run_linking(&rooted, inbound, provenance, Some(&Linker::default()))
+                .run_linking(
+                    &rooted,
+                    inbound,
+                    provenance,
+                    (Some(&Linker::default()), &just_written()),
+                )
                 .await
                 .map_err(|error| engine_refusal(&error))?;
             (engined.composition, engined.instant)
@@ -293,7 +309,10 @@ impl Ingest<'_> {
             .map_err(|error| ehr_refusal(&error))?
             .id;
         let built = match linking {
-            Linking::Commit => self.build_linked(program, inbound, provenance).await?,
+            Linking::Commit => {
+                self.build_linked(program, inbound, provenance, &just_written())
+                    .await?
+            }
             Linking::Refuse => {
                 let engined = self.build_offering(program, inbound, provenance).await?;
                 Built {
@@ -404,7 +423,10 @@ impl Ingest<'_> {
         provenance: &Provenance,
     ) -> Result<Written, Refused> {
         let program = &writing_under(program, revision)?;
-        let linked = self.build_linked(program, inbound, provenance).await?;
+        let order = self.order_under(program, revision).await?;
+        let linked = self
+            .build_linked(program, inbound, provenance, &order)
+            .await?;
         self.revise(inbound, program, revision, &linked)
             .await
             .map(|written| written.with_losses(linked.losses))

@@ -21,6 +21,7 @@ use std::sync::Mutex;
 use std::sync::PoisonError;
 
 use fhir_types::codec::Value;
+use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::linked::Linked;
 use fhirconnect::engine::linked::LinkedCompositions;
 use fhirconnect::engine::outcome::Warning;
@@ -134,7 +135,8 @@ impl Ingest<'_> {
     /// delivery produced. A resource no context maps is a declared loss
     /// (`SkipReason::UnmappedLink`). The linked composition's own links are
     /// not followed: a `link` in it that names a resource refuses, one link
-    /// level per write (no specification governs this: our own design).
+    /// level per write (no specification governs this: our own design). `order`
+    /// is what became of the order the resource writes.
     ///
     /// # Errors
     ///
@@ -147,6 +149,7 @@ impl Ingest<'_> {
         program: &Loaded,
         inbound: &Inbound,
         provenance: &Provenance,
+        order: &Standing,
     ) -> Result<Built, Refused> {
         // NOTE: ITS-REST 1.1.0 `UpdateVersion` carries no `uid`, so a linked composition's
         // id exists only after its commit, and the linking run waits for it (our own design).
@@ -158,7 +161,7 @@ impl Ingest<'_> {
             missing,
             ..
         } = self
-            .run_linking(program, inbound, provenance, Some(&probe))
+            .run_linking(program, inbound, provenance, (Some(&probe), order))
             .await
             .map_err(|error| engine_refusal(&error))?;
         super::meaning::kept(&missing)?;
@@ -193,7 +196,7 @@ impl Ingest<'_> {
             losses,
             ..
         } = self
-            .run_linking(program, inbound, provenance, Some(&last))
+            .run_linking(program, inbound, provenance, (Some(&last), order))
             .await
             .map_err(|error| with_committed(engine_refusal(&error), &committed))?;
         if let Some((reference, _)) = last.asked().first() {

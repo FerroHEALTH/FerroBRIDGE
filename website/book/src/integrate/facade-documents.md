@@ -342,7 +342,20 @@ the status, and a plan is over only when all of them are:
 A plan of another application may have ended without a step that says so, so
 FerroBRIDGE does not call it active. The status is `unknown` as well when the CDR
 does not answer the query, and when more than 1000 steps name the plans of one
-answer and none of the newest is of this plan.
+answer and none of the newest is of this plan. It is `unknown` too when two steps of
+one moment end the plan in different ways, one completed and one cancelled.
+
+An update is held against the same steps. A plan that a step completed is accepted
+when it is sent back as `completed`, and refused with `422` when it is sent as
+`active`: it would read as `completed` all the same. To open it again, record the
+step that says so.
+
+Two things to know when you follow plans:
+
+- An older version (`_history/1`) shows what became of the plan up to now, not what
+  was known when that version was written.
+- A new step sends no change of the `CarePlan` to a subscriber, because the plan's
+  own composition did not change. Read the plan again to see its status.
 
 The CKM publishes no alert archetype, so the precaution
 (`EVALUATION.precaution.v1`), a warning to heed in the care of the patient,

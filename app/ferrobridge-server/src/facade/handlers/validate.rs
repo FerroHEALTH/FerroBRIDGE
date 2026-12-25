@@ -132,6 +132,7 @@ pub(crate) async fn validate(
         program,
         inbound.document(),
         &built,
+        &crate::facade::ingest::order::just_written(),
     )
     .await
     .map_err(|error| crate::facade::ingest::refusal::engine_refusal(&error))?;

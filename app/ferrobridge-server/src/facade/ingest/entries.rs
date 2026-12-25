@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use fhir_types::codec::Value;
+use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::resolve::select::SelectError;
 use http::StatusCode;
@@ -381,6 +382,10 @@ impl Ingest<'_> {
                 .diagnosing(text)
                 .at(String::from(full_url))
         })?;
+        let order = match self.order_at(program, position).await {
+            Ok(order) => order,
+            Err(refused) => return Ok(Mapping::Held(refused)),
+        };
         let Engined {
             composition,
             instant,
@@ -390,7 +395,7 @@ impl Ingest<'_> {
             arrived,
             missing,
         } = self
-            .run_linking(program, &inbound, provenance, Some(&InBundle))
+            .run_linking(program, &inbound, provenance, (Some(&InBundle), &order))
             .await
             .map_err(|error| entry_refusal(&error, full_url))?;
         let rm = composition_of(&composition).map_err(|issue| issue.at(String::from(full_url)))?;
@@ -449,6 +454,7 @@ impl Ingest<'_> {
         entry: &mut Mapped,
         rooted: Loaded,
         provenance: &Provenance,
+        order: &Standing,
     ) -> Result<(), Refused> {
         let Engined {
             composition,
@@ -459,7 +465,12 @@ impl Ingest<'_> {
             arrived,
             missing,
         } = self
-            .run_linking(&rooted, &entry.inbound, provenance, Some(&InBundle))
+            .run_linking(
+                &rooted,
+                &entry.inbound,
+                provenance,
+                (Some(&InBundle), order),
+            )
             .await
             .map_err(|error| {
                 let issue = entry_refusal(&error, &entry.full_url);

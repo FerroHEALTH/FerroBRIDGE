@@ -144,6 +144,11 @@ fn a_plan_stands_while_one_activity_does_and_an_end_wins_in_one_moment()
     );
     assert_eq!("unknown", of(vec![expired, after("openehr", &["528"])])?);
     assert_eq!("completed", of(vec![after("openehr", &["245", "532"])])?);
+    assert_eq!("revoked", of(vec![after("openehr", &["530", "531"])])?);
+    // Done and cancelled at once: nobody can say which.
+    for both in [["532", "531"], ["528", "532"], ["533", "532"]] {
+        assert_eq!("unknown", of(vec![after("openehr", &both)])?, "{both:?}");
+    }
     Ok(())
 }
 

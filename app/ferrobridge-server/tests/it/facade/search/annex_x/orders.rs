@@ -201,6 +201,54 @@ async fn a_page_asks_once_and_a_type_without_orders_never() -> Result<(), Box<dy
     Ok(())
 }
 
+/// The request that sends `plan` back as the plan `id`.
+fn update(id: &str, plan: &Value) -> Result<Request<Body>, Box<dyn Error>> {
+    Ok(Request::put(format!("/fhir/CarePlan/{id}"))
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .body(Body::from(plan.to_string()))?)
+}
+
+/// The transaction that sends `plan` back as the plan `id`.
+fn update_in_bundle(id: &str, plan: &Value) -> Result<Request<Body>, Box<dyn Error>> {
+    let bundle = json!({
+        "resourceType": "Bundle",
+        "type": "transaction",
+        "entry": [{
+            "fullUrl": format!("{BASE_URL}/CarePlan/{id}"),
+            "resource": plan,
+            "request": { "method": "PUT", "url": format!("CarePlan/{id}") }
+        }]
+    });
+    Ok(Request::post("/fhir")
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .body(Body::from(bundle.to_string()))?)
+}
+
+// A step ended the plan, so one sent as `active` would read as `completed` all the same.
+#[tokio::test]
+async fn a_plan_that_ended_is_not_opened_again_by_an_update() -> Result<(), Box<dyn Error>> {
+    let ended = [step("532", "2026-12-01T21:00:00Z")];
+    let harness = planned(|_| {}, found(&ended)).await?;
+    let [mut plan, _] = answered(&harness).await?;
+    let id = plan["id"].as_str().ok_or("an id")?.to_owned();
+    plan["status"] = json!("active");
+    for request in [update(&id, &plan)?, update_in_bundle(&id, &plan)?] {
+        let (status, body) = call(harness.app(), request).await?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+        let told = body.to_string();
+        assert!(told.contains("CarePlan.status"), "{body}");
+        assert!(told.contains("a later entry of the record"), "{body}");
+    }
+    let requests = harness.cdr.received_requests().await.ok_or("recorded")?;
+    assert!(
+        !requests.iter().any(|request| {
+            request.method.as_str() == "PUT" || request.url.path().ends_with("/contribution")
+        }),
+        "nothing is stored"
+    );
+    Ok(())
+}
+
 /// Writes the resource of `group` for the patient `number` and returns it as
 /// the server answers it.
 async fn created(
@@ -308,5 +356,27 @@ async fn a_step_in_a_real_cdr_ends_the_plan_it_names() -> Result<(), Box<dyn Err
     .await?;
     assert_eq!(StatusCode::OK, status, "{read}");
     assert_eq!("completed", read["status"], "{read}");
+
+    // Sent back as it was read, it is stored; sent as open again, it is refused.
+    let mut open = read.clone();
+    open["status"] = json!("active");
+    for (request, expected) in [
+        (update(id, &read)?, StatusCode::OK),
+        (update_in_bundle(id, &read)?, StatusCode::OK),
+        (update(id, &open)?, StatusCode::UNPROCESSABLE_ENTITY),
+        (
+            update_in_bundle(id, &open)?,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+    ] {
+        let (status, body) = call(app_over(&facade), request).await?;
+        assert_eq!(expected, status, "{body}");
+    }
+    let (_, still) = call(
+        app_over(&facade),
+        Request::get(format!("/fhir/CarePlan/{id}")).body(Body::empty())?,
+    )
+    .await?;
+    assert_eq!("completed", still["status"], "{still}");
     Ok(())
 }

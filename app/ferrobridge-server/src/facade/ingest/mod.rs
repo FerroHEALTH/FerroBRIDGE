@@ -23,6 +23,7 @@ mod entries;
 mod held;
 pub(crate) mod linked;
 pub(crate) mod meaning;
+pub(crate) mod order;
 mod pairing;
 mod plan;
 mod reconcile;

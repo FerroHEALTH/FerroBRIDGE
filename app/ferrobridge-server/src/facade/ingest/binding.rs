@@ -12,6 +12,7 @@
 use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::library::Library;
+use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::linked::LinkedCompositions;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::seam::Seams;
@@ -53,6 +54,7 @@ use super::Refused;
 use super::RepresentationError;
 use super::Update;
 use super::Written;
+use super::order::just_written;
 use super::refusal::engine_refusal;
 use super::refusal::store_refusal;
 
@@ -205,7 +207,7 @@ impl Ingest<'_> {
         provenance: &Provenance,
     ) -> Result<Engined, Refused> {
         let engined = self
-            .run_linking(program, inbound, provenance, None)
+            .run_linking(program, inbound, provenance, (None, &just_written()))
             .await
             .map_err(|error| engine_refusal(&error))?;
         super::meaning::kept(&engined.missing)?;
@@ -223,7 +225,7 @@ impl Ingest<'_> {
         inbound: &Inbound,
         provenance: &Provenance,
     ) -> Result<(CanonicalComposition, String), EngineError> {
-        self.run_linking(program, inbound, provenance, None)
+        self.run_linking(program, inbound, provenance, (None, &just_written()))
             .await
             .map(|engined| (engined.composition, engined.instant))
     }
@@ -255,13 +257,14 @@ impl Ingest<'_> {
     /// references whose resources a `slotContext` consumed
     /// (`fhirconnect::engine::outcome::Outcome::consumed`), answering each
     /// linked composition through `linked`; with none, a `link` that names a
-    /// resource refuses.
+    /// resource refuses. What the resource reads back as is judged by `order`,
+    /// what became of the order it writes.
     pub(super) async fn run_linking(
         &self,
         program: &Loaded,
         inbound: &Inbound,
         provenance: &Provenance,
-        linked: Option<&dyn LinkedCompositions>,
+        (linked, order): (Option<&dyn LinkedCompositions>, &Standing),
     ) -> Result<Engined, EngineError> {
         // NOTE: no specification governs this: our own design, one instant serves
         // every defaulted time of one ingest, so each resource reads the clock once.
@@ -321,6 +324,7 @@ impl Ingest<'_> {
                 program,
                 inbound.document(),
                 &built,
+                order,
             )
             .await?
         };
