@@ -14,6 +14,7 @@
 )]
 
 mod specimens;
+mod tried;
 
 use std::error::Error;
 use std::sync::Arc;
@@ -23,6 +24,7 @@ use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::{Facade, Settings, programs};
 use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::store::MemoryStore;
+use ferrobridge_server::sources::Source;
 use ferrobridge_server::terminology::Translator;
 use ferrobridge_testkit::containers;
 use serde_json::{Value, json};
@@ -59,6 +61,8 @@ struct Laboratory {
     _answering: (wiremock::MockServer, wiremock::MockServer),
     /// The face.
     serving: Serving,
+    /// The source its messages are tried as.
+    source: Arc<Source>,
 }
 
 /// One message with one order.
@@ -121,6 +125,50 @@ fn analyte(code: &str, value: f64, status: &str) -> Analyte {
     (code.to_owned(), value, status.to_owned())
 }
 
+impl Oru<'_> {
+    /// Returns the message as it goes over the wire.
+    fn message(self) -> String {
+        let Oru {
+            control,
+            minute,
+            filler,
+            status,
+            patient,
+            results,
+            comment,
+            collected,
+            specimens,
+            site,
+        } = self;
+        let collected = if collected.is_empty() {
+            String::new()
+        } else {
+            format!("20260925{collected}0000+0200")
+        };
+        let mut message = vec![
+            format!(
+                "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|2026092514{minute:02}00+0200||ORU^R01^ORU_R01|{control}|P|2.5.1"
+            ),
+            format!("PID|1||{patient}^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M"),
+            format!(
+                "OBR|1|PLACED-1|{filler}|PANEL^Synthetic panel^L|||{collected}|||||||||DR-1^Doctor^Dana^^^^^^NORTHLAB|||||||||{status}"
+            ),
+        ];
+        message.extend((1..).zip(results).map(|(place, (code, value, status))| {
+            format!(
+                "OBX|{place}|NM|{code}^Synthetic {code}^LN||{value}|mmol/L|||||{status}|||20260925130000+0200"
+            )
+        }));
+        if !comment.is_empty() {
+            message.push(format!("NTE|1||{comment}"));
+        }
+        message.extend((1..).zip(specimens).map(|(place, number)| {
+            format!("SPM|{place}|{number}||BLD^Whole blood^HL70487||||{site}|||P")
+        }));
+        message.join("\r") + "\r"
+    }
+}
+
 impl Laboratory {
     /// Starts the CDR with the shipped template and the face over it, `None`
     /// without the harness.
@@ -155,6 +203,7 @@ impl Laboratory {
         let facade = Arc::new(facade.with_translator(Translator::new(Some(term))));
         let mut lane = face_settings(false);
         lane.source()["profiles"] = json!({ "DiagnosticReport": PROFILE });
+        let source = super::trial::source(&lane, true)?;
         let routes = lane.routes()?;
         let wiring = (lane.listeners, routes, lane.inbox, lane.failures);
         let serving = Serving::start_routed(facade, wiring, None).await?;
@@ -162,52 +211,14 @@ impl Laboratory {
             cdr,
             _answering: (pix, names),
             serving,
+            source,
         }))
     }
 
     /// Sends `oru` and returns the code it is answered with and the answer.
     async fn send(&self, oru: Oru<'_>) -> Result<(String, String), Box<dyn Error>> {
-        let Oru {
-            control,
-            minute,
-            filler,
-            status,
-            patient,
-            results,
-            comment,
-            collected,
-            specimens,
-            site,
-        } = oru;
-        let collected = if collected.is_empty() {
-            String::new()
-        } else {
-            format!("20260925{collected}0000+0200")
-        };
-        let mut message = vec![
-            format!(
-                "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|2026092514{minute:02}00+0200||ORU^R01^ORU_R01|{control}|P|2.5.1"
-            ),
-            format!("PID|1||{patient}^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M"),
-            format!(
-                "OBR|1|PLACED-1|{filler}|PANEL^Synthetic panel^L|||{collected}|||||||||DR-1^Doctor^Dana^^^^^^NORTHLAB|||||||||{status}"
-            ),
-        ];
-        message.extend((1..).zip(results).map(|(place, (code, value, status))| {
-            format!(
-                "OBX|{place}|NM|{code}^Synthetic {code}^LN||{value}|mmol/L|||||{status}|||20260925130000+0200"
-            )
-        }));
-        if !comment.is_empty() {
-            message.push(format!("NTE|1||{comment}"));
-        }
-        message.extend((1..).zip(specimens).map(|(place, number)| {
-            format!("SPM|{place}|{number}||BLD^Whole blood^HL70487||||{site}|||P")
-        }));
-        let ack = self
-            .serving
-            .send((message.join("\r") + "\r").as_bytes())
-            .await?;
+        let control = oru.control;
+        let ack = self.serving.send(oru.message().as_bytes()).await?;
         let code = segments(&ack, "MSA")
             .first()
             .and_then(|msa| msa.strip_suffix(&format!("|{control}")))
@@ -224,8 +235,15 @@ impl Laboratory {
         Ok(())
     }
 
-    /// Sends `oru`, which is refused with a text that holds `why`.
+    /// Sends `oru`, which is refused with a text that holds `why`, once a trial
+    /// said the same.
     async fn refused(&self, oru: Oru<'_>, why: &str) -> Result<(), Box<dyn Error>> {
+        let tried = self.tried(oru).await?;
+        let refused = tried.refused.ok_or("the trial refuses it")?;
+        assert!(
+            refused.errors.iter().any(|error| error.text.contains(why)),
+            "a trial says {why}: {refused:?}"
+        );
         let (code, ack) = self.send(oru).await?;
         assert_eq!("AE", code, "{ack}");
         assert!(ack.contains(why), "the sender is told {why}: {ack}");

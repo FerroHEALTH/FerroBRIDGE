@@ -19,11 +19,13 @@ use fhir_types::codec::Value;
 
 use super::bundle::{Entry, aligned, frame, of_kind, report_of};
 use super::plan::{self, Plan, Status, decide};
-use super::read::{Order, Unit, codes, orders, status_alone};
+use super::read::{Order, STATUS_ALONE, Unit, codes, orders};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::{Change, Correction, Part};
 use crate::facade::ingest::{Committed, Ingest, Ingested, Refused, Update};
+use crate::hl7v2::exchange::Run;
+use crate::hl7v2::origin;
 use crate::identity::FhirResourceId;
 use crate::identity::claims::Claim;
 use crate::identity::placed::{self, Digest, Key};
@@ -176,21 +178,22 @@ impl Sent<'_> {
 /// Settles what the results of `message`, whose maps wrote `bundle`, do to the
 /// ones `facade` stored before, asking `ingest` whose record they stand in.
 ///
-/// `sender` is the sending application and facility of the message's route.
+/// `sender` is the sending application and facility of the message's route. A
+/// [`Run::Trial`] claims no order and asks for no pseudonym.
 ///
 /// # Errors
 ///
 /// Returns [`Unsettled`] for a message a person or its sender has to look at,
 /// and for a map, an index or a CDR that did not answer. Nothing is stored
 /// then.
-pub async fn settle<'f>(
+pub(in crate::hl7v2) async fn settle<'f>(
     facade: &'f Facade,
     ingest: &Ingest<'_>,
     (message, bundle, zones): (&Message, &Value, &Zones<'_>),
-    sender: (&str, &str),
+    (sender, run): ((&str, &str), Run),
 ) -> Result<Settling<'f>, Unsettled> {
     let mut settling = Settling::default();
-    if let Some(sequence) = status_alone(message) {
+    if let Some(sequence) = origin::with_status(message, &[STATUS_ALONE]) {
         return Err(Unsettled::Refused(Refusal {
             why: Why::StatusAlone,
             at: ("OBX", sequence, 11),
@@ -209,15 +212,17 @@ pub async fn settle<'f>(
         .collect();
     let claimed: BTreeSet<String> = keys.iter().flatten().map(Key::claim).collect();
     let first = found.first().map_or(1, |order| order.sequence);
-    settling.claim = Some(facade.claims().claim(claimed).map_err(|_held| {
-        Unsettled::Refused(Refusal {
-            why: Why::Busy,
-            at: ("OBR", first, 3),
-        })
-    })?);
+    if run == Run::Delivery {
+        settling.claim = Some(facade.claims().claim(claimed).map_err(|_held| {
+            Unsettled::Refused(Refusal {
+                why: Why::Busy,
+                at: ("OBR", first, 3),
+            })
+        })?);
+    }
     let results = of_kind(bundle, RESULT);
     let pairs = aligned(&codes(message), &results);
-    let mut patient = Patient::default();
+    let mut patient = Patient::Unasked(run);
     for (order, key) in found.into_iter().zip(keys) {
         let Some((sent, key)) = readable(&order, key, pairs.as_deref())? else {
             continue;
@@ -284,11 +289,10 @@ fn readable<'b>(
 }
 
 /// The EHR of the message's patient, asked once.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 enum Patient {
-    /// Nobody asked yet.
-    #[default]
-    Unasked,
+    /// Nobody asked yet; the message is delivered or tried.
+    Unasked(Run),
     /// The patient has no record.
     Without,
     /// The patient has this one.
@@ -303,14 +307,14 @@ impl Patient {
         bundle: &Value,
         ehr: &EhrId,
     ) -> Result<bool, Unsettled> {
-        if matches!(self, Self::Unasked) {
-            let found = match of_kind(bundle, "Patient").first() {
-                Some((_, _, patient)) => ingest
-                    .ehr_of_patient(patient)
-                    .await
-                    .map_err(Unsettled::Upstream)?,
-                None => None,
-            };
+        if let Self::Unasked(run) = *self {
+            let patients = of_kind(bundle, "Patient");
+            let found = match (patients.first(), run) {
+                (Some((_, _, patient)), Run::Delivery) => ingest.ehr_of_patient(patient).await,
+                (Some((_, _, patient)), Run::Trial) => ingest.known_ehr(patient).await,
+                (None, _) => Ok(None),
+            }
+            .map_err(Unsettled::Upstream)?;
             *self = found.map_or(Self::Without, Self::With);
         }
         Ok(matches!(self, Self::With(found) if found == ehr))

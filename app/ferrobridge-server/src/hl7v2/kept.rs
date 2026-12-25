@@ -13,10 +13,10 @@ use fhirconnect::engine::origin::ItemId;
 
 use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
-use crate::facade::ingest::{Ingest, Ingested, Refused};
+use crate::facade::ingest::{Ingest, Ingested, Provenance, Refused};
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::correction;
-use crate::hl7v2::exchange::local;
+use crate::hl7v2::exchange::{Ready, Run, local};
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::{Face, Routed, origin, sending_facility};
 use crate::identity::message::MessageKey;
@@ -109,27 +109,28 @@ pub(super) fn attributed<'a>(
 }
 
 impl Face {
-    /// Settles what the results of `message`, whose maps wrote `bundle`, do to
-    /// the ones stored before.
+    /// Settles what the results of `message`, which is `ready`, do to the ones
+    /// stored before. A trial asks the same and holds nothing up.
     pub(super) async fn results(
         &self,
         ingest: &Ingest<'_>,
-        (message, bundle, key): (&Message, &Value, &MessageKey),
-        routed: &Routed,
+        (message, ready): (&Message, &Ready),
+        (routed, run): (&Routed, Run),
     ) -> Result<correction::stored::Settling<'_>, Settled> {
         let zone = routed.mllp().zone();
         let zones = Zones::of(message, local(zone.as_ref()));
         let settled = correction::stored::settle(
             &self.facade,
             ingest,
-            (message, bundle, &zones),
-            sender_of(routed),
+            (message, &ready.bundle, &zones),
+            (sender_of(routed), run),
         )
         .await;
         // NOTE: no specification governs this: our own design; a message stored before is answered as
         // the first time, also when a later one changed its results since.
-        if matches!(settled, Err(correction::stored::Unsettled::Refused(_)))
-            && self.stored_before(bundle, key).await?
+        if let (Err(correction::stored::Unsettled::Refused(_)), Provenance::Message { key, .. }) =
+            (&settled, &ready.provenance)
+            && self.stored_before(&ready.bundle, key).await?
         {
             return Ok(correction::stored::Settling::default());
         }
