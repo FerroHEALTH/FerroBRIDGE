@@ -17,6 +17,7 @@ use fhirconnect::tree::write::write;
 use crate::map::constraint;
 use crate::map::run::dangling::{Unlinked, unlink};
 use crate::map::run::lost::{Landed, landed};
+use crate::map::run::range;
 use crate::map::run::resource::document_of;
 use crate::map::run::write::{path_of, repeats};
 use crate::map::run::{Identity, Pending, Resource, Run, Write};
@@ -106,7 +107,14 @@ impl Run<'_> {
         let mut values = BTreeSet::new();
         let resources = core::mem::take(&mut self.resources);
         for resource in resources.iter().filter(|resource| !resource.omitted) {
-            let document = self.build(resource, &mut values);
+            let mut document = self.build(resource, &mut values);
+            if resource.type_name == "Observation" {
+                for _kept in 0..range::bounds(&mut document) {
+                    self.outcomes.push(Outcome::TextRange {
+                        full_url: resource.full_url.clone(),
+                    });
+                }
+            }
             documents.push((resource, document));
         }
         let mut entries: Vec<(&Resource, Value)> = Vec::new();
