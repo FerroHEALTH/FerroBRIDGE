@@ -351,7 +351,7 @@ impl Run<'_> {
     ///
     /// A value that is no part of one, such as an `RP` the bridge does not fetch
     /// or a file that does not decode, is written nowhere, so the run names it as
-    /// lost ([`Run::lost`]).
+    /// lost (`Run::lost`).
     fn parts(&mut self, resource: usize) -> Vec<Part> {
         let full_url = self
             .resources
