@@ -1,9 +1,10 @@
+| `ferrobridge_adverse_reaction_event.v1.AllergyIntolerance.yml` | `model/cluster/org.openehr/adverse_reaction_event.v1.yml` | Apache-2.0 |
 <!-- SPDX-FileCopyrightText: Cadasto B.V. -->
 <!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
 
 # Provenance of the Annex X project
 
-Ten mapping files of this project are copies of files of the
+Eleven mapping files of this project are copies of files of the
 FHIRconnect mapping library, and keep its licence. Every other file here is
 FerroBRIDGE's own design under the Business Source License 1.1.
 

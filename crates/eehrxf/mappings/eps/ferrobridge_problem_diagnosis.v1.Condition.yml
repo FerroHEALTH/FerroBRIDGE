@@ -30,10 +30,21 @@ mappings:
           - path: "profile"
             value: "http://hl7.eu/fhir/base/StructureDefinition/condition-eu-core"
 
+  # NOTE: CKM EVALUATION.problem_diagnosis.v1 is for one identified problem. The IPS code system
+  # absent-unknown and R4 condition-code (SNOMED CT 160245001, "No current problems or disability")
+  # say that there is none, so no row takes them and the write is refused (#3219).
   - name: "problemDiagnosis"
     with:
       fhir: "$resource.code"
       openehr: "$archetype/data[at0001]/items[at0002]"
+    fhirCondition:
+      targetRoot: "$resource.code"
+      targetAttribute: "coding.code"
+      operator: "not of"
+      criteria:
+        - "160245001"
+        - "no-problem-info"
+        - "no-known-problems"
 
   - name: "onset"
     with:

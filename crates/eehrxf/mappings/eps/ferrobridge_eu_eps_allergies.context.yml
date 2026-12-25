@@ -22,6 +22,7 @@ context:
   archetypes:
     - "SECTION.adhoc.v1"
     - "EVALUATION.adverse_reaction_risk.v2"
+    - "CLUSTER.adverse_reaction_event.v1.AllergyIntolerance"
   extensions:
     - "ferrobridge_eu_eps_allergies_section"
   start: "SECTION.adhoc.v1"

@@ -535,6 +535,10 @@ pub const EPS: Project = Project {
             "eps",
             "ferrobridge_adverse_reaction_risk.v2.AllergyIntolerance.yml"
         ),
+        shipped!(
+            "eps",
+            "ferrobridge_adverse_reaction_event.v1.AllergyIntolerance.yml"
+        ),
         shipped!("eps", "ferrobridge_eu_eps_procedures.context.yml"),
         shipped!("eps", "ferrobridge_eu_eps_procedures_section.yml"),
         shipped!("eps", "ferrobridge_procedure.v1.Procedure.yml"),
@@ -787,6 +791,10 @@ pub const ANNEX_X: Project = Project {
         shipped!(
             "annex-x",
             "ferrobridge_adverse_reaction_risk.v2.AllergyIntolerance.yml"
+        ),
+        shipped!(
+            "annex-x",
+            "ferrobridge_adverse_reaction_event.v1.AllergyIntolerance.yml"
         ),
         shipped!("annex-x", "ferrobridge_ehds_condition.context.yml"),
         shipped!("annex-x", "ferrobridge_problem_diagnosis.v1.Condition.yml"),

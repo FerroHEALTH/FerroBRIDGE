@@ -77,8 +77,10 @@ entries:
   resolution, certainty, body site and comment.
 - `ferrobridge_eu_eps_allergies.context` maps each adverse reaction risk to
   an `allergyIntolerance-eu-core`: its substance, status, verification,
-  criticality, category (food or medication), onset and comment, after the
-  FHIRconnect mapping library's `adverse_reaction_risk.v2` model.
+  criticality, category, onset, comment and each reaction (manifestation,
+  severity, onset, route, description and substance), after the FHIRconnect
+  mapping library's `adverse_reaction_risk.v2` and `adverse_reaction_event.v1`
+  models.
 - `ferrobridge_eu_eps_procedures.context` maps each procedure to a
   `procedure-eu-eps`: its name, the time of its careflow step, its body
   site, reasons, outcomes, complications and comment.

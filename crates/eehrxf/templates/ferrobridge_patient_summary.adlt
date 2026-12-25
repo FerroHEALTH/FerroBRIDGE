@@ -260,7 +260,7 @@ definition
             }
         }
         items matches {
-            use_archetype EVALUATION[at0000.2, openEHR-EHR-EVALUATION.adverse_reaction_risk.v2] occurrences matches {0..*}
+            use_archetype EVALUATION[at0000.2, openEHR-EHR-EVALUATION.adverse_reaction_risk-ferrobridge_summary.v2] occurrences matches {0..*}
         }
     }
 
@@ -461,6 +461,49 @@ terminology
             ["at0046.1"] = <
                 text = <"Status">
                 description = <"Status">
+            >
+        >
+    >
+
+------------------------------------------------------------------------
+template_overlay
+    openEHR-EHR-EVALUATION.adverse_reaction_risk-ferrobridge_summary.v2.0.0
+
+specialize
+    openEHR-EHR-EVALUATION.adverse_reaction_risk.v2
+
+language
+    original_language = <[ISO_639-1::en]>
+
+description
+    lifecycle_state = <"unmanaged">
+    original_author = <
+        ["name"] = <"FerroBRIDGE">
+    >
+    details = <
+        ["en"] = <
+            language = <[ISO_639-1::en]>
+            purpose = <"The HL7 Europe Patient Summary of FerroBRIDGE.">
+        >
+    >
+
+definition
+    EVALUATION[at0000.1] matches {
+        /data[at0001]/items matches {
+            use_archetype CLUSTER[at0129.1, openEHR-EHR-CLUSTER.adverse_reaction_event.v1] occurrences matches {0..*}
+        }
+    }
+
+terminology
+    term_definitions = <
+        ["en"] = <
+            ["at0000.1"] = <
+                text = <"Adverse reaction risk">
+                description = <"Adverse reaction risk">
+            >
+            ["at0129.1"] = <
+                text = <"Reaction event summary">
+                description = <"Reaction event summary">
             >
         >
     >
