@@ -436,9 +436,9 @@ pub(in crate::map) struct Run<'a> {
     joined: Vec<lost::Landed>,
     /// The media types the site gives the names its sender writes.
     types: MediaTypes,
-    /// The reports the run made, until their results are referred to.
+    /// The reports the run made, until what they hold is referred to.
     reports: Vec<Report>,
-    /// The Observations the run made of an OBX, for the same.
+    /// The results and the specimens the run made, for the same.
     findings: Vec<Finding>,
 }
 
@@ -505,7 +505,7 @@ impl<'a> Run<'a> {
             self.visit(map, &visit)?;
         }
         self.document();
-        self.results();
+        self.relations();
         Ok(())
     }
 }
