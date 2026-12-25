@@ -43,7 +43,7 @@ use crate::facade::commit::{self, Change, Committer};
 use crate::identity::PersonId;
 use crate::identity::ehr::{self, EhrError};
 use crate::identity::state::misfiled::Underway;
-use crate::identity::store::StoreError;
+use crate::identity::store::{NumbersOf, Store as _, StoreError};
 
 /// Why a composition was not moved, or not to the end.
 #[derive(Debug, thiserror::Error)]
@@ -177,6 +177,9 @@ impl Misfiled {
                 Ok(moved)
             }
             Err(CarryError::Gone) => {
+                self.map
+                    .forget_numbers(NumbersOf::Composition(container))
+                    .await?;
                 self.map
                     .moved(container, (by, "the CDR holds the composition no longer"))
                     .await?;

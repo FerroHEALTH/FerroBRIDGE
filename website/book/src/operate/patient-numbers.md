@@ -53,7 +53,7 @@ A digest cannot be asked.
 | A composition is withdrawn through the bridge | its numbers |
 | A composition is moved to the record of another person | nothing: its numbers go along with it |
 | The CDR erases a composition or a whole EHR, and the bridge follows the [change feed](../integrate/change-feed.md) | the numbers of what was erased |
-| The patient index deletes a patient, and the bridge receives its feed ([`[identity_source.cache]`](configuration.md#identity_sourcecache)) | that patient's numbers |
+| The patient index deletes a patient, and the bridge receives its feed ([`[identity_source.cache]`](configuration.md#identity_sourcecache)) | that patient's numbers, once the index confirms that it knows nobody by them |
 
 A number that no composition refers to any more is deleted with the last one.
 

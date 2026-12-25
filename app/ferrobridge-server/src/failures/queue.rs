@@ -485,7 +485,7 @@ pub async fn open_keys(
 /// # Errors
 /// Returns [`sqlx::Error`] when the read fails.
 pub async fn kept_keys(
-    pool: &PgPool,
+    connection: impl sqlx::PgExecutor<'_>,
     lane: Lane,
     prefix: &str,
 ) -> Result<std::collections::BTreeMap<String, bool>, sqlx::Error> {
@@ -495,7 +495,7 @@ pub async fn kept_keys(
     )
     .bind(lane_name(lane))
     .bind(prefix)
-    .fetch_all(pool)
+    .fetch_all(connection)
     .await?;
     Ok(rows.into_iter().collect())
 }
