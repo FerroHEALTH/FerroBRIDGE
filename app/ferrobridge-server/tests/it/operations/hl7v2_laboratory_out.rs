@@ -286,9 +286,9 @@ fn a_ratio_of_another_application_keeps_what_its_status_says() -> Result<(), Box
                 "",
                 "Titres",
                 json!({"component": [
+                    {"code": {"text": "Titres"}, "valueQuantity": quantity(5.1, "mmol/L")},
                     {"code": {"text": "Titres"}, "valueRatio":
-                        {"numerator": {"value": 1}, "denominator": {"value": 128}}},
-                    {"code": {"text": "Titres"}, "valueQuantity": quantity(5.1, "mmol/L")}]}),
+                        {"numerator": {"value": 1}, "denominator": {"value": 128}}}]}),
             )],
             json!({}),
             &[],
@@ -306,14 +306,18 @@ fn a_ratio_of_another_application_keeps_what_its_status_says() -> Result<(), Box
             one,
             &[
                 (
-                    "/component/0/dataAbsentReason/coding/0/code",
+                    "/component/1/dataAbsentReason/coding/0/code",
                     json!("unsupported")
                 ),
-                ("/component/1/valueQuantity/value", json!(5.1)),
+                ("/component/0/valueQuantity/value", json!(5.1)),
             ]
         )
     );
-    assert!(one.pointer("/component/0/valueRatio").is_none(), "{one}");
+    assert!(one.pointer("/component/1/valueRatio").is_none(), "{one}");
+    assert!(
+        one.pointer("/component/0/dataAbsentReason").is_none(),
+        "the exact value beside it is not missing: {one}"
+    );
     let approximate = held("~")?;
     assert!(
         approximate.get("valueRatio").is_none(),
