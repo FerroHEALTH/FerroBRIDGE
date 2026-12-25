@@ -113,7 +113,8 @@ impl Entry {
     }
 
     /// Returns `composition` with the entry's item replaced by `item`, and
-    /// every other item and field as it stands.
+    /// every other item and field as it stands, or nothing
+    /// when the composition holds nothing where the entry was found.
     ///
     /// An update of one entry's resource replaces that entry alone, because
     /// every other entry is a resource of its own (no specification governs
@@ -123,12 +124,14 @@ impl Entry {
         &self,
         composition: &CanonicalComposition,
         item: serde_json::Value,
-    ) -> CanonicalComposition {
+    ) -> Option<CanonicalComposition> {
         let mut value = composition.value().clone();
-        if let Some(slot) = value.pointer_mut(&self.pointer) {
-            *slot = item;
-        }
-        CanonicalComposition::new(value, composition.template_id(), composition.generation())
+        *value.pointer_mut(&self.pointer)? = item;
+        Some(CanonicalComposition::new(
+            value,
+            composition.template_id(),
+            composition.generation(),
+        ))
     }
 
     /// Whether the entry's item in `composition` is `node` or holds it.
@@ -367,10 +370,12 @@ mod tests {
     fn a_replaced_entry_leaves_every_other_item_as_it_stood() {
         let held = nested();
         let second = entry(2);
-        let replaced = second.replaced(
-            &held,
-            serde_json::json!({ "archetype_node_id": DIAGNOSIS, "n": 9 }),
-        );
+        let replaced = second
+            .replaced(
+                &held,
+                serde_json::json!({ "archetype_node_id": DIAGNOSIS, "n": 9 }),
+            )
+            .expect("the entry is there");
         let mut expected = held.value().clone();
         expected["content"][0]["items"][2]["n"] = serde_json::json!(9);
         assert_eq!(&expected, replaced.value());
@@ -419,7 +424,9 @@ mod tests {
         assert_eq!("/", root.identity_path());
         assert_eq!(Some(held.value()), root.item(&held));
         assert_eq!(held, root.isolate(&held));
-        let replaced = root.replaced(&held, serde_json::json!({"_type": "COMPOSITION"}));
+        let replaced = root
+            .replaced(&held, serde_json::json!({"_type": "COMPOSITION"}))
+            .expect("the composition is there");
         assert_eq!(
             &serde_json::json!({"_type": "COMPOSITION"}),
             replaced.value()

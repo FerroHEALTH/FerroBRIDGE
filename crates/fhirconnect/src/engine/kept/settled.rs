@@ -128,6 +128,14 @@ pub fn settled(
         .collect()
 }
 
+/// Whether the element of `document` at `path`, a FHIRPath from the type of
+/// the resource on, stands in `back` as well.
+#[must_use]
+pub fn returns(document: &Value, back: &Value, path: &str) -> bool {
+    let steps: Vec<(&str, Option<usize>)> = path.split('.').skip(1).map(step).collect();
+    comes_back(document, back, &steps)
+}
+
 /// Returns the resource of `created` that stands in `back` where `document`
 /// references the contained resource `sent`.
 fn partner<'a>(

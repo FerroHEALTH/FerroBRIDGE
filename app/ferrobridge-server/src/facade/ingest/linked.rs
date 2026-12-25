@@ -21,6 +21,7 @@ use std::sync::Mutex;
 use std::sync::PoisonError;
 
 use fhir_types::codec::Value;
+use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::linked::Linked;
 use fhirconnect::engine::linked::LinkedCompositions;
 use fhirconnect::engine::outcome::Warning;
@@ -122,6 +123,8 @@ pub(super) struct Built {
     pub(super) subject: Vec<SubjectIdentifier>,
     /// The losses the final run declared, in the order it took them.
     pub(super) losses: Vec<Warning>,
+    /// The elements of the resource that the composition holds.
+    pub(super) arrived: Vec<Arrival>,
 }
 
 impl Ingest<'_> {
@@ -156,6 +159,7 @@ impl Ingest<'_> {
             subject: offered,
             losses: probed_losses,
             missing,
+            arrived,
             ..
         } = self
             .run_linking(program, inbound, provenance, Some(&probe))
@@ -169,6 +173,7 @@ impl Ingest<'_> {
                 committed: Vec::new(),
                 subject: offered,
                 losses: probed_losses,
+                arrived,
             });
         }
         let mut answers = BTreeMap::new();
@@ -191,6 +196,7 @@ impl Ingest<'_> {
             composition,
             subject,
             losses,
+            arrived,
             ..
         } = self
             .run_linking(program, inbound, provenance, Some(&last))
@@ -212,6 +218,7 @@ impl Ingest<'_> {
             committed,
             subject,
             losses,
+            arrived,
         })
     }
 
