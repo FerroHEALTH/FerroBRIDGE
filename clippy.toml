@@ -21,6 +21,8 @@ disallowed-methods = [
   { path = "core::option::Option::as_mut_slice", reason = "on an Option<Vec<T>> this yields a slice of zero or one vectors, never &mut [T]; match instead" },
   { path = "std::env::var", reason = "configuration flows through the ferrohealth-config tree, never an ad-hoc environment read" },
   { path = "std::env::var_os", reason = "configuration flows through the ferrohealth-config tree, never an ad-hoc environment read" },
+  { path = "openehr_rm::v1_2::paths::item_at_path", reason = "a template names an archetype otherwise than the data of an ADL 2 template does, so a node of a composition is found by WebTemplateIndex::entry_pointer or read through the index" },
+  { path = "openehr_rm::v1_2::paths::items_at_path", reason = "a template names an archetype otherwise than the data of an ADL 2 template does, so a node of a composition is found by WebTemplateIndex::entry_pointer or read through the index" },
   { path = "uuid::Uuid::new_v4", allow-invalid = true, reason = "keys are version 7 (Uuid::now_v7) for index locality; v4 only for non-key randomness with a scoped expect" },
 ]
 disallowed-types = [
