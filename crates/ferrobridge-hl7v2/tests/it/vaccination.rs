@@ -270,9 +270,14 @@ async fn a_route_and_a_body_site_of_the_sender_s_own_are_kept_as_sent() {
         b"RXR|ZZR^By patch^L|ZZS^Left shoulder blade^L",
     ]));
     let (_server, client) = support::terminology().await;
-    let mapped = map(&parsed, support::shipped(), Some(&client))
-        .await
-        .expect("the message maps");
+    let mapped = map(
+        &parsed,
+        support::shipped(),
+        Some(&client),
+        &MediaTypes::default(),
+    )
+    .await
+    .expect("the message maps");
     let vaccinations = resources(mapped.bundle(), "Immunization");
     let vaccination = vaccinations.first().expect("a vaccination");
     for (element, code, words) in [
