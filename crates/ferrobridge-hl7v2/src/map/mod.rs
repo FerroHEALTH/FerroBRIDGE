@@ -553,6 +553,12 @@ pub enum Outcome {
         /// The full url of the result.
         full_url: String,
     },
+    /// A dose whose sender wrote the number for an amount that is not known, so
+    /// the vaccination has no dose.
+    AmountNotKnown {
+        /// The full url of the vaccination.
+        full_url: String,
+    },
     /// A Bundle entry member the writer refused, which leaves the entry
     /// without it.
     EntryUnwritable {
@@ -663,7 +669,7 @@ impl Outcome {
             Self::MissingRequired { element, .. } | Self::DanglingReference { element, .. } => {
                 element.clone()
             }
-            Self::TextRange { full_url } => full_url.clone(),
+            Self::TextRange { full_url } | Self::AmountNotKnown { full_url } => full_url.clone(),
             Self::Undecodable { resource, .. } | Self::EntryUnwritable { resource, .. } => {
                 resource.clone()
             }
@@ -752,6 +758,7 @@ impl Outcome {
             Self::DanglingReference { .. } => "dangling-reference",
             Self::ValueLost { .. } => "value-lost",
             Self::TextRange { .. } => "text-range",
+            Self::AmountNotKnown { .. } => "amount-not-known",
             Self::EntryUnwritable { .. } => "entry-unwritable",
             Self::Unregistered { .. } => "unregistered",
             Self::RegistryAmbiguous { .. } => "registry-ambiguous",

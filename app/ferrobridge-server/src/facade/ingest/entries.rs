@@ -331,7 +331,8 @@ impl Ingest<'_> {
                 .diagnosing(chain(&error))
                 .at(String::from(full_url))
         })?;
-        let inbound = if created { inbound.created() } else { inbound };
+        let inbound = if created { inbound.created() } else { inbound }
+            .with_original_content(self.original_contents.get(&position).cloned());
         if !self.programs.supports(inbound.resource_type()) {
             return Ok(Mapping::Unmapped(
                 Skipped {

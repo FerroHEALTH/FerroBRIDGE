@@ -218,6 +218,8 @@ pub struct Tally {
     pub committed: usize,
     /// The entries the ingest skipped.
     pub skipped: usize,
+    /// The places of what is kept as text beside a vaccination.
+    pub beside: Vec<Location>,
     /// Why the visit the message tells of is not kept, when it is not.
     pub visit_unkept: Option<&'static str>,
 }
@@ -252,7 +254,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             Some(("OBX", 16)),
             ErrorCode::RequiredFieldMissing,
             String::from(
-                "the message names no clinician (EVN-5, OBX-16, ORC-12 or OBR-16) to be the composer of its results",
+                "the message names no clinician (EVN-5, OBX-16, ORC-12, OBR-16 or RXA-10) to be the composer of its results",
             ),
         ),
         Settled::Certificate => one(
@@ -314,6 +316,22 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ),
         ),
     }
+}
+
+/// Returns what the sender is told of the parts of a vaccination at `beside`,
+/// which are stored where no query finds them by their meaning.
+pub(super) fn kept_as_text(beside: &[Location]) -> Vec<Error> {
+    beside
+        .iter()
+        .map(|at| Error {
+            severity: Severity::Information,
+            location: Some(at.clone()),
+            code: ErrorCode::Accepted,
+            text: String::from(
+                "this is kept as text with the vaccination, and cannot be searched by its meaning",
+            ),
+        })
+        .collect()
 }
 
 /// Returns the answer to a message that `settled` for a reason of the receiver's

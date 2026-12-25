@@ -27,14 +27,15 @@ use crate::config::hl7v2::Sender;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
+use crate::hl7v2::beside::Beside;
 use crate::hl7v2::kept::{attributed, sender_of};
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
-    Face, Routed, answer, control, document, edit, failed, groups, intake, message_type_of, number,
-    origin, repeat, route_of, vaccination, wait,
+    Face, Routed, answer, beside, control, document, edit, failed, groups, intake, message_type_of,
+    number, origin, repeat, route_of, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -90,6 +91,8 @@ pub(super) struct Ready {
     settings: crate::facade::Settings,
     /// Who is responsible for its compositions.
     responsible: origin::Responsible,
+    /// The observations and notes kept as text with its vaccinations.
+    beside: Beside,
     /// The identifier of the message in the bridge.
     control: ItemId,
 }
@@ -117,7 +120,8 @@ impl Ready {
     ) -> Ingest<'a> {
         let ingest = facade
             .ingest_under(client, &self.settings)
-            .with_references(references);
+            .with_references(references)
+            .with_original_contents(self.beside.contents());
         let responsible = self.responsible.clone();
         attributed(ingest, message, responsible, (self.control.clone(), visit))
     }
@@ -457,8 +461,9 @@ impl Face {
         Ok((control, mapped))
     }
 
-    /// Claims the profiles in `bundle`, links each resource to its subject, and
-    /// returns who is responsible for the message's compositions.
+    /// Claims the profiles in `bundle`, links each resource to its subject, names
+    /// who takes part in a vaccination, and returns who is responsible for the
+    /// message's compositions, with the observations that are kept as text.
     ///
     /// The profiles are the source's own. A source that names none goes to the
     /// shipped HL7 v2 sets this bridge runs, so a site's mapping takes the place
@@ -471,10 +476,11 @@ impl Face {
     /// naming each, and the refusal of [`Face::responsible`].
     pub(super) fn edited(
         &self,
-        (bundle, lost): (&mut Value, Vec<Location>),
+        (bundle, mut lost): (&mut Value, Vec<Location>),
         message: &Message,
         mllp: &Mllp,
-    ) -> Result<origin::Responsible, Settled> {
+    ) -> Result<(origin::Responsible, Beside), Settled> {
+        let beside = beside::keep(message, bundle, &mut lost);
         if !lost.is_empty() {
             return Err(Settled::Lost(lost));
         }
@@ -485,7 +491,8 @@ impl Face {
             edit::claim_profiles(bundle, &mllp.profiles);
         }
         edit::link_subjects(bundle);
-        Self::responsible(message, mllp)
+        vaccination::name_parties(bundle);
+        Ok((Self::responsible(message, mllp)?, beside))
     }
 
     /// Runs one parsed message through the guide and the ingest service.
@@ -629,7 +636,8 @@ impl Face {
         let (key, event) = self
             .admitted(message, (&message_type, &control), &bundle, (routed, run))
             .await?;
-        let responsible = self.edited((&mut bundle, lost), message, mllp)?;
+        let (responsible, beside) = self.edited((&mut bundle, lost), message, mllp)?;
+        tally.beside = beside.told();
         let visit = self
             .visit(client, message, routed, &mut bundle)
             .await
@@ -655,6 +663,7 @@ impl Face {
             event,
             settings,
             responsible,
+            beside,
             control: control_item,
         };
         Ok((ready, visit))
@@ -874,9 +883,13 @@ pub(super) fn printable(text: &str) -> String {
 
 /// Returns the acknowledgment code and the errors `settled` owes, with the
 /// reason `tally` holds why the message's visit is not kept: a warning beside
-/// an `AA`, and the first error of a message nothing takes.
+/// an `AA`, and the first error of a message nothing takes. What is kept as text
+/// is named beside an `AA` too.
 pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Error>) {
     let (code, mut errors) = answer::acknowledgment(settled);
+    if code == Code::Accept {
+        errors.extend(answer::kept_as_text(&tally.beside));
+    }
     if let Some(why) = tally.visit_unkept {
         let visit = answer::left_aside(Location::segment("PV1", 1).with_field(19), why);
         match settled {

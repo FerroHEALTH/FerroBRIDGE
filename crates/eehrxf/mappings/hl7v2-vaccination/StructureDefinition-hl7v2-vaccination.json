@@ -1,0 +1,39 @@
+{
+  "resourceType": "StructureDefinition",
+  "id": "hl7v2-vaccination",
+  "url": "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-vaccination",
+  "version": "1.0.0",
+  "name": "Hl7v2Vaccination",
+  "title": "Vaccination of an HL7 v2 message",
+  "status": "active",
+  "experimental": false,
+  "date": "2026-12-25",
+  "publisher": "Cadasto B.V.",
+  "description": "The Immunization FerroBRIDGE builds of an administration a VXU message tells of, and reads back from an openEHR report composition. The vaccine, the route, the site and the reasons are the sender's own codes, so none of them is constrained here.",
+  "copyright": "Cadasto B.V., under the MIT License or the Apache License 2.0.",
+  "fhirVersion": "4.0.1",
+  "kind": "resource",
+  "abstract": false,
+  "type": "Immunization",
+  "baseDefinition": "http://hl7.org/fhir/StructureDefinition/Immunization",
+  "derivation": "constraint",
+  "differential": {
+    "element": [
+      {
+        "id": "Immunization",
+        "path": "Immunization",
+        "short": "A vaccination that came in over HL7 v2, given or not given"
+      },
+      {
+        "id": "Immunization.statusReason",
+        "path": "Immunization.statusReason",
+        "short": "Why it was not given"
+      },
+      {
+        "id": "Immunization.primarySource",
+        "path": "Immunization.primarySource",
+        "short": "false when a code of the message tells it from history"
+      }
+    ]
+  }
+}

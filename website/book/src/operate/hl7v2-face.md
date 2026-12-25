@@ -499,13 +499,14 @@ accepts again; it never stops the bridge.
    performing organisation (OBX-23) is `originating_system_audit.provider`,
    never the facility or the composer.
    The composer is the clinician the message names, from the first of EVN-5,
-   OBX-16, ORC-12 and OBR-16 (`XCN`: the given and family name, XCN.1 as
+   OBX-16, ORC-12, OBR-16 and RXA-10 (`XCN`: the given and family name, XCN.1 as
    the identifier in the namespace XCN.9: its namespace id, or its universal id such as
    `urn:oid:2.999.8` when it names none), never the committer. With an
    assigning authority (XCN.9) the composer also carries XCN.1 as an
    identifier issued by it, typed by XCN.13 or `XCN`, so a CDR that checks
    for the professional finds one. A message
-   carrying a result (an `OBX`) that names no clinician is answered `AE`.
+   carrying a result (an `OBX`) that names no clinician is answered `AE`. An
+   `OBX` beside an RXA says something about a vaccination and is no result.
    A device sender's result is an act of the device: the composer is the
    equipment instance (OBX-18), or MSH-3 when none, in the sender's
    `device_identifier_issuer`, and the device is the originating system. The
@@ -974,13 +975,15 @@ one machine. These messages are stored with no mapping of your own. Their shippe
 |---|---|
 | A laboratory result (ORU^R01) | [`hl7v2-laboratory`](../evaluate/hl7v2-laboratory-mapping.md) |
 | A new document (MDM^T02) | [`hl7v2-document`](../evaluate/hl7v2-document-mapping.md) |
+| A vaccination (VXU^V04) | [`hl7v2-vaccination`](../evaluate/hl7v2-vaccination-mapping.md) |
 | A visit (ADT) | [`hl7v2-visit`](../evaluate/hl7v2-visit-mapping.md) |
 
 1. Connect the CDR, the patient index and the terminology server, and turn the
    facade and the inbound intake on.
 2. Get the templates of the sets into the CDR: set `[mappings] store_templates = true`,
    or let the administrator of the CDR load the files that
-   `ferrobridge mapping templates --directory templates hl7v2-document hl7v2-laboratory hl7v2-visit`
+   `ferrobridge mapping templates --directory templates hl7v2-document hl7v2-laboratory
+   hl7v2-vaccination hl7v2-visit`
    writes.
 3. Load the [value maps](#loading-the-value-maps).
 4. Add the [sender](#the-senders) and leave its `profiles` empty.

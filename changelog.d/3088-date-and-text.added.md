@@ -1,0 +1,1 @@
+- In `fhirconnect`, a FHIR `date` pairs with a `DV_DATE_TIME`, and a FHIR text comes in as a `DV_TEXT` at a coded node that takes one (#3088).

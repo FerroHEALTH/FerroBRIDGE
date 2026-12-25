@@ -1,14 +1,18 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! What a message says about a vaccination sent before it.
+//! What a message says about a vaccination: one sent before it, and who takes
+//! part in one it adds.
 //!
 //! RXA-21 is the "status of record" and gives "a method of correcting
 //! vaccination information transmitted with incorrect patient identifying
 //! information" (HL7 v2.5.1 §4.14.7.21, HL7 table 0323): `A` adds one, `U`
 //! changes one and `D` deletes one.
 
+use std::collections::BTreeMap;
+
 use ferrobridge_hl7v2::parse::Message;
+use fhir_types::codec::Value;
 
 /// The segment of one administration.
 const RXA: &str = "RXA";
@@ -66,4 +70,188 @@ pub fn changed(message: &Message) -> Option<Changed> {
             };
             Some(Changed { sequence, change })
         })
+}
+
+/// Names the maker of each vaccination of `bundle` and who takes part in it
+/// where the vaccination refers to them.
+///
+/// The guide builds a `Practitioner` of RXA-10 and an `Organization` of RXA-17
+/// and refers to each by its place in the Bundle. A composition holds no
+/// reference to an entry of a message that is gone, so the reference carries
+/// the name and the identifier instead, the logical reference of FHIR R4
+/// (<https://hl7.org/fhir/R4/references.html#logical>). A party with neither
+/// is left as it is. No specification governs this: our own design.
+pub fn name_parties(bundle: &mut Value) {
+    let Some(Value::Array(entries)) = (match bundle {
+        Value::Object(document) => document.get_mut("entry"),
+        _ => None,
+    }) else {
+        return;
+    };
+    let parties: BTreeMap<String, Value> = entries.iter().filter_map(party).collect();
+    for entry in entries {
+        let Value::Object(entry) = entry else {
+            continue;
+        };
+        let Some(Value::Object(vaccination)) = entry.get_mut("resource") else {
+            continue;
+        };
+        if vaccination.get("resourceType").and_then(Value::as_str) != Some("Immunization") {
+            continue;
+        }
+        if let Some(maker) = vaccination.get_mut("manufacturer") {
+            name(maker, &parties);
+        }
+        if let Some(Value::Array(performers)) = vaccination.get_mut("performer") {
+            for performer in performers {
+                if let Value::Object(performer) = performer
+                    && let Some(actor) = performer.get_mut("actor")
+                {
+                    name(actor, &parties);
+                }
+            }
+        }
+    }
+}
+
+/// Puts the logical reference of the party `reference` refers to in its place.
+fn name(reference: &mut Value, parties: &BTreeMap<String, Value>) {
+    if let Some(named) = reference
+        .get("reference")
+        .and_then(Value::as_str)
+        .and_then(|literal| parties.get(literal))
+    {
+        *reference = named.clone();
+    }
+}
+
+/// Returns the `fullUrl` of `entry` and the logical reference to it, when it
+/// is a person or an organisation with a name or a number.
+fn party(entry: &Value) -> Option<(String, Value)> {
+    let resource = entry.get("resource")?;
+    let name = match resource.get("resourceType")?.as_str()? {
+        "Practitioner" => person_name(resource),
+        "Organization" => resource
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        _ => return None,
+    };
+    let identifier = resource
+        .get("identifier")
+        .and_then(Value::as_array)
+        .and_then(<[Value]>::first);
+    let number = identifier.and_then(|identifier| identifier.get("value"));
+    let display = name.or_else(|| number.and_then(Value::as_str).map(str::to_owned))?;
+    let mut reference = BTreeMap::from([(String::from("display"), Value::String(display))]);
+    if let Some(identifier) = identifier.filter(|_| number.is_some()) {
+        reference.insert(String::from("identifier"), identifier.clone());
+    }
+    let url = entry.get("fullUrl")?.as_str()?.to_owned();
+    Some((url, Value::Object(reference)))
+}
+
+/// Returns the given and family names of the first name of `practitioner`.
+fn person_name(practitioner: &Value) -> Option<String> {
+    let name = practitioner.get("name")?.as_array()?.first()?;
+    let given = name
+        .get("given")
+        .and_then(Value::as_array)
+        .unwrap_or_default();
+    let parts: Vec<&str> = given
+        .iter()
+        .chain(name.get("family"))
+        .filter_map(Value::as_str)
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+#[cfg(test)]
+mod tests {
+    use fhir_types::codec::Value;
+
+    use super::name_parties;
+
+    /// The Bundle of one vaccination given by a nurse, with a vaccine of
+    /// `maker`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    fn bundle(maker: &serde_json::Value) -> Value {
+        Value::from_serde_json(serde_json::json!({
+            "resourceType": "Bundle",
+            "entry": [
+                { "fullUrl": "urn:uuid:v", "resource": { "resourceType": "Immunization",
+                    "manufacturer": { "reference": "urn:uuid:m" },
+                    "performer": [{ "actor": { "reference": "urn:uuid:n" } },
+                        { "actor": { "reference": "urn:uuid:r" } }] } },
+                { "fullUrl": "urn:uuid:n", "resource": { "resourceType": "Practitioner",
+                    "identifier": [{ "system": "urn:oid:2.999.8", "value": "N-1" }],
+                    "name": [{ "given": ["Dana"], "family": "Synthetic" }] } },
+                { "fullUrl": "urn:uuid:r", "resource": { "resourceType": "PractitionerRole" } },
+                { "fullUrl": "urn:uuid:m", "resource": maker }
+            ]
+        }))
+    }
+
+    /// The vaccination of `bundle`.
+    fn vaccination(bundle: &Value) -> &Value {
+        bundle
+            .get("entry")
+            .and_then(Value::as_array)
+            .and_then(<[Value]>::first)
+            .and_then(|entry| entry.get("resource"))
+            .expect("the vaccination")
+    }
+
+    /// The text at `key` of `value`.
+    fn text<'v>(value: Option<&'v Value>, key: &str) -> Option<&'v str> {
+        value?.get(key)?.as_str()
+    }
+
+    #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    fn who_gave_it_and_who_made_it_are_named_where_they_are_referred_to() {
+        for (maker, named) in [
+            (
+                serde_json::json!({ "resourceType": "Organization", "name": "Synthetic Vaccines",
+                    "identifier": [{ "value": "SYN" }] }),
+                "Synthetic Vaccines",
+            ),
+            (
+                serde_json::json!({ "resourceType": "Organization",
+                    "identifier": [{ "value": "SYN" }] }),
+                "SYN",
+            ),
+        ] {
+            let mut bundle = bundle(&maker);
+            name_parties(&mut bundle);
+            let vaccination = vaccination(&bundle);
+            assert_eq!(
+                Some(named),
+                text(vaccination.get("manufacturer"), "display")
+            );
+            let performers = vaccination
+                .get("performer")
+                .and_then(Value::as_array)
+                .expect("the performers");
+            let actor = performers.first().and_then(|first| first.get("actor"));
+            assert_eq!(Some("Dana Synthetic"), text(actor, "display"));
+            assert_eq!(None, text(actor, "reference"));
+            assert_eq!(
+                Some("N-1"),
+                text(actor.and_then(|actor| actor.get("identifier")), "value")
+            );
+            let role = performers.last().and_then(|last| last.get("actor"));
+            assert_eq!(
+                Some("urn:uuid:r"),
+                text(role, "reference"),
+                "a role has no name of its own"
+            );
+        }
+    }
 }

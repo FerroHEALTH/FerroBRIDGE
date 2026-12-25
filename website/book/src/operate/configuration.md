@@ -664,6 +664,7 @@ their files and their templates itself, so a set needs no path:
 | `hdr` | the HL7 Europe Hospital Discharge Report |
 | `hl7v2-document` | [documents over HL7 v2](../evaluate/hl7v2-document-mapping.md) |
 | `hl7v2-laboratory` | [laboratory results over HL7 v2](../evaluate/hl7v2-laboratory-mapping.md) |
+| `hl7v2-vaccination` | [vaccinations over HL7 v2](../evaluate/hl7v2-vaccination-mapping.md) |
 | `hl7v2-visit` | the visits that the ADT messages of HL7 v2 senders tell of |
 | `imaging` | the HL7 Europe Imaging Report |
 | `laboratory` | the HL7 Europe Laboratory Report |
@@ -672,7 +673,7 @@ their files and their templates itself, so a set needs no path:
 
 ```toml
 [mappings]
-shipped = ["annex-x", "hl7v2-document", "hl7v2-laboratory", "hl7v2-visit"]
+shipped = ["annex-x", "hl7v2-document", "hl7v2-laboratory", "hl7v2-vaccination", "hl7v2-visit"]
 directory = "/etc/ferrobridge/mappings"
 ```
 

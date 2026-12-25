@@ -883,6 +883,12 @@ ours:
   of openEHR a `DV_DATE_TIME` that is not a valid `instant` is refused with
   the part it lacks (a full date and time of day, the seconds, or an
   offset). The specification is asked to list the pair.
+- **`date` pairs with `DV_DATE_TIME`: our own design.** The page lists no `date`
+  either. The lexical form of `date` is a strict subset of that of `dateTime`, so
+  going into openEHR the value moves as it is. Going out, a value with a time of
+  day is refused, since a `date` would lose it. The expiry of a medication
+  (`CLUSTER.medication.v2`, `at0003`) is a `DV_DATE_TIME`, and FHIR gives a
+  vaccine's as a `date` (#3088).
 - **A `DV_PROPORTION` that is not a percentage is a refusal, not an invented
   extension.** FHIR `Quantity` cannot carry a denominator, so only a percent
   has a faithful representation. Its `magnitude_status` is the comparator, as
@@ -3038,6 +3044,13 @@ A document (MDM) is mapped by `hl7v2-document` onto `ferrobridge_document.v1.0.0
 `COMPOSITION.report.v1` with its number and statuses, and `CLUSTER.media_file.v1`
 in its open slot with the bytes as sent, since the CKM publishes no entry
 archetype for a whole document. Our own design (#3087).
+A vaccination (VXU) is mapped by `hl7v2-vaccination` onto
+`ferrobridge_vaccination.v1.0.0`: `COMPOSITION.report.v1` with one
+`ACTION.medication.v1`, whose steps tell a dose given (`at0006`), one given in
+part (`at0158`) and one not given (`at0018`) apart. The batch, maker and expiry
+stand in `CLUSTER.medication.v2` and the dose in `CLUSTER.dosage.v2`. A record told
+from history carries its source, with its code, as the action's comment. Our own
+design (#3088).
 A visit (ADT) is mapped by `hl7v2-visit` onto `ferrobridge_visit.v1.0.0`:
 `COMPOSITION.encounter.v1` with its times, place and clinicians in the event
 context, and its class, admission type and reason in one

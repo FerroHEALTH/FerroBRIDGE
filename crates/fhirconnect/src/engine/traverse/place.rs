@@ -196,7 +196,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             })
     }
 
-    /// Returns the place a concept with no code goes to instead of the coded text
+    /// Returns the place a text with no code goes to instead of the coded text
     /// at `target`, and `None` where it stays.
     ///
     /// The openEHR RM makes the `defining_code` of a `DV_CODED_TEXT` mandatory, so such
@@ -585,16 +585,16 @@ const CODED_TEXT: &str = "DV_CODED_TEXT";
 /// The class of a free text.
 const TEXT: &str = "DV_TEXT";
 
-/// Whether `view` is a concept that names no code, only its text.
+/// Whether `view` is a plain text, or a concept that names no code.
 fn uncoded(view: &FhirValue) -> bool {
-    matches!(
-        *view,
-        FhirValue::CodeableConcept(ref concept)
-            if concept
-                .coding
-                .iter()
-                .all(|coding| coding.code.as_ref().is_none_or(|code| code.value.is_none()))
-    )
+    match *view {
+        FhirValue::String(_) => true,
+        FhirValue::CodeableConcept(ref concept) => concept
+            .coding
+            .iter()
+            .all(|coding| coding.code.as_ref().is_none_or(|code| code.value.is_none())),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
