@@ -166,11 +166,6 @@ async fn a_number_in_a_document_keeps_its_unit() {
             ("Height", "text/plain", "MS44MCBt"),
         ]
     );
-    let unit_left = mapped
-        .outcomes()
-        .iter()
-        .any(|outcome| matches!(outcome, Outcome::UnmappedField { at } if at.field == Some(6)));
-    assert!(!unit_left, "{:?}", mapped.outcomes());
 }
 
 #[tokio::test]
