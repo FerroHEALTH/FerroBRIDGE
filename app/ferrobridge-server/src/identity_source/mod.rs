@@ -29,7 +29,7 @@ use ihe_atna::user::OnBehalfOf;
 use ihe_iti::pdqm::PdqmClient;
 use ihe_iti::pixm::PixmClient;
 use ihe_iti::pixm::error::{InvalidInput, PixmError};
-use ihe_iti::pixm::identifier::{CrossReference, CrossReferences, SourceIdentifier, TargetSystem};
+use ihe_iti::pixm::identifier::{CrossReference, SourceIdentifier, TargetSystem};
 use ihe_iti::pixm::source::PixmSourceClient;
 use ihe_iti::pixm::source::error::SourceError as FeedError;
 use secrecy::ExposeSecret;
@@ -403,55 +403,49 @@ impl IdentitySource {
         if let Some(found) = self.cache.as_ref().and_then(|cache| cache.get(source)) {
             return Ok(found);
         }
-        let changes = self.cache.as_ref().map(PseudonymCache::changes);
-        let person = self.asked(source, on_behalf).await?;
-        if let (Some(cache), Some(changes)) = (&self.cache, changes) {
-            cache.put(changes, source, &person);
-        }
-        Ok(person)
-    }
-
-    /// Returns the pseudonym the identity source already holds for the patient
-    /// `source` names, `None` when it knows the patient and names none.
-    ///
-    /// The query names no `targetSystem`, so it asks for what is known and
-    /// requests no pseudonym (`PIXm` 3.1.0 §2:3.83.4.1.2.2). The cache is
-    /// neither read nor filled.
-    ///
-    /// # Errors
-    /// Returns the errors of [`IdentitySource::pseudonym`].
-    pub async fn held(
-        &self,
-        source: &SourceIdentifier,
-        on_behalf: &OnBehalfOf,
-    ) -> Result<Option<PersonId>, PseudonymError> {
-        let found = self.cross_referenced(source, &[], on_behalf).await?;
-        self.one_pseudonym(&found)
-    }
-
-    /// Asks the identity source for the pseudonym of `source` over ITI-83.
-    async fn asked(
-        &self,
-        source: &SourceIdentifier,
-        on_behalf: &OnBehalfOf,
-    ) -> Result<PersonId, PseudonymError> {
-        let targets = std::slice::from_ref(&self.pseudonym_domain);
-        let found = self.cross_referenced(source, targets, on_behalf).await?;
-        self.one_pseudonym(&found)?
+        // NOTE: PIXm 3.1.0 §2:3.83.4.1.2.2 leaves open whether a question about a named domain makes
+        // an identifier in it; FerroPIX does, so whoever writes a record names the domain.
+        let named = std::slice::from_ref(&self.pseudonym_domain);
+        self.asked(source, named, on_behalf)
+            .await?
             .ok_or_else(|| PseudonymError::NotOne {
-                domain: self.pseudonym_domain.as_str().to_owned(),
+                domain: self.pseudonym_domain().to_owned(),
                 count: 0,
             })
     }
 
-    /// Returns what the identity source holds for the patient `source` names
-    /// in the domains `targets`, or in every domain when it names none.
-    async fn cross_referenced(
+    /// Asks the identity source which pseudonym the patient `source` names
+    /// has already, `None` for a patient who has none.
+    ///
+    /// The question names no domain (`targetSystem` is optional, `PIXm` 3.1.0
+    /// §2:3.83.4.1.2.2), so an identity source that makes a pseudonym for
+    /// whoever asks in its domain makes none for a lookup. What the answer
+    /// holds of the other domains is dropped.
+    ///
+    /// # Errors
+    /// Returns the errors of [`IdentitySource::pseudonym`], and
+    /// [`PseudonymError::NotOne`] for several pseudonyms alone.
+    pub async fn recorded(
+        &self,
+        source: &SourceIdentifier,
+        on_behalf: &OnBehalfOf,
+    ) -> Result<Option<PersonId>, PseudonymError> {
+        if let Some(found) = self.cache.as_ref().and_then(|cache| cache.get(source)) {
+            return Ok(Some(found));
+        }
+        self.asked(source, &[], on_behalf).await
+    }
+
+    /// Asks the identity source over ITI-83 for the identifiers `source` has
+    /// in `targets`, or in every domain when it is empty, and returns the
+    /// pseudonym among them, which the cache then holds.
+    async fn asked(
         &self,
         source: &SourceIdentifier,
         targets: &[TargetSystem],
         on_behalf: &OnBehalfOf,
-    ) -> Result<CrossReferences, PseudonymError> {
+    ) -> Result<Option<PersonId>, PseudonymError> {
+        let changes = self.cache.as_ref().map(PseudonymCache::changes);
         let answer = self
             .pixm
             .cross_reference(source, targets, on_behalf, self.timeout)
@@ -467,24 +461,23 @@ impl IdentitySource {
                 system: source.system().to_owned(),
             });
         };
-        Ok(found)
-    }
-
-    /// Returns the one pseudonym `found` holds, `None` when it holds none.
-    fn one_pseudonym(&self, found: &CrossReferences) -> Result<Option<PersonId>, PseudonymError> {
         let domain = self.pseudonym_domain.as_str();
         let mut held = found.in_domain(domain);
-        let Some(pseudonym) = held.next() else {
-            return Ok(None);
+        let pseudonym = match (held.next(), held.next()) {
+            (Some(pseudonym), None) => pseudonym,
+            (None, _) => return Ok(None),
+            (Some(_), Some(_)) => {
+                return Err(PseudonymError::NotOne {
+                    domain: domain.to_owned(),
+                    count: found.in_domain(domain).count(),
+                });
+            }
         };
-        if held.next().is_some() {
-            return Err(PseudonymError::NotOne {
-                domain: domain.to_owned(),
-                count: found.in_domain(domain).count(),
-            });
+        let person = PersonId::new(domain, pseudonym.value().expose_secret())
+            .map_err(PseudonymError::Subject)?;
+        if let (Some(cache), Some(changes)) = (&self.cache, changes) {
+            cache.put(changes, source, &person);
         }
-        PersonId::new(domain, pseudonym.value().expose_secret())
-            .map(Some)
-            .map_err(PseudonymError::Subject)
+        Ok(Some(person))
     }
 }

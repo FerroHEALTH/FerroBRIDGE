@@ -125,7 +125,7 @@ impl Resolve for Known {
         let system = source.system().to_owned();
         let digest = ingest.store.digest(NUMBER, source.value().expose_secret());
         let identity = ingest.settings.subject.identity();
-        let person = match identity.held(&source, &ingest.on_behalf).await {
+        let person = match identity.recorded(&source, &ingest.on_behalf).await {
             Ok(Some(person)) => Asked::Held(person),
             Ok(None) => Asked::Unnamed { system, digest },
             Err(PseudonymError::NotFound { system }) => Asked::Unknown { system, digest },
