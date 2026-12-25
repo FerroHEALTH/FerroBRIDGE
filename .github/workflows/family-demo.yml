@@ -141,7 +141,7 @@ jobs:
       # What a person who downloads the release does: the commands of the book's
       # page, on the same image.
       - name: Stop the demo
-        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         run: bash e2e/family/run.sh down
       - name: The HL7 v2 quickstart runs as its page shows it
         if: ${{ !cancelled() }}
