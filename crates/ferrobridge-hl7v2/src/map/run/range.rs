@@ -11,15 +11,15 @@
 //! own design.
 //!
 //! R4 counts both ends of a `Range` in, so a range such as "<5.0" says with an
-//! extension that its limit is outside it ([`LIMIT_EXCLUDED`]).
+//! extension that its limit is not included (`LIMIT_INCLUDED`).
 
 use std::collections::BTreeMap;
 
 use fhir_types::codec::{Number, Value};
 
-/// The extension on a `referenceRange` whose one limit is not in the range, as
-/// in "<5.0". Our own, for R4 `Range` has no place for it.
-const LIMIT_EXCLUDED: &str = "https://ferrobridge.eu/fhir/StructureDefinition/limit-excluded";
+/// The extension that says whether the one limit of a `referenceRange` is in the
+/// range, `false` for "<5.0". Our own, for R4 `Range` has no place for it.
+const LIMIT_INCLUDED: &str = "https://ferrobridge.eu/fhir/StructureDefinition/limit-included";
 
 /// The parts of a result's quantity that its bounds share.
 const UNIT: [&str; 3] = ["unit", "system", "code"];
@@ -123,9 +123,9 @@ fn read(element: &mut BTreeMap<String, Value>) -> usize {
                 Value::Array(vec![Value::Object(BTreeMap::from([
                     (
                         String::from("url"),
-                        Value::String(String::from(LIMIT_EXCLUDED)),
+                        Value::String(String::from(LIMIT_INCLUDED)),
                     ),
-                    (String::from("valueBoolean"), Value::Bool(true)),
+                    (String::from("valueBoolean"), Value::Bool(false)),
                 ]))]),
             );
         }
@@ -287,8 +287,8 @@ mod tests {
         assert_eq!(
             concat!(
                 r#"{"component":[{"referenceRange":[{"extension":[{"url":"#,
-                r#""https://ferrobridge.eu/fhir/StructureDefinition/limit-excluded","#,
-                r#""valueBoolean":true}],"low":{"value":0.5},"text":">0.5"}],"#,
+                r#""https://ferrobridge.eu/fhir/StructureDefinition/limit-included","#,
+                r#""valueBoolean":false}],"low":{"value":0.5},"text":">0.5"}],"#,
                 r#""valueQuantity":{"value":1}}],"#,
                 r#""referenceRange":[{"high":{"code":"mmol/L","unit":"mmol/L","value":5.6},"#,
                 r#""low":{"code":"mmol/L","unit":"mmol/L","value":3.5},"text":"3.5-5.6"},"#,

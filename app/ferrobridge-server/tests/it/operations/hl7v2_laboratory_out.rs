@@ -303,8 +303,8 @@ fn range(words: &str, limit: Option<(&str, f64, bool)>) -> Value {
         range[side] = quantity(number, "mmol/L");
         if !included {
             range["extension"] = json!([{
-                "url": "https://ferrobridge.eu/fhir/StructureDefinition/limit-excluded",
-                "valueBoolean": true}]);
+                "url": "https://ferrobridge.eu/fhir/StructureDefinition/limit-included",
+                "valueBoolean": false}]);
         }
     }
     range

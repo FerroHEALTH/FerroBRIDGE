@@ -66,7 +66,7 @@ mappings:
       mappings:
         # NOTE: openEHR RM data_types §DV_ORDERED: `normal_range` is the one normal range of the
         # quantity, and R4 Observation.referenceRange.type assumes the normal range when absent. R4
-        # counts both ends of a Range in, so the face marks a range whose one limit is outside it.
+        # counts both ends of a Range in, so the face says of a range whether its one limit is in it.
         - name: "quantityRange"
           unidirectional: "fhir->openehr"
           with:
@@ -93,45 +93,36 @@ mappings:
                       with:
                         fhir: "high"
                         openehr: "value/normal_range/upper"
-                    - name: "limitExcluded"
+                    - name: "lowLimit"
                       with:
                         fhir: "$fhirRoot"
                         openehr: "$openehrRoot"
                         type: "NONE"
                       fhirCondition:
                         targetRoot: "$fhirRoot"
-                        targetAttribute: "extension('https://ferrobridge.eu/fhir/StructureDefinition/limit-excluded').value"
+                        targetAttribute: "low"
                         operator: "not empty"
                       followedBy:
                         mappings:
-                          - name: "above"
+                          - name: "included"
                             with:
-                              fhir: "$fhirRoot"
-                              openehr: "$openehrRoot"
-                              type: "NONE"
-                            fhirCondition:
-                              targetRoot: "$fhirRoot"
-                              targetAttribute: "low"
-                              operator: "not empty"
-                            manual:
-                              - name: "lowExcluded"
-                                openehr:
-                                  - path: "value/normal_range/lower_included"
-                                    value: "false"
-                          - name: "below"
+                              fhir: "extension('https://ferrobridge.eu/fhir/StructureDefinition/limit-included').value.as(Boolean)"
+                              openehr: "value/normal_range/lower_included"
+                    - name: "highLimit"
+                      with:
+                        fhir: "$fhirRoot"
+                        openehr: "$openehrRoot"
+                        type: "NONE"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "high"
+                        operator: "not empty"
+                      followedBy:
+                        mappings:
+                          - name: "included"
                             with:
-                              fhir: "$fhirRoot"
-                              openehr: "$openehrRoot"
-                              type: "NONE"
-                            fhirCondition:
-                              targetRoot: "$fhirRoot"
-                              targetAttribute: "high"
-                              operator: "not empty"
-                            manual:
-                              - name: "highExcluded"
-                                openehr:
-                                  - path: "value/normal_range/upper_included"
-                                    value: "false"
+                              fhir: "extension('https://ferrobridge.eu/fhir/StructureDefinition/limit-included').value.as(Boolean)"
+                              openehr: "value/normal_range/upper_included"
               # NOTE: openEHR RM data_types §DV_ORDERED: `normal_status` is a code of the openEHR code set
               # normal_statuses, whose codes are those HL7 has for the same flags. The flag as sent is in
               # at0004.
@@ -360,45 +351,36 @@ mappings:
                       with:
                         fhir: "high"
                         openehr: "value/normal_range/upper"
-                    - name: "limitExcluded"
+                    - name: "lowLimit"
                       with:
                         fhir: "$fhirRoot"
                         openehr: "$openehrRoot"
                         type: "NONE"
                       fhirCondition:
                         targetRoot: "$fhirRoot"
-                        targetAttribute: "extension('https://ferrobridge.eu/fhir/StructureDefinition/limit-excluded').value"
+                        targetAttribute: "low"
                         operator: "not empty"
                       followedBy:
                         mappings:
-                          - name: "above"
+                          - name: "included"
                             with:
-                              fhir: "$fhirRoot"
-                              openehr: "$openehrRoot"
-                              type: "NONE"
-                            fhirCondition:
-                              targetRoot: "$fhirRoot"
-                              targetAttribute: "low"
-                              operator: "not empty"
-                            manual:
-                              - name: "lowExcluded"
-                                openehr:
-                                  - path: "value/normal_range/lower_included"
-                                    value: "false"
-                          - name: "below"
+                              fhir: "extension('https://ferrobridge.eu/fhir/StructureDefinition/limit-included').value.as(Boolean)"
+                              openehr: "value/normal_range/lower_included"
+                    - name: "highLimit"
+                      with:
+                        fhir: "$fhirRoot"
+                        openehr: "$openehrRoot"
+                        type: "NONE"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "high"
+                        operator: "not empty"
+                      followedBy:
+                        mappings:
+                          - name: "included"
                             with:
-                              fhir: "$fhirRoot"
-                              openehr: "$openehrRoot"
-                              type: "NONE"
-                            fhirCondition:
-                              targetRoot: "$fhirRoot"
-                              targetAttribute: "high"
-                              operator: "not empty"
-                            manual:
-                              - name: "highExcluded"
-                                openehr:
-                                  - path: "value/normal_range/upper_included"
-                                    value: "false"
+                              fhir: "extension('https://ferrobridge.eu/fhir/StructureDefinition/limit-included').value.as(Boolean)"
+                              openehr: "value/normal_range/upper_included"
 
   # NOTE: FHIRconnect DV_PROPORTION.adoc pairs the two numbers of a Ratio and leaves `type` to a
   # manual; RM data_types PROPORTION_KIND: 0 is pk_ratio, "numerator and denominator may be any
