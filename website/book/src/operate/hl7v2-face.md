@@ -851,7 +851,8 @@ acknowledged, and the connection closes, within the same
 
 ## What a site needs before a message is stored
 
-These messages are stored with no mapping of your own. Their shipped sets run when
+[Your first HL7 v2 message](../tutorials/first-hl7v2-message.md) shows the whole way on
+one machine. These messages are stored with no mapping of your own. Their shipped sets run when
 `[hl7v2]` is on and `[mappings]` names no set and no directory:
 
 | Message | Set |

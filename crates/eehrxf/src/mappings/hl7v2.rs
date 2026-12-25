@@ -15,7 +15,10 @@ use super::{File, Project};
 pub const LABORATORY: Project = Project {
     directory: "hl7v2-laboratory",
     contexts: &["ferrobridge_hl7v2_laboratory.context"],
-    searches: &[],
+    searches: &[shipped!(
+        "hl7v2-laboratory",
+        "ferrobridge_hl7v2_laboratory.search.yml"
+    )],
     files: &[
         shipped!(
             "hl7v2-laboratory",
