@@ -155,14 +155,15 @@ fn settings() -> Settings {
     )
 }
 
-/// Returns the synthetic `Condition` of the testkit, claiming `profile`.
+/// Returns the synthetic `Condition` of the testkit, claiming `profile`, with
+/// no status: the synthetic mappings give one no place, so a run refuses it.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 fn condition(profile: &str) -> Result<serde_json::Value, Box<dyn Error>> {
     let mut parsed: serde_json::Value =
-        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)?;
+        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION_PLAIN)?;
     if let Some(object) = parsed.as_object_mut() {
         object.insert(
             String::from("meta"),

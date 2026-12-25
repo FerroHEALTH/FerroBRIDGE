@@ -163,6 +163,33 @@ record, and what the run declared lost comes back beside the composition as
 an `OperationOutcome`. `ReceivedComposition::model` is the composition as the
 RM model holds it.
 
+### An entry that is left out
+
+R4 lets no receiver ignore a modifier
+([conformance rules](https://hl7.org/fhir/R4/conformance-rules.html#isModifier)).
+An entry the composition would hold as something else than it says, such as a
+cancelled order whose template has no place for a status, is therefore left
+out of the composition, and the rest of the document is stored. The outcome
+and the feeder audit name it by its place in the Bundle. For a patient
+summary, a discharge report, a laboratory report and an imaging report the
+composition's comment tells the reader as well, with the element and never
+its value:
+`MedicationRequest left out for its status (Bundle.entry[7])`.
+
+- A status a reader assumes when there is none keeps its entry in: an
+  `active` medicine, a `final` or `corrected` result, a `confirmed` diagnosis.
+- `unknown` keeps its entry in for an order, a statement and a result. A
+  procedure, an administration and a dispense of `unknown` status are left
+  out, because openEHR would record them as carried out.
+- An order whose medicine has no name is left out: a `Medication` may state its
+  ingredient or form alone.
+- The document is refused when the element is of its `Composition` or of
+  something only the `Composition` holds. A `preliminary` patient summary is.
+
+No specification says what a receiver of a document does with one entry of
+it: our own design. The published example documents of the four guides are
+received in the test suite, with the exact list of what is left out of each.
+
 ## Information a person inserted
 
 Art 5 asks that information a person, or their representative of Art 4(2),

@@ -24,7 +24,7 @@
 //! `FEEDER_AUDIT_DETAILS`), beside the original content that keeps it. Where
 //! the project's template has a composition-level comment
 //! ([`crate::mappings::Project::note`]), the same paths are written there as
-//! well, in the `other_context` a clinician reading the record sees (EHR IM,
+//! well, an entry that was left out with the element it was left out for, in the `other_context` a clinician reading the record sees (EHR IM,
 //! `EVENT_CONTEXT.other_context`).
 
 #![expect(
@@ -37,12 +37,11 @@ use std::fmt;
 use fhir_types::codec::Value;
 use fhir_types::r4::bundle::Bundle;
 use fhir_types::r4::operation_outcome::{OperationOutcome, OperationOutcomeIssue};
-use fhir_types::r4::schema::SCHEMAS;
+use fhirconnect::engine::outcome::{Loss, Warning};
 use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
-use fhirconnect::operations::contract::ToOpenehrRequest;
 use fhirconnect::operations::error::OperationError;
-use fhirconnect::operations::run;
+use fhirconnect::operations::issues::of_warnings;
 use fhirconnect::operations::run::Settings;
 use openehr_base::containers::NonEmptyVec;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
@@ -66,6 +65,9 @@ use crate::mappings::Note;
 use crate::receive::ReceivedDocument;
 use crate::receive::ReceivedResources;
 use crate::receive::accounted;
+use crate::receive::meaning;
+use crate::receive::meaning::LeftOut;
+use crate::receive::meaning::Run;
 
 /// The media type of FHIR JSON (<https://hl7.org/fhir/R4/json.html>), the
 /// `DV_PARSABLE.formalism` the original document is kept under.
@@ -170,7 +172,13 @@ impl Mapping {
     /// When the shipped project declares a composition-level comment
     /// ([`crate::mappings::Project::note`]), one comment opening with
     /// [`COMMENT_LEAD`] names the same paths in the composition's
-    /// `other_context`, where the record's reader sees it.
+    /// `other_context`, where the record's reader sees it. For a project that
+    /// accounts for no element it names the entries left out alone.
+    ///
+    /// An entry that would be stored as something else than it says, such as a
+    /// cancelled medicine whose status has no place in the template, is left
+    /// out and named by its place in the Bundle. The document is refused when
+    /// that resource is the one the composition is made of.
     ///
     /// # Errors
     ///
@@ -224,29 +232,47 @@ impl Mapping {
         original: &str,
         settings: &Settings,
     ) -> Result<ReceivedComposition, ReceiveMappingError> {
-        let request =
-            ToOpenehrRequest::new(bundle.clone()).with_template_id(self.template().clone());
-        let transformed = run::to_openehr_with_warnings(
+        let Run {
+            transformed,
+            left_out,
+        } = meaning::run(
             self.programs(),
-            &SCHEMAS,
             &Seams::default().with_references(&NoReferences),
             settings,
-            &request,
+            bundle,
+            self.template(),
         )
         .map_err(|source| ReceiveMappingError::Run {
             source: Box::new(source),
         })?;
         let received: Value = serde_json::from_str(original)
             .map_err(|source| ReceiveMappingError::Original { source })?;
-        let not_carried = accounted::not_carried(
+        let accounted = self.accounted();
+        let mut not_carried: Vec<OperationOutcomeIssue> =
+            left_out.iter().map(LeftOut::issue).collect();
+        not_carried.extend(accounted::not_carried(
             &received,
-            self.accounted(),
+            accounted,
             self.followed(),
             transformed.reads(),
-        );
+        ));
+        // A project that accounts for its elements says which a reader is told of, each at its
+        // place. For any other the run tells every element it left out.
+        let (unstored, declared): (Vec<Warning>, Vec<Warning>) = transformed
+            .warnings()
+            .iter()
+            .cloned()
+            .partition(|warning| matches!(warning.loss(), Loss::NotStored));
+        if accounted.is_empty() {
+            not_carried.extend(
+                of_warnings(&unstored)
+                    .into_iter()
+                    .flat_map(|outcome| outcome.issue),
+            );
+        }
         let lost = lost_paths(&not_carried);
+        let mut outcome = of_warnings(&declared);
         let response = transformed.into_response();
-        let mut outcome = response.outcome().cloned();
         if !not_carried.is_empty() {
             outcome
                 .get_or_insert_with(OperationOutcome::default)
@@ -266,15 +292,7 @@ impl Mapping {
                 originating_system_item_ids: None,
                 feeder_system_item_ids: None,
                 original_content: None,
-                originating_system_audit: Box::new(FeederAuditDetails {
-                    system_id: settings.device().to_owned(),
-                    location: None,
-                    subject: None,
-                    provider: None,
-                    time: None,
-                    version_id: None,
-                    other_details: None,
-                }),
+                originating_system_audit: Box::new(handled_by(settings.device())),
                 feeder_system_audit: None,
             })
         });
@@ -282,17 +300,9 @@ impl Mapping {
             return Err(ReceiveMappingError::OriginalTaken);
         }
         if !lost.is_empty() {
-            let feeder = audit.feeder_system_audit.get_or_insert_with(|| {
-                Box::new(FeederAuditDetails {
-                    system_id: settings.device().to_owned(),
-                    location: None,
-                    subject: None,
-                    provider: None,
-                    time: None,
-                    version_id: None,
-                    other_details: None,
-                })
-            });
+            let feeder = audit
+                .feeder_system_audit
+                .get_or_insert_with(|| Box::new(handled_by(settings.device())));
             if feeder.other_details.is_some() {
                 return Err(ReceiveMappingError::DeclarationTaken);
             }
@@ -304,10 +314,11 @@ impl Mapping {
             value: original.to_owned(),
             formalism: FHIR_JSON.to_owned(),
         })));
+        let told = told(&left_out, &lost, accounted.is_empty());
         if let Some(note) = self.note()
-            && !lost.is_empty()
+            && !told.is_empty()
         {
-            comment(&mut composition, &note, &lost)?;
+            comment(&mut composition, &note, &told)?;
         }
         let canonical = serde_json::to_string(&composition)
             .map_err(|source| ReceiveMappingError::Encode { source })?;
@@ -318,6 +329,19 @@ impl Mapping {
             outcome,
             not_carried: lost,
         })
+    }
+}
+
+/// The details of the system `device` alone, which handled the received item.
+fn handled_by(device: &str) -> FeederAuditDetails {
+    FeederAuditDetails {
+        system_id: device.to_owned(),
+        location: None,
+        subject: None,
+        provider: None,
+        time: None,
+        version_id: None,
+        other_details: None,
     }
 }
 
@@ -335,6 +359,22 @@ fn lost_paths(issues: &[OperationOutcomeIssue]) -> Vec<String> {
         }
     }
     lost
+}
+
+/// What the comment tells the composition's reader: each entry of `left_out`
+/// with the reason, and each other element of `lost`.
+///
+/// A project that accounts for no element of its own (`unaccounted`) would tell
+/// every detail the run left unread, so its comment tells the entries alone
+/// and the feeder audit names the rest. No specification governs this: our own
+/// design.
+fn told(left_out: &[LeftOut], lost: &[String], unaccounted: bool) -> Vec<String> {
+    let mut told: Vec<String> = left_out.iter().map(LeftOut::words).collect();
+    if !unaccounted {
+        let places: Vec<String> = left_out.iter().map(LeftOut::at).collect();
+        told.extend(lost.iter().filter(|path| !places.contains(path)).cloned());
+    }
+    told
 }
 
 /// The declaration of the elements `lost` names, an `ITEM_TREE` of one
@@ -362,17 +402,17 @@ fn declaration(lost: &[String]) -> Result<ItemStructure, ReceiveMappingError> {
 }
 
 /// Writes the comment `note` declares into `composition`'s
-/// `context/other_context`, naming each element of `lost` by its FHIRPath.
+/// `context/other_context`, holding what `told` says.
 fn comment(
     composition: &mut Composition,
     note: &Note,
-    lost: &[String],
+    told: &[String],
 ) -> Result<(), ReceiveMappingError> {
     let element: Item = serde_json::from_value(serde_json::json!({
         "_type": "ELEMENT",
         "name": {"_type": "DV_TEXT", "value": note.element_name},
         "archetype_node_id": note.element,
-        "value": {"_type": "DV_TEXT", "value": format!("{COMMENT_LEAD}{}", lost.join("; "))},
+        "value": {"_type": "DV_TEXT", "value": format!("{COMMENT_LEAD}{}", told.join("; "))},
     }))
     .map_err(|source| ReceiveMappingError::Encode { source })?;
     let context = composition

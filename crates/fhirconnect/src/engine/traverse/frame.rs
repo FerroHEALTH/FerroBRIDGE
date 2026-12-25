@@ -45,16 +45,21 @@ impl<T: Table + ?Sized> Run<'_, T> {
         (occurrence, elements): (&Occurrence, &[RmPosition]),
     ) {
         let location = self.locate_targets(fhir, occurrence, None);
-        let level = fhir.map_or(self.references.len(), FhirTarget::level);
-        let reference = level
-            .checked_sub(1)
-            .and_then(|outer| self.references.get(outer))
-            .cloned();
+        let reference = self.reached_through(fhir);
         self.arrivals.begin(
             (String::from(writer), elements.to_vec()),
             reference,
             location,
         );
+    }
+
+    /// Returns the literal reference the run reached the resource of `fhir`
+    /// through, or that of the current one for a mapping that reads none.
+    pub(super) fn reached_through(&self, fhir: Option<&FhirTarget>) -> Option<String> {
+        fhir.map_or(self.references.len(), FhirTarget::level)
+            .checked_sub(1)
+            .and_then(|outer| self.references.get(outer))
+            .cloned()
     }
 
     /// Warns of each one-way row a cell took for `mapping` at `occurrence`.

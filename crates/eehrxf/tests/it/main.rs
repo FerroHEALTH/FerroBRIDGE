@@ -66,6 +66,9 @@ mod eps_dose_steps;
 mod eps_mapped;
 #[cfg(test)]
 #[cfg(all(feature = "openehr", feature = "patient-summary"))]
+mod eps_medicine;
+#[cfg(test)]
+#[cfg(all(feature = "openehr", feature = "patient-summary"))]
 mod eps_sections;
 #[cfg(test)]
 #[cfg(all(
@@ -144,6 +147,15 @@ mod property;
 #[cfg(test)]
 #[cfg(feature = "fhir-r4")]
 mod receive;
+#[cfg(test)]
+#[cfg(all(
+    feature = "openehr",
+    feature = "patient-summary",
+    feature = "laboratory",
+    feature = "discharge",
+    feature = "imaging"
+))]
+mod received_examples;
 #[cfg(test)]
 mod refusals;
 #[cfg(test)]

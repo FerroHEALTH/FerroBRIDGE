@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The careflow steps of a dose in the patient summary: one given, one begun
+//! The careflow steps of a vaccination in the patient summary: one given, one begun
 //! and stopped, and one never given.
 
 #![expect(
@@ -15,8 +15,8 @@ use eehrxf::receive::conform::check_resource;
 use fhir_types::codec::{Json, Value};
 
 use super::eps_mapped::{
-    IMMUNISATIONS, IMMUNIZATION_EU_CORE, IMMUNIZATIONS, MEDICATION_SUMMARY, MEDICATIONS, MEDICINE,
-    VACCINE, administered, call, composition, run, section, section_entries, summary,
+    IMMUNISATIONS, IMMUNIZATION_EU_CORE, IMMUNIZATIONS, VACCINE, administered, call, composition,
+    run, section, section_entries, summary,
 };
 use super::support::vendored;
 
@@ -57,25 +57,5 @@ fn a_dose_given_in_part_and_one_never_given_are_told_apart() -> Result<(), Box<d
         );
         check_resource(&vendored(IMMUNIZATION_EU_CORE)?, "Immunization", &object)?;
     }
-    Ok(())
-}
-
-#[test]
-fn a_medicine_withheld_is_a_statement_not_taken() -> Result<(), Box<dyn Error>> {
-    let withheld = administered(MEDICINE)
-        .replace("at0006", "at0018")
-        .replace("Dose administered", "Dose administration omitted");
-    let resources = run(
-        &summary()?,
-        &composition(&[section(MEDICATION_SUMMARY, &[withheld])]),
-        call("Patient/synthetic-subject", "Device/gateway"),
-    )?;
-    let statements = section_entries(&resources, MEDICATIONS)?;
-    let object = Json::to_json(*statements.first().ok_or("the statement")?)?;
-    assert_eq!(
-        Some(&Value::String("not-taken".into())),
-        object.get("status"),
-        "a dose withheld keeps the active state, and the patient did not take it"
-    );
     Ok(())
 }

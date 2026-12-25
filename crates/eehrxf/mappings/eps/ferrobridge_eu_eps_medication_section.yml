@@ -70,8 +70,11 @@ mappings:
                   openehr: "$openehrRoot"
                 slotArchetype: "INSTRUCTION.medication_order.v3.MedicationStatement"
 
+  # A received statement becomes an order alone, whose summary holds each status. An action records a
+  # step that was carried out, which a statement does not name.
   - name: "actions"
     extension: "add"
+    unidirectional: "openEHR->fhir"
     with:
       fhir: "entry"
       openehr: "$archetype/items[openEHR-EHR-ACTION.medication.v1]"

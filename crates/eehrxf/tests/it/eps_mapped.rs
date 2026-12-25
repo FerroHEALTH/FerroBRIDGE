@@ -63,7 +63,7 @@ pub(crate) const MEDICATIONS: &str = "10160-0";
 pub(crate) const IMMUNIZATIONS: &str = "11369-6";
 
 /// The EPS profile of a medication summary entry.
-const MEDICATION_STATEMENT: &str =
+pub(crate) const MEDICATION_STATEMENT: &str =
     "http://hl7.eu/fhir/eps/StructureDefinition/MedicationStatement-eu-eps";
 
 /// The EU core profile of an immunisations entry.

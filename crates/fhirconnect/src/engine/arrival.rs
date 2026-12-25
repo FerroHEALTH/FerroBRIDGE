@@ -29,6 +29,14 @@ impl Arrival {
         self.reference.as_deref()
     }
 
+    /// Returns this arrival reached through the reference `reference`.
+    pub(super) fn through(&self, reference: String) -> Self {
+        Self {
+            reference: Some(reference),
+            location: self.location.clone(),
+        }
+    }
+
     /// Returns where the element is, and the openEHR node it went to.
     #[must_use]
     pub const fn location(&self) -> &Location {

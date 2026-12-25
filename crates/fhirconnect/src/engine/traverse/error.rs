@@ -238,6 +238,11 @@ pub enum EngineError {
         mapping: String,
         /// The node the template requires.
         node: String,
+        /// The FHIRPath of the element the mapping reads, when it reads one.
+        element: Option<String>,
+        /// The literal reference the run reached that element's resource
+        /// through, `None` for the resource the run mapped.
+        reference: Option<String>,
     },
     /// A slot chain enters one model mapping more often than
     /// [`crate::resolve::program::SLOT_DEPTH_LIMIT`] admits.

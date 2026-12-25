@@ -16,6 +16,7 @@
 //! which [`settled::settled`] tells. No specification governs it: our own
 //! design.
 
+pub mod bundled;
 pub mod settled;
 
 use fhir_types::codec::Object;
@@ -85,6 +86,20 @@ const AS_MISSING: [(&str, &str, &[&str]); 7] = [
     ("ContactPoint", "use", &["home", "work", "mobile"]),
 ];
 
+/// The statuses of a thing or a document that say it can be used, by its type.
+///
+/// Such a `status` is a modifier for its other codes, `entered-in-error` among
+/// them, and says nothing about the patient: a medicine that is on the market,
+/// a report that is final. A reader takes the same from a missing one (no
+/// specification governs this: our own design).
+const USABLE: [(&str, &[&str]); 5] = [
+    ("Composition", &["final", "amended"]),
+    ("Device", &["active"]),
+    ("ImagingStudy", &["available"]),
+    ("Medication", &["active"]),
+    ("Specimen", &["available"]),
+];
+
 /// The members of a resource that say nothing about the patient: what it is,
 /// where it came from, its rendering for a reader, and the patient, whom the
 /// caller resolves before a run.
@@ -117,6 +132,11 @@ pub struct Missing {
 }
 
 impl Missing {
+    /// Returns this element named by `path`.
+    pub(super) fn named(self, path: String) -> Self {
+        Self { path, ..self }
+    }
+
     /// Returns what its loss means.
     #[must_use]
     pub const fn weight(&self) -> Weight {
@@ -323,7 +343,7 @@ impl Walk<'_> {
             return;
         }
         let reached = self.held.iter().any(|held| covers(path, held));
-        if weighs(member, path)
+        if (weighs(member, path) || limits_substitution(value, path))
             && !as_missing(owner, member, value)
             && (!reached || half_a_quantity(value, member.kind, path, &arrived))
         {
@@ -368,9 +388,14 @@ fn as_missing(owner: &str, member: &Member, value: &Value) -> bool {
         Value::Bool(truth) => truth.to_string(),
         _ => return false,
     };
-    AS_MISSING.iter().any(|(kind, element, values)| {
-        *kind == owner && *element == member.field.name && values.contains(&text.as_str())
-    })
+    let usable = member.field.name == "status"
+        && USABLE
+            .iter()
+            .any(|(kind, values)| *kind == owner && values.contains(&text.as_str()));
+    usable
+        || AS_MISSING.iter().any(|(kind, element, values)| {
+            *kind == owner && *element == member.field.name && values.contains(&text.as_str())
+        })
 }
 
 /// Whether the loss of the element `member` at `path` changes what the
@@ -391,6 +416,17 @@ fn weighs(member: &Member, path: &str) -> bool {
         && ABOUT
             .iter()
             .any(|(about, elements)| *about == resource && elements.contains(&name.as_str()))
+}
+
+/// Whether `value` at `path` limits what may be dispensed in place of the
+/// medicine.
+///
+/// R4 labels `substitution.allowed[x]` a modifier "because whether
+/// substitution is allow or not, it cannot be ignored", though its definition
+/// carries no `isModifier`, and says "If nothing is specified substitution may
+/// be done". So a plain permission alone says what a missing one says.
+fn limits_substitution(value: &Value, path: &str) -> bool {
+    path == "MedicationRequest.substitution.allowed" && *value != Value::Bool(true)
 }
 
 /// Returns the name the definition gives the element `member` names, a choice
@@ -535,6 +571,51 @@ pub(super) mod tests {
                 &["ServiceRequest.code", "ServiceRequest.occurrence"]
             ))
         );
+    }
+
+    #[test]
+    fn a_forbidden_substitution_that_reached_nothing_is_another_meaning() {
+        let missing = |allowed: &str| {
+            let sent = format!(
+                r#"{{"resourceType":"MedicationRequest","medicationCodeableConcept":{{"text":"a"}},
+                    "substitution":{{{allowed}}}}}"#
+            );
+            found(&sent, &["MedicationRequest.medication"])
+        };
+        let element = "MedicationRequest.substitution.allowed";
+        for limits in [
+            r#""allowedBoolean":false"#,
+            r#""allowedCodeableConcept":{"coding":[{"code":"N"}]}"#,
+        ] {
+            assert_eq!(
+                vec![(Weight::Meaning, element)],
+                paths(&missing(limits)),
+                "{limits}"
+            );
+        }
+        assert_eq!(
+            vec![(Weight::Detail, element)],
+            paths(&missing(r#""allowedBoolean":true"#)),
+            "a missing one permits it too"
+        );
+    }
+
+    #[test]
+    fn a_medicine_on_the_market_says_no_more_than_one_without_a_status() {
+        for (status, weight) in [
+            ("active", Weight::Detail),
+            ("inactive", Weight::Meaning),
+            ("entered-in-error", Weight::Meaning),
+        ] {
+            let sent = format!(
+                r#"{{"resourceType":"Medication","code":{{"text":"a"}},"status":"{status}"}}"#
+            );
+            assert_eq!(
+                vec![(weight, "Medication.status")],
+                paths(&found(&sent, &["Medication.code"])),
+                "{status}"
+            );
+        }
     }
 
     #[test]
