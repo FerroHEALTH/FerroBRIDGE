@@ -55,13 +55,23 @@ use crate::terminology::walk::Unwalkable;
 // NOTE: no specification governs this: our own design, a URI under a domain Cadasto B.V. holds.
 pub const ARCHETYPE_LOCAL: &str = "https://ferrobridge.eu/fhir/CodeSystem/archetype-local/";
 
-/// The openEHR terminology identifiers this crate maps, each with the FHIR
-/// system URI of [`ehn`] it names.
+/// The openEHR terminology identifiers this crate knows without asking, each
+/// with the FHIR system URI of [`ehn`] it names.
 ///
-/// Each identifier is one the openEHR texts give: `SNOMED-CT` and `LOINC`
-/// from the UMLS table of the Support IM, and `ICD10`, the WHO
-/// classification, from the Identification Package of BASE 1.1.0, which
-/// also says `ICD10AM` is a distinct terminology, so it is not mapped.
+/// Two published texts fix each row, so it identifies one code system and
+/// maps no code; a document written with no terminology server keeps the
+/// system of its codes by it.
+///
+/// - The name: `SNOMED-CT` and `LOINC` stand in the UMLS table of the openEHR
+///   Support IM (RM Release 1.1.0, Terminology Package, Terminology
+///   Identifiers), and `ICD10`, the WHO classification, in BASE Release 1.1.0,
+///   Base Types, Identification Package. That text calls `ICD10AM` a distinct
+///   terminology, so it is not here.
+/// - The system: the eHealth Network Guidelines on Patient Summary, Release
+///   3.4, §4, prefer the three; FHIR R4 gives their addresses
+///   (<https://hl7.org/fhir/R4/terminologies-systems.html>).
+///
+/// Any other name stays as the record has it and is reported.
 pub const OPENEHR_NAMES: [(&str, &str); 3] = [
     ("SNOMED-CT", ehn::SNOMED_CT),
     ("LOINC", ehn::LOINC),
