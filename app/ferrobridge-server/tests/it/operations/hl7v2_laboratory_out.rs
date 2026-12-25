@@ -20,11 +20,11 @@ use super::laboratory::to_fhir_in;
 
 /// The Observations of the report `results` make, stored and read back.
 fn read_back(results: &[Value]) -> Result<Vec<Value>, Box<dyn Error>> {
-    observations(&stored(&bundle(results, json!({}), &[]))?)
+    observations_of(&stored(&bundle(results, json!({}), &[]))?)
 }
 
-/// The Observations `composition` goes out as.
-fn observations(composition: &Value) -> Result<Vec<Value>, Box<dyn Error>> {
+/// The Observations a FHIR read of the report `composition` gives.
+pub(crate) fn observations_of(composition: &Value) -> Result<Vec<Value>, Box<dyn Error>> {
     let answer = to_fhir_in(
         (PROJECT, TEMPLATES, "ferrobridge_laboratory_report.opt"),
         "ferrobridge_hl7v2_laboratory.context",
@@ -260,7 +260,7 @@ fn a_ratio_of_another_application_keeps_what_its_status_says() -> Result<(), Box
             &format!("\"_type\":\"DV_PROPORTION\",\"magnitude_status\":\"{status}\""),
         );
         assert_ne!(text, marked, "the composition holds the ratio");
-        let read = observations(&serde_json::from_str(&marked)?)?;
+        let read = observations_of(&serde_json::from_str(&marked)?)?;
         read.first()
             .cloned()
             .ok_or_else(|| "the result comes back".into())
@@ -280,7 +280,7 @@ fn a_ratio_of_another_application_keeps_what_its_status_says() -> Result<(), Box
         exact.pointer("/valueRatio/numerator/comparator").is_none(),
         "R4 has no comparator for a plain value: {exact}"
     );
-    let several = observations(&serde_json::from_str(
+    let several = observations_of(&serde_json::from_str(
         &stored(&bundle(
             &[result(
                 "",

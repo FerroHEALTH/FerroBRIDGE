@@ -20,6 +20,7 @@ use wiremock::ResponseTemplate;
 
 use super::{CONTROL_ID, Running, face_settings, segments};
 use crate::facade::{EHR_ID, ehr_body};
+use crate::operations::hl7v2_laboratory_out::observations_of;
 
 /// The shipped mappings.
 const PROJECT: &str = concat!(
@@ -263,6 +264,67 @@ async fn a_report_holds_the_specimen_of_its_own_order() -> Result<(), Box<dyn Er
         ],
         kinds,
         "the first report names the blood it was measured in, the second names none: {reports:?}"
+    );
+    Ok(())
+}
+
+// Two ways laboratories send a value that is no plain number: a bound in a numeric field, and a
+// number as text.
+#[tokio::test]
+async fn a_value_with_a_bound_or_as_text_reaches_the_record_whole() -> Result<(), Box<dyn Error>> {
+    let when = "|||||F|||20260925130000+0200";
+    let reports = stored(&[
+        order("FILLED-1"),
+        format!("OBX|1|NM|1988-5^CRP^LN||<5|mg/L{when}"),
+        format!("OBX|2|ST|2093-3^Cholesterol^LN||4.85|mmol/L{when}"),
+    ])
+    .await?;
+    let [report] = reports.as_slice() else {
+        return Err(format!("{} reports, not one", reports.len()).into());
+    };
+    let mut results = Vec::new();
+    nodes(report, "at0001", &mut results);
+    let values: Vec<&Value> = results
+        .iter()
+        .filter(|result| result["_type"] == "ELEMENT")
+        .map(|result| &result["value"])
+        .collect();
+    let [crp, cholesterol] = values.as_slice() else {
+        return Err(format!("{} values, not two: {report}", values.len()).into());
+    };
+    assert_eq!(
+        (Some(5.0), Some("mg/L"), Some("<")),
+        (
+            crp["magnitude"].as_f64(),
+            crp["units"].as_str(),
+            crp["magnitude_status"].as_str()
+        ),
+        "{crp}"
+    );
+    assert_eq!(
+        Some("4.85 mmol/L"),
+        cholesterol["value"].as_str(),
+        "{cholesterol}"
+    );
+    // And read back: what the record holds is what a FHIR reader gets.
+    let observations = observations_of(report)?;
+    let [crp, cholesterol] = observations.as_slice() else {
+        return Err(format!("{} results read back, not two", observations.len()).into());
+    };
+    let quantity = &crp["valueQuantity"];
+    assert_eq!(
+        (Some(5.0), Some("<"), Some("mg/L")),
+        (
+            quantity["value"].as_f64(),
+            quantity["comparator"].as_str(),
+            quantity["unit"].as_str()
+        ),
+        "{crp}"
+    );
+    assert_eq!(
+        Some("4.85 mmol/L"),
+        cholesterol["valueString"].as_str(),
+        "{cholesterol}"
     );
     Ok(())
 }
