@@ -240,7 +240,7 @@ fn inbound(
         &SCHEMAS,
         index,
         &Value::from_serde_json(request),
-        &Seams::default(),
+        &Seams::default().with_references(&NoReferences),
         &laws::defaults(),
         &CallContext::new(),
     )

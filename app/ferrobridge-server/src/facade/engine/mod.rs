@@ -21,6 +21,7 @@ use fhirconnect::engine::origin::Origin;
 use fhirconnect::engine::origin::Party;
 use fhirconnect::engine::origin::SourceItem;
 use fhirconnect::engine::outcome::Outcome;
+use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::seam::identity::IdentitySink;
 use fhirconnect::engine::terminology::Terminology;
@@ -56,6 +57,8 @@ pub const COMPOSER: &str = "FerroBRIDGE";
 /// Every `conceptmap` code is translated through `terminology`, which
 /// [`crate::terminology::Translator::run`] supplies with the codes resolved,
 /// and every party reference resolves through `demographics`.
+/// `document` is all there is: a reference to a resource it does not contain is
+/// a declared loss of the outcome.
 ///
 /// # Errors
 ///
@@ -80,6 +83,7 @@ pub fn inbound(
         origin_of(settings, SourceItem::of(document), None),
         &Seams::default()
             .with_functions(&Library)
+            .with_references(&NoReferences)
             .with_terminology(terminology)
             .with_demographics(demographics),
     )
