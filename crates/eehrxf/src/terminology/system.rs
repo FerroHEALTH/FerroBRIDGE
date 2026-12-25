@@ -215,10 +215,11 @@ pub fn names(resource: &mut Object, kind: &str) -> Result<BTreeSet<String>, Unwa
     Ok(names)
 }
 
-/// Rewrites every `Coding` of `resource`, a resource of type `kind` in FHIR
-/// JSON, whose `system` is a name `uri_of` answers, to the system URI it
-/// names, its `version` kept only in the form [`fhir_version`] admits;
-/// answers whether any coding changed.
+/// Rewrites every `Coding.system` of `resource` that `uri_of` answers to that
+/// address, and says whether any changed.
+///
+/// `resource` is a resource of type `kind` in FHIR JSON. The `version` of a
+/// rewritten coding is kept only in the form [`fhir_version`] admits.
 ///
 /// A FHIRconnect run writes a `CODE_PHRASE.terminology_id` name as the
 /// `Coding.system` it reads, so a code recorded under `SNOMED-CT` arrives
