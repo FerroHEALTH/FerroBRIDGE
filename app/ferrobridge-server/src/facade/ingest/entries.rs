@@ -9,6 +9,7 @@ use fhir_types::codec::Value;
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::resolve::select::SelectError;
 use http::StatusCode;
+use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::facade::outcome::Issue;
@@ -346,20 +347,7 @@ impl Ingest<'_> {
             .run_linking(program, &inbound, provenance, Some(&InBundle))
             .await
             .map_err(|error| entry_refusal(&error, full_url))?;
-        let text = serde_json::to_string(composition.value()).map_err(|error| {
-            Issue::error(IssueType::Exception)
-                .diagnosing(format!(
-                    "the built composition could not be written: {error}"
-                ))
-                .at(String::from(full_url))
-        })?;
-        let rm = openehr_its::json::from_canonical_json::<Composition>(&text).map_err(|error| {
-            Issue::error(IssueType::Processing)
-                .diagnosing(format!(
-                    "the built composition is no valid openEHR COMPOSITION: {error}"
-                ))
-                .at(String::from(full_url))
-        })?;
+        let rm = modelled(&composition, full_url)?;
         Ok(Mapping::Mapped(
             Box::new(Mapped {
                 full_url: String::from(full_url),
@@ -379,6 +367,25 @@ impl Ingest<'_> {
             subject,
         ))
     }
+}
+
+/// Returns `built`, the composition of the entry `full_url`, in the reference
+/// model.
+fn modelled(built: &CanonicalComposition, full_url: &str) -> Result<Composition, Issue> {
+    let text = serde_json::to_string(built.value()).map_err(|error| {
+        Issue::error(IssueType::Exception)
+            .diagnosing(format!(
+                "the built composition could not be written: {error}"
+            ))
+            .at(String::from(full_url))
+    })?;
+    openehr_its::json::from_canonical_json::<Composition>(&text).map_err(|error| {
+        Issue::error(IssueType::Processing)
+            .diagnosing(format!(
+                "the built composition is no valid openEHR COMPOSITION: {error}"
+            ))
+            .at(String::from(full_url))
+    })
 }
 
 impl Ingest<'_> {
