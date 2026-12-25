@@ -172,7 +172,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
     ) -> Result<(), EngineError> {
         let mut elements: Vec<(&OpenehrTarget, serde_json::Map<String, serde_json::Value>)> =
             Vec::new();
-        // A fixed number is one attribute of a value other mappings fill, never a value of its own.
+        // A fixed number, or a code of `DV_ORDERED.normal_status`, is one attribute of a value other
+        // mappings fill, never a value of its own.
         let mut part = false;
         for path in entry.openehr() {
             let Target::Openehr(ref target) = *path.target() else {
@@ -200,7 +201,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
             };
             let text = self.manual_text(mapping, entry, path.value())?;
             let value = match rm::carried::carried(target.value_class(), written) {
-                Some((_, Carried::Text)) => serde_json::Value::String(String::from(text)),
+                Some((_, Carried::Text)) => {
+                    part |= written.first() == Some(&"normal_status");
+                    serde_json::Value::String(String::from(text))
+                }
                 Some((_, Carried::Integer)) => {
                     part = true;
                     let number = text.parse::<i64>().map_err(|_refused| unsupported())?;
@@ -236,7 +240,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             } else {
                 serde_json::Map::new()
             };
-            merged.extend(written);
+            lay_over(&mut merged, written);
             merged.insert(
                 String::from("_type"),
                 serde_json::Value::String(String::from(rm_type)),
@@ -352,5 +356,49 @@ fn literal(target: &FhirTarget, written: String) -> Value {
         "true" if boolean => Value::Bool(true),
         "false" if boolean => Value::Bool(false),
         _ => Value::String(written),
+    }
+}
+
+/// Writes the members of `written` into `held`, going into an object both
+/// have, so a fixed attribute leaves the ones beside it as another mapping
+/// wrote them.
+fn lay_over(
+    held: &mut serde_json::Map<String, serde_json::Value>,
+    written: serde_json::Map<String, serde_json::Value>,
+) {
+    for (name, value) in written {
+        match (held.get_mut(&name), value) {
+            (Some(serde_json::Value::Object(inner)), serde_json::Value::Object(value)) => {
+                lay_over(inner, value);
+            }
+            (_, value) => {
+                held.insert(name, value);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lay_over;
+
+    /// `text` as the members of a JSON object.
+    fn members(text: &str) -> serde_json::Map<String, serde_json::Value> {
+        serde_json::from_str(text).expect("a JSON object")
+    }
+
+    #[test]
+    fn a_fixed_attribute_leaves_the_ones_beside_it() {
+        let mut held = members(r#"{"magnitude":5,"normal_status":{"code_string":"H"}}"#);
+        lay_over(
+            &mut held,
+            members(r#"{"normal_status":{"terminology_id":{"value":"t"}},"magnitude":6}"#),
+        );
+        assert_eq!(
+            members(
+                r#"{"magnitude":6,"normal_status":{"code_string":"H","terminology_id":{"value":"t"}}}"#
+            ),
+            held
+        );
     }
 }

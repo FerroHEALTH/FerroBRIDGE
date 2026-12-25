@@ -21,12 +21,14 @@ mod finish;
 mod grouping;
 mod lost;
 mod patient;
+mod range;
 mod registry;
 mod report;
 mod resource;
 mod segment;
 mod sibling;
 mod table;
+mod text;
 mod value;
 mod walk;
 mod write;
@@ -297,6 +299,9 @@ struct Write {
     value: Pending,
     at: Location,
     row: RowRef,
+    /// The words of the text the row copies, which the value has to have;
+    /// empty for a write that copies no text.
+    words: Vec<String>,
     /// Whether the bridge derived the value where no row of the guide writes
     /// one ([`Run::endpoint`]), so a row of the guide at the same element
     /// replaces it.
