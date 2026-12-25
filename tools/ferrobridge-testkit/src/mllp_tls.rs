@@ -90,13 +90,27 @@ impl std::fmt::Debug for Pki {
     }
 }
 
-/// One client certificate and its key, PEM.
+/// One certificate and its key, PEM.
 #[derive(Clone)]
 pub struct ClientIdentity {
     /// The certificate's PEM.
     certificate: String,
     /// The key's PEM.
     key: String,
+}
+
+impl ClientIdentity {
+    /// Returns the certificate, PEM.
+    #[must_use]
+    pub fn certificate(&self) -> &str {
+        &self.certificate
+    }
+
+    /// Returns the key, PEM.
+    #[must_use]
+    pub fn key(&self) -> &str {
+        &self.key
+    }
 }
 
 impl std::fmt::Debug for ClientIdentity {
@@ -154,9 +168,35 @@ impl Pki {
     ///
     /// Returns [`PkiError::Generate`] when the certificate cannot be made.
     pub fn client(&self, subject: &str) -> Result<ClientIdentity, PkiError> {
+        self.signed(subject, |params| {
+            params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+        })
+    }
+
+    /// Returns a server certificate the CA signs for the DNS name `subject`,
+    /// whose validity ended in 2020.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PkiError::Generate`] when the certificate cannot be made.
+    pub fn lapsed_server(&self, subject: &str) -> Result<ClientIdentity, PkiError> {
+        self.signed(subject, |params| {
+            params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+            params.not_before = rcgen::date_time_ymd(2019, 1, 1);
+            params.not_after = rcgen::date_time_ymd(2020, 1, 1);
+        })
+    }
+
+    /// Returns a certificate the CA signs for the DNS name `subject`, as
+    /// `shaped` leaves it.
+    fn signed(
+        &self,
+        subject: &str,
+        shaped: impl FnOnce(&mut CertificateParams),
+    ) -> Result<ClientIdentity, PkiError> {
         let key = KeyPair::generate_for(self.algorithm)?;
         let mut params = CertificateParams::new(vec![subject.to_owned()])?;
-        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+        shaped(&mut params);
         let certificate = params.signed_by(&key, &self.ca)?;
         Ok(ClientIdentity {
             certificate: certificate.pem(),
