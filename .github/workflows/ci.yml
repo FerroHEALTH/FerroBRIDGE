@@ -236,6 +236,8 @@ jobs:
           docker compose --profile cdm --profile vocab --profile console config --quiet
           docker compose --profile facade --profile summary config --quiet
           docker compose -f compose.yaml -f compose.caddy.yaml --profile console config --quiet
+          docker compose -f compose.yaml -f compose.quickstart.yaml config --quiet
+          bash scripts/quickstart/hl7v2.sh --self-test
       # Every upstream credential variable set in the shell reaches the bridge,
       # and its password is mounted as a secret.
       # compose.yaml is the whole quickstart a release attaches, so it binds
@@ -686,6 +688,7 @@ jobs:
       lint-matrix: ${{ steps.affected.outputs.lint_matrix }}
       console: ${{ steps.affected.outputs.console }}
       perf: ${{ steps.affected.outputs.perf }}
+      family: ${{ steps.affected.outputs.family }}
     steps:
       # Two commits: a pull request runs on GitHub's merge commit, whose first
       # parent is the base it merges into, so HEAD^1..HEAD is the change. A
@@ -1596,6 +1599,19 @@ jobs:
           base="$(bash scripts/perf/last-measured.sh)"
           echo "base=${base}" >> "$GITHUB_OUTPUT"
 
+  # The family demo and the HL7 v2 quickstart, on an image of the change: what a
+  # person starts, and what they find in the record (#3079, #3093). It gates the
+  # merge, since a stack that no required job starts breaks unseen. release.yml
+  # calls the same workflow with the image it is about to tag.
+  family:
+    name: family demo
+    needs: detect
+    if: github.event_name == 'pull_request' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.family == 'true'
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/family-demo.yml
+
   # The performance gate (#1656): ferrohealth-perf's A/B mode, the head
   # judged against its base on the same runner, in perf.yml, which the release
   # lane calls on the release commit too. The base is the merge base with the
@@ -2206,6 +2222,7 @@ jobs:
       - publish-dry-run
       - dependency-review
       - console
+      - family
       - perf-base
       - perf
       - instructions

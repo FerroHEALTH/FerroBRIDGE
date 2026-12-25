@@ -37,6 +37,9 @@
 #                  and its screens)
 #   perf           ferrobridge-server is affected (the performance gate,
 #                  which measures its release build)
+#   family         ferrobridge-server is affected, or a file of the family
+#                  demo or of the HL7 v2 quickstart (the family demo, which
+#                  runs both)
 #
 # A path reaches a package in three ways. A path under a member's directory
 # reaches that member and every member whose Rust source names that
@@ -184,6 +187,8 @@ classify() {
     docs/ehds/system-documents.env | docs/ehds/standards.tsv) echo inert ;;
     AI_STATEMENT.md | CHANGELOG.md | CITATION.cff | CLAUDE.md | CODE_OF_CONDUCT.md) echo inert ;;
     CONTRIBUTING.md | GOVERNANCE.md | MAINTAINERS.md | SECURITY.md | SUPPORT.md) echo inert ;;
+    # Run by the family demo alone, which `shows_family` switches.
+    e2e/family/* | compose.quickstart.yaml | scripts/quickstart/hl7v2.sh) echo inert ;;
     LICENSE | NOTICE | llms.txt | compose.yaml | sonar-project.properties) echo inert ;;
     .dockerignore | .editorconfig | .gitattributes | .gitignore | .hadolint.yaml | .mcp.json) echo inert ;;
     scripts/checks/comment-style.sh | scripts/checks/code-tables.sh | scripts/checks/code-tables.tsv) echo inert ;;
@@ -261,6 +266,13 @@ classify() {
     crates/* | app/* | tools/*) echo member ;;
     *) echo global ;;
   esac
+}
+
+# Whether a path of the list on stdin is one the family demo runs from: its own
+# files, those of the HL7 v2 quickstart and the page that shows it, and the
+# image recipe.
+shows_family() {
+  grep -qxE 'e2e/family/.*|compose(\.quickstart)?\.yaml|scripts/quickstart/hl7v2\.sh|docker/Dockerfile|\.github/workflows/family-demo\.yml|website/book/src/tutorials/first-hl7v2-message\.md'
 }
 
 # The workspace graph from cargo metadata, as JSON:
@@ -375,7 +387,7 @@ has() {
 
 # Prints the outputs for a set of affected members.
 emit() {
-  local graph="$1" all="$2" packages="$3" p e2e="" conformance=false
+  local graph="$1" all="$2" packages="$3" family="$4" p e2e="" conformance=false
   for p in $E2E_PACKAGES; do
     if has "$packages" "$p"; then e2e+="${e2e:+ }$p"; fi
   done
@@ -403,6 +415,8 @@ emit() {
   echo "console=$flag"
   if has "$packages" ferrobridge-server; then flag=true; else flag=false; fi
   echo "perf=$flag"
+  if [[ "$family" = true ]]; then flag=true; fi
+  echo "family=$flag"
   echo "test_matrix=$(matrix "$graph" "$packages" "$TEST_SHARDS" test_weight)"
   echo "lint_matrix=$(matrix "$graph" "$packages" "$LINT_SHARDS" lint_weight)"
 }
@@ -625,6 +639,19 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
   check "the console image recipe is inert" "docker/console/Dockerfile" false ""
   check "the console release lane is inert" ".github/workflows/release-console.yml" false ""
   check "the quickstart is inert" "compose.yaml" false ""
+  check "the HL7 v2 quickstart is inert" "compose.quickstart.yaml" false ""
+  check "the family demo is inert" "e2e/family/run.sh" false ""
+  for want in e2e/family/messages/laboratory.hl7 compose.yaml compose.quickstart.yaml \
+    website/book/src/tutorials/first-hl7v2-message.md; do
+    if ! shows_family <<<"$want"; then
+      echo "self-test: a change to $want does not run the family demo" >&2
+      failures=$((failures + 1))
+    fi
+  done
+  if shows_family <<<"compose.caddy.yaml"; then
+    echo "self-test: a change to the Caddy overlay runs the family demo" >&2
+    failures=$((failures + 1))
+  fi
   check "the Caddy overlay reaches the console, whose job runs it" "compose.caddy.yaml" false \
     "+ferrobridge-console -ferrobridge-server -ferrobridge-testkit"
   check "the toolchain reaches everything" "rust-toolchain.toml" false ALL
@@ -797,7 +824,7 @@ done
 command -v jq >/dev/null 2>&1 || die "jq is not installed"
 graph="$(graph)"
 if [[ "$all" = true ]]; then
-  emit "$graph" true "$(jq -r "$MEMBER_NAMES" <<<"$graph")"
+  emit "$graph" true "$(jq -r "$MEMBER_NAMES" <<<"$graph")" true
   exit 0
 fi
 [[ -n "$base" ]] || usage
@@ -808,8 +835,9 @@ else
   changed="$(git diff --name-only "$base" "$head" --)"
 fi
 packages="$(printf '%s\n' "$changed" | affected_of "$graph" "$local_mode")"
+if shows_family <<<"$changed"; then family=true; else family=false; fi
 if [[ "$packages" = ALL ]]; then
-  emit "$graph" true "$(jq -r "$MEMBER_NAMES" <<<"$graph")"
+  emit "$graph" true "$(jq -r "$MEMBER_NAMES" <<<"$graph")" "$family"
 else
-  emit "$graph" false "$packages"
+  emit "$graph" false "$packages" "$family"
 fi
