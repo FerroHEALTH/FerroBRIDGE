@@ -392,3 +392,25 @@ pub(crate) fn lane_today(
             (counts.mapped, counts.refused, counts.delivered)
         })
 }
+
+/// Makes `entry` one about the mother of the patient: a `PARTY_RELATED` of
+/// code 10 of the openEHR group "subject relationship".
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(crate) fn about_mother(entry: &mut serde_json::Value) {
+    entry["subject"] = serde_json::json!({
+        "_type": "PARTY_RELATED",
+        "name": "Synthetic mother",
+        "relationship": {
+            "_type": "DV_CODED_TEXT",
+            "value": "mother",
+            "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "openehr" },
+                "code_string": "10"
+            }
+        }
+    });
+}
