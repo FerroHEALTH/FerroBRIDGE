@@ -186,13 +186,27 @@ impl Patients<'_> {
                 })
             })
         };
-        let Some(loaded) = self.programs.party(PATIENT) else {
-            // NOTE: an id that cannot be a pseudonym legitimately names no person.
-            return Ok(unasked(self.link.person_of_pseudonym(id).ok()));
-        };
         if let Some(named) = self.already(id) {
             return Ok(Found::Person(named));
         }
+        let Some(loaded) = self.programs.party(PATIENT) else {
+            // NOTE: an id that cannot be a pseudonym legitimately names no person.
+            let Ok(pseudonym) = self.link.person_of_pseudonym(id) else {
+                return Ok(Found::Nobody);
+            };
+            if ask == Ask::Write {
+                return Ok(unasked(Some(pseudonym)));
+            }
+            let Some(person) = self.of_pseudonym(&pseudonym).await? else {
+                return Ok(Found::Unrecorded);
+            };
+            let named = Named {
+                person,
+                number: None,
+            };
+            self.remember(id, &named);
+            return Ok(Found::Person(named));
+        };
         // NOTE: an id that cannot be a party uid legitimately names no party.
         let Ok(uid) = HierObjectId::new(id) else {
             return Ok(Found::Nobody);
@@ -240,9 +254,7 @@ impl Patients<'_> {
         let found = self.asked_for(source, ask).await?;
         if let Found::Person(ref named) = found {
             self.record(id, named.person.current()).await?;
-            if let Ok(mut asked) = self.asked.lock() {
-                asked.insert(id.to_owned(), named.clone());
-            }
+            self.remember(id, named);
         }
         Ok(found)
     }
@@ -296,6 +308,46 @@ impl Patients<'_> {
             // person, whom the map keeps recorded for the survivor's party.
             Ok(()) | Err(StoreError::Taken { .. }) => Ok(()),
             Err(error) => Err(refused(error)),
+        }
+    }
+
+    /// Returns the person the pseudonym `held` names, with every other
+    /// pseudonym of theirs, `None` when nobody has it and the CDR holds no
+    /// record under it.
+    ///
+    /// A record under a pseudonym the identity source knows nobody by is
+    /// refused: whether the person has another one cannot be said, and one of
+    /// two records is never answered as the whole (no specification governs
+    /// this: our own design).
+    ///
+    /// # Errors
+    ///
+    /// Returns a `502` or a `503` when the identity source refuses the question
+    /// or does not answer, a `502` for such a record, and the refusals of
+    /// [`Patients::ehrs`].
+    pub async fn of_pseudonym(&self, held: &PersonId) -> Result<Option<Person>, Refused> {
+        let found = self
+            .link
+            .identity()
+            .person_of(held, &self.on_behalf)
+            .await
+            .map_err(|error| refused(&error))?;
+        if found.is_none() && self.ehr_of(held).await?.is_some() {
+            return Err(Refused::new(
+                StatusCode::BAD_GATEWAY,
+                Issue::error(IssueType::Exception).diagnosing(
+                    "the identity source knows nobody by the pseudonym the CDR holds this record under, so whether the person has another record cannot be said",
+                ),
+            ));
+        }
+        Ok(found)
+    }
+
+    /// Keeps `named` as who `id` is for the rest of this request.
+    fn remember(&self, id: &str, named: &Named) {
+        // NOTE: a poisoned lock legitimately means the person is asked for again.
+        if let Ok(mut asked) = self.asked.lock() {
+            asked.insert(id.to_owned(), named.clone());
         }
     }
 

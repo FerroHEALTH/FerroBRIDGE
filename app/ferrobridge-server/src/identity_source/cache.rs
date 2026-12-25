@@ -11,7 +11,8 @@
 //! deployment: the subscription's holder ([`super::subscription`]) reads its
 //! status and announces it on [`PSEUDONYMS`], and every ITI-93 message the
 //! receiver ([`super::feed`]) takes forgets the identifiers it names on every
-//! replica. While the subscription is not `active`, its status is stale, or
+//! replica, and with them each person into whom another was merged: an undone
+//! merge need not name the identifiers that person was found by. While the subscription is not `active`, its status is stale, or
 //! the replica's `LISTEN` session is down, every lookup asks the source, and
 //! nothing cached before such a gap is served after it. An
 //! entry is keyed by the HMAC of the source identifier under the state
@@ -41,6 +42,9 @@ const SOURCE: &str = "pseudonym.source";
 /// The payload prefix that forgets one source identifier.
 const FORGET: &str = "forget:";
 
+/// The payload that forgets every person into whom another was merged.
+const MERGED: &str = "merged";
+
 /// The payload that forgets every pseudonym.
 const CLEAR: &str = "clear";
 
@@ -68,6 +72,8 @@ struct Shared {
     /// Each source identifier's digest to the instant it was put and the
     /// person it names.
     entries: Bounded<Vec<u8>, (Instant, Person)>,
+    /// As `entries`, those of the persons into whom another was merged.
+    merged: Bounded<Vec<u8>, (Instant, Person)>,
     /// Until when the last `active` announcement holds; `None` while the
     /// subscription is not active or no announcement came.
     active_until: Mutex<Option<Instant>>,
@@ -121,12 +127,21 @@ impl Shared {
     fn clear(&self) {
         self.changed();
         self.entries.clear();
+        self.merged.clear();
+    }
+
+    /// Drops the entry of every person into whom another was merged.
+    fn drop_merged(&self) {
+        self.changed();
+        self.merged.clear();
     }
 
     /// Drops the entry of `digest`.
     fn drop_digest(&self, digest: &[u8]) {
         self.changed();
-        self.entries.remove(&digest.to_vec());
+        let digest = digest.to_vec();
+        self.entries.remove(&digest);
+        self.merged.remove(&digest);
     }
 
     /// Forgets the source identifier whose digest `payload` encodes.
@@ -156,6 +171,8 @@ impl Subscriber for Shared {
                 self.forget(digest);
             } else if let Some(status) = payload.strip_prefix(STATUS) {
                 self.announced(status);
+            } else if payload == MERGED {
+                self.drop_merged();
             } else {
                 // NOTE: no specification governs this: our own design; `clear`, and any payload
                 // this version cannot read, empties the cache.
@@ -211,6 +228,7 @@ impl PseudonymCache {
     pub fn new(bounds: Bounds, lookup: LookupKey, pool: PgPool) -> Self {
         let shared = Arc::new(Shared {
             entries: Bounded::new(bounds.entries),
+            merged: Bounded::new(bounds.entries),
             active_until: Mutex::new(None),
             announcement: bounds.status_every.saturating_mul(2),
             pool,
@@ -258,11 +276,16 @@ impl PseudonymCache {
             return None;
         }
         let key = self.key(source);
-        let (put, person) = self.shared.entries.get(&key)?;
+        let (put, person) = self
+            .shared
+            .entries
+            .get(&key)
+            .or_else(|| self.shared.merged.get(&key))?;
         if put.elapsed() < self.max_age {
             return Some(person);
         }
         self.shared.entries.remove(&key);
+        self.shared.merged.remove(&key);
         None
     }
 
@@ -277,16 +300,20 @@ impl PseudonymCache {
     /// and nothing changed since `changes` was read.
     pub fn put(&self, changes: u64, source: &SourceIdentifier, person: &Person) {
         if self.serving() {
-            self.shared
-                .entries
-                .put_if(self.key(source), (Instant::now(), person.clone()), || {
-                    self.changes() == changes
-                });
+            let entries = if person.merged().is_empty() {
+                &self.shared.entries
+            } else {
+                &self.shared.merged
+            };
+            entries.put_if(self.key(source), (Instant::now(), person.clone()), || {
+                self.changes() == changes
+            });
         }
     }
 
-    /// Forgets the identifiers each `(system, value)` names on this replica
-    /// at once and on every other through [`PSEUDONYMS`].
+    /// Forgets the identifiers each `(system, value)` names, and every person
+    /// into whom another was merged, on this replica at once and on every
+    /// other through [`PSEUDONYMS`].
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the notification cannot be sent; this
@@ -295,6 +322,7 @@ impl PseudonymCache {
         &self,
         identifiers: impl IntoIterator<Item = (&'a str, &'a str)>,
     ) -> Result<(), sqlx::Error> {
+        self.shared.drop_merged();
         let payloads: Vec<String> = identifiers
             .into_iter()
             .map(|(system, value)| {
@@ -302,10 +330,8 @@ impl PseudonymCache {
                 self.shared.drop_digest(&digest);
                 format!("{FORGET}{}", URL_SAFE_NO_PAD.encode(digest))
             })
+            .chain(std::iter::once(String::from(MERGED)))
             .collect();
-        if payloads.is_empty() {
-            return Ok(());
-        }
         let mut connection = self.shared.pool.acquire().await?;
         for payload in &payloads {
             PSEUDONYMS.notify(&mut connection, payload).await?;
@@ -343,6 +369,7 @@ mod tests {
     use std::time::Duration;
 
     use super::{ACTIVE, Bounds, PseudonymCache, Shared};
+    use crate::identity::person::Person;
     use crate::store::listen::Subscriber as _;
     use crate::store::seal::{LookupKey, SealingKey};
 
@@ -382,7 +409,9 @@ mod tests {
     #[tokio::test]
     async fn a_forget_drops_one_digest_and_an_unreadable_one_empties_the_cache() {
         let cache = cache();
-        let person = crate::identity::PersonId::new("urn:oid:2.999.9", "p-1").expect("a person");
+        let person = Person::from(
+            crate::identity::PersonId::new("urn:oid:2.999.9", "p-1").expect("a person"),
+        );
         let one = cache.digest("urn:oid:2.999.1", "a");
         let two = cache.digest("urn:oid:2.999.1", "b");
         shared(&cache)
@@ -403,9 +432,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_update_forgets_whoever_another_was_merged_into() {
+        let cache = cache();
+        let pseudonym =
+            |id: &str| crate::identity::PersonId::new("urn:oid:2.999.9", id).expect("a pseudonym");
+        let (alone, survivor) = (vec![1], vec![2]);
+        let now = std::time::Instant::now();
+        shared(&cache)
+            .entries
+            .put(alone.clone(), (now, Person::from(pseudonym("p-1"))));
+        shared(&cache).merged.put(
+            survivor.clone(),
+            (now, Person::new(pseudonym("p-2"), [pseudonym("p-3")])),
+        );
+        shared(&cache).notified("merged").await;
+        assert!(shared(&cache).merged.get(&survivor).is_none());
+        assert!(shared(&cache).entries.get(&alone).is_some());
+    }
+
+    #[tokio::test]
     async fn only_an_unbroken_run_of_active_announcements_keeps_the_entries() {
         let cache = cache();
-        let person = crate::identity::PersonId::new("urn:oid:2.999.9", "p-1").expect("a person");
+        let person = Person::from(
+            crate::identity::PersonId::new("urn:oid:2.999.9", "p-1").expect("a person"),
+        );
         let one = cache.digest("urn:oid:2.999.1", "a");
         let put = || {
             shared(&cache)

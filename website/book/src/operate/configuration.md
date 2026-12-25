@@ -880,10 +880,20 @@ identifier") and states those of the merged persons with `Identifier.use` `old`.
 does not say how the current one is told from the others, so reading `use` for it is
 our own design. More than one that is not `old`, or old ones alone, is refused.
 
-An identity source that answers the current pseudonym alone cannot be told from one
-that knows of no merge. A search or a summary then covers the EHR of that pseudonym,
-and the bridge cannot say that there is another. Ask the supplier of your patient
-index what it answers for a merged patient before you rely on it.
+A search that names the patient by a pseudonym (`patient=[pseudonym]`, where no
+`Patient` party context is loaded) asks the identity source too, with that pseudonym
+as `sourceIdentifier` and its own domain as the one `targetSystem`. The answer holds
+the other pseudonyms of the person, or none. Your patient index has to answer this
+question for the bridge's client: FerroPIX does from v0.0.74. One that refuses it, or
+does not answer, fails the search with `502` or `503`, and so does one that knows
+nobody by a pseudonym the CDR holds a record under. The bridge never answers one
+record as if it were all.
+
+A question by a patient's number is different: an identity source that answers the
+current pseudonym alone cannot be told from one that knows of no merge. A search or a
+summary then covers the EHR of that pseudonym, and the bridge cannot say that there is
+another. Ask the supplier of your patient index what it answers for a merged patient
+before you rely on it.
 
 ### `[identity_source.cache]`
 
@@ -898,7 +908,9 @@ serves only while the identity source's PMIR feed reaches the bridge:
 - The bridge receives each ITI-93 message at `POST /pmir/feed`. It forgets
   the identifiers of every updated patient on every replica before it
   acknowledges the message. A merge or a delete may name the person without
-  the identifiers that resolved to it, so it forgets every pseudonym.
+  the identifiers that resolved to it, so it forgets every pseudonym. An undone
+  merge arrives as an update, so every update also forgets whoever another patient
+  was merged into.
 - While the subscription is not `active`, its status is older than two
   periods, or a replica's `LISTEN` session is down, every lookup asks the
   identity source, and the replica drops what it held, since a message may

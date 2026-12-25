@@ -172,9 +172,27 @@ pub(crate) async fn served_identity(
     .await
 }
 
+/// Mounts on `server` at `priority` the identity source's answer to a question
+/// about a pseudonym of `domain`: the person has no other one.
+async fn mount_no_other(server: &MockServer, domain: &str, priority: u8) {
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(PIX_PATH))
+        .and(wiremock::matchers::body_string_contains(format!(
+            "\"{domain}|"
+        )))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200)
+                .set_body_raw(r#"{"resourceType":"Parameters"}"#, "application/fhir+json"),
+        )
+        .with_priority(priority)
+        .mount(server)
+        .await;
+}
+
 /// Mounts on `server` an identity source under `/pix` that answers every
-/// patient with [`PSEUDONYM`] in `domain`.
+/// patient with [`PSEUDONYM`] in `domain`, and knows of no merge.
 pub(crate) async fn mount_pseudonym(server: &MockServer, domain: &str) {
+    mount_no_other(server, domain, 9).await;
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path(PIX_PATH))
         .respond_with(pseudonym_answer(domain, PSEUDONYM))
@@ -266,6 +284,7 @@ pub(crate) async fn per_identifier(
     ferrobridge_server::identity::subject::SubjectLink,
 ) {
     let server = MockServer::start().await;
+    mount_no_other(&server, PSEUDONYM_DOMAIN, 4).await;
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path(PIX_PATH))
         .respond_with(PerIdentifier {

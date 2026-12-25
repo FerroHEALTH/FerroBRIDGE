@@ -38,6 +38,16 @@ impl Person {
         Self { current, merged }
     }
 
+    /// Returns the survivor of a merge who has no pseudonym yet, recorded under
+    /// `merged` alone, `None` when it is empty. The first stands for the
+    /// current one until a write gives the person their own.
+    #[must_use]
+    pub fn before_a_pseudonym(mut merged: Vec<PersonId>) -> Option<Self> {
+        merged.sort_unstable();
+        let first = merged.first()?.clone();
+        Some(Self::new(first, merged))
+    }
+
     /// Returns the pseudonym the person has now.
     #[must_use]
     pub const fn current(&self) -> &PersonId {
@@ -111,6 +121,14 @@ mod tests {
             assert!(person.holds(&pseudonym(held)), "{held}");
         }
         assert!(!person.holds(&pseudonym("another")));
+    }
+
+    #[test]
+    fn a_survivor_without_a_pseudonym_is_recorded_under_the_merged_ones() {
+        let person =
+            Person::before_a_pseudonym(vec![pseudonym("b"), pseudonym("a")]).expect("a person");
+        assert!(person.holds(&pseudonym("a")) && person.holds(&pseudonym("b")));
+        assert_eq!(None, Person::before_a_pseudonym(Vec::new()));
     }
 
     #[test]

@@ -63,6 +63,49 @@ async fn mount_merged(server: &MockServer, domain: &str) {
         .await;
 }
 
+/// Mounts the identity source's `answer` to a question about `pseudonym` in its
+/// own domain.
+async fn mount_asked(server: &MockServer, pseudonym: &str, answer: ResponseTemplate) {
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path(PIX_PATH))
+        .and(matchers::body_string_contains(format!(
+            "\"{NAMESPACE}|{pseudonym}\""
+        )))
+        .respond_with(answer)
+        .with_priority(1)
+        .mount(server)
+        .await;
+}
+
+/// The identity source's answer that the person has the pseudonym `other` too,
+/// an old one when `old`.
+fn another(other: &str, old: bool) -> ResponseTemplate {
+    let mut identifier = serde_json::json!({ "system": NAMESPACE, "value": other });
+    if old {
+        identifier["use"] = serde_json::json!("old");
+    }
+    ResponseTemplate::new(200).set_body_raw(
+        serde_json::json!({
+            "resourceType": "Parameters",
+            "parameter": [{ "name": "targetIdentifier", "valueIdentifier": identifier }]
+        })
+        .to_string(),
+        "application/fhir+json",
+    )
+}
+
+/// The identity source's refusal of a question, `status` with an issue `code`.
+fn refusal(status: u16, code: &str) -> ResponseTemplate {
+    ResponseTemplate::new(status).set_body_raw(
+        serde_json::json!({
+            "resourceType": "OperationOutcome",
+            "issue": [{ "severity": "error", "code": code }]
+        })
+        .to_string(),
+        "application/fhir+json",
+    )
+}
+
 /// Mounts the CDR's `answer` to the question for the EHR of `pseudonym`.
 async fn mount_ehr_of(cdr: &MockServer, pseudonym: &str, answer: ResponseTemplate) {
     Mock::given(matchers::method("GET"))
@@ -84,6 +127,27 @@ fn person() -> Result<Person, Box<dyn Error>> {
     Ok(Person::new(
         PersonId::new(NAMESPACE, CURRENT)?,
         [PersonId::new(NAMESPACE, PSEUDONYM)?],
+    ))
+}
+
+/// Returns the EHRs a read of `Patient/<pseudonym>` covers, `None` when nobody
+/// has it, or the status of the refusal.
+async fn read_by(harness: &Harness, pseudonym: &str) -> Result<Option<Vec<String>>, StatusCode> {
+    let client = harness.facade.client().clone();
+    let patients = harness.facade.patients(&client, &Access::Open);
+    let Some(person) = patients
+        .known_person(pseudonym)
+        .await
+        .map_err(|refused| refused.status())?
+    else {
+        return Ok(None);
+    };
+    let ehrs = patients
+        .ehrs(&person)
+        .await
+        .map_err(|refused| refused.status())?;
+    Ok(Some(
+        ehrs.iter().map(|ehr| ehr.as_str().to_owned()).collect(),
     ))
 }
 
@@ -130,6 +194,60 @@ async fn a_read_finds_the_one_record_kept_under_the_merged_number() -> Result<()
     mount_ehr_of(&harness.cdr, CURRENT, ResponseTemplate::new(404)).await;
     mount_ehr_of(&harness.cdr, PSEUDONYM, held(EHR_ID)).await;
     assert_eq!(vec![EHR_ID], read(&harness).await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn either_pseudonym_finds_both_records() -> Result<(), Box<dyn Error>> {
+    let harness = harness().await;
+    mount_asked(&harness.cdr, CURRENT, another(PSEUDONYM, true)).await;
+    mount_asked(&harness.cdr, PSEUDONYM, another(CURRENT, false)).await;
+    mount_ehr_of(&harness.cdr, CURRENT, held(CURRENT_EHR)).await;
+    mount_ehr_of(&harness.cdr, PSEUDONYM, held(EHR_ID)).await;
+    for asked in [CURRENT, PSEUDONYM] {
+        let both = Some(vec![CURRENT_EHR.to_owned(), EHR_ID.to_owned()]);
+        assert_eq!(Ok(both), read_by(&harness, asked).await, "{asked}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_pseudonym_of_a_person_with_no_other_finds_their_own_record() -> Result<(), Box<dyn Error>>
+{
+    // What the identity source answers once the merge is undone, too.
+    let harness = harness().await;
+    mount_ehr_of(&harness.cdr, CURRENT, held(CURRENT_EHR)).await;
+    mount_ehr_of(&harness.cdr, PSEUDONYM, held(EHR_ID)).await;
+    for (asked, own) in [(CURRENT, CURRENT_EHR), (PSEUDONYM, EHR_ID)] {
+        let own = Some(vec![own.to_owned()]);
+        assert_eq!(Ok(own), read_by(&harness, asked).await, "{asked}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn one_record_is_never_answered_when_the_other_cannot_be_ruled_out()
+-> Result<(), Box<dyn Error>> {
+    for (answer, status) in [
+        (refusal(400, "code-invalid"), StatusCode::BAD_GATEWAY),
+        (refusal(404, "not-found"), StatusCode::BAD_GATEWAY),
+        (refusal(503, "transient"), StatusCode::SERVICE_UNAVAILABLE),
+    ] {
+        let harness = harness().await;
+        mount_asked(&harness.cdr, CURRENT, answer).await;
+        mount_ehr_of(&harness.cdr, CURRENT, held(CURRENT_EHR)).await;
+        assert_eq!(Err(status), read_by(&harness, CURRENT).await);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_pseudonym_nobody_has_and_no_record_is_under_names_nobody() -> Result<(), Box<dyn Error>>
+{
+    let harness = harness().await;
+    mount_asked(&harness.cdr, CURRENT, refusal(404, "not-found")).await;
+    mount_ehr_of(&harness.cdr, CURRENT, ResponseTemplate::new(404)).await;
+    assert_eq!(Ok(None), read_by(&harness, CURRENT).await);
     Ok(())
 }
 

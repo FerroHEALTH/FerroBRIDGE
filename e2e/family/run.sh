@@ -543,7 +543,9 @@ lane_merge() {
   eventually one_person || { say "FerroPIX did not merge the two persons"; tell_persons; return 1; }
   say "FerroPIX answers both numbers with one person"
   send laboratory-after
-  results_are "$(cat "$WORK/first.person")" "[5.4, 6.1, 7.2]"
+  # Either pseudonym stands for the one person.
+  eventually results_are "$(cat "$WORK/first.person")" "[5.4, 6.1, 7.2]" &&
+    results_are "$(cat "$WORK/second.person")" "[5.4, 6.1, 7.2]"
 }
 
 lane_merge_undone() {
@@ -558,6 +560,9 @@ lane_merge_undone() {
     { say "FerroPIX did not undo the merge"; return 1; }
   eventually two_persons || { say "FerroPIX still answers one person"; tell_persons; return 1; }
   say "FerroPIX answers each number with its own person again"
+  # What came in under the second number during the merge is still in the first record.
+  eventually results_are "$(cat "$WORK/second.person")" "[6.1]" &&
+    results_are "$(cat "$WORK/first.person")" "[5.4, 7.2]"
 }
 
 # record_holds_results PSEUDONYM VALUES: whether the person's own record in
