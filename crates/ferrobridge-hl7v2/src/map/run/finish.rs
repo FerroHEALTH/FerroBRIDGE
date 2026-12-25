@@ -21,7 +21,7 @@ use crate::map::run::lost::{Landed, landed};
 use crate::map::run::patient;
 use crate::map::run::resource::document_of;
 use crate::map::run::write::{path_of, repeats};
-use crate::map::run::{Identity, Kept, Pending, Resource, Run, Write};
+use crate::map::run::{Identity, Pending, Resource, Run, Write};
 use crate::map::{ElementError, MapError, Outcome};
 use ferrobridge_term::client::Client;
 
@@ -35,9 +35,7 @@ impl Run<'_> {
     /// # Errors
     ///
     /// Returns [`MapError::Terminology`] when the server refuses a
-    /// translation before the one that answers, or cannot be reached, and
-    /// [`MapError::Untranslated`] when it has none for a code the message
-    /// means nothing without.
+    /// translation before the one that answers, or cannot be reached.
     pub(in crate::map) async fn translate(
         &mut self,
         translator: Option<&Client>,
@@ -52,6 +50,7 @@ impl Run<'_> {
                 })
                 .collect();
             self.outcomes.extend(unanswered);
+            self.keep_untranslated(false);
             return Ok(0);
         };
         let asked: Vec<Translation> = self
@@ -89,12 +88,6 @@ impl Run<'_> {
                 request.answer = answer.accepted().find_map(|found| found.concept.clone());
             }
             if request.answer.is_none() {
-                if request.kept == Kept::Never {
-                    return Err(MapError::Untranslated {
-                        at: Box::new(request.at.clone()),
-                        concept_map: request.url.clone(),
-                    });
-                }
                 outcomes.push(Outcome::Untranslated {
                     at: request.at.clone(),
                     row: request.row.clone(),
@@ -103,6 +96,7 @@ impl Run<'_> {
             }
         }
         self.outcomes.extend(outcomes);
+        self.keep_untranslated(true);
         Ok(asked.len())
     }
 
