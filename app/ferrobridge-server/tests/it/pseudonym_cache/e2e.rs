@@ -110,7 +110,7 @@ sensitive = false
 [[pseudonym_domain]]
 namespace = "{PSEUDONYMS}"
 name = "Synthetic pseudonyms"
-consumer_client_id = "{BRIDGE}"
+consumer_client_ids = ["{BRIDGE}"]
 "#
     )
 }
@@ -297,7 +297,7 @@ impl Stack {
             ),
         ))
         .await?;
-        let receiver = feed::routes(&running, &smart, (None, None));
+        let receiver = feed::routes(&running, &smart, None);
         let delivered = Delivered::default();
         let receiver = receiver.layer(axum::middleware::from_fn_with_state(
             Arc::clone(&delivered),

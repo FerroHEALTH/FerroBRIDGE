@@ -49,6 +49,32 @@ impl Client {
             .await
     }
 
+    /// Returns how many code systems the server registers under the unique id
+    /// `value`, an address, an OID or a short name, asked as
+    /// `GET [base]/NamingSystem?kind=codesystem&value:exact=<value>&_summary=count`
+    /// (<https://hl7.org/fhir/R4/namingsystem.html#search>).
+    ///
+    /// A registry entry names a system the server need not serve, so a count
+    /// above `0` says that the system is a known one and nothing of its codes.
+    ///
+    /// # Errors
+    /// As [`Client::code_system_count`].
+    pub async fn registered_code_system_count(&self, value: &str) -> Result<u32, Error> {
+        let mut url = self.url("NamingSystem")?;
+        url.query_pairs_mut()
+            .append_pair("kind", "codesystem")
+            .append_pair("value:exact", &escaped(value))
+            .append_pair("_summary", "count");
+        let answer = self
+            .execute(Call {
+                operation: crate::CODE_SYSTEM_REGISTRY_SEARCH,
+                url,
+                body: None,
+            })
+            .await?;
+        crate::decode::search_total(self.config.wire_version, &answer)
+    }
+
     /// Returns how many resources of `kind` the server holds under the
     /// canonical URL `canonical`.
     async fn count(

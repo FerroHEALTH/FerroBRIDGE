@@ -29,6 +29,7 @@ use openehr_mapping_core::template::TemplateSource;
 
 use crate::mappings::Error;
 use crate::mappings::adl;
+use crate::mappings::claims::Claims;
 use crate::mappings::shipped::Library;
 use crate::mappings::shipped::Template;
 
@@ -43,6 +44,10 @@ pub const NO_TEMPLATE_ID: &str = "fb-no-template-id";
 
 /// The code of a context whose name another mapping set already has.
 pub const CONTEXT_NAME: &str = "fb-context-name";
+
+/// The code of a context whose profile another one already claims, with nothing
+/// to tell a resource of the two apart ([`crate::mappings::claims`]).
+pub const PROFILE_CLAIM: &str = "fb-profile-claim";
 
 /// The code of a search declaration that does not bind to the set.
 pub const SEARCH_DECLARATION: &str = "fb-search-declaration";
@@ -336,6 +341,7 @@ pub fn compile(
 ) -> Compiled {
     let mut compiled = Compiled::default();
     let mut names = BTreeSet::new();
+    let mut claims = Claims::default();
     for (set, context) in sets
         .iter()
         .flat_map(|set| roots(set).map(move |context| (set, context)))
@@ -350,6 +356,16 @@ pub fn compile(
                     "another mapping set already has a context of this name",
                 )
                 .with_mapping_name(name.clone()),
+            );
+            compiled.refusals.push(Refusal::Compile {
+                context: name.as_str().to_owned(),
+            });
+            continue;
+        }
+        if let Some(pair) = claims.file(context).iter().find(|pair| pair.is_refused()) {
+            compiled.diagnostics.push(
+                Diagnostic::error(file, language(PROFILE_CLAIM), pair.explain())
+                    .with_mapping_name(name.clone()),
             );
             compiled.refusals.push(Refusal::Compile {
                 context: name.as_str().to_owned(),

@@ -211,8 +211,8 @@ pub const FERROSMART: PinnedImage = PinnedImage {
 /// PMIR Patient Identity Registry.
 pub const FERROPIX: PinnedImage = PinnedImage {
     repository: "ghcr.io/ferrohealth/ferropix",
-    tag: "0.0.62",
-    digest: "sha256:32fdd4329693a462f28c1c8ab6c77de5507af5b5c9b5708c54a0870dfc1b6716",
+    tag: "0.0.72",
+    digest: "sha256:a341bf2ba05053d2f30bccaf4743e35e67c784c577e79c7a589864c2b78bf9f1",
 };
 
 /// The reference FHIR terminology server.
@@ -221,8 +221,8 @@ pub const FERROPIX: PinnedImage = PinnedImage {
 /// `/r5`, `/r6`), which is why [`Terminology::base_url`] takes the release.
 pub const TERMINOLOGY: PinnedImage = PinnedImage {
     repository: "ghcr.io/ferrohealth/ferroterm",
-    tag: "0.8.2",
-    digest: "sha256:a772f9c80848f0532b494ff8955d86953b6b4870cf7b7dce24d91820d93e0389",
+    tag: "0.8.4",
+    digest: "sha256:41b6b82c01e1e11b74c0c3ce2dfd366dbbb6f7a559937e13458cb44685d9b399",
 };
 
 /// A container could not be started, or did not become usable.
