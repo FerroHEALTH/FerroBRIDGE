@@ -195,6 +195,15 @@ async fn annex_x_over(
     endpoints: Endpoints,
     consent: Option<AccessDefault>,
 ) -> Result<Harness, Box<dyn Error>> {
+    annex_x_from(Path::new(ANNEX_X), endpoints, consent).await
+}
+
+/// Returns the harness of [`annex_x_over`] over the mappings of `directory`.
+async fn annex_x_from(
+    directory: &Path,
+    endpoints: Endpoints,
+    consent: Option<AccessDefault>,
+) -> Result<Harness, Box<dyn Error>> {
     let cdr = MockServer::start().await;
     let consent = match consent {
         Some(default_access) => Some(ExchangeSettings {
@@ -256,7 +265,6 @@ async fn annex_x_over(
     }
     mount_list(&cdr, &[]).await;
     mount_parties(&cdr).await?;
-    let directory = Path::new(ANNEX_X);
     let set = programs::read_set(directory)?;
     let base = format!("{}/", cdr.uri()).parse()?;
     let client = CdrClient::new(&CdrConfig::new(base).with_demographic(true))?;
@@ -350,6 +358,32 @@ fn composition_of(harness: &Harness, group: &Group) -> serde_json::Value {
         resource["meta"] = serde_json::json!({ "profile": [group.profile] });
     }
     harness.composition_under(group.context, &resource)
+}
+
+/// Returns the record `group` is read from.
+///
+/// A context that only reads builds none, so its record is built by the same
+/// rows with their `unidirectional` taken off.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn record_of(harness: &Harness, group: &Group) -> Result<serde_json::Value, Box<dyn Error>> {
+    if group.name != "EHDSBodyStructure" {
+        return Ok(composition_of(harness, group));
+    }
+    let directory = tempfile::tempdir()?;
+    for entry in std::fs::read_dir(ANNEX_X)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let mut text = std::fs::read_to_string(entry.path())?;
+        if name == "ferrobridge_anatomical_location.v1.BodyStructure.yml" {
+            text = text.replace("    unidirectional: \"openEHR->fhir\"\n", "");
+        }
+        std::fs::write(directory.path().join(name), text)?;
+    }
+    let both = annex_x_from(directory.path(), Endpoints::default(), None).await?;
+    Ok(composition_of(&both, group))
 }
 
 /// Returns the first node of `archetype` in `value`, at any depth.
@@ -453,7 +487,7 @@ fn ensure(holds: bool, reason: impl FnOnce() -> String) -> Result<(), Box<dyn Er
 )]
 async fn serve(group: &Group) -> Result<serde_json::Value, Box<dyn Error>> {
     let harness = annex_x().await?;
-    let composition = composition_of(&harness, group);
+    let composition = record_of(&harness, group).await?;
     mount_rows(&harness.cdr, &[entry_row(&composition, group.archetype)?]).await;
     mount_read(&harness.cdr, VERSION_ONE, &composition).await;
     let resource_type = type_of(group);

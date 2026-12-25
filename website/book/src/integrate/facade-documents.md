@@ -237,11 +237,12 @@ refused ([What a write must keep](fhir-facade.md#what-a-write-must-keep)):
 | `Observation.status` of a body weight | `final` | every other |
 
 A create of these resources through the set is checked value by value against
-the reference CDR. These are not kept yet:
+the reference CDR. Two of them differ:
 
-- **A `BodyStructure`** is refused with `422`, since the template asks for a
-  diagnosis beside it
-  ([#3163](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3163)).
+- **A `BodyStructure`** is only read, and a write answers `405`. openEHR records a
+  body site inside an entry, and the entry that holds it here is a diagnosis,
+  whose name a `BodyStructure` does not state. Write the diagnosis with its
+  `bodySite`.
 - **The system of a `DiagnosticReport`'s identifier** is left out, and the answer
   names it: `KDS_Laborbericht` holds the number of a report as text, with no
   place for who issued it. If two laboratories number their reports alike, tell

@@ -297,13 +297,6 @@ fn without_named(group: &Group, mut lost: Vec<String>) -> Result<Vec<String>, Bo
     Ok(lost)
 }
 
-/// What the set does not keep yet, each with the issue that repairs it and
-/// the start of what the comparison says. The repair takes its line out.
-const NOT_KEPT: [(&str, &str); 1] = [
-    // TODO(#3163): a body structure on its own is stored or refused.
-    ("#3163", "EHDSBodyStructure: the create answered 422"),
-];
-
 /// What the record has no place for, by group and element: the resource is
 /// stored without it, and the answer names it.
 const NAMED: [(&str, &str); 1] = [
@@ -353,7 +346,12 @@ async fn every_clinical_type_is_written_found_and_read_in_a_real_cdr() -> Result
     let cdr = containers::cdr().await?;
     let (_pix, facade) = shipped_facade(&cdr).await?;
     let mut failed = Vec::new();
-    for group in groups().into_iter().chain([diagnostic_report()]) {
+    // A body structure is only read, so there is no write of it to compare.
+    let written_groups = groups()
+        .into_iter()
+        .filter(|group| group.name != "EHDSBodyStructure")
+        .chain([diagnostic_report()]);
+    for group in written_groups {
         match written(&facade, &group).await {
             Ok(lost) => failed.extend(
                 lost.into_iter()
@@ -362,16 +360,6 @@ async fn every_clinical_type_is_written_found_and_read_in_a_real_cdr() -> Result
             Err(error) => failed.push(format!("{}: {error}", group.name)),
         }
     }
-    let new: Vec<&String> = failed
-        .iter()
-        .filter(|found| !NOT_KEPT.iter().any(|(_, known)| found.starts_with(known)))
-        .collect();
-    assert!(new.is_empty(), "{new:#?}");
-    for (issue, known) in NOT_KEPT {
-        assert!(
-            failed.iter().any(|found| found.starts_with(known)),
-            "{known} is kept now, so its line for {issue} goes"
-        );
-    }
+    assert!(failed.is_empty(), "{failed:#?}");
     Ok(())
 }
