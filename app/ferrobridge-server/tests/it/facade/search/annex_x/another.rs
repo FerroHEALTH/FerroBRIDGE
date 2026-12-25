@@ -293,10 +293,11 @@ async fn no_way_out_gives_the_mothers_entry_as_the_patients() -> Result<(), Box<
     let mut failed = Vec::new();
     let mut entries = 0;
     // TODO(#3163): a body structure on its own is not stored yet, so none is beside the mother's.
+    // An encounter is the context of its composition, which holds no entry about anybody.
     for group in groups()
         .into_iter()
         .chain([diagnostic_report()])
-        .filter(|group| group.name != "EHDSBodyStructure")
+        .filter(|group| !["EHDSBodyStructure", "EHDSEncounter"].contains(&group.name))
     {
         match beside(&facade, &group).await {
             Ok(held) => entries += held,

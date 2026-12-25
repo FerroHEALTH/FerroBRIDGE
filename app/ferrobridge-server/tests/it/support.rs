@@ -402,6 +402,7 @@ pub(crate) fn lane_today(
 pub(crate) fn about_mother(entry: &mut serde_json::Value) {
     entry["subject"] = serde_json::json!({
         "_type": "PARTY_RELATED",
+        "name": "Synthetic mother",
         "relationship": {
             "_type": "DV_CODED_TEXT",
             "value": "mother",

@@ -78,7 +78,7 @@ fn patient() -> serde_json::Value {
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 fn mother() -> serde_json::Value {
-    serde_json::json!({"_type": "PARTY_RELATED", "relationship": {
+    serde_json::json!({"_type": "PARTY_RELATED", "name": "Synthetic mother", "relationship": {
         "_type": "DV_CODED_TEXT", "value": "mother", "defining_code": {
             "_type": "CODE_PHRASE",
             "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"},
