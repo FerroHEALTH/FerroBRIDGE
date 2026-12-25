@@ -199,3 +199,101 @@ fn a_document_has_its_number_and_its_times() -> Result<(), Box<dyn Error>> {
     );
     Ok(())
 }
+
+/// The documents that come back as FHIR of the one `content` and `more` make,
+/// none when the set keeps it in the record alone.
+fn read_back(content: &Value, more: Value) -> Result<Vec<Value>, Box<dyn Error>> {
+    let composition = stored(&bundle(content, more))?;
+    let answer = super::laboratory::to_fhir_in(
+        (PROJECT, TEMPLATES, "ferrobridge_document.opt"),
+        "ferrobridge_hl7v2_document.context",
+        &composition,
+    )?
+    .map_err(|error| ferrohealth_server::run::chain(&error))?;
+    let answer =
+        fhir_types::codec::Value::Object(fhir_types::codec::Json::to_json(answer.bundle())?)
+            .to_serde_json(&mut fhir_types::codec::Path::root("Bundle"))?;
+    Ok(answer["entry"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|entry| entry["resource"].clone())
+        .filter(|resource| resource["resourceType"] == "DocumentReference")
+        .collect())
+}
+
+#[test]
+fn a_letter_comes_back_with_its_type_its_dates_and_its_statuses() -> Result<(), Box<dyn Error>> {
+    let read = read_back(
+        &letter(),
+        json!({"securityLabel": [{"coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/v2-0272", "code": "R"}]}]}),
+    )?;
+    let [one] = read.as_slice() else {
+        return Err(format!("{} documents, not one", read.len()).into());
+    };
+    let sent = "extension/0/valueCodeableConcept/coding";
+    for (path, wanted) in [
+        ("/masterIdentifier/value", json!("DOC-0001")),
+        ("/identifier/0/value", json!("letter-0001.pdf")),
+        ("/status", json!("current")),
+        ("/docStatus", json!("final")),
+        (&format!("/_docStatus/{sent}/0/code"), json!("LA")),
+        (&format!("/_status/{sent}/0/code"), json!("AV")),
+        ("/securityLabel/0/coding/0/code", json!("R")),
+        ("/type/coding/0/code", json!("DS")),
+        ("/content/0/attachment/data", json!(PDF)),
+        (
+            "/content/0/attachment/contentType",
+            json!("application/pdf"),
+        ),
+        ("/content/0/attachment/title", json!("Discharge letter")),
+        (
+            "/content/0/attachment/creation",
+            json!("2026-09-30T10:00:00+02:00"),
+        ),
+        ("/context/period/start", json!("2026-09-30T08:15:00+02:00")),
+    ] {
+        assert_eq!(Some(&wanted), one.pointer(path), "{path}: {one}");
+    }
+    for path in [
+        format!("/_docStatus/{sent}/1"),
+        format!("/_status/{sent}/1"),
+        String::from("/_docStatus/extension/1"),
+        String::from("/_status/extension/1"),
+        String::from("/securityLabel/1"),
+        String::from("/securityLabel/0/coding/1"),
+    ] {
+        assert_eq!(None, one.pointer(&path), "{path}: {one}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_letter_that_is_not_signed_never_comes_back_as_final() -> Result<(), Box<dyn Error>> {
+    for (code, status) in [
+        ("DI", "preliminary"),
+        ("DO", "preliminary"),
+        ("IN", "preliminary"),
+        ("IP", "preliminary"),
+        ("PA", "preliminary"),
+        ("AU", "final"),
+        ("LA", "final"),
+    ] {
+        let read = read_back(&letter(), json!({"_docStatus": sent("0271", code)}))?;
+        let [one] = read.as_slice() else {
+            return Err(format!("{code}: {} documents, not one", read.len()).into());
+        };
+        assert_eq!(status, one["docStatus"], "{code}: {one}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_document_that_is_withdrawn_from_care_stays_in_the_record() -> Result<(), Box<dyn Error>> {
+    for code in ["UN", "CA", "OB"] {
+        let read = read_back(&letter(), json!({"_status": sent("0273", code)}))?;
+        assert!(read.is_empty(), "{code}: {read:?}");
+    }
+    Ok(())
+}
