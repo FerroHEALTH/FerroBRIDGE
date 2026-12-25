@@ -82,6 +82,9 @@ pub fn ambiguous(message: &Message) -> Option<Location> {
                 sequence: orders.len().saturating_add(1),
                 ..Order::default()
             }),
+            // NOTE: HL7 v2.5.1 §9.5.2 has the order a document is about before its header, and
+            // the parts of the document after it, which are no results of that order.
+            "TXA" => orders.clear(),
             "OBX" => {
                 let test = segment.field(3).map_or_default(Field::written);
                 results.push((orders.len(), test));
@@ -203,6 +206,21 @@ mod tests {
         ] {
             assert_eq!(Some(String::from("OBX^1^4")), culture(ids), "{ids:?}");
         }
+    }
+
+    // A letter about an order, whose blocks take turns under two sub-ids.
+    #[test]
+    fn the_parts_of_a_document_are_no_results_of_its_order() {
+        let parts = [
+            "OBR|1|P|F|24627-2^Chest^LN",
+            "OBX|1|TX|1^Findings^L|1|One||||||F",
+            "OBX|2|TX|2^Plan^L|1|Two||||||F",
+            "OBX|3|TX|1^Findings^L|2|Three||||||F",
+        ];
+        assert_eq!(Some(String::from("OBX^1^4")), place(&parts), "a report");
+        let [order, first, second, third] = parts;
+        let header = "TXA|1|DS|TX|20260925095000+0200||||||||DOC-0087|||||LA";
+        assert_eq!(None, place(&[order, header, first, second, third]));
     }
 
     // One organism of two was tested, and the order of its susceptibilities names it.

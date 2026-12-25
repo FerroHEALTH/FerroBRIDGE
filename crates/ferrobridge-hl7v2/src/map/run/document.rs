@@ -26,7 +26,7 @@ use std::sync::Arc;
 use fhir_types::codec::Value;
 
 use crate::map::encapsulated::Encapsulated;
-use crate::map::run::text::line_of;
+use crate::map::run::text::{line_of, with_unit};
 use crate::map::run::{Base, Kept, Pending, Run, Slot};
 use crate::map::{Outcome, RowRef};
 use crate::parse::{Delimiters, Location, Repetition, Segment};
@@ -402,10 +402,14 @@ impl Run<'_> {
                 let Some(line) = line(segment, value, delimiters) else {
                     continue;
                 };
+                if segment.text(2) == Some("NM") {
+                    // The unit of a number stands in its line.
+                    self.joined.push((full_url.clone(), at.sequence, 6, None));
+                }
                 if let Some(lines) = parts.last_mut().and_then(|part| part.under(&under)) {
                     lines.push(line);
                     self.joined
-                        .push((full_url.clone(), at.sequence, Some(repetition)));
+                        .push((full_url.clone(), at.sequence, 5, Some(repetition)));
                 } else {
                     parts.push(Part {
                         at,
@@ -455,7 +459,7 @@ fn title(segment: &Segment) -> Option<String> {
 /// The line a value of `segment` is in a text, `None` for a type with no text.
 ///
 /// HL7 v2.5.1 §9.3 lets a document hold coded and numeric blocks beside its text.
-/// A coded one is its text, a number has its unit from OBX-6.
+/// A coded one is its text. A number or a text has its unit from OBX-6.
 fn line(segment: &Segment, value: &Repetition, delimiters: &Delimiters) -> Option<String> {
     let part = |position: usize| {
         value
@@ -463,15 +467,12 @@ fn line(segment: &Segment, value: &Repetition, delimiters: &Delimiters) -> Optio
             .and_then(|component| component.subcomponent(1))
     };
     match segment.text(2)? {
-        kind @ ("TX" | "FT" | "ST") => Some(line_of(kind, value, delimiters)),
-        "CE" | "CWE" | "CNE" | "CF" => [2, 9, 1].into_iter().find_map(part).map(String::from),
-        "NM" => {
-            let unit = segment
-                .field(6)
-                .and_then(|unit| unit.repetitions().first()?.text())
-                .unwrap_or_default();
-            Some(format!("{} {unit}", part(1)?).trim_end().to_owned())
+        kind @ ("TX" | "FT" | "ST") => {
+            let text = line_of(kind, value, delimiters);
+            Some(with_unit(text, segment, delimiters))
         }
+        "CE" | "CWE" | "CNE" | "CF" => [2, 9, 1].into_iter().find_map(part).map(String::from),
+        "NM" => Some(with_unit(String::from(part(1)?), segment, delimiters)),
         _ => None,
     }
 }
