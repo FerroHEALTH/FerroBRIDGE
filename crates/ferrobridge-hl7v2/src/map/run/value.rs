@@ -4,6 +4,7 @@
 //! A value written through a row: the target steps, the assignment, the
 //! primitive, the complex element and the table translation.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
@@ -317,7 +318,23 @@ impl<'a> Run<'a> {
             self.code_system(text, leaf, at, reference);
             return Ok(());
         }
-        match convert::primitive(&target_type, text) {
+        let zoned = temporal && source_type != "TM" && target_type != "date";
+        let text = if zoned {
+            let (completed, occurrence) = self.zones.complete(text);
+            let change = crate::map::ClockChange {
+                at: at.clone(),
+                occurrence,
+            };
+            if occurrence != crate::map::zone::Occurrence::Once
+                && !self.clock_changes.contains(&change)
+            {
+                self.clock_changes.push(change);
+            }
+            completed
+        } else {
+            Cow::Borrowed(text)
+        };
+        match convert::primitive(&target_type, &text) {
             Ok(value) => self.write(leaf, Pending::Ready(value), at, reference, false),
             Err(error) => self.outcomes.push(Outcome::Unconvertible {
                 at: at.clone(),
