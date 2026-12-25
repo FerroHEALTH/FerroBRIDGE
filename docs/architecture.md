@@ -3353,6 +3353,12 @@ callers. No specification governs the split: our own design.
   older one set. A stated admit time (PV1-44) stands over one read from EVN-6
   or EVN-2, and the composition names the field a time was read from (no
   specification governs a late message: our own design, #3086).
+- `hl7v2::wait` to the inbound intake: a message whose patient the identity
+  source does not know asks the intake for a registration of the same
+  identifier (`inbound_work`, by `inbound_work_entity`, `0019`), waits for it no
+  longer than `registration_wait` with nothing held, and is then taken again or
+  answered `AR` (no specification governs a registration that is applied later:
+  our own design, #3111).
 
 Identifiers cross every seam as distinct types: an `EhrId`, a version
 container `HierObjectId`, an `ObjectVersionId`, a `FhirResourceId`, a
