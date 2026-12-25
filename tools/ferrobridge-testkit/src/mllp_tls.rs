@@ -127,8 +127,30 @@ impl Pki {
     ///
     /// Returns [`PkiError::Generate`] when a certificate cannot be made.
     pub fn generate(keys: Keys) -> Result<Self, PkiError> {
-        let algorithm = keys.algorithm();
+        Self::under(keys, CertificateParams::new(Vec::<String>::new())?)
+    }
+
+    /// Generates what [`Pki::generate`] does under a CA of the common name
+    /// `authority`.
+    ///
+    /// Two CAs of one name are what a renewal under a new key leaves: a peer
+    /// that trusts the old one finds the issuer and fails on the signature,
+    /// where of a CA with another name it finds no issuer.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PkiError::Generate`] when a certificate cannot be made.
+    pub fn generate_as(keys: Keys, authority: &str) -> Result<Self, PkiError> {
         let mut params = CertificateParams::new(Vec::<String>::new())?;
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, authority);
+        Self::under(keys, params)
+    }
+
+    /// Generates a CA of `params` and the server certificate it signs.
+    fn under(keys: Keys, mut params: CertificateParams) -> Result<Self, PkiError> {
+        let algorithm = keys.algorithm();
         params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         let ca = CertifiedIssuer::self_signed(params, KeyPair::generate_for(algorithm)?)?;
         let key = KeyPair::generate_for(algorithm)?;

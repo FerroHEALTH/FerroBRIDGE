@@ -17,6 +17,7 @@ use ferrobridge_hl7v2::mllp::listener::{Connection, Handler, Timeouts, serve_tls
 use ferrobridge_hl7v2::mllp::sender::{SendError, SendTimeouts, send_tls};
 use ferrobridge_hl7v2::mllp::tls::{self, TlsError};
 use ferrobridge_testkit::mllp_tls::{ClientIdentity, Keys, Pki};
+use rustls::AlertDescription;
 use rustls::CertificateError;
 use rustls::SupportedProtocolVersion;
 use rustls::pki_types::ServerName;
@@ -239,19 +240,37 @@ async fn a_peer_whose_certificate_ran_out_gets_no_message() {
 #[tokio::test]
 async fn a_peer_that_refuses_our_certificate_is_told_apart() {
     let pki = Pki::generate(Keys::EcdsaP256).expect("the material");
-    let other = Pki::generate(Keys::EcdsaP256).expect("the material");
-    let identity = other.client(SENDER).expect("a client certificate");
     let versions = &[&rustls::version::TLS12];
-    let (address, handler) = listener(served(&pki), &pki.ca(), versions).await;
-    let error = sent((address, "localhost"), &identity, &pki.ca(), versions)
-        .await
-        .expect_err("a certificate of another authority");
-    assert!(
-        matches!(error, SendError::CertificateRefused(_)),
-        "{error:?}"
-    );
-    names_no_patient(&error);
-    assert_eq!(handler.taken.load(Ordering::SeqCst), 0);
+    // NOTE: RFC 8446 §6.2: `unknown_ca` when the issuer "could not be located", and `decrypt_error`
+    // for "being unable to correctly verify a signature", as of an authority renewed under its name.
+    for (other, alert) in [
+        (
+            Pki::generate_as(Keys::EcdsaP256, "Another authority"),
+            AlertDescription::UnknownCA,
+        ),
+        (
+            Pki::generate(Keys::EcdsaP256),
+            AlertDescription::DecryptError,
+        ),
+    ] {
+        let identity = other
+            .expect("the material")
+            .client(SENDER)
+            .expect("a client certificate");
+        let (address, handler) = listener(served(&pki), &pki.ca(), versions).await;
+        let error = sent((address, "localhost"), &identity, &pki.ca(), versions)
+            .await
+            .expect_err("a certificate of another authority");
+        assert!(
+            matches!(
+                &error,
+                SendError::CertificateRefused(rustls::Error::AlertReceived(told)) if *told == alert
+            ),
+            "{error:?}"
+        );
+        names_no_patient(&error);
+        assert_eq!(handler.taken.load(Ordering::SeqCst), 0);
+    }
 }
 
 // NOTE: RFC 8446 §4.4.2.4: a TLS 1.3 client is done before the server reads its certificate, so
