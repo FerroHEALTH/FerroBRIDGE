@@ -3,8 +3,8 @@
 # FerroBRIDGE's model mapping of the CKM EVALUATION.problem_diagnosis.v1 to
 # the HL7 Europe Base and Core 2.0.1 condition-eu-core profile, the entry
 # the Hospital Discharge Report's diagnostic summary section takes: the
-# name, onset, clinical recognition, severity, resolution, diagnostic
-# certainty, body site and comment of the problem or diagnosis, each element
+# name, onset, clinical recognition, severity, resolution, status,
+# body site and comment of the problem or diagnosis, each element
 # the profile has a place for. A run out of openEHR declares every other
 # element the composition holds (no specification governs which elements:
 # our own design).
@@ -91,45 +91,568 @@ mappings:
     with:
       fhir: "$resource.abatement.as(DateTime)"
       openehr: "$archetype/data[at0001]/items[at0030]"
+    # Closed on the way out, where the rows of "certainty" decide: at0000 is the code of the entry
+    # and no certainty, so this never holds. A `unidirectional` marker would be told as a loss on
+    # every read.
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0073]/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0000"
 
-  # NOTE: R4 Condition.verificationStatus binds condition-ver-status as required; a suspected
-  # or probable diagnosis is provisional there and a confirmed one confirmed.
+  # What a reader is told of the status, by every part of the record that speaks of it. One rule
+  # holds the rows, so a run into openEHR, which reads the rows below it, names one rule skipped.
   - name: "certainty"
     unidirectional: "openEHR->fhir"
     with:
-      fhir: "$resource.verificationStatus.coding"
-      openehr: "$archetype/data[at0001]/items[at0073]"
-    manual:
-      - name: "suspected"
-        fhir:
-          - path: "system"
-            value: "http://terminology.hl7.org/CodeSystem/condition-ver-status"
-          - path: "code"
-            value: "provisional"
-        openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "defining_code/code_string"
-          operator: "one of"
-          criteria: "at0074"
-      - name: "probable"
-        fhir:
-          - path: "system"
-            value: "http://terminology.hl7.org/CodeSystem/condition-ver-status"
-          - path: "code"
-            value: "provisional"
-        openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "defining_code/code_string"
-          operator: "one of"
-          criteria: "at0075"
-      - name: "confirmed"
-        fhir:
-          - path: "system"
-            value: "http://terminology.hl7.org/CodeSystem/condition-ver-status"
-          - path: "code"
-            value: "confirmed"
-        openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "defining_code/code_string"
-          operator: "one of"
-          criteria: "at0076"
+      fhir: "$resource"
+      openehr: "$archetype"
+    followedBy:
+      mappings:
+        # The status rows out of openEHR exclude each other, so each of the two elements holds one coding.
+        # A refuted diagnosis is refuted whatever else is recorded of it: CKM problem_qualifier.v2 at0088,
+        # "clinically reassessed or disproved with a high level of clinical certainty. This status is used
+        # to correct an error in the health record". Otherwise the least certain part that is stated wins
+        # (no specification governs which: our own design).
+        - name: "verificationRefuted"
+          with:
+            fhir: "verificationStatus"
+            openehr: "$archetype"
+          manual:
+            - name: "refuted"
+              fhir:
+                - path: "coding.system"
+                  value: "http://terminology.hl7.org/CodeSystem/condition-ver-status"
+                - path: "coding.code"
+                  value: "refuted"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+                operator: "one of"
+                criteria: "at0088"
+
+        - name: "verificationPreliminary"
+          with:
+            fhir: "verificationStatus"
+            openehr: "$archetype"
+          manual:
+            - name: "unconfirmed"
+              fhir:
+                - path: "coding.system"
+                  value: "http://terminology.hl7.org/CodeSystem/condition-ver-status"
+                - path: "coding.code"
+                  value: "unconfirmed"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+                operator: "one of"
+                criteria: "at0016"
+
+        - name: "verificationWorking"
+          with:
+            fhir: "verificationStatus"
+            openehr: "$archetype"
+          manual:
+            - name: "provisional"
+              fhir:
+                - path: "coding.system"
+                  value: "http://terminology.hl7.org/CodeSystem/condition-ver-status"
+                - path: "coding.code"
+                  value: "provisional"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+                operator: "one of"
+                criteria: "at0017"
+
+        - name: "verificationUncertain"
+          with:
+            fhir: "verificationStatus"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+            operator: "not of"
+            criterias:
+              - "at0088"
+              - "at0016"
+              - "at0017"
+          manual:
+            - name: "provisional"
+              fhir:
+                - path: "coding.system"
+                  value: "http://terminology.hl7.org/CodeSystem/condition-ver-status"
+                - path: "coding.code"
+                  value: "provisional"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttribute: "data[at0001]/items[at0073]/defining_code/code_string"
+                operator: "one of"
+                criterias:
+                  - "at0074"
+                  - "at0075"
+
+        - name: "verificationConfirmed"
+          with:
+            fhir: "verificationStatus"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttributes:
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+              - "data[at0001]/items[at0073]/defining_code/code_string"
+            operator: "not of"
+            criterias:
+              - "at0088"
+              - "at0016"
+              - "at0017"
+              - "at0074"
+              - "at0075"
+          manual:
+            - name: "confirmed"
+              fhir:
+                - path: "coding.system"
+                  value: "http://terminology.hl7.org/CodeSystem/condition-ver-status"
+                - path: "coding.code"
+                  value: "confirmed"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttributes:
+                  - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+                  - "data[at0001]/items[at0073]/defining_code/code_string"
+                operator: "one of"
+                criterias:
+                  - "at0018"
+                  - "at0076"
+
+        # The clinical status, the first of these rows that holds. A stated status wins over a date, since
+        # CKM problem_diagnosis.v1 at0030 is the date "of resolution or remission": a cancer that relapsed
+        # after a dated remission is a current one. FHIR R4 makes recurrence and relapse children of
+        # active, and remission and resolved children of inactive, so "Past" and a bare date, which do not
+        # say whether the illness can return, are inactive. at0096 says which occurrence this is and not
+        # that it lasts, so it only refines active. Not resolving, Resolving, Not in remission and Ongoing
+        # each say that the illness is still there, so they are active too. A refuted diagnosis has none.
+        # No specification settles two parts that contradict each other: our own design, on the side
+        # where no illness is hidden.
+        - name: "clinicalResolved"
+          with:
+            fhir: "clinicalStatus"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+            operator: "not of"
+            criteria: "at0088"
+          manual:
+            - name: "resolved"
+              fhir:
+                - path: "coding.system"
+                  value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
+                - path: "coding.code"
+                  value: "resolved"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]/defining_code/code_string"
+                operator: "one of"
+                criteria: "at0084"
+
+        - name: "clinicalPast"
+          with:
+            fhir: "clinicalStatus"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttributes:
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]/defining_code/code_string"
+            operator: "not of"
+            criterias:
+              - "at0088"
+              - "at0084"
+          manual:
+            - name: "inactive"
+              fhir:
+                - path: "coding.system"
+                  value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
+                - path: "coding.code"
+                  value: "inactive"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
+                operator: "one of"
+                criteria: "at0061"
+
+        - name: "clinicalRelapsed"
+          with:
+            fhir: "clinicalStatus"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttributes:
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
+            operator: "not of"
+            criterias:
+              - "at0088"
+              - "at0061"
+          manual:
+            - name: "relapse"
+              fhir:
+                - path: "coding.system"
+                  value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
+                - path: "coding.code"
+                  value: "relapse"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]/defining_code/code_string"
+                operator: "one of"
+                criteria: "at0097"
+
+        - name: "clinicalRemission"
+          with:
+            fhir: "clinicalStatus"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttributes:
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
+            operator: "not of"
+            criterias:
+              - "at0088"
+              - "at0084"
+              - "at0097"
+              - "at0061"
+          manual:
+            - name: "remission"
+              fhir:
+                - path: "coding.system"
+                  value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
+                - path: "coding.code"
+                  value: "remission"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]/defining_code/code_string"
+                operator: "one of"
+                criteria: "at0090"
+
+        - name: "clinicalInactive"
+          with:
+            fhir: "clinicalStatus"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttributes:
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]/defining_code/code_string"
+            operator: "not of"
+            criterias:
+              - "at0088"
+              - "at0084"
+              - "at0097"
+              - "at0061"
+              - "at0090"
+          manual:
+            - name: "inactive"
+              fhir:
+                - path: "coding.system"
+                  value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
+                - path: "coding.code"
+                  value: "inactive"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]/defining_code/code_string"
+                operator: "one of"
+                criteria: "at0027"
+
+        - name: "clinicalRecurrence"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttributes:
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]/defining_code/code_string"
+            operator: "not of"
+            criterias:
+              - "at0088"
+              - "at0084"
+              - "at0097"
+              - "at0061"
+              - "at0090"
+              - "at0027"
+          followedBy:
+            mappings:
+              - name: "clinicalRecurrenceCode"
+                with:
+                  fhir: "clinicalStatus"
+                  openehr: "$archetype"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttributes:
+                    - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]/defining_code/code_string"
+                    - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
+                    - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]/defining_code/code_string"
+                    - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]/defining_code/code_string"
+                    - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0001]/defining_code/code_string"
+                  operator: "one of"
+                  criterias:
+                    - "at0026"
+                    - "at0062"
+                    - "at0086"
+                    - "at0085"
+                    - "at0092"
+                    - "at0035"
+                manual:
+                  - name: "recurrence"
+                    fhir:
+                      - path: "coding.system"
+                        value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
+                      - path: "coding.code"
+                        value: "recurrence"
+                    openehrCondition:
+                      targetRoot: "$archetype"
+                      targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0071]/defining_code/code_string"
+                      operator: "one of"
+                      criteria: "at0096"
+
+        - name: "clinicalActive"
+          with:
+            fhir: "clinicalStatus"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttributes:
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0071]/defining_code/code_string"
+            operator: "not of"
+            criterias:
+              - "at0088"
+              - "at0084"
+              - "at0097"
+              - "at0061"
+              - "at0090"
+              - "at0027"
+              - "at0096"
+          manual:
+            - name: "active"
+              fhir:
+                - path: "coding.system"
+                  value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
+                - path: "coding.code"
+                  value: "active"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttributes:
+                  - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]/defining_code/code_string"
+                  - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
+                  - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]/defining_code/code_string"
+                  - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]/defining_code/code_string"
+                  - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0001]/defining_code/code_string"
+                operator: "one of"
+                criterias:
+                  - "at0026"
+                  - "at0062"
+                  - "at0086"
+                  - "at0085"
+                  - "at0092"
+                  - "at0035"
+
+        - name: "clinicalOccurrence"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttributes:
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0001]/defining_code/code_string"
+            operator: "not of"
+            criterias:
+              - "at0088"
+              - "at0084"
+              - "at0097"
+              - "at0061"
+              - "at0090"
+              - "at0027"
+              - "at0026"
+              - "at0062"
+              - "at0086"
+              - "at0085"
+              - "at0092"
+              - "at0035"
+          followedBy:
+            mappings:
+              - name: "clinicalOccurrenceCode"
+                with:
+                  fhir: "clinicalStatus"
+                  openehr: "$archetype"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttribute: "data[at0001]/items[at0030]"
+                  operator: "empty"
+                manual:
+                  - name: "recurrence"
+                    fhir:
+                      - path: "coding.system"
+                        value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
+                      - path: "coding.code"
+                        value: "recurrence"
+                    openehrCondition:
+                      targetRoot: "$archetype"
+                      targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0071]/defining_code/code_string"
+                      operator: "one of"
+                      criteria: "at0096"
+
+        - name: "clinicalDated"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttributes:
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0001]/defining_code/code_string"
+            operator: "not of"
+            criterias:
+              - "at0088"
+              - "at0084"
+              - "at0097"
+              - "at0061"
+              - "at0090"
+              - "at0027"
+              - "at0026"
+              - "at0062"
+              - "at0086"
+              - "at0085"
+              - "at0092"
+              - "at0035"
+          followedBy:
+            mappings:
+              - name: "clinicalDatedCode"
+                with:
+                  fhir: "clinicalStatus"
+                  openehr: "$archetype"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttribute: "data[at0001]/items[at0030]"
+                  operator: "not empty"
+                manual:
+                  - name: "inactive"
+                    fhir:
+                      - path: "coding.system"
+                        value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
+                      - path: "coding.code"
+                        value: "inactive"
+
+        # NOTE: R4 Condition con-4: "If condition is abated, then clinicalStatus must be either inactive,
+        # resolved, or remission", so the date goes out beside those three alone.
+        - name: "resolutionOver"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+            operator: "not of"
+            criteria: "at0088"
+          followedBy:
+            mappings:
+              - name: "resolutionOverDate"
+                with:
+                  fhir: "abatement.as(DateTime)"
+                  openehr: "$archetype/data[at0001]/items[at0030]"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttributes:
+                    - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]/defining_code/code_string"
+                    - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
+                  operator: "one of"
+                  criterias:
+                    - "at0084"
+                    - "at0061"
+
+        - name: "resolutionQuiet"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttributes:
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
+            operator: "not of"
+            criterias:
+              - "at0088"
+              - "at0084"
+              - "at0097"
+              - "at0061"
+          followedBy:
+            mappings:
+              - name: "resolutionQuietDate"
+                with:
+                  fhir: "abatement.as(DateTime)"
+                  openehr: "$archetype/data[at0001]/items[at0030]"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttributes:
+                    - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]/defining_code/code_string"
+                    - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]/defining_code/code_string"
+                  operator: "one of"
+                  criterias:
+                    - "at0090"
+                    - "at0027"
+
+        - name: "resolutionAlone"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttributes:
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]/defining_code/code_string"
+              - "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0001]/defining_code/code_string"
+            operator: "not of"
+            criterias:
+              - "at0088"
+              - "at0084"
+              - "at0097"
+              - "at0061"
+              - "at0090"
+              - "at0027"
+              - "at0026"
+              - "at0062"
+              - "at0086"
+              - "at0085"
+              - "at0092"
+              - "at0035"
+          followedBy:
+            mappings:
+              - name: "resolutionAloneDate"
+                with:
+                  fhir: "abatement.as(DateTime)"
+                  openehr: "$archetype/data[at0001]/items[at0030]"
