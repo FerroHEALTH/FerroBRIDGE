@@ -19,6 +19,7 @@ mod finish;
 mod grouping;
 mod lost;
 mod registry;
+mod report;
 mod resource;
 mod segment;
 mod sibling;
@@ -35,6 +36,7 @@ use crate::map::condition::{self, Operand, Probe};
 use crate::map::maps::{Maps, TableGroup};
 use crate::map::notation::Label;
 use crate::map::run::datum::Datum;
+use crate::map::run::report::{Finding, Report};
 use crate::map::run::walk::collect;
 use crate::map::{MapError, Outcome, RowRef};
 use crate::parse::{Item, Location, Parsed, Segment};
@@ -78,16 +80,24 @@ impl<'p> Scope<'p> {
     }
 
     /// The nearest segment with `id`: the one mapped, else the first in the
-    /// innermost enclosing group instance that holds one.
+    /// innermost enclosing group instance that holds one, never one that stands
+    /// in another instance of a group the scope is in: the ORC of an order says
+    /// nothing of the next order.
     fn find(&self, id: &str) -> Option<&'p Segment> {
         let current = self.segment()?;
         if current.id() == id {
             return Some(current);
         }
         let segments = self.parsed.message().segments();
-        self.chain
-            .iter()
-            .find_map(|items| first_placed(items, id, segments))
+        let mut inner: Option<&[Item]> = None;
+        for items in self.chain.iter().copied() {
+            let own = inner.and_then(|inner| group_of(items, inner));
+            if let Some(found) = first_placed(items, own, id, segments) {
+                return Some(found);
+            }
+            inner = Some(items);
+        }
+        None
     }
 
     /// Reads an operand of a condition.
@@ -173,14 +183,31 @@ fn concatenate(scope: &Scope<'_>, parts: &[condition::Part]) -> Result<String, S
     Ok(text)
 }
 
-/// The first placed segment with `id` among `items`, searching group
-/// instances depth first.
-fn first_placed<'p>(items: &'p [Item], id: &str, segments: &'p [Segment]) -> Option<&'p Segment> {
+/// The name of the group among `items` whose instance holds `inner`.
+fn group_of(items: &[Item], inner: &[Item]) -> Option<&'static str> {
     items.iter().find_map(|item| match item {
+        Item::Group(instance) if core::ptr::eq(instance.items.as_slice(), inner) => {
+            Some(instance.group.name)
+        }
+        Item::Group(_) | Item::Segment(_) => None,
+    })
+}
+
+/// The first placed segment with `id` among `items`, searching group
+/// instances depth first and passing over the group `own`, whose one instance
+/// that counts was searched before.
+fn first_placed<'p>(
+    items: &'p [Item],
+    own: Option<&str>,
+    id: &str,
+    segments: &'p [Segment],
+) -> Option<&'p Segment> {
+    items.iter().find_map(|item| match item {
+        Item::Group(instance) if own == Some(instance.group.name) => None,
         Item::Segment(placed) => segments
             .get(placed.index)
             .filter(|segment| segment.id() == id),
-        Item::Group(instance) => first_placed(&instance.items, id, segments),
+        Item::Group(instance) => first_placed(&instance.items, None, id, segments),
     })
 }
 
@@ -363,6 +390,10 @@ pub(in crate::map) struct Run<'a> {
     /// The count of writes recorded over the run, which a rollback leaves as
     /// it is, so its growth shows that a row wrote.
     pushed: usize,
+    /// The reports the run made, until their results are referred to.
+    reports: Vec<Report>,
+    /// The Observations the run made of an OBX, for the same.
+    findings: Vec<Finding>,
 }
 
 impl<'a> Run<'a> {
@@ -382,6 +413,8 @@ impl<'a> Run<'a> {
                 .collect(),
             applied: BTreeSet::new(),
             pushed: 0,
+            reports: Vec::new(),
+            findings: Vec::new(),
         };
         run.create("Bundle", Identity::Envelope);
         run
@@ -404,6 +437,7 @@ impl<'a> Run<'a> {
         for visit in placed(self.parsed) {
             self.visit(map, &visit)?;
         }
+        self.results();
         Ok(())
     }
 }
