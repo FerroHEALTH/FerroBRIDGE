@@ -126,6 +126,10 @@ fn carries_more(standing: &Value, base: &Value) -> bool {
 
 /// Whether two nodes say one thing alike, beside what makes them of one kind.
 ///
+/// A time a run filled in for both counts, so the one event left on each side is
+/// that event with another value. A caller whose resource shows several events
+/// under one node cannot tell a corrected one from a new one by it.
+///
 /// The coded name of an address is something it says: RM Demographic IM, `ADDRESS`, takes the
 /// type of the address from its name.
 fn shares(one: &Value, other: &Value) -> bool {
