@@ -197,7 +197,7 @@ fn contained(document: &Value) -> &[Value] {
     document
         .get("contained")
         .and_then(Value::as_array)
-        .map_or(&[], Vec::as_slice)
+        .unwrap_or_default()
 }
 
 /// Returns the literal reference to the contained resource `resource`.
@@ -619,7 +619,7 @@ pub(super) mod tests {
 
     #[test]
     fn what_a_resource_is_about_is_what_the_pinned_definitions_say() {
-        for (resource, elements) in super::ABOUT {
+        for (resource, about) in super::ABOUT {
             let definition = definition(resource);
             let told = |element: &Value| {
                 element
@@ -644,7 +644,7 @@ pub(super) mod tests {
                     (root == resource && !name.contains('.') && !ended).then_some(name)
                 })
                 .collect();
-            let mut ours = elements.to_vec();
+            let mut ours = about.to_vec();
             stated.sort_unstable();
             ours.sort_unstable();
             assert_eq!(stated, ours, "{resource}");
