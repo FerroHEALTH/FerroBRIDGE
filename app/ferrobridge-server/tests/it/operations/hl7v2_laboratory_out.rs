@@ -20,11 +20,15 @@ use super::laboratory::to_fhir_in;
 
 /// The Observations of the report `results` make, stored and read back.
 fn read_back(results: &[Value]) -> Result<Vec<Value>, Box<dyn Error>> {
-    let composition = stored(&bundle(results, json!({}), &[]))?;
+    observations(&stored(&bundle(results, json!({}), &[]))?)
+}
+
+/// The Observations `composition` goes out as.
+fn observations(composition: &Value) -> Result<Vec<Value>, Box<dyn Error>> {
     let answer = to_fhir_in(
         (PROJECT, TEMPLATES, "ferrobridge_laboratory_report.opt"),
         "ferrobridge_hl7v2_laboratory.context",
-        &composition,
+        composition,
     )?
     .map_err(|error| ferrohealth_server::run::chain(&error))?;
     let answer =
@@ -398,5 +402,50 @@ fn several_answers_come_back_as_the_components_they_were() -> Result<(), Box<dyn
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+// NOTE: openEHR RM data_types §DV_QUANTIFIED: magnitude_status is one of "=", "<", ">", "<=", ">=" and
+// "~", and R4 quantity-comparator has the middle four alone.
+#[test]
+fn a_ratio_of_another_application_keeps_what_its_status_says() -> Result<(), Box<dyn Error>> {
+    let titre = json!({"valueRatio": {"numerator": {"value": 1}, "denominator": {"value": 128}}});
+    let composition = stored(&bundle(&[result("", "Titre", titre)], json!({}), &[]))?;
+    let held = |status: &str| -> Result<Value, Box<dyn Error>> {
+        let text = composition.to_string();
+        let marked = text.replace(
+            "\"_type\":\"DV_PROPORTION\"",
+            &format!("\"_type\":\"DV_PROPORTION\",\"magnitude_status\":\"{status}\""),
+        );
+        assert_ne!(text, marked, "the composition holds the ratio");
+        let read = observations(&serde_json::from_str(&marked)?)?;
+        read.first()
+            .cloned()
+            .ok_or_else(|| "the result comes back".into())
+    };
+    let exact = held("=")?;
+    assert_eq!(
+        Vec::<String>::new(),
+        differs(
+            &exact,
+            &[
+                ("/valueRatio/numerator/value", json!(1.0)),
+                ("/valueRatio/denominator/value", json!(128.0)),
+            ]
+        )
+    );
+    assert!(
+        exact.pointer("/valueRatio/numerator/comparator").is_none(),
+        "R4 has no comparator for a plain value: {exact}"
+    );
+    let approximate = held("~")?;
+    assert!(
+        approximate.get("valueRatio").is_none(),
+        "an approximate titre is never an exact one: {approximate}"
+    );
+    assert_eq!(
+        Vec::<String>::new(),
+        differs(
+            &approximate,
+            &[("/dataAbsentReason/coding/0/code", json!("unsupported"))]
+        )
+    );
     Ok(())
 }
