@@ -228,10 +228,10 @@ fn check(
     Ok(())
 }
 
-/// The base of the canonical url of a table map FerroTERM publishes.
+/// The base of the canonical url of a table map `FerroTERM` publishes.
 const FERROTERM_BASE: &str = "https://ferroterm.eu/fhir/v2mappings/ConceptMap/";
 
-/// Holds a table map of FerroTERM, which is kept as FerroTERM publishes it, to
+/// Holds a table map of `FerroTERM`, which is kept as `FerroTERM` publishes it, to
 /// its url and title; the reason it is refused for otherwise.
 fn published(map: &Map, guide: &BTreeMap<String, Map>) -> Result<(), String> {
     if guide.contains_key(&map.id) {
