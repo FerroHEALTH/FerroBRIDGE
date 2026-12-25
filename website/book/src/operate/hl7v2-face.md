@@ -405,7 +405,7 @@ sender wrote:
 |---|---|
 | A coded element, such as a route, a body site or an abnormal flag | The code, its text and its system as sent. A code whose system the message does not name is kept as text alone, since a code means nothing without one |
 | An element with codes of FHIR's own, such as a patient's sex or a priority | The sender's code beside the element, in HL7's extension [`alternate-codes`](http://hl7.org/fhir/StructureDefinition/alternate-codes) |
-| The status of a result, a report or a vaccination, and the yes or no of PID-24 and PID-30 | Nothing: the message is answered `AE` at that field, since a wrong or missing status changes what the content means |
+| The status of a report or a vaccination, and the yes or no of PID-24 and PID-30 | Nothing: the message is answered `AE` at that field, since the content means something else without it. A result (OBX) without its status is answered `AE` at its value |
 
 The run counts each as `untranslated`. A server that does not answer is another matter:
 the message is answered `AR`, and the sender sends it again. No specification governs a
@@ -558,7 +558,7 @@ ERR-3 and the text in ERR-8.
 | A health care facility no listed sender names | `AE` | `207` at its field |
 | A condition of the guide that stops the mapper, a Bundle with no `MessageHeader` | `AE` | `101` or `207` |
 | No program maps any entry, an entry that does not map, a second subject, a conflict with the identity map | `AE` | `207`, one per refused entry, naming its `fullUrl` |
-| A status, or the yes or no of PID-24 or PID-30, that the terminology server has no translation for | `AE` | `103` at its field |
+| The status of a report or a vaccination, or the yes or no of PID-24 or PID-30, that the terminology server has no translation for | `AE` | `103` at its field |
 | The terminology server refused or did not answer a translation | `AR` | `207` |
 | The CDR failed, was unreachable, timed out, or refused the bridge's credentials (`5xx`, `401`, `403`, `407`, `408`, `429`) | `AR` | `207` |
 

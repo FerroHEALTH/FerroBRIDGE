@@ -233,30 +233,18 @@ enum Part {
     Code,
     System,
     Display,
-    /// A part of what the message wrote, when no map translates it.
-    Sent(SentPart),
-}
-
-/// Which part of what the message wrote a write takes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SentPart {
-    /// The url of the extension that keeps it.
-    Url,
-    System,
-    Code,
-    Display,
-    /// Its text, or its code without one.
-    Text,
 }
 
 /// Where a code without a translation is kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kept {
-    /// In the coded element itself.
-    InPlace,
+    /// In the `CodeableConcept` itself.
+    Concept,
+    /// In the `Coding` itself.
+    Coding,
     /// Beside an element whose codes are FHIR's own.
     Beside,
-    /// Nowhere: the message is refused.
+    /// Nowhere: the content means something else without the code.
     Never,
 }
 
@@ -343,12 +331,12 @@ struct Resource {
 #[derive(Debug, Clone)]
 struct Request {
     code: String,
-    /// The text the message has beside the code.
-    text: Option<String>,
-    /// The name the message gives the code's system.
-    system: Option<String>,
+    /// What the message wrote.
+    sent: table::Sent,
     /// Where the code is kept when nothing translates it.
     kept: Kept,
+    /// The element the code goes to.
+    leaf: Base,
     url: String,
     groups: Vec<TableGroup>,
     at: Location,

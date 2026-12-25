@@ -9,24 +9,26 @@
 //! sent and never dropped. No system is written that the message does not
 //! name. No specification governs any of it: our own design.
 
+use fhir_types::codec::Value;
 use fhirconnect::tree::element::{Location as Element, Resolved};
 
 use crate::map::maps::{Kind, MappedVia};
 use crate::map::run::datum::Datum;
-use crate::map::run::{Base, Kept, Part, Pending, Request, Run, SentPart};
+use crate::map::run::{Base, Kept, Part, Pending, Request, Run};
 use crate::map::{Outcome, RowRef};
 use crate::parse::Location;
-use fhir_types::codec::Value;
 
 /// HL7's extension that keeps a code beside an element bound to other codes.
-pub(super) const ALTERNATE_CODES: &str = "http://hl7.org/fhir/StructureDefinition/alternate-codes";
+const ALTERNATE_CODES: &str = "http://hl7.org/fhir/StructureDefinition/alternate-codes";
 
-/// The elements whose meaning a wrong or missing code changes, so a message
-/// whose code has no translation there is refused.
-const NEEDED: [(&str, &str); 5] = [
+/// The elements whose resource or patient reads as something else without its
+/// code.
+///
+/// The status of an `Observation` is none of them: without it R4 has no
+/// `Observation`, and the run names the value that is lost then.
+const NEEDED: [(&str, &str); 4] = [
     ("DiagnosticReport", "status"),
     ("Immunization", "status"),
-    ("Observation", "status"),
     ("Patient", "deceasedBoolean"),
     ("Patient", "multipleBirthBoolean"),
 ];
@@ -38,10 +40,37 @@ const CODING: [(&str, Part); 3] = [
     ("display", Part::Display),
 ];
 
+/// What the message wrote of a coded value.
+#[derive(Debug, Clone)]
+pub(super) struct Sent {
+    /// The code.
+    pub(super) code: Option<String>,
+    /// The text beside it.
+    pub(super) text: Option<String>,
+    /// The name of its system.
+    pub(super) system: Option<String>,
+}
+
+impl Sent {
+    /// Reads the first triplet of `datum`.
+    fn of(datum: Datum<'_>) -> Self {
+        let part = |position| datum.child(position).text().map(String::from);
+        Self {
+            code: datum.text().map(String::from),
+            text: part(2),
+            system: part(3),
+        }
+    }
+
+    /// Returns the text, or the code without one.
+    fn words(&self) -> Option<&String> {
+        self.text.as_ref().or(self.code.as_ref())
+    }
+}
+
 impl<'a> Run<'a> {
     /// Records the translation of a table value, written as the code, the
-    /// Coding or the `CodeableConcept` the target element holds, and what is
-    /// written in its place when the server has none.
+    /// Coding or the `CodeableConcept` the target element holds.
     ///
     /// No specification governs where a translated concept lands in a
     /// complex target: our own design writes a Coding's `system`, `code` and
@@ -55,6 +84,13 @@ impl<'a> Run<'a> {
         at: &Location,
         reference: &RowRef,
     ) {
+        let kept = match resolved.location() {
+            Element::Complex(schema) if schema.name == "CodeableConcept" => Kept::Concept,
+            Element::Complex(schema) if schema.name == "Coding" => Kept::Coding,
+            _ if self.is_needed(leaf) => Kept::Never,
+            _ => Kept::Beside,
+        };
+        let sent = Sent::of(datum);
         let found = match mapped_via {
             MappedVia::Table(id) => self.corpus.get(id).filter(|map| map.kind == Kind::Table),
             MappedVia::Unresolved(_) => None,
@@ -69,67 +105,50 @@ impl<'a> Run<'a> {
                 row: reference.clone(),
                 mapped_via: text,
             });
-            return;
-        };
-        let concept = match resolved.location() {
-            Element::Complex(schema) => Some(schema.name),
-            _ => None,
-        };
-        let text = datum.child(2).text().map(String::from);
-        let Some(code) = datum.text() else {
-            // A coded element with a text alone has nothing to translate.
-            if let Some(text) = text.filter(|_| concept == Some("CodeableConcept")) {
-                let text = Pending::Ready(Value::String(text));
-                self.write(&leaf.child("text", ""), text, at, reference, false);
+            // The guide leaves the table open here, so nothing translates the code.
+            if kept == Kept::Concept {
+                self.keep_concept(leaf, &sent, at, reference);
             }
             return;
         };
-        let kept = match concept {
-            Some("CodeableConcept" | "Coding") => Kept::InPlace,
-            _ if self.is_needed(leaf) => Kept::Never,
-            _ => Kept::Beside,
+        let Some(code) = datum.text() else {
+            if kept == Kept::Concept {
+                self.keep_concept(leaf, &sent, at, reference);
+            }
+            return;
         };
         self.applied.insert(map.id);
         let request = self.requests.len();
         self.requests.push(Request {
             code: String::from(code),
-            text,
-            system: datum.child(3).text().map(String::from),
-            kept,
             url: map.url.clone(),
             groups: map.groups.clone(),
             at: at.clone(),
             row: reference.clone(),
             answer: None,
+            sent,
+            kept,
+            leaf: leaf.clone(),
         });
-        let mut write = |leaf: &Base, part| {
-            let value = Pending::Translation { request, part };
-            self.write(leaf, value, at, reference, false);
+        let coding = match kept {
+            Kept::Coding => leaf.clone(),
+            Kept::Concept => leaf.child("coding", ""),
+            Kept::Beside | Kept::Never => {
+                let value = Pending::Translation {
+                    request,
+                    part: Part::Code,
+                };
+                self.write(leaf, value, at, reference, false);
+                return;
+            }
         };
-        match concept {
-            Some("Coding") => {
-                for (name, part) in CODING {
-                    write(&leaf.child(name, ""), part);
-                }
-            }
-            Some("CodeableConcept") => {
-                write(&leaf.child("text", ""), Part::Sent(SentPart::Text));
-                let coding = leaf.child("coding", "");
-                for (name, part) in CODING {
-                    write(&coding.child(name, ""), part);
-                }
-            }
-            _ => {
-                write(leaf, Part::Code);
-                if kept == Kept::Beside {
-                    beside(leaf, write);
-                }
-            }
+        for (name, part) in CODING {
+            let value = Pending::Translation { request, part };
+            self.write(&coding.child(name, ""), value, at, reference, false);
         }
     }
 
-    /// Whether the message is refused when the code at `leaf` has no
-    /// translation.
+    /// Whether the content means something else without the code at `leaf`.
     fn is_needed(&self, leaf: &Base) -> bool {
         let [slot] = leaf.slots.as_slice() else {
             return false;
@@ -140,69 +159,101 @@ impl<'a> Run<'a> {
                 .any(|(of, name)| *of == resource.type_name && *name == &*slot.name)
         })
     }
-}
 
-/// Writes the code as sent beside the element `leaf`, whose own codes are
-/// FHIR's: as the text of the concept a `coding.code` stands in, and in the
-/// extension [`ALTERNATE_CODES`] of any other.
-fn beside(leaf: &Base, mut write: impl FnMut(&Base, Part)) {
-    if let [concept @ .., coding, _] = leaf.slots.as_slice()
-        && &*coding.name == "coding"
-    {
-        let concept = Base {
-            resource: leaf.resource,
-            slots: concept.to_vec(),
-        };
-        write(&concept.child("text", ""), Part::Sent(SentPart::Text));
-        return;
+    /// Writes what the message wrote for each request nothing translated.
+    ///
+    /// `asked` says whether a terminology server was: without one the run
+    /// knows of no code whether it has a translation.
+    pub(super) fn keep_untranslated(&mut self, asked: bool) {
+        let requests = core::mem::take(&mut self.requests);
+        for request in requests.iter().filter(|request| request.answer.is_none()) {
+            let (at, row) = (&request.at, &request.row);
+            match request.kept {
+                Kept::Concept => self.keep_concept(&request.leaf, &request.sent, at, row),
+                Kept::Coding => self.keep_coding(&request.leaf, &request.sent, true, at, row),
+                Kept::Beside => self.keep_beside(&request.leaf, &request.sent, at, row),
+                Kept::Never if asked => self.outcomes.push(Outcome::CodeNeeded {
+                    at: at.clone(),
+                    row: row.clone(),
+                }),
+                Kept::Never => {}
+            }
+        }
+        self.requests = requests;
     }
-    let extension = leaf.child("extension", "sent");
-    write(&extension.child("url", ""), Part::Sent(SentPart::Url));
-    let concept = extension.child("valueCodeableConcept", "");
-    write(&concept.child("text", ""), Part::Sent(SentPart::Text));
-    let coding = concept.child("coding", "");
-    for (name, part) in [
-        ("system", SentPart::System),
-        ("code", SentPart::Code),
-        ("display", SentPart::Display),
-    ] {
-        write(&coding.child(name, ""), Part::Sent(part));
+
+    /// Writes `sent` as the `CodeableConcept` at `leaf`: its text, and its
+    /// coding when it names a system.
+    fn keep_concept(&mut self, leaf: &Base, sent: &Sent, at: &Location, row: &RowRef) {
+        if let Some(words) = sent.words() {
+            self.keep(&leaf.child("text", ""), words, at, row);
+        }
+        self.keep_coding(&leaf.child("coding", ""), sent, false, at, row);
+    }
+
+    /// Writes `sent` as the `Coding` at `leaf`. A code whose system the
+    /// message does not name means nothing to a reader, so it is a display
+    /// then where the coding stands `alone`, and is left to the text of its
+    /// concept elsewhere.
+    fn keep_coding(&mut self, leaf: &Base, sent: &Sent, alone: bool, at: &Location, row: &RowRef) {
+        match (&sent.system, &sent.code) {
+            (Some(system), Some(code)) => {
+                self.keep(&leaf.child("system", ""), system, at, row);
+                self.keep(&leaf.child("code", ""), code, at, row);
+                if let Some(text) = &sent.text {
+                    self.keep(&leaf.child("display", ""), text, at, row);
+                }
+            }
+            _ if alone => {
+                if let Some(words) = sent.words() {
+                    self.keep(&leaf.child("display", ""), words, at, row);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Writes `sent` beside the element `leaf`, whose own codes are FHIR's: as
+    /// the text of the concept a `coding.code` stands in, and in the extension
+    /// [`ALTERNATE_CODES`] of any other.
+    fn keep_beside(&mut self, leaf: &Base, sent: &Sent, at: &Location, row: &RowRef) {
+        if let [concept @ .., coding, _] = leaf.slots.as_slice()
+            && &*coding.name == "coding"
+        {
+            let concept = Base {
+                resource: leaf.resource,
+                slots: concept.to_vec(),
+            };
+            if let Some(words) = sent.words() {
+                self.keep(&concept.child("text", ""), words, at, row);
+            }
+            return;
+        }
+        let extension = leaf.child("extension", "sent");
+        self.keep(&extension.child("url", ""), ALTERNATE_CODES, at, row);
+        self.keep_concept(&extension.child("valueCodeableConcept", ""), sent, at, row);
+    }
+
+    /// Writes `text` at `leaf`.
+    fn keep(&mut self, leaf: &Base, text: &str, at: &Location, row: &RowRef) {
+        let value = Pending::Ready(Value::String(String::from(text)));
+        self.write(leaf, value, at, row, false);
     }
 }
 
 impl Request {
-    /// Returns what `part` of this holds: of its translation, or of what the
-    /// message wrote when there is none.
+    /// Returns `part` of the translation, `None` without one.
     pub(super) fn part(&self, part: Part) -> Option<Value> {
-        let text = match (&self.answer, part) {
-            (Some(concept), Part::Code) => concept.code.clone()?,
-            (Some(concept), Part::System) => concept.system.clone()?,
-            (Some(concept), Part::Display) => concept.display.clone()?,
-            (Some(_), Part::Sent(_)) => return None,
-            (None, Part::Sent(part)) => self.sent(part)?,
-            (None, _) if self.kept != Kept::InPlace => return None,
-            (None, Part::Code) => self.sent(SentPart::Code)?,
-            (None, Part::System) => self.sent(SentPart::System)?,
-            // A Coding has no text of its own, so its display is all that says what was sent.
-            (None, Part::Display) => self.sent(SentPart::Text)?,
-        };
+        let concept = self.answer.as_ref()?;
+        let text = match part {
+            Part::Code => concept.code.clone(),
+            Part::System => concept.system.clone(),
+            Part::Display => concept.display.clone(),
+        }?;
         Some(match text.as_str() {
             "true" if part == Part::Code => Value::Bool(true),
             "false" if part == Part::Code => Value::Bool(false),
             _ => Value::String(text),
         })
-    }
-
-    /// Returns `part` of what the message wrote. A code whose system it does
-    /// not name is a text alone, since a code means nothing without one.
-    fn sent(&self, part: SentPart) -> Option<String> {
-        let system = self.system.as_ref();
-        match part {
-            SentPart::Url => Some(String::from(ALTERNATE_CODES)),
-            SentPart::Text => Some(self.text.as_ref().unwrap_or(&self.code).clone()),
-            SentPart::System => system.cloned(),
-            SentPart::Code => system.map(|_| self.code.clone()),
-            SentPart::Display => system.and(self.text.clone()),
-        }
     }
 }
