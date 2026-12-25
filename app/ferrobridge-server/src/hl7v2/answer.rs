@@ -601,6 +601,7 @@ fn of_vaccination(changed: vaccination::Changed) -> (Code, Vec<Error>) {
     (
         Code::Error,
         vec![Error {
+            severity: Severity::Error,
             location: Some(location),
             code: ErrorCode::Application,
             text: String::from(text),
