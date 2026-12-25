@@ -282,9 +282,9 @@ jobs:
           set -euo pipefail
           docker compose up -d --wait state
           docker compose exec -T state sh -c 'psql "$(cat /run/state/url)" -c "SELECT 1"'
-          before="$(docker compose exec -T state sh -c 'cd /run/state && sha256sum url lookup_key seal_key password')"
+          before="$(docker compose exec -T state sh -c 'cd /run/state && sha256sum url lookup_key seal_key numbers_key password')"
           docker compose up -d --force-recreate --wait state
-          after="$(docker compose exec -T state sh -c 'cd /run/state && sha256sum url lookup_key seal_key password')"
+          after="$(docker compose exec -T state sh -c 'cd /run/state && sha256sum url lookup_key seal_key numbers_key password')"
           [[ -n "$before" && "$before" == "$after" ]] ||
             { echo "::error::a second start made another password or key" >&2; exit 1; }
           docker compose run --rm fhir-packages

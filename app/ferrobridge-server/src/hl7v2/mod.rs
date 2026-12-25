@@ -45,6 +45,7 @@ mod repeat;
 mod stamped;
 pub mod tables;
 pub mod visit;
+pub mod wait;
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -98,6 +99,8 @@ pub struct Face {
     access_log: Option<(Arc<AccessLog>, SocketAddr)>,
     /// The inbound intake an ADT patient trigger's patient is stored in.
     inbox: Option<crate::inbound::store::InboxStore>,
+    /// How long a message waits for the registration of its patient.
+    registration_wait: Duration,
     /// The face's switch in the `general` register, when the bridge keeps
     /// one.
     switches: Option<crate::settings::general::Switches>,
@@ -236,6 +239,7 @@ impl Face {
             failures: None,
             access_log: None,
             inbox: None,
+            registration_wait: Duration::ZERO,
             switches: None,
             tables: None,
         }
@@ -262,6 +266,14 @@ impl Face {
     #[must_use]
     pub fn with_inbox(mut self, inbox: Option<crate::inbound::store::InboxStore>) -> Self {
         self.inbox = inbox;
+        self
+    }
+
+    /// Returns the face whose messages wait at most `bound` for a registration
+    /// of their patient that is on its way.
+    #[must_use]
+    pub const fn with_registration_wait(mut self, bound: Duration) -> Self {
+        self.registration_wait = bound;
         self
     }
 

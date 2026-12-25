@@ -216,6 +216,12 @@ fn row_line(kind: &str, outcome: &Outcome) -> String {
         Outcome::FinestSibling { at, row, label }
         | Outcome::SiblingUnresolved { at, row, label } => (at, row, label.to_string()),
         Outcome::SiblingAmbiguous { at, row, labels } => (at, row, format!("{labels:?}")),
+        Outcome::CodeSystemUnresolved {
+            at,
+            row,
+            system,
+            systems,
+        } => (at, row, format!("{system} {systems:?}")),
         Outcome::NoDatatypeMap {
             at,
             row,

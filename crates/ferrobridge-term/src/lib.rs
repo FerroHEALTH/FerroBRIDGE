@@ -106,6 +106,10 @@ pub const CODE_SYSTEM_REGISTRY_SEARCH: &str = "NamingSystem?kind=codesystem&_sum
 /// unique id (<https://hl7.org/fhir/R4/namingsystem.html#search>).
 pub const NAMING_SYSTEM_SEARCH: &str = "NamingSystem?kind=identifier";
 
+/// The `NamingSystem` search for the code systems registered under a unique id
+/// (<https://hl7.org/fhir/R4/namingsystem.html#search>).
+pub const CODE_SYSTEM_NAME_SEARCH: &str = "NamingSystem?kind=codesystem";
+
 /// The `ValueSet` search that lists a server's value sets a page at a time
 /// (<https://hl7.org/fhir/R4/valueset.html#search>).
 pub const VALUE_SET_SEARCH: &str = "ValueSet?_elements";

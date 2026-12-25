@@ -896,7 +896,7 @@ The patient summary, `Patient/[id]/$summary`.
 
 | Key | Type | Default | Environment variable | Description |
 |---|---|---|---|---|
-| `enabled` | boolean | `false` | `FERROBRIDGE__FACADE__SUMMARY__ENABLED` | Whether `Patient/[id]/$summary` is served. |
+| `enabled` | boolean | `false` | `FERROBRIDGE__FACADE__SUMMARY__ENABLED` | Whether `Patient/[id]/$summary` and `Patient/$summary` are served. |
 | `operator` | string | `""` | `FERROBRIDGE__FACADE__SUMMARY__OPERATOR` | The name of the organisation that operates this server, which each document names as an author. |
 
 ## `[fhir_outbound]`
@@ -1083,6 +1083,7 @@ The HL7 v2 face, off until its section turns it on.
 | `idle_timeout` | string | `"5min"` | `FERROBRIDGE__HL7V2__IDLE_TIMEOUT` | How long a connection may sit between frames before it is closed; `0` never closes it. |
 | `listen` | string | `"127.0.0.1:2575"` | `FERROBRIDGE__HL7V2__LISTEN` | The socket address the TLS listener binds, when `[hl7v2.tls]` is set. |
 | `max_connections` | integer | `256` | `FERROBRIDGE__HL7V2__MAX_CONNECTIONS` | How many MLLP connections may be open at once, across the TLS and the plain listener; one accepted past it is closed at once. |
+| `registration_wait` | string | `"5s"` | `FERROBRIDGE__HL7V2__REGISTRATION_WAIT` | How long a message whose patient is unknown waits for a registration of that patient that is on its way through `[inbound]`; then it is answered `AR`. Keep it under the time your senders wait for an answer; `0` never waits. |
 
 ## `[hl7v2.plain]`
 
@@ -1300,7 +1301,7 @@ Where the mapping files are read from.
 | `directory` | string, optional | none | `FERROBRIDGE__MAPPINGS__DIRECTORY` | The directory the FHIRconnect files are read from, recursively. |
 | `fhir_omop` | string, optional | none | `FERROBRIDGE__MAPPINGS__FHIR_OMOP` | The directory holding the patched copy of the HL7 FHIR to OMOP guide 2.0.0 `etl fhir` maps with: its R4 maps and its logical models, as `scripts/vendor/apply-patches.sh --into DIR fhir-omop-ig` writes it. |
 | `omocl` | string, optional | none | `FERROBRIDGE__MAPPINGS__OMOCL` | The directory the OMOCL files `etl run` maps with are read from, recursively. |
-| `shipped` | array of string | `[]` | `FERROBRIDGE__MAPPINGS__SHIPPED` | The mapping sets of the server itself this deployment runs, by name: `annex-x`, `eps`, `euvac`, `hdr`, `imaging`, `laboratory`, `mpd` and `test-report`. |
+| `shipped` | array of string | `[]` | `FERROBRIDGE__MAPPINGS__SHIPPED` | The mapping sets of the server itself this deployment runs, by name: `annex-x`, `eps`, `euvac`, `hdr`, `hl7v2-laboratory`, `imaging`, `laboratory`, `mpd` and `test-report`. |
 | `store_templates` | boolean | `false` | `FERROBRIDGE__MAPPINGS__STORE_TEMPLATES` | Whether the server stores a template of a shipped set the `[cdr]` lacks. |
 | `templates` | string, optional | none | `FERROBRIDGE__MAPPINGS__TEMPLATES` | The directory holding the templates: OPT 1.4 XML, and ADL 2 templates built against the ADL 1.4 and ADL 2 archetypes beside them. |
 
@@ -1443,6 +1444,22 @@ The PostgreSQL state store, when one is configured. Optional.
 | `unverified_transport` | boolean | `false` | `FERROBRIDGE__STATE__UNVERIFIED_TRANSPORT` | Whether a URL to a host on the network whose `sslmode` does not verify the server's certificate and host name is accepted; the start then warns, naming the mode. Off, and set by no shipped example. |
 | `url` | string, optional | none | `FERROBRIDGE__STATE__URL` | The PostgreSQL connection URL; it must name its `sslmode`, and its `sslrootcert` names the CA file the database's certificate is checked against. |
 | `url_file` | string, optional | none | `FERROBRIDGE__STATE__URL_FILE` | A file holding the connection URL, read at boot. |
+
+## `[state.numbers]`
+
+The keys the patient numbers are sealed under, which the FHIR facade and the HL7 v2 face need. Optional.
+
+The table holds only the tables below it.
+
+## `[[state.numbers.keys]]`
+
+The keys, newest first. Optional.
+
+| Key | Type | Default | Environment variable | Description |
+|---|---|---|---|---|
+| `id` | string | `""` | none | The id, 1 to 64 characters of `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. |
+| `key` | string, optional | none | none | The base64 of the key's 32 bytes. |
+| `key_file` | string, optional | none | none | A file holding that base64, read at boot. |
 
 ## `[state.seal]`
 

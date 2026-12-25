@@ -30,6 +30,11 @@ use fhir_types::search::SearchParameter;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_query::ast::IdentifiedPath;
 use openehr_query::ast::ObjectPath;
+use openehr_query::ast::PathPart;
+use openehr_query::ast::PathPredicate;
+use openehr_query::ast::PathPredicateOperand;
+use openehr_query::ast::StandardPredicate;
+use openehr_query::lexer::CompOp;
 use serde::Deserialize;
 
 use crate::facade::search::aql::below;
@@ -131,7 +136,8 @@ pub struct Step {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Coded {
     /// A `DV_TEXT` or `DV_CODED_TEXT`: `defining_code/code_string` and
-    /// `defining_code/terminology_id/value`.
+    /// `defining_code/terminology_id/value`, and the same two below
+    /// `mappings/target`, where a text keeps the codings beside its rubric.
     Text,
     /// A `CODE_PHRASE`: `code_string` and `terminology_id/value`.
     Phrase,
@@ -268,14 +274,95 @@ impl Parameter {
         })
     }
 
+    /// Returns the path of the codes a text keeps in its `mappings`, relative
+    /// to `alias`: of every mapping, or of those whose terminology equals the
+    /// bound parameter `terminology`; `None` for a parameter that is no token
+    /// over a text.
+    #[must_use]
+    pub fn mapped_code(&self, alias: &str, terminology: Option<&str>) -> Option<IdentifiedPath> {
+        let path = self.text()?;
+        Some(match terminology {
+            Some(terminology) => below_where(
+                alias,
+                path,
+                (
+                    "mappings",
+                    &["target", "terminology_id", "value"],
+                    terminology,
+                ),
+                &["target", "code_string"],
+            ),
+            None => below(alias, path, &["mappings", "target", "code_string"]),
+        })
+    }
+
+    /// Returns the path of the terminologies a text names in its `mappings`,
+    /// relative to `alias`; `None` for a parameter that is no token over a
+    /// text.
+    #[must_use]
+    pub fn mapped_system(&self, alias: &str) -> Option<IdentifiedPath> {
+        Some(below(
+            alias,
+            self.text()?,
+            &["mappings", "target", "terminology_id", "value"],
+        ))
+    }
+
+    /// Returns the path of the coded text a token compares.
+    const fn text(&self) -> Option<&ObjectPath> {
+        match &self.source {
+            Source::Path {
+                path,
+                coded: Some(Coded::Text),
+                ..
+            } => Some(path),
+            Source::Path { .. } | Source::Fixed(_) => None,
+        }
+    }
+
     /// Returns every path this parameter compares, relative to `alias`.
     #[must_use]
     pub fn paths(&self, alias: &str) -> Vec<IdentifiedPath> {
         self.value_path(alias)
             .into_iter()
             .chain(self.system_path(alias))
+            .chain(self.mapped_code(alias, None))
+            .chain(self.mapped_system(alias))
             .collect()
     }
+}
+
+/// Returns `path` read below `alias`, then through the elements of the list
+/// `list` whose `member` path equals the bound `parameter`, then through
+/// `attributes`: `list[member = $p]/attributes` (QUERY AQL §3.6.1).
+fn below_where(
+    alias: &str,
+    path: &ObjectPath,
+    (list, member, parameter): (&str, &[&str], &str),
+    attributes: &[&str],
+) -> IdentifiedPath {
+    let named = |names: &[&str]| {
+        names
+            .iter()
+            .map(|&name| PathPart {
+                name: name.to_owned(),
+                predicate: None,
+            })
+            .collect::<Vec<PathPart>>()
+    };
+    let mut extended = path.clone();
+    extended.parts.push(PathPart {
+        name: list.to_owned(),
+        predicate: Some(PathPredicate::Standard(Box::new(StandardPredicate {
+            path: ObjectPath {
+                parts: named(member),
+            },
+            op: CompOp::Eq,
+            operand: PathPredicateOperand::Parameter(parameter.to_owned()),
+        }))),
+    });
+    extended.parts.extend(named(attributes));
+    IdentifiedPath::new(alias.to_owned(), None, Some(extended))
 }
 
 /// One reference parameter a search may name in `_include`: the standard R4

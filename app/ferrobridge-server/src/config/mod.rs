@@ -412,7 +412,7 @@ impl Config {
             secrets: self.secrets.clone(),
             etl: resolve::etl::resolve(self)?,
             mapping_directory: self.mappings.directory.clone(),
-            shipped: resolve::mappings::shipped(&self.mappings.shipped)?,
+            shipped: resolve::mappings::sets(self)?,
             store_templates: self.mappings.store_templates,
             omocl_directory: self.mappings.omocl.clone(),
             fhir_omop_directory: self.mappings.fhir_omop.clone(),
@@ -506,6 +506,9 @@ pub struct Hl7v2Settings {
     /// How long an assigning authority's registry answer is held across
     /// messages (`[hl7v2] authority_max_age`).
     pub authority_max_age: std::time::Duration,
+    /// How long a message waits for a registration of its patient that is on
+    /// its way (`[hl7v2] registration_wait`).
+    pub registration_wait: std::time::Duration,
     /// The TLS the listener serves, requiring a client certificate; `None`
     /// when no TLS listener runs.
     pub tls: Option<hl7v2::Tls>,
