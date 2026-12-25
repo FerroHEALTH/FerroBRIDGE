@@ -65,6 +65,16 @@ const TIME: RowRef = RowRef {
     target: "context.period.start",
 };
 
+/// The row the time a document was written is written under.
+const CREATED: RowRef = RowRef {
+    map: "ferrobridge-mdm-content",
+    source: "TXA-6",
+    target: "date",
+};
+
+/// The extension that holds the day a document was written.
+const CREATED_ON: &str = "http://hl7.org/fhir/6.0/StructureDefinition/extension-date";
+
 /// The code system HL7 publishes for table 0270, Document Type.
 const TYPES: &str = "http://terminology.hl7.org/CodeSystem/v2-0270";
 
@@ -76,6 +86,33 @@ const SENT: &str = "http://hl7.org/fhir/StructureDefinition/alternate-codes";
 
 /// One value to write: where it comes from, its row, its path and itself.
 type Write = (Location, &'static RowRef, Vec<&'static str>, Value);
+
+/// Returns when the document was written (TXA-6, at `at`).
+///
+/// FHIR R4 `DocumentReference.date` is an instant. A day without a time stands in
+/// the extension the guide names for it, FHIR R6's own element, and never as an
+/// instant the message does not give.
+fn created(header: &Segment, at: &Location) -> Vec<Write> {
+    let Some(time) = header
+        .text(6)
+        .and_then(|text| primitive("dateTime", text).ok())
+    else {
+        return Vec::new();
+    };
+    if time.as_str().is_some_and(|time| time.contains('T')) {
+        return vec![(at.clone(), &CREATED, vec!["date"], time)];
+    }
+    let url = Value::String(String::from(CREATED_ON));
+    vec![
+        (at.clone(), &CREATED, vec!["extension", "url"], url),
+        (
+            at.clone(),
+            &CREATED,
+            vec!["extension", "valueDateTime"],
+            time,
+        ),
+    ]
+}
 
 /// One attachment of a document, with where it begins.
 struct Part {
@@ -238,6 +275,7 @@ impl Run<'_> {
             ));
         }
         writes.extend(self.kind(resource, header, &at(2)));
+        writes.extend(created(header, &at(6)));
         // NOTE: HL7 v2.5.1 §9.6.1.4: TXA-4 is when the documented activity was performed; a
         // document without one has the time it was created, TXA-6.
         let performed = [4, 6].into_iter().find_map(|field| {
