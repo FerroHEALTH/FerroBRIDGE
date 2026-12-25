@@ -276,7 +276,7 @@ async fn the_reference_server_answers_every_value_map_of_the_package() -> Result
         return Ok(());
     }
     let server =
-        containers::terminology_with_values("omop-values", &containers::V2_PACKAGES).await?;
+        containers::terminology_with_values("omop-values", &containers::V2_PACKAGES, &[]).await?;
     let client = Client::new(Config::new(server.base_url("r4").parse()?, WireVersion::R4))?;
     let maps = ServerMaps::connect(&client).await?;
     let class = map("EncounterClass")?;

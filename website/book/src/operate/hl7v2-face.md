@@ -395,9 +395,8 @@ that is FerroBRIDGE's own design, and it works as follows.
   every table value by `ConceptMap/$translate` on the terminology server, and
   carries no copy of a table.
 - FerroBRIDGE's structure corrections are generated into the bridge beside
-  the guide's maps. Its value corrections are the FHIR package under
-  `terminology/hl7v2-values/` in the repository, which you load into the
-  terminology server beside the guide's package.
+  the guide's maps. The terminology server holds its
+  value corrections, which FerroTERM carries in its image.
 - A structure correction with the id or the canonical url of a guide map
   replaces that map whole. A value correction never takes a guide map's id,
   since the terminology server holds one resource per id: a corrected table
@@ -422,7 +421,7 @@ sender wrote:
 
 | Where the code goes | What is kept |
 |---|---|
-| A coded element, such as a route, a body site or an abnormal flag | The code, its text and its system as sent. A code whose system the message does not name is kept as text alone, since a code means nothing without one |
+| A coded element, such as a route, a body site or an abnormal flag | The code and its text as sent, and its system by the URI the terminology server registers for the name the sender gives. A name it does not register stays as sent. A code whose system the message does not name is kept as text alone, since a code means nothing without one |
 | An element with codes of FHIR's own, such as a patient's sex or a priority | The sender's code beside the element, in HL7's extension [`alternate-codes`](http://hl7.org/fhir/StructureDefinition/alternate-codes) |
 | The status of a report or a vaccination, and the yes or no of PID-24 and PID-30 | Nothing: the message is answered `AE` at that field, since the content means something else without it. A result (OBX) without its status is answered `AE` at its value |
 
@@ -432,48 +431,54 @@ code without a translation: this is FerroBRIDGE's own design.
 
 ### Loading the value maps
 
-Load three directories into the terminology server, each the `package`
-directory of a FHIR package: HL7 Terminology (`hl7.terminology`, which holds
-the v2 tables' code systems and the value sets the guide's table maps name
-as their source), `hl7.fhir.uv.v2mappings` 1.0.0 (both from the FHIR package
-registry), and FerroBRIDGE's value package, which you pack from
-`terminology/hl7v2-values/` of the FerroBRIDGE release you run. None of their
-ConceptMaps share an id or a canonical url. FerroTERM refuses a translation
-through a map whose source value set it does not hold, so HL7 Terminology is
-not optional.
-
-The value package's manifest is kept in the source tree as
-`fhir-package.json`, since a file named `package.json` is read as an npm
-manifest. Pack it, which writes `package/package.json` beside the maps and
-the FHIR package tarball:
-
-```sh
-scripts/terminology/pack-values.sh hl7v2-values /tmp/hl7v2-values
-# /tmp/hl7v2-values/package/ and /tmp/hl7v2-values/eu.ferrobridge.hl7v2.values-0.2.0.tgz
-```
-
-Copy `package/` (or unpack the tarball) to the server. For FerroTERM, name
-all three in `terminology.code_systems` of FerroTERM's own configuration
-file; this block is FerroTERM's, and the bridge refuses the key:
+The terminology server needs HL7's version 2 tables, the guide's table maps and
+the corrections of both. FerroTERM 0.8.2 and later carries them in its image, so
+one line of FerroTERM's own configuration loads everything the face reads
+through:
 
 ```toml
 # FerroTERM's configuration, not the bridge's.
 [terminology]
-code_systems = [
-  "/srv/hl7.terminology/package",
-  "/srv/hl7.fhir.uv.v2mappings/package",
-  "/srv/ferrobridge-hl7v2-values/package",
-]
+code_systems = ["/usr/share/ferroterm/hl7v2"]
 ```
 
-Then point the bridge's `[terminology]` section at the server's R4 base. The
-value package holds these maps:
+In a container that is the variable
+`FERROTERM__TERMINOLOGY__CODE_SYSTEMS=/usr/share/ferroterm/hl7v2`. Then point the
+bridge's `[terminology]` section at the server's R4 base.
 
-| Map | Kind | What it changes, and why |
-|---|---|---|
-| `table-hl70202-equipment-to-contact-point-system` | added | The guide's `table-hl70202-to-contact-point-system` corrected: its system group with CP as `phone`. The guide's second group maps CP to the contact-point-use code `mobile`, which the required binding of `ContactPoint.system` does not hold; the XTN override names this map in place of the guide's (#1762) |
-| `table-hl70202-to-contact-point-use` | added | CP to `mobile`, the use the guide's second group meant, which the XTN override writes into `ContactPoint.use` (#1762) |
-| `table-administrative-gender-to-hl70001`, `table-name-use-to-hl70200`, `table-address-use-to-hl70190`, `table-address-type-to-hl70190`, `table-contact-point-system-to-hl70202` | added | The FHIR-to-v2 direction the PID inverse translates back through, where reading the guide's map in reverse gives several codes (#1716) |
+Four maps of the guide give SNOMED CT codes (tables 0165, 0276, 0443 and 0488).
+FerroTERM leaves them out, since it distributes no SNOMED CT content. If you may
+use SNOMED CT, take those files from the guide's package and load them as well.
+Without them a value of these tables is left out of the Bundle and counted as
+`untranslated`.
+
+With another terminology server, load the `package` directories of HL7
+Terminology 7.5.0 (`hl7.terminology`) and `hl7.fhir.uv.v2mappings` 1.0.0 from the
+FHIR package registry, and the files of `share/hl7v2/corrections/` in FerroTERM's
+repository. The corrections are:
+
+| Resource | What it corrects, and why |
+|---|---|
+| `table-hl70202-equipment-to-contact-point-system` | The guide's `table-hl70202-to-contact-point-system`: its system group with CP as `phone`. The guide's second group maps CP to the contact-point-use code `mobile`, which the required binding of `ContactPoint.system` does not hold; the XTN override names this map in place of the guide's (#1762) |
+| `table-hl70202-to-contact-point-use` | CP to `mobile`, the use the guide's second group meant, which the XTN override writes into `ContactPoint.use` (#1762) |
+| `NamingSystem` of LOINC, UCUM and SNOMED CT | HL7's own entries with the short name of table 0396 (`LN`, `UCUM`, `SCT`) added (#3083) |
+
+#### Writing HL7 v2 from FHIR
+
+A system that writes an HL7 v2 segment from a FHIR resource, as FerroPIX writes a
+PID, translates the other way. Five maps under `terminology/hl7v2-values/` serve
+that, for administrative gender, name use, address use, address type and contact
+point system, where the guide's maps read in reverse give several codes (#1716).
+The face does not need them. Pack them for the server that does:
+
+```sh
+scripts/terminology/pack-values.sh hl7v2-values /tmp/hl7v2-values
+# /tmp/hl7v2-values/package/ and /tmp/hl7v2-values/eu.ferrobridge.hl7v2.values-0.3.0.tgz
+```
+
+Name `package/` in the server's `terminology.code_systems` beside the path above.
+The packed manifest is `fhir-package.json` in the source tree, since a file named
+`package.json` is read as an npm manifest.
 
 The structure corrections built into the bridge:
 
@@ -500,16 +505,24 @@ The structure corrections built into the bridge:
 | `message-orl-o22-to-bundle` | added | ORL_O22 (the laboratory order response), from the guide's OML_O21 rows under `RESPONSE`, with the MSA row into `MessageHeader.response` (#256) |
 | `message-oul-r22-to-bundle` | added | OUL_R22 (the specimen-oriented observation), from the guide's ORU_R01 rows at the OUL_R22 paths; the OBR row into a Specimen is left out, since SPM carries the specimen (#256) |
 
+A code system arrives as a short name (CWE.3, `LN` for LOINC) or an OID, and
+FHIR names it by a URI. The guide says that "the vocabulary table will give the
+actual uri" and ships none. The face asks the terminology server, as
+`NamingSystem?kind=codesystem&value=LN`, and holds the answer like that of an
+assigning authority. HL7 Terminology registers the URI and the OID of a system,
+and the short name for ICD-10 alone, so FerroTERM carries
+HL7's entries of LOINC (`LN`), UCUM (`UCUM`) and SNOMED CT (`SCT`) with it added
+(#3083). A
+name the server does not know, such as a laboratory's own `99LAB`, is written as
+the sender sent it and counted as `code-system-unresolved`. To give your
+laboratory's system a URI, load a `NamingSystem` with its short name.
+
 The operator console's HL7 v2 page lists every map the face runs on its
 ConceptMaps tab, the guide's and the corrections alike, from
 [`GET /operator/hl7v2/concept-maps`](operator-api.md#get-operatorhl7v2concept-maps).
 
 What the corrections leave to the guide, and what stays open:
 
-- CWE.3 is written into `Coding.system` as the sender sends it (`LN`). The
-  guide's comment on that row says a vocabulary table gives the URI, and the
-  guide ships no table map for HL7 table 0396, so the value stays the v2
-  mnemonic until one exists.
 - DFT_P03 has no message map. Its defining segment, FT1, has no segment map in
   the guide, so a map for the rest would acknowledge a charge message without
   its charges.
