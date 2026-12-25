@@ -31,6 +31,8 @@ use super::USAGE_REPORT_OFF;
 use super::login::APP;
 use super::login::REDIRECT;
 use super::login::SCOPE;
+use super::login::UI;
+use super::login::UI_CLIENT;
 use super::login::UPSTREAM_ACR;
 use super::login::UPSTREAM_CLIENT;
 use super::record::Patients;
@@ -46,8 +48,8 @@ const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/fixtures_s
 /// The bridge's client id at FerroSMART, for its own token and the exchange.
 const BRIDGE_CLIENT: &str = "ferrobridge";
 
-/// The `kid` of the bridge's assertion key.
-const BRIDGE_KID: &str = "ferrobridge-1";
+/// The `kid` of an assertion key.
+const ASSERTION_KID: &str = "assertion-1";
 
 /// Whether the bridge reads the CDR under the caller's exchanged token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +71,8 @@ pub(super) struct Stack {
     pub(super) upstream: Provider,
     /// The Audit Record Repository.
     pub(super) arr: MockServer,
+    /// The key of the consent page's back end at FerroSMART.
+    pub(super) ui: Assertion,
     /// The patients written into the CDR.
     pub(super) patients: Patients,
     /// The bridge's origin, `http://127.0.0.1:<port>`.
@@ -125,13 +129,14 @@ impl Stack {
             .local_addr()?
             .port();
         let assertion = Assertion::new()?;
+        let ui = Assertion::new()?;
         let smart = ferrosmart::start(&smart_launch(
             smart_port,
             &smart_database,
             &upstream,
             &facade,
             cdr.base_url(),
-            &assertion,
+            (&assertion, &ui),
         )?)
         .await?;
         let password = crate::support::random_secret();
@@ -153,6 +158,7 @@ impl Stack {
             smart,
             upstream,
             arr,
+            ui,
             patients,
             origin,
             settings,
@@ -218,15 +224,17 @@ fn password_hash(password: &str) -> Result<String, Box<dyn Error>> {
     )
 }
 
-/// The bridge's assertion key for `private_key_jwt` at FerroSMART (RFC 7523
-/// §2.2), written where the bridge reads it, with its public JWK.
+/// The key a client of FerroSMART signs its `private_key_jwt` assertions with
+/// (RFC 7523 §2.2), written where the bridge reads its own, with its public JWK.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-struct Assertion {
+pub(super) struct Assertion {
     /// The directory the key file lives in.
     directory: tempfile::TempDir,
+    /// The key, for the assertions the case signs itself.
+    encoding: jsonwebtoken::EncodingKey,
     /// The public JWK, as FerroSMART registers it.
     jwk: serde_json::Value,
 }
@@ -246,12 +254,35 @@ impl Assertion {
             &encoding,
             jsonwebtoken::Algorithm::ES384,
         )?)?;
-        jwk["kid"] = serde_json::json!(BRIDGE_KID);
+        jwk["kid"] = serde_json::json!(ASSERTION_KID);
         jwk["use"] = serde_json::json!("sig");
         let pem = ferrosmart::pkcs8_pem(pkcs8.as_ref());
         let directory = tempfile::tempdir()?;
         std::fs::write(directory.path().join("bridge.pem"), pem)?;
-        Ok(Self { directory, jwk })
+        Ok(Self {
+            directory,
+            encoding,
+            jwk,
+        })
+    }
+
+    /// Returns an assertion of `client` for the audience `aud` that lives two
+    /// minutes (SMART App Launch 2.2.0, Client Authentication: Asymmetric).
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    pub(super) fn sign(&self, client: &str, aud: &str) -> Result<String, Box<dyn Error>> {
+        let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::ES384);
+        header.kid = Some(String::from(ASSERTION_KID));
+        let claims = serde_json::json!({
+            "iss": client,
+            "sub": client,
+            "aud": aud,
+            "exp": jiff::Timestamp::now().as_second() + 120,
+            "jti": crate::support::random_secret(),
+        });
+        Ok(jsonwebtoken::encode(&header, &claims, &self.encoding)?)
     }
 
     /// Returns the key file's path.
@@ -266,8 +297,8 @@ impl Assertion {
 
 /// Returns FerroSMART's run on `port`: the facade and the CDR as its
 /// resources, its own Backend Services client, the upstream provider with
-/// `client_secret_basic` and its assurance levels, the app and the bridge as
-/// clients.
+/// `client_secret_basic` and its assurance levels, and the app, the bridge and
+/// the consent page's back end as clients.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
@@ -278,12 +309,13 @@ fn smart_launch(
     upstream: &Provider,
     facade: &str,
     openehr: &str,
-    assertion: &Assertion,
+    (assertion, ui): (&Assertion, &Assertion),
 ) -> Result<ferrosmart::Launch, Box<dyn Error>> {
     let issuer = ferrosmart::issuer_on(port);
     let secret = crate::support::random_secret();
     let config = format!(
         "[ferrosmart]\nissuer = {issuer:?}\n\n\
+         [ferrosmart.interaction]\nurl = {UI:?}\nclient_id = {UI_CLIENT:?}\n\n\
          [ferrosmart.keys]\nprivate_key_files = [\"/etc/ferrosmart/signing.pem\"]\n\n\
          [ferrosmart.backend]\nalgorithm = \"ES384\"\n\n\
          [ferrosmart.backend.keys]\nprivate_key_file = \"/etc/ferrosmart/backend.pem\"\n\n\
@@ -315,6 +347,14 @@ fn smart_launch(
         "resources": [facade, openehr],
         "grant_types": ["client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange"]
     });
+    let page = serde_json::json!({
+        "client_id": UI_CLIENT,
+        "client_name": "The consent page",
+        "token_endpoint_auth_method": "private_key_jwt",
+        "jwks": {"keys": [ui.jwk]},
+        "scope": "system/interaction",
+        "grant_types": ["client_credentials"]
+    });
     Ok(ferrosmart::Launch {
         port,
         database_url: database.url().to_owned(),
@@ -330,7 +370,7 @@ fn smart_launch(
             ),
             (String::from("upstream-secret"), secret.into_bytes()),
         ],
-        clients: vec![app, bridge],
+        clients: vec![app, bridge, page],
     })
 }
 
@@ -407,7 +447,7 @@ fn bridge_config(config: &BridgeConfig<'_>) -> Result<String, Box<dyn Error>> {
             text,
             "\n[cdr.endpoint.credentials.oauth]\ntoken_endpoint = \"{smart}/token\"\n\
              client_id = {BRIDGE_CLIENT:?}\nclient_auth = \"private_key_jwt\"\n\
-             private_key_file = {:?}\nkid = {BRIDGE_KID:?}\nresource = {cdr:?}\n\
+             private_key_file = {:?}\nkid = {ASSERTION_KID:?}\nresource = {cdr:?}\n\
              scope = \"system/template-*.r system/composition-*.r system/aql-*.s\"\n\n\
              [cdr.endpoint.credentials.onward]\nissuer = {smart:?}\ntoken_endpoint = \"{smart}/token\"\n\
              audiences = [{cdr:?}]\nindicators = [{cdr:?}]\n\n\
