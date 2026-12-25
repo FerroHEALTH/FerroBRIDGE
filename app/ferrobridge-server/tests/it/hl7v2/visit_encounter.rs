@@ -266,3 +266,21 @@ fn a_code_of_a_system_of_the_senders_own_reads_back_as_a_class() -> Result<(), B
     );
     Ok(())
 }
+
+#[test]
+fn a_place_and_a_code_are_kept_whole_with_a_separator_in_them() -> Result<(), Box<dyn Error>> {
+    let edits = BTreeMap::from([
+        (VisitField::Class, Edit::Take),
+        (VisitField::Place, Edit::Take),
+    ]);
+    let empty = Value::from_serde_json(json!({"resourceType": "Encounter"}));
+    let place = "Eye & ear^12&2.999.4&ISO^B^^^^^^Left & back & high";
+    let fields = format!("KL^Day & night|{place}");
+    let shown = shown(&merged(&message(&fields)?, (&empty, None), &edits))?;
+    assert_eq!(json!("Day & night"), shown["class"]["display"]);
+    assert_eq!(
+        json!("Eye & ear, 12, B, Left & back & high"),
+        shown["location"][0]["location"]["display"]
+    );
+    Ok(())
+}

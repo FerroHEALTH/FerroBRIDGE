@@ -14,7 +14,7 @@
 
 use std::collections::BTreeMap;
 
-use ferrobridge_hl7v2::parse::{Message, Repetition};
+use ferrobridge_hl7v2::parse::{Component, Message, Repetition};
 use fhir_types::codec::Value;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentified;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
@@ -64,7 +64,10 @@ const ADMISSION_TYPE: &str = "http://terminology.hl7.org/CodeSystem/v2-0007";
 
 /// The components of a `PL` that name a place inside a facility, the ward
 /// first (HL7 v2.4 §2.9.29).
-const PLACE: [usize; 6] = [1, 2, 3, 8, 7, 9];
+const PLACE: [usize; 6] = [1, 2, 3, 8, 7, DESCRIPTION];
+
+/// The component of a `PL` that describes the place in words.
+const DESCRIPTION: usize = 9;
 
 /// Returns the `Encounter` that is stored once `edits` are applied: each part
 /// they name from `message` and `told`, the `Encounter` its maps wrote, and
@@ -194,9 +197,17 @@ fn period(standing: Option<&Value>, edits: &BTreeMap<VisitField, Edit>) -> BTree
 /// components in the order a reader looks for them.
 fn place(message: &Message) -> Option<Value> {
     let place = visit_field(message, 3)?;
-    let parts: Vec<&str> = PLACE
+    let parts: Vec<String> = PLACE
         .into_iter()
-        .filter_map(|position| place.component(position)?.subcomponent(1))
+        .filter_map(|position| {
+            let part = place.component(position)?;
+            // NOTE: HL7 v2.5.1 chapter 2, `HD`: HD.2 and HD.3 stand together, so a part with a third
+            // subcomponent is an HD, whose name is HD.1. PL.9 is a text in every version.
+            if position != DESCRIPTION && part.subcomponent(3).is_some() {
+                return part.subcomponent(1).map(str::to_owned);
+            }
+            whole(message, part)
+        })
         .collect();
     if parts.is_empty() {
         return None;
@@ -258,15 +269,26 @@ fn readable(concepts: &Value) -> Value {
 /// HL7 table, which a site fills with codes of its own.
 fn written(message: &Message, position: usize, system: &str) -> Option<Value> {
     let field = visit_field(message, position)?;
-    let part = |component: usize| field.component(component)?.subcomponent(1);
+    let part = |component: usize| whole(message, field.component(component)?);
     let mut coding = BTreeMap::from([
         (String::from("system"), text(system)),
-        (String::from("code"), text(part(1)?)),
+        (String::from("code"), text(&part(1)?)),
     ]);
     if let Some(display) = part(2) {
-        coding.insert(String::from("display"), text(display));
+        coding.insert(String::from("display"), text(&display));
     }
     Some(Value::Object(coding))
+}
+
+/// Returns the text of `part` as the message has it, `None` for an empty one.
+///
+/// A text has no parts, so a separator in it is a character the sender did not
+/// escape.
+fn whole(message: &Message, part: &Component) -> Option<String> {
+    let subcomponents = part.subcomponents();
+    let held = (1..=subcomponents.len()).any(|position| part.subcomponent(position).is_some());
+    let separator = message.delimiters().subcomponent.to_string();
+    held.then(|| subcomponents.join(&separator))
 }
 
 /// Returns the first repetition of PV1-`position`.
