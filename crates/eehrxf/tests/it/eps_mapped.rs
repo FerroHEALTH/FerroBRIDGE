@@ -204,7 +204,7 @@ pub(crate) fn administered(code: &str) -> String {
 }
 
 /// A medication action recording the medicine `code` the patient takes.
-fn taken(code: &str) -> String {
+pub(crate) fn taken(code: &str) -> String {
     format!(
         r#"{{
   "_type": "ACTION",
@@ -337,7 +337,7 @@ pub(crate) fn run(
 }
 
 /// The codes of `resource`'s medicine or vaccine.
-fn codes(resource: &Resource) -> Result<Vec<String>, Box<dyn Error>> {
+pub(crate) fn codes(resource: &Resource) -> Result<Vec<String>, Box<dyn Error>> {
     let object = serde_json::to_value(resource)?;
     let concept = if object["resourceType"] == "Immunization" {
         &object["vaccineCode"]
@@ -535,44 +535,6 @@ fn one_archetype_in_two_sections_is_placed_by_the_section_that_holds_it()
     );
     assert_eq!(1, of_type(&resources, "MedicationStatement")?.len());
     assert_eq!(1, of_type(&resources, "Immunization")?.len());
-    Ok(())
-}
-
-#[test]
-fn every_medicine_and_every_vaccine_is_an_entry_of_its_own() -> Result<(), Box<dyn Error>> {
-    let composition = composition(&[
-        section(
-            MEDICATION_SUMMARY,
-            &[
-                order(MEDICINE),
-                order("C09AA05"),
-                taken("B01AC06"),
-                taken("C10AA05"),
-            ],
-        ),
-        section(
-            IMMUNISATIONS,
-            &[administered(VACCINE), administered("836374004")],
-        ),
-    ]);
-    let resources = run(
-        &summary()?,
-        &composition,
-        call("Patient/synthetic-subject", "Device/gateway"),
-    )?;
-    let listed = |section: &str| -> Result<Vec<String>, Box<dyn Error>> {
-        let mut found = Vec::new();
-        for entry in section_entries(&resources, section)? {
-            found.extend(codes(entry)?);
-        }
-        found.sort_unstable();
-        Ok(found)
-    };
-    assert_eq!(
-        vec!["B01AC06", "C09AA05", "C10AA05", MEDICINE],
-        listed(MEDICATIONS)?
-    );
-    assert_eq!(vec!["836374004", VACCINE], listed(IMMUNIZATIONS)?);
     Ok(())
 }
 
