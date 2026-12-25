@@ -1,0 +1,6 @@
+- **An HL7 v2 result of several lines is stored whole**, such as a microbiology or radiology report.
+  - The repetitions of a text (OBX-5 of type `TX` or `FT`) are its lines, in their order and with the empty ones, in one text with line breaks.
+  - The formatting commands of an `FT`, such as `\.br\`, become line breaks. The separator `^` ends a line there, as HL7 v2.4 §2.10.6 has it.
+  - **A text is never cut off (#3182).** A `^` or `&` that the sender did not escape stays in the text: `No growth & see note` was stored as `No growth`, and the message was answered `AA`. This holds for a result, a note (NTE-3) and the name of a code. In v0.0.4 to v0.0.43 the text of a result did not reach the record at all, and any other text was cut in this way.
+  - A result of another type of which a part would be dropped, such as a number of two parts, refuses the message by name. The bridge also holds every text it copies from a message, of any field, against the words the sender wrote, and refuses the message when one is missing.
+  - Several coded answers to one question become a component each. The laboratory mapping FerroBRIDGE ships stores each of them. Several numbers in one OBX-5 are refused by name, as before.

@@ -539,7 +539,8 @@ pub enum Outcome {
         target: String,
     },
     /// A valued repetition of an OBX-5 whose value no resource of the Bundle
-    /// holds, whatever took it out.
+    /// holds, or a text of any field that is in the Bundle without all its
+    /// words, whatever took them out.
     ValueLost {
         /// Where.
         at: Location,

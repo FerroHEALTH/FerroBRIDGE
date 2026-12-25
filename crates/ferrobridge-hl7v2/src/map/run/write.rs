@@ -16,6 +16,17 @@ use crate::map::{ElementError, Outcome, RowRef};
 use crate::parse::Location;
 
 impl Run<'_> {
+    /// Notes the `words` of the text the write just made at `leaf` copies.
+    pub(super) fn says(&mut self, leaf: &Base, words: Vec<String>) {
+        let write = self
+            .resources
+            .get_mut(leaf.resource)
+            .and_then(|resource| resource.writes.last_mut());
+        if let Some(write) = write.filter(|write| write.slots == leaf.slots) {
+            write.words = words;
+        }
+    }
+
     /// Records one write, a fallback when `fallback` holds.
     ///
     /// No specification governs this: our own design. A row of the guide
@@ -63,6 +74,7 @@ impl Run<'_> {
                 value,
                 at: at.clone(),
                 row: reference.clone(),
+                words: Vec::new(),
                 fallback,
             });
         }
@@ -107,6 +119,23 @@ impl Run<'_> {
             });
         }
         code.map(String::from)
+    }
+
+    /// Returns the place `instance` and `steps` name under `base`, for the
+    /// first repetition of its source.
+    pub(super) fn leaf(
+        &mut self,
+        base: &Base,
+        (instance, steps): (Option<&Label>, &[Step]),
+        at: &Location,
+        reference: &RowRef,
+    ) -> Option<Base> {
+        let base = self.instance(base, instance, at, reference)?;
+        let slots = self.slots(&base, steps, 0, at, reference)?;
+        Some(Base {
+            resource: base.resource,
+            slots,
+        })
     }
 
     /// Extends `base` by `steps`, giving each step its instance key: its label,
