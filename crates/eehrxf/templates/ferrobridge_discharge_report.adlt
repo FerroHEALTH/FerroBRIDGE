@@ -243,6 +243,7 @@ description
 definition
     EVALUATION[at0000.1] matches {
         /data[at0001]/items matches {
+            use_archetype CLUSTER[at0039.1, openEHR-EHR-CLUSTER.anatomical_location.v1] occurrences matches {0..*}
             use_archetype CLUSTER[at0046.1, openEHR-EHR-CLUSTER.problem_qualifier.v2] occurrences matches {0..1}
         }
     }
@@ -253,6 +254,10 @@ terminology
             ["at0000.1"] = <
                 text = <"Problem/Diagnosis">
                 description = <"Problem/Diagnosis">
+            >
+            ["at0039.1"] = <
+                text = <"Structured body site">
+                description = <"Structured body site">
             >
             ["at0046.1"] = <
                 text = <"Status">
