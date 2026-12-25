@@ -331,6 +331,11 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/checks/comment-style.sh --all
+      # No table of codes of our own (#3098), in this job since it reads the
+      # same tree and takes seconds.
+      - name: Code-table guard self-test
+        run: bash scripts/checks/code-tables.sh --self-test
+      - run: bash scripts/checks/code-tables.sh
 
   # The file-length guard: a hand-written Rust file stays under 1000 lines and
   # a listed breach may not grow (`.claude/rules/rust-style.md` §File and
