@@ -738,3 +738,19 @@ async fn a_real_cdr_takes_every_shipped_template_and_the_facade_runs_the_annex_x
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn every_set_for_messages_is_claimed_by_the_profile_its_context_reads()
+-> Result<(), Box<dyn Error>> {
+    let sets: Vec<Shipped> = shipped::messages::sets().collect();
+    let read = programs::read_sets(&sets, None)?;
+    let library = Library::of(&read)?;
+    // Every template is shipped, so the CDR is asked for none.
+    let templates =
+        programs::fetch_templates(&read, &client("http://127.0.0.1:9/")?, Some(&library)).await?;
+    let compiled = programs::compile_sets(&read, &templates)?;
+    let claimed = shipped::messages::profiles(&compiled);
+    assert_eq!(sets.len(), claimed.len(), "{claimed:?}");
+    assert_eq!(compiled.len(), claimed.len(), "one context for each set");
+    Ok(())
+}

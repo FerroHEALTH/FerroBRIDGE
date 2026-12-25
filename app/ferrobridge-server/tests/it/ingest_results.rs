@@ -208,6 +208,28 @@ async fn a_component_whose_value_is_not_stored_refuses_the_message() -> Result<(
 }
 
 #[tokio::test]
+async fn each_of_several_answers_to_one_test_is_stored() -> Result<(), Box<dyn Error>> {
+    let answer = |code: &str, name: &str| {
+        json!({"code": {"text": "Synthetic question"}, "valueCodeableConcept": {"coding": [
+            {"system": "http://example.org/fhir/CodeSystem/answers", "code": code, "display": name}]}})
+    };
+    let mut several = result(
+        0.0,
+        &json!({"component": [answer("A", "First"), answer("B", "Second")]}),
+    );
+    if let Some(result) = several.as_object_mut() {
+        result.remove("valueQuantity");
+    }
+    let (cdr, answer) = ingested(&bundle(&[2], &[several]), true).await?;
+    answer.map_err(|refused| format!("{refused:?}"))?;
+    let stored = stored(&cdr).await?;
+    for value in ["\"code_string\":\"A\"", "\"code_string\":\"B\""] {
+        assert!(stored.contains(value), "{value}: {stored}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_report_with_no_result_is_stored() -> Result<(), Box<dyn Error>> {
     let (cdr, answer) = ingested(&bundle(&[], &[]), true).await?;
     answer.map_err(|refused| format!("{refused:?}"))?;
