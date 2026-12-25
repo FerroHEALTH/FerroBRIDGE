@@ -11,11 +11,11 @@
     reason = "the resources are FHIR JSON written for the case"
 )]
 
+use super::reading;
 use std::error::Error;
 
 use ferrobridge_operator_api::etl::RunKind;
 use ferrobridge_operator_api::failures::State;
-use ferrobridge_server::etl::fhir_omop::guide::Guide;
 use ferrobridge_server::etl::fhir_omop::{input, run};
 use ferrobridge_server::etl::history;
 use ferrobridge_server::etl::mapper::CdmVocabulary;
@@ -65,7 +65,7 @@ async fn load(
     let file = scratch.path().join("bundle.json");
     let bundle = json!({"resourceType": "Bundle", "type": "collection", "entry": entries});
     std::fs::write(&file, bundle.to_string())?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
     let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
     Ok(run(
         &input::read(&file)?,

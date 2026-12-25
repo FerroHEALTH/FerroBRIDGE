@@ -618,6 +618,88 @@ pub(super) fn group_medication_administration() -> Group {
     }
 }
 
+/// Returns the group `group` under the name `name`, its resource with
+/// `members` set.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn stating<const N: usize>(
+    group: Group,
+    name: &'static str,
+    members: [(&str, serde_json::Value); N],
+) -> Group {
+    let mut resource = group.resource;
+    for (member, value) in members {
+        resource[member] = value;
+    }
+    Group {
+        name,
+        resource,
+        ..group
+    }
+}
+
+/// Returns the coded reason R4 gives a dose of which a part was given.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn partial_dose() -> serde_json::Value {
+    serde_json::json!([{ "coding": [{
+        "system": "http://terminology.hl7.org/CodeSystem/immunization-subpotent-reason",
+        "code": "partial",
+        "display": "Partial Dose"
+    }]}])
+}
+
+/// Returns a dose given, one given in part and one never given, as a
+/// vaccination and as a medicine, each with its careflow step of
+/// `ACTION.medication.v1` and the name of that step.
+pub(super) fn doses() -> [(Group, &'static str, &'static str); 6] {
+    const GIVEN: (&str, &str) = ("at0006", "Dose administered");
+    const ABORTED: (&str, &str) = ("at0158", "Dose administration aborted");
+    const OMITTED: (&str, &str) = ("at0018", "Dose administration omitted");
+    let vaccinated = stating(group_immunisation(), "a vaccination given", []);
+    let in_part = stating(
+        group_immunisation(),
+        "a vaccination given in part",
+        [
+            ("status", "completed".into()),
+            ("isSubpotent", true.into()),
+            ("subpotentReason", partial_dose()),
+        ],
+    );
+    let withheld = stating(
+        group_immunisation(),
+        "a vaccination withheld",
+        [("status", "not-done".into())],
+    );
+    let medicine = |name, status: &str| {
+        stating(
+            group_medication_administration(),
+            name,
+            [("status", status.into())],
+        )
+    };
+    [
+        (vaccinated, GIVEN.0, GIVEN.1),
+        (in_part, ABORTED.0, ABORTED.1),
+        (withheld, OMITTED.0, OMITTED.1),
+        (medicine("a medicine given", "completed"), GIVEN.0, GIVEN.1),
+        (
+            medicine("a medicine given in part", "stopped"),
+            ABORTED.0,
+            ABORTED.1,
+        ),
+        (
+            medicine("a medicine withheld", "not-done"),
+            OMITTED.0,
+            OMITTED.1,
+        ),
+    ]
+}
+
 /// Returns the `EHDSEncounter` group.
 #[expect(
     clippy::disallowed_types,

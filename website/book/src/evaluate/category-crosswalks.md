@@ -94,12 +94,15 @@ entries:
   with a statement status, and the template leaves out the order details, so
   its period carries the data absent reason `unknown`. An action's status
   follows its instruction state where R4 has a matching code (active,
-  on-hold, stopped, completed) and is `unknown` otherwise. Its time is the
+  on-hold, stopped, completed) and is `unknown` otherwise, and a dose
+  withheld ("Dose administration omitted") is `not-taken`. Its time is the
   statement's `effectiveDateTime`.
 - `ferrobridge_eu_eps_immunization.context` maps each action of the
   immunisations section at the careflow step "Dose administered" to a
-  `completed` `immunization-eu-core`, and each action at "Dose
-  administration aborted" to a `not-done` one. An action at "Medication
+  `completed` `immunization-eu-core`. An action at "Dose administration
+  aborted" is a `completed` one with `isSubpotent` and the reason
+  `partial`, because a part of the dose was given, and one at "Dose
+  administration omitted" is `not-done`. An action at "Medication
   double checked" records no administration, so the mapping writes no
   `Immunization` for it.
 
