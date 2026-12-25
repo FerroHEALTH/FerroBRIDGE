@@ -1,0 +1,59 @@
+{
+  "resourceType": "StructureDefinition",
+  "id": "hl7v2-laboratory-report",
+  "url": "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-report",
+  "version": "1.0.0",
+  "name": "Hl7v2LaboratoryReport",
+  "title": "Laboratory report of an HL7 v2 message",
+  "status": "active",
+  "experimental": false,
+  "date": "2026-12-25",
+  "publisher": "Cadasto B.V.",
+  "description": "The DiagnosticReport FerroBRIDGE builds of a laboratory result an HL7 v2 message carries, and reads back from an openEHR OBSERVATION.laboratory_test_result.v1. Its category tells it from the other reports. The codes and the numbers are the sender's own, so none of them is constrained here.",
+  "copyright": "Cadasto B.V., under the MIT License or the Apache License 2.0.",
+  "fhirVersion": "4.0.1",
+  "kind": "resource",
+  "abstract": false,
+  "type": "DiagnosticReport",
+  "baseDefinition": "http://hl7.org/fhir/StructureDefinition/DiagnosticReport",
+  "derivation": "constraint",
+  "differential": {
+    "element": [
+      {
+        "id": "DiagnosticReport",
+        "path": "DiagnosticReport",
+        "short": "A laboratory report that came in over HL7 v2"
+      },
+      {
+        "id": "DiagnosticReport.category",
+        "path": "DiagnosticReport.category",
+        "slicing": {
+          "discriminator": [
+            {
+              "type": "pattern",
+              "path": "$this"
+            }
+          ],
+          "rules": "open"
+        },
+        "min": 1
+      },
+      {
+        "id": "DiagnosticReport.category:laboratory",
+        "path": "DiagnosticReport.category",
+        "sliceName": "laboratory",
+        "short": "The laboratory, of HL7 table 0074",
+        "min": 1,
+        "max": "1",
+        "patternCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/v2-0074",
+              "code": "LAB"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

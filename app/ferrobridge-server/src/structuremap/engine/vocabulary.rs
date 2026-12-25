@@ -24,40 +24,11 @@ use crate::structuremap::syntax::Invocation;
 
 /// The OHDSI vocabularies each FHIR code system URI is read as.
 ///
-/// No specification maps one to the other: our own design. The defaults are
-/// the code systems HL7 publishes a URI for (the `NamingSystem`s of
-/// `hl7.terminology`, and FHIR R4 terminologies-systems.html) and OHDSI loads
-/// a vocabulary from, each under the `vocabulary_id` of its load script
-/// (<https://github.com/OHDSI/Vocabulary-v5.0>).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The table starts empty: no publication connects the two, so the caller
+/// says which system is read as which vocabulary. A system may be held with no
+/// vocabulary, which says that OHDSI has none for it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Systems(BTreeMap<String, Vec<String>>);
-
-impl Default for Systems {
-    fn default() -> Self {
-        Self(BTreeMap::new())
-            .with("http://snomed.info/sct", "SNOMED")
-            .with("http://loinc.org", "LOINC")
-            .with("http://www.nlm.nih.gov/research/umls/rxnorm", "RxNorm")
-            .with("http://hl7.org/fhir/sid/cvx", "CVX")
-            .with("http://unitsofmeasure.org", "UCUM")
-            .with("http://hl7.org/fhir/sid/icd-10", "ICD10")
-            .with("http://hl7.org/fhir/sid/icd-10-cm", "ICD10CM")
-            .with("http://www.cms.gov/Medicare/Coding/ICD10", "ICD10PCS")
-            .with("http://hl7.org/fhir/sid/icd-9-cm", "ICD9CM")
-            .with("http://hl7.org/fhir/sid/icd-9-cm", "ICD9Proc")
-            .with("http://terminology.hl7.org/CodeSystem/icd-o-3", "ICDO3")
-            .with("http://www.ama-assn.org/go/cpt", "CPT4")
-            .with(
-                "http://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets",
-                "HCPCS",
-            )
-            .with("http://www.ada.org/cdt", "CDT")
-            .with("http://www.whocc.no/atc", "ATC")
-            .with("http://hl7.org/fhir/sid/ndc", "NDC")
-            .with("https://www.meddra.org", "MedDRA")
-            .with("https://www.nlm.nih.gov/mesh", "MeSH")
-    }
-}
 
 impl Systems {
     /// Returns this table with the code system `system` read as the
@@ -71,13 +42,53 @@ impl Systems {
         self
     }
 
+    /// Returns this table holding `system` with no vocabulary, unless it is
+    /// read as one already.
+    #[must_use]
+    pub fn without(mut self, system: impl Into<String>) -> Self {
+        self.0.entry(system.into()).or_default();
+        self
+    }
+
+    /// Returns this table with every system of `stated` read as `stated`
+    /// says, whatever this one says.
+    #[must_use]
+    pub fn overridden(mut self, stated: &Self) -> Self {
+        self.0.extend(stated.0.clone());
+        self
+    }
+
+    /// Returns whether the table holds `system`, with a vocabulary or
+    /// without one.
+    #[must_use]
+    pub fn holds(&self, system: &str) -> bool {
+        self.0.contains_key(system)
+    }
+
+    /// Returns each system both tables read as a vocabulary and not as the
+    /// same ones, with what this table and `other` say.
+    #[must_use]
+    pub fn disagreements(&self, other: &Self) -> Vec<(String, String, String)> {
+        self.0
+            .iter()
+            .filter_map(|(system, mine)| {
+                let theirs = other.0.get(system)?;
+                let apart = !mine.is_empty()
+                    && !theirs.is_empty()
+                    && !theirs.iter().all(|vocabulary| mine.contains(vocabulary));
+                apart.then(|| (system.clone(), mine.join(", "), theirs.join(", ")))
+            })
+            .collect()
+    }
+
     /// Returns the keys `code` of `system` is looked up by, one for each
     /// vocabulary of the system; none for a code wider than
-    /// `CONCEPT.concept_code`, and `None` for a system the table lacks.
+    /// `CONCEPT.concept_code`, and `None` for a system the table lacks or holds
+    /// with no vocabulary.
     fn keys(&self, system: &str, code: &str) -> Option<Vec<SourceKey>> {
         // NOTE: a code no vocabulary column can hold is legitimately no key, so the refused
         // construction reads as an unmapped code that writes concept 0 (section 5.3).
-        let vocabularies = self.0.get(system)?;
+        let vocabularies = self.0.get(system).filter(|held| !held.is_empty())?;
         let key = |vocabulary: &String| {
             Some(SourceKey::new(
                 VocabularyId::new(vocabulary.as_str()).ok()?,

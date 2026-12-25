@@ -29,7 +29,6 @@ use ihe_iti::pmir::feed::{Event, Feed, PatientIdentity, ResponseId, refusal};
 use secrecy::ExposeSecret as _;
 
 use super::cache::PseudonymCache;
-use crate::identity::store::{NumbersOf, Store, StoreError};
 use crate::misfiled::{CheckError, Misfiled, Scope};
 use crate::smart::{Routed, Smart};
 
@@ -45,13 +44,9 @@ const INTERACTION: &str = "pmir-feed";
 /// Returns the receiver of `running`'s cache, guarded by the gate of
 /// `smart`, admitting the access tokens of its feed clients.
 ///
-/// A patient the identity source deleted is forgotten in `map`, and the records of an updated
-/// one are looked at by `misfiled`: an undone merge arrives as an update.
-pub fn routes(
-    running: &super::Running,
-    smart: &Smart,
-    (map, misfiled): (Option<Arc<dyn Store>>, Option<Arc<Misfiled>>),
-) -> Router {
+/// `misfiled` forgets the numbers of a patient the identity source deleted, and looks at the
+/// records of an updated one: an undone merge arrives as an update.
+pub fn routes(running: &super::Running, smart: &Smart, misfiled: Option<Arc<Misfiled>>) -> Router {
     let settings = &running.settings;
     // NOTE: PMIR 1.6.0 §2:3.93.5 leaves the feed's authentication to the two parties;
     // the identity source sends its client-credentials token, so the route admits its client ids.
@@ -75,7 +70,6 @@ pub fn routes(
             cache: running.cache.clone(),
             source: settings.feed_url.clone(),
             audit,
-            map,
             misfiled,
         })
         .route_layer(layer)
@@ -90,9 +84,8 @@ struct Receiver {
     source: String,
     /// What records each message, under `[audit]`.
     audit: Option<Audit>,
-    /// The identity map, which keeps the patient numbers.
-    map: Option<Arc<dyn Store>>,
-    /// What looks at the records of an updated patient.
+    /// What keeps the patient numbers and looks at the records of an updated
+    /// patient.
     misfiled: Option<Arc<Misfiled>>,
 }
 
@@ -131,16 +124,14 @@ impl Receiver {
     }
 
     /// Forgets the number of each patient `feed` says the identity source
-    /// deleted: it can never be asked about again.
+    /// deleted.
     ///
     /// # Errors
-    /// Returns the identity map's error when a number cannot be forgotten.
-    async fn forget_deleted(&self, feed: &Feed) -> Result<(), StoreError> {
-        let Some(map) = &self.map else {
-            return Ok(());
-        };
-        for number in deleted(feed) {
-            map.forget_numbers(NumbersOf::Number(&number)).await?;
+    /// Returns the [`CheckError`] of a number that could not be asked about or
+    /// forgotten.
+    async fn forget_deleted(&self, feed: &Feed) -> Result<(), CheckError> {
+        if let Some(misfiled) = &self.misfiled {
+            misfiled.forget_deleted(&deleted(feed)).await?;
         }
         Ok(())
     }
@@ -223,10 +214,6 @@ async fn receive(State(receiver): State<Receiver>, headers: HeaderMap, body: Byt
     if let Err(unkept) = receiver.audited(Some(&feed)).await {
         return unaudited(&unkept);
     }
-    if let Err(error) = receiver.forget_deleted(&feed).await {
-        tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the number of a deleted patient could not be forgotten; the message is refused for the identity source to send again");
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    }
     let forgotten = match changed(&feed) {
         Changed::Identifiers(changed) => {
             receiver
@@ -242,6 +229,10 @@ async fn receive(State(receiver): State<Receiver>, headers: HeaderMap, body: Byt
     };
     if let Err(error) = forgotten {
         tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a PMIR feed message could not reach every replica; it is refused for the identity source to send again");
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    if let Err(error) = receiver.forget_deleted(&feed).await {
+        tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the number of a deleted patient could not be forgotten; the message is refused for the identity source to send again");
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     if let Err(error) = receiver.look_at_updated(&feed).await {

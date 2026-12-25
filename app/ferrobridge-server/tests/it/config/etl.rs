@@ -9,6 +9,7 @@ use ferrobridge_server::config::Config;
 use ferrobridge_server::config::DeletionPolicy;
 use ferrobridge_server::config::Process;
 use ferrobridge_server::config::error::Error;
+use ferrobridge_server::structuremap::engine::vocabulary::Systems;
 use std::collections::BTreeMap;
 
 /// An `[etl]` section with every required key and a composition query that
@@ -365,6 +366,50 @@ fn a_table_of_aliases_resolves_over_the_defaults() -> Result<(), Box<dyn std::er
     );
     assert_eq!("FB-SNOMED", aliases.vocabulary_of("SNOMED-CT"));
     assert_eq!("LOINC", aliases.vocabulary_of("LOINC"), "a default stays");
+    Ok(())
+}
+
+#[test]
+fn the_site_states_the_vocabularies_of_a_code_system() -> Result<(), Box<dyn std::error::Error>> {
+    let bare = Config::from_sources(Some(ETL), &BTreeMap::new())?.resolve(Process::Server)?;
+    let etl = bare.etl.as_ref().ok_or("the ETL is configured")?;
+    assert_eq!(
+        Systems::default(),
+        etl.code_systems,
+        "the bridge holds no list of its own"
+    );
+    let text = format!(
+        "{ETL}[etl.code_systems]\n\"https://example.org/a\" = [\"A\", \"B\"]\n\"https://example.org/none\" = []\n"
+    );
+    let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?;
+    let etl = settings.etl.as_ref().ok_or("the ETL is configured")?;
+    assert_eq!(
+        Systems::default()
+            .with("https://example.org/a", "A")
+            .with("https://example.org/a", "B")
+            .without("https://example.org/none"),
+        etl.code_systems
+    );
+    Ok(())
+}
+
+#[test]
+fn a_code_system_that_states_nothing_usable_refuses_to_boot()
+-> Result<(), Box<dyn std::error::Error>> {
+    let error = |row: &str| refusal(&format!("{ETL}[etl.code_systems]\n{row}\n"));
+    assert!(matches!(
+        error("\"\" = [\"A\"]")?,
+        Error::AliasTerminology { key } if key == "etl.code_systems"
+    ));
+    assert!(matches!(
+        error("\"https://example.org/a\" = [\"\"]")?,
+        Error::Missing { key } if key == "etl.code_systems.\"https://example.org/a\""
+    ));
+    // OMOP CDM v5.4 `VOCABULARY.vocabulary_id` is `varchar(20)`.
+    assert!(matches!(
+        error("\"https://example.org/a\" = [\"A-VOCABULARY-OF-21-CH\"]")?,
+        Error::AliasVocabulary { value, .. } if value == "A-VOCABULARY-OF-21-CH"
+    ));
     Ok(())
 }
 

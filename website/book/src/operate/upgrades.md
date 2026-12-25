@@ -71,6 +71,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   rows that every earlier release wrote wrongly.
 - [A key for the patient numbers](#a-key-for-the-patient-numbers-0044): 0.0.44 needs one
   more key before the FHIR facade or the HL7 v2 face starts.
+- [The templates of the shipped sets](#the-templates-of-the-shipped-sets-0044): 0.0.44 needs
+  the new versions in the CDR before the mappings that use them run.
 
 ### A key for the patient numbers (0.0.44)
 
@@ -95,6 +97,25 @@ With the state store of the compose file, download the new `compose.yaml` and na
 it makes, `key_file = "/run/state/numbers_key"`.
 
 A composition stored before the upgrade has no number, and the bridge never guesses one.
+
+### The templates of the shipped sets (0.0.44)
+
+Several shipped templates have a new version in 0.0.44, and the HL7 v2 sets bring new
+ones. FerroBRIDGE writes new records under the new version, and reads the records you have
+under the earlier one. Until the CDR holds the new version, a request that needs it is
+answered `503` and a message that needs it waits. Every other mapping runs.
+
+- With `[mappings] store_templates = true` the bridge stores them itself when it starts.
+- Without it, write the files and upload each to your CDR before you upgrade:
+
+  ```sh
+  ferrobridge mapping templates --directory templates annex-x
+  ```
+
+  Name the sets your configuration names, and use the binary of 0.0.44. Your CDR answers
+  `409` for a template it holds already, which is no error here.
+
+Leave the earlier versions in the CDR: the records under them need them.
 
 ### Filling an OMOP database again (0.0.44)
 

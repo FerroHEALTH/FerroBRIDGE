@@ -25,7 +25,8 @@
 //! [`programs`] holds `GET /operator/programs/{path}` and its graph, what one
 //! mapping file compiled to; [`samples`] holds the OMOP dry run and the
 //! validation of a sample; [`test_cases`] holds the test cases and a run of
-//! one; [`registers`] holds the runtime settings registers the console
+//! one; [`trial`] holds what one tried message would bring into the record;
+//! [`registers`] holds the runtime settings registers the console
 //! changes; [`problem`] holds the RFC 9457 problem details every operator refusal
 //! answers with. A change to a document is a compile error on both sides,
 //! never a field one side reads by a name the other stopped writing. The
@@ -57,3 +58,4 @@ pub mod samples;
 pub mod sources;
 pub mod templates;
 pub mod test_cases;
+pub mod trial;

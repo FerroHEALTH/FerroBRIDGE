@@ -10,10 +10,10 @@
     reason = "the cases are FHIR JSON read at the test seam"
 )]
 
+use super::reading;
 use std::error::Error;
 
 use ferrobridge_server::config::EtlSettings;
-use ferrobridge_server::etl::fhir_omop::guide::Guide;
 use ferrobridge_server::etl::fhir_omop::run;
 use ferrobridge_server::etl::fhir_omop::values::{Answer, ValueError, ValueMap, ValueSource};
 use ferrobridge_server::etl::mapper::CdmVocabulary;
@@ -61,6 +61,10 @@ impl ValueSource for Checked {
     async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {
         self.package.is_code(map, text).await
     }
+
+    async fn is_system(&self, text: &str) -> bool {
+        self.package.is_system(text).await
+    }
 }
 
 /// Every resource of the cases, a Bundle's entries among them.
@@ -83,7 +87,7 @@ async fn the_quality_checks_pass_on_the_rows_of_every_case() -> Result<(), Box<d
     let scratch = tempfile::tempdir()?;
     let report = run(
         &every_resource()?,
-        &Guide::load(&patched(scratch.path())?)?,
+        &reading(&patched(scratch.path())?)?,
         (
             &CdmVocabulary::new(vocabulary.clone()),
             &Checked {

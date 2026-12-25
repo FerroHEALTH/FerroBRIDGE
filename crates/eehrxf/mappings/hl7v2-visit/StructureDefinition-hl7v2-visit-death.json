@@ -1,0 +1,61 @@
+{
+  "resourceType": "StructureDefinition",
+  "id": "hl7v2-visit-death",
+  "url": "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-visit-death",
+  "version": "1.0.0",
+  "name": "Hl7v2VisitDeath",
+  "title": "Death stated in a visit",
+  "status": "active",
+  "experimental": false,
+  "date": "2026-12-25",
+  "publisher": "Cadasto B.V.",
+  "description": "The time at which the patient died, as an ADT message states it (PID-29), on the visit whose record holds it. A death whose time the sender did not give has a data absent reason code instead. FHIR R4 has the death on the Patient, whom that record does not hold.",
+  "copyright": "Cadasto B.V., under the MIT License or the Apache License 2.0.",
+  "fhirVersion": "4.0.1",
+  "kind": "complex-type",
+  "abstract": false,
+  "context": [
+    {
+      "type": "element",
+      "expression": "Encounter"
+    }
+  ],
+  "type": "Extension",
+  "baseDefinition": "http://hl7.org/fhir/StructureDefinition/Extension",
+  "derivation": "constraint",
+  "differential": {
+    "element": [
+      {
+        "id": "Extension",
+        "path": "Extension",
+        "short": "When the patient died",
+        "min": 0,
+        "max": "1"
+      },
+      {
+        "id": "Extension.extension",
+        "path": "Extension.extension",
+        "max": "0"
+      },
+      {
+        "id": "Extension.url",
+        "path": "Extension.url",
+        "fixedUri": "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-visit-death"
+      },
+      {
+        "id": "Extension.value[x]",
+        "path": "Extension.value[x]",
+        "short": "The time, or why it is not known",
+        "min": 1,
+        "type": [
+          {
+            "code": "dateTime"
+          },
+          {
+            "code": "code"
+          }
+        ]
+      }
+    ]
+  }
+}

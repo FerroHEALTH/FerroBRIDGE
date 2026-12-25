@@ -168,8 +168,9 @@ a write lists them.
 
 A request is mapped by the program whose context claims the profiles the
 resource declares in `meta.profile`. Every declared profile is considered, as
-set membership, and the `templateId` pin of the FHIRconnect operations surface
-selects among candidates when a deployment sends one.
+set membership. When a site maps one profile over two templates, the header
+`X-FerroBRIDGE-Template-Id` names the template the write is for, as `templateId` does
+for the FHIRconnect operations.
 
 Two refusals are distinct on the wire, and both are `422`. When no program
 claims the resource, the outcome names the profiles it saw and answers

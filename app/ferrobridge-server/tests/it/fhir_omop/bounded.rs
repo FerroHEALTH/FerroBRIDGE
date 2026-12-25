@@ -10,9 +10,9 @@
     reason = "the resources are FHIR JSON written for the case"
 )]
 
+use super::reading;
 use std::error::Error;
 
-use ferrobridge_server::etl::fhir_omop::guide::Guide;
 use ferrobridge_server::etl::fhir_omop::run;
 use ferrobridge_server::etl::mapper::CdmVocabulary;
 use ferrobridge_testkit::containers;
@@ -51,7 +51,7 @@ async fn a_bounded_result_is_never_an_exact_number() -> Result<(), Box<dyn Error
     let mut database = cdm().await?;
     let concepts = CdmVocabulary::new(ConceptResolver::new(database.pool.clone()));
     let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
     let mut input = vec![
         json!({"resourceType": "Patient", "id": "p-1", "gender": "female",
                                 "birthDate": "1970-03-14"}),

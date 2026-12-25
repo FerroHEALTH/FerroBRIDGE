@@ -326,7 +326,8 @@ the testkit tool crate. Beside it:
   `laravel-rust` version, each symlinked into `.claude/skills/`.
 - `scripts/gh/`: the tracker helpers (`rel.sh`, `project.sh`, `fields.sh`,
   `watch-prs.sh`, `queue-stuck.sh`, `labels.sh`, `migrate-fields.sh`).
-- `scripts/checks/`: the committed guards. `comment-style.sh`; `versions.sh`,
+- `scripts/checks/`: the committed guards. `comment-style.sh`;
+  `code-tables.sh`, no table of codes of our own (#3098); `versions.sh`,
   which fails when a file disagrees with the `docs/VERSIONS.md` pin matrix or
   claims a licence other than `BUSL-1.1`, or a manifest repeats a dependency's
   version in a verified-on note; `crate-version-guard.sh`, the crate

@@ -264,21 +264,28 @@ fn readable(concepts: &Value) -> Value {
     Value::Array(concepts.iter().map(concept).collect())
 }
 
-/// Returns the code of PV1-`position` as the sender wrote it, for one the
+/// Returns the value of PV1-`position` as the sender wrote it, for one the
 /// terminology server translated to nothing. `system` is that of the field's
-/// HL7 table, which a site fills with codes of its own.
+/// HL7 table, which a site fills with values of its own.
+///
+/// A value in words alone stands as the table's value too: the record tells a
+/// class from an admission type by the table beside the text, and a later
+/// message has to find it again. No specification governs it: our own design.
 fn written(message: &Message, position: usize, system: &str) -> Option<Value> {
     let field = visit_field(message, position)?;
     let part = |component: usize| whole(message, field.component(component)?);
-    let mut coding = BTreeMap::from([
-        (String::from("system"), text(system)),
-        (String::from("code"), text(&part(1)?)),
-    ]);
     // NOTE: HL7 v2.7 chapter 2A, `CWE`: CWE.2 is the text and CWE.9 the original text. A code sent
     // without words is all the sender wrote, and no terminology server knows a site's own.
-    let display = part(2).or_else(|| part(9)).or_else(|| part(1))?;
-    coding.insert(String::from("display"), text(&display));
-    Some(Value::Object(coding))
+    let words = part(2).or_else(|| part(9));
+    let code = part(1).or_else(|| {
+        let words = words.as_deref()?.split_whitespace();
+        Some(words.collect::<Vec<_>>().join(" "))
+    })?;
+    Some(object([
+        ("system", text(system)),
+        ("code", text(&code)),
+        ("display", text(words.as_deref().unwrap_or(&code))),
+    ]))
 }
 
 /// Returns the text of `part` as the message has it, `None` for an empty one.

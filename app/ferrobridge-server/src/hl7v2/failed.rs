@@ -9,6 +9,21 @@ use ferrobridge_hl7v2::ack::{Code, Header};
 
 use super::route_of;
 
+/// Returns the reason code and the reason a message answered `code` enters
+/// the queue with: `reason`, or without one what the code says.
+pub(super) fn named(
+    code: Code,
+    reason: Option<(&'static str, &'static str)>,
+) -> (&'static str, &'static str) {
+    reason.unwrap_or(match code {
+        Code::Reject => ("message-rejected", "the face rejected the message (AR)"),
+        Code::Error | Code::Accept => (
+            "message-refused",
+            "the face answered the message with an application error (AE)",
+        ),
+    })
+}
+
 /// Keeps the message `bytes` the face answered `code` in the failures
 /// `queue`, named by its sender and MSH-10, with `reason` or, without one,
 /// what its code says; a message without a control id names no record and is
@@ -28,13 +43,7 @@ pub(super) async fn queued(
     });
     let record_key = format!("{sender}/{control_id}");
     let message_type = header.and_then(Header::type_code);
-    let (reason_code, reason) = reason.unwrap_or(match code {
-        Code::Reject => ("message-rejected", "the face rejected the message (AR)"),
-        Code::Error | Code::Accept => (
-            "message-refused",
-            "the face answered the message with an application error (AE)",
-        ),
-    });
+    let (reason_code, reason) = named(code, reason);
     let failed = crate::failures::Failed {
         lane: ferrobridge_operator_api::failures::Lane::Hl7v2,
         record_key: &record_key,

@@ -309,7 +309,9 @@ async fn a_cdr_that_fails_is_answered_ar_so_the_sender_resends() -> Result<(), B
 #[tokio::test]
 async fn a_message_in_flight_when_the_stop_arrives_is_committed_and_answered()
 -> Result<(), Box<dyn Error>> {
-    let Running { cdr, mut serving } = Running::start(true, Duration::from_millis(500)).await?;
+    let Running {
+        cdr, mut serving, ..
+    } = Running::start(true, Duration::from_millis(500)).await?;
     let mut stream = super::connect(serving.address).await?;
     stream.write_all(&frame(&oru_r01(CONTROL_ID))).await?;
     let looked_up = || async {

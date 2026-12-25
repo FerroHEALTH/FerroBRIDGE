@@ -5,12 +5,14 @@
 //! is placed, and what stands recorded for it.
 
 use super::binding::canonical_of;
+use super::entries::nothing_mapped;
 use super::{Consumed, Delivery, Refused, Skipped, Written};
 use crate::cdr::ids::EhrId;
 use crate::facade::commit;
 use crate::facade::outcome::Issue;
 use crate::facade::programs::Loaded;
 use crate::facade::request::Inbound;
+use crate::facade::status;
 use crate::identity::FhirResourceId;
 use crate::identity::PersonId;
 use crate::identity::record::CommittedSource;
@@ -19,6 +21,7 @@ use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::subject::SubjectIdentifier;
+use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_rm::v1_2::composition::composition::Composition;
@@ -92,9 +95,9 @@ pub(super) enum Pending {
     Consumed(Consumed),
 }
 
-/// Every entry of a Bundle, mapped and partitioned.
-#[derive(Debug, Default)]
-pub(super) struct Partition {
+/// Every entry of a Bundle, mapped and partitioned, for the subject `P` names.
+#[derive(Debug)]
+pub(super) struct Partition<P = PersonId> {
     /// The entries that mapped, in Bundle order.
     pub(super) mapped: Vec<Mapped>,
     /// One slot per entry that mapped or was skipped, in Bundle order.
@@ -102,10 +105,53 @@ pub(super) struct Partition {
     /// The issues that refuse the Bundle.
     pub(super) failures: Vec<Issue>,
     /// The one subject every mapped entry names.
-    pub(super) subject: Option<PersonId>,
+    pub(super) subject: Option<P>,
     /// The refusal of the identity source, which answers the Bundle with its
     /// own status.
     pub(super) refused: Option<Refused>,
+}
+
+impl<P> Default for Partition<P> {
+    fn default() -> Self {
+        Self {
+            mapped: Vec::new(),
+            pending: Vec::new(),
+            failures: Vec::new(),
+            subject: None,
+            refused: None,
+        }
+    }
+}
+
+impl<P> Partition<P> {
+    /// Returns the subject every mapped entry names, or the refusal of a
+    /// Bundle that cannot be committed as it mapped.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of the subject, one that names every failing
+    /// entry, and one of a Bundle no entry of which mapped.
+    pub(super) fn one_subject(&mut self) -> Result<P, Refused> {
+        if let Some(refused) = self.refused.take() {
+            return Err(refused);
+        }
+        if !self.failures.is_empty() {
+            // NOTE: no specification governs this: our own design, an entry that failed
+            // upstream (a reference fetch) answers the bundle as the `UPSTREAM` row does.
+            let upstream = status::UPSTREAM;
+            let status = if self
+                .failures
+                .iter()
+                .any(|issue| issue.code() == upstream.issue())
+            {
+                upstream.status()
+            } else {
+                StatusCode::UNPROCESSABLE_ENTITY
+            };
+            return Err(Refused::of(status, std::mem::take(&mut self.failures)));
+        }
+        self.subject.take().ok_or_else(|| nothing_mapped(self))
+    }
 }
 
 /// Where one committed entry stands.

@@ -16,6 +16,7 @@ use crate::etl::report::RunReport;
 use crate::etl::{RunError, RunOptions};
 use crate::mappings::files::{Language, Root};
 use crate::mappings::revisions::{Console, Revisions};
+use crate::structuremap::engine::vocabulary::Systems;
 use ferrobridge_operator_api::etl::{Run, RunKind, RunVersions, Stop};
 use omop_cdm::database::{CdmPool, ConnectError};
 use omop_cdm::fields::KeyFields;
@@ -56,6 +57,10 @@ pub enum JobError {
     /// The concepts of the CDM's key columns could not be read.
     #[error("reading the concepts of the CDM's key columns")]
     Fields(#[source] omop_cdm::vocabulary::LookupError),
+    /// The vocabulary was not asked which code system the guide's concepts
+    /// are of.
+    #[error("the vocabularies of the guide's code systems could not be read")]
+    CodeSystems(#[source] omop_cdm::vocabulary::LookupError),
     /// The release of the loaded vocabulary could not be read.
     #[error("reading the release of the OHDSI vocabulary")]
     Release(#[source] sqlx::Error),
@@ -129,6 +134,7 @@ impl JobError {
             | Self::Writer(_)
             | Self::Begin(_)
             | Self::Fields(_)
+            | Self::CodeSystems(_)
             | Self::Release(_)
             | Self::Record { .. }
             | Self::Failures { .. } => Stop::Cdm,
@@ -695,6 +701,34 @@ pub fn missing_fhir_section(settings: &Settings) -> Option<&'static str> {
     }
 }
 
+/// Returns `guide` reading each code system as `stated` says, and a system it
+/// does not state as the guide's own maps and the loaded `CONCEPT` table say
+/// together. A system the two read differently is read as stated, and logged.
+///
+/// # Errors
+///
+/// Returns [`JobError::CodeSystems`] when the vocabulary does not answer.
+async fn reading(
+    guide: crate::etl::fhir_omop::guide::Guide,
+    stated: &Systems,
+    vocabulary: &ConceptResolver,
+) -> Result<crate::etl::fhir_omop::guide::Guide, JobError> {
+    let held = vocabulary
+        .codes(&guide.evidence().concepts())
+        .await
+        .map_err(JobError::CodeSystems)?;
+    let settled = guide.evidence().settled(&held);
+    for (system, says, shows) in stated.disagreements(&settled) {
+        tracing::warn!(
+            system,
+            stated = says,
+            vocabulary = shows,
+            "[etl.code_systems] states another vocabulary than the loaded one shows; the stated one is used"
+        );
+    }
+    Ok(guide.reading(settled.overridden(stated)))
+}
+
 /// Runs `etl fhir` once over the FHIR resources at `input` and returns its
 /// report.
 ///
@@ -742,6 +776,7 @@ pub async fn run_fhir(
     let pool = vocabulary(cdm).await?;
     let versions = versions(&pool, Some(guide.version())).await?;
     let resolver = ConceptResolver::new(pool.clone());
+    let guide = reading(guide, &etl.code_systems, &resolver).await?;
     let values = ServerValues {
         maps,
         vocabulary: resolver.clone(),

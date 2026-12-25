@@ -17,6 +17,7 @@ use super::refusal::store_refusal;
 use crate::cdr::ids::EhrId;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
+use crate::identity::subject::Subject;
 
 impl Ingest<'_> {
     /// Returns the EHR `patient`, a FHIR `Patient`, has, `None` when the
@@ -28,18 +29,26 @@ impl Ingest<'_> {
     /// identity source's refusal of it, and a `500` when the identity map
     /// cannot be read.
     pub async fn ehr_of_patient(&self, patient: &Value) -> Result<Option<EhrId>, Refused> {
-        let subject = self.settings.subject.patient(patient).map_err(|error| {
+        let named = self.person_of(self.subject_of(patient)?).await?;
+        self.store
+            .ehr_of(&named.person)
+            .await
+            .map_err(|error| store_refusal(&error))
+    }
+
+    /// Returns the subject `patient`, a FHIR `Patient`, names.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `422` for a patient without an accepted identifier.
+    pub(super) fn subject_of(&self, patient: &Value) -> Result<Subject, Refused> {
+        self.settings.subject.patient(patient).map_err(|error| {
             Refused::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 Issue::error(IssueType::Required)
                     .diagnosing(ferrohealth_server::run::chain(&error)),
             )
-        })?;
-        let named = self.person_of(subject).await?;
-        self.store
-            .ehr_of(&named.person)
-            .await
-            .map_err(|error| store_refusal(&error))
+        })
     }
 
     /// Returns the latest version of the composition `container` names in the

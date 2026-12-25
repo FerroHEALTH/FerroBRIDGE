@@ -19,6 +19,7 @@
     reason = "the suite's inputs are FHIR JSON read at the test seam"
 )]
 
+use crate::fhir_omop::reading;
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::path::PathBuf;
@@ -144,7 +145,7 @@ impl Route {
         // SNOMED CT holds "Allergic asthma" below "Asthma".
         vocabulary.narrower(("SNOMED", "195967001"), "389145006", 7_190)?;
         Ok(Self {
-            guide: Guide::load(&patched(scratch.path())?)?,
+            guide: reading(&patched(scratch.path())?)?,
             vocabulary,
             values: Package::load()?,
             _patched: scratch,

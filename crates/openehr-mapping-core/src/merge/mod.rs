@@ -34,6 +34,7 @@ use self::alike::at_node;
 use self::alike::class;
 use self::alike::holds;
 use self::alike::is_structure;
+use self::alike::node_id;
 use self::alike::nodes;
 use self::alike::paired;
 use self::alike::placed;
@@ -210,6 +211,10 @@ fn list(
 
 /// Returns what becomes of each node of `standing`, `None` for one that was
 /// taken out, and the places in `built` of the new ones.
+///
+/// An element that stands without a value, such as one with a null flavour alone,
+/// gives way to a new one of its kind: it says that the value is not known, and
+/// now it is.
 fn lined_up(
     (standing, base, built): (&[Value], &[Value], &[Value]),
     path: &str,
@@ -231,13 +236,30 @@ fn lined_up(
             None => None,
         });
     }
-    let new = pairs
-        .iter()
-        .enumerate()
-        .filter(|(_, pair)| pair.is_none())
-        .map(|(at, _)| at)
-        .collect();
+    let mut new = Vec::new();
+    for (at, sent) in built.iter().enumerate() {
+        if pairs.get(at).is_some_and(Option::is_some) {
+            continue;
+        }
+        let empty = stay.iter().position(|stands| {
+            stands
+                .as_ref()
+                .is_some_and(|stands| is_empty_element(stands, sent))
+        });
+        match empty.and_then(|empty| stay.get_mut(empty)) {
+            Some(stands) => *stands = Some(sent.clone()),
+            None => new.push(at),
+        }
+    }
     Ok((stay, new))
+}
+
+/// Whether `standing` is an element of the kind of `sent` that holds no value.
+fn is_empty_element(standing: &Value, sent: &Value) -> bool {
+    class(standing) == "ELEMENT"
+        && class(sent) == "ELEMENT"
+        && node_id(standing) == node_id(sent)
+        && standing.get("value").is_none_or(Value::is_null)
 }
 
 /// Merges the member `contacts` at `path`, a version that has none holding no
@@ -263,6 +285,11 @@ fn of_contacts(
 /// shows: one contact may hold them all, or each its own. So an address stays in
 /// the contact it stands in, a contact goes with its last address, and a new
 /// address joins a contact that says no more than its own does.
+///
+/// What a contact says beside its addresses, such as the period it is valid, was
+/// said of the address that stood in it. So a changed address in a contact that
+/// says more than was shown is refused: a new address has not the start or the end
+/// of the old one.
 ///
 /// `None` when the contacts say something themselves that changed, which makes
 /// them nodes as any other.
@@ -296,7 +323,19 @@ fn contacts(
         .iter()
         .map(|contact| (contact.clone(), Vec::new()))
         .collect();
-    for ((contact, _), address) in stands.iter().zip(stay) {
+    let shown = base.first().map(shell);
+    for ((contact, stood), address) in stands.iter().zip(stay) {
+        let changed = address.as_ref().is_some_and(|address| address != stood);
+        let hides = standing.get(*contact).is_some_and(|contact| {
+            shown
+                .as_ref()
+                .is_some_and(|shown| !holds(shown, &shell(contact), false))
+        });
+        if changed && hides {
+            return Err(Unclear::Several {
+                path: at_node(&format!("{path}/addresses"), stood),
+            });
+        }
         if let Some((_, addresses)) = merged.get_mut(*contact) {
             addresses.extend(address);
         }
@@ -440,6 +479,24 @@ mod tests {
     }
 
     #[test]
+    fn a_value_gives_an_element_that_stood_without_one() {
+        let mut unknown = element("id5", "");
+        let members = unknown.as_object_mut().expect("an element");
+        members.remove("value");
+        members.insert(
+            String::from("null_flavour"),
+            json!({"_type": "DV_CODED_TEXT"}),
+        );
+        let number = element("id3", "SYN-1");
+        let standing = person(&[unknown, number.clone()], &[]);
+        let base = person(std::slice::from_ref(&number), &[]);
+        let built = person(&[number.clone(), element("id5", "female")], &[]);
+        let expected = person(&[element("id5", "female"), number], &[]);
+        assert_eq!(Ok(expected), merged(&standing, &base, &built));
+        assert_eq!(Ok(standing.clone()), merged(&standing, &base, &base));
+    }
+
+    #[test]
     fn a_whole_part_that_is_left_out_leaves_what_was_not_shown() {
         let subject = element("id36", "the record");
         let standing = person(&[element("id3", "SYN-1"), subject.clone()], &[]);
@@ -502,10 +559,18 @@ mod tests {
         standing["contacts"][1]["time_validity"] = json!({"_type": "DV_INTERVAL"});
         let base = person(&[], &[address("A 1", None), address("B 2", None)]);
         assert_eq!(Ok(standing.clone()), merged(&standing, &base, &base));
-        let built = person(&[], &[address("A 1", None), address("C 3", None)]);
+        let built = person(&[], &[address("C 3", None), address("B 2", None)]);
         let mut expected = standing.clone();
-        expected["contacts"][1]["addresses"] = json!([address("C 3", Some("work"))]);
+        expected["contacts"][0]["addresses"] = json!([address("C 3", Some("home"))]);
         assert_eq!(Ok(expected), merged(&standing, &base, &built));
+        let built = person(&[], &[address("A 1", None), address("C 3", None)]);
+        assert!(
+            matches!(
+                merged(&standing, &base, &built),
+                Err(Unclear::Several { path }) if path == "/contacts/addresses[id12]"
+            ),
+            "a new address has not the period of the old one"
+        );
         let built = person(&[], &[address("B 2", None)]);
         let mut expected = standing.clone();
         expected["contacts"]

@@ -8,16 +8,18 @@
 
 use std::cell::Cell;
 use std::error::Error;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use ferrobridge_server::inbound::event::{Change, DedupeKey, Event};
 use ferrobridge_server::inbound::store::{Claimed, InboxStore, Returned};
+use ferrobridge_server::sources::Source;
 use ferrobridge_testkit::containers;
 use uuid::Uuid;
 use wiremock::ResponseTemplate;
 
-use super::{CONTROL_ID, Running, face_settings, oru_r01, segments};
+use super::{CONTROL_ID, Running, face_settings, oru_r01, segments, trial};
 use crate::facade::ehr_body;
 use crate::inbound::store::{create, replica, sources, webhook};
 use crate::support::{PATIENT_SYSTEM, PIX_PATH};
@@ -29,6 +31,8 @@ const NUMBER: &str = "10234";
 /// worker has claimed, and an identity source that does not know them yet.
 struct Registering {
     running: Running,
+    /// The source its sender is routed to.
+    source: Arc<Source>,
     inbox: InboxStore,
     item: Claimed,
     worker: Uuid,
@@ -72,9 +76,11 @@ impl Registering {
         lane.source()["patient_number_system"] = serde_json::json!(PATIENT_SYSTEM);
         lane.listeners.registration_wait = bound;
         lane.inbox = Some(inbox.clone());
+        let source = trial::source(&lane, true)?;
         let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
         Ok(Self {
             running: Running::start_with(lane, lookup).await?,
+            source,
             inbox,
             item,
             worker,
@@ -286,4 +292,31 @@ async fn no_message_waits_while_the_table_maps_are_not_there() -> Result<(), Box
     assert_eq!(1, events(&started).await?, "the registration alone");
     assert_eq!(0, started.running.contributions().await);
     started.running.stop().await
+}
+
+#[tokio::test]
+async fn a_trial_says_of_a_registration_and_of_the_table_maps_what_a_delivery_says()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let message = result_of(NUMBER)?;
+    for (parked, maps) in [(false, true), (true, true), (false, false)] {
+        let started = Registering::start(Duration::ZERO).await?;
+        let _registered = started.running.unknown_patient().await;
+        if parked {
+            started
+                .settle(Returned::Park("identity-source-refused".into()))
+                .await?;
+        }
+        if !maps {
+            let terminology = &started.running.serving.terminology;
+            terminology.reset().await;
+            super::mount_terminology(terminology, 0).await;
+        }
+        trial::refused_alike(&started.running, &started.source, &message).await?;
+        assert_eq!(1, events(&started).await?, "the registration alone");
+        started.running.stop().await?;
+    }
+    Ok(())
 }
