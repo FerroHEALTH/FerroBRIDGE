@@ -378,7 +378,11 @@ impl Walk<'_> {
             }
             return;
         }
-        let displaced = self.displaced.iter().any(|gone| covers(gone, path));
+        // A row may take a part of it, such as `identifier.value`, so a part counts as well.
+        let displaced = self
+            .displaced
+            .iter()
+            .any(|gone| covers(gone, path) || covers(path, gone));
         found.push(Missing {
             weight: if displaced {
                 Weight::Meaning
@@ -502,13 +506,19 @@ pub(super) mod tests {
 
     /// What `resource` misses when `held` arrived.
     pub(super) fn found(resource: &str, held: &[&str]) -> Vec<Missing> {
+        found_beside(resource, held, &[])
+    }
+
+    /// What `resource` misses when `held` arrived and another value took the
+    /// place of each of `displaced`.
+    fn found_beside(resource: &str, held: &[&str], displaced: &[&str]) -> Vec<Missing> {
         let Value::Object(members) = read(resource) else {
             panic!("the resource is an object");
         };
         let mut found = Vec::new();
         Walk {
             held: held.to_vec(),
-            displaced: Vec::new(),
+            displaced: displaced.to_vec(),
             reached: &["#medicine"],
         }
         .resource(&members, None, &mut found);
@@ -595,6 +605,36 @@ pub(super) mod tests {
                 sent,
                 &["Observation.value.value", "Observation.value.code"]
             ))
+        );
+    }
+
+    #[test]
+    fn an_identifier_left_out_whole_is_a_detail_unless_another_took_its_place() {
+        let sent = r#"{"resourceType":"DiagnosticReport","identifier":[
+            {"use":"old","value":"synthetic-1"},{"value":"synthetic-2"}]}"#;
+        let held = ["DiagnosticReport.identifier[1].value"];
+        assert_eq!(
+            vec![(Weight::Detail, "DiagnosticReport.identifier[0]")],
+            paths(&found(sent, &held)),
+            "its use says nothing of a report that does not have it"
+        );
+        for gone in [
+            "DiagnosticReport.identifier[0]",
+            "DiagnosticReport.identifier[0].value",
+        ] {
+            assert_eq!(
+                vec![(Weight::Meaning, "DiagnosticReport.identifier[0]")],
+                paths(&found_beside(sent, &held, &[gone])),
+                "{gone}"
+            );
+        }
+        assert_eq!(
+            vec![(Weight::Meaning, "DiagnosticReport.identifier[0].use")],
+            paths(&found(
+                sent,
+                &[held[0], "DiagnosticReport.identifier[0].value"]
+            )),
+            "one that is stored without its use reads as a current one"
         );
     }
 
