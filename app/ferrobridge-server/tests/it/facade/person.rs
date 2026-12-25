@@ -65,6 +65,7 @@ async fn person_harness_with(
     let templates =
         programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None).await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
+    crate::conform::checked(&cdr, &compiled).await;
     let store = Arc::new(MemoryStore::default());
     let facade = Arc::new(Facade::new(
         compiled,

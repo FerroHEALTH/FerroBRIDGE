@@ -55,7 +55,7 @@ fn coded(harness: &super::super::Harness, code: &str) -> serde_json::Value {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn two_diagnoses(
+pub(super) fn two_diagnoses(
     harness: &super::super::Harness,
 ) -> (serde_json::Value, serde_json::Value, serde_json::Value) {
     let mut composition = coded(harness, "SYN-001");
@@ -73,7 +73,7 @@ fn two_diagnoses(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn code_of(entry: &serde_json::Value) -> Option<&str> {
+pub(super) fn code_of(entry: &serde_json::Value) -> Option<&str> {
     entry["resource"]["code"]["coding"][0]["code"].as_str()
 }
 
@@ -82,7 +82,7 @@ fn code_of(entry: &serde_json::Value) -> Option<&str> {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn id_of(entry: &serde_json::Value) -> Option<&str> {
+pub(super) fn id_of(entry: &serde_json::Value) -> Option<&str> {
     entry["resource"]["id"].as_str()
 }
 

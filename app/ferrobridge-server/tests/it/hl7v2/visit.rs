@@ -12,9 +12,8 @@ use ferrobridge_server::hl7v2::visit::plan::{Plan, Refusal, decide, time_items};
 use ferrobridge_server::hl7v2::visit::read::{
     Edit, NoVisit, Said, Trigger, Unreadable, number, said, trigger,
 };
-use ferrobridge_server::identity::visit::{
-    Holds, Issuer, Standing, TimeSource, VisitField, VisitRecord,
-};
+use ferrobridge_server::identity::placed::Issuer;
+use ferrobridge_server::identity::visit::{Holds, Standing, TimeSource, VisitField, VisitRecord};
 use std::error::Error;
 
 /// The sender of every message of this module.

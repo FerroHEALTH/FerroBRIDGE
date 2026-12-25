@@ -131,8 +131,8 @@ Vaccination guide (`myhealth.eu.fhir.euvac` 10.0.0-preview, canonical
   the authentication comes from the Annex III metadata.
 - **The mapping:** the shipped `euvac` project maps the immunisations
   section of FerroBRIDGE's patient summary template, the CKM vaccination
-  list. Each dose of `ACTION.medication.v1` administered (`at0006`) or
-  aborted (`at0158`) there is a `vaccination-myhealtheu-euvac` with its
+  list. Each dose of `ACTION.medication.v1` administered (`at0006`),
+  aborted (`at0158`) or omitted (`at0018`) there is a `vaccination-myhealtheu-euvac` with its
   vaccine, time, route and comment. The sequence number (`at0025`) is
   `protocolApplied.doseNumberPositiveInt`, and a dose without one carries a
   data-absent-reason, which the run declares as a loss. The composition's
@@ -233,6 +233,12 @@ publishes both under its own domain:
   on `MedicationRequest.dispenseRequest`, as a `valueUnsignedInt`. The site
   serves its `StructureDefinition` at that URL, and at the same URL with
   `.json`.
+- **The profiles of its own:** some shipped mappings claim a profile that no
+  published guide has, because a report or a visit that came in over HL7 v2
+  lacks what the national and European profiles require. They are `ecg-report`,
+  `spirometry-report`, `hl7v2-laboratory-report` and `hl7v2-visit`, with the
+  extension `hl7v2-visit-death`. Each says only what tells its resource apart,
+  and the site serves it at its URL in the same way.
 
 ## The pinned proxies
 

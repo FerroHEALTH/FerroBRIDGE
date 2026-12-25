@@ -72,6 +72,16 @@ pub(crate) fn identity_source_accepting(
     domain: &str,
     accepted: &[&str],
 ) -> Arc<ferrobridge_server::identity_source::IdentitySource> {
+    identity_source_with((base, domain), accepted, false)
+}
+
+/// As [`identity_source_accepting`], asked whether a patient was merged when
+/// `pdqm` says so.
+fn identity_source_with(
+    (base, domain): (&str, &str),
+    accepted: &[&str],
+    pdqm: bool,
+) -> Arc<ferrobridge_server::identity_source::IdentitySource> {
     let section = ferrobridge_server::config::section::identity_source::IdentitySource {
         cache: None,
         endpoint: ferrohealth_smart::config::endpoint::EndpointSection {
@@ -80,6 +90,7 @@ pub(crate) fn identity_source_accepting(
         },
         pseudonym_domain: String::from(domain),
         source_domains: accepted.iter().copied().map(String::from).collect(),
+        pdqm,
     };
     Arc::new(
         ferrobridge_server::config::identity_source::resolve(&section)
@@ -100,6 +111,18 @@ pub(crate) fn subject_link_at(
     namespace: &str,
 ) -> ferrobridge_server::identity::subject::SubjectLink {
     ferrobridge_server::identity::subject::SubjectLink::new(identity_source(base, namespace))
+}
+
+/// Returns the subject link whose pseudonyms are in `namespace`, over an
+/// identity source that is asked whether a patient was merged.
+pub(crate) fn subject_link_naming_merges(
+    namespace: &str,
+) -> ferrobridge_server::identity::subject::SubjectLink {
+    ferrobridge_server::identity::subject::SubjectLink::new(identity_source_with(
+        ("http://127.0.0.1:9/fhir", namespace),
+        &[SOURCE_DOMAIN, PATIENT_SYSTEM, SUBJECT_SYSTEM, namespace],
+        true,
+    ))
 }
 
 /// The pseudonym the stub identity source answers every patient with.
@@ -170,11 +193,14 @@ pub(crate) async fn served_identity_accepting(
 ) -> ferrobridge_server::facade::Settings {
     let domain = settings.subject.namespace().to_owned();
     mount_pseudonym(server, &domain).await;
+    let pdqm = settings.subject.identity().asks_about_merges();
     let base = format!("{}/pix", server.uri());
     ferrobridge_server::facade::Settings {
-        subject: ferrobridge_server::identity::subject::SubjectLink::new(
-            identity_source_accepting(&base, &domain, accepted),
-        ),
+        subject: ferrobridge_server::identity::subject::SubjectLink::new(identity_source_with(
+            (&base, &domain),
+            accepted,
+            pdqm,
+        )),
         ..settings
     }
 }
@@ -365,4 +391,26 @@ pub(crate) fn lane_today(
         .map_or((0, 0, 0), |(_, counts)| {
             (counts.mapped, counts.refused, counts.delivered)
         })
+}
+
+/// Makes `entry` one about the mother of the patient: a `PARTY_RELATED` of
+/// code 10 of the openEHR group "subject relationship".
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(crate) fn about_mother(entry: &mut serde_json::Value) {
+    entry["subject"] = serde_json::json!({
+        "_type": "PARTY_RELATED",
+        "name": "Synthetic mother",
+        "relationship": {
+            "_type": "DV_CODED_TEXT",
+            "value": "mother",
+            "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "openehr" },
+                "code_string": "10"
+            }
+        }
+    });
 }

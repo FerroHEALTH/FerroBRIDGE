@@ -168,7 +168,7 @@ services:
 
   ferropix:
     <<: *hardened
-    image: ghcr.io/ferrohealth/ferropix:0.0.71@sha256:659df7556e1de5378a772896eb10d3539e5a81f689b32a8ba3280d05d67a06a7
+    image: ghcr.io/ferrohealth/ferropix:0.0.72@sha256:a341bf2ba05053d2f30bccaf4743e35e67c784c577e79c7a589864c2b78bf9f1
     depends_on:
       issuer-ready: { condition: service_completed_successfully }
       ferropix-key: { condition: service_completed_successfully }
@@ -192,7 +192,7 @@ services:
 
   ferroterm:
     <<: *hardened
-    image: ghcr.io/ferrohealth/ferroterm:0.8.3@sha256:fb2c5228d7acf7e87e1170cbab401ee6a9e74ef10dd7076526a38e8d87532252
+    image: ghcr.io/ferrohealth/ferroterm:0.8.4@sha256:41b6b82c01e1e11b74c0c3ce2dfd366dbbb6f7a559937e13458cb44685d9b399
     depends_on:
       issuer: { condition: service_started }
     environment:

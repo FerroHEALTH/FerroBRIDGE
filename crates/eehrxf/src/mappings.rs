@@ -916,7 +916,7 @@ pub const ANNEX_X: Project = Project {
 /// context, `ferrobridge_myhealtheu_euvac.context`, maps the composition to a
 /// `composition-euvac-myhealtheu` and enters the template's immunisations
 /// section, the CKM vaccination list, through its sub-context: each dose
-/// administered or aborted there is a `vaccination-myhealtheu-euvac` with the
+/// administered, aborted or omitted there is a `vaccination-myhealtheu-euvac` with the
 /// sequence number as its dose number and a `location-myhealtheu-core` in
 /// the composition's territory as its vaccination country. A document takes
 /// the run with [`crate::document::Document::with_mapped_composition`].
