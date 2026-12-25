@@ -49,7 +49,7 @@ fn back(dosage: &serde_json::Value) -> Result<serde_json::Value, Box<dyn Error>>
     match out
         .resource
         .get("dosageInstruction")
-        .and_then(|held| held.as_array())
+        .and_then(serde_json::Value::as_array)
         .map(Vec::as_slice)
     {
         Some([one]) => Ok(one.clone()),
