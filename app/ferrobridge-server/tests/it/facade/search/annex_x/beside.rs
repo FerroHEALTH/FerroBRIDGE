@@ -336,10 +336,6 @@ async fn an_update_of_the_diagnosis_keeps_the_medicines_the_allergy_and_the_auth
 }
 
 #[tokio::test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn an_update_that_changes_the_time_all_entries_share_is_refused() -> Result<(), Box<dyn Error>>
 {
     // The shipped mapping writes `dateAsserted` to `COMPOSITION.context.start_time`.
