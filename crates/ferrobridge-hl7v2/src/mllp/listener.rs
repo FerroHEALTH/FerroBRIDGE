@@ -204,9 +204,12 @@ pub async fn serve_with<H: Handler>(
     .await;
 }
 
-/// Accepts connections on `listener` as [`serve_with`] does, each over TLS
-/// through `acceptor`, whose configuration decides whether a client
-/// certificate is required ([`crate::mllp::tls::acceptor`] requires one).
+/// Accepts connections on `listener` as [`serve_with`] does, each over TLS.
+///
+/// `acceptor` is asked for its acceptor at each connection, so a certificate
+/// that was renewed is shown to the next one. The acceptor's configuration
+/// decides whether a client certificate is required
+/// ([`crate::mllp::tls::acceptor`] requires one).
 ///
 /// The handshake must finish within the frame timeout, or ten seconds when
 /// none is set; a connection whose handshake fails or stalls is closed and
@@ -217,7 +220,7 @@ pub async fn serve_with<H: Handler>(
 /// (no specification governs the handshake limit: our own design).
 pub async fn serve_tls<H: Handler>(
     listener: TcpListener,
-    acceptor: TlsAcceptor,
+    acceptor: impl Fn() -> TlsAcceptor + Send + Sync + 'static,
     handler: Arc<H>,
     codec: Codec,
     timeouts: Timeouts,
@@ -231,7 +234,7 @@ pub async fn serve_tls<H: Handler>(
         backoff: ACCEPT_BACKOFF,
     };
     accept(&listener, handler, codec, policy, shutdown, move |stream| {
-        let acceptor = acceptor.clone();
+        let acceptor = acceptor();
         async move {
             let tls = tokio::time::timeout(limit, acceptor.accept(stream))
                 .await
