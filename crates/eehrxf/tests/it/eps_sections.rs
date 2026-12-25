@@ -585,3 +585,24 @@ fn the_summary_with_past_problems_validates_in_both_forms() -> Result<(), Box<dy
     }
     Ok(())
 }
+
+// NOTE: R4 MedicationStatement, "a record of a medication that is being consumed by a patient": the
+// template has a place for an order and for an action, and either says something else.
+#[tokio::test]
+async fn a_received_summary_is_refused_and_never_stored_as_orders_and_actions()
+-> Result<(), Box<dyn Error>> {
+    let source = composition(&[section(PROBLEM_LIST, &[problem(HYPERTENSION)])]);
+    let text = document_of(&PATIENT_SUMMARY_FORM, &source, &["sectionProblems"]).await?;
+    let refused = summary()?.to_openehr(&ReceivedDocument::read(&text)?, &settings());
+    let Err(eehrxf::receive::openehr::ReceiveMappingError::Run { source }) = refused else {
+        return Err(format!("the summary is taken in: {refused:?}").into());
+    };
+    assert!(
+        matches!(
+            *source,
+            fhirconnect::operations::error::OperationError::ReadOnly { .. }
+        ),
+        "{source}"
+    );
+    Ok(())
+}

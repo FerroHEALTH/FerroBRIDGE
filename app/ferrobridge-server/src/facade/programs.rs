@@ -21,7 +21,6 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fhirconnect::model::ast::keyword::Direction;
 use fhirconnect::model::load::MappingSet;
 use fhirconnect::resolve::program::Program;
 use fhirconnect::resolve::program::binding::TemplateId;
@@ -187,21 +186,6 @@ impl Loaded {
             program: Arc::new(self.program.writing_at(place)?),
             index: Arc::clone(&self.index),
         })
-    }
-
-    /// Whether the program only reads: every mapping of its context is
-    /// `unidirectional: openehr->fhir`, so it writes nothing into openEHR and
-    /// a write of its resource would commit a composition holding none of
-    /// it (FHIRconnect `basics/body.adoc`, `unidirectional`; no specification
-    /// governs the refusal: our own design).
-    #[must_use]
-    pub fn read_only(&self) -> bool {
-        !self.program.mappings().is_empty()
-            && self
-                .program
-                .mappings()
-                .iter()
-                .all(|mapping| mapping.direction() == Some(Direction::OpenehrToFhir))
     }
 }
 

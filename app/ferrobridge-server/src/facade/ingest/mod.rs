@@ -784,7 +784,7 @@ pub fn select<'p>(
         )
     })?;
     programs.ready(selected)?;
-    if selected.read_only() {
+    if selected.program().read_only() {
         return Err(Refused::new(
             StatusCode::METHOD_NOT_ALLOWED,
             Issue::error(IssueType::NotSupported).diagnosing(format!(
