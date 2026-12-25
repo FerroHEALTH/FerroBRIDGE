@@ -808,6 +808,7 @@ mod repeats;
 mod reports;
 mod routes;
 mod tables;
+mod times;
 mod vaccination;
 mod visit;
 mod visit_encounter;

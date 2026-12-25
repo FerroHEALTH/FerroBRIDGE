@@ -47,6 +47,7 @@ use crate::facade::auth::ec_key;
 use crate::facade::auth::mint;
 use crate::facade::call;
 use crate::facade::handle;
+use crate::facade::patient_ehr::MintsWhenNamed;
 use crate::support::PSEUDONYM;
 use crate::support::translator;
 
@@ -191,6 +192,63 @@ async fn the_identity_source_names_the_patient_of_the_summary() -> Result<(), Bo
     assert!(
         !asked(&harness.cdr, "/demographic/").await,
         "the CDR is asked for no demographics"
+    );
+    Ok(())
+}
+
+/// Mounts an identity source that knows the patient and holds no pseudonym of
+/// theirs until somebody asks for one.
+async fn mount_unrecorded(server: &MockServer) {
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path(crate::support::PIX_PATH))
+        .respond_with(MintsWhenNamed)
+        .with_priority(1)
+        .mount(server)
+        .await;
+    mount_registry(server, &[registered(PERSON, true)]).await;
+}
+
+#[tokio::test]
+async fn a_patient_without_a_pseudonym_has_an_empty_summary() -> Result<(), Box<dyn Error>> {
+    let term = MockServer::start().await;
+    let Some(harness) = harness(&term).await? else {
+        return Ok(());
+    };
+    mount_terminology(&term).await;
+    mount_unrecorded(&harness.cdr).await;
+    let (status, body) = call(summary_app(&harness.facade), get(BY_IDENTIFIER)?).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(1, of_kind(&body, "Patient").len());
+    assert!(
+        !asked(&harness.cdr, "/ehr").await,
+        "no record is looked for"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_patient_token_does_not_reach_a_patient_without_a_pseudonym() -> Result<(), Box<dyn Error>>
+{
+    let term = MockServer::start().await;
+    let Some(harness) = harness(&term).await? else {
+        return Ok(());
+    };
+    mount_unrecorded(&harness.cdr).await;
+    let key = ec_key("k1", jsonwebtoken::Algorithm::ES256);
+    let issuer = Issuer::start(&[&key]).await;
+    // An id that is no pseudonym names nobody, and nobody is not this patient.
+    for launched in [PSEUDONYM, "no pseudonym"] {
+        let token = mint(&key, &patient_claims(&issuer, launched));
+        let (status, body) = call(
+            guarded(&harness, &issuer, None).await,
+            bearing(get(BY_IDENTIFIER)?, &token),
+        )
+        .await?;
+        assert_eq!(StatusCode::NOT_FOUND, status, "{launched}: {body}");
+    }
+    assert!(
+        !asked(&harness.cdr, PDQ_PATH).await,
+        "nobody's demographics are asked for"
     );
     Ok(())
 }
