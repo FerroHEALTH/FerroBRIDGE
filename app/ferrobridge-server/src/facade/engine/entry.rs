@@ -22,7 +22,6 @@
 )]
 
 use fhirconnect::engine::traverse::error::EngineError;
-use fhirconnect::engine::traverse::occurrence::StartOccurrence;
 use fhirconnect::engine::traverse::occurrence::occurrences;
 use fhirconnect::resolve::program::Program;
 use openehr_mapping_core::composition::CanonicalComposition;
@@ -80,7 +79,7 @@ impl Entry {
     }
 
     /// Whether the condition of the program's context holds at the entry
-    /// ([`StartOccurrence::is_admitted`]); one it does not hold at is no
+    /// ([`occurrences`]); one it does not hold at is no
     /// resource of the context.
     #[must_use]
     pub const fn is_admitted(&self) -> bool {
@@ -306,6 +305,7 @@ mod tests {
             ordinal,
             root: 0,
             about_patient: true,
+            admitted: true,
         }
     }
 
@@ -433,6 +433,7 @@ mod tests {
             ordinal: 1,
             root: 0,
             about_patient: true,
+            admitted: true,
         };
         assert_eq!("/", root.identity_path());
         assert_eq!(Some(held.value()), root.item(&held));
