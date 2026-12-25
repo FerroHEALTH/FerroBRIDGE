@@ -63,6 +63,9 @@ mod empty_reason;
 mod eps_devices;
 #[cfg(test)]
 #[cfg(all(feature = "openehr", feature = "patient-summary"))]
+mod eps_dose_steps;
+#[cfg(test)]
+#[cfg(all(feature = "openehr", feature = "patient-summary"))]
 mod eps_mapped;
 #[cfg(test)]
 #[cfg(all(feature = "openehr", feature = "patient-summary"))]
@@ -137,6 +140,9 @@ mod myhealtheu_discharge;
 #[cfg(test)]
 #[cfg(all(feature = "openehr", feature = "patient-summary"))]
 mod own;
+#[cfg(test)]
+#[cfg(feature = "fhir-r4")]
+mod own_definitions;
 #[cfg(test)]
 #[cfg(all(
     feature = "openehr",

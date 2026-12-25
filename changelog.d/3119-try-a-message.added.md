@@ -1,0 +1,1 @@
+- `POST /operator/sources/{id}/try` takes one HL7 v2 message through every step of a delivery with the settings of a source, also a paused one, and stores nothing. The answer shows the compositions, the results, everything that would not be stored, whether the patient is known and has a record, and the refusal the sender would get (#3119).
