@@ -350,9 +350,14 @@ async fn systems_of(message: &[u8]) -> (Option<String>, Option<String>, Vec<Stri
         "Final",
     );
     let (_server, client) = tables.serve().await;
-    let mapped = map(&support::parsed(message), support::shipped(), Some(&client))
-        .await
-        .expect("the message maps");
+    let mapped = map(
+        &support::parsed(message),
+        support::shipped(),
+        Some(&client),
+        &MediaTypes::default(),
+    )
+    .await
+    .expect("the message maps");
     let unresolved = mapped
         .outcomes()
         .iter()
