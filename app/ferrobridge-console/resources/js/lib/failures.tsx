@@ -23,6 +23,7 @@ export const stateTones: Record<FailureState, Tone> = {
     'needs-mapping-change': 'bad',
     'waiting-to-retry': 'info',
     parked: 'warn',
+    'needs-decision': 'warn',
     resolved: 'ok',
     dismissed: 'neutral',
 };
@@ -43,7 +44,7 @@ export function assigneeName(subject: string, assignees: readonly Assignee[]): s
 }
 
 /**
- * The confirmation of a retry or a dismissal, with the reason the bridge records in its audit
+ * The confirmation of a retry, a dismissal or a move, with the reason the bridge records in its audit
  * trail. The bridge goes back to the page with a notice of what became of each failure.
  */
 export function SettleDialog({
@@ -53,7 +54,7 @@ export function SettleDialog({
     onOpenChange,
     onDone,
 }: Readonly<{
-    action: 'retry' | 'dismiss';
+    action: 'retry' | 'dismiss' | 'move';
     ids: readonly number[];
     open: boolean;
     onOpenChange: (open: boolean) => void;
@@ -62,7 +63,7 @@ export function SettleDialog({
     const t = useConsoleMessages().failures;
     const [reason, setReason] = useState('');
     const [processing, setProcessing] = useState(false);
-    const words = action === 'retry' ? t.retrying : t.dismissing;
+    const words = { retry: t.retrying, dismiss: t.dismissing, move: t.moving }[action];
     const field = `failure-${action}-reason`;
     return (
         <ConfirmDialog
@@ -75,8 +76,8 @@ export function SettleDialog({
             processing={processing || reason.trim() === ''}
             onConfirm={() =>
                 router.post(
-                    `/failures/${action}`,
-                    { ids: [...ids], reason: reason.trim() },
+                    action === 'move' ? `/failures/${ids[0]}/move` : `/failures/${action}`,
+                    action === 'move' ? { reason: reason.trim() } : { ids: [...ids], reason: reason.trim() },
                     {
                         onStart: () => setProcessing(true),
                         onFinish: () => setProcessing(false),

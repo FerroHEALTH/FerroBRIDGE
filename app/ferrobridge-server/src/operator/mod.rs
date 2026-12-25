@@ -215,16 +215,21 @@ impl Operator {
     }
 }
 
-/// Returns the operator routes over `sources`, the `concept_maps` of the
-/// HL7 v2 face, the ETL `launcher`, the failures `queue` and the
-/// `connections`, every one
-/// guarded by the gate of `smart` and its operator scope.
+/// Returns the operator routes, every one guarded by the gate of `smart` and its
+/// operator scope.
+///
+/// They read `sources`, the `concept_maps` of the HL7 v2 face, the ETL
+/// `launcher`, the failures `queue` with what `misfiled` moves, and the
+/// `connections`.
 pub fn routes(
     sources: overview::Sources,
     smart: &crate::smart::Smart,
     concept_maps: Option<Arc<crate::hl7v2::directory::Directory>>,
     launcher: Option<Arc<crate::etl::launch::Launcher>>,
-    queue: Option<Arc<crate::failures::queue::Queue>>,
+    (queue, misfiled): (
+        Option<Arc<crate::failures::queue::Queue>>,
+        Option<Arc<crate::misfiled::Misfiled>>,
+    ),
     connections: crate::connections::Listing,
 ) -> Router {
     let operator = Arc::clone(&sources.operator);
@@ -252,6 +257,7 @@ pub fn routes(
     let failed = failures::routes(failures::Failures {
         queue,
         launcher: launcher.clone(),
+        misfiled,
     });
     let cdm = omop::routes(etl_history.clone());
     let history = etl::routes(etl::Etl {
@@ -529,9 +535,12 @@ pub(crate) fn mounted(
         smart,
         state.concept_maps().cloned(),
         state.etl_launcher().cloned(),
-        state
-            .store()
-            .map(|store| Arc::new(crate::failures::queue::Queue::new(store.pool().clone()))),
+        (
+            state
+                .store()
+                .map(|store| Arc::new(crate::failures::queue::Queue::new(store.pool().clone()))),
+            state.misfiled().cloned(),
+        ),
         state.connections(),
     )
     .merge(registers::routes(state.registers().cloned(), smart))
