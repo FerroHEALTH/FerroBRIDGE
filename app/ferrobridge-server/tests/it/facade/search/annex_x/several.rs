@@ -375,10 +375,6 @@ async fn the_words_of_a_range_without_limits_are_kept_beside_one_with_limits()
 }
 
 #[tokio::test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn an_allergy_of_two_categories_is_stored_with_neither() -> Result<(), Box<dyn Error>> {
     // R4 AllergyIntolerance.category is 0..*, at0120 of adverse_reaction_risk.v2 one code.
     for (sent, held) in [

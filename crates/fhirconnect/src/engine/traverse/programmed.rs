@@ -375,7 +375,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
 /// Returns the value node of `port` that holds a value of `class`.
 ///
 /// An open coded node holds a `DV_TEXT` too (Simplified Formats, §Open
-/// Value-Sets), as [`Run::text_place`] reads it for a cell.
+/// Value-Sets), as `text_place` reads it for a cell.
 fn admitted<'port>(port: &'port Port, class: &str) -> Option<&'port OpenehrTarget> {
     port.value_of(class).or_else(|| {
         port.value_of(CODED_TEXT)
