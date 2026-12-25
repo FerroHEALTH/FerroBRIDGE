@@ -10,7 +10,9 @@
 
 mod answers;
 mod display;
-mod hl7v2_laboratory;
+pub(crate) mod hl7v2_laboratory;
+mod hl7v2_laboratory_out;
+mod hl7v2_visit;
 mod laboratory;
 mod lane;
 mod refusals;

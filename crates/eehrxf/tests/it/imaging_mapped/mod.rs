@@ -31,9 +31,9 @@ use eehrxf::mapping::Mapping;
 use eehrxf::mappings::IMAGING;
 use eehrxf::receive::ReceivedDocument;
 use eehrxf::terminology::Terminology;
-use ferrobridge_testkit::fixtures::{
-    CKM_IMAGING_ARCHETYPES, CKM_LIBRARY_ARCHETYPES, FERROBRIDGE_IMAGING_TEMPLATE,
-    FERROBRIDGE_IMAGING_TEMPLATE_ID,
+use ferrobridge_testkit::fixtures::CKM_LIBRARY_ARCHETYPES;
+use ferrobridge_testkit::report_fixtures::{
+    CKM_IMAGING_ARCHETYPES, FERROBRIDGE_IMAGING_TEMPLATE, FERROBRIDGE_IMAGING_TEMPLATE_ID,
 };
 use fhir_types::codec::{Json, Path};
 use fhir_types::r4::device::{Device, DeviceDeviceName};

@@ -33,8 +33,9 @@ use eehrxf::mapping::{Mapping, left_out};
 use eehrxf::mappings::TEST_REPORT;
 use eehrxf::receive::ReceivedDocument;
 use eehrxf::receive::openehr::{COMMENT_LEAD, ReceivedComposition};
-use ferrobridge_testkit::fixtures::{
-    CKM_LIBRARY_ARCHETYPES, CKM_TEST_REPORT_ARCHETYPES, FERROBRIDGE_TEST_REPORT_TEMPLATE,
+use ferrobridge_testkit::fixtures::CKM_LIBRARY_ARCHETYPES;
+use ferrobridge_testkit::report_fixtures::{
+    CKM_TEST_REPORT_ARCHETYPES, FERROBRIDGE_TEST_REPORT_TEMPLATE,
     FERROBRIDGE_TEST_REPORT_TEMPLATE_ID,
 };
 use fhir_types::r4::codeable_concept::CodeableConcept;

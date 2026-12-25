@@ -311,6 +311,7 @@ impl Ingest<'_> {
             return Err(nothing_mapped(&partition));
         };
         super::results::kept(provenance, entries, &partition.mapped)?;
+        super::meaning::all_kept(&partition.mapped)?;
         let sources = sources_of(&partition.mapped, provenance);
         distinct(&partition.mapped, &sources)?;
         let _claim = self
@@ -455,6 +456,10 @@ impl Ingest<'_> {
                 continue;
             };
             let binding = &update.binding;
+            let container = binding
+                .container(&update.id)
+                .map_err(|error| stored_identifier(&error))?;
+            self.decided(&container).await?;
             if binding.ehr_id != ehr_id.as_str() {
                 return Err(Refused::new(
                     StatusCode::CONFLICT,
@@ -475,9 +480,6 @@ impl Ingest<'_> {
                         .at(entry.full_url.clone()),
                 ));
             }
-            let container = binding
-                .container(&update.id)
-                .map_err(|error| stored_identifier(&error))?;
             let (latest, standing) = self
                 .read(ehr_id, &UidBasedId::HierObjectId(container.clone()))
                 .await?;

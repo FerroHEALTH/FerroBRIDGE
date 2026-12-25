@@ -368,7 +368,7 @@ fn recode(entry: &mut serde_json::Value, system: &str, code: &str) -> Option<()>
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 fn post_condition(sender: &str, code: &str) -> Result<Request<Body>, Box<dyn Error>> {
-    let mut resource: serde_json::Value = serde_json::from_str(fixtures::R4_CONDITION)
+    let mut resource: serde_json::Value = serde_json::from_str(fixtures::R4_CONDITION_PLAIN)
         .map_err(|error| format!("the synthetic Condition fixture is not JSON: {error}"))?;
     resource["id"] = serde_json::json!(sender);
     resource["meta"] = serde_json::json!({ "profile": [PROFILE] });

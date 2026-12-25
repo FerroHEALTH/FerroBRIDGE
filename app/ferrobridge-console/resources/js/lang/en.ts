@@ -36,6 +36,10 @@ export const en = {
         'run-in-progress': 'A run is going on already. Start another once it finishes.',
         'nothing-to-retry': 'The run refused no record the bridge can map again.',
         'note-added': 'The note is kept.',
+        'record-moved': 'The composition is moved to the record of the person it belongs to.',
+        'record-not-moved': 'The composition was not moved. The history says why.',
+        'record-move-stopped':
+            'The move is not finished, and nothing is lost. The history says where it stopped; move it again to go on.',
         checked: 'The check ran. Its result is at the top of the health checks.',
         'checked-all': 'Every connection was checked. The list shows what each check found.',
         'event-replayed': 'The consumer takes the event again before its next page.',
@@ -294,17 +298,21 @@ export const en = {
             hl7v2: 'HL7 v2',
             'change-feed': 'Change feed',
             inbound: 'Inbound',
+            'patient-record': 'Patient record',
         },
         states: {
             'needs-mapping-change': 'Needs mapping change',
             'waiting-to-retry': 'Waiting to retry',
             parked: 'Parked',
+            'needs-decision': 'Needs a decision',
             resolved: 'Resolved',
             dismissed: 'Dismissed',
         },
         selectRow: (failure: string) => `Select ${failure}`,
         retry: 'Retry',
         assign: 'Assign',
+        move: 'Move to the right record',
+        leave: 'Leave it here',
         dismiss: 'Dismiss',
         open: 'Open',
         clear: 'Clear filter',
@@ -338,6 +346,11 @@ export const en = {
             line: 'The failures close without a run. The audit trail keeps who dismissed them and why.',
             confirm: 'Dismiss',
         },
+        moving: {
+            title: (count: number) => (count === 1 ? 'Move this composition?' : `Move ${count} compositions?`),
+            line: 'The bridge asks the patient index again, commits the composition in the record of the person it belongs to, and then deletes it in this one. The CDR keeps the reason in both.',
+            confirm: 'Move',
+        },
         assigning: {
             title: (count: number) => (count === 1 ? 'Assign 1 failure' : `Assign ${count} failures`),
             line: 'Who looks into the selected failures.',
@@ -347,6 +360,8 @@ export const en = {
     failure: {
         refusedIn: (failure: string, lane: string, run: string) => `${failure} · ${lane} refused it in run ${run}.`,
         refused: (failure: string, lane: string) => `${failure} · ${lane} refused it.`,
+        found: (failure: string) => `${failure} · Found after two patients were separated again.`,
+        foundStep: 'Found',
         tries: (count: number) => (count === 1 ? '1 try' : `${count} tries`),
         assignedTo: (name: string) => `Assigned to ${name}`,
         fix: {
@@ -354,6 +369,8 @@ export const en = {
                 'A retry fails the same way until the mapping changes. Fix the mapping, save it, then retry.',
             'waiting-to-retry': 'A retry is asked for. The lane runs the record again on its next pass.',
             parked: 'The lane gave up after its bound of attempts. Retry it once the cause is fixed, or dismiss it.',
+            'needs-decision':
+                'Compare the record with the patient index. Then move the composition, or leave it here when it stands right.',
             resolved: 'A later run of its lane took the record.',
             dismissed: 'An operator closed it without a run.',
         },

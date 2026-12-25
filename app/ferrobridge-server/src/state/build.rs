@@ -189,6 +189,7 @@ impl AppState {
             access_log: None,
             links: None,
             pseudonyms: None,
+            misfiled: None,
             registers,
             notifier,
             journal: store.as_ref().map(|store| Arc::new(Journal::new(store))),

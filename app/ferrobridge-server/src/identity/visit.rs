@@ -111,6 +111,8 @@ pub enum VisitField {
     Referring,
     /// The consulting doctor (PV1-9).
     Consulting,
+    /// The death of the patient (PID-29, PID-30).
+    Death,
 }
 
 /// Where the time a visit began or ended was read from.

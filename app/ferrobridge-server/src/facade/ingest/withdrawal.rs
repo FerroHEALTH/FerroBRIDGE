@@ -30,6 +30,7 @@ use crate::facade::outcome::IssueType;
 use crate::facade::status;
 use crate::identity::store::NumbersOf;
 
+use super::Cause;
 use super::Ingest;
 use super::Refused;
 use super::refusal::cdr_refusal;
@@ -100,6 +101,27 @@ impl Ingest<'_> {
         })
     }
 
+    /// Refuses to change the composition `container` while a person has to decide
+    /// in whose record it belongs: after an undone merge a correction would go
+    /// into the record of another person.
+    pub(super) async fn decided(&self, container: &HierObjectId) -> Result<(), Refused> {
+        let awaits = self
+            .store
+            .awaits_decision(container.value())
+            .await
+            .map_err(|error| store_refusal(&error))?;
+        if awaits {
+            return Err(Refused::new(
+                StatusCode::CONFLICT,
+                Issue::error(IssueType::Conflict).diagnosing(
+                    "two patients were separated again in the identity source and this composition stands in the record of the other one; a person decides about it in the failures queue first",
+                ),
+            )
+            .with_cause(Cause::AwaitsDecision));
+        }
+        Ok(())
+    }
+
     /// Forgets under which patient number each withdrawn composition came in:
     /// nobody has to find it again.
     pub(super) async fn forget_withdrawn(
@@ -131,6 +153,7 @@ impl Ingest<'_> {
             {
                 continue;
             }
+            self.decided(container).await?;
             let uid = UidBasedId::HierObjectId(container.clone());
             let answered = self
                 .client
