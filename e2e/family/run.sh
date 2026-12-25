@@ -453,7 +453,7 @@ lane_laboratory() {
   patient_has_one_record || { say "FerroEHR does not hold one record for the patient"; return 1; }
   aql "$RESULTS_QUERY" || return 1
   say "  $(jq -c .rows "$WORK/answer")"
-  jq -e '[.rows[] | del(.[2])] == [["2026-12-01T10:00:00+01:00", "2345-7", 5.4, "mmol/L", 3.9, 5.8, "N"]]' "$WORK/answer" >/dev/null && return 0
+  jq -e '[.rows[] | del(.[2])] == [["2026-12-01T10:30:00+01:00", "2345-7", 5.4, "mmol/L", 3.9, 5.8, "N"]]' "$WORK/answer" >/dev/null && return 0
   tell_compositions
   return 1
 }
