@@ -97,14 +97,10 @@ async fn history(
     let mut entries = Vec::new();
     for item in body.items.iter().rev() {
         let held = party::get(demographic, class, resource_type, item.version_id.value()).await?;
-        let accepted = party::accept(call.loaded, resource_type, id, &held)?;
-        let resource = party::render(
-            call.cx.facade.renders(),
-            call.loaded,
-            &accepted,
-            &held.version,
-        )
-        .await?;
+        let facade = call.cx.facade;
+        let programs = facade.programs();
+        let accepted = party::accept(programs, call.loaded, (resource_type, id), &held)?;
+        let resource = party::render(facade.renders(), &accepted).await?;
         entries.push(entry(
             call.cx.facade,
             resource_type,
@@ -176,8 +172,8 @@ async fn answer(
     (resource_type, id): (&str, &str),
     held: &party::Held,
 ) -> Result<axum::response::Response, Refusal> {
-    let accepted = party::accept(loaded, resource_type, id, held)?;
-    let resource = party::render(facade.renders(), loaded, &accepted, &held.version).await?;
+    let accepted = party::accept(facade.programs(), loaded, (resource_type, id), held)?;
+    let resource = party::render(facade.renders(), &accepted).await?;
     Ok(reply::resource(
         StatusCode::OK,
         &resource,

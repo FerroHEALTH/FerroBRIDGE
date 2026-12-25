@@ -126,6 +126,9 @@ impl Keeper {
     /// operator allows it.
     async fn settle_one(&self, template: &Template) -> Result<(), Error> {
         let held = match crate::mappings::template_index(&self.client, template.id()).await {
+            // No party can stand under a definition the CDR lacks, so nothing waits for one
+            // that only reads.
+            Err(Error::TemplateNotHeld { .. }) if self.reads_alone(template.id()) => return Ok(()),
             Err(Error::TemplateNotHeld { .. }) if !self.store => {
                 return Err(Error::TemplateMissing {
                     template: template.id().to_owned(),
@@ -144,6 +147,14 @@ impl Keeper {
                 template: template.id().to_owned(),
             })
         }
+    }
+
+    /// Whether `id` is an earlier major version of a definition the library ships a
+    /// later one of, which reads what stands under it and writes nothing.
+    fn reads_alone(&self, id: &str) -> bool {
+        self.library
+            .iter()
+            .any(|other| crate::cdr::versions::succeeds(other.id(), id))
     }
 
     /// Stores `template` in the CDR. A replica that stored it first is no

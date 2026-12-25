@@ -47,6 +47,7 @@ use crate::facade::ingest::meaning;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::party;
+use crate::facade::party::Accepted;
 use crate::facade::party::Call;
 use crate::facade::programs::Loaded;
 use crate::facade::reply;
@@ -93,12 +94,15 @@ pub(crate) async fn create(
             return Err(unrelated.into_refusal(resource_type));
         }
     };
-    let written = (&built, &version);
+    let written = Accepted {
+        reader: call.loaded,
+        party: built,
+        version,
+    };
     respond(
         call.cx.facade,
-        call.loaded,
         resource_type,
-        written,
+        &written,
         (&client, person),
         StatusCode::CREATED,
     )
@@ -132,12 +136,15 @@ pub(crate) async fn update(
         Some((uid.value(), &preceding)),
     )
     .await?;
-    let written = (&built, &version);
+    let written = Accepted {
+        reader: call.loaded,
+        party: built,
+        version,
+    };
     respond(
         call.cx.facade,
-        call.loaded,
         resource_type,
-        written,
+        &written,
         (opened.client(), person),
         StatusCode::OK,
     )
@@ -172,14 +179,15 @@ async fn kept(
             )),
         )
     };
-    let accepted = party::accept(loaded, resource_type, uid, standing)?;
+    let programs = facade.programs();
+    let accepted = party::accept(programs, loaded, (resource_type, uid), standing)?;
     let shown = facade
         .translator()
         .run(Direction::ToFhir, |terminology| {
             crate::facade::engine::party_outbound(
-                loaded.program(),
-                loaded.index(),
-                &accepted,
+                accepted.reader.program(),
+                accepted.reader.index(),
+                &accepted.party,
                 terminology,
                 facade.demographics(),
             )
@@ -214,15 +222,20 @@ async fn kept(
         .map_err(|error| Refusal::from(unbuilt(error)))
 }
 
-/// Returns `party` with the uid and the archetype details of `built`, which say
-/// what this write is and not what the record held.
+/// Returns `party` with the uid and the archetype of `built`, which say what this
+/// write is and not what the record held.
+///
+/// A party under an earlier definition is written under the present one: RM
+/// Demographic IM gives `VERSIONED_PARTY` no invariant on the archetype of its
+/// versions, as `VERSIONED_COMPOSITION` has. A node the present one has no place
+/// for refuses the write by its path.
 #[expect(
     clippy::disallowed_types,
     reason = "the party is openEHR canonical JSON, the value seam of openehr-mapping-core"
 )]
 fn of_this_write(mut party: serde_json::Value, built: &serde_json::Value) -> serde_json::Value {
     if let Some(members) = party.as_object_mut() {
-        for key in ["uid", "archetype_details"] {
+        for key in ["uid", "archetype_node_id", "archetype_details"] {
             match built.get(key) {
                 Some(value) => members.insert(String::from(key), value.clone()),
                 None => members.remove(key),
@@ -324,7 +337,8 @@ async fn accepted(
     opened: &party::Opened,
 ) -> Result<party::Held, Refusal> {
     let latest = opened.latest(resource_type).await?;
-    party::accept(call.loaded, resource_type, id, &latest)?;
+    let programs = call.cx.facade.programs();
+    party::accept(programs, call.loaded, (resource_type, id), &latest)?;
     party::unbound(call.cx.facade, resource_type, &latest.value)?;
     Ok(latest)
 }
@@ -685,12 +699,12 @@ async fn commit_party(
 /// `person`, a `Patient`'s, is provisioned through `client`.
 async fn respond(
     facade: &Facade,
-    loaded: &Loaded,
     resource_type: &str,
-    (party, version): (&CanonicalParty, &ObjectVersionId),
+    written: &Accepted<'_>,
     (client, person): (&crate::cdr::CdrClient, Option<PersonId>),
     status: StatusCode,
 ) -> Result<axum::response::Response, Refusal> {
+    let version = &written.version;
     if let Some(person) = person {
         party::provision::provision(facade, client, version, &person).await?;
     }
@@ -698,6 +712,6 @@ async fn respond(
         Header::location(&party::location(facade, resource_type, version)),
         Header::entity_tag(version.version_tree_id().value()),
     ];
-    let resource = party::render(facade.renders(), loaded, party, version).await?;
+    let resource = party::render(facade.renders(), written).await?;
     Ok(reply::resource(status, &resource, &headers))
 }

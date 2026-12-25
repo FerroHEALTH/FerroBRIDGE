@@ -220,6 +220,9 @@ pub struct Programs {
     selectable: Vec<Arc<Program>>,
     /// The party programs, in context-name order.
     parties: Vec<Loaded>,
+    /// The party programs over an earlier major version of a definition one of
+    /// `parties` maps: they read what stands under it and write nothing.
+    earlier: Vec<Loaded>,
     /// The shipped templates the CDR does not serve as shipped.
     holds: Arc<Holds>,
 }
@@ -237,6 +240,15 @@ impl Programs {
         let (parties, composition): (Vec<Loaded>, Vec<Loaded>) = loaded
             .into_iter()
             .partition(|entry| entry.program.party().is_some());
+        let (earlier, parties) = parties.iter().cloned().partition(|entry| {
+            parties.iter().any(|other| {
+                other.program.resource() == entry.program.resource()
+                    && crate::cdr::versions::succeeds(
+                        other.program.template().id().as_str(),
+                        entry.program.template().id().as_str(),
+                    )
+            })
+        });
         let selectable = composition
             .iter()
             .map(|entry| Arc::clone(&entry.program))
@@ -245,6 +257,7 @@ impl Programs {
             loaded: composition,
             selectable,
             parties,
+            earlier,
             holds: Arc::default(),
         }
     }
@@ -298,7 +311,10 @@ impl Programs {
     /// Returns how many programs were loaded.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.loaded.len().saturating_add(self.parties.len())
+        self.loaded
+            .len()
+            .saturating_add(self.parties.len())
+            .saturating_add(self.earlier.len())
     }
 
     /// Whether no program was loaded.
@@ -322,6 +338,25 @@ impl Programs {
         self.parties
             .iter()
             .find(|entry| entry.program.resource().as_str() == resource_type)
+    }
+
+    /// Returns the program that reads a party of the template `stored` as the
+    /// resource `serving` serves: `serving` itself, or the one over the earlier
+    /// major version of its definition the party stands under.
+    ///
+    /// A CDR never moves a stored party to another definition, so a record made
+    /// under the earlier one stays under it until its next update.
+    #[must_use]
+    pub fn reader<'a>(&'a self, serving: &'a Loaded, stored: &str) -> Option<&'a Loaded> {
+        std::iter::once(serving)
+            .chain(
+                self.earlier
+                    .iter()
+                    .filter(|entry| entry.program.resource() == serving.program.resource()),
+            )
+            .find(|entry| {
+                crate::cdr::versions::reads(entry.program.template().id().as_str(), stored)
+            })
     }
 
     /// Returns every loaded program, in context-name order.
@@ -517,7 +552,7 @@ fn links(mappings: &[Mapping]) -> bool {
 /// A party program is served over the ITS-REST 1.1.0 Demographic API, which
 /// the release marks `x-status: DEVELOPMENT`, so it loads only when
 /// `[cdr] demographic` is set; and one resource type is served by one party
-/// program (no specification governs this: our own design).
+/// program, but for those that only read an earlier version of its definition (no specification governs this: our own design).
 ///
 /// # Errors
 ///
