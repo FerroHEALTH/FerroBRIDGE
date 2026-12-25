@@ -324,6 +324,22 @@ off the surface has no caller, and the facade names its default composer,
 `FerroBRIDGE`. Naming the party by its professional identifier, its
 `fhirUser` or its client is FerroBRIDGE's own design.
 
+### Healthcare provider
+
+Art 13(4) has the record identify the healthcare provider as well. When a
+mapping sets no `EVENT_CONTEXT.health_care_facility`, a write names one, as a
+`PARTY_IDENTIFIED` with one `DV_IDENTIFIER`:
+
+| Caller | Provider |
+|---|---|
+| a token whose issuer's `[auth.issuer.<name>.attributes]` table reads `provider.healthcare_provider_identifier` (IHE IUA) | that identifier, issued by `provider.issuing_authority_name` or else the token's `iss` |
+| any other professional or machine, or no caller | `[facade.custodian]`, the health data holder this facade writes for |
+| a patient, or a representative, writing in the patient's own record (Art 5) | none, since no provider registered it |
+
+FerroEHR lets a system client write only for the facilities its
+`commit_composition` grant names, so list the custodian's identifier there
+([The rights in the CDR](../operate/cdr-rights.md)).
+
 ## Writes
 
 A create resolves the subject to an EHR: the identity map first, then the CDR
@@ -523,7 +539,8 @@ A party context (a FHIRconnect context whose template is rooted at a `PERSON`,
 `ORGANISATION` or `ROLE`) serves its resource type from the CDR's demographic
 store over the ITS-REST 1.1.0 Demographic API, DEVELOPMENT, which the release
 marks `x-status: DEVELOPMENT`. It loads only with `[cdr] demographic` on: a
-party context with the gate off is a boot refusal, and one resource type is
+party context of your own with the gate off is a boot refusal, a shipped set
+leaves its party contexts out, and one resource type is
 served by one party context. The correspondences live in the mapping files,
 for example `Patient` and `Practitioner` onto a `PERSON`, `PractitionerRole`
 onto a `ROLE`, and `Organization` onto an `ORGANISATION`.

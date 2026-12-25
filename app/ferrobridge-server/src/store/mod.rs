@@ -49,6 +49,9 @@ pub struct Settings {
     pub identity_copy_entries: usize,
     /// The sealing keys, when `[state.seal]` is present.
     pub seal: Option<SealKeys>,
+    /// The keys patient numbers are sealed under, when `[state.numbers]` is
+    /// present.
+    pub numbers: Option<SealKeys>,
 }
 
 /// Why the store failed.
@@ -108,6 +111,9 @@ pub struct Store {
     connection: omop_cdm::connection::CdmConnection,
     /// The sealing keys, when `[state.seal]` is present.
     seal: Option<SealKeys>,
+    /// The keys patient numbers are sealed under, when `[state.numbers]` is
+    /// present.
+    numbers: Option<SealKeys>,
     /// The most entries the copy of each record-once identity table holds.
     identity_copy_entries: usize,
 }
@@ -145,6 +151,7 @@ impl Store {
             holder: Holder::new(),
             connection: settings.connection.clone(),
             seal: settings.seal.clone(),
+            numbers: settings.numbers.clone(),
             identity_copy_entries: settings.identity_copy_entries,
         })
     }
@@ -209,6 +216,13 @@ impl Store {
         self.seal.as_ref()
     }
 
+    /// Returns the keys patient numbers are sealed under, when
+    /// `[state.numbers]` is present.
+    #[must_use]
+    pub const fn numbers(&self) -> Option<&SealKeys> {
+        self.numbers.as_ref()
+    }
+
     /// Returns the most entries the copy of each record-once identity table
     /// holds; `0` keeps none.
     #[must_use]
@@ -254,6 +268,7 @@ mod tests {
             acquire_timeout: Duration::from_secs(2),
             identity_copy_entries: 0,
             seal: None,
+            numbers: None,
         };
         assert!(matches!(
             Store::open(&settings).await,

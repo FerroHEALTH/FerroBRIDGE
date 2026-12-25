@@ -39,6 +39,7 @@
 - [Serving it over HTTPS](operate/proxy.md)
 - [Named secrets](operate/secrets.md)
 - [The state store and high availability](operate/high-availability.md)
+- [The patient numbers FerroBRIDGE keeps](operate/patient-numbers.md)
 - [Upgrading](operate/upgrades.md)
   - [Upgrading to the state store](operate/upgrade-state-store.md)
 - [Running behind FerroSMART](operate/behind-ferrosmart.md)

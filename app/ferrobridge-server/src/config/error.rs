@@ -255,7 +255,7 @@ pub enum Error {
     /// A database URL is not one libpq reads; the error names the key.
     #[error(transparent)]
     Transport(ferrohealth_config::libpq::TransportError),
-    /// A sealing key of `[state.seal]`, or its id, is refused.
+    /// A sealing key of `[state.seal]` or `[state.numbers]`, or its id, is refused.
     #[error("{key} is refused")]
     SealKey {
         /// The key that holds the refused value.

@@ -28,10 +28,12 @@ use crate::facade::commit;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::status;
+use crate::identity::store::NumbersOf;
 
 use super::Ingest;
 use super::Refused;
 use super::refusal::cdr_refusal;
+use super::refusal::store_refusal;
 use super::refusal::upstream_refusal;
 
 /// What withdrawing compositions committed.
@@ -76,7 +78,8 @@ impl Ingest<'_> {
     /// Returns the CDR's refusal of a composition's read, a `404` for one
     /// this EHR does not hold among them, and its refusal of the commit, a
     /// `412` when another writer changed a composition in between. Nothing is
-    /// withdrawn then.
+    /// withdrawn then. A `500` for an identity store that cannot be written
+    /// comes after the compositions are withdrawn.
     pub async fn withdraw(
         &self,
         ehr_id: &EhrId,
@@ -90,10 +93,27 @@ impl Ingest<'_> {
             });
         }
         let (contribution, _returned) = self.commit_all(ehr_id, &[], &[], &versions).await?;
+        self.forget_withdrawn(&versions).await?;
         Ok(Withdrawn {
             contribution: Some(contribution),
             versions,
         })
+    }
+
+    /// Forgets under which patient number each withdrawn composition came in:
+    /// nobody has to find it again.
+    pub(super) async fn forget_withdrawn(
+        &self,
+        versions: &[ObjectVersionId],
+    ) -> Result<(), Refused> {
+        for version in versions {
+            let container = version.versioned_object_id();
+            self.store
+                .forget_numbers(NumbersOf::Composition(container.value()))
+                .await
+                .map_err(|error| store_refusal(&error))?;
+        }
+        Ok(())
     }
 
     /// Returns the latest version of each composition `containers` name, each

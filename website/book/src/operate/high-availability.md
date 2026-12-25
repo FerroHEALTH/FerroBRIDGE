@@ -43,6 +43,7 @@ store pins ([`[state.seal]`](configuration.md#stateseal)).
 | Area | Configured by | What it keeps |
 |---|---|---|
 | The identity map | `[facade]` | Each binding of a pseudonym, an EHR and a resource id, recorded once |
+| The patient numbers | `[facade]` | Under which number each composition came in, sealed under `[state.numbers]` ([why](patient-numbers.md)) |
 | SMART Health Links, App State, launch `Task`s | `[shl]`, `[facade.app_state]`, `[facade.launch_task]` | The links and the facade's own resources |
 | The change feed | `[change_feed]` | The watermarks, the parked events and their decisions |
 | The audit outbox | `[audit]` | Each BALP `AuditEvent`, committed before the answer, until the repository takes it |

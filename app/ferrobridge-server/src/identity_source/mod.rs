@@ -15,6 +15,7 @@
 //! subscription ([`subscription`]).
 
 pub mod cache;
+pub mod demographics;
 pub mod domains;
 pub mod feed;
 pub mod subscription;
@@ -22,8 +23,10 @@ pub mod subscription;
 use std::sync::Arc;
 use std::time::Duration;
 
+use fhir_types::r4::patient::Patient;
 use http::StatusCode;
 use ihe_atna::user::OnBehalfOf;
+use ihe_iti::pdqm::PdqmClient;
 use ihe_iti::pixm::PixmClient;
 use ihe_iti::pixm::error::{InvalidInput, PixmError};
 use ihe_iti::pixm::identifier::{CrossReference, SourceIdentifier, TargetSystem};
@@ -42,6 +45,8 @@ pub struct IdentitySource {
     pixm: PixmClient,
     /// The Patient Identity Source bound to the identity source.
     feed: PixmSourceClient,
+    /// The Patient Demographics Consumer bound to the identity source.
+    pdqm: PdqmClient,
     /// The domain the pseudonym is asked in.
     pseudonym_domain: TargetSystem,
     /// The domains a caller of the FHIR facade may name a patient in.
@@ -137,6 +142,7 @@ impl std::fmt::Debug for IdentitySource {
         f.debug_struct("IdentitySource")
             .field("endpoint", &self.pixm.endpoint().as_str())
             .field("feed", &self.feed.endpoint().as_str())
+            .field("demographics", &self.pdqm.endpoint().as_str())
             .field("pseudonym_domain", &self.pseudonym_domain.as_str())
             .field("source_domains", &self.source_domains)
             .field("timeout", &self.timeout)
@@ -247,12 +253,12 @@ impl PseudonymError {
 }
 
 impl IdentitySource {
-    /// Returns the identity source `pixm` and `feed` reach, asked by `POST`
-    /// for the pseudonym in `pseudonym_domain` and fed, each within
-    /// `timeout`.
+    /// Returns the identity source `pixm`, `feed` and `pdqm` reach, asked by
+    /// `POST` for the pseudonym in `pseudonym_domain`, fed, and asked for a
+    /// patient's demographics, each within `timeout`.
     #[must_use]
     pub fn new(
-        (pixm, feed): (PixmClient, PixmSourceClient),
+        (pixm, feed, pdqm): (PixmClient, PixmSourceClient, PdqmClient),
         pseudonym_domain: TargetSystem,
         source_domains: Domains,
         timeout: Duration,
@@ -260,6 +266,7 @@ impl IdentitySource {
         Self {
             pixm: pixm.invoked_by(ihe_iti::pixm::Invocation::Post),
             feed,
+            pdqm,
             pseudonym_domain,
             source_domains: Arc::new(source_domains),
             timeout,
@@ -296,7 +303,8 @@ impl IdentitySource {
     /// Returns this identity source recording every ITI-83 exchange through
     /// `recorder` as the `PIXm` Query Consumer audit profile fixes it, every
     /// ITI-104 exchange as the Feed Source profile does (`PIXm` 3.1.0
-    /// §2:3.83.5.1.1, §2:3.104.5.1.1), every ITI-94 exchange of the
+    /// §2:3.83.5.1.1, §2:3.104.5.1.1), every ITI-78 search as the Patient
+    /// Demographics Consumer's does (`PDQm` 3.2.0 §2:3.78.5.1), every ITI-94 exchange of the
     /// cache's subscription as the Subscriber's profiles do (PMIR 1.6.0
     /// §2:3.94.5.1), and every ITI-93 message the cache's receiver takes as
     /// the Consumer's feed profile does (§2:3.93.5.1).
@@ -315,7 +323,8 @@ impl IdentitySource {
         });
         Self {
             pixm: self.pixm.audited(Arc::clone(&recorder)),
-            feed: self.feed.audited(recorder),
+            feed: self.feed.audited(Arc::clone(&recorder)),
+            pdqm: self.pdqm.audited(recorder),
             cache_settings,
             ..self
         }
@@ -326,11 +335,7 @@ impl IdentitySource {
     ///
     /// # Errors
     /// Returns the [`FeedError`] of a message not admitted or not applied.
-    pub async fn feed(
-        &self,
-        local: &SourceIdentifier,
-        patient: &fhir_types::r4::patient::Patient,
-    ) -> Result<(), FeedError> {
+    pub async fn feed(&self, local: &SourceIdentifier, patient: &Patient) -> Result<(), FeedError> {
         self.feed
             .feed(local, patient, &OnBehalfOf::System, self.timeout)
             .await
@@ -346,7 +351,7 @@ impl IdentitySource {
     pub async fn merge(
         &self,
         (subsumed, survivor): (&SourceIdentifier, &SourceIdentifier),
-        patient: &fhir_types::r4::patient::Patient,
+        patient: &Patient,
     ) -> Result<(), FeedError> {
         self.feed
             .resolve_duplicate(

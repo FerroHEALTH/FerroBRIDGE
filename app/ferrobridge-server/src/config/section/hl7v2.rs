@@ -50,6 +50,11 @@ pub struct Hl7v2 {
     /// `NamingSystem` search is held across messages before the next message
     /// naming it searches again; `0` searches on every message.
     pub authority_max_age: Duration,
+    /// How long a message whose patient is unknown waits for a registration of
+    /// that patient that is on its way through `[inbound]`; then it is
+    /// answered `AR`. Keep it under the time your senders wait for an answer;
+    /// `0` never waits.
+    pub registration_wait: Duration,
     /// The TLS the MLLP listener serves, with the client certificates it
     /// requires; unset, no TLS listener runs.
     pub tls: Hl7v2Tls,
@@ -96,6 +101,7 @@ impl Default for Hl7v2 {
             frame_limit: ByteSize::from_mib(1),
             max_connections: 256,
             authority_max_age: Duration::from_secs(600),
+            registration_wait: Duration::from_secs(5),
             tls: Hl7v2Tls::default(),
             plain: None,
         }

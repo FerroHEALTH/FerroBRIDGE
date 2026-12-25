@@ -181,6 +181,7 @@ services:
     volumes:
       - ./ferrobridge.toml:/etc/ferrobridge/ferrobridge.toml:ro
       - ./.work/bridge:/run/demo:ro
+      - ./.work/packages:/var/lib/ferrobridge/packages:ro
 
 volumes:
   ferropix-state:
