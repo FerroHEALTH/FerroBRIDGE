@@ -50,7 +50,7 @@ pub fn claim_profiles(bundle: &mut Value, profiles: &BTreeMap<String, String>) {
 }
 
 /// Returns the entries of a Bundle, `None` when it carries none.
-fn entries_of(bundle: &mut Value) -> Option<&mut Vec<Value>> {
+pub(super) fn entries_of(bundle: &mut Value) -> Option<&mut Vec<Value>> {
     match bundle {
         Value::Object(document) => match document.get_mut("entry") {
             Some(Value::Array(entries)) => Some(entries),
@@ -61,7 +61,7 @@ fn entries_of(bundle: &mut Value) -> Option<&mut Vec<Value>> {
 }
 
 /// Returns the resource of a Bundle entry, `None` when it carries none.
-fn resource_of(entry: &mut Value) -> Option<&mut BTreeMap<String, Value>> {
+pub(super) fn resource_of(entry: &mut Value) -> Option<&mut BTreeMap<String, Value>> {
     match entry {
         Value::Object(entry) => match entry.get_mut("resource") {
             Some(Value::Object(resource)) => Some(resource),

@@ -15,6 +15,8 @@ use ferrobridge_hl7v2::map::amount::is_not_known;
 use ferrobridge_hl7v2::parse::{Field, Location, Message};
 use fhir_types::codec::Value;
 
+use crate::hl7v2::edit::{entries_of, resource_of};
+
 /// The segment of one administration.
 const RXA: &str = "RXA";
 
@@ -124,21 +126,12 @@ pub fn place(message: &Message, bundle: &mut Value) {
         .filter(|segment| segment.id() == RXA)
         .map(|segment| segment.field(PLACE).and_then(location))
         .collect();
-    let Some(Value::Array(entries)) = (match bundle {
-        Value::Object(document) => document.get_mut("entry"),
-        _ => None,
-    }) else {
+    let Some(entries) = entries_of(bundle) else {
         return;
     };
     let vaccinations: Vec<&mut BTreeMap<String, Value>> = entries
         .iter_mut()
-        .filter_map(|entry| match entry {
-            Value::Object(entry) => match entry.get_mut("resource") {
-                Some(Value::Object(resource)) => Some(resource),
-                _ => None,
-            },
-            _ => None,
-        })
+        .filter_map(resource_of)
         .filter(|resource| {
             resource.get("resourceType").and_then(Value::as_str) == Some("Immunization")
         })
@@ -241,18 +234,12 @@ pub fn changed(message: &Message) -> Option<Changed> {
 /// (<https://hl7.org/fhir/R4/references.html#logical>). A party with neither
 /// is left as it is. No specification governs this: our own design.
 pub fn name_parties(bundle: &mut Value) {
-    let Some(Value::Array(entries)) = (match bundle {
-        Value::Object(document) => document.get_mut("entry"),
-        _ => None,
-    }) else {
+    let Some(entries) = entries_of(bundle) else {
         return;
     };
     let parties: BTreeMap<String, Value> = entries.iter().filter_map(party).collect();
     for entry in entries {
-        let Value::Object(entry) = entry else {
-            continue;
-        };
-        let Some(Value::Object(vaccination)) = entry.get_mut("resource") else {
+        let Some(vaccination) = resource_of(entry) else {
             continue;
         };
         if vaccination.get("resourceType").and_then(Value::as_str) != Some("Immunization") {
