@@ -370,6 +370,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
 /// may name an attribute below it, so the tail is read from the canonical
 /// JSON of the node with `PATHABLE.item_at_path` of `openehr-rm`. A list the
 /// positions do not reach is read whole, so its first element answers.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a tail is an attribute path below one node, which holds no archetype to name"
+)]
 pub(super) fn attribute_at<'value>(
     value: &'value serde_json::Value,
     target: &OpenehrTarget,
@@ -393,6 +397,10 @@ pub(super) fn positioned(target: &OpenehrTarget, elements: &[RmPosition]) -> RmP
 
 /// Returns the number of elements the list `axis` of `target` holds in
 /// `value`, in the elements `outer` names of the lists above it.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a tail is an attribute path below one node, which holds no archetype to name"
+)]
 pub(super) fn list_length(
     value: &serde_json::Value,
     target: &OpenehrTarget,

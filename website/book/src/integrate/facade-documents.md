@@ -133,7 +133,7 @@ from the latest information the CDR holds. Name the patient in one of two ways:
 
   | Section | Archetype |
   |---|---|
-  | Problems, or past problems with a date of resolution | `EVALUATION.problem_diagnosis.v1` |
+  | Problems, or past problems when the record says that they are over | `EVALUATION.problem_diagnosis.v1` |
   | Allergies and intolerances | `EVALUATION.adverse_reaction_risk.v2` |
   | Medication summary | `INSTRUCTION.medication_order.v3` |
   | History of procedures | `ACTION.procedure.v1` |
@@ -235,6 +235,39 @@ refused ([What a write must keep](fhir-facade.md#what-a-write-must-keep)):
 | `Condition.clinicalStatus` | `active`, `inactive`, `recurrence`, `relapse`, `remission`, `resolved` | none |
 | `MedicationStatement.status` | `active`, `completed`, `stopped`, `on-hold`, `unknown` | `intended`, `not-taken`, `entered-in-error` |
 | `Observation.status` of a body weight | `final` | every other |
+
+**What a reader is told of a problem.** The record may hold several statements
+about one problem. Out of openEHR they give one `verificationStatus` and one
+`clinicalStatus`, and the same rule holds for a single `Condition`, the patient
+summary and the hospital discharge report.
+
+- **Refuted** wins over everything. The `Condition` says `refuted` and holds no
+  `clinicalStatus` and no `abatement[x]`. The summary and the discharge report
+  do not list it among the problems, and name in the section that something is
+  left out.
+- **How certain:** the least certain statement counts. Preliminary is
+  `unconfirmed`; Working, Suspected and Probable are `provisional`; Established
+  and Confirmed are `confirmed`.
+- **How it stands:** the first of these rows that holds.
+
+| In the record | `clinicalStatus` | List of the summary |
+|---|---|---|
+| Resolved | `resolved` | past |
+| Past | `inactive` | past |
+| Relapsed | `relapse` | current |
+| In remission | `remission` | current, since it can return |
+| Inactive | `inactive` | past |
+| Active, with Recurrence | `recurrence` | current |
+| Active, Current, Ongoing, Resolving, Not resolving or Not in remission | `active` | current |
+| A date of resolution or remission alone | `inactive` | past |
+| Recurrence alone | `recurrence` | current |
+| None of these | none | current |
+
+A statement wins over a date, since the archetype's date is one "of resolution or
+remission": an illness that came back after a remission is a current one. The date
+leaves as `abatementDateTime` beside `inactive`, `resolved` or `remission` alone
+(FHIR R4 `Condition`, `con-4`). openEHR and FHIR leave the order open, so it is
+FerroBRIDGE's own.
 
 A create of these resources through the set is checked value by value against
 the reference CDR. These are not kept yet:

@@ -5,6 +5,7 @@
 //! the AQL they write, the searchset Bundle, and every refusal.
 
 mod annex_x;
+mod another;
 mod chain;
 mod correlation;
 mod created;
@@ -161,8 +162,9 @@ pub(super) async fn mount_rows(cdr: &MockServer, rows: &[serde_json::Value]) {
 ///
 /// A count that binds the entry as `x[<archetype>]` counts every node of that
 /// archetype each composition contains, at any depth, as AQL `CONTAINS` finds
-/// it (QUERY AQL §3.13.2.2); any other count counts the compositions. The
-/// stub evaluates no `WHERE`.
+/// it (QUERY AQL §3.13.2.2), and of an entry those the condition on its
+/// subject admits, with how many of them name an `external_ref`; any other
+/// count counts the compositions. The stub evaluates no other `WHERE`.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
@@ -181,48 +183,70 @@ async fn mount_count(cdr: &MockServer, compositions: &[serde_json::Value]) {
                 .split_once(" x[")
                 .and_then(|(_, rest)| rest.split_once(']'))
                 .map(|(archetype, _)| archetype.to_owned());
-            let count = match entry {
-                Some(archetype) => compositions
-                    .iter()
-                    .map(|composition| contained(composition, &archetype))
-                    .sum(),
-                None => compositions.len(),
+            let (count, referenced) = match entry {
+                Some(archetype) => {
+                    let nodes: Vec<&serde_json::Value> = compositions
+                        .iter()
+                        .flat_map(|composition| contained(composition, &archetype))
+                        .filter(|node| admitted(&node["subject"]))
+                        .collect();
+                    let referenced = nodes
+                        .iter()
+                        .filter(|node| node["subject"]["external_ref"].is_object());
+                    (nodes.len(), referenced.count())
+                }
+                None => (compositions.len(), 0),
             };
             ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "q": "synthetic",
-                "columns": [{ "name": "total" }],
-                "rows": [[count]]
+                "columns": [{ "name": "total" }, { "name": "referenced" }],
+                "rows": [[count, referenced]]
             }))
         })
         .mount(cdr)
         .await;
 }
 
-/// Returns how many nodes of `archetype` `value` is or holds, at any depth.
+/// Whether the count's condition on `ENTRY.subject` admits `subject`: the
+/// relationship "self", or no relationship, name or identifier.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn contained(value: &serde_json::Value, archetype: &str) -> usize {
+fn admitted(subject: &serde_json::Value) -> bool {
+    match &subject["relationship"] {
+        serde_json::Value::Null => subject["name"].is_null() && subject["identifiers"].is_null(),
+        relationship => relationship["defining_code"]["code_string"] == "0",
+    }
+}
+
+/// Returns the nodes of `archetype` `value` is or holds, at any depth.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn contained<'v>(value: &'v serde_json::Value, archetype: &str) -> Vec<&'v serde_json::Value> {
     // NOTE: an ADL 2 template's data names the archetype with its full version,
     // `<id>.v2.0.0`, which the major version `<id>.v2` a query names identifies.
-    let own = usize::from(
-        value["archetype_node_id"]
-            .as_str()
-            .and_then(|id| id.strip_prefix(archetype))
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.')),
-    );
-    let below: usize = match value {
-        serde_json::Value::Object(members) => members
-            .values()
-            .map(|child| contained(child, archetype))
-            .sum(),
-        serde_json::Value::Array(items) => {
-            items.iter().map(|child| contained(child, archetype)).sum()
+    let own = value["archetype_node_id"]
+        .as_str()
+        .and_then(|id| id.strip_prefix(archetype))
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+    let mut found: Vec<&serde_json::Value> = own.then_some(value).into_iter().collect();
+    match value {
+        serde_json::Value::Object(members) => {
+            found.extend(
+                members
+                    .values()
+                    .flat_map(|child| contained(child, archetype)),
+            );
         }
-        _ => 0,
-    };
-    own + below
+        serde_json::Value::Array(items) => {
+            found.extend(items.iter().flat_map(|child| contained(child, archetype)));
+        }
+        _ => {}
+    }
+    found
 }
 
 /// Returns the AQL text of every count query among `sent`.

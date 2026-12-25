@@ -450,6 +450,16 @@ pub enum Loss {
         /// How many occurrences the condition did not admit.
         count: usize,
     },
+    /// Entries about somebody else than the person of the record, such as a
+    /// mother or an unborn child, which no resource of the patient carries.
+    ///
+    /// `ENTRY.subject` says whom an entry is about (openEHR RM 1.1.0 EHR IM).
+    AnotherSubject {
+        /// The archetype of the entries.
+        archetype: String,
+        /// How many entries were left out.
+        count: usize,
+    },
     /// An element a mapping wrote out of openEHR with only the FHIR R4
     /// data-absent-reason extension, because the content holds no value for
     /// it ([`crate::engine::absent`]).
@@ -519,6 +529,13 @@ impl fmt::Display for Loss {
             } => write!(
                 f,
                 "the context's condition does not hold at {count} occurrences of {archetype}, so no resource maps them"
+            ),
+            Self::AnotherSubject {
+                ref archetype,
+                count,
+            } => write!(
+                f,
+                "{count} entries of {archetype} are about somebody else than the patient, so no resource carries them"
             ),
             Self::Absent { ref reason } => write!(
                 f,
