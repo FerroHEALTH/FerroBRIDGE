@@ -24,9 +24,9 @@ use ferrohealth_smart::scope::Permission;
 use fhir_types::r4::operation_outcome::OperationOutcome;
 use fhirconnect::engine::library::Library;
 use fhirconnect::engine::origin::SourceItem;
-use fhirconnect::engine::outcome::Warning;
 use fhirconnect::operations::issues::of_warning;
 use http::StatusCode;
+use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::facade::Facade;
@@ -133,29 +133,15 @@ pub(crate) async fn validate(
     if !changed.is_empty() {
         return Ok(reply::issues(StatusCode::OK, &changed, &[]));
     }
-    let text = serde_json::to_string(built.value().value()).map_err(|error| {
-        reply::refusal(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Issue::error(IssueType::Exception).diagnosing(format!(
-                "the built composition could not be written: {error}"
-            )),
-        )
-    })?;
-    if let Err(error) = openehr_its::json::from_canonical_json::<Composition>(&text) {
-        return Ok(invalid(&error.to_string()));
+    if let Some(refused) = unreadable(built.value())? {
+        return Ok(invalid(&refused));
     }
     let issues = [
-        Issue::information(IssueType::Informational)
-            .diagnosing(format!(
-                "the resource maps to a composition of {} that this server would commit",
-                built.value().template_id()
-            ))
-            .detailing(VALIDATOR),
+        would_commit(built.value().template_id()),
         Issue::information(IssueType::Informational)
             .diagnosing(disposition(facade, &person).await?)
             .detailing(VALIDATOR),
     ];
-    let left_out: Vec<Warning> = meaning::details(&missing).collect();
     // NOTE: `engine/rest-api.adoc` §Reporting partial results with `OperationOutcome`;
     // each declared loss renders as the operations lane renders it, located by its
     // FHIRPath in `expression` and its openEHR path in a `details.coding`.
@@ -163,12 +149,38 @@ pub(crate) async fn validate(
         issue: issues
             .iter()
             .map(Issue::build)
-            .chain(built.warnings().iter().chain(&left_out).map(of_warning))
+            .chain(built.warnings().iter().map(of_warning))
+            .chain(meaning::details(&missing).map(|warning| of_warning(&warning)))
             .chain(resolved.skipped().iter().map(unresolved))
             .collect(),
         ..OperationOutcome::default()
     };
     Ok(reply::built(StatusCode::OK, &outcome, &[]))
+}
+
+/// Returns why the strict reader refuses `built`, if it does.
+fn unreadable(built: &CanonicalComposition) -> Result<Option<String>, Refusal> {
+    let text = serde_json::to_string(built.value()).map_err(|error| {
+        reply::refusal(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Issue::error(IssueType::Exception).diagnosing(format!(
+                "the built composition could not be written: {error}"
+            )),
+        )
+    })?;
+    Ok(openehr_its::json::from_canonical_json::<Composition>(&text)
+        .err()
+        .map(|error| error.to_string()))
+}
+
+/// Returns the issue that says the resource would be stored under the template
+/// `template_id`.
+fn would_commit(template_id: &str) -> Issue {
+    Issue::information(IssueType::Informational)
+        .diagnosing(format!(
+            "the resource maps to a composition of {template_id} that this server would commit"
+        ))
+        .detailing(VALIDATOR)
 }
 
 /// Returns the warning issue of one reference the dry run did not resolve.
