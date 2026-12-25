@@ -9,7 +9,7 @@ laboratory	-	ORU^R01 in: 5.4 mmol/L in the patient's record, with its test code 
 laboratory-code	-	that test code names LOINC as its system
 visit	#3086	ADT^A01, A02, A03 and A13 in: one visit in the patient's record, open again, its earlier versions kept
 documents	-	MDM^T02 in: the letter in the patient's record
-vaccinations	#3088	VXU^V04 in: the vaccination in the patient's record
+vaccinations	-	VXU^V04 in: the vaccination in the patient's record
 fhir-in	-	a FHIR Condition in: the diagnosis in the patient's record
 fhir-out	-	the diagnosis found by its code and read back as a FHIR Condition
 summary	-	the patient summary by the hospital's number, with that diagnosis and the name FerroPIX holds

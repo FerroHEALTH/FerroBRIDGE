@@ -664,6 +664,7 @@ their files and their templates itself, so a set needs no path:
 | `hdr` | the HL7 Europe Hospital Discharge Report |
 | `hl7v2-document` | [documents over HL7 v2](../evaluate/hl7v2-document-mapping.md) |
 | `hl7v2-laboratory` | [laboratory results over HL7 v2](../evaluate/hl7v2-laboratory-mapping.md) |
+| `hl7v2-vaccination` | [vaccinations over HL7 v2](../evaluate/hl7v2-vaccination-mapping.md) |
 | `imaging` | the HL7 Europe Imaging Report |
 | `laboratory` | the HL7 Europe Laboratory Report |
 | `mpd` | the HL7 Europe Medication Prescription and Dispense |

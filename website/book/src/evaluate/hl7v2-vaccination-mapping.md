@@ -17,7 +17,9 @@ published archetypes of the openEHR Clinical Knowledge Manager.
   `https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-vaccination`.
 - The template is `ferrobridge_vaccination.v1.0.0`, in OPT 1.4 and English, at
   `templates/hl7v2-vaccination/ferrobridge_vaccination.opt`. The CDR needs it
-  before the first vaccination.
+  before the first vaccination, and `[mappings] store_templates = true` puts it there.
+- The set runs when [no mapping is named](../operate/hl7v2-face.md#what-a-site-needs-before-a-message-is-stored),
+  or when `[mappings] shipped` names `hl7v2-vaccination`.
 
 ## What became of it
 
