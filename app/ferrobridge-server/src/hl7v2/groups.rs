@@ -74,21 +74,25 @@ fn group_of(id: &str) -> &str {
 pub fn ambiguous(message: &Message) -> Option<Location> {
     let mut orders: Vec<Order<'_>> = Vec::new();
     let mut results = Vec::new();
+    let mut open = false;
     for segment in message.segments() {
         match segment.id() {
-            "OBR" => orders.push(Order {
-                parent: segment.field(26).map_or_default(Field::written),
-                parent_test: segment.text(26),
-                sequence: orders.len().saturating_add(1),
-                ..Order::default()
-            }),
+            "OBR" => {
+                open = true;
+                orders.push(Order {
+                    parent: segment.field(26).map_or_default(Field::written),
+                    parent_test: segment.text(26),
+                    sequence: orders.len().saturating_add(1),
+                    ..Order::default()
+                });
+            }
             // NOTE: HL7 v2.5.1 §9.5.2 has the order a document is about before its header, and
             // the parts of the document after it, which are no results of that order.
-            "TXA" => orders.clear(),
+            "TXA" => open = false,
             "OBX" => {
                 let test = segment.field(3).map_or_default(Field::written);
-                results.push((orders.len(), test));
-                if let Some(order) = orders.last_mut() {
+                results.push((if open { orders.len() } else { 0 }, test));
+                if let Some(order) = orders.last_mut().filter(|_| open) {
                     order.codes.extend(segment.text(3));
                     match segment.text(4).map(group_of) {
                         Some(group) => {
@@ -221,6 +225,22 @@ mod tests {
         let [order, first, second, third] = parts;
         let header = "TXA|1|DS|TX|20260925095000+0200||||||||DOC-0087|||||LA";
         assert_eq!(None, place(&[order, header, first, second, third]));
+    }
+
+    // A TXA is none of a report's segments, and the results before it are judged all the same.
+    #[test]
+    fn the_results_before_a_document_header_are_judged() {
+        assert_eq!(
+            Some(String::from("OBX^1^4")),
+            place(&[
+                "OBR|1|P|F|600-7^Culture^LN",
+                "OBX|1|CWE|600-7^Organism^LN|1|A^Synthetic organism A^L||||||F",
+                "OBX|2|ST|185-9^Ciprofloxacin^LN|1|S||||||F",
+                "OBX|3|CWE|600-7^Organism^LN|2|B^Synthetic organism B^L||||||F",
+                "OBX|4|ST|185-9^Ciprofloxacin^LN|2|R||||||F",
+                "TXA|1|DS|TX",
+            ])
+        );
     }
 
     // One organism of two was tested, and the order of its susceptibilities names it.
