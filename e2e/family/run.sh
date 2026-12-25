@@ -599,15 +599,25 @@ lane_merge_undone_results() {
     record_holds_results "$(cat "$WORK/second.person")" "[6.1, 7.2]"
 }
 
+# new_person: prints the pseudonym of the one person who has a record in FerroEHR
+# now and is not among those in $WORK/known.persons.
+new_person() {
+  subjects && jq -er --slurpfile known "$WORK/known.persons" '[.rows[][1]] - $known[0]
+    | select(length == 1) | .[0]' "$WORK/answer"
+}
+has_a_new_person() { new_person >/dev/null; }
+
 # A panel of two results and the correction of one of them, for a person of
 # their own: one report, the corrected value and the other as it was, for an
 # application that asks FerroEHR and for one that asks FerroBRIDGE as FHIR. It
 # runs last, since the lanes before it count the records there are.
 lane_laboratory_corrected() {
   local person ehr want='[["2823-3", 4.6], ["2951-2", 140]]'
+  subjects && jq '[.rows[][1]]' "$WORK/answer" >"$WORK/known.persons" || return 1
   send registration-third
   eventually is_indexed "$THIRD_ID" || { say "FerroPIX does not hold the patient"; return 1; }
-  person="$(person "$THIRD_ID")"
+  eventually has_a_new_person || { say "FerroEHR holds no record for the patient"; return 1; }
+  person="$(new_person)"
   send laboratory-panel
   send laboratory-corrected
   aql "SELECT e/ehr_id/value AS ehr, s/subject/external_ref/id/value AS id FROM EHR e CONTAINS EHR_STATUS s" || return 1
