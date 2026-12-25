@@ -29,6 +29,7 @@ mod eu_condition;
 mod eu_lab_composition;
 mod eu_laboratory;
 mod eu_mpd;
+mod eu_mpd_released;
 mod eu_mpd_timing;
 mod eu_patient;
 mod eu_test_result;

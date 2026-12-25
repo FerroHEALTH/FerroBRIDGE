@@ -89,21 +89,29 @@ pub(crate) fn medication_template() -> Result<WebTemplateIndex, Box<dyn Error>> 
 /// Compiles FerroBRIDGE's medication template from the vendored CKM
 /// archetypes.
 pub(crate) fn medication_source() -> Result<TemplateSource, Box<dyn Error>> {
+    source_of(
+        FERROBRIDGE_MEDICATION_TEMPLATE,
+        FERROBRIDGE_MEDICATION_TEMPLATE_ID,
+    )
+}
+
+/// Compiles the medication template `text`, whose id is `id`, from the
+/// vendored CKM archetypes.
+pub(crate) fn source_of(text: &str, id: &str) -> Result<TemplateSource, Box<dyn Error>> {
     let mut repository = ArchetypeRepository::default();
     for (file, source) in CKM_MEDICATION_ARCHETYPES {
         let archetype = openehr_adl::assemble::parse_artefact(source, Dialect::Adl14)
             .map_err(|errors| format!("{file}: {errors:?}"))?;
         repository.insert(archetype);
     }
-    let template =
-        openehr_adl::assemble::parse_artefact(FERROBRIDGE_MEDICATION_TEMPLATE, Dialect::Adl2)
-            .map_err(|errors| format!("the template: {errors:?}"))?;
+    let template = openehr_adl::assemble::parse_artefact(text, Dialect::Adl2)
+        .map_err(|errors| format!("the template: {errors:?}"))?;
     let raw = openehr_adl::opt::create_opt(&template, &repository)
         .map_err(|errors| format!("the operational template: {errors:?}"))?;
     Ok(TemplateSource::Opt2 {
         template: Box::new(raw.template),
         prohibited_attributes: raw.prohibited_attributes,
-        resolved_id: String::from(FERROBRIDGE_MEDICATION_TEMPLATE_ID),
+        resolved_id: String::from(id),
     })
 }
 

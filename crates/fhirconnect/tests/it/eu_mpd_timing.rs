@@ -760,30 +760,6 @@ fn a_dose_or_a_rate_in_words_is_said_in_the_text() -> Result<(), Box<dyn Error>>
     Ok(())
 }
 
-/// A record a site stored under v1.0.0 of the template reads back whole: that
-/// version held one dosage, with its sequence, text, dose and route (openEHR AM
-/// Identification §4.4.3, a minor version adds and takes nothing away).
-#[test]
-fn a_record_under_the_first_version_of_the_template_reads_back_whole() -> Result<(), Box<dyn Error>>
-{
-    let way = Way::new()?;
-    let dosage = dosed(json!({
-        "sequence": 1,
-        "text": "One tablet twice a day",
-        "route": { "text": "Synthetic oral route" }
-    }))?;
-    let mut record = way.stored(prescription(json!([dosage]))?)?;
-    let now = way.read(record.clone())?;
-    *record
-        .pointer_mut("/archetype_details/template_id/value")
-        .ok_or("the composition names its template")? =
-        json!("openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.0.0");
-    let read = way.read(record)?;
-    assert_eq!(json!([dosage]), read["dosageInstruction"], "{read}");
-    assert_eq!(now, read);
-    Ok(())
-}
-
 /// The narrative of the whole order has an element of its own, so a client
 /// that sends the order back unchanged changes nothing in the record.
 #[test]
