@@ -374,6 +374,7 @@ async fn trip(
     resource: &serde_json::Value,
 ) -> Result<serde_json::Value, Stopped> {
     let cdr = MockServer::start().await;
+    crate::conform::checked(&cdr, &Programs::new(compiled.loaded.clone())).await;
     mount_ehr(&cdr).await;
     let kept = Arc::new(Mutex::new(None));
     Mock::given(matchers::method("POST"))

@@ -2292,14 +2292,13 @@ The shape:
   vocabulary, and records the defect in an `upstream-report` issue. The
   maps pass a bare `code`; the engine takes its system from the `Coding` or
   `Quantity` it was read from (R4 datatypes) and reads the system URI as an
-  OHDSI `vocabulary_id` through a table of the code systems HL7 publishes a
-  URI for and OHDSI loads a vocabulary from: SNOMED CT, LOINC, RxNorm, CVX,
-  UCUM, ICD-10 of the WHO, ICD-10-CM, ICD-10-PCS, ICD-9-CM, ICD-O-3, CPT,
-  HCPCS, CDT, ATC, NDC, MedDRA and MeSH. A code of no system, or of a system
-  the table does not name, has no key and writes concept 0; the run report
-  counts those codes by system, and names a system only when HL7 lists it. The
-  national editions of ICD-10 have either no URI HL7 publishes or no
-  vocabulary of their own at OHDSI, so they are counted there. The run records each
+  OHDSI `vocabulary_id`. No publication connects the two and the bridge holds
+  no list: the site states them (`[etl.code_systems]`), and a system it does
+  not state is settled by the guide's own ConceptMaps where the loaded
+  `CONCEPT` table holds the concept they name under the same code. A code of no
+  system, or of a system neither settles, has no key and writes concept 0; the
+  run report counts those codes by system, and names a system only when the
+  site, the guide or the terminology server knows it. The run records each
   `translate` as a question and leaves its column empty; the route resolves
   the keys on the row's record date and writes the concept ids. The record
   date is the row's first `date` or `datetime` column, as section 5.2
@@ -2730,7 +2729,7 @@ published `openehr-*` crates do.
 | `omocl` | the OMOCL language as one crate: `model` (the AST, FerroBRIDGE's authored JSON schema, the key-to-column projection tables, validation) and `engine` (the one-directional interpreter emitting record graphs of typed CDM rows, the `CustomMapping` registry) | hand-written | yes |
 | `omop-cdm` | CDM v5.4 row types and column metadata generated from the OHDSI field definitions; the OHDSI PostgreSQL DDL vendored verbatim and embedded; `graph`, the record graph the OMOCL engine emits and the writer commits; behind the default `database` feature, the vocabulary loader and concept resolver, the derived-table runners and the `COPY` writer, so a metadata-only consumer (`omocl`) takes the crate with `default-features = false` and builds no database client | generated plus hand-written | yes |
 | `ferrobridge-term` | the FHIR terminology client over `fhir-types` | hand-written | yes |
-| `ferrobridge-hl7v2` | the HL7 v2 face (#254): `mllp` (the MLLP Release 1 frame codec on `tokio-util` and the listener, plain or over TLS with client certificates through `tokio-rustls`, #1638), `decode` (MSH-18 through `encoding_rs`, a byte outside the declared set refused), `parse` (positional split, escape decoding, the grouping by the `hl7v2-types` structure tree), `ack` (original-mode `AA`, `AE`, `AR`), `inbound` (one message through those steps), `map` (the interpreter of the `hl7.fhir.uv.v2mappings` ConceptMaps, read from a directory at run time, writing through `fhirconnect::tree` and translating every table value through `ferrobridge-term`; conditions and target notation on `logos` and `chumsky`) | hand-written | yes |
+| `ferrobridge-hl7v2` | the HL7 v2 face (#254): `mllp` (the MLLP Release 1 frame codec on `tokio-util` and the listener and the sender, each plain or over TLS with client certificates through `tokio-rustls`, #1638, #3147), `decode` (MSH-18 through `encoding_rs`, a byte outside the declared set refused), `parse` (positional split, escape decoding, the grouping by the `hl7v2-types` structure tree), `ack` (original-mode `AA`, `AE`, `AR`), `inbound` (one message through those steps), `map` (the interpreter of the `hl7.fhir.uv.v2mappings` ConceptMaps, read from a directory at run time, writing through `fhirconnect::tree` and translating every table value through `ferrobridge-term`; conditions and target notation on `logos` and `chumsky`) | hand-written | yes |
 | `ferrobridge-fhirpath` | the FHIRPath evaluator (#436): FHIRPath Normative Release 2.0.0 with the FHIR R4 additions over the `fhir-types` `Value` tree, typed by the element table behind a version trait (`model::r4::R4`); a `logos` and `chumsky` parser, exact decimals, dates and times with their precision, a static path check against the context type, and the outward functions (`resolve()`, `memberOf()`, `conformsTo()` and the rest) over caller-supplied seams | hand-written | yes |
 | `ferrobridge-validator` | the FHIR R4 profile validator (#432, section 4.9): `package` (a FHIR package from a `.tgz` through `flate2` and `tar`, or an unpacked directory), `set` (the dependency closure and canonical resolution into the generated `fhir_types::r4` model), `validate` (the walk over the element table and the profile snapshot), `issue` and `report` (typed issues, the unevaluated list, the R4 `OperationOutcome`) | hand-written | yes |
 | `fhir-search` | the FHIR R4 search value grammar (#1718, search.html §3.1.1.4), shared by the facade and the family's FHIR servers (`ihe-atna`, `ihe-iti`): `escape`, `token`, `string`, `prefix` and `date`; a crate of its own because `fhir-types` is emitted whole by its generator under Apache-2.0 (no specification governs the home: our own design) | hand-written | yes |
@@ -3358,7 +3357,7 @@ callers. No specification governs the split: our own design.
 - `hl7v2::visit` to the ingest: a plan per ADT message, from what the message
   states (`read`) and what the earlier ones left (`plan`), reaching neither the
   store nor the CDR. The visit is found by the digest of PV1-19 and its issuer
-  in `placed_visit` (`0018`), whose record names the `Encounter` and which
+  in `placed` (`0018`), whose record names the `Encounter` and which
   message, by EVN-2, last set each part, so a late message changes only what an
   older one set. A stated admit time (PV1-44) stands over one read from EVN-6
   or EVN-2, and the composition names the field a time was read from (no

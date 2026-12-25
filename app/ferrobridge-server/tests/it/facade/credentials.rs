@@ -57,6 +57,7 @@ async fn app_over(cdr: &MockServer, authorization: &str) -> Result<axum::Router,
     let templates =
         programs::fetch_templates(std::slice::from_ref(&set), &client(cdr), None).await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
+    crate::conform::checked(cdr, &compiled).await;
     let grant = ClientCredentials::new(
         Endpoint::Token(format!("{authorization}{TOKEN_PATH}").parse()?),
         String::from("bridge"),
