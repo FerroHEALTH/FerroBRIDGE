@@ -184,6 +184,20 @@ async fn rows_of(base: &str, query: &str) -> Result<Vec<serde_json::Value>, Box<
     Ok(rows.clone())
 }
 
+/// Returns what `step` came to, a failure with the name of the step and every
+/// cause of it.
+fn step<T>(step: &str, came_to: Result<T, Box<dyn Error>>) -> Result<T, Box<dyn Error>> {
+    came_to.map_err(|error| {
+        let mut said = format!("[{step}] {error}");
+        let mut cause = error.source();
+        while let Some(deeper) = cause {
+            said = format!("{said}: {deeper}");
+            cause = deeper.source();
+        }
+        said.into()
+    })
+}
+
 /// Commits `mothers`, a composition of `entries` entries about the mother, below
 /// `compositions` and holds the CDR to have stored it as such.
 #[expect(
@@ -213,8 +227,10 @@ async fn stored_as_mothers(
         format!("the CDR refused the mother's: {status} {answer}")
     })?;
 
+    // The `Location` of the CDR is a path with no host.
+    let location = location.ok_or("the create names what it stored")?;
     let held: serde_json::Value = http
-        .get(location.ok_or("the create names what it stored")?)
+        .get(url::Url::parse(compositions)?.join(&location)?)
         .header("Accept", "application/json")
         .send()
         .await?
@@ -227,19 +243,35 @@ async fn stored_as_mothers(
     Ok(())
 }
 
-/// Writes the resource of `group` for a patient of its own and commits the
-/// mother's beside it, holds every way out to the patient's own, then makes
-/// the patient's own entry the mother's and holds each to nothing, and last
-/// writes the patient's over it. Returns how many entries about the mother the
-/// record then holds: once in a composition of its own, and once in a version
-/// that is no longer the latest.
+/// The patient's composition in the CDR, as a create of the facade stored it.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn beside(facade: &Arc<Facade>, group: &Group) -> Result<usize, Box<dyn Error>> {
-    let number = format!("SYN-M-{}", group.name);
-    let mut resource = about(group.resource.clone(), &number);
+struct Stored {
+    /// The address of the EHR's compositions.
+    compositions: String,
+    /// The address of the composition's versions.
+    container: String,
+    /// The version the create made.
+    version: String,
+    /// The composition, with no `uid`.
+    composition: serde_json::Value,
+}
+
+/// Writes the resource of `group` for the patient `number` through the facade,
+/// and reads the composition it became from the CDR.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn created(
+    facade: &Arc<Facade>,
+    http: &reqwest::Client,
+    group: &Group,
+    number: &str,
+) -> Result<Stored, Box<dyn Error>> {
+    let mut resource = about(group.resource.clone(), number);
     if resource.get("meta").is_none() {
         resource["meta"] = serde_json::json!({ "profile": [group.profile] });
     }
@@ -256,62 +288,96 @@ async fn beside(facade: &Arc<Facade>, group: &Group) -> Result<usize, Box<dyn Er
     })?;
     // `meta.source` is the composition's own address in the CDR.
     let source = created["meta"]["source"].as_str().ok_or("the source")?;
-    let (container, version) = source
-        .rsplit_once('/')
-        .and_then(|(at, version)| Some((format!("{at}/{}", version.split("::").next()?), version)))
-        .ok_or("the composition's version")?;
-    let compositions = source
-        .rsplit_once('/')
-        .map(|(at, _)| at.to_owned())
-        .ok_or("the EHR's compositions")?;
-    let http = reqwest::Client::new();
+    let (compositions, version) = source.rsplit_once('/').ok_or("the composition's version")?;
+    let object = version.split("::").next().ok_or("the version container")?;
     let read = http
         .get(source)
         .header("Accept", "application/json")
         .send()
         .await?;
     let status = read.status();
-    let mut patients: serde_json::Value = read.json().await?;
+    let mut composition: serde_json::Value = read.json().await?;
     ensure(status.is_success(), || {
-        format!("{source} answered {status}: {patients}")
+        format!("{source} answered {status}: {composition}")
     })?;
-    unidentified(&mut patients);
-    let mut mothers = patients.clone();
+    unidentified(&mut composition);
+    Ok(Stored {
+        compositions: compositions.to_owned(),
+        container: format!("{compositions}/{object}"),
+        version: version.to_owned(),
+        composition,
+    })
+}
+
+/// Holds `GET /fhir/{path}` to the `404` of an entry about somebody else.
+async fn held_back(facade: &Arc<Facade>, path: &str) -> Result<(), Box<dyn Error>> {
+    let (status, body) = get(facade, path).await?;
+    ensure(
+        status == StatusCode::NOT_FOUND && body["issue"][0]["code"] == "suppressed",
+        || format!("{path} answered {status}: {body}"),
+    )
+}
+
+/// Writes the resource of `group` for a patient of its own and commits the
+/// mother's beside it, holds every way out to the patient's own, then makes
+/// the patient's own entry the mother's and holds each to nothing, and last
+/// writes the patient's over it. Returns how many entries about the mother the
+/// record then holds: once in a composition of its own, and once in a version
+/// that is no longer the latest. A failure names its step.
+async fn beside(facade: &Arc<Facade>, group: &Group) -> Result<usize, Box<dyn Error>> {
+    let number = format!("SYN-M-{}", group.name);
+    let http = reqwest::Client::new();
+    let own = step("create", created(facade, &http, group, &number).await)?;
+    let mut mothers = own.composition.clone();
     let entries = all_about_mother(&mut mothers["content"]);
     ensure(entries > 0, || String::from("the composition has no entry"))?;
-    stored_as_mothers(&http, &compositions, &mothers, entries).await?;
+    step(
+        "read back",
+        stored_as_mothers(&http, &own.compositions, &mothers, entries).await,
+    )?;
 
     let patient = format!(
         "Patient/{}",
         crate::support::pseudonym_of(PATIENT_SYSTEM, &number)
     );
     let kind = group.resource_type;
-    let mut own = None;
+    let mut id = None;
     for search in group.searches {
         let query = format!("{kind}?{}", search.replace("Patient/p-1", &patient));
-        own = searched(facade, &query, 1).await?;
+        id = step("first search", searched(facade, &query, 1).await)?;
     }
-    let own = own.ok_or("a match has an id")?;
+    let id = id.ok_or("a match has an id")?;
     let counting = format!("{kind}?patient={patient}&_count=0");
-    let (status, body) = get(facade, &counting).await?;
+    let (status, body) = step("count", get(facade, &counting).await)?;
     ensure(status == StatusCode::OK && body["total"] == 1, || {
-        format!("{counting} answered {status}: {body}")
+        format!("[count] {counting} answered {status}: {body}")
     })?;
 
-    let second = next_version(&http, &container, version, &mothers).await?;
-    let (status, first) = get(facade, &format!("{kind}/{own}/_history/1")).await?;
+    let second = step(
+        "second version",
+        next_version(&http, &own.container, &own.version, &mothers).await,
+    )?;
+    let (status, first) = step(
+        "_history/1",
+        get(facade, &format!("{kind}/{id}/_history/1")).await,
+    )?;
     ensure(status == StatusCode::OK, || {
-        format!("version one was the patient's: {status} {first}")
+        format!("[_history/1] it was the patient's: {status} {first}")
     })?;
-    for path in [format!("{kind}/{own}"), format!("{kind}/{own}/_history/2")] {
-        let (status, body) = get(facade, &path).await?;
-        ensure(
-            status == StatusCode::NOT_FOUND && body["issue"][0]["code"] == "suppressed",
-            || format!("{path} answered {status}: {body}"),
-        )?;
-    }
-    searched(facade, &format!("{kind}?patient={patient}"), 0).await?;
-    next_version(&http, &container, &second, &patients).await?;
+    step(
+        "_history/2",
+        held_back(facade, &format!("{kind}/{id}/_history/2")).await,
+    )?;
+    step(
+        "direct read",
+        held_back(facade, &format!("{kind}/{id}")).await,
+    )?;
+    let again = format!("{kind}?patient={patient}");
+    step("second search", searched(facade, &again, 0).await)?;
+    step(
+        "third version",
+        next_version(&http, &own.container, &second, &own.composition).await,
+    )?;
     Ok(entries)
 }
 
@@ -417,11 +483,15 @@ async fn no_way_out_gives_the_mothers_entry_as_the_patients() -> Result<(), Box<
     }
     assert!(failed.is_empty(), "{failed:#?}");
 
-    assert_eq!(entries, rows_of(base, FINDER).await?.len());
+    let found = step("FINDER", rows_of(base, FINDER).await)?;
+    println!("FINDER: {} rows for {entries} entries", found.len());
+    assert_eq!(entries, found.len(), "{found:#?}");
+    let ever = step("EVERY_VERSION", rows_of(base, EVERY_VERSION).await)?;
+    println!("EVERY_VERSION: {} rows for {entries} entries", ever.len());
     assert_eq!(
         entries * 2,
-        rows_of(base, EVERY_VERSION).await?.len(),
-        "the entry an update wrote over stands in the version before it"
+        ever.len(),
+        "the entry an update wrote over stands in the version before it: {ever:#?}"
     );
     Ok(())
 }
