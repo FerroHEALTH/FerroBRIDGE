@@ -42,6 +42,9 @@ jobs:
       - name: Fetch and verify the profile packages
         run: bash scripts/vendor/profile-packages.sh
       - name: Run the cases
+        env:
+          INSTA_UPDATE: new
+          INSTA_FORCE_PASS: "0"
         run: |
           set -uo pipefail
           status=0
@@ -50,3 +53,15 @@ jobs:
           cargo nextest run -p ferrobridge-hl7v2 -p hl7v2-templates --locked --no-fail-fast || status=1
           cargo nextest run -p ferrobridge-server --lib --test it --locked --no-fail-fast -E 'test(/hl7v2|sources::|ingest|shipped|dose_steps|eps_doses/)' || status=1
           exit "$status"
+      - name: Gather the new snapshots
+        if: always()
+        run: |
+          set -euo pipefail
+          git add --intent-to-add crates app
+          find crates app -name "*.snap.new" -print0 | tar --null -czf snapshots.tgz --files-from -
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: snapshots
+          path: snapshots.tgz
+          retention-days: 7
