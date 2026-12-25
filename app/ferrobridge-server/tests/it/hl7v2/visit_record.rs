@@ -292,12 +292,34 @@ impl Hospital {
         let id = visit
             .and_then(|visit| visit.record.encounter)
             .ok_or("a stored visit")?;
-        let request = axum::http::Request::get(format!("/fhir/Encounter/{id}"))
-            .body(axum::body::Body::empty())?;
+        let request =
+            http::Request::get(format!("/fhir/Encounter/{id}")).body(axum::body::Body::empty())?;
         let app = crate::facade_e2e::app(&self.facade);
         let (status, encounter) = crate::facade_e2e::call(app, request).await?;
-        assert_eq!(axum::http::StatusCode::OK, status, "{encounter}");
+        assert_eq!(http::StatusCode::OK, status, "{encounter}");
         Ok(encounter)
+    }
+
+    /// Asserts that the visit holds the death at 11:55 and reads back as an
+    /// `Encounter` with it, `status` and `period`.
+    async fn reads_dead(&self, status: &str, period: &Value) -> Result<(), Box<dyn Error>> {
+        const AT: &str = "2026-09-25T11:55:00+02:00";
+        let (_, composition) = self.visit().await?;
+        let mut deaths = Vec::new();
+        crate::operations::hl7v2_laboratory::nodes(&composition, "at0092", &mut deaths);
+        let times: Vec<_> = deaths
+            .iter()
+            .map(|death| &death["value"]["value"])
+            .collect();
+        assert_eq!(vec![&json!(AT)], times);
+        let encounter = self.encounter().await?;
+        assert_eq!(json!(status), encounter["status"]);
+        assert_eq!(*period, encounter["period"]);
+        assert_eq!(
+            json!([{"url": DEATH, "valueDateTime": AT}]),
+            encounter["extension"]
+        );
+        Ok(())
     }
 
     /// Returns the one standing composition with the number of its version.
@@ -376,26 +398,11 @@ async fn a_stay_is_one_composition_with_a_version_for_each_change() -> Result<()
         context["end_time"]["value"]
     );
     assert_eq!(json!("WARD-2, ROOM-7"), context["location"]);
-    let mut deaths = Vec::new();
-    crate::operations::hl7v2_laboratory::nodes(&composition, "at0092", &mut deaths);
-    let times: Vec<_> = deaths
-        .iter()
-        .map(|death| &death["value"]["value"])
-        .collect();
-    assert_eq!(vec![&json!("2026-09-25T11:55:00+02:00")], times);
-    let encounter = hospital.encounter().await?;
-    assert_eq!(json!("finished"), encounter["status"]);
-    assert_eq!(
-        json!({
-            "start": "2026-09-25T08:45:00+02:00",
-            "end": "2026-09-25T12:00:00+02:00",
-        }),
-        encounter["period"]
-    );
-    assert_eq!(
-        json!([{"url": DEATH, "valueDateTime": "2026-09-25T11:55:00+02:00"}]),
-        encounter["extension"]
-    );
+    let period = json!({
+        "start": "2026-09-25T08:45:00+02:00",
+        "end": "2026-09-25T12:00:00+02:00",
+    });
+    hospital.reads_dead("finished", &period).await?;
 
     let back = Adt {
         event: "A13",
@@ -409,12 +416,8 @@ async fn a_stay_is_one_composition_with_a_version_for_each_change() -> Result<()
     let (version, composition) = hospital.visit().await?;
     assert_eq!("4", version);
     assert_eq!(Value::Null, composition["context"]["end_time"]);
-    let encounter = hospital.encounter().await?;
-    assert_eq!(json!("in-progress"), encounter["status"]);
-    assert_eq!(
-        json!({"start": "2026-09-25T08:45:00+02:00"}),
-        encounter["period"]
-    );
+    let period = json!({"start": "2026-09-25T08:45:00+02:00"});
+    hospital.reads_dead("in-progress", &period).await?;
     assert_eq!(
         4,
         hospital.versions(&composition).await?,

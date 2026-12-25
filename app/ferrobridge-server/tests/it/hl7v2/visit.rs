@@ -693,8 +693,8 @@ fn a_patient_who_comes_back_after_the_end_is_for_a_person() -> Result<(), Box<dy
     for (admitted, occurred) in [(NOON, ""), ("", NOON)] {
         for event in ["A01", "A04"] {
             let back = Adt {
-                admitted,
                 occurred,
+                admitted,
                 ..at(FIVE, "W2")
             }
             .said(event)?;
