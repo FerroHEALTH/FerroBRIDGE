@@ -184,7 +184,7 @@ classify() {
     docs/ehds/system-documents.env | docs/ehds/standards.tsv) echo inert ;;
     AI_STATEMENT.md | CHANGELOG.md | CITATION.cff | CLAUDE.md | CODE_OF_CONDUCT.md) echo inert ;;
     CONTRIBUTING.md | GOVERNANCE.md | MAINTAINERS.md | SECURITY.md | SUPPORT.md) echo inert ;;
-    LICENSE | NOTICE | llms.txt | compose.yaml | sonar-project.properties) echo inert ;;
+    LICENSE | NOTICE | llms.txt | compose.yaml | compose.quickstart.yaml | scripts/quickstart/hl7v2.sh | sonar-project.properties) echo inert ;;
     .dockerignore | .editorconfig | .gitattributes | .gitignore | .hadolint.yaml | .mcp.json) echo inert ;;
     scripts/checks/comment-style.sh) echo inert ;;
     scripts/checks/crate-version-guard.sh | scripts/checks/favicon-sync.sh) echo inert ;;

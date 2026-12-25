@@ -236,6 +236,8 @@ jobs:
           docker compose --profile cdm --profile vocab --profile console config --quiet
           docker compose --profile facade --profile summary config --quiet
           docker compose -f compose.yaml -f compose.caddy.yaml --profile console config --quiet
+          docker compose -f compose.yaml -f compose.quickstart.yaml config --quiet
+          bash scripts/quickstart/hl7v2.sh --self-test
       # Every upstream credential variable set in the shell reaches the bridge,
       # and its password is mounted as a secret.
       # compose.yaml is the whole quickstart a release attaches, so it binds

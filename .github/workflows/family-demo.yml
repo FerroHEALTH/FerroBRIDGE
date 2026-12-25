@@ -30,6 +30,10 @@ on:
       - "crates/fhirconnect/src/**"
       - "docker/Dockerfile"
       - "e2e/family/**"
+      - "compose.yaml"
+      - "compose.quickstart.yaml"
+      - "scripts/quickstart/hl7v2.sh"
+      - "website/book/src/tutorials/first-hl7v2-message.md"
 
 permissions: {}
 
@@ -146,3 +150,12 @@ jobs:
       - name: The logs of the products
         if: ${{ !cancelled() }}
         run: bash e2e/family/run.sh logs
+
+      # What a person who downloads the release does: the commands of the book's
+      # page, on the same image.
+      - name: Stop the demo
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: bash e2e/family/run.sh down
+      - name: The HL7 v2 quickstart runs as its page shows it
+        if: ${{ !cancelled() }}
+        run: QUICKSTART_IMAGE="$FAMILY_BRIDGE_IMAGE" bash scripts/quickstart/hl7v2.sh
