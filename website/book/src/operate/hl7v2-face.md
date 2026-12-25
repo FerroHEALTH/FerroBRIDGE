@@ -348,8 +348,7 @@ a visit without a number and for a planned one, where the `ERR` says which it is
   translates them. A code of the site's own is stored as sent, until the terminology
   server has a new version of the table's `ConceptMap` with that code in it
   ([how FerroTERM takes one](https://ferroterm.eu/docs/integrate/persisted-resources.html)).
-  A reason without a code system is
-  stored as a text.
+  A reason without a code system is stored as a text.
 - A visit is numbered by who issued the number. The same number from another
   hospital is another visit.
 - A message with no PV1-19, or for a planned admission (PV1-2 `P`), stores no
