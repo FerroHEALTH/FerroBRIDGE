@@ -508,6 +508,66 @@ fn a_vaccine_and_a_medicine_are_each_placed_by_their_template_section() -> Resul
 }
 
 #[test]
+fn a_dose_given_in_part_and_one_never_given_are_told_apart() -> Result<(), Box<dyn Error>> {
+    for (step, name, status, partial) in [
+        ("at0006", "Dose administered", "completed", false),
+        ("at0158", "Dose administration aborted", "completed", true),
+        ("at0018", "Dose administration omitted", "not-done", false),
+    ] {
+        let action = administered(VACCINE)
+            .replace("at0006", step)
+            .replace("Dose administered", name);
+        let resources = run(
+            &summary()?,
+            &composition(&[section(IMMUNISATIONS, &[action])]),
+            call("Patient/synthetic-subject", "Device/gateway"),
+        )?;
+        let immunizations = section_entries(&resources, IMMUNIZATIONS)?;
+        let [immunization] = immunizations.as_slice() else {
+            return Err(format!("{name}: {} immunisations", immunizations.len()).into());
+        };
+        let object = Json::to_json(*immunization)?;
+        assert_eq!(
+            Some(&Value::String(status.into())),
+            object.get("status"),
+            "{name}"
+        );
+        assert_eq!(
+            partial.then_some(&Value::Bool(true)),
+            object.get("isSubpotent"),
+            "{name}"
+        );
+        assert_eq!(
+            partial,
+            format!("{:?}", object.get("subpotentReason")).contains("\"partial\""),
+            "{name}: {object:?}"
+        );
+        check_resource(&vendored(IMMUNIZATION_EU_CORE)?, "Immunization", &object)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_medicine_withheld_is_a_statement_not_taken() -> Result<(), Box<dyn Error>> {
+    let withheld = administered(MEDICINE)
+        .replace("at0006", "at0018")
+        .replace("Dose administered", "Dose administration omitted");
+    let resources = run(
+        &summary()?,
+        &composition(&[section(MEDICATION_SUMMARY, &[withheld])]),
+        call("Patient/synthetic-subject", "Device/gateway"),
+    )?;
+    let statements = section_entries(&resources, MEDICATIONS)?;
+    let object = Json::to_json(*statements.first().ok_or("the statement")?)?;
+    assert_eq!(
+        Some(&Value::String("not-taken".into())),
+        object.get("status"),
+        "a dose withheld keeps the active state, and the patient did not take it"
+    );
+    Ok(())
+}
+
+#[test]
 fn one_archetype_in_two_sections_is_placed_by_the_section_that_holds_it()
 -> Result<(), Box<dyn Error>> {
     let composition = composition(&[
