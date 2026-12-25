@@ -40,4 +40,4 @@ source_client_id = "ferrobridge"
 [[pseudonym_domain]]
 namespace = "urn:oid:2.999.30"
 name = "Example hospital record pseudonyms"
-consumer_client_id = "ferrobridge"
+consumer_client_ids = ["ferrobridge"]

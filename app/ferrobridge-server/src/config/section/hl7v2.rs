@@ -23,7 +23,8 @@ use std::path::PathBuf;
 ///
 /// The face is off until `enabled` is set, and it needs the facade: the
 /// ingest service, the identity map and the programs it writes through are
-/// the facade's. No specification governs this configuration: our own
+/// the facade's. It needs `[terminology]` too, since every value of an HL7
+/// table is translated there. No specification governs this configuration: our own
 /// design.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

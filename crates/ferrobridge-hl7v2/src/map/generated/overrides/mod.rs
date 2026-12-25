@@ -42,6 +42,7 @@ mod message_ppr_pc1_to_bundle;
 mod message_rde_o11_to_bundle;
 mod message_ref_i12_to_bundle;
 mod segment_msh_to_messageheader;
+mod segment_obr_to_diagnosticreport;
 mod segment_obx_component_to_observation;
 mod segment_obx_to_observation;
 mod segment_orc_to_diagnosticreport;
@@ -49,7 +50,7 @@ mod segment_pid_to_appointment;
 mod segment_sch_to_appointment;
 
 /// Every structure map of FerroBRIDGE's overrides, in id order.
-pub(crate) static MAPS: [&Declared; 41] = [
+pub(crate) static MAPS: [&Declared; 42] = [
     &datatype_ce_to_codeableconcept::MAP,
     &datatype_cf_to_codeableconcept::MAP,
     &datatype_cwe_to_codeableconcept::MAP,
@@ -86,6 +87,7 @@ pub(crate) static MAPS: [&Declared; 41] = [
     &message_rde_o11_to_bundle::MAP,
     &message_ref_i12_to_bundle::MAP,
     &segment_msh_to_messageheader::MAP,
+    &segment_obr_to_diagnosticreport::MAP,
     &segment_obx_component_to_observation::MAP,
     &segment_obx_to_observation::MAP,
     &segment_orc_to_diagnosticreport::MAP,

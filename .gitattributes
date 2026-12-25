@@ -33,7 +33,7 @@ crates/eehrxf/templates/ckm/imaging/** linguist-vendored -text
 crates/eehrxf/templates/ckm/ehds/** linguist-vendored -text
 crates/eehrxf/templates/ckm/discharge/** linguist-vendored -text
 crates/eehrxf/templates/ckm/library/** linguist-vendored -text
-crates/eehrxf/templates/ckm/laboratory-xml/** linguist-vendored -text
+crates/eehrxf/templates/ckm/hl7v2-xml/** linguist-vendored -text
 tools/ferrobridge-testkit/fixtures/ckm/highmed/** linguist-vendored -text
 crates/eehrxf/templates/ckm/test-report/** linguist-vendored -text
 tools/ferrobridge-testkit/fixtures/opt/kds-todesursache/** linguist-vendored -text

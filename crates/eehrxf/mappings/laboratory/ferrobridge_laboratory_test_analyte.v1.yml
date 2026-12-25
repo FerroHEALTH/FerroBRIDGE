@@ -10,7 +10,10 @@
 # table writes a string onto TERMINOLOGY_ID, which a strict compile refuses
 # (fc-uncarried-tail at published lines 109 to 197), and gives `partial` no
 # openehr part; every row here writes the id through its `value` (#101) and
-# carries both parts. The `specimen`
+# carries both parts. The published table gives `partial` and `appended` a
+# status of their own name, which R4 Observation.status does not have, so an
+# analyte goes out under the status whose R4 definition is its own (#3143).
+# The `specimen`
 # method, whose identifier and link branches the strict loader refuses, is
 # left out. Every other method is the published one.
 grammar: FHIRConnect/v1.0.0
@@ -28,6 +31,9 @@ spec:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/Observation
 
 mappings:
+  # NOTE: R4 observation-status `preliminary` is "an initial or interim observation: data may be
+  # incomplete or unverified", the archetype's Partial. The archetype calls Preliminary "a
+  # sub-category of 'Partial'" and Appended "a sub-category of 'Amended'": those two only go out.
   - name: "status"
     with:
       fhir: "$resource"
@@ -57,7 +63,7 @@ mappings:
       - name: "partial"
         fhir:
           - path: "status"
-            value: "partial"
+            value: "preliminary"
         openehrCondition:
           targetRoot: "$archetype"
           targetAttribute: "items[at0005]/defining_code/code_string"
@@ -74,8 +80,9 @@ mappings:
           targetRoot: "$fhirRoot"
           targetAttribute: "status"
           operator: "one of"
-          criteria: "partial"
+          criteria: "preliminary"
       - name: "preliminary"
+        unidirectional: "openehr->fhir"
         fhir:
           - path: "status"
             value: "preliminary"
@@ -84,18 +91,6 @@ mappings:
           targetAttribute: "items[at0005]/defining_code/code_string"
           operator: "one of"
           criteria: "at0017"
-        openehr:
-          - path: "defining_code/terminology_id/value"
-            value: "local"
-          - path: "defining_code/code_string"
-            value: "at0017"
-          - path: "value"
-            value: "Preliminary"
-        fhirCondition:
-          targetRoot: "$fhirRoot"
-          targetAttribute: "status"
-          operator: "one of"
-          criteria: "preliminary"
       - name: "final"
         fhir:
           - path: "status"
@@ -160,26 +155,15 @@ mappings:
           operator: "one of"
           criteria: "corrected"
       - name: "appended"
+        unidirectional: "openehr->fhir"
         fhir:
           - path: "status"
-            value: "appended"
+            value: "amended"
         openehrCondition:
           targetRoot: "$archetype"
           targetAttribute: "items[at0005]/defining_code/code_string"
           operator: "one of"
           criteria: "at0021"
-        openehr:
-          - path: "defining_code/terminology_id/value"
-            value: "local"
-          - path: "defining_code/code_string"
-            value: "at0021"
-          - path: "value"
-            value: "Appended"
-        fhirCondition:
-          targetRoot: "$fhirRoot"
-          targetAttribute: "status"
-          operator: "one of"
-          criteria: "appended"
       - name: "cancelled"
         fhir:
           - path: "status"
