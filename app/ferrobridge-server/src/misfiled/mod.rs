@@ -29,12 +29,12 @@ use secrecy::ExposeSecret as _;
 
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
-use crate::failures::queue::Queue;
+use crate::failures::queue::{Queue, kept_keys};
 use crate::failures::{Failed, Link};
 use crate::identity::PersonId;
 use crate::identity::state::StateStore;
 use crate::identity::state::misfiled::Held;
-use crate::identity::store::{Store as _, StoreError};
+use crate::identity::store::{NumbersOf, Store as _, StoreError};
 use crate::identity_source::PseudonymError;
 use crate::store::lease::{self, Kept, LeaseError};
 use judge::{NumberKey, Verdict};
@@ -194,6 +194,34 @@ impl Misfiled {
         Ok(checked)
     }
 
+    /// Forgets each of `numbers`, which a message says the identity source
+    /// deleted, unless it knows a patient by it now: a message that comes late
+    /// says nothing about a patient registered since.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CheckError`] when the identity source or the identity map does
+    /// not answer.
+    pub async fn forget_deleted(&self, numbers: &[SourceIdentifier]) -> Result<(), CheckError> {
+        let identity = self.facade.settings().subject.identity();
+        for number in numbers {
+            match identity.recorded(number, &OnBehalfOf::System).await {
+                Err(PseudonymError::NotFound { .. } | PseudonymError::DomainUnknown { .. }) => {
+                    self.map.forget_numbers(NumbersOf::Number(number)).await?;
+                }
+                Err(error) if unsettled(&error) => return Err(CheckError::Identity(error)),
+                Ok(_) | Err(PseudonymError::NotOne { .. } | PseudonymError::Undecided { .. }) => {}
+                Err(error) => {
+                    tracing::warn!(
+                        reason = %crate::indicators::reason(&error),
+                        "the number of a deleted patient is kept: the identity source refuses to say whether it knows a patient by it"
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Asks the identity source who each of `numbers` is, unless `persons`
     /// holds the answer.
     async fn ask(
@@ -286,12 +314,19 @@ impl Misfiled {
                 ))
             })
             .collect();
-        let known = crate::failures::queue::kept_keys(
-            self.queue.pool(),
-            Lane::PatientRecord,
-            &format!("{ehr}/"),
-        )
-        .await?;
+        let prefix = format!("{ehr}/");
+        let known = kept_keys(self.queue.pool(), Lane::PatientRecord, &prefix).await?;
+        let others = if found.iter().any(|(key, ..)| !known.contains_key(key)) {
+            self.unnumbered(ehr).await?
+        } else {
+            None
+        };
+        let mut transaction = self.queue.begin().await?;
+        StateStore::one_check_of(&mut transaction, ehr).await?;
+        // NOTE: no specification governs this: our own design; the entries are read before the
+        // compositions, so a move that ended since the verdict opens no entry for what it moved.
+        let known = kept_keys(&mut *transaction, Lane::PatientRecord, &prefix).await?;
+        let standing = StateStore::standing_in(&mut transaction, ehr).await?;
         let right: Vec<String> = known
             .iter()
             .filter(|(key, open)| {
@@ -304,14 +339,11 @@ impl Misfiled {
             .collect();
         let new: Vec<&(String, &str, &str, &str)> = found
             .iter()
-            .filter(|(key, ..)| !known.contains_key(key))
+            .filter(|(key, container, ..)| {
+                !known.contains_key(key) && standing.contains(*container)
+            })
             .collect();
-        let others = if new.is_empty() {
-            None
-        } else {
-            Some(self.unnumbered(ehr).await?)
-        };
-        let mut transaction = self.queue.begin().await?;
+        let others = others.filter(|_others| !new.is_empty());
         for (key, container, code, reason) in new {
             crate::failures::failed(
                 &mut transaction,
@@ -325,7 +357,7 @@ impl Misfiled {
             )
             .await?;
         }
-        if let Some(others) = others.flatten() {
+        if let Some(others) = others {
             let key = format!("{ehr}/{NOT_KEPT}");
             crate::failures::failed(
                 &mut transaction,
