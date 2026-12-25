@@ -21,6 +21,7 @@ use ferrobridge_server::facade::programs::Programs;
 use ferrobridge_server::facade::summary::Summary;
 use ferrobridge_server::identity::store::MemoryStore;
 use http::StatusCode;
+use openehr_mapping_core::index::WebTemplateIndex;
 use wiremock::Mock;
 use wiremock::MockServer;
 use wiremock::ResponseTemplate;
@@ -71,8 +72,10 @@ async fn harness(term: &MockServer) -> Result<Option<Harness>, Box<dyn Error>> {
     let cdr = MockServer::start().await;
     let client = CdrClient::new(&CdrConfig::new(format!("{}/", cdr.uri()).parse()?))?;
     let store = Arc::new(MemoryStore::default());
+    let template = summary_template()?;
+    crate::conform::knows(Arc::new(WebTemplateIndex::build(&template)?));
     let summary = Summary::new(
-        &summary_template()?,
+        &template,
         Arc::new(packages),
         String::from("Synthetic operator"),
     )?;
