@@ -3,9 +3,10 @@
 # FerroBRIDGE's model mapping of the CKM ACTION.medication.v1 (revision
 # 1.6.0) to a FHIR R4 Immunization, the draft EEHRxF Annex X data group
 # EHDSImmunisation. A dose administered (careflow step at0006) is
-# `completed`, one begun and aborted (at0158) `completed` as a partial dose, and
-# one omitted (at0018) `not-done`, both ways; every other step is about no
-# single dose, so no Immunization is written for it (no specification governs the pairing: our own design).
+# `completed`, one begun and aborted (at0158) a `completed` partial dose and
+# one omitted (at0018) `not-done`, both ways; every other step records no
+# administration, so no Immunization is written for it (no specification
+# governs the pairing: our own design).
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -31,8 +32,8 @@ preprocessor:
       - "at0158"
 
 mappings:
-  # NOTE: CKM ACTION.medication.v1 puts the three steps in the active state, so
-  # the careflow step alone tells them apart.
+  # NOTE: CKM ACTION.medication.v1 puts the three steps in the active state, so the
+  # careflow step alone tells them apart.
   - name: "status"
     with:
       fhir: "$resource"
@@ -98,19 +99,21 @@ mappings:
           operator: "one of"
           criteria: "at0018"
 
-  # NOTE: R4 event-status keeps not-done for an event ended "prior to any activity beyond
-  # preparation"; at0158 is a dose "started but ... subsequently aborted", so a partial one.
-  - name: "statusInPart"
+  # NOTE: R4 event-status keeps `not-done` for an event stopped before any of it was done; a dose given
+  # in part is `completed` and subpotent for the reason `partial`, "the full volume of the dose was not
+  # administered to the patient" (immunization-subpotent-reason).
+  - name: "statusPartial"
+    unidirectional: "openEHR->fhir"
     with:
       fhir: "$resource"
-      openehr: "$archetype/ism_transition"
-    fhirCondition:
-      targetRoot: "$resource"
-      targetAttribute: "subpotentReason.coding.code"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
       operator: "one of"
-      criteria: "partial"
+      criteria: "at0158"
     manual:
-      - name: "inPart"
+      - name: "partialDose"
         fhir:
           - path: "status"
             value: "completed"
@@ -120,6 +123,25 @@ mappings:
             value: "http://terminology.hl7.org/CodeSystem/immunization-subpotent-reason"
           - path: "subpotentReason.coding.code"
             value: "partial"
+          - path: "subpotentReason.coding.display"
+            value: "Partial Dose"
+
+  # The way in names the status alone, so any other reason the sender gives is still told as not kept.
+  - name: "stepAborted"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/ism_transition"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "subpotentReason.coding.code"
+      operator: "one of"
+      criteria: "partial"
+    manual:
+      - name: "partialDose"
+        fhir:
+          - path: "status"
+            value: "completed"
         fhirCondition:
           targetRoot: "$fhirRoot"
           targetAttribute: "status"
@@ -138,11 +160,6 @@ mappings:
             value: "at0158"
           - path: "careflow_step/value"
             value: "Dose administration aborted"
-        openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "careflow_step/defining_code/code_string"
-          operator: "one of"
-          criteria: "at0158"
 
   - name: "vaccineCode"
     with:

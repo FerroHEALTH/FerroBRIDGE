@@ -31,6 +31,7 @@ use crate::resolve::program::target::OpenehrTarget;
 use crate::resolve::program::target::Target;
 use crate::tree::Occurrence;
 
+use crate::tree::element;
 use crate::tree::element::Table;
 
 use crate::engine::traverse::Binding;
@@ -295,7 +296,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             } else if leaf == "valueCode" || leaf == "value[x]" {
                 reason.clone_from(&written);
             }
-            let value = literal(target, written);
+            let value = fixed(target.resolved().location(), written);
             self.write_at(
                 &format!("{}.{}", mapping.name(), entry.name()),
                 target,
@@ -343,19 +344,16 @@ impl<T: Table + ?Sized> Run<'_, T> {
     }
 }
 
-/// Returns the FHIR value `written` spells at `target`.
+/// Returns the fixed value `text` as the element at `location` holds one.
 ///
-/// A mapping file writes every value as text, and FHIR JSON has `true` and
-/// `false` as literals of their own (<https://hl7.org/fhir/R4/json.html>), so
-/// a boolean element takes one of them. Any other text stays a string, which
-/// the writer refuses where the element is none.
-fn literal(target: &FhirTarget, written: String) -> Value {
-    let boolean = *target.resolved().location()
-        == crate::tree::element::Location::Primitive(ValueKind::Boolean);
-    match written.as_str() {
-        "true" if boolean => Value::Bool(true),
-        "false" if boolean => Value::Bool(false),
-        _ => Value::String(written),
+/// A boolean travels as a JSON boolean (FHIR R4 `json.html`, Primitive Types), and
+/// every other value as it is written, which the write refuses where the element
+/// admits none.
+fn fixed(location: &element::Location, text: String) -> Value {
+    match (location, text.as_str()) {
+        (element::Location::Primitive(ValueKind::Boolean), "true") => Value::Bool(true),
+        (element::Location::Primitive(ValueKind::Boolean), "false") => Value::Bool(false),
+        _ => Value::String(text),
     }
 }
 
@@ -380,11 +378,34 @@ fn lay_over(
 
 #[cfg(test)]
 mod tests {
+    use fhir_types::codec::Value;
+    use fhir_types::schema::ValueKind;
+
+    use super::fixed;
     use super::lay_over;
+    use crate::tree::element::Location;
 
     /// `text` as the members of a JSON object.
     fn members(text: &str) -> serde_json::Map<String, serde_json::Value> {
         serde_json::from_str(text).expect("a JSON object")
+    }
+
+    #[test]
+    fn a_fixed_value_is_a_boolean_where_the_element_is_one() {
+        let boolean = Location::Primitive(ValueKind::Boolean);
+        assert_eq!(Value::Bool(true), fixed(&boolean, String::from("true")));
+        assert_eq!(Value::Bool(false), fixed(&boolean, String::from("false")));
+        let text = Location::Primitive(ValueKind::Text);
+        assert_eq!(
+            Value::String(String::from("true")),
+            fixed(&text, String::from("true")),
+            "the text of a string stays one"
+        );
+        assert_eq!(
+            Value::String(String::from("yes")),
+            fixed(&boolean, String::from("yes")),
+            "a value no boolean has is left for the write to refuse"
+        );
     }
 
     #[test]

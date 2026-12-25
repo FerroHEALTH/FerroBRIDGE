@@ -4,8 +4,9 @@
 # 1.6.0) to a FHIR R4 MedicationAdministration, the draft EEHRxF Annex X data group
 # EHDSMedicationAdministration. A dose administered (careflow step at0006)
 # is `completed`, one begun and aborted (at0158) `stopped` and one omitted
-# (at0018) `not-done`, both ways; every other step is about no single dose. The amount slot holds
-# the dosage, and the composition its setting.
+# (at0018) `not-done`, both ways; every other step records no
+# administration. The amount slot holds the dosage, and the composition its
+# setting.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -90,6 +91,7 @@ mappings:
           targetAttribute: "careflow_step/defining_code/code_string"
           operator: "one of"
           criteria: "at0018"
+      # NOTE: R4 medication-admin-status: `stopped`, "permanently halted, before all of them occurred".
       - name: "stopped"
         fhir:
           - path: "status"

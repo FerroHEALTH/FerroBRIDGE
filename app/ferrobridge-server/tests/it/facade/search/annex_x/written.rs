@@ -30,6 +30,7 @@ use http::header;
 use super::Group;
 use super::ensure;
 use super::groups::diagnostic_report;
+use super::groups::doses;
 use super::groups::groups;
 use super::groups::subject;
 use super::matches;
@@ -323,7 +324,12 @@ async fn every_clinical_type_is_written_found_and_read_in_a_real_cdr() -> Result
     let cdr = containers::cdr().await?;
     let (_pix, facade) = shipped_facade(&cdr).await?;
     let mut failed = Vec::new();
-    for group in groups().into_iter().chain([diagnostic_report()]) {
+    let doses = doses().into_iter().map(|(group, _, _)| group);
+    for group in groups()
+        .into_iter()
+        .chain([diagnostic_report()])
+        .chain(doses)
+    {
         match written(&facade, &group).await {
             Ok(lost) => failed.extend(
                 lost.into_iter()
