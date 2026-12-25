@@ -2292,14 +2292,13 @@ The shape:
   vocabulary, and records the defect in an `upstream-report` issue. The
   maps pass a bare `code`; the engine takes its system from the `Coding` or
   `Quantity` it was read from (R4 datatypes) and reads the system URI as an
-  OHDSI `vocabulary_id` through a table of the code systems HL7 publishes a
-  URI for and OHDSI loads a vocabulary from: SNOMED CT, LOINC, RxNorm, CVX,
-  UCUM, ICD-10 of the WHO, ICD-10-CM, ICD-10-PCS, ICD-9-CM, ICD-O-3, CPT,
-  HCPCS, CDT, ATC, NDC, MedDRA and MeSH. A code of no system, or of a system
-  the table does not name, has no key and writes concept 0; the run report
-  counts those codes by system, and names a system only when HL7 lists it. The
-  national editions of ICD-10 have either no URI HL7 publishes or no
-  vocabulary of their own at OHDSI, so they are counted there. The run records each
+  OHDSI `vocabulary_id`. No publication connects the two and the bridge holds
+  no list: the site states them (`[etl.code_systems]`), and a system it does
+  not state is settled by the guide's own ConceptMaps where the loaded
+  `CONCEPT` table holds the concept they name under the same code. A code of no
+  system, or of a system neither settles, has no key and writes concept 0; the
+  run report counts those codes by system, and names a system only when the
+  site, the guide or the terminology server knows it. The run records each
   `translate` as a question and leaves its column empty; the route resolves
   the keys on the row's record date and writes the concept ids. The record
   date is the row's first `date` or `datetime` column, as section 5.2
@@ -3357,7 +3356,7 @@ callers. No specification governs the split: our own design.
 - `hl7v2::visit` to the ingest: a plan per ADT message, from what the message
   states (`read`) and what the earlier ones left (`plan`), reaching neither the
   store nor the CDR. The visit is found by the digest of PV1-19 and its issuer
-  in `placed_visit` (`0018`), whose record names the `Encounter` and which
+  in `placed` (`0018`), whose record names the `Encounter` and which
   message, by EVN-2, last set each part, so a late message changes only what an
   older one set. A stated admit time (PV1-44) stands over one read from EVN-6
   or EVN-2, and the composition names the field a time was read from (no

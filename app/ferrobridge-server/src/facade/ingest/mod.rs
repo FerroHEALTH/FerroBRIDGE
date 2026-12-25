@@ -31,6 +31,7 @@ pub(crate) mod refusal;
 mod results;
 pub(crate) mod single;
 mod transaction;
+pub mod trial;
 pub mod withdrawal;
 
 use plan::{Mapped, Mapping, Partition, Pending, Placed, Recorded, Scope, Standing};
@@ -714,6 +715,15 @@ impl<'a> Ingest<'a> {
     #[must_use]
     pub const fn with_failures(mut self, queue: &'a crate::failures::queue::Queue) -> Self {
         self.failures = Some(queue);
+        self
+    }
+
+    /// Returns this ingest counting nothing and keeping no refusal in a queue.
+    #[must_use]
+    pub const fn uncounted(mut self) -> Self {
+        self.usage = None;
+        self.traffic = None;
+        self.failures = None;
         self
     }
 

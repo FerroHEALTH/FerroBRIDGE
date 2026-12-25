@@ -124,7 +124,7 @@ impl Face {
 
 /// Returns the refusal an acknowledgment with `code` and `errors` answers;
 /// `None` for an `AA`, which refuses nothing.
-fn refused(code: Code, errors: &[Error]) -> Option<Refused> {
+pub(super) fn refused(code: Code, errors: &[Error]) -> Option<Refused> {
     let code = match code {
         Code::Accept => return None,
         Code::Error => Acknowledgment::Error,

@@ -686,6 +686,8 @@ pub struct EtlSettings {
     pub deletions: DeletionPolicy,
     /// The OHDSI `vocabulary_id` each terminology id is looked up under.
     pub aliases: VocabularyAliases,
+    /// The OHDSI vocabularies the site states for each FHIR code system.
+    pub code_systems: crate::structuremap::engine::vocabulary::Systems,
     /// Whether `etl run` runs the quality checks after the load.
     pub quality_checks: bool,
     /// Which rows of the derived tables a run rebuilds.
