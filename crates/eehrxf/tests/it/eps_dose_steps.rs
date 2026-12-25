@@ -122,7 +122,7 @@ fn a_refused_vaccination_says_why_and_a_dose_its_number_and_batch() -> Result<()
         );
         assert_eq!(
             reason.is_some(),
-            object.get("statusReason").is_some(),
+            object.contains_key("statusReason"),
             "a reason beside a dose that was given is no reason for a refusal: {object:?}"
         );
         if let Some(reason) = reason {

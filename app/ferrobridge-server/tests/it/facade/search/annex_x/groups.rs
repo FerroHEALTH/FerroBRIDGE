@@ -657,6 +657,10 @@ fn partial_dose() -> serde_json::Value {
 /// Returns a dose given, one given in part and one never given, as a
 /// vaccination and as a medicine, each with its careflow step of
 /// `ACTION.medication.v1` and the name of that step.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn doses() -> [(Group, &'static str, &'static str); 6] {
     const GIVEN: (&str, &str) = ("at0006", "Dose administered");
     const ABORTED: (&str, &str) = ("at0158", "Dose administration aborted");

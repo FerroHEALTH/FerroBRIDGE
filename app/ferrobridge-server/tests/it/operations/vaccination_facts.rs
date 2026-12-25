@@ -23,9 +23,12 @@ const PROJECT: &str = concat!(
 /// The templates that ship beside it.
 const TEMPLATES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/eehrxf/templates");
 
+/// A stored element: its archetype, its identifier and its value.
+type Element = (String, String, Value);
+
 /// Puts the value of each element at or below `node` into `found`, after the
 /// identifiers of the archetype and the element.
-fn elements(node: &Value, archetype: &str, found: &mut Vec<(String, String, Value)>) {
+fn elements(node: &Value, archetype: &str, found: &mut Vec<Element>) {
     match node {
         Value::Object(object) => {
             let id = object
@@ -58,7 +61,7 @@ fn elements(node: &Value, archetype: &str, found: &mut Vec<(String, String, Valu
 }
 
 /// Returns the elements the project stores `vaccination` in.
-fn stored(vaccination: &Value) -> Result<Vec<(String, String, Value)>, Box<dyn Error>> {
+fn stored(vaccination: &Value) -> Result<Vec<Element>, Box<dyn Error>> {
     let bundle = json!({"resourceType": "Bundle", "type": "collection", "entry": [
         {"fullUrl": "urn:uuid:5b0c3f7e-0000-4000-8000-000000000000", "resource": vaccination},
         {"fullUrl": "urn:uuid:5b0c3f7e-0000-4000-8000-000000000001",
@@ -71,7 +74,7 @@ fn stored(vaccination: &Value) -> Result<Vec<(String, String, Value)>, Box<dyn E
 }
 
 /// Returns the values held in the element `node` of the archetype `archetype`.
-fn held<'a>(found: &'a [(String, String, Value)], archetype: &str, node: &str) -> Vec<&'a Value> {
+fn held<'a>(found: &'a [Element], archetype: &str, node: &str) -> Vec<&'a Value> {
     found
         .iter()
         .filter(|(of, id, _)| of == archetype && id == node)
