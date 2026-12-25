@@ -43,6 +43,28 @@ mappings:
     with:
       fhir: "$resource.context.period.start"
       openehr: "$composition/context/start_time"
+    openehrCondition:
+      targetRoot: "$composition"
+      targetAttribute: "context/other_context[at0001]/items[at0007]/value/value"
+      operator: "not of"
+      criteria: "The message names no time for this document. The start time is the time it was received."
+
+  # A composition has to have a start time, so the record says when it is none of the sender's, and
+  # such a time never goes out.
+  - name: "noTime"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource"
+      openehr: "$composition/context/other_context[at0001]/items[at0007]"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "context.period.start"
+      operator: "empty"
+    manual:
+      - name: "received"
+        openehr:
+          - path: "value"
+            value: "The message names no time for this document. The start time is the time it was received."
 
   # The archetype allows several statuses "to represent different aspects or categories". FHIR's
   # own codes are fewer than HL7's, so the code of the message is the one that is stored.
@@ -164,6 +186,7 @@ mappings:
             openehr: "items[at0005]"
 
         # The type, the time and the file name are the whole document's, so each part repeats them.
+        # The file name is no identifier of the document, so it stays in the record.
         - name: "documentType"
           with:
             fhir: "$resource.type"
@@ -191,6 +214,7 @@ mappings:
             openehr: "items[at0004]"
 
         - name: "fileName"
+          unidirectional: "fhir->openehr"
           with:
             fhir: "$resource.identifier"
             openehr: "items[at0010]"

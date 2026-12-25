@@ -235,7 +235,6 @@ fn a_letter_comes_back_with_its_type_its_dates_and_its_statuses() -> Result<(), 
     let sent = "extension/0/valueCodeableConcept/coding";
     for (path, wanted) in [
         ("/masterIdentifier/value", json!("DOC-0001")),
-        ("/identifier/0/value", json!("letter-0001.pdf")),
         ("/status", json!("current")),
         ("/docStatus", json!("final")),
         (&format!("/_docStatus/{sent}/0/code"), json!("LA")),
@@ -295,5 +294,67 @@ fn a_document_that_is_withdrawn_from_care_stays_in_the_record() -> Result<(), Bo
         let read = read_back(&letter(), json!({"_status": sent("0273", code)}))?;
         assert!(read.is_empty(), "{code}: {read:?}");
     }
+    Ok(())
+}
+
+#[test]
+fn a_document_of_two_parts_comes_back_as_one_with_one_type() -> Result<(), Box<dyn Error>> {
+    let read = read_back(
+        &json!([
+            {"attachment": {"contentType": "text/plain", "data": TEXT, "title": "Findings"}},
+            {"attachment": {"contentType": "application/pdf", "data": PDF, "title": "Letter"}}]),
+        json!({}),
+    )?;
+    let [one] = read.as_slice() else {
+        return Err(format!("{} documents, not one", read.len()).into());
+    };
+    let titles: Vec<Option<&str>> = one["content"]
+        .as_array()
+        .ok_or("the parts")?
+        .iter()
+        .map(|part| part["attachment"]["title"].as_str())
+        .collect();
+    assert_eq!(vec![Some("Findings"), Some("Letter")], titles, "{one}");
+    assert_eq!(
+        Some(1),
+        one["type"]["coding"].as_array().map(Vec::len),
+        "{one}"
+    );
+    assert!(
+        one.get("identifier").is_none(),
+        "a file name is no identifier: {one}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_document_without_a_time_never_gives_out_the_time_of_receipt() -> Result<(), Box<dyn Error>> {
+    let mut sent = bundle(&letter(), json!({}));
+    let document = sent
+        .pointer_mut("/entry/0/resource")
+        .and_then(Value::as_object_mut)
+        .ok_or("the document")?;
+    for name in ["date", "context"] {
+        document.remove(name);
+    }
+    let composition = stored(&sent)?;
+    let context = &composition["context"]["other_context"];
+    assert!(
+        text(context, "at0007", "/value/value")?.contains("names no time"),
+        "the record says so: {context}"
+    );
+    let answer = super::laboratory::to_fhir_in(
+        (PROJECT, TEMPLATES, "ferrobridge_document.opt"),
+        "ferrobridge_hl7v2_document.context",
+        &composition,
+    )?
+    .map_err(|error| ferrohealth_server::run::chain(&error))?;
+    let answer =
+        fhir_types::codec::Value::Object(fhir_types::codec::Json::to_json(answer.bundle())?)
+            .to_serde_json(&mut fhir_types::codec::Path::root("Bundle"))?;
+    assert!(
+        !answer.to_string().contains("\"period\""),
+        "no time is given out: {answer}"
+    );
     Ok(())
 }
