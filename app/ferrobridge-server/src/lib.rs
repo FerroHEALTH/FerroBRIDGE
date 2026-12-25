@@ -561,10 +561,7 @@ pub fn router(state: Arc<AppState>, server: &ServerSection) -> Router {
             routes = routes.merge(identity_source::feed::routes(
                 running,
                 smart,
-                (
-                    state.facade().map(|mounted| mounted.store_handle()),
-                    state.misfiled().cloned(),
-                ),
+                state.misfiled().cloned(),
             ));
         }
         if let Some(operator) = state.operator() {

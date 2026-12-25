@@ -60,11 +60,23 @@ const DECIDED: (&str, &str) = ("operator-test", "two persons after all");
 /// deletion.
 type Versions = Vec<(String, Option<Value>)>;
 
+/// Who the index says the number of [`B`] is.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Second {
+    /// A person of their own.
+    #[default]
+    Apart,
+    /// The person of [`A`], since a merge.
+    Merged,
+    /// Nobody, since a deletion.
+    Deleted,
+}
+
 /// What the patient index and the CDR hold.
 #[derive(Debug, Default)]
 struct World {
-    /// Whether the two persons are one in the index.
-    merged: bool,
+    /// Who the second number is in the index.
+    second: Second,
     /// Whether the index answers nothing.
     index_is_off: bool,
     /// The record and the versions of each composition, by container.
@@ -248,7 +260,19 @@ impl Stub {
             .find(|parameter| parameter["name"] == "sourceIdentifier")
             .and_then(|parameter| parameter["valueString"].as_str())
             .unwrap_or_default();
-        let person = if asked.ends_with(B.0) && !self.world().merged {
+        let second = self.world().second;
+        if asked.ends_with(B.0) && second == Second::Deleted {
+            return ResponseTemplate::new(404)
+                .insert_header("Content-Type", "application/fhir+json")
+                .set_body_raw(
+                    json!({"resourceType": "OperationOutcome", "issue": [{
+                        "severity": "error", "code": "not-found",
+                        "diagnostics": "sourceIdentifier Patient Identifier not found"}]})
+                    .to_string(),
+                    "application/fhir+json",
+                );
+        }
+        let person = if asked.ends_with(B.0) && second == Second::Apart {
             B.0
         } else {
             A.0
@@ -372,7 +396,11 @@ impl Case {
 
     /// Merges the two persons in the index, or undoes it.
     fn merge(&self, merged: bool) {
-        self.stub.world().merged = merged;
+        self.stub.world().second = if merged {
+            Second::Merged
+        } else {
+            Second::Apart
+        };
     }
 
     /// Stores the result the message `control` sends under `number`, and
@@ -793,6 +821,47 @@ async fn a_composition_somebody_deleted_in_the_cdr_closes_its_entry() -> Result<
     ));
     assert_eq!(BTreeSet::new(), case.stub.standing(B.1));
     assert_eq!(Vec::<FailureSummary>::new(), case.open().await?);
+    case.misfiled.check(Scope::Reached(&[])).await?;
+    assert_eq!(
+        Vec::<FailureSummary>::new(),
+        case.open().await?,
+        "the next check does not list what is gone"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_check_that_ends_after_a_move_opens_no_entry_for_what_was_moved()
+-> Result<(), Box<dyn Error>> {
+    let Some(case) = Case::start().await? else {
+        return Ok(());
+    };
+    case.undone().await?;
+    let (_, key) = case.entry(MISFILED).await?;
+    let pool = case.store.pool();
+    let mut held = pool.begin().await?;
+    StateStore::one_check_of(&mut held, A.1).await?;
+    let late = async {
+        case.misfiled.check(Scope::Reached(&[])).await?;
+        Ok::<(), Box<dyn Error>>(())
+    };
+    let moved = async {
+        while !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' \
+             AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))",
+        )
+        .fetch_one(pool)
+        .await?
+        {
+            tokio::task::yield_now().await;
+        }
+        case.misfiled.carry(&key, DECIDED).await?;
+        held.commit().await?;
+        Ok(())
+    };
+    tokio::try_join!(late, moved)?;
+    assert_eq!(Vec::<FailureSummary>::new(), case.open().await?);
+    assert_eq!(1, case.stub.standing(B.1).len(), "it stands there once");
     Ok(())
 }
 

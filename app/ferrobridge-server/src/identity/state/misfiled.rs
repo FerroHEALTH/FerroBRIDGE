@@ -144,6 +144,44 @@ impl StateStore {
         Ok(found.into_iter().collect())
     }
 
+    /// Waits until no other check writes what it found in `ehr`, and keeps the
+    /// next one waiting until the transaction of `connection` ends.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store does not answer.
+    pub async fn one_check_of(
+        connection: &mut sqlx::PgConnection,
+        ehr: &str,
+    ) -> Result<(), StoreError> {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext('ferrobridge_misfiled:' || $1))")
+            .bind(ehr)
+            .execute(connection)
+            .await?;
+        Ok(())
+    }
+
+    /// Returns the compositions that stand in `ehr` under a number and are not
+    /// being moved, as `connection` sees them.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read.
+    pub async fn standing_in(
+        connection: &mut sqlx::PgConnection,
+        ehr: &str,
+    ) -> Result<std::collections::BTreeSet<String>, StoreError> {
+        let found: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT c.versioned_object_uid FROM composition_number c \
+             WHERE c.ehr_id = $1 AND NOT EXISTS (SELECT 1 FROM composition_move m \
+               WHERE m.versioned_object_uid = c.versioned_object_uid)",
+        )
+        .bind(ehr)
+        .fetch_all(connection)
+        .await?;
+        Ok(found.into_iter().collect())
+    }
+
     /// Returns whether a person still has to decide about the composition
     /// `container`, or it is on its way to another record.
     ///

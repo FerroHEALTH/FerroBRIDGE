@@ -32,6 +32,7 @@ use eehrxf::terminology::translation::{MYHEALTH_EU_CORE, Translator};
 use fhir_types::r4::bundle::{Bundle, BundleEntry};
 use fhir_types::r4::device::Device;
 use fhir_types::r4::resource::Resource;
+use fhirconnect::engine::outcome::Loss;
 
 use super::eps_mapped::{
     BASE, ENTRY, call, composition, details, patient, run, section, section_entries, settings,
@@ -265,6 +266,41 @@ fn each_section_maps_its_entry_with_its_snomed_ct_code() -> Result<(), Box<dyn E
         assert_eq!(kind, object["resourceType"], "{code}");
         assert_eq!(vec![snomed.to_owned()], snomed_codes(entry)?, "{code}");
     }
+    Ok(())
+}
+
+#[test]
+fn a_problem_of_the_mother_is_no_condition_of_the_patients_summary() -> Result<(), Box<dyn Error>> {
+    // openEHR RM 1.1.0 EHR IM, ENTRY.subject; openEHR terminology, group
+    // "subject relationship", 10 is "mother".
+    let mothers = diagnosis("Pneumonia", PNEUMONIA).replace(
+        r#""subject": { "_type": "PARTY_SELF" }"#,
+        r#""subject": { "_type": "PARTY_RELATED", "relationship": { "_type": "DV_CODED_TEXT", "value": "mother", "defining_code": { "_type": "CODE_PHRASE", "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "openehr" }, "code_string": "10" } } }"#,
+    );
+    assert!(mothers.contains("PARTY_RELATED"), "{mothers}");
+    let both = composition(&[section(PROBLEM_LIST, &[mothers, problem(HYPERTENSION)])]);
+    let (answer, warnings) = summary()?.to_fhir_with_warnings(
+        &both,
+        &settings(),
+        call("Patient/synthetic-subject", "Device/gateway"),
+    )?;
+    let mut codes = Vec::new();
+    for resource in answer
+        .bundle()
+        .entry
+        .iter()
+        .filter_map(|entry| entry.resource.as_ref())
+        .filter(|resource| matches!(resource, Resource::Condition(_)))
+    {
+        codes.extend(snomed_codes(resource)?);
+    }
+    assert_eq!(vec![HYPERTENSION], codes, "the patient's problem alone");
+    assert!(
+        warnings
+            .iter()
+            .any(|warning| matches!(warning.loss(), Loss::AnotherSubject { count: 1, .. })),
+        "the run names the entry it left out: {warnings:?}"
+    );
     Ok(())
 }
 

@@ -40,6 +40,7 @@ mod professional;
 mod read;
 mod reconcile;
 mod references;
+mod replaced;
 mod replay;
 mod search;
 pub(crate) mod shl;

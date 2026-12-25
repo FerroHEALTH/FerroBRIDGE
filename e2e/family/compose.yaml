@@ -129,7 +129,7 @@ services:
 
   ferropix:
     <<: *hardened
-    image: ghcr.io/ferrohealth/ferropix:0.0.71@sha256:659df7556e1de5378a772896eb10d3539e5a81f689b32a8ba3280d05d67a06a7
+    image: ghcr.io/ferrohealth/ferropix:0.0.72@sha256:a341bf2ba05053d2f30bccaf4743e35e67c784c577e79c7a589864c2b78bf9f1
     depends_on:
       ferropix-postgres: { condition: service_healthy }
     environment:

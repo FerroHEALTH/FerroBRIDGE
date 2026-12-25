@@ -1,0 +1,1 @@
+- `meta.source` names the composition version a resource came from also when `[cdr] base_url` has no `/` at its end. The address lost the last part of the base, so it named nothing.
