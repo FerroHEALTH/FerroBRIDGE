@@ -85,8 +85,9 @@ WHERE e/ehr_id/value = $ehr_id
 
 A report goes out as the `DiagnosticReport` it came in as, and each result as an
 `Observation` with its value, its status, the category `laboratory` and, as
-`effectiveDateTime`, the time of the test. So a client can use one result without
-its report. The search is on the report, and `_include` brings its results:
+`effectiveDateTime`, the time of the order (OBR-7). So a client can use one result without
+its report. A time of its own that a result has (OBX-14) is not kept yet
+([#3272](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3272)). The search is on the report, and `_include` brings its results:
 
 ```http
 GET [base]/DiagnosticReport?patient=Patient/[id]&_include=DiagnosticReport:result

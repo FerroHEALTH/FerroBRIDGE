@@ -174,19 +174,42 @@ mappings:
       operator: "not empty"
     followedBy:
       mappings:
-        - name: "numerator"
+        - name: "numbers"
           with:
-            fhir: "numerator.value"
-            openehr: "value/numerator"
-        - name: "denominator"
-          with:
-            fhir: "denominator.value"
-            openehr: "value/denominator"
-        # NOTE: the v2-to-FHIR guide keeps the sign of "<1:80" (SN.1) on the numerator.
-        - name: "bound"
-          with:
-            fhir: "numerator.comparator"
-            openehr: "value/magnitude_status"
+            fhir: "$fhirRoot"
+            openehr: "$openehrRoot"
+            type: "NONE"
+          openehrCondition:
+            targetRoot: "$openehrRoot"
+            targetAttribute: "value/magnitude_status"
+            operator: "not of"
+            criteria: "~"
+          followedBy:
+            mappings:
+              - name: "numerator"
+                with:
+                  fhir: "numerator.value"
+                  openehr: "value/numerator"
+              - name: "denominator"
+                with:
+                  fhir: "denominator.value"
+                  openehr: "value/denominator"
+              # NOTE: the v2-to-FHIR guide keeps the sign of "<1:80" (SN.1) on the numerator. openEHR RM
+              # data_types §DV_QUANTIFIED also has "=", the value as it stands, for which R4
+              # quantity-comparator has no code and needs none.
+              - name: "bound"
+                with:
+                  fhir: "numerator.comparator"
+                  openehr: "value/magnitude_status"
+                openehrCondition:
+                  targetRoot: "$openehrRoot"
+                  targetAttribute: "value/magnitude_status"
+                  operator: "one of"
+                  criteria:
+                    - "<"
+                    - "<="
+                    - ">="
+                    - ">"
         - name: "kind"
           unidirectional: "fhir->openehr"
           with:
@@ -197,6 +220,29 @@ mappings:
               openehr:
                 - path: "value/type"
                   value: "0"
+
+  # NOTE: openEHR RM data_types §DV_QUANTIFIED: "~" is "approximately", which R4
+  # quantity-comparator cannot say, so such a ratio goes out as missing and never as an exact one.
+  - name: "approximate"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.dataAbsentReason"
+      openehr: "$archetype/items[at0001]"
+      type: "NONE"
+    openehrCondition:
+      targetRoot: "$archetype/items[at0001]"
+      targetAttribute: "value/magnitude_status"
+      operator: "one of"
+      criteria: "~"
+    manual:
+      - name: "unsupported"
+        fhir:
+          - path: "coding.system"
+            value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
+          - path: "coding.code"
+            value: "unsupported"
+          - path: "text"
+            value: "The record holds an approximate value, which FHIR R4 cannot express"
 
   # A ratio of two units, such as 5 mg to 100 ml, has no place in a DV_PROPORTION. No class pairs with
   # it here either, so the run refuses the report and drops no unit.
