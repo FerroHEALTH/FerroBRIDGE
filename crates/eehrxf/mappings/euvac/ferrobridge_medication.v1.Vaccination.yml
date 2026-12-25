@@ -8,11 +8,12 @@
 # administration, so no Immunization is written for it (no specification
 # governs the pairing: our own design).
 # The sequence number (at0025, "for example: vaccine sequence number") is the
-# dose number, and the territory the composition was written in is the
-# vaccination country. The vaccine, the time, the route, the sequence number
-# and the comment are the elements the profile has a place for; a run out of
-# openEHR declares every other element of the action the composition holds,
-# each one the euvac project lists as left out.
+# dose number, and the vaccination country is the one of the place the record
+# gives (CLUSTER.organisation.v1 with CLUSTER.address.v1). The vaccine and its
+# batch, the time, the route, the sequence number, the comment, the place and
+# the reason of a dose that was not given are the elements the profile has a
+# place for; a run out of openEHR declares every other element of the action
+# the composition holds, each one the euvac project lists as left out.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
