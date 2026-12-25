@@ -1,0 +1,1 @@
+- A laboratory order can be written and read over FHIR in every status R4 gives a request, such as `active` or `revoked`. Only `completed` was possible, and an order stored with another status could not be read.

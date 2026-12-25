@@ -330,6 +330,7 @@ mod consent;
 mod dose;
 mod endpoint;
 mod groups;
+mod order_status;
 mod party;
 mod queries;
 mod versions;

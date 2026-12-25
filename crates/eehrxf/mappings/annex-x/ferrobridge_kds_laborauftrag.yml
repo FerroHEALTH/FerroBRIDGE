@@ -13,7 +13,8 @@
 # lines 54, 83 and 116 write a string onto TERMINOLOGY_ID, so they name its
 # `value` here, as manual.adoc writes `defining_code/terminology_id/value`.
 # The `status` overwrite (lines 108 to 135) is the published one, over the
-# top-level `status` of the FerroBRIDGE service request stand-in.
+# top-level `status` of the FerroBRIDGE service request stand-in, with a row for
+# each code of R4 request-status where the published one has `completed` alone.
 grammar: FHIRConnect/v1.0.0
 type: extension
 metadata:
@@ -120,7 +121,91 @@ mappings:
       fhir: "$resource"
       openehr: "$archetype/protocol[at0008]/items[at0127]"
     manual:
-      - name: "categoryStatic"
+      - name: "draft"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "http://hl7.org/fhir/ValueSet/request-status"
+          - path: "defining_code/code_string"
+            value: "draft"
+          - path: "value"
+            value: "Draft"
+        fhirCondition:
+          targetRoot: "$resource"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "draft"
+        fhir:
+          - path: "status"
+            value: "draft"
+        openehrCondition:
+          targetRoot: "$archetype"
+          targetAttribute: "protocol[at0008]/items[at0127]/defining_code/code_string"
+          operator: "one of"
+          criteria: "draft"
+      - name: "active"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "http://hl7.org/fhir/ValueSet/request-status"
+          - path: "defining_code/code_string"
+            value: "active"
+          - path: "value"
+            value: "Active"
+        fhirCondition:
+          targetRoot: "$resource"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "active"
+        fhir:
+          - path: "status"
+            value: "active"
+        openehrCondition:
+          targetRoot: "$archetype"
+          targetAttribute: "protocol[at0008]/items[at0127]/defining_code/code_string"
+          operator: "one of"
+          criteria: "active"
+      - name: "on-hold"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "http://hl7.org/fhir/ValueSet/request-status"
+          - path: "defining_code/code_string"
+            value: "on-hold"
+          - path: "value"
+            value: "On Hold"
+        fhirCondition:
+          targetRoot: "$resource"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "on-hold"
+        fhir:
+          - path: "status"
+            value: "on-hold"
+        openehrCondition:
+          targetRoot: "$archetype"
+          targetAttribute: "protocol[at0008]/items[at0127]/defining_code/code_string"
+          operator: "one of"
+          criteria: "on-hold"
+      - name: "revoked"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "http://hl7.org/fhir/ValueSet/request-status"
+          - path: "defining_code/code_string"
+            value: "revoked"
+          - path: "value"
+            value: "Revoked"
+        fhirCondition:
+          targetRoot: "$resource"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "revoked"
+        fhir:
+          - path: "status"
+            value: "revoked"
+        openehrCondition:
+          targetRoot: "$archetype"
+          targetAttribute: "protocol[at0008]/items[at0127]/defining_code/code_string"
+          operator: "one of"
+          criteria: "revoked"
+      - name: "completed"
         openehr:
           - path: "defining_code/terminology_id/value"
             value: "http://hl7.org/fhir/ValueSet/request-status"
@@ -133,7 +218,6 @@ mappings:
           targetAttribute: "status"
           operator: "one of"
           criteria: "completed"
-
         fhir:
           - path: "status"
             value: "completed"
@@ -142,3 +226,45 @@ mappings:
           targetAttribute: "protocol[at0008]/items[at0127]/defining_code/code_string"
           operator: "one of"
           criteria: "completed"
+      - name: "entered-in-error"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "http://hl7.org/fhir/ValueSet/request-status"
+          - path: "defining_code/code_string"
+            value: "entered-in-error"
+          - path: "value"
+            value: "Entered in Error"
+        fhirCondition:
+          targetRoot: "$resource"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "entered-in-error"
+        fhir:
+          - path: "status"
+            value: "entered-in-error"
+        openehrCondition:
+          targetRoot: "$archetype"
+          targetAttribute: "protocol[at0008]/items[at0127]/defining_code/code_string"
+          operator: "one of"
+          criteria: "entered-in-error"
+      - name: "unknown"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "http://hl7.org/fhir/ValueSet/request-status"
+          - path: "defining_code/code_string"
+            value: "unknown"
+          - path: "value"
+            value: "Unknown"
+        fhirCondition:
+          targetRoot: "$resource"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "unknown"
+        fhir:
+          - path: "status"
+            value: "unknown"
+        openehrCondition:
+          targetRoot: "$archetype"
+          targetAttribute: "protocol[at0008]/items[at0127]/defining_code/code_string"
+          operator: "one of"
+          criteria: "unknown"
