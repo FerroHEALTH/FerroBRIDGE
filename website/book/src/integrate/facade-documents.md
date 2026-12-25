@@ -326,14 +326,16 @@ too.
 The record holds no status for a care plan: what became of it stands in the
 `ACTION`s recorded later, each of which may name the plan it carries out
 (`instruction_details`). A read asks the CDR for them in one query, and so does
-each page of a search, whatever it holds. The latest step gives the status:
+each page of a search, whatever it holds. The latest step of each of its activities gives
+the status, and a plan is over only when all of them are:
 
 | The latest step led to | `CarePlan.status` |
 |---|---|
 | initial, planned, scheduled or active | `active` |
 | postponed or suspended | `on-hold` |
 | completed | `completed` |
-| cancelled, aborted or expired | `revoked` |
+| cancelled or aborted | `revoked` |
+| expired | `unknown`: it may have been done, cancelled or never begun |
 | no step, and the plan was written through this bridge | `active` |
 | no step, and another application wrote the plan | `unknown` |
 

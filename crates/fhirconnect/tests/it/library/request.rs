@@ -81,7 +81,7 @@ fn each_state_of_the_latest_step_has_its_status() -> Result<(), Box<dyn core::er
         ("532", "completed"),
         ("528", "revoked"),
         ("531", "revoked"),
-        ("533", "revoked"),
+        ("533", "unknown"),
         ("999", "unknown"),
     ] {
         for own in [true, false] {
@@ -134,6 +134,9 @@ fn a_plan_stands_while_one_activity_does_and_an_end_wins_in_one_moment()
     assert_eq!("completed", of(vec![done.clone(), done.clone()])?);
     assert_eq!("revoked", of(vec![done.clone(), aborted])?);
     assert_eq!("unknown", of(vec![done, Later::Unknown])?);
+    let expired = after("openehr", &["533"]);
+    assert_eq!("active", of(vec![expired.clone(), Later::NoneFound])?);
+    assert_eq!("unknown", of(vec![expired, after("openehr", &["532"])])?);
     assert_eq!("completed", of(vec![after("openehr", &["245", "532"])])?);
     Ok(())
 }

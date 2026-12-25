@@ -15,11 +15,13 @@
 //! | 524 initial, 526 planned, 529 scheduled, 245 active | it stands |
 //! | 527 postponed, 530 suspended | it is on hold |
 //! | 532 completed | it is completed |
-//! | 528 cancelled, 531 aborted, 533 expired | it was ended before that |
+//! | 528 cancelled, 531 aborted | it was ended before that |
+//! | 533 expired | its time has passed, and nobody knows what became of it |
 //!
 //! The codes are the group "instruction states" of the openEHR terminology,
 //! in the sense RM EHR 1.1.0, §The Standard Instruction State Machine, gives
-//! them. No specification maps them to FHIR: our own design.
+//! them: an expired activity "may have completed, been cancelled, or never
+//! occurred". No specification maps them to FHIR: our own design.
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
@@ -125,6 +127,8 @@ pub(super) enum Became {
     Stands,
     /// It is put off for a time.
     OnHold,
+    /// Its time has passed, and how it went is not known.
+    Expired,
     /// It was ended before it was done.
     Ended,
     /// It was done.
@@ -167,7 +171,8 @@ fn state(step: &Step) -> Became {
         "524" | "526" | "529" | "245" => Became::Stands,
         "527" | "530" => Became::OnHold,
         "532" => Became::Completed,
-        "528" | "531" | "533" => Became::Ended,
+        "528" | "531" => Became::Ended,
+        "533" => Became::Expired,
         _ => Became::Unknown,
     }
 }
@@ -185,7 +190,7 @@ pub fn care_plan_to_fhir(
     standing: &Standing,
 ) -> Result<Option<Value>, MappingCodeError> {
     let status = match became(standing) {
-        Became::Unknown => "unknown",
+        Became::Unknown | Became::Expired => "unknown",
         Became::Stands => "active",
         Became::OnHold => "on-hold",
         Became::Ended => "revoked",
