@@ -422,25 +422,23 @@ mod tests {
         };
         assert!(whole(kind, &vaccination, &held));
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use fhir_types::codec::Value;
-
-    use super::Held;
-    use super::whole;
 
     /// Whether a result with a value and two components that have one is whole
     /// when `paths` reached the record.
     fn kept(paths: &[&str], values: bool) -> bool {
         let result = r#"{"resourceType":"Observation","valueString":"a",
             "component":[{"valueString":"b"},{"code":{}},{"valueString":"c"}]}"#;
+        let kind = kind_of("Observation").expect("a kind");
         let held = Held {
             paths: paths.to_vec(),
-            values,
+            values: if values {
+                BTreeSet::from(["value", "component.value"])
+            } else {
+                BTreeSet::new()
+            },
         };
-        whole(&serde_json::from_str::<Value>(result).expect("JSON"), &held)
+        let result = serde_json::from_str::<Value>(result).expect("JSON");
+        whole(kind, &result, &held)
     }
 
     #[test]
