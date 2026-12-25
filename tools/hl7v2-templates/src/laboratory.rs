@@ -9,9 +9,11 @@
 //! specification governs which archetypes a laboratory report uses: our own
 //! design, on the published archetypes of the CKM.
 
-use openehr_its::opt14_writer::{ArchetypeUse, SlotFill, TemplateDefinition};
+use openehr_its::opt14_writer::{ArchetypeUse, Narrowing, SlotFill, TemplateDefinition};
 
-use crate::parts::{About, MEDIA_FILE, TEXTS, between, coded_or_text, placed, using, valued};
+use crate::parts::{
+    About, MEDIA_FILE, TEXTS, between, coded_or_text, copied, named, placed, using, valued,
+};
 
 /// The report: its id and its status.
 const REPORT: &str = "openEHR-EHR-COMPOSITION.report-result.v1";
@@ -51,10 +53,33 @@ const VALUES: [&str; 11] = [
 ];
 
 /// One result: its value of any class above, its method and its device.
+///
+/// A result has one value, or several that each say so: no condition of a
+/// mapping counts, so a reader tells the two apart by the name. A reference
+/// range in words has no element of its own in the archetype, so it is a comment
+/// with that name and never one of the laboratory's.
 fn analyte() -> ArchetypeUse {
     let mut analyte = using(ANALYTE);
     analyte.narrowings = vec![
+        copied(
+            "/items[at0001]",
+            "Analyte result (one of several)",
+            None,
+            vec![valued("/", &VALUES)],
+        ),
+        copied(
+            "/items[at0003]",
+            "Reference range",
+            Some(between(0, 1)),
+            Vec::new(),
+        ),
+        Narrowing::Occurrences {
+            path: "/items[at0001]".to_owned(),
+            occurrences: between(0, 1),
+        },
+        named("/items[at0003]", "Comment"),
         valued("/items[at0001]", &VALUES),
+        named("/items[at0001]", "Analyte result"),
         valued("/items[at0028]", &TEXTS),
         coded_or_text("/items[at0024]"),
         coded_or_text("/items[at0004]"),

@@ -53,20 +53,22 @@ mappings:
   - name: "value"
     with:
       fhir: "$resource.value"
-      openehr: "$archetype/items[at0001]"
+      openehr: "$archetype/items[at0001 and name/value='Analyte result']"
     fhirCondition:
       targetRoot: "$resource"
       targetAttribute: "value.as(Ratio)"
       operator: "empty"
     openehrCondition:
-      targetRoot: "$archetype/items[at0001]"
+      targetRoot: "$archetype/items[at0001 and name/value='Analyte result']"
       targetAttribute: "value/numerator"
       operator: "empty"
     followedBy:
       mappings:
         # NOTE: openEHR RM data_types §DV_ORDERED: `normal_range` is the one normal range of the
-        # quantity, and R4 Observation.referenceRange.type assumes the normal range when absent.
+        # quantity, and R4 Observation.referenceRange.type assumes the normal range when absent. R4
+        # counts both ends of a Range in, so the face marks a range whose one limit is outside it.
         - name: "quantityRange"
+          unidirectional: "fhir->openehr"
           with:
             fhir: "$resource.value.as(Quantity)"
             openehr: "$openehrRoot"
@@ -91,6 +93,45 @@ mappings:
                       with:
                         fhir: "high"
                         openehr: "value/normal_range/upper"
+                    - name: "limitExcluded"
+                      with:
+                        fhir: "$fhirRoot"
+                        openehr: "$openehrRoot"
+                        type: "NONE"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "extension('https://ferrobridge.eu/fhir/StructureDefinition/limit-excluded').value"
+                        operator: "not empty"
+                      followedBy:
+                        mappings:
+                          - name: "above"
+                            with:
+                              fhir: "$fhirRoot"
+                              openehr: "$openehrRoot"
+                              type: "NONE"
+                            fhirCondition:
+                              targetRoot: "$fhirRoot"
+                              targetAttribute: "low"
+                              operator: "not empty"
+                            manual:
+                              - name: "lowExcluded"
+                                openehr:
+                                  - path: "value/normal_range/lower_included"
+                                    value: "false"
+                          - name: "below"
+                            with:
+                              fhir: "$fhirRoot"
+                              openehr: "$openehrRoot"
+                              type: "NONE"
+                            fhirCondition:
+                              targetRoot: "$fhirRoot"
+                              targetAttribute: "high"
+                              operator: "not empty"
+                            manual:
+                              - name: "highExcluded"
+                                openehr:
+                                  - path: "value/normal_range/upper_included"
+                                    value: "false"
               # NOTE: openEHR RM data_types §DV_ORDERED: `normal_status` is a code of the openEHR code set
               # normal_statuses, whose codes are those HL7 has for the same flags. The flag as sent is in
               # at0004.
@@ -142,16 +183,180 @@ mappings:
                                     value: "openehr_normal_statuses"
 
   # NOTE: the v2-to-FHIR guide writes each value of a repeated OBX-5 as a component with the name of
-  # the result itself, and the archetype takes the result element any number of times.
+  # the result itself. No condition of FHIRconnect counts, so the template gives each of several
+  # values a name of its own, and a reader never takes one of them for the only one.
   - name: "furtherValue"
-    unidirectional: "fhir->openehr"
     with:
-      fhir: "$resource.component.value"
-      openehr: "$archetype/items[at0001]"
+      fhir: "$resource.component"
+      openehr: "$archetype/items[at0001 and name/value='Analyte result (one of several)']"
+      type: "NONE"
     fhirCondition:
       targetRoot: "$resource"
       targetAttribute: "value"
       operator: "empty"
+    followedBy:
+      mappings:
+        - name: "furtherName"
+          unidirectional: "openehr->fhir"
+          with:
+            fhir: "code"
+            openehr: "$archetype/items[at0024]"
+        - name: "furtherAnswer"
+          with:
+            fhir: "value"
+            openehr: "$openehrRoot"
+          fhirCondition:
+            targetRoot: "$fhirRoot"
+            targetAttribute: "value.as(Ratio)"
+            operator: "empty"
+          openehrCondition:
+            targetRoot: "$openehrRoot"
+            targetAttribute: "value/numerator"
+            operator: "empty"
+        - name: "furtherRatio"
+          with:
+            fhir: "value.as(Ratio)"
+            openehr: "$openehrRoot"
+            type: "NONE"
+          fhirCondition:
+            targetRoot: "$fhirRoot"
+            targetAttributes:
+              - "value.as(Ratio).numerator.unit"
+              - "value.as(Ratio).denominator.unit"
+              - "value.as(Ratio).denominator.comparator"
+            operator: "empty"
+          openehrCondition:
+            targetRoot: "$openehrRoot"
+            targetAttribute: "value/numerator"
+            operator: "not empty"
+          followedBy:
+            mappings:
+              - name: "numerator"
+                with:
+                  fhir: "numerator.value"
+                  openehr: "value/numerator"
+              - name: "denominator"
+                with:
+                  fhir: "denominator.value"
+                  openehr: "value/denominator"
+              - name: "bound"
+                with:
+                  fhir: "numerator.comparator"
+                  openehr: "value/magnitude_status"
+              - name: "kind"
+                unidirectional: "fhir->openehr"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$openehrRoot"
+                manual:
+                  - name: "ratio"
+                    openehr:
+                      - path: "value/type"
+                        value: "0"
+        # A ratio of two units has no class here either, so the run refuses it as `ratioOfUnits`.
+        - name: "furtherRatioOfUnits"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "value"
+            openehr: "$openehrRoot"
+          fhirCondition:
+            targetRoot: "$fhirRoot"
+            targetAttributes:
+              - "value.as(Ratio).numerator.unit"
+              - "value.as(Ratio).denominator.unit"
+              - "value.as(Ratio).denominator.comparator"
+            operator: "not empty"
+        - name: "furtherAbsent"
+          with:
+            fhir: "dataAbsentReason.coding"
+            openehr: "$openehrRoot"
+            type: "NONE"
+          openehrCondition:
+            targetRoot: "$openehrRoot"
+            targetAttribute: "null_flavour"
+            operator: "not empty"
+          followedBy:
+            mappings:
+              - name: "code"
+                with:
+                  fhir: "code"
+                  openehr: "null_flavour"
+              - name: "system"
+                unidirectional: "openehr->fhir"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$openehrRoot"
+                  type: "NONE"
+                manual:
+                  - name: "dataAbsentReason"
+                    fhir:
+                      - path: "system"
+                        value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
+        - name: "furtherRange"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "value.as(Quantity)"
+            openehr: "$openehrRoot"
+            type: "NONE"
+          followedBy:
+            mappings:
+              - name: "range"
+                with:
+                  fhir: "$resource.referenceRange"
+                  openehr: "$openehrRoot"
+                fhirCondition:
+                  targetRoot: "$resource.referenceRange"
+                  targetAttribute: "type"
+                  operator: "empty"
+                followedBy:
+                  mappings:
+                    - name: "low"
+                      with:
+                        fhir: "low"
+                        openehr: "value/normal_range/lower"
+                    - name: "high"
+                      with:
+                        fhir: "high"
+                        openehr: "value/normal_range/upper"
+                    - name: "limitExcluded"
+                      with:
+                        fhir: "$fhirRoot"
+                        openehr: "$openehrRoot"
+                        type: "NONE"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "extension('https://ferrobridge.eu/fhir/StructureDefinition/limit-excluded').value"
+                        operator: "not empty"
+                      followedBy:
+                        mappings:
+                          - name: "above"
+                            with:
+                              fhir: "$fhirRoot"
+                              openehr: "$openehrRoot"
+                              type: "NONE"
+                            fhirCondition:
+                              targetRoot: "$fhirRoot"
+                              targetAttribute: "low"
+                              operator: "not empty"
+                            manual:
+                              - name: "lowExcluded"
+                                openehr:
+                                  - path: "value/normal_range/lower_included"
+                                    value: "false"
+                          - name: "below"
+                            with:
+                              fhir: "$fhirRoot"
+                              openehr: "$openehrRoot"
+                              type: "NONE"
+                            fhirCondition:
+                              targetRoot: "$fhirRoot"
+                              targetAttribute: "high"
+                              operator: "not empty"
+                            manual:
+                              - name: "highExcluded"
+                                openehr:
+                                  - path: "value/normal_range/upper_included"
+                                    value: "false"
 
   # NOTE: FHIRconnect DV_PROPORTION.adoc pairs the two numbers of a Ratio and leaves `type` to a
   # manual; RM data_types PROPORTION_KIND: 0 is pk_ratio, "numerator and denominator may be any
@@ -159,7 +364,7 @@ mappings:
   - name: "ratio"
     with:
       fhir: "$resource.value.as(Ratio)"
-      openehr: "$archetype/items[at0001]"
+      openehr: "$archetype/items[at0001 and name/value='Analyte result']"
       type: "NONE"
     fhirCondition:
       targetRoot: "$resource.value.as(Ratio)"
@@ -169,7 +374,7 @@ mappings:
         - "denominator.comparator"
       operator: "empty"
     openehrCondition:
-      targetRoot: "$archetype/items[at0001]"
+      targetRoot: "$archetype/items[at0001 and name/value='Analyte result']"
       targetAttribute: "value/numerator"
       operator: "not empty"
     followedBy:
@@ -204,7 +409,7 @@ mappings:
     unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.value"
-      openehr: "$archetype/items[at0001]"
+      openehr: "$archetype/items[at0001 and name/value='Analyte result']"
     fhirCondition:
       targetRoot: "$resource"
       targetAttributes:
@@ -217,14 +422,14 @@ mappings:
   - name: "absent"
     with:
       fhir: "$resource.dataAbsentReason.coding"
-      openehr: "$archetype/items[at0001]"
+      openehr: "$archetype/items[at0001 and name/value='Analyte result']"
       type: "NONE"
     fhirCondition:
       targetRoot: "$resource"
       targetAttribute: "value"
       operator: "empty"
     openehrCondition:
-      targetRoot: "$archetype/items[at0001]"
+      targetRoot: "$archetype/items[at0001 and name/value='Analyte result']"
       targetAttribute: "null_flavour"
       operator: "not empty"
     followedBy:
@@ -245,39 +450,37 @@ mappings:
                 - path: "system"
                   value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
 
-  # A range of two limits is the normal range of the value. One in any other form stays the text the
-  # sender wrote, and so does one of a single limit: "<5" leaves 5 out, and R4 Range counts it in.
-  # at0004 occurs once and holds the flag.
+  # The words of a range as the sender wrote them: a comment of the template's own name, for the
+  # archetype has no element for them and at0004 says whether the result is within the range. A
+  # range of numbers is the normal range of the value as well.
   - name: "rangeText"
     unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.referenceRange.text"
-      openehr: "$archetype/items[at0003]"
-    fhirCondition:
-      targetRoot: "$resource.referenceRange"
-      targetAttribute: "low"
-      operator: "empty"
+      openehr: "$archetype/items[at0003 and name/value='Reference range']"
 
-  - name: "rangeFromLow"
-    unidirectional: "fhir->openehr"
+  # Going out, the bounds and the words are one range, so a reader sees that "<5.0" leaves 5.0 out.
+  # Several values have the one range of their result, which its words say.
+  - name: "rangeOut"
+    unidirectional: "openehr->fhir"
     with:
       fhir: "$resource.referenceRange"
       openehr: "$archetype"
       type: "NONE"
-    fhirCondition:
-      targetRoot: "$resource.referenceRange"
-      targetAttribute: "low"
-      operator: "not empty"
     followedBy:
       mappings:
-        - name: "text"
+        - name: "low"
+          with:
+            fhir: "low"
+            openehr: "items[at0001 and name/value='Analyte result']/value/normal_range/lower"
+        - name: "high"
+          with:
+            fhir: "high"
+            openehr: "items[at0001 and name/value='Analyte result']/value/normal_range/upper"
+        - name: "words"
           with:
             fhir: "text"
-            openehr: "items[at0003]"
-          fhirCondition:
-            targetRoot: "$resource.referenceRange"
-            targetAttribute: "high"
-            operator: "empty"
+            openehr: "items[at0003 and name/value='Reference range']"
 
   - name: "flag"
     with:
@@ -292,7 +495,7 @@ mappings:
   - name: "comment"
     with:
       fhir: "$resource.note.text"
-      openehr: "$archetype/items[at0003]"
+      openehr: "$archetype/items[at0003 and name/value='Comment']"
 
   # NOTE: at0006 is when the result "was issued for the recorded 'Result status'", which is issued.
   - name: "issued"

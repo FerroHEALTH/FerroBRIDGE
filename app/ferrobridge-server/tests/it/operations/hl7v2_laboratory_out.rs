@@ -242,3 +242,161 @@ fn a_titre_stands_in_its_report_beside_the_other_results() -> Result<(), Box<dyn
     assert_eq!(sent, names, "every result of the report comes back");
     Ok(())
 }
+
+/// A range the face reads from OBX-7: its words, and its limit in mmol/L where
+/// it is a number, marked where the limit is outside the range.
+fn range(words: &str, limit: Option<(&str, f64, bool)>) -> Value {
+    let mut range = json!({"text": words});
+    if let Some((side, number, included)) = limit {
+        range[side] = quantity(number, "mmol/L");
+        if !included {
+            range["extension"] = json!([{
+                "url": "https://ferrobridge.eu/fhir/StructureDefinition/limit-excluded",
+                "valueBoolean": true}]);
+        }
+    }
+    range
+}
+
+#[test]
+fn a_range_in_words_comes_back_as_the_range_and_never_as_the_comment() -> Result<(), Box<dyn Error>>
+{
+    let remark = "Sample slightly haemolytic";
+    let number = |range: Value| {
+        json!({"valueQuantity": quantity(5.0, "mmol/L"), "referenceRange": [range],
+            "note": [{"text": remark}]})
+    };
+    let mut wrong = Vec::new();
+    for (sent, words, limit) in [
+        (
+            number(range("<5.0", Some(("high", 5.0, false)))),
+            "<5.0",
+            Some(("high", 5.0)),
+        ),
+        (
+            number(range("<=5.0", Some(("high", 5.0, true)))),
+            "<=5.0",
+            Some(("high", 5.0)),
+        ),
+        (
+            number(range(">60", Some(("low", 60.0, false)))),
+            ">60",
+            Some(("low", 60.0)),
+        ),
+        (number(range("see report", None)), "see report", None),
+        (
+            json!({"valueString": "4.85", "referenceRange": [range("3.5-5.0", None)],
+                "note": [{"text": remark}]}),
+            "3.5-5.0",
+            None,
+        ),
+    ] {
+        let read = read_back(&[result("2339-0", "Synthetic", sent)])?;
+        let one = read.first().ok_or("the result comes back")?;
+        let mut wanted = vec![
+            ("/referenceRange/0/text", json!(words)),
+            ("/note/0/text", json!(remark)),
+        ];
+        match limit {
+            Some(("high", number)) => wanted.push(("/referenceRange/0/high/value", json!(number))),
+            Some((_, number)) => wanted.push(("/referenceRange/0/low/value", json!(number))),
+            None => {}
+        }
+        wrong.extend(differs(one, &wanted));
+        for (element, count) in [("referenceRange", 1), ("note", 1)] {
+            if one[element].as_array().map(Vec::len) != Some(count) {
+                wrong.push(format!("{words}: not one {element}: {one}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+#[test]
+fn several_answers_come_back_as_the_components_they_were() -> Result<(), Box<dyn Error>> {
+    let answer = |value: Value| {
+        let mut component = json!({"code": {"coding": [{"system": "http://loinc.org",
+            "code": "2339-0", "display": "Synthetic"}]}});
+        if let (Some(component), Value::Object(value)) = (component.as_object_mut(), value) {
+            component.extend(value);
+        }
+        component
+    };
+    let coded = |code: &str| {
+        answer(
+            json!({"valueCodeableConcept": {"coding": [{"system": "http://snomed.info/sct",
+            "code": code, "display": "Synthetic answer"}]}}),
+        )
+    };
+    let number = |value: f64| answer(json!({"valueQuantity": quantity(value, "mmol/L")}));
+    let absent = answer(json!({"dataAbsentReason": {"coding": [{"code": "error",
+        "system": "http://terminology.hl7.org/CodeSystem/data-absent-reason"}]}}));
+    let mut wrong = Vec::new();
+    for (name, answers, wanted) in [
+        (
+            "two codes",
+            vec![coded("1111111"), coded("2222222")],
+            vec![
+                (
+                    "/component/0/valueCodeableConcept/coding/0/code",
+                    json!("1111111"),
+                ),
+                (
+                    "/component/1/valueCodeableConcept/coding/0/code",
+                    json!("2222222"),
+                ),
+                ("/component/0/code/coding/0/code", json!("2339-0")),
+                ("/component/1/code/coding/0/code", json!("2339-0")),
+            ],
+        ),
+        (
+            "two numbers",
+            vec![number(5.1), number(5.3)],
+            vec![
+                ("/component/0/valueQuantity/value", json!(5.1)),
+                ("/component/0/valueQuantity/unit", json!("mmol/L")),
+                ("/component/1/valueQuantity/value", json!(5.3)),
+            ],
+        ),
+        (
+            "one of two absent",
+            vec![number(5.1), absent],
+            vec![
+                ("/component/0/valueQuantity/value", json!(5.1)),
+                (
+                    "/component/1/dataAbsentReason/coding/0/code",
+                    json!("error"),
+                ),
+            ],
+        ),
+        (
+            "one alone",
+            vec![number(5.1)],
+            vec![("/component/0/valueQuantity/value", json!(5.1))],
+        ),
+    ] {
+        let count = answers.len();
+        let sent = json!({"component": answers, "referenceRange": [{"text": "see report"}]});
+        let read = read_back(&[result("2339-0", "Synthetic", sent)])?;
+        let one = read.first().ok_or("the result comes back")?;
+        wrong.extend(
+            differs(one, &wanted)
+                .into_iter()
+                .chain(differs(
+                    one,
+                    &[("/referenceRange/0/text", json!("see report"))],
+                ))
+                .map(|what| format!("{name}: {what}")),
+        );
+        if one["component"].as_array().map(Vec::len) != Some(count)
+            || one
+                .as_object()
+                .is_some_and(|one| one.keys().any(|key| key.starts_with("value")))
+        {
+            wrong.push(format!("{name}: not {count} components alone: {one}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}

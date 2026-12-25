@@ -40,7 +40,7 @@ const TEMPLATE_ID: &str = "ferrobridge_laboratory_report.v1.0.0";
 const PROFILE: &str = "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-report";
 
 /// A final OBR of the filler number `filler`, with the composer the CDR needs.
-fn order(filler: &str) -> String {
+pub(super) fn order(filler: &str) -> String {
     format!(
         "OBR|1|PLACED-1|{filler}|PANEL^Synthetic panel^L|||20260925120000+0200|||||||||DR-1^Doctor^Dana^^^^^^NORTHLAB|||||||||F"
     )
@@ -79,12 +79,12 @@ struct Analyte {
     value: (f64, String),
     /// The two ends of its normal range.
     range: (Option<f64>, Option<f64>),
-    /// Its comment.
-    comment: Option<String>,
+    /// Its range in the words of the sender.
+    words: Option<String>,
 }
 
 /// Collects the objects below `node` whose archetype node id is `id`.
-fn nodes<'a>(node: &'a Value, id: &str, found: &mut Vec<&'a Value>) {
+pub(super) fn nodes<'a>(node: &'a Value, id: &str, found: &mut Vec<&'a Value>) {
     match node {
         Value::Object(object) => {
             if object.get("archetype_node_id").and_then(Value::as_str) == Some(id) {
@@ -108,10 +108,10 @@ fn analytes(composition: &Value) -> Result<Vec<Analyte>, Box<dyn Error>> {
     found
         .into_iter()
         .map(|analyte| {
-            let (mut names, mut values, mut comments) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut names, mut values, mut texts) = (Vec::new(), Vec::new(), Vec::new());
             nodes(analyte, "at0024", &mut names);
             nodes(analyte, "at0001", &mut values);
-            nodes(analyte, "at0003", &mut comments);
+            nodes(analyte, "at0003", &mut texts);
             let ([name], [value]) = (names.as_slice(), values.as_slice()) else {
                 return Err(format!("an analyte has one name and one result: {analyte}").into());
             };
@@ -126,7 +126,10 @@ fn analytes(composition: &Value) -> Result<Vec<Analyte>, Box<dyn Error>> {
                         number("/value/normal_range/lower/magnitude"),
                         number("/value/normal_range/upper/magnitude"),
                     ),
-                    comment: comments.first().and_then(|node| word(node, "/value/value")),
+                    words: texts
+                        .iter()
+                        .find(|node| node["name"]["value"] == "Reference range")
+                        .and_then(|node| word(node, "/value/value")),
                 })
                 .ok_or_else(|| format!("an analyte lost a part: {analyte}").into())
         })
@@ -145,7 +148,7 @@ fn filler(composition: &Value) -> Option<&str> {
 
 /// The compositions the CDR receives of an ORU^R01 of `orders`, which the face
 /// answers `AA` over the shipped set.
-async fn stored(orders: &[String]) -> Result<Vec<Value>, Box<dyn Error>> {
+pub(super) async fn stored(orders: &[String]) -> Result<Vec<Value>, Box<dyn Error>> {
     let mut lane = face_settings(true);
     lane.source()["profiles"] = serde_json::json!({ "DiagnosticReport": PROFILE });
     let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
@@ -194,27 +197,33 @@ async fn two_orders_become_two_reports_each_with_its_own_results() -> Result<(),
         .iter()
         .map(|report| Ok((filler(report), analytes(report)?)))
         .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
-    let analyte = |code: &str, value, unit: &str, range, comment: Option<&str>| Analyte {
+    let analyte = |code: &str, value, unit: &str, range, words: &str| Analyte {
         code: String::from(code),
         value: (value, String::from(unit)),
         range,
-        comment: comment.map(String::from),
+        words: Some(String::from(words)),
     };
     assert_eq!(
         vec![
             (
                 Some("FILLED-1"),
                 vec![
-                    analyte("1111-1", 5.4, "mmol/L", (Some(3.5), Some(5.6)), None),
-                    analyte("2222-2", 13.1, "g/dL", (Some(12.0), Some(16.0)), None),
+                    analyte("1111-1", 5.4, "mmol/L", (Some(3.5), Some(5.6)), "3.5-5.6"),
+                    analyte("2222-2", 13.1, "g/dL", (Some(12.0), Some(16.0)), "12-16"),
                 ]
             ),
             (
                 Some("FILLED-2"),
                 vec![
-                    analyte("3333-3", 140.0, "mmol/L", (Some(135.0), Some(145.0)), None),
-                    analyte("4444-4", 71.0, "mL/min", (Some(60.0), None), Some(">60")),
-                    analyte("5555-5", 0.2, "mg/L", (None, None), Some("see report")),
+                    analyte(
+                        "3333-3",
+                        140.0,
+                        "mmol/L",
+                        (Some(135.0), Some(145.0)),
+                        "135-145"
+                    ),
+                    analyte("4444-4", 71.0, "mL/min", (Some(60.0), None), ">60"),
+                    analyte("5555-5", 0.2, "mg/L", (None, None), "see report"),
                 ]
             ),
         ],

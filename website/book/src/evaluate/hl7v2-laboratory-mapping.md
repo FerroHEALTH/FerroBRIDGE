@@ -33,8 +33,9 @@ Knowledge Manager.
 | The status of the report (OBR-25) | Overall test status |
 | The specimen (SPM) | Specimen detail |
 | The name of a result (OBX-3) | Analyte name |
-| Its value, bound and unit (OBX-5, OBX-6) | Analyte result, once for each value of a repeated OBX-5 |
-| Its range (OBX-7) | The normal range of the value, for a range of numbers such as `3.5-5.6`, `<5` or `>60`. A range of one limit also stands in the comment as the sender wrote it, since `<5` leaves 5 out. Any other text, such as `see report`, stands in the comment alone |
+| Its value, bound and unit (OBX-5, OBX-6) | Analyte result. A repeated OBX-5 gives one element for each value, each named "Analyte result (one of several)" |
+| Its range (OBX-7) | The words of the sender, in a comment element named "Reference range". Beside a number, a range of numbers such as `3.5-5.6`, `<5` or `>60` is also the normal range of the value, and `<5` leaves 5 out where `<=5` counts it in |
+| The laboratory's comment on it (NTE) | Comment |
 | Its flag (OBX-8) | Reference range guidance, as the sender wrote it, and the normal status of the value for the flags openEHR has too (`HHH` to `LLL`, and `N`) |
 | Its status (OBX-11) | Result status |
 | Its method (OBX-17) | Test method |
@@ -81,6 +82,14 @@ FROM EHR e CONTAINS COMPOSITION c
 WHERE e/ehr_id/value = $ehr_id
 ```
 
+Two things to know when you write your own query:
+
+- A result with several answers gives a row for each of them. To take only results with
+  one answer, name the element: `a/items[at0001 and name/value='Analyte result']`.
+- `a/items[at0003]` finds the laboratory's comments and the range in words. Name the one
+  you want: `a/items[at0003 and name/value='Comment']` or
+  `a/items[at0003 and name/value='Reference range']`.
+
 ## Reading a result over FHIR
 
 A report goes out as the `DiagnosticReport` it came in as, and each result as an
@@ -92,7 +101,10 @@ its report. The search is on the report, and `_include` brings its results:
 GET [base]/DiagnosticReport?patient=Patient/[id]&_include=DiagnosticReport:result
 ```
 
-A titre goes out as `valueRatio`, with its bound on the numerator.
+A titre goes out as `valueRatio`, with its bound on the numerator. A result with
+several answers has a `component` for each. The range is one `referenceRange` with the
+sender's words as its `text`, and with `low` and `high` beside a single number. R4 counts
+both ends in, so the words say that `<5` leaves 5 out.
 
 ## What it does not carry
 

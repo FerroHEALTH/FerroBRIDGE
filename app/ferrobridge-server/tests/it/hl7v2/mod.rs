@@ -846,6 +846,7 @@ mod proofs;
 mod registry;
 mod relay;
 mod repeats;
+mod ranges;
 mod reports;
 mod routes;
 mod tables;
