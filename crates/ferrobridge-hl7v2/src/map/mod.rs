@@ -96,11 +96,6 @@ pub enum Outcome {
         /// Where.
         at: Location,
     },
-    /// A number its sender gave no unit (OBX-6), written as one of the unit `1`.
-    UnitlessNumber {
-        /// Where the unit would be.
-        at: Location,
-    },
     /// A valued component no row of the data type map names.
     UnmappedComponent {
         /// Where.
@@ -617,7 +612,6 @@ impl Outcome {
             Self::Supplemented { .. } => "supplemented",
             Self::UnmappedSegment { .. } => "unmapped-segment",
             Self::UnmappedField { .. } => "unmapped-field",
-            Self::UnitlessNumber { .. } => "unitless-number",
             Self::UnmappedComponent { .. } => "unmapped-component",
             Self::NarrativeCondition { .. } => "narrative-condition",
             Self::UnsupportedCondition { .. } => "unsupported-condition",

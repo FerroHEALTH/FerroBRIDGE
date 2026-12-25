@@ -331,7 +331,7 @@ async fn a_note_and_the_name_of_a_code_are_kept_whole() {
 }
 
 /// The `valueQuantity` of the one Observation of `result`, as JSON.
-async fn quantity_of(result: &str) -> (String, Vec<&'static str>) {
+async fn quantity_of(result: &str) -> String {
     let mapped = run("2.5.1", &[result], support::shipped()).await;
     assert_eq!(lost(&mapped), Vec::<String>::new(), "{result}");
     let held = resources(mapped.bundle(), "Observation")
@@ -339,23 +339,7 @@ async fn quantity_of(result: &str) -> (String, Vec<&'static str>) {
         .next()
         .and_then(|observation| observation.get("valueQuantity"))
         .expect("a quantity");
-    let kinds = mapped.counts().into_keys().collect();
-    (serde_json::to_string(held).expect("JSON"), kinds)
-}
-
-// NOTE: FHIRconnect `DV_QUANTITY.adoc` §Primitives writes `1` for a number that has no unit, which
-// is UCUM's unity.
-#[tokio::test]
-async fn a_number_without_a_unit_has_the_unit_one_and_is_counted() {
-    let (held, kinds) = quantity_of("OBX|1|NM|6301-6^INR^LN||2.4||||||F").await;
-    assert_eq!(
-        held,
-        r#"{"code":"1","system":"http://unitsofmeasure.org","value":2.4}"#
-    );
-    assert!(kinds.contains(&"unitless-number"), "{kinds:?}");
-    let (held, kinds) = quantity_of("OBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L|||||F").await;
-    assert!(held.contains(r#""code":"mmol/L""#), "{held}");
-    assert!(!kinds.contains(&"unitless-number"), "{kinds:?}");
+    serde_json::to_string(held).expect("JSON")
 }
 
 #[tokio::test]
@@ -366,7 +350,7 @@ async fn a_number_with_its_bound_in_a_numeric_field_keeps_the_bound() {
         (">=250", ">=", "250"),
     ] {
         let result = format!("OBX|1|NM|1988-5^CRP^LN||{sent}|mg/L|||||F");
-        let (held, _) = quantity_of(&result).await;
+        let held = quantity_of(&result).await;
         assert!(
             held.contains(&format!(r#""comparator":"{comparator}""#)),
             "{sent}: {held}"

@@ -258,17 +258,15 @@ async fn a_report_holds_the_specimen_of_its_own_order() -> Result<(), Box<dyn Er
     Ok(())
 }
 
-// Three ways laboratories send a value that is no plain number with its unit: no unit (HL7 v2.5.1
-// §7.4.2.6 asks one of a continuous scale alone), a bound in a numeric field, and a number as text.
+// Two ways laboratories send a value that is no plain number: a bound in a numeric field, and a
+// number as text.
 #[tokio::test]
-async fn a_value_without_a_unit_with_a_bound_or_as_text_reaches_the_record_whole()
--> Result<(), Box<dyn Error>> {
+async fn a_value_with_a_bound_or_as_text_reaches_the_record_whole() -> Result<(), Box<dyn Error>> {
     let when = "|||||F|||20260925130000+0200";
     let reports = stored(&[
         order("FILLED-1"),
-        format!("OBX|1|NM|6301-6^INR^LN||2.4|{when}"),
-        format!("OBX|2|NM|1988-5^CRP^LN||<5|mg/L{when}"),
-        format!("OBX|3|ST|2093-3^Cholesterol^LN||4.85|mmol/L{when}"),
+        format!("OBX|1|NM|1988-5^CRP^LN||<5|mg/L{when}"),
+        format!("OBX|2|ST|2093-3^Cholesterol^LN||4.85|mmol/L{when}"),
     ])
     .await?;
     let [report] = reports.as_slice() else {
@@ -281,18 +279,9 @@ async fn a_value_without_a_unit_with_a_bound_or_as_text_reaches_the_record_whole
         .filter(|result| result["_type"] == "ELEMENT")
         .map(|result| &result["value"])
         .collect();
-    let [inr, crp, cholesterol] = values.as_slice() else {
-        return Err(format!("{} values, not three: {report}", values.len()).into());
+    let [crp, cholesterol] = values.as_slice() else {
+        return Err(format!("{} values, not two: {report}", values.len()).into());
     };
-    assert_eq!(
-        (Some(2.4), Some("1"), None),
-        (
-            inr["magnitude"].as_f64(),
-            inr["units"].as_str(),
-            inr["magnitude_status"].as_str()
-        ),
-        "{inr}"
-    );
     assert_eq!(
         (Some(5.0), Some("mg/L"), Some("<")),
         (

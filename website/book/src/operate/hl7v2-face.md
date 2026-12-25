@@ -788,14 +788,10 @@ controls.
 | The sender writes | The record holds |
 |---|---|
 | A number with a unit (`NM`, OBX-6) | A quantity |
-| A number without a unit, such as an INR | A quantity of the unit `1`. HL7 v2.5.1 §7.4.2.6 asks a unit of every value on a continuous scale, so a number without one is on none. FHIRconnect prescribes the `1` |
+| A number without a unit | Nothing yet: the message is refused (#3055) |
 | A bound in a numeric field, such as `<5` | A quantity with the bound |
 | A text (`ST`, `TX`, `FT`) with a unit | The text with the unit after it, such as `4.85 mmol/L` |
 | Any other value with a unit | The value. The unit is counted as `unmapped-field` |
-
-A sender that leaves out a unit it should have sent gives a number that says less
-than it means. The dry run counts each number without a unit as `unitless-number`,
-so you can see which tests those are before you connect the sender.
 
 ### Results that belong together
 
