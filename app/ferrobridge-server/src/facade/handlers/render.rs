@@ -763,10 +763,10 @@ mod tests {
         let ehr = EhrId::new("bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f11").expect("a legal ehr_id");
         let version = ObjectVersionId::new("8849182c-82ad-4088-a07f-48ead4180515::ferroehr::2")
             .expect("a legal version id");
-        let bare: url::Url = "http://cdr.invalid/openehr/v1"
+        let slashless: url::Url = "http://cdr.invalid/openehr/v1"
             .parse()
             .expect("a legal base");
-        for base in [base, bare] {
+        for base in [base, slashless] {
             let built = composition_url(&base, &ehr, &version).expect("the URL builds");
             assert_eq!(
                 "http://cdr.invalid/openehr/v1/ehr/bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f11/composition/8849182c-82ad-4088-a07f-48ead4180515::ferroehr::2",
