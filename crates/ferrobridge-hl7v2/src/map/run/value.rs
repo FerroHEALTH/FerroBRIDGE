@@ -9,13 +9,12 @@ use std::collections::BTreeSet;
 use fhir_types::codec::Value;
 
 use crate::map::convert;
-use crate::map::maps::{Assignment, Map, Row};
+use crate::map::maps::{Assignment, Kind, Map, MappedVia, Row};
 use crate::map::notation::{Label, Step, Target};
 use crate::map::run::datum::Datum;
 use crate::map::run::write::resolve_path;
 use crate::map::run::{Base, Pending, Run, Scope, TEMPORAL_SOURCES, TEMPORAL_TARGETS, concatenate};
 use crate::map::{MapError, Outcome, RowRef};
-use crate::parse::Location;
 
 impl<'a> Run<'a> {
     /// Applies one row whose condition holds to a valued `datum`.
