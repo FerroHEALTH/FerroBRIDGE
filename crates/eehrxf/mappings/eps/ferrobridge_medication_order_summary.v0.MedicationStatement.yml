@@ -146,12 +146,13 @@ mappings:
           operator: "one of"
           criteria: "at0027"
 
-  # No R4 code says "Obsolete", so the record's word stands beside `stopped`.
+  # No R4 code says "Obsolete", so the record's word, without the archetype's own code, stands beside
+  # `stopped`.
   - name: "obsoleteInWords"
     unidirectional: "openEHR->fhir"
     with:
       fhir: "$resource.statusReason.text"
-      openehr: "$archetype/items[at0001]"
+      openehr: "$archetype/items[at0001]/value/value"
     openehrCondition:
       targetRoot: "$archetype"
       targetAttribute: "items[at0001]/defining_code/code_string"

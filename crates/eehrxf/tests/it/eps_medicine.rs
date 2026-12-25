@@ -155,8 +155,6 @@ fn an_action_with_no_step_goes_by_its_state() -> Result<(), Box<dyn Error>> {
         ("530", "on-hold"),
         ("531", "stopped"),
         ("532", "unknown"),
-        ("524", "unknown"),
-        ("533", "unknown"),
     ] {
         let waiting = action("at0145", state, "Prescription awaiting authorisation");
         assert_eq!(status, statement(&waiting)?["status"], "at0145 in {state}");
@@ -169,6 +167,22 @@ fn an_action_with_no_step_goes_by_its_state() -> Result<(), Box<dyn Error>> {
             status,
             statement(&bare.to_string())?["status"],
             "no step in {state}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn an_action_in_a_state_the_archetype_has_not_is_refused() -> Result<(), Box<dyn Error>> {
+    // `ACTION.medication.v1` constrains `current_state` to 245 and 526 to 532.
+    for state in ["524", "533"] {
+        let waiting = action("at0145", state, "Prescription awaiting authorisation");
+        let refusal = statement(&waiting)
+            .err()
+            .ok_or("a state outside the archetype is refused")?;
+        assert!(
+            format!("{refusal:?}").contains("ism_transition/current_state"),
+            "{state}: {refusal:?}"
         );
     }
     Ok(())

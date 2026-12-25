@@ -255,12 +255,13 @@ mappings:
       openehr: "$archetype/description[at0017]/items[at0021]"
 
   # Where the code says less than the step, the step stands beside it in the record's own words: a dose
-  # omitted is `not-taken` for that dose, and the course may go on.
+  # omitted is `not-taken` for that dose, and the course may go on. The row reads the words alone: the
+  # code is one of the archetype's own, and `status` has said what it means.
   - name: "stepInWords"
     unidirectional: "openEHR->fhir"
     with:
       fhir: "$resource.statusReason.text"
-      openehr: "$archetype/ism_transition/careflow_step"
+      openehr: "$archetype/ism_transition/careflow_step/value"
     openehrCondition:
       targetRoot: "$archetype"
       targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
