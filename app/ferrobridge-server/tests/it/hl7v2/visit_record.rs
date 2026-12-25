@@ -19,8 +19,10 @@ use ferrobridge_operator_api::sources::{Kind, Write};
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::{Facade, Settings, programs};
+use ferrobridge_server::hl7v2::visit::encounter::DEATH;
 use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::store::MemoryStore;
+use ferrobridge_server::identity::visit::{Issuer, VisitKey};
 use ferrobridge_server::inbound::store::InboxStore;
 use ferrobridge_server::sources::Routes;
 use ferrobridge_server::terminology::Translator;
@@ -49,6 +51,8 @@ struct Hospital {
     _answering: (wiremock::MockServer, wiremock::MockServer),
     /// The face.
     serving: Serving,
+    /// The facade over the CDR, which reads a visit back as FHIR.
+    facade: Arc<Facade>,
 }
 
 /// One ADT message about the visit `VISIT-1`, its times on 25 September 2026.
@@ -132,12 +136,13 @@ impl Hospital {
         let inbox = InboxStore::new(store.pool().clone()).with_seal(store.seal().cloned());
         let routes: Arc<dyn Routes> = sources;
         let wiring = (lane.listeners, routes, Some(inbox), None);
-        let serving = Serving::start_routed(facade, wiring, None).await?;
+        let serving = Serving::start_routed(Arc::clone(&facade), wiring, None).await?;
         Ok(Some(Self {
             cdr,
             _state: Box::new((postgres, store, secrets)),
             _answering: (pix, names),
             serving,
+            facade,
         }))
     }
 
@@ -246,6 +251,27 @@ impl Hospital {
         Ok(history["items"].as_array().ok_or("the items")?.len())
     }
 
+    /// Returns the visit as an R4 `Encounter`, read through the facade.
+    async fn encounter(&self) -> Result<Value, Box<dyn Error>> {
+        let store = self.facade.store();
+        let sender = Issuer::Sender {
+            application: "ADT",
+            facility: "NORTHLAB",
+        };
+        let visit = store
+            .visit_of(&VisitKey::of(store, sender, "VISIT-1"))
+            .await?;
+        let id = visit
+            .and_then(|visit| visit.record.encounter)
+            .ok_or("a stored visit")?;
+        let request = axum::http::Request::get(format!("/fhir/Encounter/{id}"))
+            .body(axum::body::Body::empty())?;
+        let app = crate::facade_e2e::app(&self.facade);
+        let (status, encounter) = crate::facade_e2e::call(app, request).await?;
+        assert_eq!(axum::http::StatusCode::OK, status, "{encounter}");
+        Ok(encounter)
+    }
+
     /// Returns the one standing composition with the number of its version.
     async fn visit(&self) -> Result<(String, Value), Box<dyn Error>> {
         let mut found = self.compositions().await?;
@@ -329,6 +355,19 @@ async fn a_stay_is_one_composition_with_a_version_for_each_change() -> Result<()
         .map(|death| &death["value"]["value"])
         .collect();
     assert_eq!(vec![&json!("2026-09-25T11:55:00+02:00")], times);
+    let encounter = hospital.encounter().await?;
+    assert_eq!(json!("finished"), encounter["status"]);
+    assert_eq!(
+        json!({
+            "start": "2026-09-25T08:45:00+02:00",
+            "end": "2026-09-25T12:00:00+02:00",
+        }),
+        encounter["period"]
+    );
+    assert_eq!(
+        json!([{"url": DEATH, "valueDateTime": "2026-09-25T11:55:00+02:00"}]),
+        encounter["extension"]
+    );
 
     let back = Adt {
         event: "A13",
@@ -342,6 +381,12 @@ async fn a_stay_is_one_composition_with_a_version_for_each_change() -> Result<()
     let (version, composition) = hospital.visit().await?;
     assert_eq!("4", version);
     assert_eq!(Value::Null, composition["context"]["end_time"]);
+    let encounter = hospital.encounter().await?;
+    assert_eq!(json!("in-progress"), encounter["status"]);
+    assert_eq!(
+        json!({"start": "2026-09-25T08:45:00+02:00"}),
+        encounter["period"]
+    );
     assert_eq!(
         4,
         hospital.versions(&composition).await?,
