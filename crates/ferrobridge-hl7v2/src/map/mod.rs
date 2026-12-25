@@ -572,6 +572,19 @@ pub enum Outcome {
         /// The `uri` of each registration.
         systems: Vec<String>,
     },
+    /// A code system the message names by a short name or an OID, which none or
+    /// more than one code system `NamingSystem` on the terminology server
+    /// registers, so the system is written as it was sent.
+    CodeSystemUnresolved {
+        /// Where.
+        at: Location,
+        /// The row.
+        row: RowRef,
+        /// The name the message gives the code system.
+        system: String,
+        /// The `uri` of each registration, none when there is none.
+        systems: Vec<String>,
+    },
 }
 
 impl Outcome {
@@ -627,6 +640,7 @@ impl Outcome {
             Self::EntryUnwritable { .. } => "entry-unwritable",
             Self::Unregistered { .. } => "unregistered",
             Self::RegistryAmbiguous { .. } => "registry-ambiguous",
+            Self::CodeSystemUnresolved { .. } => "code-system-unresolved",
         }
     }
 }
@@ -671,11 +685,11 @@ pub enum MapError {
         /// created none.
         dropped: Option<Box<Outcome>>,
     },
-    /// The terminology server refused the identifier registry search for an
-    /// assigning authority or could not be reached.
-    #[error("the identifier registry search for the assigning authority {authority} failed")]
+    /// The terminology server refused the registry search for an assigning
+    /// authority or a code system, or could not be reached.
+    #[error("the registry search for {authority} failed")]
     Registry {
-        /// The assigning authority searched.
+        /// The assigning authority or the code system searched.
         authority: String,
         /// The cause, with the upstream status and body.
         #[source]

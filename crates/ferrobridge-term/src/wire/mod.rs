@@ -366,15 +366,16 @@ pub(crate) fn search_total(version: WireVersion, body: &str) -> Result<u32, Body
     dispatch!(version, search_total(body))
 }
 
-/// Returns the `uri` of every identifier `NamingSystem` the `searchset`
-/// `body` carries under the unique id `value`.
+/// Returns the `uri` of every `NamingSystem` of `kind` the `searchset` `body`
+/// carries under the unique id `value`.
 #[cfg(feature = "client")]
-pub(crate) fn identifier_systems(
+pub(crate) fn systems(
     version: WireVersion,
     body: &str,
+    kind: &str,
     value: &str,
 ) -> Result<Vec<String>, BodyError> {
-    dispatch!(version, identifier_systems(body, value))
+    dispatch!(version, systems(body, kind, value))
 }
 
 /// Returns the page of value sets the `searchset` `body` answered at `url`

@@ -318,6 +318,10 @@ impl<'a> Run<'a> {
                 row: reference.clone(),
             });
         }
+        if self.names_code_system(leaf) {
+            self.code_system(text, leaf, at, reference);
+            return Ok(());
+        }
         let zoned = temporal && source_type != "TM" && target_type != "date";
         let text = if zoned {
             let (completed, occurrence) = self.zones.complete(text);

@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The terminology server a run translates and resolves on, with the
-//! assigning authorities it has resolved held across messages.
+//! assigning authorities and the code systems it has resolved held across
+//! messages.
 //!
 //! The identifier registry search
 //! (`GET [base]/NamingSystem?kind=identifier&value=<authority>`,
 //! <https://hl7.org/fhir/R4/namingsystem.html#search>) answers the same way
-//! for an authority until the server's registrations change, so a steady
+//! for an authority, and with `kind=codesystem` for a code system, until the server's registrations change, so a steady
 //! feed from one sender would otherwise send it again on every message. Each
 //! answer is held for a max age, 10 minutes unless
 //! [`Terminology::with_max_age`] sets another, and at most 4096 authorities
@@ -20,6 +21,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use ferrobridge_term::client::Client;
+
+/// What a name of a message is searched as on the `NamingSystem` registry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Registry {
+    /// An assigning authority.
+    Identifier,
+    /// A code system.
+    CodeSystem,
+}
 
 /// A terminology client with the assigning authorities it resolved.
 ///
@@ -88,15 +98,29 @@ impl Terminology {
         self.authorities.max_age
     }
 
-    /// Returns the systems held for `authority`, when they were resolved
-    /// within the max age.
-    pub(super) fn held(&self, authority: &str) -> Option<Vec<String>> {
-        self.authorities.held(authority, Instant::now())
-    }
-
-    /// Holds `systems` as the resolution of `authority`, resolved now.
-    pub(super) fn hold(&self, authority: &str, systems: &[String]) {
-        self.authorities.hold(authority, systems, Instant::now());
+    /// Returns the systems `registry` holds under `name`, from the resolution
+    /// held within the max age or by a search of the server, which is then
+    /// held, with whether it searched.
+    ///
+    /// # Errors
+    ///
+    /// Returns the client's error when the server refuses the search or cannot
+    /// be reached, and holds nothing.
+    pub(super) async fn systems(
+        &self,
+        registry: Registry,
+        name: &str,
+    ) -> Result<(Vec<String>, bool), ferrobridge_term::error::Error> {
+        let key = (registry, name.to_owned());
+        if let Some(held) = self.authorities.held(&key, Instant::now()) {
+            return Ok((held, false));
+        }
+        let systems = match registry {
+            Registry::Identifier => self.client.identifier_systems(name).await?,
+            Registry::CodeSystem => self.client.code_systems(name).await?,
+        };
+        self.authorities.hold(key, &systems, Instant::now());
+        Ok((systems, true))
     }
 }
 
@@ -105,10 +129,10 @@ impl Terminology {
 struct Authorities {
     max_age: Duration,
     capacity: NonZeroUsize,
-    held: Mutex<BTreeMap<String, Resolution>>,
+    held: Mutex<BTreeMap<(Registry, String), Resolution>>,
 }
 
-/// One authority's systems: one, none, or more than one.
+/// The systems of one name: one, none, or more than one.
 #[derive(Debug)]
 struct Resolution {
     systems: Vec<String>,
@@ -128,34 +152,34 @@ impl Authorities {
         now.saturating_duration_since(resolution.answered) < self.max_age
     }
 
-    fn held(&self, authority: &str, now: Instant) -> Option<Vec<String>> {
+    fn held(&self, name: &(Registry, String), now: Instant) -> Option<Vec<String>> {
         // A poisoned lock leaves the map whole, since no write panics part
         // way, so the cache keeps serving it.
         let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-        held.get(authority)
+        held.get(name)
             .filter(|resolution| self.fresh(resolution, now))
             .map(|resolution| resolution.systems.clone())
     }
 
-    fn hold(&self, authority: &str, systems: &[String], now: Instant) {
+    fn hold(&self, name: (Registry, String), systems: &[String], now: Instant) {
         if self.max_age.is_zero() {
             return;
         }
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-        if !held.contains_key(authority) && held.len() >= self.capacity.get() {
+        if !held.contains_key(&name) && held.len() >= self.capacity.get() {
             held.retain(|_, resolution| self.fresh(resolution, now));
             if held.len() >= self.capacity.get() {
                 let stalest = held
                     .iter()
                     .min_by_key(|(_, resolution)| resolution.answered)
-                    .map(|(authority, _)| authority.clone());
+                    .map(|(name, _)| name.clone());
                 if let Some(stalest) = stalest {
                     held.remove(&stalest);
                 }
             }
         }
         held.insert(
-            authority.to_owned(),
+            name,
             Resolution {
                 systems: systems.to_vec(),
                 answered: now,
@@ -172,29 +196,42 @@ mod tests {
         vec![system.to_owned()]
     }
 
+    fn named(name: &str) -> (Registry, String) {
+        (Registry::Identifier, name.to_owned())
+    }
+
+    #[test]
+    fn a_code_system_and_an_authority_of_one_name_are_two_resolutions() {
+        let authorities = Authorities::new(Duration::from_secs(60), Terminology::CAPACITY);
+        let now = Instant::now();
+        authorities.hold(named("LN"), &systems("urn:a"), now);
+        let code_system = (Registry::CodeSystem, "LN".to_owned());
+        assert_eq!(None, authorities.held(&code_system, now));
+    }
+
     #[test]
     fn a_resolution_is_held_for_the_max_age_and_no_longer() {
         let authorities = Authorities::new(Duration::from_secs(60), Terminology::CAPACITY);
         let start = Instant::now();
-        authorities.hold("NORTHHOSP", &systems("urn:a"), start);
+        authorities.hold(named("NORTHHOSP"), &systems("urn:a"), start);
         let within = start + Duration::from_secs(59);
         assert_eq!(
             Some(systems("urn:a")),
-            authorities.held("NORTHHOSP", within)
+            authorities.held(&named("NORTHHOSP"), within)
         );
         let after = start + Duration::from_secs(60);
-        assert_eq!(None, authorities.held("NORTHHOSP", after));
+        assert_eq!(None, authorities.held(&named("NORTHHOSP"), after));
     }
 
     #[test]
     fn none_and_several_systems_are_held_like_one() {
         let authorities = Authorities::new(Duration::from_secs(60), Terminology::CAPACITY);
         let now = Instant::now();
-        authorities.hold("NONE", &[], now);
+        authorities.hold(named("NONE"), &[], now);
         let two = vec!["urn:a".to_owned(), "urn:b".to_owned()];
-        authorities.hold("TWO", &two, now);
-        assert_eq!(Some(Vec::new()), authorities.held("NONE", now));
-        assert_eq!(Some(two), authorities.held("TWO", now));
+        authorities.hold(named("TWO"), &two, now);
+        assert_eq!(Some(Vec::new()), authorities.held(&named("NONE"), now));
+        assert_eq!(Some(two), authorities.held(&named("TWO"), now));
     }
 
     #[test]
@@ -202,18 +239,30 @@ mod tests {
         let capacity = NonZeroUsize::new(2).expect("two");
         let authorities = Authorities::new(Duration::from_secs(60), capacity);
         let start = Instant::now();
-        authorities.hold("A", &systems("urn:a"), start);
-        authorities.hold("B", &systems("urn:b"), start + Duration::from_secs(10));
+        authorities.hold(named("A"), &systems("urn:a"), start);
+        authorities.hold(
+            named("B"),
+            &systems("urn:b"),
+            start + Duration::from_secs(10),
+        );
         let later = start + Duration::from_secs(20);
-        authorities.hold("C", &systems("urn:c"), later);
-        assert_eq!(None, authorities.held("A", later), "the stalest left out");
-        assert!(authorities.held("B", later).is_some());
-        assert!(authorities.held("C", later).is_some());
+        authorities.hold(named("C"), &systems("urn:c"), later);
+        assert_eq!(
+            None,
+            authorities.held(&named("A"), later),
+            "the stalest left out"
+        );
+        assert!(authorities.held(&named("B"), later).is_some());
+        assert!(authorities.held(&named("C"), later).is_some());
         let expired = start + Duration::from_secs(75);
-        authorities.hold("D", &systems("urn:d"), expired);
-        assert_eq!(None, authorities.held("B", expired), "B expired first");
-        assert!(authorities.held("C", expired).is_some());
-        assert!(authorities.held("D", expired).is_some());
+        authorities.hold(named("D"), &systems("urn:d"), expired);
+        assert_eq!(
+            None,
+            authorities.held(&named("B"), expired),
+            "B expired first"
+        );
+        assert!(authorities.held(&named("C"), expired).is_some());
+        assert!(authorities.held(&named("D"), expired).is_some());
         assert_eq!(2, authorities.held.lock().expect("a lock").len());
     }
 
@@ -221,8 +270,8 @@ mod tests {
     fn a_zero_max_age_holds_nothing() {
         let authorities = Authorities::new(Duration::ZERO, Terminology::CAPACITY);
         let now = Instant::now();
-        authorities.hold("A", &systems("urn:a"), now);
-        assert_eq!(None, authorities.held("A", now));
+        authorities.hold(named("A"), &systems("urn:a"), now);
+        assert_eq!(None, authorities.held(&named("A"), now));
         assert!(authorities.held.lock().expect("a lock").is_empty());
     }
 }

@@ -37,10 +37,10 @@ the generator's inputs, in the guide's own shape.
 
 FerroBRIDGE's structure corrections (#256) are ConceptMaps under
 `tools/fhir-codegen/overrides/hl7.fhir.uv.v2mappings/`, generated into
-`map::generated::overrides`; its value corrections are the FHIR package under
-`terminology/hl7v2-values/`, which an operator loads into the terminology
-server beside the guide's package, and whose headers are generated into
-`map::generated::table::VALUES`. `Maps::corrected` loads both over the guide;
+`map::generated::overrides`; the two table maps it corrected are under
+`tools/fhir-codegen/overrides/tables/` and served by FerroTERM's image, and the
+five it writes HL7 v2 through are the FHIR package `terminology/hl7v2-values/`.
+The headers of all seven are generated into `map::generated::table::VALUES`. `Maps::corrected` loads both over the guide;
 `Maps::guide` is the guide alone. A correction with the id or url of a guide
 map replaces it, and `Map::origin` records which it is; the run counts each
 correction it uses once per message as `supplemented`. The generator refuses
@@ -265,7 +265,7 @@ against the generated structures, the ACK codes on the wire against a plain
 `TcpStream` sender, and the interpreter over the generated maps with the
 table values answered by a `wiremock` terminology stub (`tests/it/tables.rs`,
 `support::terminology`) that answers `$translate`, alone or in a `batch`, `reverse` included, from the
-table maps of the guide package and of the value package. The bundles and outcome lists are reviewed `insta`
+table maps of the guide package, the corrected ones and the value package. The bundles and outcome lists are reviewed `insta`
 snapshots. Every fixture is synthetic (`tests/it/fixtures.rs`); the one
 exception is the guide's own MDM^T02 sample pair under
 `vendor/v2-to-fhir/samples/`, mapped against its Bundle in
