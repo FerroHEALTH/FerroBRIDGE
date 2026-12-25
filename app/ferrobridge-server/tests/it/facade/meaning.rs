@@ -200,8 +200,7 @@ async fn a_time_in_words_does_not_keep_the_diagnosis_out() -> Result<(), Box<dyn
     let harness = harness().await;
     mount_ehr(&harness.cdr).await;
     mount_create(&harness.cdr, VERSION_ONE, &harness.composition()).await;
-    let mut resource = with("onsetString", serde_json::json!("in childhood"));
-    resource["abatementString"] = serde_json::json!("around April");
+    let resource = with("onsetString", serde_json::json!("in childhood"));
     let (status, body) = call(
         harness.app(),
         Request::post("/fhir/Condition")
@@ -211,9 +210,13 @@ async fn a_time_in_words_does_not_keep_the_diagnosis_out() -> Result<(), Box<dyn
     )
     .await?;
     assert_eq!(StatusCode::CREATED, status, "{body}");
-    for path in ["Condition.onset", "Condition.abatement"] {
-        let issue = naming(&body, path).ok_or("the element is named")?;
-        assert_eq!(Some("warning"), issue["severity"].as_str(), "{body}");
-    }
+    let issue = naming(&body, "Condition.onset").ok_or("the element is named")?;
+    assert_eq!(Some("warning"), issue["severity"].as_str(), "{body}");
+
+    // With no status beside it, the abatement alone says that the illness has ended.
+    let ended = with("abatementString", serde_json::json!("around April"));
+    let (status, body) = call(harness.app(), post_condition(&ended)).await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    assert!(naming(&body, "Condition.abatement").is_some(), "{body}");
     Ok(())
 }

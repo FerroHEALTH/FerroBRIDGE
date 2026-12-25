@@ -34,7 +34,8 @@ use crate::resolve::program::mapping::Method;
 ///
 /// `Condition.abatement[x]` is left out: that an illness has ended is what
 /// `clinicalStatus` says, a modifier, and a time in words ("in childhood") must
-/// not keep the diagnosis itself out of the record.
+/// not keep the diagnosis itself out of the record. It weighs only where no
+/// `clinicalStatus` says so, which R4 invariant `con-4` asks for.
 const ABOUT: [(&str, &[&str]); 16] = [
     ("AllergyIntolerance", &["code"]),
     (
@@ -265,7 +266,13 @@ impl Walk<'_> {
             return;
         };
         let top = path == name;
-        let dated = members.iter().any(|(key, _)| key.starts_with("occurrence"));
+        let states = |name: &str| members.iter().any(|(key, _)| key.starts_with(name));
+        // One element stands for another: a request that names no time to act is dated by its
+        // making, and an illness with no status has ended when an abatement says so.
+        let alone = |key: &str| {
+            key == "authoredOn" && !states("occurrence")
+                || key.starts_with("abatement") && !states("clinicalStatus")
+        };
         for (key, value) in members {
             if top && APART.contains(&key.as_str()) {
                 continue;
@@ -285,8 +292,7 @@ impl Walk<'_> {
             for (item, at) in items {
                 let start = found.len();
                 self.element(item, (name, &member), &at, found);
-                // The time a request was made is the one it states when it names no time to act.
-                if top && key == "authoredOn" && !dated {
+                if top && alone(key) {
                     for missing in found.iter_mut().skip(start) {
                         missing.weight = Weight::Meaning;
                     }
@@ -498,9 +504,19 @@ pub(super) mod tests {
             ],
             paths(&found(
                 r#"{"resourceType":"Condition","code":{"text":"Asthma"},
+                    "clinicalStatus":{"coding":[{"code":"resolved"}]},
                     "onsetString":"in childhood","abatementString":"around April"}"#,
-                &["Condition.code"],
+                &["Condition.code", "Condition.clinicalStatus"],
             ))
+        );
+        assert_eq!(
+            vec![(Weight::Meaning, "Condition.abatement")],
+            paths(&found(
+                r#"{"resourceType":"Condition","code":{"text":"Asthma"},
+                    "abatementString":"around April"}"#,
+                &["Condition.code"],
+            )),
+            "nothing else says that the illness has ended"
         );
         let request = |due: &str| {
             format!(

@@ -144,7 +144,7 @@ When an illness began or ended may be told in words (`onsetString`,
 `abatementString`, an age or a range). The record holds a date there, so the
 diagnosis is stored and the answer names the element, whose words are not in the
 record. That the illness has ended is in `clinicalStatus`, which is kept or
-refused.
+refused; an abatement sent without one refuses the write when it is lost.
 
 A mapping of your own has to say where a status goes, `active` and `final`
 included. Map it to a node of the template, or write its one value back with a
