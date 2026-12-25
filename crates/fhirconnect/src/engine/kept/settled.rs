@@ -16,6 +16,7 @@ use super::contained;
 use super::covers;
 use super::local;
 use crate::resolve::program::Program;
+use crate::resolve::program::manual::Manual;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::mapping::Method;
 use crate::resolve::program::target::FhirTarget;
@@ -67,7 +68,7 @@ fn targets(mappings: &[Mapping], found: &mut Vec<String>) {
         if let Some(target) = mapping.fhir() {
             push(target, whole);
         }
-        for written in mapping.manual().iter().flat_map(|entry| entry.fhir()) {
+        for written in mapping.manual().iter().flat_map(Manual::fhir) {
             if let Target::Fhir(target) = written.target() {
                 push(target, true);
             }
