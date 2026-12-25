@@ -51,12 +51,16 @@ readonly CONDITION_PROFILE=http://hl7.eu/fhir/base/StructureDefinition/condition
 readonly WAIT=60
 
 # The laboratory results in FerroEHR, as any application asks for them: the time
-# of the specimen, the code and its system, the value and the unit.
+# of the specimen, the code and its system, the value and the unit, the two ends
+# of the normal range and the normal status.
 readonly RESULTS_QUERY="SELECT o/data[at0001]/events[at0002]/time/value AS time,
   a/items[at0024]/value/defining_code/code_string AS code,
   a/items[at0024]/value/defining_code/terminology_id/value AS system,
   a/items[at0001]/value/magnitude AS value,
-  a/items[at0001]/value/units AS unit
+  a/items[at0001]/value/units AS unit,
+  a/items[at0001]/value/normal_range/lower/magnitude AS low,
+  a/items[at0001]/value/normal_range/upper/magnitude AS high,
+  a/items[at0001]/value/normal_status/code_string AS normal_status
 FROM EHR e CONTAINS COMPOSITION c
   CONTAINS OBSERVATION o[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]
   CONTAINS CLUSTER a[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]"
@@ -448,7 +452,7 @@ lane_laboratory() {
   patient_has_one_record || { say "FerroEHR does not hold one record for the patient"; return 1; }
   aql "$RESULTS_QUERY" || return 1
   say "  $(jq -c .rows "$WORK/answer")"
-  jq -e '[.rows[] | del(.[2])] == [["2026-12-01T10:00:00+01:00", "2345-7", 5.4, "mmol/L"]]' "$WORK/answer" >/dev/null && return 0
+  jq -e '[.rows[] | del(.[2])] == [["2026-12-01T10:00:00+01:00", "2345-7", 5.4, "mmol/L", 3.9, 5.8, "N"]]' "$WORK/answer" >/dev/null && return 0
   tell_compositions
   return 1
 }
