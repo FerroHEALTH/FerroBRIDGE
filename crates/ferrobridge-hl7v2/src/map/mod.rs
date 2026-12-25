@@ -605,6 +605,8 @@ impl Outcome {
                 .location()
                 .map_or_else(|| String::from("MSH[1]"), ToString::to_string),
             Self::BaseTyped { at, .. }
+            | Self::CodeNeeded { at, .. }
+            | Self::CodeSystemUnresolved { at, .. }
             | Self::ComponentsDropped { at, .. }
             | Self::DatatypeAmbiguous { at, .. }
             | Self::DatatypeConflict { at, .. }
@@ -658,6 +660,9 @@ impl Outcome {
 
     /// Returns whether something of the message did not reach the Bundle,
     /// `false` for an outcome that only tells how the run carried it.
+    ///
+    /// A code without a translation is kept as sent, so what is lost with one
+    /// has an outcome of its own ([`Self::CodeNeeded`], [`Self::MissingRequired`]).
     #[must_use]
     pub const fn is_loss(&self) -> bool {
         !matches!(
@@ -678,6 +683,8 @@ impl Outcome {
                 | Self::BaseTyped { .. }
                 | Self::GroupPath { .. }
                 | Self::GroupRenamed { .. }
+                | Self::Untranslated { .. }
+                | Self::CodeSystemUnresolved { .. }
         )
     }
 
