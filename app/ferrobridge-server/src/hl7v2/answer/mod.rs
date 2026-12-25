@@ -29,9 +29,10 @@ use crate::hl7v2::number::{self, Why};
 use crate::hl7v2::origin::OtherSpecimen;
 use crate::hl7v2::times;
 use crate::hl7v2::vaccination;
-use crate::hl7v2::visit::plan::Refusal;
-use crate::hl7v2::visit::read::Unreadable;
 use crate::hl7v2::visit::stored;
+
+mod vaccinations;
+mod visits;
 
 /// How one parsed message settled.
 #[derive(Debug)]
@@ -292,7 +293,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::Time(fault) => of_times(fault),
         Settled::Registering => of_registration(None),
         Settled::RegistrationParked(reason) => of_registration(Some(reason)),
-        Settled::Visit(fault) => of_visit(fault),
+        Settled::Visit(fault) => visits::of_visit(fault),
         Settled::Unidentified(unidentified) => one(
             Code::Error,
             Some((unidentified.segment, unidentified.field)),
@@ -302,7 +303,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::Undomained => undomained(),
         Settled::Processing(id) => of_processing(id.as_deref()),
         Settled::Specimen(specimen) => of_specimen(specimen),
-        Settled::Vaccination(changed) => of_vaccination(*changed),
+        Settled::Vaccination(changed) => vaccinations::of_vaccination(*changed),
         Settled::Unkeyed => one(
             Code::Error,
             Some(("MSH", 10)),
@@ -432,14 +433,18 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             "document-event-not-taken",
             "the message changes, replaces, cancels or announces a document, and this receiver stores a new document alone (MDM^T02): bring the record up to date by hand",
         )),
-        Settled::Visit(fault) => reason_of_visit(fault),
+        Settled::Visit(fault) => visits::reason_of_visit(fault),
         Settled::Lost(_) => Some((
             "value-lost",
             "the message holds a value or a code this receiver cannot store, so nothing of it is stored",
         )),
         Settled::Vaccination(changed) => Some(match changed.change {
-            vaccination::Change::Update => ("vaccination-changed", VACCINATION_CHANGED),
-            vaccination::Change::Delete => ("vaccination-deleted", VACCINATION_DELETED),
+            vaccination::Change::Update => {
+                ("vaccination-changed", vaccinations::VACCINATION_CHANGED)
+            }
+            vaccination::Change::Delete => {
+                ("vaccination-deleted", vaccinations::VACCINATION_DELETED)
+            }
         }),
         Settled::Refused(refused) => match refused.cause()? {
             Cause::NumberReused => Some((
@@ -626,32 +631,6 @@ fn of_specimen(specimen: &OtherSpecimen) -> (Code, Vec<Error>) {
     )
 }
 
-/// What a person has to do about a changed vaccination.
-const VACCINATION_CHANGED: &str = "the sender changes a vaccination it sent before, and the record still holds it as it was: correct the record by hand";
-
-/// What a person has to do about a deleted vaccination.
-const VACCINATION_DELETED: &str = "the sender deletes a vaccination it sent before, and the record still holds it: correct the record by hand";
-
-/// Returns the answer to a message with `changed`, an RXA that changes or
-/// deletes a vaccination sent before.
-fn of_vaccination(changed: vaccination::Changed) -> (Code, Vec<Error>) {
-    let (segment, sequence, field) = changed.at();
-    let text = match changed.change {
-        vaccination::Change::Update => VACCINATION_CHANGED,
-        vaccination::Change::Delete => VACCINATION_DELETED,
-    };
-    let location = Location::segment(segment, sequence).with_field(field);
-    (
-        Code::Error,
-        vec![Error {
-            severity: Severity::Error,
-            location: Some(location),
-            code: ErrorCode::Application,
-            text: String::from(text),
-        }],
-    )
-}
-
 /// Returns the acknowledgment `code` with one `ERR` of `error` and `text`, at
 /// the field `(segment, field)` of the segment's first occurrence when one is
 /// named.
@@ -790,58 +769,6 @@ pub(super) fn left_aside(at: Location, why: &str) -> Error {
         location: Some(at),
         code: ErrorCode::Application,
         text: String::from(why),
-    }
-}
-
-/// Returns the answer to a message whose visit is not stored: `AR` when it is
-/// to be sent again as it is, and else `AE` at the field at fault.
-fn of_visit(fault: &stored::Fault) -> (Code, Vec<Error>) {
-    let (code, at) = match fault {
-        stored::Fault::Contended | stored::Fault::State(_) => (Code::Reject, None),
-        stored::Fault::Record(refused) => return of_refusal(refused),
-        stored::Fault::Unreadable(Unreadable::Unordered) => (Code::Error, Some(("EVN", 2))),
-        stored::Fault::Unreadable(Unreadable::Time { segment, field }) => {
-            (Code::Error, Some((*segment, *field)))
-        }
-        stored::Fault::Refused(Refusal::Unknown | Refusal::Unstarted) => {
-            (Code::Error, Some(("PV1", 44)))
-        }
-        stored::Fault::Refused(Refusal::Cancelled | Refusal::ChangedSince)
-        | stored::Fault::Gone
-        | stored::Fault::OtherPatient => (Code::Error, Some(("PV1", 19))),
-    };
-    one(code, at, ErrorCode::Application, fault.to_string())
-}
-
-/// Returns the reason a message whose visit is not stored enters the failures
-/// queue with.
-fn reason_of_visit(fault: &stored::Fault) -> Option<(&'static str, &'static str)> {
-    match fault {
-        stored::Fault::Unreadable(_) | stored::Fault::Refused(Refusal::Unstarted) => Some((
-            "visit-time-missing",
-            "the message does not say when its visit began, ended or changed: complete it at the sender and send it again",
-        )),
-        stored::Fault::Refused(Refusal::Unknown) => Some((
-            "visit-unknown",
-            "the bridge holds no visit of this number, and the message does not say when it began: send the admission first",
-        )),
-        stored::Fault::Refused(Refusal::Cancelled) => Some((
-            "visit-cancelled",
-            "the visit was cancelled before this message: send the admission again if it did take place",
-        )),
-        stored::Fault::Refused(Refusal::ChangedSince) => Some((
-            "visit-changed-since",
-            "the message cancels a visit that a later message changed: check at the sender whether the visit took place",
-        )),
-        stored::Fault::Gone => Some((
-            "visit-not-in-record",
-            "the visit was removed from the record after it was stored: enter the change by hand",
-        )),
-        stored::Fault::OtherPatient => Some((
-            "visit-of-another-patient",
-            "the visit of this number is stored for another patient: check the patient at the sender",
-        )),
-        stored::Fault::Contended | stored::Fault::State(_) | stored::Fault::Record(_) => None,
     }
 }
 
