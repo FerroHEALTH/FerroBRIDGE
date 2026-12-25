@@ -3315,9 +3315,9 @@ dependencies = [
 
 [[package]]
 name = "ihe-iti"
-version = "0.45.3"
+version = "0.45.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dfba319891d0e6bb12518937a54976587ca8317e494ee731db11d47af13e2c0c"
+checksum = "76a9a7a05eb0324368a73c090f9c0af48d386eb55f15011744b5066379c752ed"
 dependencies = [
  "ferrohealth-smart",
  "fhir-search",
