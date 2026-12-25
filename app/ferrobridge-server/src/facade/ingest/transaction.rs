@@ -174,7 +174,7 @@ fn distinct(mapped: &[Mapped], sources: &[Option<SourceVersion>]) -> Result<(), 
 pub(super) fn committable<P>(
     partition: &mut Partition<P>,
     provenance: &Provenance,
-    results: (&[Value], &std::collections::BTreeSet<usize>),
+    results: (&[Value], &BTreeSet<usize>),
 ) -> Result<(P, Vec<Option<SourceVersion>>), Refused> {
     let subject = partition.one_subject()?;
     super::results::kept(provenance, results, &partition.mapped)?;
