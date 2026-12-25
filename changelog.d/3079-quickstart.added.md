@@ -1,0 +1,3 @@
+- **An HL7 v2 quickstart.** `compose.quickstart.yaml`, an overlay of `compose.yaml`, starts FerroBRIDGE with the released FerroEHR, FerroPIX and FerroTERM on one machine. [Your first HL7 v2 message](https://ferrobridge.eu/docs/tutorials/first-hl7v2-message.html) registers a patient, sends a laboratory result and reads it back from the record and as FHIR. CI runs the commands of that page, and a release without the result is not tagged.
+- A laboratory report that came in over HL7 v2 is found over FHIR: `DiagnosticReport` by `patient`, `code` and `date`, with its results through `_include=DiagnosticReport:result`.
+- The example in the header of `compose.yaml` names `hl7v2-laboratory` beside `annex-x`. A site that added `[hl7v2]` to it stored no result.
