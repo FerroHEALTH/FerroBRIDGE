@@ -32,6 +32,7 @@ use fhir_types::r4::primitives::Code;
 use fhir_types::r4::resource::Resource;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::library::Library;
+use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::terminology::Terminology;
 use fhirconnect::operations::TO_FHIR;
@@ -235,10 +236,12 @@ async fn toopenehr_direct_answer(
 }
 
 /// Returns the seams a run maps through: the mapping library, `terminology`
-/// and the lane's demographics.
+/// and the lane's demographics. The request carries every resource it has,
+/// so a reference to one outside it is named and passed over.
 fn seams<'run>(lane: &'run OperationsLane, terminology: &'run dyn Terminology) -> Seams<'run> {
     Seams::default()
         .with_functions(&Library)
+        .with_references(&NoReferences)
         .with_terminology(terminology)
         .with_demographics(lane.demographics())
 }

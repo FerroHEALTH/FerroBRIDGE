@@ -24,6 +24,7 @@ use core::fmt;
 use fhir_types::codec::Value;
 use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
 
+use crate::engine::arrival::Arrival;
 use crate::engine::lens::Fallback;
 use crate::engine::lens::term_mapping::Cause;
 use crate::engine::lens::term_mapping::Withheld;
@@ -42,6 +43,7 @@ pub struct Outcome<T> {
     consumed: Vec<String>,
     subject: Vec<SubjectIdentifier>,
     reads: Vec<Location>,
+    arrived: Vec<Arrival>,
 }
 
 impl<T> Outcome<T> {
@@ -55,6 +57,7 @@ impl<T> Outcome<T> {
             consumed: Vec::new(),
             subject: Vec::new(),
             reads: Vec::new(),
+            arrived: Vec::new(),
         }
     }
 
@@ -68,6 +71,7 @@ impl<T> Outcome<T> {
             consumed: Vec::new(),
             subject: Vec::new(),
             reads: Vec::new(),
+            arrived: Vec::new(),
         }
     }
 
@@ -112,6 +116,25 @@ impl<T> Outcome<T> {
     #[must_use]
     pub fn reads(&self) -> &[Location] {
         &self.reads
+    }
+
+    /// Returns this outcome with the elements what the run wrote came from.
+    #[must_use]
+    pub fn with_arrived(mut self, arrived: Vec<Arrival>) -> Self {
+        self.arrived = arrived;
+        self
+    }
+
+    /// Returns the FHIR elements a value of the composition came from, in the
+    /// order the run read them.
+    ///
+    /// Every one is among [`Outcome::reads`] or was read by a registered
+    /// function. One that a mapping read and that left nothing in the
+    /// composition is missing here (no specification governs this: our own
+    /// design). Empty going out of openEHR.
+    #[must_use]
+    pub fn arrived(&self) -> &[Arrival] {
+        &self.arrived
     }
 
     /// Returns the identifiers the run offered as the subject reference of
@@ -180,6 +203,7 @@ impl<T> Outcome<T> {
             consumed: self.consumed,
             subject: self.subject,
             reads: self.reads,
+            arrived: self.arrived,
         }
     }
 }

@@ -66,7 +66,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         }
         match self.direction {
             Direction::FhirToOpenehr => {
-                self.manual_reads(entry, binding);
+                self.manual_reads(mapping, entry, binding);
                 self.manual_openehr(mapping, entry, binding)
             }
             Direction::OpenehrToFhir => self.manual_fhir(mapping, entry, binding),
@@ -100,11 +100,17 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// (`types-of-mappings/concept-type/manual.adoc`), so an admitted entry
     /// carries that element. An entry with no FHIR path reads nothing. No
     /// specification defines a read: our own design.
-    fn manual_reads(&mut self, entry: &Manual, binding: &Binding) {
+    fn manual_reads(&mut self, mapping: &Mapping, entry: &Manual, binding: &Binding) {
         for path in entry.fhir() {
             let Target::Fhir(ref target) = *path.target() else {
                 continue;
             };
+            let writer = format!("{}.{}", mapping.name(), entry.name());
+            self.arrives(
+                &writer,
+                Some(target.as_ref()),
+                (&binding.fhir, &binding.elements),
+            );
             let location = self.locate_targets(Some(target.as_ref()), &binding.fhir, None);
             self.reads.push(location);
         }
@@ -241,6 +247,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     flat_id: target.node().flat_id().clone(),
                     positions: binding.openehr.clone(),
                     value: Held::Partial(merged),
+                    from: self.arrivals.now(),
                 });
                 continue;
             }
@@ -254,11 +261,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 node: String::from(target.node().aql_path().as_str()),
                 source: Box::new(source),
             })?;
-            self.store(Written {
-                flat_id: target.node().flat_id().clone(),
-                positions: binding.openehr.clone(),
-                value: Held::Value(value),
-            });
+            self.put_openehr_at(target, binding, value);
         }
         Ok(())
     }
