@@ -131,8 +131,8 @@ Vaccination guide (`myhealth.eu.fhir.euvac` 10.0.0-preview, canonical
   the authentication comes from the Annex III metadata.
 - **The mapping:** the shipped `euvac` project maps the immunisations
   section of FerroBRIDGE's patient summary template, the CKM vaccination
-  list. Each dose of `ACTION.medication.v1` administered (`at0006`) or
-  aborted (`at0158`) there is a `vaccination-myhealtheu-euvac` with its
+  list. Each dose of `ACTION.medication.v1` administered (`at0006`),
+  aborted (`at0158`) or omitted (`at0018`) there is a `vaccination-myhealtheu-euvac` with its
   vaccine, time, route and comment. The sequence number (`at0025`) is
   `protocolApplied.doseNumberPositiveInt`, and a dose without one carries a
   data-absent-reason, which the run declares as a loss. The composition's

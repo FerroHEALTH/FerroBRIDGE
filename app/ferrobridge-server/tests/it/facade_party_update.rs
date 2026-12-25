@@ -442,7 +442,7 @@ fn person_of(archetype: &str, more: serde_json::Value) -> serde_json::Value {
 }
 
 /// FHIR shows no address of a professional, so a corrected name keeps the
-/// electronic address FerroEHR wrote.
+/// electronic address the CDR holds.
 #[tokio::test]
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
 async fn a_professional_keeps_an_address_fhir_does_not_show() -> Result<(), Box<dyn Error>> {
