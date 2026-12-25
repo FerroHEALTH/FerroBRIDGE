@@ -252,3 +252,24 @@ async fn a_type_without_a_system_is_a_code_of_hl7_s_own_table() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_time_of_the_header_without_an_offset_is_in_the_zone_of_the_message() {
+    let mapped = run(
+        "TXA|1|DS|TX|20260925095000||20260925095500||||||DOC-0087|||||LA",
+        &["OBX|1|TX|1^Text^L||One line.||||||F"],
+    )
+    .await;
+    let documents = resources(mapped.bundle(), "DocumentReference");
+    let [document] = documents.as_slice() else {
+        panic!("{} documents", documents.len());
+    };
+    let start = document
+        .get("context")
+        .and_then(|context| context.get("period")?.get("start")?.as_str());
+    assert_eq!(Some("2026-09-25T09:50:00+02:00"), start);
+    assert_eq!(
+        Some("2026-09-25T09:55:00+02:00"),
+        document.get("date").and_then(Value::as_str)
+    );
+}
