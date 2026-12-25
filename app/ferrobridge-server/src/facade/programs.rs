@@ -336,7 +336,7 @@ impl Programs {
             .iter()
             .filter(|entry| entry.program.resource().as_str() == resource_type)
             .peekable();
-        mapping.peek().is_some() && mapping.all(Loaded::read_only)
+        mapping.peek().is_some() && mapping.all(|loaded| loaded.program().read_only())
     }
 
     /// Whether any program maps `resource_type`.
