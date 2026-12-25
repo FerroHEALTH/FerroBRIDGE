@@ -154,9 +154,9 @@ async fn directive(changes: Vec<Change>) -> Result<Value, Box<dyn Error>> {
     Ok(found.remove(0))
 }
 
-/// Returns the extension `url` of `consent`.
-fn extension<'a>(consent: &'a Value, url: &str) -> Option<&'a Value> {
-    consent["extension"]
+/// Returns the extension `url` of `element`, the resource or an element of it.
+fn extension<'a>(element: &'a Value, url: &str) -> Option<&'a Value> {
+    element["extension"]
         .as_array()?
         .iter()
         .find(|extension| extension["url"] == url)
@@ -260,15 +260,16 @@ async fn a_condition_is_never_read_as_a_comment() -> Result<(), Box<dyn Error>> 
 async fn a_status_in_words_is_given_in_its_words_and_as_no_code() -> Result<(), Box<dyn Error>> {
     let consent = directive(vec![Change::Holds("at0004", words("Revoked"))]).await?;
     assert_eq!(None, consent.get("status"), "{consent}");
+    let reason = extension(
+        &consent["_status"],
+        "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+    );
     assert_eq!(
-        json!([{
-            "url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
-            "valueCode": "unknown"
-        }]),
-        consent["_status"]["extension"],
+        Some(&json!("unknown")),
+        reason.map(|reason| &reason["valueCode"]),
         "{consent}"
     );
-    let said = extension(&consent, &format!("{OWN}recorded-status"));
+    let said = extension(&consent["_status"], &format!("{OWN}recorded-value"));
     assert_eq!(
         Some(&json!("Revoked")),
         said.map(|said| &said["valueString"]),
@@ -294,7 +295,7 @@ async fn a_status_coded_elsewhere_is_given_as_it_is_and_as_no_code() -> Result<(
         "unknown", consent["_status"]["extension"][0]["valueCode"],
         "{consent}"
     );
-    let said = extension(&consent, &format!("{OWN}recorded-status"));
+    let said = extension(&consent["_status"], &format!("{OWN}recorded-value"));
     assert_eq!(
         Some("SYNTHETIC-9"),
         said.and_then(|said| said["valueCodeableConcept"]["coding"][0]["code"].as_str()),

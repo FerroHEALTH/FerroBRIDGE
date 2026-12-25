@@ -31,8 +31,9 @@ const ADVANCE_DIRECTIVE: &str = "adr";
 /// directives", which says nothing of its kind.
 const ANY_DIRECTIVE: &str = "42348-3";
 
-/// The extension a status that has no code of R4 stands in.
-const STATUS: &str = "https://ferrobridge.eu/fhir/StructureDefinition/recorded-status";
+/// The extension of a coded element that holds what the record says when no
+/// code of R4 says it.
+const STATUS: &str = "https://ferrobridge.eu/fhir/StructureDefinition/recorded-value";
 
 /// The archetype of an advance directive, any minor version of it.
 const ARCHETYPE: &str = "openEHR-EHR-EVALUATION.advance_care_directive.";
@@ -73,7 +74,7 @@ pub(crate) fn fill(body: &mut Object, composition: &CanonicalComposition, losses
     if body.get("text").is_some() || !is_directive(body) {
         return;
     }
-    let mut lines: Vec<String> = texts(body, STATUS)
+    let mut lines: Vec<String> = texts(body.get("_status").and_then(|status| status.get("extension")), STATUS)
         .map(|status| {
             format!(
                 "Status in the record: {status}. The record does not say in a code whether this directive holds."
@@ -87,7 +88,7 @@ pub(crate) fn fill(body: &mut Object, composition: &CanonicalComposition, losses
             .map(|kind| format!("Type: {kind}")),
     );
     for (url, label) in TEXTS {
-        lines.extend(texts(body, url).map(|stated| format!("{label}: {stated}")));
+        lines.extend(texts(body.get("extension"), url).map(|stated| format!("{label}: {stated}")));
     }
     let period = body
         .get("provision")
@@ -155,9 +156,9 @@ fn holds_more(value: &serde_json::Value) -> bool {
     }
 }
 
-/// Returns what each extension `url` of `body` states.
-fn texts<'a>(body: &'a Object, url: &str) -> impl Iterator<Item = &'a str> {
-    items(body.get("extension"))
+/// Returns what each extension `url` of `extensions` states.
+fn texts<'a>(extensions: Option<&'a Value>, url: &str) -> impl Iterator<Item = &'a str> {
+    items(extensions)
         .filter(move |extension| text(extension.get("url")) == Some(url))
         .filter_map(stated)
 }
