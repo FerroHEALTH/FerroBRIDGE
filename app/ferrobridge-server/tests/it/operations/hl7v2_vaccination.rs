@@ -397,3 +397,11 @@ fn the_vaccine_who_gave_it_and_the_dose_in_words_come_back() -> Result<(), Box<d
     );
     Ok(())
 }
+
+#[test]
+fn a_reason_beside_a_dose_that_was_given_reads_as_no_refusal() -> Result<(), Box<dyn Error>> {
+    let read = read_back(json!({"statusReason": {"text": "A synthetic reason"}}))?;
+    assert_eq!("completed", read["status"], "{read}");
+    assert!(read.get("statusReason").is_none(), "{read}");
+    Ok(())
+}

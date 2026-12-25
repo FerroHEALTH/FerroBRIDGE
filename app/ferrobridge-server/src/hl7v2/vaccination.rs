@@ -94,7 +94,12 @@ pub fn place(message: &Message, bundle: &mut Value) {
         let Some(place) = place.filter(|_| !vaccination.contains_key("location")) else {
             continue;
         };
-        vaccination.insert(String::from("contained"), Value::Array(vec![place]));
+        match vaccination.get_mut("contained") {
+            Some(Value::Array(contained)) => contained.push(place),
+            _ => {
+                vaccination.insert(String::from("contained"), Value::Array(vec![place]));
+            }
+        }
         let reference = Value::String(format!("#{CONTAINED}"));
         vaccination.insert(
             String::from("location"),

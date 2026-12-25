@@ -580,6 +580,44 @@ fn a_dose_whose_record_names_no_country_states_its_place_absent() -> Result<(), 
 }
 
 #[test]
+fn a_place_without_a_country_is_absent_and_its_name_is_named_as_left_out()
+-> Result<(), Box<dyn Error>> {
+    let record = composition(&[section(
+        IMMUNISATION_LIST,
+        &[recorded(
+            Some(1),
+            &[],
+            Some(&[cluster(
+                "openEHR-EHR-CLUSTER.organisation.v1",
+                "Place of vaccination",
+                &[element("at0001", "Name", &text("Synthetic clinic"))],
+            )]),
+        )],
+    )]);
+    let (answer, warnings) = history()?.to_fhir_with_warnings(
+        &record,
+        &settings(),
+        call("Patient/synthetic-subject", "Device/gateway"),
+    )?;
+    let named = left_out(&warnings);
+    assert!(
+        matches!(named.as_slice(), [one] if one.contains("CLUSTER.organisation.v1]/items[at0001]")),
+        "the name of the place: {named:?}"
+    );
+    let resources: Vec<Resource> = answer
+        .bundle()
+        .entry
+        .iter()
+        .filter_map(|entry| entry.resource.clone())
+        .collect();
+    assert!(
+        objects(&resources, "Location")?.is_empty(),
+        "no country, no place"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_refused_dose_says_why_and_a_given_one_claims_no_refusal() -> Result<(), Box<dyn Error>> {
     let given = composition(&[section(
         IMMUNISATION_LIST,

@@ -211,10 +211,16 @@ mappings:
       fhir: "$resource.site"
       openehr: "$archetype/description[at0017]/items[at0140]/items[at0141]"
 
+  # NOTE: R4 Immunization.statusReason is "the reason the immunization event was not performed".
   - name: "whyNotGiven"
     with:
       fhir: "$resource.statusReason"
       openehr: "$archetype/description[at0017]/items[at0021]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0018"
 
   - name: "indication"
     with:

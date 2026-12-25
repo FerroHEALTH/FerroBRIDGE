@@ -674,7 +674,13 @@ pub(super) fn doses() -> [(Group, &'static str, &'static str); 6] {
     let withheld = stating(
         group_immunisation(),
         "a vaccination withheld",
-        [("status", "not-done".into())],
+        [
+            ("status", "not-done".into()),
+            (
+                "statusReason",
+                serde_json::json!({ "text": "A synthetic objection" }),
+            ),
+        ],
     );
     let medicine = |name, status: &str| {
         stating(
@@ -699,6 +705,26 @@ pub(super) fn doses() -> [(Group, &'static str, &'static str); 6] {
             OMITTED.1,
         ),
     ]
+}
+
+/// Returns a vaccination whose place is a `Location` with a name and a country.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(super) fn vaccinated_abroad() -> Group {
+    stating(
+        group_immunisation(),
+        "a vaccination given abroad",
+        [
+            (
+                "contained",
+                serde_json::json!([{ "resourceType": "Location", "id": "place",
+                    "name": "Synthetic clinic abroad", "address": { "country": "MA" } }]),
+            ),
+            ("location", serde_json::json!({ "reference": "#place" })),
+        ],
+    )
 }
 
 /// Returns the `EHDSEncounter` group.
