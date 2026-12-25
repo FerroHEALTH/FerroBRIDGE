@@ -51,7 +51,7 @@ jobs:
           cargo nextest run -p fhirconnect --locked --no-fail-fast || status=1
           cargo nextest run -p eehrxf --all-features --locked --no-fail-fast || status=1
           cargo nextest run -p ferrobridge-hl7v2 -p hl7v2-templates --locked --no-fail-fast || status=1
-          cargo nextest run -p ferrobridge-server --lib --test it --locked --no-fail-fast -E 'test(/hl7v2|sources::|ingest|shipped|dose_steps|eps_doses/)' || status=1
+          cargo nextest run -p ferrobridge-server --lib --test it --locked --no-fail-fast -E 'test(/hl7v2|sources::|ingest|shipped|dose_steps|eps_doses|identity|store::identity|withdraw/)' || status=1
           exit "$status"
       - name: Gather the new snapshots
         if: always()
