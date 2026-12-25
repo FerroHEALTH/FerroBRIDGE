@@ -660,6 +660,7 @@ impl Outcome {
             Self::MissingRequired { element, .. } | Self::DanglingReference { element, .. } => {
                 element.clone()
             }
+            Self::TextRange { full_url } => full_url.clone(),
             Self::Undecodable { resource, .. } | Self::EntryUnwritable { resource, .. } => {
                 resource.clone()
             }
@@ -693,6 +694,7 @@ impl Outcome {
                 | Self::GroupRenamed { .. }
                 | Self::Untranslated { .. }
                 | Self::CodeSystemUnresolved { .. }
+                | Self::TextRange { .. }
         )
     }
 
