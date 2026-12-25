@@ -164,8 +164,8 @@ async fn two_orders_become_two_reports_each_with_its_own_results() -> Result<(),
             "PID|1||synthetic-subject-0001^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M",
         ),
         order("FILLED-1"),
-        result("1111-1", "5.4", "mmol/L", (Some(3.5), Some(5.6)), None),
-        result("2222-2", "13.1", "g/dL", (Some(12.0), Some(16.0)), None),
+        result("1111-1", "5.4", "mmol/L", "3.5-5.6"),
+        result("2222-2", "13.1", "g/dL", "12-16"),
         order("FILLED-2"),
         result("3333-3", "140", "mmol/L", "135-145"),
         result("4444-4", "71", "mL/min", ">60"),
@@ -195,8 +195,8 @@ async fn two_orders_become_two_reports_each_with_its_own_results() -> Result<(),
             (
                 Some("FILLED-1"),
                 vec![
-                    analyte("1111-1", 5.4, "mmol/L", "3.5-5.6"),
-                    analyte("2222-2", 13.1, "g/dL", "12-16"),
+                    analyte("1111-1", 5.4, "mmol/L", (Some(3.5), Some(5.6)), None),
+                    analyte("2222-2", 13.1, "g/dL", (Some(12.0), Some(16.0)), None),
                 ]
             ),
             (
