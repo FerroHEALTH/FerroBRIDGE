@@ -165,17 +165,23 @@ pub(crate) fn search_total(version: WireVersion, answer: &Answer) -> Result<u32,
     Err(refused(version, crate::CODE_SYSTEM_SEARCH, answer))
 }
 
-/// Returns the systems of the `NamingSystem` search `answer` carries, asked as
-/// `operation` for `kind` and the unique id `value`.
+/// What of a `NamingSystem` search answer is read: [`crate::wire::systems`] or
+/// [`crate::wire::names`].
 #[cfg(feature = "client")]
-pub(crate) fn systems(
+pub(crate) type Registered = fn(WireVersion, &str, &str, &str) -> Result<Vec<String>, BodyError>;
+
+/// Returns what `read` takes from the `NamingSystem` search `answer` carries,
+/// asked as `operation` for `kind` and the unique id `value`.
+#[cfg(feature = "client")]
+pub(crate) fn registered(
     version: WireVersion,
     answer: &Answer,
     (operation, kind): (&'static str, &str),
     value: &str,
+    read: Registered,
 ) -> Result<Vec<String>, Error> {
     if answer.status == StatusCode::OK {
-        return crate::wire::systems(version, &answer.body, kind, value)
+        return read(version, &answer.body, kind, value)
             .map_err(|source| body(operation, answer, source));
     }
     Err(refused(version, operation, answer))

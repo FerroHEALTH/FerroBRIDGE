@@ -75,6 +75,7 @@ use crate::facade::search::criteria::Included;
 use crate::facade::search::criteria::Subject;
 use crate::facade::search::cursor;
 use crate::facade::search::cursor::Position;
+use crate::facade::search::names::Names;
 use crate::facade::search::plan;
 use crate::facade::search::plan::Resolved;
 use crate::facade::status;
@@ -181,11 +182,14 @@ pub(crate) async fn search(
         resolved.ehrs.push(ehrs);
     }
     let session = facade.translator().session();
+    let names = Names::ask(&session, declarations, &criteria)
+        .await
+        .map_err(|error| write::refuse(&status::of_unaddressed(&error.into())))?;
     let plans = plans_of(
         (facade, &client),
         declarations,
         &criteria,
-        &resolved,
+        (&resolved, &names),
         &session,
     )
     .await?;
@@ -231,6 +235,7 @@ fn page_reply(
     } = page;
     let mut outcome = ignored_issues(&criteria.ignored);
     outcome.extend(left_out_issue(resource_type, left_out));
+    outcome.extend(names.issues());
     let self_cursor = criteria.cursor.as_deref();
     let envelope = bundle::Envelope {
         id: &uuid::Uuid::new_v4().to_string(),
@@ -365,7 +370,7 @@ async fn plans_of<'a>(
     (facade, client): (&Facade, &CdrClient),
     declarations: &'a [Declared],
     criteria: &'a Criteria,
-    resolved: &Resolved,
+    (resolved, names): (&Resolved, &Names),
     session: &'a Session<'a>,
 ) -> Result<Vec<Plan<'a>>, Refusal> {
     let mut plans = Vec::with_capacity(declarations.len());
@@ -380,7 +385,7 @@ async fn plans_of<'a>(
             held.insert(mapped, versions);
         }
         let templates = held.get(mapped).map_or(&[][..], Vec::as_slice);
-        let conditions = plan::conditions((declared, templates), criteria, resolved)
+        let conditions = plan::conditions((declared, templates), criteria, resolved, names)
             .map_err(|error| reply::refusal(StatusCode::BAD_REQUEST, error.issue()))?;
         plans.push(Plan {
             declared,

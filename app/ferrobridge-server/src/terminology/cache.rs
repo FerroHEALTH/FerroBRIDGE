@@ -63,6 +63,8 @@ enum Question {
     Lookup(Lookup),
     /// The address of a code system, keyed by its name.
     System(String),
+    /// The names of a code system, keyed by its address.
+    Names(String),
 }
 
 /// One answer the cache holds.
@@ -74,6 +76,8 @@ enum Held {
     Lookup(Box<Display>),
     /// The address of a code system, `None` for a name with none.
     System(Address),
+    /// The names registered for a code system.
+    Names(Vec<String>),
 }
 
 /// One entry: the answer, when it stops being fresh, and when it was last
@@ -152,7 +156,7 @@ impl Cache {
     ) -> Option<ConceptMapTranslateResponse> {
         match self.get(&Question::Translate(translation.clone()), now)? {
             Held::Translate(response) => Some(*response),
-            Held::Lookup(_) | Held::System(_) => None,
+            Held::Lookup(_) | Held::System(_) | Held::Names(_) => None,
         }
     }
 
@@ -160,7 +164,7 @@ impl Cache {
     pub(super) fn lookup(&self, lookup: &Lookup, now: Instant) -> Option<Display> {
         match self.get(&Question::Lookup(lookup.clone()), now)? {
             Held::Lookup(display) => Some(*display),
-            Held::Translate(_) | Held::System(_) => None,
+            Held::Translate(_) | Held::System(_) | Held::Names(_) => None,
         }
     }
 
@@ -168,7 +172,15 @@ impl Cache {
     pub(super) fn system_named(&self, name: &str, now: Instant) -> Option<Address> {
         match self.get(&Question::System(name.to_owned()), now)? {
             Held::System(address) => Some(address),
-            Held::Translate(_) | Held::Lookup(_) => None,
+            Held::Translate(_) | Held::Lookup(_) | Held::Names(_) => None,
+        }
+    }
+
+    /// Returns the names held for the code system of the address `uri`.
+    pub(super) fn names_of(&self, uri: &str, now: Instant) -> Option<Vec<String>> {
+        match self.get(&Question::Names(uri.to_owned()), now)? {
+            Held::Names(names) => Some(names),
+            Held::Translate(_) | Held::Lookup(_) | Held::System(_) => None,
         }
     }
 
@@ -213,6 +225,17 @@ impl Cache {
         self.put(
             Question::System(name.to_owned()),
             Held::System(Address(address.map(str::to_owned))),
+            Freshness::read(http::StatusCode::OK, &http::HeaderMap::new()),
+            now,
+        );
+    }
+
+    /// Keeps `names`, the names the server registers for the code system of the
+    /// address `uri`, as long as [`Cache::put_system`] keeps an address.
+    pub(super) fn put_names(&self, uri: &str, names: &[String], now: Instant) {
+        self.put(
+            Question::Names(uri.to_owned()),
+            Held::Names(names.to_vec()),
             Freshness::read(http::StatusCode::OK, &http::HeaderMap::new()),
             now,
         );

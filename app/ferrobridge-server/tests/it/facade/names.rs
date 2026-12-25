@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use eehrxf::terminology::system::OPENEHR_NAMES;
+use ferrobridge_server::facade::search::Limits;
 use ferrobridge_server::identity::store::MemoryStore;
 use ferrobridge_term::client::Client;
 use ferrobridge_term::config::Config;
@@ -62,7 +63,7 @@ async fn asking(term: &MockServer) -> Result<Harness, Box<dyn Error>> {
     let (cdr, facade) = facade_over(
         FIXTURES,
         settings(),
-        None,
+        Some(Limits::default()),
         handle(&store),
         translator(term)?,
     )
@@ -171,5 +172,137 @@ async fn the_names_openehr_publishes_are_the_ones_the_real_server_registers()
             "{name}"
         );
     }
+    Ok(())
+}
+
+/// Reads the fixture with its code kept under `name`, searches with exactly
+/// the system and the code the read gave, and answers the ids of the query
+/// and the entries of the searchset.
+async fn searched_as_read(
+    harness: &Harness,
+    name: &str,
+) -> Result<(Vec<String>, serde_json::Value), Box<dyn Error>> {
+    let (status, body) = read_under(harness, name, "").await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let coding = &body["code"]["coding"][0];
+    let system = coding["system"].as_str().ok_or("the read gives a system")?;
+    let code = coding["code"].as_str().ok_or("the read gives a code")?;
+    super::search::mount_rows(
+        &harness.cdr,
+        &[super::search::row(VERSION_ONE, &kept_under(harness, name)?)],
+    )
+    .await;
+    let (status, found) = call(
+        harness.app(),
+        Request::get(format!("/fhir/Condition?code={system}%7C{code}")).body(Body::empty())?,
+    )
+    .await?;
+    assert_eq!(StatusCode::OK, status, "{found}");
+    let sent = super::search::queries(harness).await;
+    let query = sent.last().ok_or("the search reached the CDR")?;
+    Ok((super::search::bound(query), found))
+}
+
+/// The entries of `searchset` with the search mode `mode`.
+fn entries_of<'a>(searchset: &'a serde_json::Value, mode: &str) -> Vec<&'a serde_json::Value> {
+    searchset["entry"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry["search"]["mode"] == mode)
+        .collect()
+}
+
+/// Mounts the search for the names of the address `uri`.
+async fn mount_names_of(term: &MockServer, uri: &str, answer: ResponseTemplate) {
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/r4/NamingSystem"))
+        .and(matchers::query_param("kind", "codesystem"))
+        .and(matchers::query_param("value", uri))
+        .respond_with(answer)
+        .mount(term)
+        .await;
+}
+
+#[tokio::test]
+async fn a_search_with_what_a_read_gave_asks_for_the_name_of_the_record()
+-> Result<(), Box<dyn Error>> {
+    let registered = || terminology::code_system_names(&[(NAME, PROBLEMS)]);
+    let term = MockServer::start().await;
+    mount_registry(&term, registered()).await;
+    mount_names_of(&term, PROBLEMS, registered()).await;
+    for name in [NAME, "SNOMED-CT", "http://example.org/fhir/unregistered"] {
+        let (asked, found) = searched_as_read(&asking(&term).await?, name).await?;
+        assert!(asked.contains(&name.to_owned()), "{name}: {asked:?}");
+        assert_eq!(1, entries_of(&found, "match").len(), "{name}: {found}");
+        assert!(entries_of(&found, "outcome").is_empty(), "{name}: {found}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_search_by_a_name_no_server_registers_finds_the_record() -> Result<(), Box<dyn Error>> {
+    let term = MockServer::start().await;
+    let (asked, found) = searched_as_read(&asking(&term).await?, NAME).await?;
+    assert!(asked.contains(&NAME.to_owned()), "{asked:?}");
+    assert_eq!(1, entries_of(&found, "match").len(), "{found}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_name_registered_for_two_addresses_is_not_searched() -> Result<(), Box<dyn Error>> {
+    let term = MockServer::start().await;
+    mount_names_of(
+        &term,
+        PROBLEMS,
+        terminology::code_system_names(&[(NAME, PROBLEMS)]),
+    )
+    .await;
+    mount_registry(
+        &term,
+        terminology::code_system_names(&[(NAME, PROBLEMS), (NAME, "http://example.org/other")]),
+    )
+    .await;
+    let (asked, _found) = searched_as_read(&asking(&term).await?, PROBLEMS).await?;
+    assert!(asked.contains(&PROBLEMS.to_owned()), "{asked:?}");
+    assert!(!asked.contains(&NAME.to_owned()), "{asked:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_search_the_registry_does_not_answer_is_a_502() -> Result<(), Box<dyn Error>> {
+    let term = MockServer::start().await;
+    mount_names_of(&term, PROBLEMS, ResponseTemplate::new(503)).await;
+    let harness = asking(&term).await?;
+    let (status, body) = call(
+        harness.app(),
+        Request::get(format!("/fhir/Condition?code={PROBLEMS}%7CSYN-001")).body(Body::empty())?,
+    )
+    .await?;
+    assert_eq!(StatusCode::BAD_GATEWAY, status, "{body}");
+    assert_eq!(first_issue(&body)["code"], "transient", "{body}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_search_with_no_terminology_server_says_what_it_searched_by_address_alone()
+-> Result<(), Box<dyn Error>> {
+    let (_asked, found) =
+        searched_as_read(&super::search_harness(Limits::default()).await, PROBLEMS).await?;
+    assert_eq!(1, entries_of(&found, "match").len(), "{found}");
+    let told = entries_of(&found, "outcome");
+    let issue = &told.first().ok_or("the answer says so")?["resource"]["issue"][0];
+    assert_eq!(issue["severity"], "warning", "{found}");
+    assert!(
+        issue["diagnostics"]
+            .as_str()
+            .is_some_and(|text| text.contains(PROBLEMS) && text.contains("address alone")),
+        "{found}"
+    );
+
+    // openEHR publishes the name of SNOMED CT, so nothing is searched by address alone.
+    let (_asked, found) =
+        searched_as_read(&super::search_harness(Limits::default()).await, "SNOMED-CT").await?;
+    assert!(entries_of(&found, "outcome").is_empty(), "{found}");
     Ok(())
 }
