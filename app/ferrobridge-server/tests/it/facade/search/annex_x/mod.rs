@@ -332,6 +332,7 @@ mod endpoint;
 mod groups;
 mod party;
 mod queries;
+mod two_entries;
 mod versions;
 mod written;
 

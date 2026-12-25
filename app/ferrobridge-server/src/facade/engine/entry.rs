@@ -21,7 +21,6 @@
     reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
 )]
 
-use fhirconnect::engine::identity::ROOT_PATH;
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::engine::traverse::occurrence::occurrences;
 use fhirconnect::resolve::program::Program;
