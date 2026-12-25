@@ -46,6 +46,7 @@ mappings:
           with:
             fhir: "identifier"
             openehr: "items[at0010]"
+          mappingCode: "currentIdentifier"
 
         - name: "organisation"
           with:

@@ -50,6 +50,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
         code: &str,
         ports: &[Port],
     ) -> Result<Vec<Binding>, EngineError> {
+        if let Some(taken) = self.chosen(mapping, code, inputs)? {
+            return self.values(mapping, parent, &taken);
+        }
         if self.seams.functions().takes_whole_list(code) {
             return self.programmed_list(mapping, parent, inputs, (code, ports));
         }
@@ -71,6 +74,37 @@ impl<T: Table + ?Sized> Run<'_, T> {
             }
         }
         Ok(bindings)
+    }
+
+    /// Returns the `inputs` a function that chooses among the entries of a list
+    /// takes, every one coming out, and `None` for any other function.
+    fn chosen(
+        &self,
+        mapping: &Mapping,
+        code: &str,
+        inputs: &[Occurrence],
+    ) -> Result<Option<Vec<Occurrence>>, EngineError> {
+        let functions = self.seams.functions();
+        if functions.chosen(code, &[]).is_none() {
+            return Ok(None);
+        }
+        let (Direction::FhirToOpenehr, Some(target)) = (self.direction, mapping.fhir()) else {
+            return Ok(Some(inputs.to_vec()));
+        };
+        let mut entries = Vec::with_capacity(inputs.len());
+        let mut held = Vec::with_capacity(inputs.len());
+        for input in inputs {
+            if let Some(entry) = self.fhir_element(mapping, target, input)? {
+                entries.push(entry);
+                held.push(input);
+            }
+        }
+        Ok(functions.chosen(code, &entries).map(|places| {
+            places
+                .into_iter()
+                .filter_map(|place| held.get(place).map(|input| (*input).clone()))
+                .collect()
+        }))
     }
 
     /// Runs a function that takes a whole list: over every entry of `inputs` at

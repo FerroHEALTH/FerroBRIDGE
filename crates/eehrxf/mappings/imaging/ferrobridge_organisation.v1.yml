@@ -33,6 +33,7 @@ mappings:
     with:
       fhir: $fhirRoot.identifier
       openehr: $archetype/items[at0003]
+    mappingCode: "currentIdentifier"
 
 # unmapped FHIR  (Organization R4)
 # Organization.active

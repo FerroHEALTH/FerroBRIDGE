@@ -357,7 +357,11 @@ impl Walk<'_> {
             });
             return;
         }
-        if let Kind::Complex(name) = member.kind {
+        // An identifier left out whole says nothing by its `use`.
+        let whole = matches!(member.kind, Kind::Complex("Identifier")) && !reached;
+        if let Kind::Complex(name) = member.kind
+            && !whole
+        {
             if let Value::Object(members) = value {
                 let start = found.len();
                 self.members(members, name, path, found);

@@ -17,6 +17,7 @@
 //! each module documents its rows against the R4 element definitions and the
 //! data-type pages it follows.
 
+pub mod choice;
 pub mod daily;
 pub mod dosage;
 pub mod duration;
@@ -210,7 +211,11 @@ pub struct Library;
 impl Library {
     /// Returns the name of every registered function, in name order.
     pub fn codes() -> impl Iterator<Item = &'static str> {
-        let mut codes: Vec<&'static str> = FUNCTIONS.iter().map(|function| function.code).collect();
+        let mut codes: Vec<&'static str> = FUNCTIONS
+            .iter()
+            .map(|function| function.code)
+            .chain(choice::CHOICES.iter().map(|(code, _)| *code))
+            .collect();
         codes.sort_unstable();
         codes.into_iter()
     }
@@ -228,7 +233,11 @@ fn function(code: &str) -> Result<&'static Function, MappingCodeError> {
 
 impl MappingCodeRegistry for Library {
     fn contains(&self, code: &str) -> bool {
-        function(code).is_ok()
+        function(code).is_ok() || self.chooses(code)
+    }
+
+    fn chooses(&self, code: &str) -> bool {
+        choice::CHOICES.iter().any(|(name, _)| *name == code)
     }
 
     fn ports(&self, code: &str) -> Option<&'static [&'static str]> {
@@ -255,6 +264,13 @@ impl MappingFunctions for Library {
 
     fn takes_whole_list(&self, code: &str) -> bool {
         function(code).is_ok_and(|function| function.whole_list)
+    }
+
+    fn chosen(&self, code: &str, entries: &[Value]) -> Option<Vec<usize>> {
+        choice::CHOICES
+            .iter()
+            .find(|(name, _)| *name == code)
+            .map(|(_, choose)| choose(entries))
     }
 
     fn leaves_one_to_the_cell(&self, code: &str) -> bool {

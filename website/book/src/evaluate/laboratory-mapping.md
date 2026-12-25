@@ -124,6 +124,14 @@ for whom it is: a range with a `type` and a group, with a group and an age,
 with two groups, or several ranges that say nothing of whom they are for. A
 range in words alone is a comment of the analyte.
 
+A report whose results have different times needs an `effective[x]` of its own.
+The event has one time, so a report without one, and with two different ones in
+its results, is refused. So are several flags of one result, because the
+template holds one flag code.
+
+Of several `identifier`s the first one that is not `old` or `temp` is stored,
+and the answer names the others.
+
 The order a report answers maps by its identifier into the template's test
 request details (`protocol[at0004]/items[at0094]/items[at0063]`), which
 `KDS_Laborbericht` annotates with `DiagnosticReport.basedOn`, and comes

@@ -125,6 +125,7 @@ fn the_library_registers_each_function_with_its_ports() {
     assert_eq!(
         Library::codes().collect::<Vec<_>>(),
         [
+            "currentIdentifier",
             DURATION,
             "dosageQuantityToRange",
             "dosageTexts",
@@ -134,6 +135,7 @@ fn the_library_registers_each_function_with_its_ports() {
             "rangeToText",
             "ratio_to_dosage",
             "ratio_to_dosage_action",
+            "studyInstanceUid",
             NON_DAILY,
             "timingToDaily",
         ],

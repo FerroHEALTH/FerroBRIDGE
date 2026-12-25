@@ -119,7 +119,10 @@ mappings:
       fhir: "$resource.effective.as(DateTime)"
       openehr: "$archetype/time"
 
+  # A received summary has a date of its own, which `Composition.date` gives, so the date one of
+  # its statements was made does not take its place.
   - name: "dateAsserted"
+    unidirectional: "openEHR->fhir"
     with:
       fhir: "$resource.dateAsserted"
       openehr: "$composition/context/start_time"

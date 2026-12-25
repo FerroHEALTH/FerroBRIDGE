@@ -278,6 +278,8 @@ mappings:
           operator: "one of"
           criteria: "at0124"
 
+  # The archetype holds one category and R4 allows several, so an allergy with several has none
+  # here: one of them alone would be wrong. `code` says what the allergy is to.
   - name: "category"
     with:
       fhir: "$resource.category"
@@ -295,8 +297,11 @@ mappings:
         fhirCondition:
           targetRoot: "$resource"
           targetAttribute: "category"
-          operator: "one of"
-          criteria: "food"
+          operator: "not of"
+          criteria:
+            - "medication"
+            - "environment"
+            - "biologic"
         fhir:
           - path: "$fhirRoot"
             value: "food"
@@ -317,8 +322,11 @@ mappings:
         fhirCondition:
           targetRoot: "$resource"
           targetAttribute: "category"
-          operator: "one of"
-          criteria: "medication"
+          operator: "not of"
+          criteria:
+            - "food"
+            - "environment"
+            - "biologic"
         fhir:
           - path: "$fhirRoot"
             value: "medication"

@@ -56,7 +56,6 @@ mappings:
             value: "Patient Summary"
 
   - name: "date"
-    unidirectional: "openEHR->fhir"
     with:
       fhir: "$resource.date"
       openehr: "$composition/context/start_time"

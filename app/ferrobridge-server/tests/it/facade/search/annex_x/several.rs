@@ -373,3 +373,77 @@ async fn the_words_of_a_range_without_limits_are_kept_beside_one_with_limits()
     );
     Ok(())
 }
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn an_allergy_of_two_categories_is_stored_with_neither() -> Result<(), Box<dyn Error>> {
+    // R4 AllergyIntolerance.category is 0..*, at0120 of adverse_reaction_risk.v2 one code.
+    for (sent, held) in [
+        (serde_json::json!(["food"]), Some("at0121")),
+        (serde_json::json!(["medication"]), Some("at0122")),
+        (serde_json::json!(["food", "medication"]), None),
+        (serde_json::json!(["medication", "food"]), None),
+        (serde_json::json!(["food", "environment"]), None),
+    ] {
+        let mut group = group_named("EHDSAllergyIntolerance")?;
+        group.resource["category"] = sent.clone();
+        let harness = super::annex_x().await?;
+        let composition = super::composition_of(&harness, &group);
+        let category = super::node_of(&composition, "at0120")
+            .and_then(|element| element["value"]["defining_code"]["code_string"].as_str());
+        assert_eq!(held, category, "{sent}: {composition}");
+        let refused = lost(group.context, group.resource).await?;
+        assert!(refused.is_empty(), "{sent}: {refused:?}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_report_keeps_the_first_identifier_in_use() -> Result<(), Box<dyn Error>> {
+    let identifier = |value: &str, used: &str| {
+        serde_json::json!({
+            "use": used,
+            "system": "http://example.org/fhir/sid/ferrobridge-lab-reports",
+            "value": value
+        })
+    };
+    let old = identifier("synthetic-report-old", "old");
+    let report = identifier("synthetic-report-0001", "official");
+    let accession = identifier("synthetic-accession-0001", "secondary");
+    for sent in [
+        serde_json::json!([report, accession]),
+        serde_json::json!([old, report, accession]),
+        serde_json::json!([report, old]),
+    ] {
+        let mut group = group_named("EHDSLaboratoryObservation")?;
+        group.resource["identifier"] = sent.clone();
+        let harness = super::annex_x().await?;
+        let composition = super::composition_of(&harness, &group);
+        let held = composition["context"]["other_context"]["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|item| item["archetype_node_id"] == "at0002")
+            .ok_or("the report's identifier is written")?;
+        assert_eq!("synthetic-report-0001", held["value"]["value"], "{sent}");
+        let refused = lost(group.context, group.resource).await?;
+        assert!(refused.is_empty(), "{sent}: {refused:?}");
+    }
+    // None of them is the current one, and the record would hold the last alone.
+    let mut group = group_named("EHDSLaboratoryObservation")?;
+    let older = identifier("synthetic-report-older", "old");
+    group.resource["identifier"] = serde_json::json!([old, older]);
+    let refused = lost(group.context, group.resource).await;
+    assert!(
+        refused.as_ref().is_err() || refused.as_ref().is_ok_and(|named| !named.is_empty()),
+        "{refused:?}"
+    );
+    Ok(())
+}

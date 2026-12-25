@@ -290,6 +290,7 @@ mappings:
                 with:
                   fhir: "$fhirRoot.identifier"
                   openehr: "$archetype/protocol[at0025]/items[at0092]"
+                mappingCode: "studyInstanceUid"
                 # NOTE: StudyInstanceUidIdentifierEuImaging fixes the identifier's type: DCM 110180 in 1.0.0-ballot,
                 # 0020000D of codesystem-missing-dicom-terminology in 1.0.0-alpha; the DV_IDENTIFIER holds neither.
                 followedBy:
@@ -434,6 +435,7 @@ mappings:
     with:
       fhir: "$resource.identifier"
       openehr: "$archetype/protocol[at0025]/items[at0104]"
+    mappingCode: "currentIdentifier"
 
   # NOTE: HL7 Europe Imaging Report 1.0.0-ballot DiagnosticReportEuImaging.performer:organization, an
   # organization-eu-core; CKM imaging_exam_result.v1 at0026 "Imaging service" slots CLUSTER.organisation.
