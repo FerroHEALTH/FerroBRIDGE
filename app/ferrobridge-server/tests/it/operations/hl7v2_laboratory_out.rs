@@ -247,6 +247,54 @@ fn a_titre_stands_in_its_report_beside_the_other_results() -> Result<(), Box<dyn
     Ok(())
 }
 
+// NOTE: openEHR RM data_types §DV_QUANTIFIED: magnitude_status is one of "=", "<", ">", "<=", ">=" and
+// "~", and R4 quantity-comparator has the middle four alone.
+#[test]
+fn a_ratio_of_another_application_keeps_what_its_status_says() -> Result<(), Box<dyn Error>> {
+    let titre = json!({"valueRatio": {"numerator": {"value": 1}, "denominator": {"value": 128}}});
+    let composition = stored(&bundle(&[result("", "Titre", titre)], json!({}), &[]))?;
+    let held = |status: &str| -> Result<Value, Box<dyn Error>> {
+        let text = composition.to_string();
+        let marked = text.replace(
+            "\"_type\":\"DV_PROPORTION\"",
+            &format!("\"_type\":\"DV_PROPORTION\",\"magnitude_status\":\"{status}\""),
+        );
+        assert_ne!(text, marked, "the composition holds the ratio");
+        let read = observations(&serde_json::from_str(&marked)?)?;
+        read.first()
+            .cloned()
+            .ok_or_else(|| "the result comes back".into())
+    };
+    let exact = held("=")?;
+    assert_eq!(
+        Vec::<String>::new(),
+        differs(
+            &exact,
+            &[
+                ("/valueRatio/numerator/value", json!(1.0)),
+                ("/valueRatio/denominator/value", json!(128.0)),
+            ]
+        )
+    );
+    assert!(
+        exact.pointer("/valueRatio/numerator/comparator").is_none(),
+        "R4 has no comparator for a plain value: {exact}"
+    );
+    let approximate = held("~")?;
+    assert!(
+        approximate.get("valueRatio").is_none(),
+        "an approximate titre is never an exact one: {approximate}"
+    );
+    assert_eq!(
+        Vec::<String>::new(),
+        differs(
+            &approximate,
+            &[("/dataAbsentReason/coding/0/code", json!("unsupported"))]
+        )
+    );
+    Ok(())
+}
+
 /// A range the face reads from OBX-7: its words, and its limit in mmol/L where
 /// it is a number, marked where the limit is outside the range.
 fn range(words: &str, limit: Option<(&str, f64, bool)>) -> Value {
@@ -402,50 +450,5 @@ fn several_answers_come_back_as_the_components_they_were() -> Result<(), Box<dyn
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-// NOTE: openEHR RM data_types §DV_QUANTIFIED: magnitude_status is one of "=", "<", ">", "<=", ">=" and
-// "~", and R4 quantity-comparator has the middle four alone.
-#[test]
-fn a_ratio_of_another_application_keeps_what_its_status_says() -> Result<(), Box<dyn Error>> {
-    let titre = json!({"valueRatio": {"numerator": {"value": 1}, "denominator": {"value": 128}}});
-    let composition = stored(&bundle(&[result("", "Titre", titre)], json!({}), &[]))?;
-    let held = |status: &str| -> Result<Value, Box<dyn Error>> {
-        let text = composition.to_string();
-        let marked = text.replace(
-            "\"_type\":\"DV_PROPORTION\"",
-            &format!("\"_type\":\"DV_PROPORTION\",\"magnitude_status\":\"{status}\""),
-        );
-        assert_ne!(text, marked, "the composition holds the ratio");
-        let read = observations(&serde_json::from_str(&marked)?)?;
-        read.first()
-            .cloned()
-            .ok_or_else(|| "the result comes back".into())
-    };
-    let exact = held("=")?;
-    assert_eq!(
-        Vec::<String>::new(),
-        differs(
-            &exact,
-            &[
-                ("/valueRatio/numerator/value", json!(1.0)),
-                ("/valueRatio/denominator/value", json!(128.0)),
-            ]
-        )
-    );
-    assert!(
-        exact.pointer("/valueRatio/numerator/comparator").is_none(),
-        "R4 has no comparator for a plain value: {exact}"
-    );
-    let approximate = held("~")?;
-    assert!(
-        approximate.get("valueRatio").is_none(),
-        "an approximate titre is never an exact one: {approximate}"
-    );
-    assert_eq!(
-        Vec::<String>::new(),
-        differs(
-            &approximate,
-            &[("/dataAbsentReason/coding/0/code", json!("unsupported"))]
-        )
-    );
     Ok(())
 }
