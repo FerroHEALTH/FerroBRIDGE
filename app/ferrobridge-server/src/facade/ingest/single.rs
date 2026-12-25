@@ -564,7 +564,7 @@ pub(super) fn rooted_at(program: &Loaded, entry: &engine::entry::Entry) -> Resul
 /// names sits under in the standing composition ([`rooted_at`]).
 ///
 /// A standing composition that no longer holds the entry answers `program`
-/// as it is, and [`splice`] refuses the update with its `404`.
+/// as it is, and [`Ingest::replaced`] refuses the update with its `404`.
 ///
 /// # Errors
 ///
