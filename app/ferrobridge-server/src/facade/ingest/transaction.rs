@@ -50,11 +50,13 @@ use super::Revision;
 use super::Scope;
 use super::UnmappedEntries;
 use super::Update;
+use super::binding::canonical_of;
 use super::binding::resource_source;
 use super::binding::strict_read;
 use super::claim::claim_keys;
 use super::claim::contended_entries;
 use super::entries::nothing_mapped;
+use super::nodes;
 use super::reconcile::one_contribution;
 use super::refusal::cdr_refusal;
 use super::refusal::ehr_refusal;
@@ -65,11 +67,13 @@ use super::single::splice;
 use super::single::writing_under;
 use super::withdrawal::aggregate;
 
-/// Returns the change a version that follows `preceding` makes: a creation
-/// when it follows nothing, a modification otherwise.
-const fn change_of(preceding: Option<&ObjectVersionId>) -> commit::Change {
+/// Returns the change the version of `entry` that follows `preceding` makes: a
+/// creation when it follows nothing, an amendment when it corrects a final
+/// result, a modification otherwise.
+const fn change_of(entry: &Mapped, preceding: Option<&ObjectVersionId>) -> commit::Change {
     match preceding {
         None => commit::Change::Creation,
+        Some(_) if entry.corrects => commit::Change::Amendment,
         Some(_) => commit::Change::Modification,
     }
 }
@@ -198,6 +202,7 @@ pub(super) fn outcomes(partition: Partition, placed: Vec<Placed>) -> Vec<EntryOu
                 version: place.version,
                 change: place.change,
                 losses,
+                nodes: entry.nodes.clone(),
             })
         })
         .collect();
@@ -310,8 +315,9 @@ impl Ingest<'_> {
         let Some(ref subject) = partition.subject else {
             return Err(nothing_mapped(&partition));
         };
-        super::results::kept(provenance, entries, &partition.mapped)?;
+        super::results::kept(provenance, (entries, &self.matched), &partition.mapped)?;
         super::meaning::all_kept(&partition.mapped)?;
+        nodes::mark_each(self.store, provenance, entries, &mut partition.mapped)?;
         let sources = sources_of(&partition.mapped, provenance);
         distinct(&partition.mapped, &sources)?;
         let _claim = self
@@ -374,8 +380,8 @@ impl Ingest<'_> {
             .place(&partition.mapped, (&sources, &targets), &ehr_id, versions)
             .await?;
         self.forget_withdrawn(&withdrawn).await?;
-        for (place, prior) in placed.iter_mut().zip(&preceding) {
-            place.change = Some(change_of(prior.as_ref()));
+        for ((place, prior), entry) in placed.iter_mut().zip(&preceding).zip(&partition.mapped) {
+            place.change = Some(change_of(entry, prior.as_ref()));
         }
         Ok(Ingested {
             ehr_id,
@@ -501,7 +507,15 @@ impl Ingest<'_> {
             if rooted.program().inbound_place() != entry.program.program().inbound_place() {
                 self.rebuild(entry, rooted, provenance).await?;
             }
-            let spliced = splice(&entry.program, &entry.built, &revision)?;
+            let correction = self.corrections.get(&entry.position);
+            entry.corrects = correction.is_some_and(|correction| correction.corrects);
+            let spliced = match correction.and_then(|correction| correction.part.as_ref()) {
+                Some(part) => {
+                    let standing = canonical_of(&standing, &entry.built)?;
+                    nodes::corrected(&standing, entry, part)?
+                }
+                None => splice(&entry.program, &entry.built, &revision)?,
+            };
             *entry.composition = strict_read(&spliced)?;
             entry.built = spliced;
             preceding.push(Some(latest));
@@ -538,14 +552,19 @@ impl Ingest<'_> {
                 lifecycle_state: commit::lifecycle_state(VersionLifecycleState::Complete),
                 attestations: None,
                 data: Some(Versionable::Composition(entry.composition.as_ref().clone())),
-                commit_audit: commit::audit(change_of(prior.as_ref()), system_id, &self.committer),
+                commit_audit: commit::audit(
+                    change_of(entry, prior.as_ref()),
+                    system_id,
+                    &self.committer,
+                ),
                 additional_properties: BTreeMap::new(),
             })
             .chain(withdrawn.iter().map(|version| self.deletion(version)))
             .collect();
-        let changes: Vec<commit::Change> = preceding
+        let changes: Vec<commit::Change> = mapped
             .iter()
-            .map(|prior| change_of(prior.as_ref()))
+            .zip(preceding)
+            .map(|(entry, prior)| change_of(entry, prior.as_ref()))
             .chain(withdrawn.iter().map(|_| commit::Change::Deleted))
             .collect();
         let change = aggregate(&changes);

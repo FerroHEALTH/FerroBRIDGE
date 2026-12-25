@@ -44,6 +44,7 @@ readonly BRIDGE=http://localhost:8090
 readonly PATIENT_SYSTEM=urn:oid:2.999.1.1
 readonly PATIENT_ID=DEMO-0001
 readonly SECOND_ID=DEMO-0002
+readonly THIRD_ID=DEMO-0003
 readonly STAFF=https://login.hospital.example
 readonly PSEUDONYMS=urn:oid:2.999.30
 readonly CONDITION_PROFILE=http://hl7.eu/fhir/base/StructureDefinition/condition-eu-core
@@ -596,6 +597,29 @@ lane_merge_undone_results() {
   done
   record_holds_results "$(cat "$WORK/first.person")" "[5.4]" &&
     record_holds_results "$(cat "$WORK/second.person")" "[6.1, 7.2]"
+}
+
+# A panel of two results and the correction of one of them, for a person of
+# their own: one report, the corrected value and the other as it was, for an
+# application that asks FerroEHR and for one that asks FerroBRIDGE as FHIR. It
+# runs last, since the lanes before it count the records there are.
+lane_laboratory_corrected() {
+  local person ehr want='[["2823-3", 4.6], ["2951-2", 140]]'
+  send registration-third
+  eventually is_indexed "$THIRD_ID" || { say "FerroPIX does not hold the patient"; return 1; }
+  person="$(person "$THIRD_ID")"
+  send laboratory-panel
+  send laboratory-corrected
+  aql "SELECT e/ehr_id/value AS ehr, s/subject/external_ref/id/value AS id FROM EHR e CONTAINS EHR_STATUS s" || return 1
+  ehr="$(P="$person" jq -er '.rows[] | select(.[1] == env.P) | .[0]' "$WORK/answer")" || { say "FerroEHR holds no record for the patient"; return 1; }
+  aql "$RESULTS_QUERY WHERE e/ehr_id/value = '$ehr'" || return 1
+  say "  the record holds $(jq -c '[.rows[] | [.[1], .[3]]] | sort' "$WORK/answer")"
+  WANT="$want" jq -e '[.rows[] | [.[1], .[3]]] | sort == (env.WANT | fromjson)' "$WORK/answer" >/dev/null || return 1
+  [[ "$(bridge_fhir GET "DiagnosticReport?patient=$person&_include=DiagnosticReport:result" \
+    "system/DiagnosticReport.rs system/Observation.rs")" == 200 ]] || return 1
+  WANT="$want" jq -e '([.entry[]?.resource | select(.resourceType == "DiagnosticReport")] | length == 1) and
+    ([.entry[]?.resource | select(.resourceType == "Observation") | [.code.coding[0].code, .valueQuantity.value]]
+      | sort == (env.WANT | fromjson))' "$WORK/answer" >/dev/null
 }
 
 # ---- running them -----------------------------------------------------------

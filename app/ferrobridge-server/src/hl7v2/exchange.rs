@@ -290,6 +290,9 @@ impl Face {
                 _ => {}
             }
         }
+        if let Some(why) = tally.specimen_unkept.filter(|_| code == Code::Accept) {
+            errors.push(answer::left_aside(Location::segment("SPM", 1), why));
+        }
         for error in &mut errors {
             error.text = printable(&error.text);
         }
@@ -487,7 +490,7 @@ impl Face {
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
         let provenance = Provenance::Message {
             item: SourceItem::message(control, message_type),
-            key,
+            key: key.clone(),
         };
         let place = match self.place().await {
             Ok(place) => place,
@@ -505,6 +508,15 @@ impl Face {
             .ingest_under(client, &settings)
             .with_references(&entries);
         let ingest = attributed(ingest, message, responsible, (control_item, visit.as_ref()));
+        let results = match self
+            .results(&ingest, (message, &bundle, &key), routed)
+            .await
+        {
+            Ok(results) => results,
+            Err(settled) => return (settled, tally),
+        };
+        tally.specimen_unkept = results.unkept();
+        let ingest = results.apply_to(ingest);
         let run = || ingest.ingest_bundle(&bundle, mllp.unmapped_entries.into(), &provenance);
         let outcome = match self.once_registered(&bundle, run().await).await {
             Ok(Some(outcome)) => outcome,
@@ -514,8 +526,13 @@ impl Face {
         match outcome {
             Ok(ingested) => {
                 tally.stored(&ingested);
-                let settled = self.kept(ingested, visit, (place, message, peer)).await;
+                let settled = self
+                    .kept(ingested, (visit, results), (place, message, peer))
+                    .await;
                 (settled, tally)
+            }
+            Err(refused) if results.whole() && refused.cause() == Some(Cause::NothingMapped) => {
+                (Settled::Repeated, tally)
             }
             Err(refused) => {
                 let settled = match visit.filter(|_| alone(&refused, message)) {

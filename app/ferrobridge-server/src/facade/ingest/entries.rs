@@ -342,6 +342,7 @@ impl Ingest<'_> {
             subject: offered,
             losses,
             arrived,
+            reached,
             missing,
         } = self
             .run_linking(program, &inbound, provenance, Some(&InBundle))
@@ -363,6 +364,9 @@ impl Ingest<'_> {
                 offered,
                 losses,
                 arrived,
+                reached,
+                nodes: Vec::new(),
+                corrects: false,
                 missing,
             }),
             subject,
@@ -411,6 +415,7 @@ impl Ingest<'_> {
             subject,
             losses,
             arrived,
+            reached,
             missing,
         } = self
             .run_linking(&rooted, &entry.inbound, provenance, Some(&InBundle))
@@ -433,7 +438,9 @@ impl Ingest<'_> {
         entry.losses = losses;
         entry.arrived = arrived;
         entry.missing = missing;
-        Ok(())
+        entry.reached = reached;
+        let nodes = std::mem::take(&mut entry.nodes);
+        super::nodes::stamp(entry, nodes)
     }
 }
 

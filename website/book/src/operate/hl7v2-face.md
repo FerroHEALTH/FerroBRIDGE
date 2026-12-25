@@ -686,6 +686,7 @@ ERR-3 and the text in ERR-8.
 | The same message was committed before ([a repeated message](#a-repeated-message)) | `AA` | none, and nothing is committed again |
 | The sender used the MSH-10 of a committed message for another one | `AE` | `205` at MSH^1^10, and nothing is committed |
 | A result that withdraws an earlier one: OBX-11 `D` (deleted) or `W` (posted as wrong) | `AE` | `207` at the first such OBX-11, and nothing is committed |
+| A correction that cannot be made, or a final result sent again with another value and without `C` | `AE` | `207` at OBX-11, or `101` at OBR-3 when the order has no number, and nothing is committed |
 | A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) with no R4 code, such as `R` | `AE` | `207` at each OBX-5, and nothing is committed |
 | MSH-11 names another processing id than `P` | `AR` | `202` at MSH^1^11 |
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
@@ -809,24 +810,60 @@ components, such a message is refused and nothing of it is stored.
 
 ### Corrected and withdrawn results
 
-HL7 v2 corrects a result by sending it again (HL7 v2.5.1 §7.4.2.11, OBX-11).
-The face does not find the result it stored before, so a person has to act on
-each of these (#3073):
+HL7 v2 corrects a result by sending it again (HL7 v2.5.1 §7.4.2.11, OBX-11). The
+bridge finds the result it stored by three things of the message: the filler order
+number (OBR-3) with who gave it, the test that was ordered (OBR-4), and the result's
+own test and sub-ID (OBX-3, OBX-4). It keeps digests of them, never the number or a
+value. No specification says how a receiver finds a result again: this is our own
+design.
 
-- **A corrected result (`C`)** carries the value that replaces the earlier one.
-  It is stored, as corrected, in a composition of its own, and the result it
-  replaces stays in the record beside it. A site whose senders
-  send `C` needs a procedure: find the earlier result in the patient's record
-  and correct it in the CDR.
-- **A withdrawn result (`D` or `W`)** says that a result sent before is to be
-  deleted or is wrong, for example because it was sent for the wrong patient. It
-  is answered `AE`, nothing of the message is stored, and the failures queue
-  lists it as `result-withdrawn`. The record still holds the earlier result, so
-  correct it by hand. A new result in the same message is not stored either: the
-  sender sends it on its own.
+| What arrives | What the bridge does |
+|---|---|
+| `C` or `A`: a correction | The result takes the place of the one it corrects, in a new version of the report with the change type amendment |
+| `F` after a result that was not final (`P`, `R`, `S`, `I`) or could not be obtained (`X`) | The result takes its place, in a new version |
+| A result that says what the record holds already, or less | Nothing is stored, and the message is answered `AA`. A comment that stands stays |
+| `F` after `F` with the same value and something new beside it, such as a comment | It is taken in, in a new version |
+| A new result of an order the record holds a report of | It joins that report, in a new version. On another specimen (SPM-2), at another time (OBR-7) or with another conclusion it becomes a report of its own |
+| `F` after a final result, with another value | `AE`: the message does not say that it corrects the first |
+| A message older (MSH-7) than the one that set the result | Nothing is stored for that result: the newer one holds. An older correction that says something else is refused with `AE` |
+| `U`: a status that changes, without the result | `AE` |
 
-Check the failures queue for `result-withdrawn` every day, since the sender's own
-screen may not show the refusal.
+The other results of the report stay as they are, with their specimen and their time,
+and the versions before stay readable in the CDR. A message that corrects one result
+and does not name the specimen or the time changes neither. One that says something
+else of the same specimen, such as another body site, counts as another specimen. One
+that adds something to it is stored without that, and the `AA` carries an `ERR` that
+says so.
+
+**A correction that is not made is refused with `AE`,** and the failures queue lists
+it. The old value then still stands in the record, so act on each of these:
+
+| Reason | What to do |
+|---|---|
+| `result-already-final` | Ask the laboratory which value holds, and let it send a correction (OBX-11 `C`) |
+| `correction-older` | The correction is dated before the message that set the result. Ask the laboratory which value holds, and look at the clock and the time zone of the sender |
+| `result-status-alone` | Let the laboratory send the result itself, with its final status |
+| `correction-unnumbered` | The order has no filler number. Correct the record by hand, and ask the laboratory to fill OBR-3 |
+| `correction-unclear` | The bridge cannot tell which result is meant, or somebody changed the composition in the CDR. Correct the record by hand |
+| `correction-ambiguous` | The order number names several results of this test. Correct the record by hand |
+| `correction-other-patient` | The result is in the record of another patient than the message names. Ask the laboratory whose it is. Nothing is changed in either record |
+| `correction-original-gone` | The bridge no longer knows where the result is. Look for it in the record, and correct it by hand |
+| `correction-other-collection` | The message corrects a part of the report and names another specimen, collection time or conclusion than the report. Ask the laboratory for the whole report, or correct the record by hand |
+| `correction-in-part` | A mapping of your own gives the results of a report no node of their own, so one cannot be replaced. Correct the record by hand, or let the sender send the whole report |
+
+A correction of a result that the bridge never stored is stored as a result, with
+the status corrected. A result stored before this release is not found either, so
+its correction stands beside it: find the earlier one in the record and correct it
+in the CDR (#3073).
+
+**A withdrawn result (`D` or `W`)** says that a result sent before is to be deleted
+or is wrong, for example because it was sent for the wrong patient. It is answered
+`AE`, nothing of the message is stored, and the failures queue lists it as
+`result-withdrawn`. The record still holds the earlier result, so correct it by hand.
+A new result in the same message is not stored either: the sender sends it on its own.
+
+Check the failures queue for these reasons every day, since the sender's own screen
+may not show the refusal.
 
 ### A batch file
 

@@ -23,6 +23,7 @@ use http::StatusCode;
 
 use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
+use crate::hl7v2::correction;
 use crate::hl7v2::intake::PID_30;
 use crate::hl7v2::number::{self, Why};
 use crate::hl7v2::origin::OtherSpecimen;
@@ -36,6 +37,11 @@ use crate::hl7v2::visit::stored;
 pub enum Settled {
     /// The ingest committed the message, or found it committed.
     Ingested(Box<Ingested>),
+    /// The record holds every result of the message already, so nothing is
+    /// committed.
+    Repeated,
+    /// The results of the message are refused, for what stands in the record.
+    Results(correction::stored::Refusal),
     /// The ingest refused the message's Bundle.
     Refused(Refused),
     /// The inbound intake stored the patient of the message, and no mapping
@@ -209,6 +215,8 @@ pub struct Tally {
     pub skipped: usize,
     /// Why the visit the message tells of is not kept, when it is not.
     pub visit_unkept: Option<&'static str>,
+    /// Why something the message says of a specimen is not kept, when it is not.
+    pub specimen_unkept: Option<&'static str>,
 }
 
 impl Tally {
@@ -230,7 +238,10 @@ impl Tally {
 #[must_use]
 pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
     match settled {
-        Settled::Ingested(_) | Settled::Registered { .. } => (Code::Accept, Vec::new()),
+        Settled::Ingested(_) | Settled::Repeated | Settled::Registered { .. } => {
+            (Code::Accept, Vec::new())
+        }
+        Settled::Results(refusal) => correction::answer::of_results(refusal),
         Settled::NoIntake => without_intake(None, NO_INTAKE),
         Settled::NoDeath => without_intake(Some(("PID", PID_30)), NO_DEATH),
         Settled::Refused(refused) => of_refusal(refused),
@@ -404,7 +415,11 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             Cause::DomainUnknown => Some(("patient-domain-unknown", DOMAIN_UNKNOWN)),
             Cause::AwaitsDecision => Some(("awaits-a-decision", AWAITS_DECISION)),
             Cause::NothingMapped => None,
+            Cause::ResultUnclear => {
+                Some(("correction-unclear", correction::answer::RESULT_UNCLEAR))
+            }
         },
+        Settled::Results(refusal) => Some(correction::answer::of_result(refusal.why)),
         _ => None,
     }
 }

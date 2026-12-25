@@ -162,7 +162,7 @@ const REMOVED: &str = "\u{0}ferrobridge-removed-entry";
 /// positional predicate is the 1-based place in the container and the other
 /// conjuncts must still match, and without one the first matching element is
 /// taken, which is how the engine renders the first instance.
-fn locate_mut<'v>(
+pub(in crate::facade) fn locate_mut<'v>(
     value: &'v mut serde_json::Value,
     path: &RmPath,
 ) -> Option<&'v mut serde_json::Value> {

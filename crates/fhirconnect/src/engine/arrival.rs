@@ -10,6 +10,8 @@
 //! record: our own design.
 
 use openehr_mapping_core::composition::RmPosition;
+use openehr_mapping_core::index::paths::FlatId;
+use openehr_rm::v1_2::paths::RmPath;
 
 use crate::engine::outcome::Location;
 
@@ -34,6 +36,47 @@ impl Arrival {
     pub const fn location(&self) -> &Location {
         &self.location
     }
+}
+
+/// A resource the run reached through a reference and wrote into a node of its
+/// own, with where that node is in the composition the run built.
+///
+/// A caller that has to find the resource again in a later version of the
+/// composition marks this node. No specification governs it: our own design.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reached {
+    reference: String,
+    path: RmPath,
+}
+
+impl Reached {
+    /// Creates the place `path` of the resource `reference` names.
+    pub(super) const fn new(reference: String, path: RmPath) -> Self {
+        Self { reference, path }
+    }
+
+    /// Returns the literal reference, as the document wrote it.
+    #[must_use]
+    pub fn reference(&self) -> &str {
+        &self.reference
+    }
+
+    /// Returns the path of the node in the composition the run built.
+    #[must_use]
+    pub const fn path(&self) -> &RmPath {
+        &self.path
+    }
+}
+
+/// The instance of a repeating node a reference was entered at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Entered {
+    /// The literal reference.
+    pub(super) reference: String,
+    /// The repeating node.
+    pub(super) node: FlatId,
+    /// Its instance, one position for each repeating node down to it.
+    pub(super) positions: Vec<RmPosition>,
 }
 
 /// The name of a mapping, and the element of a list it writes.
@@ -69,6 +112,14 @@ impl Arrivals {
     /// Says that what is stored next comes from none of the elements named.
     pub(super) fn end(&mut self) {
         self.now.clear();
+    }
+
+    /// Whether the element read as `at` lies in the resource the run maps, and
+    /// in none it reached through a reference.
+    pub(super) fn of_the_root(&self, at: usize) -> bool {
+        self.read
+            .get(at)
+            .is_some_and(|(_, arrival)| arrival.reference.is_none())
     }
 
     /// Returns the elements the values stored now come from.

@@ -15,9 +15,11 @@ use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
 use crate::facade::ingest::{Ingest, Ingested, Refused};
 use crate::hl7v2::answer::Settled;
+use crate::hl7v2::correction;
 use crate::hl7v2::exchange::local;
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::{Face, Routed, origin, sending_facility};
+use crate::identity::message::MessageKey;
 
 /// The place of one import record in the audit outbox, when it has one.
 pub(super) type Place = Option<Box<dyn ihe_atna::balp::Reserved>>;
@@ -107,6 +109,58 @@ pub(super) fn attributed<'a>(
 }
 
 impl Face {
+    /// Settles what the results of `message`, whose maps wrote `bundle`, do to
+    /// the ones stored before.
+    pub(super) async fn results(
+        &self,
+        ingest: &Ingest<'_>,
+        (message, bundle, key): (&Message, &Value, &MessageKey),
+        routed: &Routed,
+    ) -> Result<correction::stored::Settling<'_>, Settled> {
+        let zone = routed.mllp().zone();
+        let zones = Zones::of(message, local(zone.as_ref()));
+        let settled = correction::stored::settle(
+            &self.facade,
+            ingest,
+            (message, bundle, &zones),
+            sender_of(routed),
+        )
+        .await;
+        // NOTE: no specification governs this: our own design; a message stored before is answered as
+        // the first time, also when a later one changed its results since.
+        if matches!(settled, Err(correction::stored::Unsettled::Refused(_)))
+            && self.stored_before(bundle, key).await?
+        {
+            return Ok(correction::stored::Settling::default());
+        }
+        settled.map_err(|unsettled| match unsettled {
+            correction::stored::Unsettled::Refused(refusal) => Settled::Results(refusal),
+            correction::stored::Unsettled::Upstream(refused) => Settled::Refused(refused),
+            correction::stored::Unsettled::State(error) => {
+                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "where the results of an order stand could not be read");
+                Settled::Unstored
+            }
+        })
+    }
+
+    /// Whether an earlier delivery of the message `key` names, whose maps wrote
+    /// `bundle`, was stored.
+    async fn stored_before(&self, bundle: &Value, key: &MessageKey) -> Result<bool, Settled> {
+        let entries = bundle.get("entry").and_then(Value::as_array);
+        for position in 0..entries.map_or(0, <[Value]>::len) {
+            let found = self.facade.store().consumed(&key.entry(position)).await;
+            match found {
+                Ok(None) => {}
+                Ok(Some(_)) => return Ok(true),
+                Err(error) => {
+                    tracing::warn!(error = %ferrohealth_server::run::chain(&error), "whether a message was stored before could not be read");
+                    return Err(Settled::Unstored);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     /// Reads what `message` does to its visit, and puts what is stored of it in
     /// `bundle`.
     pub(super) async fn visit(
@@ -143,13 +197,26 @@ impl Face {
     pub(super) async fn kept(
         &self,
         ingested: Ingested,
-        visit: Option<stored::Due>,
+        (visit, results): (Option<stored::Due>, correction::stored::Settling<'_>),
         (place, message, peer): (Place, &Message, Option<SocketAddr>),
     ) -> Settled {
         let stored = Stored::of(&ingested);
         if let Err(error) = self.record(place, message, peer, stored).await {
             tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a committed message is not acknowledged: its import record could not be stored");
             return Settled::Unrecorded;
+        }
+        match results.record(&self.facade, &ingested).await {
+            Ok(true) => {}
+            Ok(false) => {
+                tracing::warn!(
+                    "a committed message is not acknowledged: another replica stored a result of its order meanwhile"
+                );
+                return Settled::Unrecorded;
+            }
+            Err(error) => {
+                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a committed message is not acknowledged: where its results stand could not be stored");
+                return Settled::Unrecorded;
+            }
         }
         if let Some(visit) = visit
             && let Err(fault) = visit.remember(&self.facade, Some(&ingested)).await

@@ -15,7 +15,7 @@ use crate::identity::FhirResourceId;
 use crate::identity::PersonId;
 use crate::identity::record::CommittedSource;
 use crate::identity::record::ConsumedSource;
-use fhirconnect::engine::arrival::Arrival;
+use fhirconnect::engine::arrival::{Arrival, Reached};
 use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::subject::SubjectIdentifier;
@@ -53,6 +53,13 @@ pub(super) struct Mapped {
     pub(super) number: Option<ihe_iti::pixm::identifier::SourceIdentifier>,
     /// The elements of the message or the Bundle that the composition holds.
     pub(super) arrived: Vec<Arrival>,
+    /// Where each resource the entry refers to stands in the composition.
+    pub(super) reached: Vec<Reached>,
+    /// The `fullUrl` of each result of a message that has a node of its own,
+    /// with the `uid` of that node.
+    pub(super) nodes: Vec<(String, String)>,
+    /// Whether the entry corrects a result that was final.
+    pub(super) corrects: bool,
     /// The elements of the resource that do not come back from the
     /// composition ([`super::meaning`]).
     pub(super) missing: Vec<Missing>,

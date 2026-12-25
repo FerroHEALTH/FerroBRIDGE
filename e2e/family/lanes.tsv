@@ -16,3 +16,4 @@ summary	-	the patient summary by the hospital's number, with that diagnosis and 
 merge	#3090, #3092	ADT^A40 in: results sent under both numbers, before and after the merge, are all found with the one person
 merge-undone	-	the merge undone in FerroPIX: each number is its own person again
 merge-undone-results	-	the merge undone in FerroPIX: the operator moves what came in meanwhile, and each person has their own results again
+laboratory-corrected	-	ORU^R01 in: a panel, then the correction of one result (OBX-11 C). One report with the corrected value, by AQL and as FHIR
