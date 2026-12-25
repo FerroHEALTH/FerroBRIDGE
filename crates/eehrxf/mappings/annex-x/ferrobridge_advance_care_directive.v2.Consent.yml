@@ -91,14 +91,6 @@ mappings:
     with:
       fhir: "$resource.status.extension"
       openehr: "$archetype/data[at0001]/items[at0004]/value"
-    openehrCondition:
-      targetRoot: "$openehrRoot"
-      targetAttribute: "defining_code/code_string"
-      operator: "not of"
-      criterias:
-        - "at0044"
-        - "at0045"
-        - "at0047"
     manual:
       - name: "unknown"
         fhir:
@@ -106,6 +98,14 @@ mappings:
             value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
           - path: "valueCode"
             value: "unknown"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "not of"
+          criterias:
+            - "at0044"
+            - "at0045"
+            - "at0047"
 
   - name: "statusWords"
     with:
@@ -123,8 +123,8 @@ mappings:
       fhir: "$resource.status.extension('https://ferrobridge.eu/fhir/StructureDefinition/recorded-value').value.as(CodeableConcept)"
       openehr: "$archetype/data[at0001]/items[at0004]"
     openehrCondition:
-      targetRoot: "$archetype/data[at0001]/items[at0004]"
-      targetAttribute: "value/defining_code/code_string"
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0004]/value/defining_code/code_string"
       operator: "not of"
       criterias:
         - "at0044"
