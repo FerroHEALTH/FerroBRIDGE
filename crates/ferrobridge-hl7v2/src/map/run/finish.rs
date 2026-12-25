@@ -18,6 +18,7 @@ use crate::map::constraint;
 use crate::map::run::dangling::{Unlinked, unlink};
 use crate::map::run::lost::{Landed, landed};
 use crate::map::run::resource::document_of;
+use crate::map::run::text::has_all;
 use crate::map::run::write::{path_of, repeats};
 use crate::map::run::{Identity, Pending, Resource, Run, Write};
 use crate::map::{ElementError, MapError, Outcome};
@@ -367,6 +368,9 @@ impl Run<'_> {
             if !self.admits(pending, &resolved, &value, superseded) {
                 continue;
             }
+            let cut = value
+                .as_str()
+                .is_some_and(|text| !has_all(&pending.words, text));
             match write(
                 &SCHEMAS,
                 &mut document,
@@ -382,6 +386,11 @@ impl Run<'_> {
                     written.insert(leaf);
                     chosen.extend(taken);
                     values.extend(landed(resource, pending));
+                    if cut {
+                        self.outcomes.push(Outcome::ValueLost {
+                            at: pending.at.clone(),
+                        });
+                    }
                 }
                 Err(error) => self.outcomes.push(Outcome::Unwritable {
                     at: pending.at.clone(),

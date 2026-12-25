@@ -111,6 +111,12 @@ fn joined(part: &Component, delimiters: &Delimiters) -> String {
         .join(&delimiters.subcomponent.to_string())
 }
 
+/// Whether a row copies a text of the type `kind` into a `target` that holds
+/// one.
+pub(super) fn is_copied((kind, target): (&str, &str)) -> bool {
+    (kind == "ST" || LINED.contains(&kind)) && matches!(target, "string" | "markdown")
+}
+
 /// Returns the whole text of `datum`, of the type `kind`, when a row writes it
 /// into a `target` that holds a text; `None` for any other type and target.
 ///
@@ -122,8 +128,7 @@ pub(super) fn whole_of(
     datum: Datum<'_>,
     delimiters: &Delimiters,
 ) -> Option<String> {
-    let is_text = kind == "ST" || LINED.contains(&kind);
-    if !is_text || !matches!(target, "string" | "markdown") || !datum.valued() {
+    if !is_copied((kind, target)) || !datum.valued() {
         return None;
     }
     match datum {
@@ -139,25 +144,46 @@ pub(super) fn whole_of(
 /// The check asks what the Bundle holds and never how it got there, so it
 /// also holds for a text a later change cuts.
 pub(super) fn holds_all(kind: &str, line: &Repetition, escape: char, held: &str) -> bool {
-    if kind != "ST" && !LINED.contains(&kind) {
-        return true;
-    }
+    let is_text = kind == "ST" || LINED.contains(&kind);
+    !is_text || has_all(&words_of(kind, Datum::Repetition(line), escape), held)
+}
+
+/// Returns the words of `datum`, a text of the type `kind`, in their order,
+/// each part of it read on its own.
+pub(super) fn words_of(kind: &str, datum: Datum<'_>, escape: char) -> Vec<String> {
+    let parts: Vec<&str> = match datum {
+        Datum::Repetition(line) => line
+            .components()
+            .iter()
+            .flat_map(Component::subcomponents)
+            .map(String::as_str)
+            .collect(),
+        Datum::Component(part) => part.subcomponents().iter().map(String::as_str).collect(),
+        Datum::Text(text) => vec![text],
+        Datum::Segment | Datum::Absent => Vec::new(),
+    };
+    parts
+        .into_iter()
+        .flat_map(|part| {
+            let read = match kind {
+                FORMATTED => commands(part, escape),
+                _ => String::from(part),
+            };
+            let words: Vec<String> = read.split_whitespace().map(String::from).collect();
+            words
+        })
+        .collect()
+}
+
+/// Whether `held` has all of `words`, in their order.
+pub(super) fn has_all(words: &[String], held: &str) -> bool {
     let mut rest = held;
-    line.components()
-        .iter()
-        .flat_map(Component::subcomponents)
-        .map(|part| match kind {
-            FORMATTED => commands(part, escape),
-            _ => part.clone(),
+    words.iter().all(|word| {
+        rest.split_once(word.as_str()).is_some_and(|(_, after)| {
+            rest = after;
+            true
         })
-        .all(|part| {
-            part.split_whitespace().all(|word| {
-                rest.split_once(word).is_some_and(|(_, after)| {
-                    rest = after;
-                    true
-                })
-            })
-        })
+    })
 }
 
 /// Returns the text of the formatted `line`, its commands and its component

@@ -478,7 +478,7 @@ fn value_lost(at: &Location) -> Error {
     } else {
         (
             ErrorCode::TableValue,
-            "the terminology server has no translation for this code, and the content means something else without it, so nothing of the message is stored",
+            "this value cannot be stored whole, or the terminology server has no translation for its code, and the content means something else without it, so nothing of the message is stored",
         )
     };
     Error {
