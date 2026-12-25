@@ -200,10 +200,14 @@ mappings:
           with:
             fhir: "code"
             openehr: "$archetype/items[at0024]"
+        # NOTE: FHIRconnect Conditions.adoc §targetRoot: a condition filters the element its row
+        # names, and one on another path is a plain true or false for the whole resource. So each
+        # row here names the element it asks about, and one ratio closes no other value.
         - name: "furtherAnswer"
           with:
-            fhir: "value"
+            fhir: "$fhirRoot"
             openehr: "$openehrRoot"
+            type: "NONE"
           fhirCondition:
             targetRoot: "$fhirRoot"
             targetAttribute: "value.as(Ratio)"
@@ -212,17 +216,23 @@ mappings:
             targetRoot: "$openehrRoot"
             targetAttribute: "value/numerator"
             operator: "empty"
+          followedBy:
+            mappings:
+              - name: "answer"
+                with:
+                  fhir: "value"
+                  openehr: "$openehrRoot"
         - name: "furtherRatio"
           with:
             fhir: "value.as(Ratio)"
             openehr: "$openehrRoot"
             type: "NONE"
           fhirCondition:
-            targetRoot: "$fhirRoot"
+            targetRoot: "$resource.component.value.as(Ratio)"
             targetAttributes:
-              - "value.as(Ratio).numerator.unit"
-              - "value.as(Ratio).denominator.unit"
-              - "value.as(Ratio).denominator.comparator"
+              - "numerator.unit"
+              - "denominator.unit"
+              - "denominator.comparator"
             operator: "empty"
           openehrCondition:
             targetRoot: "$openehrRoot"

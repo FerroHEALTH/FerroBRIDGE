@@ -474,6 +474,20 @@ fn several_answers_come_back_as_the_components_they_were() -> Result<(), Box<dyn
             ],
         ),
         (
+            "a number beside a ratio",
+            vec![
+                number(5.1),
+                answer(json!({"valueRatio":
+                    {"numerator": {"value": 1}, "denominator": {"value": 128}}})),
+                number(5.3),
+            ],
+            vec![
+                ("/component/0/valueQuantity/value", json!(5.1)),
+                ("/component/1/valueRatio/denominator/value", json!(128.0)),
+                ("/component/2/valueQuantity/value", json!(5.3)),
+            ],
+        ),
+        (
             "one alone",
             vec![number(5.1)],
             vec![("/component/0/valueQuantity/value", json!(5.1))],
