@@ -90,6 +90,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             for entry in mapping.manual() {
                 for binding in &bindings {
                     self.manual(mapping, entry, binding)?;
+                    self.arrivals.end();
                 }
             }
             return Ok(bindings);
@@ -111,7 +112,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
             return Err(unsupported_tail(mapping, openehr));
         }
         for (input, binding) in inputs.iter().zip(bindings.iter()) {
+            if self.direction == Direction::FhirToOpenehr {
+                self.arrives(mapping.name(), mapping.fhir(), (input, &binding.elements));
+            }
             self.convert(mapping, input, binding)?;
+            self.arrivals.end();
             if self.direction == Direction::FhirToOpenehr {
                 self.reads.push(self.locate(mapping, input));
             }
@@ -506,12 +511,14 @@ impl<T: Table + ?Sized> Run<'_, T> {
     }
 
     /// Stores one written value, overwriting what the same place holds.
-    pub(super) fn store(&mut self, written: Written) {
+    pub(super) fn store(&mut self, mut written: Written) {
         if let Some(slot) = self
             .written
             .iter_mut()
             .find(|held| held.flat_id == written.flat_id && held.positions == written.positions)
         {
+            let beside = self.arrivals.beside(&slot.from);
+            written.from.extend(beside);
             *slot = written;
         } else {
             self.written.push(written);
