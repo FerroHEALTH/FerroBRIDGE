@@ -113,6 +113,9 @@ pub fn orders<'a>(
                     units: Vec::new(),
                 });
             }
+            // NOTE: HL7 v2.5.1 §9.5.2 has the parts of a document after its header, and they are no
+            // results of the order the document is about.
+            "TXA" => open = false,
             "OBX" => {
                 results = results.saturating_add(1);
                 let Some(order) = orders.last_mut().filter(|_| open) else {
