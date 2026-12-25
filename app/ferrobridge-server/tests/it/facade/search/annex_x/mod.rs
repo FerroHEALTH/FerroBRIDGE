@@ -331,6 +331,7 @@ mod groups;
 mod party;
 mod queries;
 mod versions;
+mod withdrawn;
 mod written;
 
 use endpoint::serve_endpoint;

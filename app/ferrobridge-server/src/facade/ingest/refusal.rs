@@ -110,7 +110,7 @@ pub(crate) fn ehr_refusal(error: &ehr::EhrError) -> Refused {
 }
 
 /// Returns the refusal a malformed stored openEHR identifier renders as.
-pub(super) fn stored_identifier(error: &impl std::fmt::Display) -> Refused {
+pub(crate) fn stored_identifier(error: &impl std::fmt::Display) -> Refused {
     Refused::new(
         StatusCode::INTERNAL_SERVER_ERROR,
         Issue::error(IssueType::Exception).diagnosing(format!(

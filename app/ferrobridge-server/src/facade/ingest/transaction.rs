@@ -349,7 +349,8 @@ impl Ingest<'_> {
         let preceding = self
             .preceding(&ehr_id, &mut partition.mapped, &targets, provenance)
             .await?;
-        let withdrawn = self.standing_versions(&ehr_id, &self.withdrawals).await?;
+        let mut withdrawn = self.standing_versions(&ehr_id, &self.withdrawals).await?;
+        withdrawn.extend(self.in_error_versions(&ehr_id).await?);
         let offered: Vec<SubjectIdentifier> = partition
             .mapped
             .iter()
@@ -448,6 +449,11 @@ impl Ingest<'_> {
             .withdrawals
             .iter()
             .map(|container| container.value().to_owned())
+            .chain(
+                self.in_error
+                    .iter()
+                    .map(|resource| resource.update.binding.versioned_object_uid.clone()),
+            )
             .collect();
         let mut preceding = Vec::with_capacity(targets.len());
         for (entry, target) in mapped.iter_mut().zip(targets) {

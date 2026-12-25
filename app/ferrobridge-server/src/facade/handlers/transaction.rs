@@ -45,6 +45,10 @@ use crate::facade::ingest::EntryOutcome;
 use crate::facade::ingest::Ingested;
 use crate::facade::ingest::Provenance;
 use crate::facade::ingest::UnmappedEntries;
+use crate::facade::ingest::in_error;
+use crate::facade::ingest::in_error::InError;
+use crate::facade::ingest::refusal::stored_identifier;
+use crate::facade::outcome;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::reply;
@@ -112,29 +116,49 @@ pub(crate) async fn transaction(
         .and_then(Value::as_array)
         .unwrap_or_default();
     let passed_over = plan.passed_over();
+    let withdrawn: Vec<usize> = plan.in_error.keys().copied().collect();
+    let record = match plan.in_error.values().next() {
+        Some(InError { update, .. }) => Some(
+            update
+                .binding
+                .ehr(&update.id)
+                .map_err(|error| stored_identifier(&error))?,
+        ),
+        None => None,
+    };
+    let ingest = crate::facade::handlers::write::ingest_for(
+        cx.facade, cx.access, client, composer, &bundled,
+    )
+    .with_in_error(plan.in_error.into_values().collect());
     let mut response = if passed_over.len() == entries.len() {
+        if let Some(ehr_id) = record {
+            ingest.withdraw_in_error(&ehr_id).await?;
+        }
         Bundle {
             r#type: RESPONSE.into(),
             ..Bundle::default()
         }
     } else {
-        let ingested = crate::facade::handlers::write::ingest_for(
-            cx.facade, cx.access, client, composer, &bundled,
-        )
-        .with_matched(passed_over)
-        .with_updates(plan.updates)
-        .ingest_bundle(
-            bundle.document(),
-            UnmappedEntries::Refuse,
-            &Provenance::EachResource,
-        )
-        .await?;
+        let ingested = ingest
+            .with_matched(passed_over)
+            .with_updates(plan.updates)
+            .ingest_bundle(
+                bundle.document(),
+                UnmappedEntries::Refuse,
+                &Provenance::EachResource,
+            )
+            .await?;
         response_bundle(base_url, &ingested)
     };
     let mut answered: Vec<(usize, BundleEntry)> = plan
         .matched
         .iter()
         .map(|found| (found.position, entry_plan::matched_entry(base_url, found)))
+        .chain(
+            withdrawn
+                .into_iter()
+                .map(|position| (position, withdrawn_entry())),
+        )
         .collect();
     for position in plan.reads {
         let Some(entry) = entries.get(position) else {
@@ -261,6 +285,21 @@ fn response_bundle(base_url: &str, ingested: &Ingested) -> Bundle {
             })
             .collect(),
         ..Bundle::default()
+    }
+}
+
+/// Returns the response entry of a resource that was entered in error, whose
+/// composition the transaction withdrew: the `200` its own update answers.
+fn withdrawn_entry() -> BundleEntry {
+    BundleEntry {
+        response: Some(BundleEntryResponse {
+            status: "200 OK".into(),
+            outcome: Some(Resource::OperationOutcome(Box::new(outcome::outcome(&[
+                in_error::withdrawn(),
+            ])))),
+            ..BundleEntryResponse::default()
+        }),
+        ..BundleEntry::default()
     }
 }
 

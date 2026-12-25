@@ -27,11 +27,15 @@ use crate::facade::Facade;
 use crate::facade::handlers::batch;
 use crate::facade::handlers::conditional;
 use crate::facade::handlers::read;
+use crate::facade::ingest;
 use crate::facade::ingest::Update;
+use crate::facade::ingest::in_error;
+use crate::facade::ingest::in_error::InError;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::reply;
 use crate::facade::reply::Refusal;
+use crate::facade::request::Inbound;
 use crate::identity::FhirResourceId;
 
 /// One transaction entry whose search found one resource, which it neither
@@ -51,6 +55,8 @@ pub(super) struct Matched {
 pub(super) struct Plan {
     /// The entries that update a resource, by position.
     pub(super) updates: BTreeMap<usize, Update>,
+    /// The `PUT` entries whose resource was entered in error, each withdrawn.
+    pub(super) in_error: BTreeMap<usize, InError>,
     /// The `POST` entries whose `ifNoneExist` found one resource.
     pub(super) matched: Vec<Matched>,
     /// The positions of the `GET` entries, answered after the writes.
@@ -59,11 +65,12 @@ pub(super) struct Plan {
 
 impl Plan {
     /// Returns the positions of the entries the ingest neither maps nor
-    /// commits: the matched ones and the reads.
+    /// commits: the matched ones, those entered in error and the reads.
     pub(super) fn passed_over(&self) -> BTreeSet<usize> {
         self.matched
             .iter()
             .map(|found| found.position)
+            .chain(self.in_error.keys().copied())
             .chain(self.reads.iter().copied())
             .collect()
     }
@@ -151,7 +158,14 @@ pub(super) async fn plan(facade: &Facade, bundle: &Value) -> Result<Plan, Refusa
                             .at(format!("Bundle.entry[{}]", request.position)),
                     ));
                 }
-                plan.updates.insert(request.position, update);
+                match in_error(facade, request, &update)? {
+                    Some(resource) => {
+                        plan.in_error.insert(request.position, resource);
+                    }
+                    None => {
+                        plan.updates.insert(request.position, update);
+                    }
+                }
             }
             "GET" => {
                 batch::readable(request.path, base_url)?;
@@ -161,6 +175,39 @@ pub(super) async fn plan(facade: &Facade, bundle: &Value) -> Result<Plan, Refusa
         }
     }
     Ok(plan)
+}
+
+/// Returns the resource `request` updates when it says it was entered in error,
+/// so its composition is withdrawn ([`in_error`]).
+///
+/// # Errors
+///
+/// The refusal of a resource that does not read, and of one no program maps.
+fn in_error(
+    facade: &Facade,
+    request: &Request<'_>,
+    update: &Update,
+) -> Result<Option<InError>, Refusal> {
+    let Some(resource) = request
+        .resource
+        .filter(|resource| in_error::stated(resource))
+    else {
+        return Ok(None);
+    };
+    let inbound = Inbound::of(resource.clone(), "").map_err(|error| {
+        reply::refusal(
+            StatusCode::BAD_REQUEST,
+            Issue::error(IssueType::Structure)
+                .diagnosing(ferrohealth_server::run::chain(&error))
+                .at(request.at("resource")),
+        )
+    })?;
+    let program = ingest::select(&facade.programs(), &inbound, None)?.clone();
+    Ok(Some(InError {
+        program,
+        update: update.clone(),
+        follows: None,
+    }))
 }
 
 /// Reads the `request` of every entry, or refuses the Bundle with `400`
