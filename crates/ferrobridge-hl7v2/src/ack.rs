@@ -10,7 +10,7 @@
 //! `CodeSystem/v2-0008` in the vendored `hl7.terminology` package). MSA-2
 //! carries MSH-10 of the message acknowledged (§2.14.8.2), and each refusal
 //! is one `ERR` segment with its location in ERR-2, its table 0357 code in
-//! ERR-3 and the severity `E` in ERR-4 (§2.14.5).
+//! ERR-3 and the severity in ERR-4 (§2.14.5).
 //!
 //! A reply's header is constructed anew (§2.9.2.1): it swaps the sending
 //! and receiving application and facility of the message (MSH-3 to MSH-6),
@@ -197,9 +197,37 @@ pub struct Stamp<'a> {
     pub timestamp: &'a str,
 }
 
+/// ERR-4, what an `ERR` says of the message (HL7 table 0516).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Severity {
+    /// `E`: the message was not taken.
+    Error,
+    /// `W`: the message was taken, and something in it was left aside.
+    ///
+    /// HL7 v2.5.1 §2.15.5.4 gives this example: "a Warning could be used to
+    /// indicate that notes were present, but ignored because they could not be
+    /// automatically processed, and therefore information could have been
+    /// missed".
+    Warning,
+}
+
+impl Severity {
+    /// Returns the code of table 0516.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Error => "E",
+            Self::Warning => "W",
+        }
+    }
+}
+
 /// One `ERR` segment of an acknowledgment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error {
+    /// ERR-4, the severity.
+    pub severity: Severity,
     /// ERR-2, the location, when the error has one.
     pub location: Option<Location>,
     /// ERR-3, the table 0357 code.
@@ -211,6 +239,7 @@ pub struct Error {
 impl From<&Refusal> for Error {
     fn from(refusal: &Refusal) -> Self {
         Self {
+            severity: Severity::Error,
             location: Some(refusal.location.clone())
                 .filter(|location| !location.segment.is_empty()),
             code: refusal.code,
@@ -220,7 +249,7 @@ impl From<&Refusal> for Error {
 }
 
 /// Writes the error as one `ERR` segment: ERR-2 the location, ERR-3 the
-/// table 0357 code, ERR-4 the severity `E` and ERR-8 the text (HL7 v2.9
+/// table 0357 code, ERR-4 the severity and ERR-8 the text (HL7 v2.9
 /// chapter 2 §2.14.5).
 impl From<&Error> for Segment {
     fn from(error: &Error) -> Self {
@@ -236,7 +265,7 @@ impl From<&Error> for Segment {
                 Field::default(),
                 location,
                 Field::from(condition),
-                Field::from("E"),
+                Field::from(error.severity.code()),
                 Field::default(),
                 Field::default(),
                 Field::default(),
@@ -251,12 +280,13 @@ impl From<&Error> for Segment {
 /// # Examples
 ///
 /// ```
-/// use ferrobridge_hl7v2::ack::{Code, Error, Header, Stamp, render};
+/// use ferrobridge_hl7v2::ack::{Code, Error, Header, Severity, Stamp, render};
 /// use ferrobridge_hl7v2::parse::ErrorCode;
 ///
 /// let header = Header::from_text("MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925||ORU^R01|MSG00001|P|2.5.1\r")
 ///     .expect("an MSH segment");
 /// let refusal = Error {
+///     severity: Severity::Error,
 ///     location: None,
 ///     code: ErrorCode::UnsupportedMessageType,
 ///     text: String::from("no structure for ORU^R99"),
@@ -301,6 +331,7 @@ pub fn encoded(
 pub fn reject_frame(partial: &[u8], detail: &str, stamp: Stamp<'_>) -> Option<Vec<u8>> {
     let header = Header::from_bytes(partial)?;
     let error = Error {
+        severity: Severity::Error,
         location: None,
         code: ErrorCode::Application,
         text: String::from(detail),
@@ -310,7 +341,7 @@ pub fn reject_frame(partial: &[u8], detail: &str, stamp: Stamp<'_>) -> Option<Ve
 
 #[cfg(test)]
 mod tests {
-    use super::{Code, Error, Header, Stamp, render};
+    use super::{Code, Error, Header, Severity, Stamp, render};
     use crate::parse::{ErrorCode, Location};
 
     const MESSAGE: &str =
@@ -336,6 +367,7 @@ mod tests {
     fn an_error_carries_one_err_segment_per_refusal() {
         let header = Header::from_text(MESSAGE).expect("a header");
         let error = Error {
+            severity: Severity::Error,
             location: Some(Location::segment("PID", 1).with_field(3)),
             code: ErrorCode::RequiredFieldMissing,
             text: String::from("PID.3 is required"),
@@ -351,6 +383,7 @@ mod tests {
     fn an_unknown_key_identifier_is_err_3_204() {
         let header = Header::from_text(MESSAGE).expect("a header");
         let error = Error {
+            severity: Severity::Error,
             location: Some(Location::segment("QPD", 1).with_field(3)),
             code: ErrorCode::UnknownKeyIdentifier,
             text: String::from("the identifier is not known"),

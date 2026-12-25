@@ -205,13 +205,15 @@ impl Lens<DvTextData, Coding> for TextLens {
     }
 
     fn put(&self, view: &Coding, existing: Option<&DvTextData>) -> Result<DvTextData, LensError> {
-        let value = text_of(view.display.as_ref().map(|display| &display.value)).ok_or(
-            LensError::Missing {
+        // NOTE: DV_TEXT.adoc §Coding gives `value` (1..1) no fallback; FerroBRIDGE reads that
+        // silence by DV_CODED_TEXT.adoc §Coding, which falls back to the `code`.
+        let value = display_of(view)
+            .or_else(|| text_of(view.code.as_ref().map(|code| &code.value)))
+            .ok_or(LensError::Missing {
                 cell: CODING_CELL,
                 attribute: "DV_TEXT.value",
                 direction: Direction::FhirToOpenehr,
-            },
-        )?;
+            })?;
         let held = existing.and_then(|text| text.mappings.as_deref());
         let preferred = equivalents(held.unwrap_or_default())
             .next()
@@ -235,13 +237,21 @@ impl Lens<DvTextData, Coding> for TextLens {
         })
     }
 
-    fn fallbacks(&self, _view: &Coding) -> Vec<Fallback> {
-        Vec::new()
+    fn fallbacks(&self, view: &Coding) -> Vec<Fallback> {
+        if display_of(view).is_some() {
+            return Vec::new();
+        }
+        vec![Fallback::new(CODING_CELL, "DV_TEXT.value")]
     }
 
     fn withheld(&self, source: &DvTextData) -> Vec<Withheld> {
         withheld(source.mappings.iter().flatten())
     }
+}
+
+/// Returns the display `coding` carries.
+fn display_of(coding: &Coding) -> Option<&str> {
+    text_of(coding.display.as_ref().map(|display| &display.value))
 }
 
 /// Returns the attributes the three tables mark as having no FHIR counterpart.
@@ -438,6 +448,24 @@ mod tests {
             source.mappings.is_none(),
             "a coding with no code annotates nothing"
         );
+    }
+
+    #[test]
+    fn a_coding_without_a_display_falls_back_to_its_code() {
+        let view = Coding {
+            system: Some(Uri::from(String::from("http://snomed.info/sct"))),
+            code: Some(Code::from(String::from("386661006"))),
+            ..Coding::default()
+        };
+        let source: DvTextData = TextLens.put(&view, None).expect("the coding has a code");
+        assert_eq!(source.value, "386661006");
+        assert_eq!(
+            Lens::<DvTextData, Coding>::fallbacks(&TextLens, &view),
+            vec![Fallback::new(CODING_CELL, "DV_TEXT.value")],
+            "the row is one-way, so the run asks for the display"
+        );
+        let back: Coding = TextLens.get(&source).expect("one mapping is one coding");
+        assert_eq!(back.code, view.code, "the code stands in the mapping");
     }
 
     /// A `TERM_MAPPING` with `relation` to `code` of `system`.

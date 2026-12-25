@@ -140,7 +140,7 @@ async fn a_message_no_program_maps_is_answered_ae_naming_each_entry() -> Result<
     assert!(
         errors
             .iter()
-            .all(|error| error.contains("|207^Application error^HL70357|E|")),
+            .all(|error| error.contains("|207^Application internal error^HL70357|E|")),
         "{ack}"
     );
     assert_eq!(0, running.contributions().await, "nothing is committed");
@@ -258,9 +258,9 @@ async fn a_sender_no_route_takes_is_answered_ar_at_msh_4_and_never_mapped()
     );
     let errors = segments(&ack, "ERR");
     assert!(
-        errors
-            .iter()
-            .any(|error| error.starts_with("ERR||MSH^1^4|207^Application error^HL70357|E|")),
+        errors.iter().any(
+            |error| error.starts_with("ERR||MSH^1^4|207^Application internal error^HL70357|E|")
+        ),
         "{ack}"
     );
     assert!(

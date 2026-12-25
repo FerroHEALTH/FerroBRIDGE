@@ -16,16 +16,20 @@
 
 use std::collections::BTreeMap;
 
-use ferrobridge_hl7v2::ack::{Code, Error};
+use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::map::{MapError, Outcome};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 use http::StatusCode;
 
 use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
+use crate::hl7v2::intake::PID_30;
 use crate::hl7v2::number::{self, Why};
 use crate::hl7v2::origin::OtherSpecimen;
 use crate::hl7v2::times;
+use crate::hl7v2::visit::plan::Refusal;
+use crate::hl7v2::visit::read::Unreadable;
+use crate::hl7v2::visit::stored;
 
 /// How one parsed message settled.
 #[derive(Debug)]
@@ -43,6 +47,9 @@ pub enum Settled {
     /// A patient trigger reached a face with no inbound intake, and no mapping
     /// takes an entry of it.
     NoIntake,
+    /// A discharge states a death, or takes one back, and the face has no
+    /// inbound intake to hand it on through.
+    NoDeath,
     /// The v2-to-FHIR run refused the message.
     Unmapped(MapError),
     /// MSH-11 names no processing id, or this one that is not `P`.
@@ -99,6 +106,8 @@ pub enum Settled {
     /// The patient is unknown and their registration failed for good, for this
     /// reason of the inbound intake.
     RegistrationParked(String),
+    /// The visit of the message is not stored.
+    Visit(stored::Fault),
     /// The patient event could not be stored in the inbound intake, so the
     /// message may be sent again.
     Unstored,
@@ -166,6 +175,7 @@ impl Unsettled {
     /// Returns the `ERR` of the authority, at PID-3.
     fn error(&self) -> Error {
         Error {
+            severity: Severity::Error,
             location: Some(Location::segment("PID", 1).with_field(3)),
             code: ErrorCode::Application,
             text: self.text(),
@@ -197,6 +207,23 @@ pub struct Tally {
     pub committed: usize,
     /// The entries the ingest skipped.
     pub skipped: usize,
+    /// Why the visit the message tells of is not kept, when it is not.
+    pub visit_unkept: Option<&'static str>,
+}
+
+impl Tally {
+    /// Counts what `ingested` stored. A visit a mapping of the site's own took is
+    /// kept as well.
+    pub(super) fn stored(&mut self, ingested: &Ingested) {
+        self.committed = ingested.committed().count();
+        self.skipped = ingested.skipped().count();
+        if ingested
+            .committed()
+            .any(|stored| stored.resource_type == "Encounter")
+        {
+            self.visit_unkept = None;
+        }
+    }
 }
 
 /// Returns the acknowledgment code and the `ERR` segments `settled` owes.
@@ -205,6 +232,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
     match settled {
         Settled::Ingested(_) | Settled::Registered { .. } => (Code::Accept, Vec::new()),
         Settled::NoIntake => without_intake(None, NO_INTAKE),
+        Settled::NoDeath => without_intake(Some(("PID", PID_30)), NO_DEATH),
         Settled::Refused(refused) => of_refusal(refused),
         Settled::Unmapped(error) => of_map_error(error),
         Settled::Facility(facility) => of_facility(facility),
@@ -267,6 +295,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::Time(fault) => of_times(fault),
         Settled::Registering => of_registration(None),
         Settled::RegistrationParked(reason) => of_registration(Some(reason)),
+        Settled::Visit(fault) => of_visit(fault),
         Settled::Unstored => one(
             Code::Error,
             None,
@@ -359,7 +388,9 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         Settled::NoIntake => Some(("patient-not-registered", NO_INTAKE)),
         Settled::Registering => Some(("patient-being-registered", REGISTERING)),
         Settled::RegistrationParked(_) => Some(("registration-parked", PARKED)),
+        Settled::NoDeath => Some(("death-not-registered", NO_DEATH)),
         Settled::Withdrawn(_) => Some(("result-withdrawn", WITHDRAWN)),
+        Settled::Visit(fault) => reason_of_visit(fault),
         Settled::Lost(_) => Some((
             "value-lost",
             "the message holds a value or a code this receiver cannot store, so nothing of it is stored",
@@ -427,6 +458,7 @@ fn of_times(fault: &times::Fault) -> (Code, Vec<Error>) {
         times::Fault::Ahead(at) => (Code::Error, at, RESULT_AHEAD),
     };
     let error = Error {
+        severity: Severity::Error,
         location: Some(at.clone()),
         code: ErrorCode::Application,
         text: String::from(text),
@@ -436,6 +468,9 @@ fn of_times(fault: &times::Fault) -> (Code, Vec<Error>) {
 
 /// What a person has to do about a patient event nothing takes.
 const NO_INTAKE: &str = "the message registers a patient, and this receiver registers none: turn its inbound intake on ([inbound])";
+
+/// What a person has to do about a death the face cannot hand on.
+const NO_DEATH: &str = "the message says whether the patient died, and this receiver hands no death on: turn its inbound intake on ([inbound])";
 
 /// Returns the answer to a message that needs the inbound intake a face lacks,
 /// `at` naming the field it is about.
@@ -465,6 +500,7 @@ const WITHDRAWN: &str = "the sender withdraws a result it sent before as deleted
 /// Returns the answer to a message whose OBX at `sequence` withdraws a result.
 fn withdrawn(sequence: usize) -> (Code, Vec<Error>) {
     let error = Error {
+        severity: Severity::Error,
         location: Some(Location::segment("OBX", sequence).with_field(11)),
         code: ErrorCode::Application,
         text: String::from(WITHDRAWN),
@@ -487,6 +523,7 @@ fn value_lost(at: &Location) -> Error {
         )
     };
     Error {
+        severity: Severity::Error,
         location: Some(at.clone()),
         code,
         text: String::from(text),
@@ -517,6 +554,7 @@ fn of_specimen(specimen: &OtherSpecimen) -> (Code, Vec<Error>) {
     (
         Code::Error,
         vec![Error {
+            severity: Severity::Error,
             location: Some(location),
             code: ErrorCode::Application,
             text: format!(
@@ -545,6 +583,7 @@ fn one(
     (
         code,
         vec![Error {
+            severity: Severity::Error,
             location: at.map(|(segment, field)| Location::segment(segment, 1).with_field(field)),
             code: error,
             text,
@@ -624,6 +663,7 @@ fn error_of(issue: &Issue) -> Error {
         places => format!("{}: {detail}", places.join(", ")),
     };
     Error {
+        severity: Severity::Error,
         location: None,
         code: ErrorCode::Application,
         text,
@@ -653,11 +693,75 @@ fn of_map_error(error: &MapError) -> (Code, Vec<Error>) {
     (
         code,
         vec![Error {
+            severity: Severity::Error,
             location,
             code: error_code,
             text: error.to_string(),
         }],
     )
+}
+
+/// Returns the warning beside an `AA` that the part of the message at `at` was
+/// left aside, and `why`.
+pub(super) fn left_aside(at: Location, why: &str) -> Error {
+    Error {
+        severity: Severity::Warning,
+        location: Some(at),
+        code: ErrorCode::Application,
+        text: String::from(why),
+    }
+}
+
+/// Returns the answer to a message whose visit is not stored: `AR` when it is
+/// to be sent again as it is, and else `AE` at the field at fault.
+fn of_visit(fault: &stored::Fault) -> (Code, Vec<Error>) {
+    let (code, at) = match fault {
+        stored::Fault::Contended | stored::Fault::State(_) => (Code::Reject, None),
+        stored::Fault::Record(refused) => return of_refusal(refused),
+        stored::Fault::Unreadable(Unreadable::Unordered) => (Code::Error, Some(("EVN", 2))),
+        stored::Fault::Unreadable(Unreadable::Time { segment, field }) => {
+            (Code::Error, Some((*segment, *field)))
+        }
+        stored::Fault::Refused(Refusal::Unknown | Refusal::Unstarted) => {
+            (Code::Error, Some(("PV1", 44)))
+        }
+        stored::Fault::Refused(Refusal::Cancelled | Refusal::ChangedSince)
+        | stored::Fault::Gone
+        | stored::Fault::OtherPatient => (Code::Error, Some(("PV1", 19))),
+    };
+    one(code, at, ErrorCode::Application, fault.to_string())
+}
+
+/// Returns the reason a message whose visit is not stored enters the failures
+/// queue with.
+fn reason_of_visit(fault: &stored::Fault) -> Option<(&'static str, &'static str)> {
+    match fault {
+        stored::Fault::Unreadable(_) | stored::Fault::Refused(Refusal::Unstarted) => Some((
+            "visit-time-missing",
+            "the message does not say when its visit began, ended or changed: complete it at the sender and send it again",
+        )),
+        stored::Fault::Refused(Refusal::Unknown) => Some((
+            "visit-unknown",
+            "the bridge holds no visit of this number, and the message does not say when it began: send the admission first",
+        )),
+        stored::Fault::Refused(Refusal::Cancelled) => Some((
+            "visit-cancelled",
+            "the visit was cancelled before this message: send the admission again if it did take place",
+        )),
+        stored::Fault::Refused(Refusal::ChangedSince) => Some((
+            "visit-changed-since",
+            "the message cancels a visit that a later message changed: check at the sender whether the visit took place",
+        )),
+        stored::Fault::Gone => Some((
+            "visit-not-in-record",
+            "the visit was removed from the record after it was stored: enter the change by hand",
+        )),
+        stored::Fault::OtherPatient => Some((
+            "visit-of-another-patient",
+            "the visit of this number is stored for another patient: check the patient at the sender",
+        )),
+        stored::Fault::Contended | stored::Fault::State(_) | stored::Fault::Record(_) => None,
+    }
 }
 
 #[cfg(test)]

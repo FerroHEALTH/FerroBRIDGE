@@ -51,6 +51,7 @@ archetypes=(
   "1013.1.5948 openEHR-EHR-CLUSTER.dosage.v2 2.0.3"
   "1013.1.120 openEHR-EHR-COMPOSITION.encounter.v1 1.0.12"
   "1013.1.290 openEHR-EHR-EVALUATION.reason_for_encounter.v1 1.0.3"
+  "1013.1.5605 openEHR-EHR-EVALUATION.death_summary.v1 1.0.0"
 )
 
 pin="$(corpus_pin_cell "$item")"
@@ -116,7 +117,7 @@ docs/VERSIONS.md, and re-run the script.
   beside this file
 - Copyright: openEHR Foundation, as each archetype states
 - Use: \`tools/hl7v2-templates\` writes the operational templates of
-  laboratory reports (#3079), visits (#3086), documents (#3087) and vaccinations
+  laboratory reports (#3079), visits (#3086, #3138), documents (#3087) and vaccinations
   (#3088) from them. Each is adapted from them and is under the 4.0 licence,
   which section 4(b) of the 3.0 licence admits
 
