@@ -138,7 +138,7 @@ expression: pretty(mapped.bundle())
           "coding": [
             {
               "display": "Glucose",
-              "system": "LN"
+              "system": "http://loinc.org"
             }
           ]
         },
@@ -173,7 +173,7 @@ expression: pretty(mapped.bundle())
           "coding": [
             {
               "display": "Sodium",
-              "system": "LN"
+              "system": "http://loinc.org"
             }
           ]
         },
