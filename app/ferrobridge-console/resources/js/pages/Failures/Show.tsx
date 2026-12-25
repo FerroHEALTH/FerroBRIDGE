@@ -106,7 +106,8 @@ export default function FailuresShow({
     ];
     const record: Definition[] = [
         { id: 'record', label: t.record, value: <code className="break-all">{failure.record}</code> },
-        ...(failure.composition
+        // The record of a decision names its composition already.
+        ...(failure.composition && !decided
             ? [
                   {
                       id: 'composition',
@@ -200,19 +201,21 @@ export default function FailuresShow({
                     <AlertDescription>{t.notSeenLine}</AlertDescription>
                 </Alert>
             ) : null}
-            <div className="grid gap-4 lg:grid-cols-2">
-                <Card>
-                    <CardHeader>
-                        <CardTitle>{t.where}</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        {where.length === 0 ? (
-                            <p className="text-sm text-muted-foreground">{t.nowhere}</p>
-                        ) : (
-                            <DefinitionList items={where} />
-                        )}
-                    </CardContent>
-                </Card>
+            <div className={decided ? 'grid gap-4' : 'grid gap-4 lg:grid-cols-2'}>
+                {decided ? null : (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>{t.where}</CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                            {where.length === 0 ? (
+                                <p className="text-sm text-muted-foreground">{t.nowhere}</p>
+                            ) : (
+                                <DefinitionList items={where} />
+                            )}
+                        </CardContent>
+                    </Card>
+                )}
                 <Card>
                     <CardHeader>
                         <CardTitle>{t.theRecord}</CardTitle>

@@ -556,6 +556,17 @@ lane_merge_undone() {
   say "FerroPIX answers each number with its own person again"
 }
 
+# record_holds_results PSEUDONYM VALUES: whether the person's own record in
+# FerroEHR holds exactly these result values, a sorted JSON array.
+record_holds_results() {
+  local person="$1" want="$2" ehr
+  aql "SELECT e/ehr_id/value AS ehr, s/subject/external_ref/id/value AS id FROM EHR e CONTAINS EHR_STATUS s" || return 1
+  ehr="$(P="$person" jq -er '.rows[] | select(.[1] == env.P) | .[0]' "$WORK/answer")" || { say "FerroEHR holds no record for one of them"; return 1; }
+  aql "$RESULTS_QUERY WHERE e/ehr_id/value = '$ehr'" || return 1
+  say "  one record holds $(jq -c '[.rows[][3]] | sort' "$WORK/answer")"
+  WANT="$want" jq -e '[.rows[][3]] | sort == (env.WANT | fromjson)' "$WORK/answer" >/dev/null
+}
+
 # decide METHOD PATH [CURL_ARGS...]: a call to FerroBRIDGE's failures queue as its
 # operator, the person who decides about a record.
 decide() {
@@ -579,7 +590,8 @@ lane_merge_undone_results() {
       { say "FerroBRIDGE did not move entry $id"; return 1; }
     say "moved to $(jq -r .to "$WORK/answer")"
   done
-  results_are "$(cat "$WORK/first.person")" "[5.4]" && results_are "$(cat "$WORK/second.person")" "[6.1, 7.2]"
+  record_holds_results "$(cat "$WORK/first.person")" "[5.4]" &&
+    record_holds_results "$(cat "$WORK/second.person")" "[6.1, 7.2]"
 }
 
 # ---- running them -----------------------------------------------------------
