@@ -434,3 +434,68 @@ async fn an_update_of_a_visit_changes_its_end_and_keeps_the_alert_in_it()
     );
     Ok(())
 }
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn each_of_two_medicines_is_updated_where_it_stands() -> Result<(), Box<dyn Error>> {
+    // The template is ADL 2: it names `medication_order.v3` where the data says
+    // the release version, so an entry looked up by the template's name is not found.
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let cdr = containers::cdr().await?;
+    let (_pix, facade) = shipped_facade(&cdr).await?;
+    let address = stored(&facade).await?;
+    let medicines = read(&facade, "MedicationStatement", &address).await?;
+    assert_eq!(2, medicines.len(), "two medicines: {medicines:?}");
+    let first = resource(&group_medication_use());
+    let second: serde_json::Value = serde_json::from_str(
+        &first
+            .to_string()
+            .replace("387517004", "387207008")
+            .replace("Paracetamol", "Ibuprofen"),
+    )?;
+    for (place, (mut sent, medicine)) in [first, second].into_iter().zip(&medicines).enumerate() {
+        let stood = composition(&address).await?;
+        let id = medicine["id"].as_str().ok_or("an id")?;
+        let dosage = format!("Changed at place {place}");
+        sent["id"] = serde_json::json!(id);
+        sent["dosage"][0]["text"] = serde_json::json!(dosage);
+        let path = format!("/MedicationStatement/{id}");
+        let (status, body) = send(&facade, "PUT", &path, &sent).await?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+
+        let stands = composition(&address).await?;
+        let (before, after) = (
+            &stood["content"][1]["items"],
+            &stands["content"][1]["items"],
+        );
+        assert_eq!(Some(2), after.as_array().map(Vec::len), "{after}");
+        assert!(
+            after[place].to_string().contains(&dosage),
+            "the medicine at place {place} is the one changed: {after}"
+        );
+        assert_eq!(
+            before[1 - place],
+            after[1 - place],
+            "the other medicine stands as it stood"
+        );
+        for beside in [0, 2] {
+            assert_eq!(
+                stood["content"][beside], stands["content"][beside],
+                "section {beside} stands as it stood"
+            );
+        }
+        let (status, body) = send(&facade, "GET", &path, &serde_json::Value::Null).await?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+        assert_eq!(
+            Some(dosage.as_str()),
+            body["dosage"][0]["text"].as_str(),
+            "{body}"
+        );
+    }
+    Ok(())
+}

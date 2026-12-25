@@ -275,7 +275,7 @@ fn a_problem_of_the_mother_is_no_condition_of_the_patients_summary() -> Result<(
     // "subject relationship", 10 is "mother".
     let mothers = diagnosis("Pneumonia", PNEUMONIA).replace(
         r#""subject": { "_type": "PARTY_SELF" }"#,
-        r#""subject": { "_type": "PARTY_RELATED", "relationship": { "_type": "DV_CODED_TEXT", "value": "mother", "defining_code": { "_type": "CODE_PHRASE", "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "openehr" }, "code_string": "10" } } }"#,
+        r#""subject": { "_type": "PARTY_RELATED", "name": "Synthetic mother", "relationship": { "_type": "DV_CODED_TEXT", "value": "mother", "defining_code": { "_type": "CODE_PHRASE", "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "openehr" }, "code_string": "10" } } }"#,
     );
     assert!(mothers.contains("PARTY_RELATED"), "{mothers}");
     let both = composition(&[section(PROBLEM_LIST, &[mothers, problem(HYPERTENSION)])]);

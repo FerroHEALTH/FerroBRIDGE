@@ -191,7 +191,7 @@ classify() {
     e2e/family/* | compose.quickstart.yaml | scripts/quickstart/hl7v2.sh) echo inert ;;
     LICENSE | NOTICE | llms.txt | compose.yaml | sonar-project.properties) echo inert ;;
     .dockerignore | .editorconfig | .gitattributes | .gitignore | .hadolint.yaml | .mcp.json) echo inert ;;
-    scripts/checks/comment-style.sh) echo inert ;;
+    scripts/checks/comment-style.sh | scripts/checks/code-tables.sh | scripts/checks/code-tables.tsv) echo inert ;;
     scripts/checks/crate-version-guard.sh | scripts/checks/favicon-sync.sh) echo inert ;;
     # Read by the CI `crate-version-guard` job and the release plan alone.
     scripts/checks/semver.sh) echo inert ;;

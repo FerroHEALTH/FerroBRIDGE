@@ -112,7 +112,8 @@ impl Next {
 ///
 /// Returns a `422` when the resource maps to the whole composition and a
 /// section of that holds an entry the resource does not have beside its own,
-/// and when the resource maps to no entry of the program's archetype.
+/// and when the resource maps to no entry of the program's archetype; and a
+/// `500` when the entry is not found again.
 fn next(
     program: &Loaded,
     system_id: &str,
@@ -153,7 +154,16 @@ fn next(
                     .diagnosing("the resource maps to no entry of the archetype the program maps"),
             )
         })?;
-    Ok(Next::Replaced(target.replaced(standing, item)))
+    let replaced = target.replaced(standing, item).ok_or_else(|| {
+        Refused::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Issue::error(IssueType::Exception).diagnosing(format!(
+                "the entry {} is not where the composition was read to hold it, so nothing is changed",
+                target.identity_path()
+            )),
+        )
+    })?;
+    Ok(Next::Replaced(replaced))
 }
 
 impl Ingest<'_> {
