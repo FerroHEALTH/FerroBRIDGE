@@ -142,8 +142,9 @@ from the latest information the CDR holds. Name the patient in one of two ways:
   `ACTION.medication.v1` records a medicine taken and a vaccine given alike.
   It is listed in the medication summary under a "Medication summary" section
   (`SECTION.adhoc.v1`) and in the immunisations under
-  `SECTION.immunisation_list.v0`. Anywhere else both sections count it and
-  neither lists it.
+  `SECTION.immunisation_list.v0` or in a composition of the shipped
+  [vaccination template](../evaluate/hl7v2-vaccination-mapping.md). Anywhere else
+  both sections count it and neither lists it.
 - A section names the document and the date its entries come from as soon as
   one stands outside the patient summary template
   (`openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0`).

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! `DV_DATE_TIME` against FHIR `dateTime`, `instant` and `Period`.
+//! `DV_DATE_TIME` against FHIR `dateTime`, `date`, `instant` and `Period`.
 //!
 //! The cell is
 //! `docs/specs/fhirconnect/modules/ROOT/pages/types-of-mappings/data-type/DV_DATE_TIME.adoc`.
@@ -16,6 +16,7 @@
 //! adds no offset.
 
 use fhir_types::r4::period::Period;
+use fhir_types::r4::primitives::Date;
 use fhir_types::r4::primitives::DateTime;
 use fhir_types::r4::primitives::Instant;
 use openehr_rm::v1_2::data_types::quantity::date_time::dv_date_time::DvDateTime;
@@ -29,6 +30,9 @@ use crate::model::ast::keyword::Direction;
 
 /// The name the `dateTime` cell carries in a diagnostic.
 pub const DATE_TIME_CELL: &str = "DV_DATE_TIME against dateTime";
+
+/// The name the `date` cell carries in a diagnostic.
+pub const DAY_CELL: &str = "DV_DATE_TIME against date";
 
 /// The name the `instant` cell carries in a diagnostic.
 pub const INSTANT_CELL: &str = "DV_DATE_TIME against instant";
@@ -66,6 +70,56 @@ impl Lens<DvDateTime, DateTime> for DateTimeLens {
     }
 
     fn fallbacks(&self, _view: &DateTime) -> Vec<Fallback> {
+        Vec::new()
+    }
+}
+
+/// `DV_DATE_TIME` against `date`.
+///
+/// `DV_DATE_TIME.adoc` pairs `dateTime` and `Period` and lists no `date`: no
+/// specification governs this pair, it is our own design. The R4 package's
+/// lexical form of `date` is a strict subset of the one of `dateTime`
+/// (<https://hl7.org/fhir/R4/datatypes.html#primitive>), so going into openEHR
+/// the value moves as a `dateTime` does, and going out of openEHR a value with
+/// a time of day is refused, since a `date` would lose it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DayLens;
+
+impl Lens<DvDateTime, Date> for DayLens {
+    fn cell(&self) -> &'static str {
+        DAY_CELL
+    }
+
+    fn get(&self, source: &DvDateTime) -> Result<Date, LensError> {
+        if source.value.is_empty() {
+            return Err(LensError::Missing {
+                cell: DAY_CELL,
+                attribute: "date",
+                direction: Direction::OpenehrToFhir,
+            });
+        }
+        if source.value.contains('T') {
+            return Err(LensError::Shape {
+                cell: DAY_CELL,
+                attribute: "DV_DATE_TIME.value",
+                found: String::from("a time of day"),
+                reason: "a date has no time of day, so it would be lost",
+                direction: Direction::OpenehrToFhir,
+            });
+        }
+        Ok(Date::from(source.value.clone()))
+    }
+
+    fn put(&self, view: &Date, existing: Option<&DvDateTime>) -> Result<DvDateTime, LensError> {
+        let value = text_of(Some(&view.value)).ok_or(LensError::Missing {
+            cell: DAY_CELL,
+            attribute: "DV_DATE_TIME.value",
+            direction: Direction::FhirToOpenehr,
+        })?;
+        Ok(instant(String::from(value), existing))
+    }
+
+    fn fallbacks(&self, _view: &Date) -> Vec<Fallback> {
         Vec::new()
     }
 }
@@ -239,6 +293,7 @@ pub(crate) fn instant(value: String, existing: Option<&DvDateTime>) -> DvDateTim
 mod tests {
     use super::DATE_TIME_CELL;
     use super::DateTimeLens;
+    use super::DayLens;
     use super::INSTANT_CELL;
     use super::InstantLens;
     use super::InstantShortfall;
@@ -248,6 +303,7 @@ mod tests {
     use crate::engine::lens::Lens;
     use crate::engine::lens::LensError;
     use fhir_types::r4::period::Period;
+    use fhir_types::r4::primitives::Date;
     use fhir_types::r4::primitives::DateTime;
     use fhir_types::r4::primitives::Instant;
     use openehr_rm::v1_2::data_types::quantity::date_time::dv_date_time::DvDateTime;
@@ -367,6 +423,27 @@ mod tests {
         assert!(
             matches!(error, LensError::OneWay { cell, .. } if cell == PERIOD_CELL),
             "the refusal names the one-way cell: {error}"
+        );
+    }
+
+    #[test]
+    fn a_date_moves_byte_for_byte_both_ways() {
+        for form in ["2027", "2027-06", "2027-06-30"] {
+            let source = DayLens
+                .put(&Date::from(form), None)
+                .expect("the view carries a value");
+            assert_eq!(source.value, form, "the openEHR value changed");
+            let view = DayLens.get(&source).expect("the value is a date");
+            assert_eq!(view.value.as_deref(), Some(form), "the date changed");
+        }
+    }
+
+    #[test]
+    fn a_date_time_with_a_time_of_day_is_no_date() {
+        let refused = DayLens.get(&instant(String::from("2027-06-30T10:00:00Z"), None));
+        assert!(
+            matches!(refused, Err(LensError::Shape { .. })),
+            "{refused:?}"
         );
     }
 

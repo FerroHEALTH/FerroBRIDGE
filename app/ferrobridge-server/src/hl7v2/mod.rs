@@ -29,8 +29,10 @@
 
 pub mod answer;
 pub mod authorities;
+pub mod beside;
 pub mod control;
 pub mod directory;
+pub mod document;
 pub mod dry_run;
 pub mod edit;
 mod envelope;
@@ -49,6 +51,7 @@ mod stamped;
 pub mod tables;
 pub mod times;
 pub mod trial;
+pub mod vaccination;
 pub mod visit;
 pub mod wait;
 

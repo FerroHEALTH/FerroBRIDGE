@@ -83,11 +83,12 @@ read and committed. Its document:
 | `routes` | none, at least one | Each sender: `sending_application` (MSH-3) and `sending_facility` (MSH-4), each a namespace id (HD.1) or `^<universal id>^<type>` (HD.2 and HD.3), bound to the `certificate_subject` its client certificate carries in its subject alternative name, to `source_cidrs` (networks in CIDR notation) for a device on the plain listener, or to both, in which case a connection must prove both. A sender is routed by one source at a time; a facility a composition names is one of the routes' facilities |
 | `origin` | `clinician` | `device` for an analyser feed with no human, whose results commit as acts of the device |
 | `device_identifier_issuer` | none | The namespace of the device identifiers, one of the CDR client's `device_identifier_issuers`; named with `origin = "device"` and only then |
-| `profiles` | `{}` | Each R4 resource type to the profile a resource of that type claims in `meta.profile` when the guide's maps wrote none. Empty, the resources go to the [shipped HL7 v2 sets](#what-a-site-needs-before-a-result-is-stored) this bridge runs |
+| `profiles` | `{}` | Each R4 resource type to the profile a resource of that type claims in `meta.profile` when the guide's maps wrote none. Empty, the resources go to the [shipped HL7 v2 sets](#what-a-site-needs-before-a-message-is-stored) this bridge runs |
 | `patient_domains` | none, at least one | The identifier systems the senders' patients are numbered in, each an absolute URI, in the order a patient's identifiers are chosen by. They count for this source alone |
 | `unmapped_entries` | `skip_and_count` | What an entry no program maps does: `skip_and_count` commits the others, `refuse` refuses the message |
 | `ehr_policy` | the facade's | `existing` or `create_on_first_write`, for the source's messages |
 | `default_charset` | `ASCII` | The HL7 table 0211 code a message with an empty MSH-18 is read in: `ASCII`, `UNICODE UTF-8`, `8859/1` to `8859/9` or `8859/15` |
+| `media_types` | `{}` | The media type of a file whose sender writes none, by what it writes in ED.2 and ED.3 joined by `^`: `{"AP^PDF": "application/pdf", "IM^JPEG": "image/jpeg"}`. A file with neither is refused |
 | `facility_identifier_issuer` | none | The `DV_IDENTIFIER.issuer` a facility's namespace id (HD.1) is written under, the issuer the CDR client's declared facilities name it by; unset, the identifier names no issuer, and a CDR that checks facilities refuses the commit |
 | `patient_number_system` | none | The identifier system of a patient number that names no assigning authority, one more domain of this source alone ([patient numbers without an authority](#patient-numbers-without-an-authority)); unset, a message with one is refused |
 | `time_zone` | none | The time zone of the senders, a name of the IANA database such as `Europe/Amsterdam`, never an offset ([times without a time zone](#times-without-a-time-zone)); unset, a message with a time that names no zone is refused and can be sent again |
@@ -466,12 +467,14 @@ accepts again; it never stops the bridge.
    `meta.profile`, so these two steps are what let a message reach a mapping.
 5. Every reference of the message is read from the message itself. One that names an entry
    which is not there refuses the message.
-6. Before anything is stored, each result (an `Observation`) is held against what the
-   compositions hold. When one left nothing in them, or its value is missing while the
-   mapping stores values, the whole message is answered `AE`, and the `ERR` names the
-   result by its number in the message. This holds whatever the cause, and no setting
-   turns it off. A mapping that names no value of an `Observation` leaves the values out
-   by its author's choice, and FerroBRIDGE does not refuse for it.
+6. Before anything is stored, each result (an `Observation`), each vaccination (an
+   `Immunization`) and each document (a `DocumentReference`) is held against what the
+   compositions hold. When one left nothing in them, or a value of it is missing that
+   the mapping stores, the whole message is answered `AE`, and the `ERR` names it by its
+   number in the message. The values are those of a result, the vaccine, time, dose and
+   lot of a vaccination, and the content of each part of a document. This holds whatever
+   the cause, and no setting turns it off. A value that no line of the mapping names is
+   left out by its author's choice, and FerroBRIDGE does not refuse for it.
 7. The Bundle's entries go through the ingest service as one transaction. The
    programs are selected as the facade selects them, and the subject is read
    from the `Patient` entry's first identifier. Each composition's
@@ -497,13 +500,14 @@ accepts again; it never stops the bridge.
    performing organisation (OBX-23) is `originating_system_audit.provider`,
    never the facility or the composer.
    The composer is the clinician the message names, from the first of EVN-5,
-   OBX-16, ORC-12 and OBR-16 (`XCN`: the given and family name, XCN.1 as
+   OBX-16, ORC-12, OBR-16 and RXA-10 (`XCN`: the given and family name, XCN.1 as
    the identifier in the namespace XCN.9: its namespace id, or its universal id such as
    `urn:oid:2.999.8` when it names none), never the committer. With an
    assigning authority (XCN.9) the composer also carries XCN.1 as an
    identifier issued by it, typed by XCN.13 or `XCN`, so a CDR that checks
    for the professional finds one. A message
-   carrying a result (an `OBX`) that names no clinician is answered `AE`.
+   carrying a result (an `OBX`) that names no clinician is answered `AE`. An
+   `OBX` beside an RXA says something about a vaccination and is no result.
    A device sender's result is an act of the device: the composer is the
    equipment instance (OBX-18), or MSH-3 when none, in the sender's
    `device_identifier_issuer`, and the device is the originating system. The
@@ -629,6 +633,7 @@ The structure corrections built into the bridge:
 | `segment-orc-to-diagnosticreport` | override | Writes ORC-2 into `basedOn.identifier` (R4 `Reference.identifier`), where the guide writes `basedOn(ServiceRequest)` with no map to fill it (#336) |
 | `segment-obr-to-diagnosticreport` | override | Runs the rows of OBR-2 and OBR-3 when the ORC of the same order does not value the number (HL7 v2.5.1 §4.5.3.3). The guide gates them on a narrative condition, which no machine evaluates, so a report without an ORC had no order number (#3052) |
 | `segment-obx-to-observation`, `segment-obx-component-to-observation` | override | Run the row of an OBX-5 of type `ST`, `FT` or `TX` into `valueString`. The guide puts a remark on markup beside its condition as a narrative condition, which no machine evaluates, so a result sent as text had no value (#3050). Write OBX-19 into `effectiveDateTime` when neither OBX-14 nor OBR-7 is valued, so that a result of an analyser has a time (#3054) |
+| `segment-rxa-to-immunization` | override | Writes `not-done` whenever RXA-18 holds a refusal reason, where the guide writes `completed` when RXA-20 is empty; marks a dose administered in part with `isSubpotent`, where the guide makes it a whole dose; and maps RXA-9, for which the guide has no row ([vaccinations](#vaccinations), #3088) |
 | `segment-sch-to-appointment` | override | Writes SCH-26 and SCH-27 into `basedOn[1].identifier` and `basedOn[2].identifier` for the same reason (#336) |
 | `segment-pid-to-appointment` | override | Writes PID-2, PID-3 and PID-4 into the identifier of the Appointment's patient references, so the message keeps one Patient where the guide's `(Patient)` rows would create one per row (#336) |
 | `message-adt-a05-to-bundle`, `message-adt-a09-to-bundle` | override | Names the PD1 row `ADT_A05.PD1` and `ADT_A09.PD1`, where the guide names it `ADT_A01.PD1`, which leaves ADT_A05 and ADT_A09 with no message map (#332) |
@@ -703,6 +708,7 @@ ERR-3 and the text in ERR-8.
 | The same message was committed before ([a repeated message](#a-repeated-message)) | `AA` | none, and nothing is committed again |
 | The sender used the MSH-10 of a committed message for another one | `AE` | `205` at MSH^1^10, and nothing is committed |
 | A result that withdraws an earlier one: OBX-11 `D` (deleted) or `W` (posted as wrong) | `AE` | `207` at the first such OBX-11, and nothing is committed |
+| A document message (MDM) of another event than T02, a new document with its content ([documents](../evaluate/hl7v2-document-mapping.md#which-messages-it-takes)) | `AR` | `201` at MSH^1^9, and nothing is committed |
 | One test in two groups of results that belong together (OBX-4, OBR-26) | `AE` | `207` at the first such OBX-4 or OBR-26, and nothing is committed |
 | A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) with no R4 code, such as `R` | `AE` | `207` at each OBX-5, and nothing is committed |
 | MSH-11 names another processing id than `P` | `AR` | `202` at MSH^1^11 |
@@ -711,6 +717,7 @@ ERR-3 and the text in ERR-8.
 | The identity source knows no patient by the number | `AE` | `204` at PID-3 |
 | The registration of the patient is on its way and did not arrive within `registration_wait` | `AR` | `204` at PID-3 |
 | The registration of the patient failed and is parked in the inbound intake | `AE` | `204` at PID-3 |
+| A vaccination sent before is changed or deleted (RXA-21 `U` or `D`) | `AE` | `207` at the RXA-21 that says so |
 | No header can be read at all | none | the connection closes unanswered |
 | Delimiters that do not declare themselves, a byte outside the declared character set, a version outside 2.x | `AR` | `207` or `203` |
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
@@ -761,6 +768,30 @@ A sender that marks its controls anywhere else is not recognised by itself. Name
 the place in the source's `control_marks`, such as
 `{ "segment": "OBR", "field": 15, "value": "Q" }`, or have it send patient results
 only.
+
+### Vaccinations
+
+A vaccination message (`VXU^V04`) says for each vaccination what became of it.
+The mapping keeps these apart:
+
+| In the message | `Immunization` |
+|---|---|
+| RXA-20 `CP`, or empty | `completed` |
+| RXA-20 `RE` (refused) or `NA` (not administered) | `not-done` |
+| Any reason in RXA-18, whatever RXA-20 says | `not-done`, with the reason. HL7 v2.5.1 §4.14.7.18: "Any entry in the field indicates that the patient did not take the substance" |
+| RXA-20 `PA` (partially administered) | `completed`, with `isSubpotent` and the reason `partial` |
+| RXA-9 `00` of the table `NIP001`, a new record | `primarySource` true |
+| RXA-9 with any other code of `NIP001`, a vaccination told from history | `primarySource` false, with the code in `reportOrigin` |
+| Any other note in RXA-9 | its text in `note` |
+
+HL7 v2 leaves the codes of RXA-9 to the sender. `NIP001` is the CDC's table and
+the one FerroBRIDGE reads. A code of another table is kept as a note, by its
+text, and says nothing about where the vaccination was given.
+
+A message that changes (`U`) or deletes (`D`) a vaccination sent before is
+answered `AE` at its RXA-21, and nothing of it is stored. The failures queue
+lists it as `vaccination-changed` or `vaccination-deleted`: correct the record by
+hand.
 
 ### A repeated message
 
@@ -935,30 +966,37 @@ acknowledged, and the connection closes, within the same
   connection, or for a plain device to the network address it connects
   from; the sending application (MSH-3) is not checked.
 
-## What a site needs before a result is stored
+## What a site needs before a message is stored
 
-[Your first HL7 v2 message](../tutorials/first-hl7v2-message.md) shows the whole
-way on one machine. A laboratory result (ORU^R01) is stored with no mapping of your own. The shipped set
-[`hl7v2-laboratory`](../evaluate/hl7v2-laboratory-mapping.md) runs when `[hl7v2]` is
-on and `[mappings]` names no set and no directory:
+[Your first HL7 v2 message](../tutorials/first-hl7v2-message.md) shows the whole way on
+one machine. These messages are stored with no mapping of your own. Their shipped sets run when
+`[hl7v2]` is on and `[mappings]` names no set and no directory:
+
+| Message | Set |
+|---|---|
+| A laboratory result (ORU^R01) | [`hl7v2-laboratory`](../evaluate/hl7v2-laboratory-mapping.md) |
+| A new document (MDM^T02) | [`hl7v2-document`](../evaluate/hl7v2-document-mapping.md) |
+| A vaccination (VXU^V04) | [`hl7v2-vaccination`](../evaluate/hl7v2-vaccination-mapping.md) |
+| A visit (ADT) | [`hl7v2-visit`](../evaluate/hl7v2-visit-mapping.md) |
 
 1. Connect the CDR, the patient index and the terminology server, and turn the
    facade and the inbound intake on.
 2. Get the templates of the sets into the CDR: set `[mappings] store_templates = true`,
    or let the administrator of the CDR load the files that
-   `ferrobridge mapping templates --directory templates hl7v2-laboratory hl7v2-visit`
+   `ferrobridge mapping templates --directory templates hl7v2-document hl7v2-laboratory
+   hl7v2-vaccination hl7v2-visit`
    writes.
 3. Load the [value maps](#loading-the-value-maps).
 4. Add the [sender](#the-senders) and leave its `profiles` empty.
 5. Send a message through the dry run (`POST /operator/hl7v2/transform`) and read
    the Bundle.
 
-While the CDR lacks the template, a result is answered `AR` and nothing of it is
+While the CDR lacks a template, a message that needs it is answered `AR` and nothing of it is
 stored
 ([the shipped sets](configuration.md#mappings)).
 
 When `[mappings]` names something, only what it names runs, so list
-`hl7v2-laboratory` and `hl7v2-visit` beside your other sets.
+these sets beside your others.
 
 For other content, or in place of the shipped set, write a FHIRconnect context for
 the resources you need over a template of yours, name its directory in `[mappings]

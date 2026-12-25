@@ -159,7 +159,8 @@ fn distinct(mapped: &[Mapped], sources: &[Option<SourceVersion>]) -> Result<(), 
 /// a commit may follow.
 ///
 /// Every check of what mapped stands here, so a trial refuses what a delivery
-/// refuses, in the same words.
+/// refuses, in the same words. The entries at `passed` are the ones the
+/// face stores itself.
 ///
 /// # Errors
 ///
@@ -169,10 +170,10 @@ fn distinct(mapped: &[Mapped], sources: &[Option<SourceVersion>]) -> Result<(), 
 pub(super) fn committable<P>(
     partition: &mut Partition<P>,
     provenance: &Provenance,
-    entries: &[Value],
+    (entries, passed): (&[Value], &BTreeSet<usize>),
 ) -> Result<(P, Vec<Option<SourceVersion>>), Refused> {
     let subject = partition.one_subject()?;
-    super::results::kept(provenance, entries, &partition.mapped)?;
+    super::results::kept(provenance, (entries, passed), &partition.mapped)?;
     super::meaning::all_kept(&partition.mapped)?;
     let sources = sources_of(&partition.mapped, provenance);
     distinct(&partition.mapped, &sources)?;
@@ -337,7 +338,7 @@ impl Ingest<'_> {
         let mut partition = self
             .map_entries(entries, unmapped, provenance, &Minted)
             .await;
-        let (subject, sources) = committable(&mut partition, provenance, entries)?;
+        let (subject, sources) = committable(&mut partition, provenance, (entries, &self.matched))?;
         let subject = &subject;
         let _claim = self
             .claims

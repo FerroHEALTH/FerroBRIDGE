@@ -108,6 +108,31 @@ expression: pretty(mapped.bundle())
       }
     },
     {
+      "fullUrl": "urn:uuid:26dfdb18-d49f-8de0-9562-d926e0fc9107",
+      "resource": {
+        "code": {
+          "coding": [
+            {
+              "code": "2345-7",
+              "display": "Glucose",
+              "system": "http://loinc.org"
+            }
+          ]
+        },
+        "extension": [
+          {
+            "url": "http://hl7.org/fhir/StructureDefinition/businessEvent"
+          }
+        ],
+        "intent": "order",
+        "resourceType": "ServiceRequest",
+        "status": "active",
+        "subject": {
+          "reference": "urn:uuid:38011b84-7726-81c4-af16-2c303bb37fc9"
+        }
+      }
+    },
+    {
       "fullUrl": "urn:uuid:efa8287e-d193-809f-b1b0-206d574c9c21",
       "resource": {
         "identifier": [

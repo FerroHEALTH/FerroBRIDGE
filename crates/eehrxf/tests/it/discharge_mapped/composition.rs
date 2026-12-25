@@ -26,9 +26,9 @@ use std::error::Error;
 
 use super::{
     ADMITTED, CONDITION_EU_CORE, CONTEXT, DIAGNOSIS, DISCHARGED, MEDICATION_REQUEST_EU_CORE,
-    MEDICINE, NOW, PERFORMED, PROCEDURE, PROCEDURE_EU_CORE, composition, diagnosis,
-    discharge_document, full_report, mapping, object, of_type, only, reference, section_entries,
-    settings,
+    MEDICINE, NOW, PERFORMED, PROCEDURE, PROCEDURE_EU_CORE, composition, composition_of, diagnosis,
+    discharge_document, full_report, mapping, object, of_type, only, procedure, reference,
+    section_entries, settings,
 };
 #[test]
 fn the_shipped_project_compiles_against_the_discharge_report_template() -> Result<(), Box<dyn Error>>
@@ -133,6 +133,95 @@ fn two_diagnoses_are_two_entries_of_the_diagnostic_summary() -> Result<(), Box<d
     assert_eq!(section.slot.slice, "sectionDiagnosticSummary");
     assert_eq!(section.entries.len(), 2, "{:?}", section.entries);
     assert_ne!(section.entries.first(), section.entries.last());
+    Ok(())
+}
+
+/// The synthetic diagnosis with the ICD-10 code `code`, about the patient's mother
+/// (openEHR RM 1.1.0 EHR IM, `ENTRY.subject`) when `of_mother` says so.
+fn coded_diagnosis(code: &str, of_mother: bool) -> String {
+    let own = diagnosis().replace(DIAGNOSIS, code);
+    if !of_mother {
+        return own;
+    }
+    // openEHR terminology, group "subject relationship": 10 is "mother".
+    own.replace(
+        r#""subject": { "_type": "PARTY_SELF" }"#,
+        r#""subject": { "_type": "PARTY_RELATED", "name": "Synthetic mother", "relationship": { "_type": "DV_CODED_TEXT", "value": "mother", "defining_code": { "_type": "CODE_PHRASE", "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "openehr" }, "code_string": "10" } } }"#,
+    )
+}
+
+/// Returns the codes of the conditions the diagnostic summary of `report` lists,
+/// in its order, `None` for a report with no such section.
+fn listed(report: &str) -> Result<Option<Vec<String>>, Box<dyn Error>> {
+    let run = mapping()?.to_fhir_with(
+        report,
+        &settings(),
+        CallContext::new()
+            .with_patient(reference("Patient/synthetic-patient"))
+            .with_who(reference("Device/gateway")),
+    )?;
+    let bundle = run.bundle();
+    let conditions = of_type(bundle, "Condition")?;
+    let composition = only(bundle, "Composition")?;
+    let summary = composition["section"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|section| section["code"]["coding"][0]["code"] == "11535-2");
+    let Some(summary) = summary else {
+        assert!(conditions.is_empty(), "listed nowhere: {conditions:?}");
+        return Ok(None);
+    };
+    let entries = summary["entry"].as_array().ok_or("the section's entries")?;
+    assert_eq!(entries.len(), conditions.len(), "{summary}");
+    let mut codes = Vec::new();
+    for entry in entries {
+        let id = entry["reference"]
+            .as_str()
+            .and_then(|reference| reference.strip_prefix("Condition/"))
+            .ok_or("a reference to a condition")?;
+        let condition = conditions
+            .iter()
+            .find(|condition| condition["id"] == id)
+            .ok_or("the condition the entry names")?;
+        let code = &condition["code"]["coding"][0]["code"];
+        codes.push(String::from(code.as_str().ok_or("a code")?));
+    }
+    Ok(Some(codes))
+}
+
+#[test]
+fn the_diagnoses_behind_one_of_the_mother_are_the_patients_and_hers_is_left_out()
+-> Result<(), Box<dyn Error>> {
+    let (first, second) = (
+        coded_diagnosis("J45.0", false),
+        coded_diagnosis("J45.8", false),
+    );
+    let mothers = coded_diagnosis("J45.1", true);
+    assert!(mothers.contains("PARTY_RELATED"), "{mothers}");
+    let between = composition(&[first.clone(), mothers.clone(), second]);
+    assert_eq!(
+        listed(&between)?,
+        Some(vec![String::from("J45.0"), String::from("J45.8")]),
+        "the patient's, in their order"
+    );
+    let before = composition(&[mothers, first]);
+    assert_eq!(
+        listed(&before)?,
+        Some(vec![String::from("J45.0")]),
+        "the section stands for the patient's"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_diagnosis_of_the_mother_alone_makes_no_diagnostic_summary() -> Result<(), Box<dyn Error>> {
+    // The procedure is the patient's: a report with nothing about the patient is refused.
+    let report = composition_of(&[
+        ("Diagnostic summary", &[coded_diagnosis("J45.1", true)]),
+        ("Significant procedures", &[procedure()]),
+    ]);
+    assert_eq!(listed(&report)?, None);
     Ok(())
 }
 

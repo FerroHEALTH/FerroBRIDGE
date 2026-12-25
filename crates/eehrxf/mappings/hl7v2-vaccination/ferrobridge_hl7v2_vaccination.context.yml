@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# FerroBRIDGE's context for a vaccination that came in over HL7 v2 (#3088), over
+# ferrobridge_vaccination.v1.0.0, whose archetypes are the published ones of the
+# CKM. The profile is FerroBRIDGE's own name for the Immunization the HL7 v2 face
+# builds. The project holds no list of codes. No specification governs the
+# project: our own design.
+grammar: FHIRConnect/v1.0.0
+type: context
+metadata:
+  name: ferrobridge_hl7v2_vaccination.context
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+context:
+  profile:
+    url: "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-vaccination"
+    version: "1.0.0"
+  template:
+    id: "ferrobridge_vaccination.v1.0.0"
+  archetypes:
+    - "ACTION.medication.v1.Immunization"
+  start: "ACTION.medication.v1.Immunization"

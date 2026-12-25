@@ -24,7 +24,7 @@ use crate::map::RowRef;
 use crate::map::maps::Row;
 use crate::map::run::datum::Datum;
 use crate::map::run::{Base, Pending, Run, Scope};
-use crate::parse::{Component, Delimiters, Field, Repetition};
+use crate::parse::{Component, Delimiters, Field, Repetition, Segment};
 
 /// The types whose repetitions are the lines of one text.
 const LINED: [&str; 2] = ["TX", "FT"];
@@ -82,19 +82,27 @@ impl<'a> Run<'a> {
                 }
             })
             .collect();
+        // NOTE: R4 `Observation.valueString` has no unit beside it, so the unit stands with the text.
         let mut text = lines.join("\n");
-        // NOTE: R4 `Observation.valueString` has no unit beside it, and a number without its unit is
-        // another finding, so the unit the sender wrote (OBX-6) stands with the text.
-        let unit = scope
-            .segment()
-            .and_then(|segment| segment.field(UNITS)?.repetitions().first())
-            .and_then(|unit| name_of(unit, delimiters));
-        if let Some(unit) = unit.filter(|unit| !ends_in(&text, unit)) {
-            text = format!("{} {unit}", text.trim_end());
+        if let Some(segment) = scope.segment() {
+            text = with_unit(text, segment, delimiters);
         }
         let text = Pending::Ready(Value::String(text));
         self.write(&leaf, text, &scope.at, reference, false);
         Ok(())
+    }
+}
+
+/// Returns `text`, a value of the result `segment`, with the unit the sender
+/// wrote (OBX-6) behind it, since a number without its unit is another finding.
+/// A text that ends in the unit stays as it is.
+pub(super) fn with_unit(text: String, segment: &Segment, delimiters: &Delimiters) -> String {
+    let unit = segment
+        .field(UNITS)
+        .and_then(|field| name_of(field.repetitions().first()?, delimiters));
+    match unit {
+        Some(unit) if !ends_in(&text, &unit) => format!("{} {unit}", text.trim_end()),
+        _ => text,
     }
 }
 
@@ -122,7 +130,7 @@ fn ends_in(text: &str, unit: &str) -> bool {
 }
 
 /// Returns the text of `line`, of the type `kind`.
-fn line_of(kind: &str, line: &Repetition, delimiters: &Delimiters) -> String {
+pub(super) fn line_of(kind: &str, line: &Repetition, delimiters: &Delimiters) -> String {
     if kind == FORMATTED {
         formatted(line, delimiters.subcomponent, delimiters.escape)
     } else {
@@ -311,6 +319,19 @@ mod tests {
             assert_eq!(holds_all("TX", line, '\\', held), whole, "{held:?}");
         }
         assert!(holds_all("NM", line, '\\', ""), "a number is no text");
+    }
+
+    #[test]
+    fn a_formatted_text_keeps_its_lines_and_loses_its_looks() {
+        // HL7 v2.5.1 §2.7.6.
+        assert_eq!(
+            commands("Seen today.\\.br\\No fever.", '\\'),
+            "Seen today.\nNo fever."
+        );
+        assert_eq!(commands("One\\.sp2\\Two", '\\'), "One\n\nTwo");
+        assert_eq!(commands("\\H\\Bold\\N\\ text", '\\'), "Bold text");
+        assert_eq!(commands("a\\.sk3\\b", '\\'), "a   b");
+        assert_eq!(commands("C:\\files", '\\'), "C:\\files");
     }
 
     #[test]

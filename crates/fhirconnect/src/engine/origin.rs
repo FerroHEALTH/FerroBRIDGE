@@ -30,6 +30,26 @@ pub struct Origin {
     feeder_items: Vec<ItemId>,
     location: Option<Party>,
     provider: Option<Party>,
+    original_content: Option<OriginalContent>,
+}
+
+/// Content of the source as it was written, `FEEDER_AUDIT.original_content`: a
+/// `DV_PARSABLE` (RM Common IM, `FEEDER_AUDIT`).
+#[derive(Clone, PartialEq, Eq)]
+pub struct OriginalContent {
+    /// The text.
+    pub text: String,
+    /// The name of the formalism it is written in.
+    pub formalism: String,
+}
+
+/// The text can hold anything the source said of a patient, so it is left out.
+impl std::fmt::Debug for OriginalContent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OriginalContent")
+            .field("formalism", &self.formalism)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A party named in a composition by the engine: a `PARTY_IDENTIFIED` of a
@@ -72,6 +92,7 @@ impl Origin {
             feeder_items: Vec::new(),
             location: None,
             provider: None,
+            original_content: None,
         }
     }
 
@@ -133,6 +154,21 @@ impl Origin {
     pub fn with_provider(mut self, provider: Party) -> Self {
         self.provider = Some(provider);
         self
+    }
+
+    /// Returns this origin keeping `content`, the "original content
+    /// corresponding to the openEHR content" of the composition
+    /// (`FEEDER_AUDIT.original_content`).
+    #[must_use]
+    pub fn with_original_content(mut self, content: OriginalContent) -> Self {
+        self.original_content = Some(content);
+        self
+    }
+
+    /// Returns the content of the source kept as it was written.
+    #[must_use]
+    pub const fn original_content(&self) -> Option<&OriginalContent> {
+        self.original_content.as_ref()
     }
 
     /// Returns the site that handled the item in the originating system.

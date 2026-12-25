@@ -318,6 +318,9 @@ impl Message {
 /// (`CodeSystem/v2-0357` in the vendored `hl7.terminology` package).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ErrorCode {
+    /// `0`, message accepted: something the sender has to know of a message
+    /// that was taken.
+    Accepted,
     /// `100`, segment sequence error.
     SegmentSequence,
     /// `101`, required field missing.
@@ -328,6 +331,8 @@ pub enum ErrorCode {
     TableValue,
     /// `200`, unsupported message type.
     UnsupportedMessageType,
+    /// `201`, unsupported event code.
+    UnsupportedEventCode,
     /// `202`, unsupported processing id.
     UnsupportedProcessingId,
     /// `203`, unsupported version id.
@@ -346,11 +351,13 @@ impl ErrorCode {
     #[must_use]
     pub const fn code(self) -> &'static str {
         match self {
+            Self::Accepted => "0",
             Self::SegmentSequence => "100",
             Self::RequiredFieldMissing => "101",
             Self::DataType => "102",
             Self::TableValue => "103",
             Self::UnsupportedMessageType => "200",
+            Self::UnsupportedEventCode => "201",
             Self::UnsupportedProcessingId => "202",
             Self::UnsupportedVersion => "203",
             Self::UnknownKeyIdentifier => "204",
@@ -368,11 +375,13 @@ impl ErrorCode {
     #[must_use]
     pub const fn display(self) -> &'static str {
         match self {
+            Self::Accepted => "Message accepted",
             Self::SegmentSequence => "Segment sequence error",
             Self::RequiredFieldMissing => "Required field missing",
             Self::DataType => "Data type error",
             Self::TableValue => "Table value not found",
             Self::UnsupportedMessageType => "Unsupported message type",
+            Self::UnsupportedEventCode => "Unsupported event code",
             Self::UnsupportedProcessingId => "Unsupported processing id",
             Self::UnsupportedVersion => "Unsupported version id",
             Self::UnknownKeyIdentifier => "Unknown key identifier",

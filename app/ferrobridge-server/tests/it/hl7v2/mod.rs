@@ -162,8 +162,8 @@ fn segments<'a>(ack: &'a str, id: &str) -> Vec<&'a str> {
 /// The table values the stub terminology server translates: the map, the code
 /// and the system, code and display it becomes. As `FerroTERM` over the published maps, a
 /// translation has no display, and a `$lookup` of the code has it. A result needs OBX-11 `F` and
-/// OBR-25 `F`, and the visit PV1-2 `I` and PV1-4 `R`.
-const TRANSLATED: [(&str, &str, [&str; 3]); 4] = [
+/// OBR-25 `F`, the visit PV1-2 `I` and PV1-4 `R`, and a vaccination RXA-20 `CP`.
+const TRANSLATED: [(&str, &str, [&str; 3]); 5] = [
     (
         "/table-hl70085-to-observation-status",
         "F",
@@ -177,6 +177,11 @@ const TRANSLATED: [(&str, &str, [&str; 3]); 4] = [
             "final",
             "Final",
         ],
+    ),
+    (
+        "/table-hl70322-to-event-status",
+        "CP",
+        ["http://hl7.org/fhir/event-status", "completed", "Completed"],
     ),
     (
         "/table-hl70004-to-v3-actcode",
@@ -857,6 +862,7 @@ fn assert_counted(counts: &Counts, (aa, ae, ar): (u64, u64, u64), mapping_failur
 mod answers;
 mod certificate;
 mod clinician;
+mod documents;
 mod domains;
 mod dry_run;
 mod facility;
@@ -876,6 +882,8 @@ mod routes;
 mod tables;
 mod times;
 mod trial;
+mod vaccination;
+mod vaccination_record;
 mod visit;
 mod visit_encounter;
 mod visit_record;

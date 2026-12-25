@@ -313,17 +313,30 @@ const NAMESPACE: &str = "namespace";
 
 /// The fields a message names its clinician in, in the order they are read:
 /// the operator of the event (EVN-5), the responsible observer of a result
-/// (OBX-16), and the ordering provider (ORC-12, OBR-16), each an `XCN`.
-const CLINICIANS: [(&str, usize); 4] = [("EVN", 5), ("OBX", 16), ("ORC", 12), ("OBR", 16)];
+/// (OBX-16), the ordering provider (ORC-12, OBR-16) and who gave a
+/// vaccination (RXA-10), each an `XCN`.
+const CLINICIANS: [(&str, usize); 5] = [
+    ("EVN", 5),
+    ("OBX", 16),
+    ("ORC", 12),
+    ("OBR", 16),
+    ("RXA", 10),
+];
+
+/// The fields a document names who is responsible for it in, in the order they are
+/// read: who originated it (TXA-9), and who performed what it describes (TXA-5,
+/// HL7 v2.5.1 §9.6.1.9 and §9.6.1.5). That the second may stand in for the first is
+/// our own design.
+const AUTHORS: [(&str, usize); 2] = [("TXA", 9), ("TXA", 5)];
 
 /// The `GENERIC_ID.scheme` a clinician's identifier is written under, the
 /// `XCN` data type it was read from (our own design).
 const XCN: &str = "XCN";
 
-/// Returns the clinician `message` names, from the first of EVN-5, OBX-16,
-/// ORC-12 and OBR-16 that names one.
+/// Returns the clinician `message` names, a document's author first.
 ///
-/// XCN.3 and XCN.2 are the name, XCN.1 the id, and the assigning authority (XCN.9)
+/// Then the first of EVN-5, OBX-16, ORC-12, OBR-16 and RXA-10 that names one:
+/// XCN.3 and XCN.2 the name, XCN.1 the id, and the assigning authority (XCN.9)
 /// its namespace, by HD.1 or, when that is empty, by its universal id.
 ///
 /// With an assigning authority the id is also the composer's identifier:
@@ -332,14 +345,17 @@ const XCN: &str = "XCN";
 /// code (XCN.13) its type, `XCN` when the message names none.
 #[must_use]
 pub fn clinician(message: &Message) -> Option<Composer> {
-    CLINICIANS.iter().find_map(|(id, position)| {
-        message
-            .segments()
-            .iter()
-            .filter(|segment| segment.id() == *id)
-            .filter_map(|segment| segment.field(*position)?.repetitions().first())
-            .find_map(person)
-    })
+    AUTHORS
+        .iter()
+        .chain(&CLINICIANS)
+        .find_map(|(id, position)| {
+            message
+                .segments()
+                .iter()
+                .filter(|segment| segment.id() == *id)
+                .filter_map(|segment| segment.field(*position)?.repetitions().first())
+                .find_map(person)
+        })
 }
 
 /// Returns the clinician an `XCN` names.
@@ -508,12 +524,13 @@ const DEVICE: &str = "device";
 
 /// Returns whether `message` carries a result, an `OBX`, which commits a
 /// composition and so needs a composer.
+///
+/// An OBX beside an RXA says something about a vaccination, such as who paid
+/// for it, and is no result.
 #[must_use]
 pub fn carries_results(message: &Message) -> bool {
-    message
-        .segments()
-        .iter()
-        .any(|segment| segment.id() == "OBX")
+    let holds = |id: &str| message.segments().iter().any(|segment| segment.id() == id);
+    holds("OBX") && !holds("RXA")
 }
 
 /// Who is responsible for a message's compositions.

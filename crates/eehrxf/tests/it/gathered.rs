@@ -159,6 +159,17 @@ fn a_medication_action_outside_the_known_sections_is_named_in_both() -> Result<(
 }
 
 #[test]
+fn a_medication_action_of_the_vaccination_template_is_an_immunisation() -> Result<(), Box<dyn Error>>
+{
+    let mut received = consultation(&[parsed(&administered("836398006"))?])?;
+    received["archetype_details"]["template_id"]["value"] = json!("ferrobridge_vaccination.v1.0.0");
+    let gathered = gather(&[received]);
+    assert!(gathered.unplaced.is_empty(), "{gathered:?}");
+    assert_eq!(1, listed(&gathered, "11369-6")?.len());
+    Ok(())
+}
+
+#[test]
 fn a_medication_action_under_a_vaccination_list_is_an_immunisation() -> Result<(), Box<dyn Error>> {
     let section = json!({
         "_type": "SECTION",
