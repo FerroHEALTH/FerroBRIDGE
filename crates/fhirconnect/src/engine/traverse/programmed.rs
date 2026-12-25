@@ -156,6 +156,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
             entries.extend(self.fhir_element(mapping, target, input)?);
         }
         for binding in &bindings {
+            if inputs.len() > 1 {
+                self.joins(mapping, inputs, binding);
+            }
             let members = self.seams.functions().reads(code);
             for input in inputs {
                 if members.is_empty() {

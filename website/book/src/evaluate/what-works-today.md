@@ -64,6 +64,44 @@ them. Three things stand between them and a first result
   clinician's finding that there is nothing
   ([#3102](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3102)).
 
+- **Parts of two dosages can stand as one in the record.** Up to v0.0.43, a
+  medicine sent with several dosages could keep a part of one beside the words
+  of another: "1 tablet, oral" and "apply at night" was stored as "apply at
+  night, oral". Two reference ranges of one result, each with one limit, could
+  become one range. This is repaired for the next release, which refuses such a
+  write ([#3333](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3333)).
+  [How to find them](#find-an-entry-made-of-two-dosages) is below.
+
+### Find an entry made of two dosages
+
+The record alone does not show it, so compare it with what was sent.
+
+1. In the source, take each `MedicationStatement` with more than one `dosage`,
+   each `MedicationRequest` with more than one `dosageInstruction`, and each
+   `Observation` with more than one `referenceRange`. With mappings of your own,
+   take every resource with several entries in a list they write into one place.
+2. If you cannot search the source, list the orders in the CDR that hold a route
+   or a start beside their directions:
+
+   ```sql
+   SELECT e/ehr_id/value AS ehr_id, c/uid/value AS composition,
+     i/activities[at0001]/description[at0002]/items[at0009]/value/value AS directions,
+     i/activities[at0001]/description[at0002]/items[at0091]/value/value AS route,
+     i/activities[at0001]/description[at0002]/items[at0113]/items[at0012]/value/value AS start
+   FROM EHR e CONTAINS COMPOSITION c
+     CONTAINS INSTRUCTION i[openEHR-EHR-INSTRUCTION.medication_order.v3]
+   WHERE EXISTS i/activities[at0001]/description[at0002]/items[at0091]
+     OR EXISTS i/activities[at0001]/description[at0002]/items[at0113]/items[at0012]
+   ```
+
+3. Compare the directions, the route, the start and the dose with the source.
+   Where they come from two dosages, correct the record by the source.
+
+For the dosages it concerns the sets `mpd` (from v0.0.16), `eps` (from v0.0.17),
+`hdr` (from v0.0.23) and `annex-x` (from v0.0.30); for the ranges `annex-x` and
+`laboratory` over FHIR (from v0.0.30). The query lists the orders in the current
+version of each composition.
+
 ## After a merge in the patient index
 
 Two persons who turn out to be one keep two EHRs in the CDR. These points are

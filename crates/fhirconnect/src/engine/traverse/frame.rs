@@ -9,6 +9,8 @@ use super::{Binding, Frame, Run, openehr_path};
 use crate::engine::lens::Fallback;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Warning;
+use crate::engine::shared::At;
+use crate::engine::shared::Place;
 use crate::engine::traverse::error::EngineError;
 use crate::model::ast::keyword::Direction;
 use crate::resolve::program::mapping::Mapping;
@@ -46,12 +48,85 @@ impl<T: Table + ?Sized> Run<'_, T> {
     ) {
         let location = self.locate_targets(fhir, occurrence, None);
         let level = fhir.map_or(self.references.len(), FhirTarget::level);
-        let reference = level
-            .checked_sub(1)
-            .and_then(|outer| self.references.get(outer))
-            .cloned();
+        let reference = self.reached_by(level);
         self.arrivals
             .begin(writer, (occurrence, elements), reference, location);
+    }
+
+    /// Returns the element of `mapping` at `occurrence`: the reference its
+    /// resource was reached through, and its path.
+    fn at(&self, mapping: &Mapping, occurrence: &Occurrence) -> At {
+        let location = self.locate_targets(mapping.fhir(), occurrence, None);
+        let level = mapping
+            .fhir()
+            .map_or(self.references.len(), FhirTarget::level);
+        (
+            self.reached_by(level),
+            location.fhir().map_or_default(String::from),
+        )
+    }
+
+    /// Says that `mapping` writes each of `inputs`, entries of one list, into
+    /// the one place `bindings` name.
+    pub(super) fn shares(
+        &mut self,
+        mapping: &Mapping,
+        inputs: &[Occurrence],
+        bindings: &[Binding],
+    ) {
+        let Some(binding) = bindings.first() else {
+            return;
+        };
+        let entries = inputs
+            .iter()
+            .map(|input| (input.clone(), self.at(mapping, input)))
+            .collect();
+        self.arrivals
+            .share(mapping.name(), entries, place(mapping, binding));
+    }
+
+    /// Says that `mapping` makes one value of `inputs` at `binding`.
+    pub(super) fn joins(&mut self, mapping: &Mapping, inputs: &[Occurrence], binding: &Binding) {
+        let paths = inputs.iter().map(|input| self.at(mapping, input)).collect();
+        self.arrivals.join(paths, place(mapping, binding));
+    }
+
+    /// Takes out each value of one entry of a list that would stand beside a
+    /// value of another in a place the entries share.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::SeveralInOne`] when a value of one entry stands
+    /// beside a value made of several.
+    pub(super) fn settle(&mut self) -> Result<(), EngineError> {
+        let stored: Vec<(&[RmPosition], &[usize])> = self
+            .written
+            .iter()
+            .map(|written| (written.positions.as_slice(), written.from.as_slice()))
+            .collect();
+        let gone = self
+            .arrivals
+            .settle(&stored)
+            .map_err(|split| EngineError::SeveralInOne {
+                mapping: split.mapping,
+                node: split.node,
+            })?;
+        let mut index = 0_usize;
+        self.written.retain(|_| {
+            let stays = !gone.contains(&index);
+            index = index.saturating_add(1);
+            stays
+        });
+        Ok(())
+    }
+
+    /// Returns the reference the resource of `level` was reached through,
+    /// `None` for the run's own.
+    fn reached_by(&self, level: usize) -> Option<String> {
+        level
+            .checked_sub(1)
+            .and_then(|outer| self.references.get(outer))
+            .cloned()
     }
 
     /// Warns of each one-way row a cell took for `mapping` at `occurrence`.
@@ -234,6 +309,16 @@ impl<T: Table + ?Sized> Run<'_, T> {
             Direction::OpenehrToFhir => self.counters = frame.counters,
         }
         core::mem::replace(&mut self.fhir, frame.document)
+    }
+}
+
+/// Returns the place `mapping` writes into under `binding`.
+fn place(mapping: &Mapping, binding: &Binding) -> Place {
+    Place {
+        node: mapping
+            .openehr()
+            .map(|target| String::from(target.node().aql_path().as_str())),
+        positions: binding.openehr.clone(),
     }
 }
 
