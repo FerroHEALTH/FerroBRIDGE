@@ -328,6 +328,7 @@ struct Group {
 mod consent;
 mod endpoint;
 mod groups;
+mod order_status;
 mod party;
 mod queries;
 mod versions;
