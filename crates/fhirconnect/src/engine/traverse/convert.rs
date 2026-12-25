@@ -512,15 +512,16 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
     /// Stores one written value, overwriting what the same place holds.
     pub(super) fn store(&mut self, mut written: Written) {
+        let whole = !matches!(written.value, Held::Partial(_));
         if let Some(slot) = self
             .written
             .iter_mut()
             .find(|held| held.flat_id == written.flat_id && held.positions == written.positions)
         {
-            let beside = self.arrivals.beside(&slot.from);
-            written.from.extend(beside);
+            written.from.extend(self.arrivals.stored(whole, &slot.from));
             *slot = written;
         } else {
+            self.arrivals.stored(whole, &[]);
             self.written.push(written);
         }
     }
