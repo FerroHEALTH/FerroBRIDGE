@@ -182,7 +182,7 @@ ferrohealth-health = { version = "=0.1.1", default-features = false }
 # the RFC 9457 problem details of every non-FHIR error body; 0.16.5 installs
 # its TLS provider as the rustls process default in `run::Run`; 0.17.0 adds
 # `[server] compression_level`, 3 by default.
-ferrohealth-server = { version = "=0.17.2", default-features = false }
+ferrohealth-server = { version = "=0.17.3", default-features = false }
 # The family's telemetry (FerroSYS): the `[telemetry]` section, the console,
 # the request log and the panic line; 0.5 installs its own bridge from the
 # `log` crate beside the subscriber.
@@ -204,7 +204,7 @@ ihe-atna = { version = "=0.50.0", default-features = false }
 # asks it for a patient's demographics (ITI-78) and the Patient Identity Source
 # that feeds it (ITI-104). Pinned exactly; 0.45 takes
 # ferrohealth-smart below 0.46, so the server resolves 0.45 beside it.
-ihe-iti = { version = "=0.45.3", default-features = false }
+ihe-iti = { version = "=0.45.4", default-features = false }
 # The test-time signing of the inbound token cases (RFC 7515, RFC 7519) over
 # the aws-lc-rs provider reqwest and rustls already carry; the RustCrypto
 # backend stays off.
