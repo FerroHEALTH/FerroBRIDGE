@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A code the terminology server has no translation for is kept as the sender
-//! wrote it, or refuses the message, and is never dropped (#3167).
+//! wrote it, or named where the content needs it, and is never dropped (#3167).
 //!
 //! Every message, person and code here is invented.
 
@@ -54,24 +54,25 @@ fn result(flag: &str, status: &str) -> String {
     format!("OBX|1|NM|1^First^L||5.4|mmol/L||{flag}|||{status}")
 }
 
+/// The guide leaves the table of SPM-8 open, so nothing translates it at all.
 #[tokio::test]
-async fn a_route_and_a_body_site_keep_the_code_the_text_and_the_system_as_sent() {
+async fn a_specimen_and_a_body_site_keep_the_code_the_text_and_the_system_as_sent() {
     let mapped = mapped(
-        "VXU^V04^VXU_V04",
+        "ORU^R01^ORU_R01",
         &[
             &patient("M"),
-            "ORC|RE||VAX-60",
-            "RXA|0|1|20260925090000+0200||141^Influenza^CVX|0.5|mL^mL^UCUM",
-            "RXR|ZZR^By patch^L|ZZS^Left shoulder blade^L",
+            "OBR|1|PLC-1|FIL-1|1^First^L",
+            &result("H", "F"),
+            "SPM|1|SPC-1||ZZT^Scrapings^L||||ZZS^Left shoulder blade^L",
         ],
     )
     .await
     .expect("the message maps");
     for (element, code, text) in [
-        ("route", "ZZR", "By patch"),
-        ("site", "ZZS", "Left shoulder blade"),
+        ("type", "ZZT", "Scrapings"),
+        ("collection", "ZZS", "Left shoulder blade"),
     ] {
-        let kept = held(&mapped, "Immunization", element);
+        let kept = held(&mapped, "Specimen", element);
         for part in [
             format!(r#""code":"{code}""#),
             format!(r#""display":"{text}""#),
@@ -154,20 +155,27 @@ async fn a_sex_without_a_translation_is_kept_beside_the_element() {
 }
 
 #[tokio::test]
-async fn a_status_without_a_translation_refuses_the_message_at_its_field() {
-    let refused = mapped(
+async fn the_status_of_a_report_without_a_translation_is_named_and_never_dropped() {
+    let report = format!("OBR|1|PLC-1|FIL-1|1^First^L{}ZZ", "|".repeat(21));
+    let mapped = mapped(
         "ORU^R01^ORU_R01",
-        &[
-            &patient("M"),
-            "OBR|1|PLC-1|FIL-1|1^First^L",
-            &result("H", "ZZ"),
-        ],
+        &[&patient("M"), &report, &result("H", "F")],
     )
     .await
-    .expect_err("a result without its status is no result");
-    let MapError::Untranslated { at, .. } = &refused else {
-        panic!("{refused}");
-    };
-    assert_eq!(("OBX", Some(11)), (&*at.segment, at.field));
-    assert!(!refused.to_string().contains("ZZ"), "{refused}");
+    .expect("the message maps");
+    let needed: Vec<String> = mapped
+        .outcomes()
+        .iter()
+        .filter_map(|outcome| match outcome {
+            Outcome::CodeNeeded { at, .. } => Some(at.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(1, needed.len(), "{:?}", mapped.outcomes());
+    assert!(
+        needed
+            .iter()
+            .all(|at| at.contains("OBR") && at.contains("25")),
+        "{needed:?}"
+    );
 }
