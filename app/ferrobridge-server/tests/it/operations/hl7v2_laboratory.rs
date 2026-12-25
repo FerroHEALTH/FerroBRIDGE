@@ -230,6 +230,11 @@ fn a_bound_a_range_and_a_flag_stay_with_their_result() -> Result<(), Box<dyn Err
     let value = &element(analyte, "at0001")?["value"];
     assert_eq!(json!("<"), value["magnitude_status"], "{value}");
     assert_eq!(
+        json!(0.0),
+        value["normal_range"]["lower"]["magnitude"],
+        "{value}"
+    );
+    assert_eq!(
         json!(10.0),
         value["normal_range"]["upper"]["magnitude"],
         "{value}"
@@ -238,6 +243,46 @@ fn a_bound_a_range_and_a_flag_stay_with_their_result() -> Result<(), Box<dyn Err
         "N",
         text(analyte, "at0004", "/value/defining_code/code_string")?
     );
+    assert_eq!(json!("N"), value["normal_status"]["code_string"], "{value}");
+    assert_eq!(
+        json!("openehr_normal_statuses"),
+        value["normal_status"]["terminology_id"]["value"],
+        "{value}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_flag_openehr_has_no_code_for_stands_as_the_sender_wrote_it() -> Result<(), Box<dyn Error>> {
+    for (system, code) in [
+        (
+            "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
+            "A",
+        ),
+        ("http://example.org/fhir/CodeSystem/own-flags", "H"),
+    ] {
+        let composition = stored(&bundle(
+            &[result(
+                "1988-5",
+                "CRP",
+                json!({"valueQuantity": quantity(12.0, "mg/L"),
+                    "interpretation": [{"coding": [{"system": system, "code": code, "display": "Own"}]}]}),
+            )],
+            json!({}),
+            &[],
+        ))?;
+        let analyte = element(
+            &composition,
+            "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1",
+        )?;
+        let value = &element(analyte, "at0001")?["value"];
+        assert!(value.get("normal_status").is_none(), "{system}: {value}");
+        assert_eq!(
+            code,
+            text(analyte, "at0004", "/value/defining_code/code_string")?,
+            "{system}"
+        );
+    }
     Ok(())
 }
 
