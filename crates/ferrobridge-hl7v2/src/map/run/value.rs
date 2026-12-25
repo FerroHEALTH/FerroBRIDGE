@@ -17,8 +17,7 @@ use crate::map::run::write::resolve_path;
 use crate::map::run::{
     Base, Part, Pending, Request, Run, Scope, TEMPORAL_SOURCES, TEMPORAL_TARGETS, concatenate,
 };
-use crate::map::zone::Occurrence;
-use crate::map::{ClockChange, MapError, Outcome, RowRef};
+use crate::map::{MapError, Outcome, RowRef};
 use crate::parse::Location;
 
 impl<'a> Run<'a> {
@@ -325,11 +324,13 @@ impl<'a> Run<'a> {
         let zoned = temporal && source_type != "TM" && target_type != "date";
         let text = if zoned {
             let (completed, occurrence) = self.zones.complete(text);
-            let change = ClockChange {
+            let change = crate::map::ClockChange {
                 at: at.clone(),
                 occurrence,
             };
-            if occurrence != Occurrence::Once && !self.clock_changes.contains(&change) {
+            if occurrence != crate::map::zone::Occurrence::Once
+                && !self.clock_changes.contains(&change)
+            {
                 self.clock_changes.push(change);
             }
             completed
