@@ -290,6 +290,13 @@ fn end(message: &Message, trigger: Trigger, zones: &Zones<'_>) -> Result<Option<
     match (stated, trigger) {
         (Some(text), _) => time(text, TimeSource::Stated, ("PV1", 45), zones).map(Some),
         (None, Trigger::Discharge) => event_time(message, zones),
-        (None, _) => Ok(field.and_then(edit)),
+        (None, _) => match field.and_then(edit) {
+            // A field with a value and no time in it says nothing the visit could take.
+            Some(Edit::Take | Edit::Time { .. }) => Err(Unreadable::Time {
+                segment: "PV1",
+                field: 45,
+            }),
+            cleared => Ok(cleared),
+        },
     }
 }

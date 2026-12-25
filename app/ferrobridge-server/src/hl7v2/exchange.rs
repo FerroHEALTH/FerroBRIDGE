@@ -279,7 +279,7 @@ impl Face {
         log_outcomes: bool,
     ) -> Option<Answered> {
         let (code, mut errors) = answer::acknowledgment(settled);
-        if let Some(why) = tally.visit_unkept {
+        if let Some(why) = tally.visit_notice.or(tally.visit_unkept) {
             let visit = answer::left_aside(Location::segment("PV1", 1).with_field(19), why);
             match settled {
                 _ if code == Code::Accept => errors.push(visit),
@@ -478,10 +478,10 @@ impl Face {
             Ok(visit) => visit,
             Err(fault) => return (Settled::Visit(fault), tally),
         };
-        tally.visit_unkept = match visit {
-            Some(_) => None,
-            None => stored::unkept(message, sender_of(routed)),
-        };
+        match &visit {
+            Some(due) => tally.visit_notice = due.notice(),
+            None => tally.visit_unkept = stored::unkept(message, sender_of(routed)),
+        }
         let sending = origin::sending_system(message);
         let control_item =
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());

@@ -20,6 +20,7 @@ use fhirconnect::engine::origin::ItemId;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
 use super::encounter;
+use super::moments;
 use super::plan::{self, Plan, Refusal};
 use super::read::{self, Edit, NoVisit, Unreadable};
 use crate::cdr::CdrClient;
@@ -119,15 +120,23 @@ pub struct Due {
     update: Option<(usize, Update)>,
     /// The composition that is withdrawn.
     withdrawn: Option<Held>,
+    /// Why a person should look at the message, which is taken all the same.
+    notice: Option<&'static str>,
 }
 
 impl Due {
+    /// Returns why a person should look at the message, `None` for most.
+    #[must_use]
+    pub const fn notice(&self) -> Option<&'static str> {
+        self.notice
+    }
+
     /// Adds the visit number to the identifiers of the sending system, and what
     /// each of the visit's times was read from to those of the bridge.
     pub fn name(&self, (sent, received): &mut (Vec<ItemId>, Vec<ItemId>), issuer: Option<&str>) {
         sent.push(self.number.clone());
         if let Some(next) = &self.next {
-            received.extend(plan::time_items(next, issuer));
+            received.extend(moments::time_items(next, issuer));
         }
     }
 
@@ -270,6 +279,9 @@ pub async fn due(
         opened: None,
         update: None,
         withdrawn: None,
+        notice: held
+            .as_ref()
+            .and_then(|visit| plan::after_the_end(&visit.record, &said)),
     };
     let encounter = held.and_then(|visit| visit.record.encounter);
     match decided {

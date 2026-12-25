@@ -5,19 +5,18 @@
 //!
 //! Messages about one visit can arrive out of order, so each part of the
 //! visit keeps when the message that last set it was recorded, and a message
-//! changes only what an older one set. The start has one more rule: a time
-//! the sender states (PV1-44) always stands over one read from the event,
-//! since EVN-2 is when somebody recorded the admission, and a late entry
-//! makes that later than the admission. A stated end stays when a later A03
-//! names none. No specification governs these rules: our own
-//! design.
+//! changes only what an older one set. The start and the end have rules of their
+//! own ([`super::moments`]). No specification governs these rules: our own design.
 
 use std::collections::BTreeMap;
 
-use fhirconnect::engine::origin::ItemId;
+use jiff::Timestamp;
 
+use super::moments;
 use super::read::{Edit, Said, Trigger};
-use crate::identity::visit::{Holds, Mark, Standing, TimeSource, VisitField, VisitRecord};
+use crate::identity::visit::{
+    Holds, Mark, Standing, TimeSource, Times, Told, VisitField, VisitRecord,
+};
 
 /// What a message does to its visit.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +68,12 @@ pub enum Refusal {
     /// Something happened in the visit after it was cancelled.
     #[error("the message cancels a visit that a later message changed")]
     ChangedSince,
+    /// The visit would end before it began.
+    #[error("the visit would end before it began")]
+    EndsBeforeStart,
+    /// An A01 or A04 says that the patient came back after the visit ended.
+    #[error("the visit ended before this admission or arrival")]
+    Ended,
 }
 
 /// Returns what `said` does to the visit `record` tells of, `None` for a
@@ -83,51 +88,24 @@ pub fn decide(record: Option<&VisitRecord>, said: &Said) -> Result<Plan, Refusal
             Trigger::CancelOpen => Ok(Plan::Remember {
                 next: cancelled(None, said),
             }),
-            Trigger::Open => opened(said).ok_or(Refusal::Unstarted),
-            _ if states_start(said) => opened(said).ok_or(Refusal::Unknown),
+            Trigger::Open => opened(said, Refusal::Unstarted),
+            _ if states_start(said) => opened(said, Refusal::Unknown),
             _ => Err(Refusal::Unknown),
         };
     };
     match (record.standing, said.trigger) {
         (Standing::Open, Trigger::CancelOpen) => withdrawn(record, said),
-        (Standing::Open, _) => Ok(changed(record, said)),
+        (Standing::Open, Trigger::Open) if comes_back(record, said) => Err(Refusal::Ended),
+        (Standing::Open, _) => changed(record, said),
         (Standing::Cancelled, Trigger::CancelOpen) if said.at > record.since => {
             Ok(Plan::Remember {
                 next: cancelled(record.encounter.clone(), said),
             })
         }
         (Standing::Cancelled, _) if said.at <= record.since => Ok(Plan::Superseded),
-        (Standing::Cancelled, Trigger::Open) => opened(said).ok_or(Refusal::Unstarted),
+        (Standing::Cancelled, Trigger::Open) => opened(said, Refusal::Unstarted),
         (Standing::Cancelled, _) => Err(Refusal::Cancelled),
     }
-}
-
-/// Returns the items a composition of the visit `record` names in its
-/// `FEEDER_AUDIT` for each time that is not the one its sender stated.
-///
-/// The type of the item says which time it is about and the id is the field
-/// it was read from, so a reader never takes the time an event was recorded
-/// at for a stated admission. `issuer` is the sending system.
-#[must_use]
-pub fn time_items(record: &VisitRecord, issuer: Option<&str>) -> Vec<ItemId> {
-    [
-        (VisitField::Start, "visit-start-read-from"),
-        (VisitField::End, "visit-end-read-from"),
-    ]
-    .into_iter()
-    .filter_map(|(field, kind)| {
-        let id = match record.time_source(field)? {
-            TimeSource::Recorded => "EVN-2",
-            TimeSource::Occurred => "EVN-6",
-            TimeSource::Stated => return None,
-        };
-        Some(ItemId {
-            id: id.to_owned(),
-            kind: kind.to_owned(),
-            issuer: issuer.map(str::to_owned),
-        })
-    })
-    .collect()
 }
 
 /// Whether `said` states when the visit began.
@@ -153,16 +131,79 @@ fn mark(said: &Said, edit: &Edit) -> Mark {
     }
 }
 
-/// Returns the plan that opens the visit `said` tells of, `None` when it
-/// names no start.
-fn opened(said: &Said) -> Option<Plan> {
-    said.edits.get(&VisitField::Start)?;
+/// Returns the time the edit of `field` in `said` names, `None` when it names
+/// none.
+fn told(said: &Said, field: VisitField) -> Option<Told> {
+    match said.edits.get(&field)? {
+        Edit::Time { text, source } => Some(Told {
+            at: said.at,
+            text: text.clone(),
+            source: *source,
+        }),
+        Edit::Take | Edit::Clear => None,
+    }
+}
+
+/// Whether `said` admits or receives the patient again after the visit `record`
+/// ended, by a time that is not the one it was recorded at.
+fn comes_back(record: &VisitRecord, said: &Said) -> bool {
+    match (told(said, VisitField::Start), record.times.end()) {
+        (Some(start), Some(end)) => moments::returned(&start, end),
+        _ => false,
+    }
+}
+
+/// Returns why a person should look at `said`, an A01 or A04 recorded after the
+/// visit `record` ended.
+///
+/// Without a time of its own it is the first one sent again, or a patient who
+/// came back, and the bridge cannot tell which.
+#[must_use]
+pub fn after_the_end(record: &VisitRecord, said: &Said) -> Option<&'static str> {
+    let end = record.times.end()?;
+    let start = told(said, VisitField::Start)?;
+    let late = record.standing == Standing::Open
+        && said.trigger == Trigger::Open
+        && start.source == TimeSource::Recorded
+        && moments::lies_after(&start, end);
+    late.then_some(
+        "the visit has ended and stays so: the message names no time of the admission, so it can be the first one sent again; if the patient came back, send it with PV1-44 under a new visit number",
+    )
+}
+
+/// Applies what `said` says of the start and the end to `times`.
+fn take_times(times: &mut Times, said: &Said) {
+    if let Some(start) = told(said, VisitField::Start) {
+        times.begins(start);
+    }
+    match told(said, VisitField::End) {
+        Some(end) => times.ends(end),
+        None if said.edits.contains_key(&VisitField::End) => times.reopens(said.at),
+        None => {}
+    }
+}
+
+/// Returns the plan that opens the visit `said` tells of.
+///
+/// # Errors
+///
+/// Returns `unstarted` when it names no start, and
+/// [`Refusal::EndsBeforeStart`] when its end lies before it.
+fn opened(said: &Said, unstarted: Refusal) -> Result<Plan, Refusal> {
+    let mut times = Times::default();
+    take_times(&mut times, said);
+    if times.start().is_none() {
+        return Err(unstarted);
+    }
+    if times.backwards() {
+        return Err(Refusal::EndsBeforeStart);
+    }
     let marks = said
         .edits
         .iter()
         .map(|(field, edit)| (*field, mark(said, edit)))
         .collect();
-    Some(Plan::Open {
+    Ok(Plan::Open {
         edits: said
             .edits
             .iter()
@@ -174,6 +215,7 @@ fn opened(said: &Said) -> Option<Plan> {
             standing: Standing::Open,
             since: said.at,
             marks,
+            times,
         },
     })
 }
@@ -185,6 +227,7 @@ fn cancelled(encounter: Option<String>, said: &Said) -> VisitRecord {
         standing: Standing::Cancelled,
         since: said.at,
         marks: BTreeMap::new(),
+        times: Times::default(),
     }
 }
 
@@ -202,13 +245,24 @@ fn withdrawn(record: &VisitRecord, said: &Said) -> Result<Plan, Refusal> {
 }
 
 /// Returns the plan of a message that changes the standing visit `record`.
-fn changed(record: &VisitRecord, said: &Said) -> Plan {
+///
+/// # Errors
+///
+/// Returns [`Refusal::EndsBeforeStart`] when the visit would then end before it
+/// began.
+fn changed(record: &VisitRecord, said: &Said) -> Result<Plan, Refusal> {
     let mut next = record.clone();
     if said.trigger == Trigger::Open {
         next.since = record.since.max(said.at);
     }
-    let mut edits = BTreeMap::new();
+    let mut edits = moved(record, &mut next, said);
+    if next.times.backwards() {
+        return Err(Refusal::EndsBeforeStart);
+    }
     for (field, edit) in &said.edits {
+        if matches!(field, VisitField::Start | VisitField::End) {
+            continue;
+        }
         let standing = record.marks.get(field);
         match (effect(*field, standing, said, edit), standing) {
             (Effect::Taken, _) => {
@@ -230,13 +284,39 @@ fn changed(record: &VisitRecord, said: &Said) -> Plan {
             (Effect::Confirmed, None) | (Effect::Passed, _) => {}
         }
     }
-    if !edits.is_empty() {
+    Ok(if !edits.is_empty() {
         Plan::Change { edits, next }
     } else if next == *record {
         Plan::Superseded
     } else {
         Plan::Remember { next }
+    })
+}
+
+/// Applies what `said` says of the start and the end of the visit `record` to
+/// `next`, and returns the times that change in the record.
+fn moved(record: &VisitRecord, next: &mut VisitRecord, said: &Said) -> BTreeMap<VisitField, Edit> {
+    take_times(&mut next.times, said);
+    let mut edits = BTreeMap::new();
+    for field in [VisitField::Start, VisitField::End] {
+        if !said.edits.contains_key(&field) {
+            continue;
+        }
+        let stands = next.times.of(field);
+        let holds = stands.map_or(Holds::Nothing, |told| Holds::Time(told.source));
+        let newest = record.marks.get(&field).map(|mark| mark.at);
+        let at = newest.map_or(said.at, |newest| newest.max(said.at));
+        let written = |told: Option<&Told>| told.map(|told| (told.text.clone(), told.source));
+        let (held, stands) = (written(record.times.of(field)), written(stands));
+        if held != stands {
+            edits.insert(
+                field,
+                stands.map_or(Edit::Clear, |(text, source)| Edit::Time { text, source }),
+            );
+        }
+        next.marks.insert(field, Mark { at, holds });
     }
+    edits
 }
 
 /// What a message does to one part of a standing visit.
@@ -246,41 +326,21 @@ enum Effect {
     Taken,
     /// The part keeps what it holds, and an older message changes it no more.
     Confirmed,
-    /// A newer message, or a better time, stands.
+    /// A newer message stands.
     Passed,
 }
 
-/// Returns what `edit` of `said` does to `field`, which the message
-/// `standing` marks last set.
+/// Returns what `edit` of `said` does to `field`, a part other than the start
+/// and the end, which the message `standing` marks last set.
 fn effect(field: VisitField, standing: Option<&Mark>, said: &Said, edit: &Edit) -> Effect {
     let Some(standing) = standing else {
         return Effect::Taken;
     };
-    let source = match edit {
-        Edit::Time { source, .. } => Some(*source),
-        Edit::Take | Edit::Clear => None,
-    };
-    if let (VisitField::Start, Some(source), Holds::Time(held)) = (field, source, standing.holds)
-        && source != held
-    {
-        return if source > held {
-            Effect::Taken
-        } else {
-            Effect::Passed
-        };
-    }
     if said.at < standing.at {
         return Effect::Passed;
     }
     // A later message that repeats the death without its time takes no time away.
     if field == VisitField::Death && *edit == Edit::Take && matches!(standing.holds, Holds::Time(_))
-    {
-        return Effect::Confirmed;
-    }
-    // NOTE: HL7 v2.4 §2.7: an A03 without PV1-45 sends no discharge time, so a stated one remains.
-    if field == VisitField::End
-        && standing.holds == Holds::Time(TimeSource::Stated)
-        && source.is_some_and(|source| source != TimeSource::Stated)
     {
         return Effect::Confirmed;
     }

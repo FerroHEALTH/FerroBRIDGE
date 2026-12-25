@@ -8,7 +8,8 @@
 use ferrobridge_hl7v2::decode::{self, Charset};
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::Message;
-use ferrobridge_server::hl7v2::visit::plan::{Plan, Refusal, decide, time_items};
+use ferrobridge_server::hl7v2::visit::moments::time_items;
+use ferrobridge_server::hl7v2::visit::plan::{Plan, Refusal, after_the_end, decide};
 use ferrobridge_server::hl7v2::visit::read::{
     Edit, NoVisit, Said, Trigger, Unreadable, number, said, trigger,
 };
@@ -505,5 +506,248 @@ fn a_death_has_its_time_or_none_and_is_taken_back() -> Result<(), Box<dyn Error>
     assert_eq!(Some(Edit::Clear), death("20260301080000", "N")?);
     assert_eq!(Some(Edit::Clear), death("\"\"", "\"\"")?);
     assert_eq!(None, death("", "")?);
+    Ok(())
+}
+
+/// The times of `record`, its start and its end.
+fn period(record: Option<&VisitRecord>) -> (Option<&str>, Option<&str>) {
+    let text = |field| Some(record?.times.of(field)?.text.as_str());
+    (text(VisitField::Start), text(VisitField::End))
+}
+
+/// Every order `messages` can arrive in.
+fn orders(messages: &[Said]) -> Vec<Vec<Said>> {
+    if messages.len() < 2 {
+        return vec![messages.to_vec()];
+    }
+    let mut all = Vec::new();
+    for first in 0..messages.len() {
+        let mut rest = messages.to_vec();
+        let head = rest.remove(first);
+        for mut order in orders(&rest) {
+            order.insert(0, head.clone());
+            all.push(order);
+        }
+    }
+    all
+}
+
+/// The hours as the visit holds them.
+const AT_NINE: &str = "2026-03-01T09:00:00+00:00";
+const AT_TEN: &str = "2026-03-01T10:00:00+00:00";
+const AT_NOON: &str = "2026-03-01T12:00:00+00:00";
+
+/// The hour of a second discharge.
+const FIVE: &str = "20260301170000+0000";
+const AT_FIVE: &str = "2026-03-01T17:00:00+00:00";
+
+#[test]
+fn an_admission_after_an_arrival_leaves_the_start_at_the_arrival() -> Result<(), Box<dyn Error>> {
+    let arrived = at(TEN, "ED").said("A04")?;
+    let recorded = at(NOON, "W1").said("A01")?;
+    let occurred = Adt {
+        occurred: ELEVEN,
+        ..at(NOON, "W1")
+    }
+    .said("A01")?;
+    for admitted in [recorded, occurred] {
+        for order in orders(&[arrived.clone(), admitted]) {
+            let (record, _) = run(&order)?;
+            assert_eq!((Some(AT_TEN), None), period(record.as_ref()));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn an_admission_sent_again_days_later_moves_no_start() -> Result<(), Box<dyn Error>> {
+    let first = at(NINE, "W1").said("A01")?;
+    let again = at("20260303090000+0000", "W1").said("A01")?;
+    for order in orders(&[first, again]) {
+        let (record, _) = run(&order)?;
+        assert_eq!((Some(AT_NINE), None), period(record.as_ref()));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_better_source_corrects_the_start_and_the_end() -> Result<(), Box<dyn Error>> {
+    let recorded = at(ELEVEN, "W1").said("A01")?;
+    let occurred = Adt {
+        occurred: TEN,
+        ..at(NOON, "W1")
+    }
+    .said("A01")?;
+    for order in orders(&[recorded.clone(), occurred]) {
+        let (record, _) = run(&order)?;
+        assert_eq!((Some(AT_TEN), None), period(record.as_ref()), "EVN-6");
+    }
+    let typed = at(NOON, "W1").said("A03")?;
+    let happened = Adt {
+        occurred: FIVE,
+        ..at(FIVE, "W1")
+    }
+    .said("A03")?;
+    for order in orders(&[typed, happened]) {
+        let mut messages = vec![at(NINE, "W1").said("A01")?];
+        messages.extend(order);
+        let (record, _) = run(&messages)?;
+        assert_eq!((Some(AT_NINE), Some(AT_FIVE)), period(record.as_ref()));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_second_discharge_without_a_time_moves_no_end() -> Result<(), Box<dyn Error>> {
+    let admitted = at(NINE, "W1").said("A01")?;
+    let first = at(NOON, "W1").said("A03")?;
+    let second = at(FIVE, "W1").said("A03")?;
+    for order in orders(&[admitted, first, second]) {
+        if order.first().map(|said| said.trigger) != Some(Trigger::Open) {
+            continue;
+        }
+        let (record, _) = run(&order)?;
+        assert_eq!(
+            (Some(AT_NINE), Some(AT_NOON)),
+            period(record.as_ref()),
+            "{order:?}"
+        );
+    }
+    Ok(())
+}
+
+/// EVN-6 is when it happened, so another one is a correction.
+#[test]
+fn a_second_discharge_that_happened_at_another_time_corrects_the_first()
+-> Result<(), Box<dyn Error>> {
+    let discharged = |recorded, occurred| {
+        Adt {
+            occurred,
+            ..at(recorded, "W1")
+        }
+        .said("A03")
+    };
+    let first = discharged(NOON, TEN)?;
+    let corrected = discharged(FIVE, NOON)?;
+    for order in orders(&[first.clone(), corrected]) {
+        let mut messages = vec![at(NINE, "W1").said("A01")?];
+        messages.extend(order);
+        let (record, _) = run(&messages)?;
+        assert_eq!((Some(AT_NINE), Some(AT_NOON)), period(record.as_ref()));
+    }
+    let resent = discharged(FIVE, TEN)?;
+    let (record, plan) = run(&[at(NINE, "W1").said("A01")?, first, resent])?;
+    assert_eq!((Some(AT_NINE), Some(AT_TEN)), period(record.as_ref()));
+    assert_eq!(None, time_of(&plan, VisitField::End), "nothing to correct");
+    Ok(())
+}
+
+#[test]
+fn a_cancel_takes_back_the_discharges_before_it_and_none_after() -> Result<(), Box<dyn Error>> {
+    let admitted = at(NINE, "W1").said("A01")?;
+    let first = at(TEN, "W1").said("A03")?;
+    let cancelled = at(ELEVEN, "W1").said("A13")?;
+    let second = at(NOON, "W1").said("A03")?;
+    for order in orders(&[first.clone(), cancelled.clone(), second.clone()]) {
+        let mut messages = vec![admitted.clone()];
+        messages.extend(order);
+        let (record, _) = run(&messages)?;
+        assert_eq!((Some(AT_NINE), Some(AT_NOON)), period(record.as_ref()));
+    }
+    let late = at(FIVE, "W1").said("A13")?;
+    for order in orders(&[first, cancelled, second, late]) {
+        let mut messages = vec![admitted.clone()];
+        messages.extend(order);
+        let (record, _) = run(&messages)?;
+        assert_eq!((Some(AT_NINE), None), period(record.as_ref()));
+    }
+    Ok(())
+}
+
+#[test]
+fn the_first_admission_again_after_the_end_changes_no_time_and_is_named()
+-> Result<(), Box<dyn Error>> {
+    let first = at(NINE, "W1").said("A01")?;
+    let discharged = at(NOON, "W1").said("A03")?;
+    let again = at(FIVE, "W1").said("A01")?;
+    let (record, _) = run(&[first.clone(), discharged.clone()])?;
+    let ended = record.ok_or("the visit is known")?;
+    assert!(after_the_end(&ended, &again).is_some(), "a person looks");
+    assert_eq!(None, after_the_end(&ended, &first), "it is the older one");
+    let (record, _) = run(&[first.clone(), discharged.clone(), again.clone()])?;
+    assert_eq!((Some(AT_NINE), Some(AT_NOON)), period(record.as_ref()));
+
+    // The late copy alone says that the visit began after its end.
+    let (record, _) = run(std::slice::from_ref(&again))?;
+    assert_eq!(
+        Err(Refusal::EndsBeforeStart),
+        decide(record.as_ref(), &discharged)
+    );
+    let (record, _) = run(&[again, first, discharged])?;
+    assert_eq!((Some(AT_NINE), Some(AT_NOON)), period(record.as_ref()));
+    Ok(())
+}
+
+#[test]
+fn a_patient_who_comes_back_after_the_end_is_for_a_person() -> Result<(), Box<dyn Error>> {
+    let (record, _) = run(&[at(NINE, "W1").said("A01")?, at(TEN, "W1").said("A03")?])?;
+    for (admitted, occurred) in [(NOON, ""), ("", NOON)] {
+        for event in ["A01", "A04"] {
+            let back = Adt {
+                admitted,
+                occurred,
+                ..at(FIVE, "W2")
+            }
+            .said(event)?;
+            assert_eq!(Err(Refusal::Ended), decide(record.as_ref(), &back));
+        }
+    }
+    let earlier = Adt {
+        occurred: NINE,
+        ..at(FIVE, "W1")
+    }
+    .said("A01")?;
+    assert!(
+        decide(record.as_ref(), &earlier).is_ok(),
+        "the first admission with its time"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_end_before_the_start_is_refused_and_a_day_alone_is_the_whole_day()
+-> Result<(), Box<dyn Error>> {
+    let admitted = Adt {
+        admitted: NOON,
+        ..at(NOON, "W1")
+    }
+    .said("A01")?;
+    let (record, _) = run(std::slice::from_ref(&admitted))?;
+    let ended = |discharged| {
+        Adt {
+            discharged,
+            ..at(FIVE, "W1")
+        }
+        .said("A03")
+    };
+    assert_eq!(
+        Err(Refusal::EndsBeforeStart),
+        decide(record.as_ref(), &ended(TEN)?)
+    );
+    assert_eq!(
+        Err(Refusal::EndsBeforeStart),
+        decide(record.as_ref(), &ended("20260227")?)
+    );
+    assert!(decide(record.as_ref(), &ended("20260301")?).is_ok());
+    let both = Adt {
+        admitted: NOON,
+        ..at(FIVE, "W1")
+    };
+    let both = Adt {
+        discharged: TEN,
+        ..both
+    }
+    .said("A03")?;
+    assert_eq!(Err(Refusal::EndsBeforeStart), decide(None, &both));
     Ok(())
 }

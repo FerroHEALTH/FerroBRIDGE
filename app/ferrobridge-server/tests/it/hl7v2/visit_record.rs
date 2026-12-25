@@ -505,3 +505,53 @@ async fn a_change_to_an_unknown_visit_is_refused_and_a_result_opens_none()
     assert_eq!(0, hospital.compositions().await?.len());
     hospital.serving.stop().await
 }
+
+/// Messages without PV1-44 and PV1-45, sent again hours later (#3244).
+#[tokio::test]
+async fn a_message_sent_again_moves_no_time_of_the_visit() -> Result<(), Box<dyn Error>> {
+    let Some(hospital) = Hospital::open().await? else {
+        return Ok(());
+    };
+    let told = |event, control, recorded| Adt {
+        event,
+        control,
+        recorded,
+        admitted: "",
+        ..ADMITTED
+    };
+    for adt in [
+        told("A04", "ADT-1", "0900"),
+        told("A01", "ADT-2", "1000"),
+        told("A03", "ADT-3", "1200"),
+        told("A03", "ADT-4", "1500"),
+    ] {
+        accepted(&hospital.send(adt).await?);
+    }
+    let again = hospital.send(told("A01", "ADT-5", "1700")).await?;
+    accepted(&again);
+    assert!(
+        segments(&again.1, "ERR").iter().any(|err| {
+            err.contains("|W|") && err.contains("the visit has ended and stays so")
+        }),
+        "the sender is told to look: {}",
+        again.1
+    );
+    let (_, composition) = hospital.visit().await?;
+    let context = &composition["context"];
+    assert_eq!(
+        json!("2026-09-25T09:00:00+02:00"),
+        context["start_time"]["value"]
+    );
+    assert_eq!(
+        json!("2026-09-25T12:00:00+02:00"),
+        context["end_time"]["value"]
+    );
+
+    let back = Adt {
+        admitted: "202609251730+0200",
+        ..told("A01", "ADT-6", "1735")
+    };
+    let (code, ack) = hospital.send(back).await?;
+    assert_eq!("AE", code, "{ack}");
+    hospital.serving.stop().await
+}
