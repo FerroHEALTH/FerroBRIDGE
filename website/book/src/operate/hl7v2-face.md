@@ -894,10 +894,9 @@ acknowledged, and the connection closes, within the same
 
 ## What a site needs before a result is stored
 
-A laboratory result (ORU^R01) and a visit (ADT) are stored with no mapping of your
-own. The shipped sets [`hl7v2-laboratory`](../evaluate/hl7v2-laboratory-mapping.md) and
-[`hl7v2-visit`](../evaluate/hl7v2-visit-mapping.md) run when `[hl7v2]` is on and
-`[mappings]` names no set and no directory:
+A laboratory result (ORU^R01) is stored with no mapping of your own. The shipped set
+[`hl7v2-laboratory`](../evaluate/hl7v2-laboratory-mapping.md) runs when `[hl7v2]` is
+on and `[mappings]` names no set and no directory:
 
 1. Connect the CDR, the patient index and the terminology server, and turn the
    facade and the inbound intake on.
