@@ -51,6 +51,10 @@ use crate::facade::reply;
 use crate::facade::reply::Header;
 use crate::facade::reply::Refusal;
 use crate::identity::PersonId;
+use crate::identity::ehr;
+use crate::identity::ehr::EhrError;
+use crate::identity::ehr::Policy;
+use crate::identity::subject::Subject;
 use crate::terminology::Direction;
 
 /// `POST [base]/{type}` of a party type.
@@ -138,7 +142,8 @@ pub(crate) async fn update(
 }
 
 /// `DELETE [base]/{type}/{id}` of a party type: the latest version is
-/// deleted, and the answer is `204`.
+/// deleted, and the answer is `204`. A person a health record is about is not
+/// deleted ([`unrecorded`]).
 pub(crate) async fn delete(
     call: Call<'_>,
     (resource_type, id): (&str, &str),
@@ -147,10 +152,73 @@ pub(crate) async fn delete(
         .open(Permission::Delete, (resource_type, id), Body::Absent)
         .await?;
     let latest = accepted(call, (resource_type, id), &opened).await?;
+    unrecorded(call, (resource_type, id), &opened, &latest).await?;
     let (demographic, class) = opened.party()?;
     let commit = commit(call.cx.facade, call.loaded, Change::Deleted)?;
     delete_version((demographic, class), &latest.version, &commit).await?;
     Ok(reply::minimal(StatusCode::NO_CONTENT, &[]))
+}
+
+/// Refuses the deletion of a person a health record is about: the record would
+/// stay and name nobody.
+///
+/// A record is known by the reference the person holds to it, by the pseudonym
+/// the map recorded for the party, and for a `Patient` by the one the identity
+/// source answers. R4 lets a server refuse a delete for referential integrity
+/// (<https://hl7.org/fhir/R4/http.html#delete>); which ones is our own design.
+///
+/// # Errors
+///
+/// Returns a `409` when there is a record, and the refusal of a lookup that did
+/// not answer, since a record is then not ruled out.
+async fn unrecorded(
+    call: Call<'_>,
+    (resource_type, id): (&str, &str),
+    opened: &party::Opened,
+    latest: &party::Held,
+) -> Result<(), Refusal> {
+    let recorded = || {
+        reply::refusal(
+            StatusCode::CONFLICT,
+            Issue::error(IssueType::Conflict).diagnosing(format!(
+                "{resource_type}/{id} is the person a health record is about, so it is not deleted: the record would stay and name nobody"
+            )),
+        )
+    };
+    if party::names_a_record(&latest.value) {
+        return Err(recorded());
+    }
+    let (facade, client) = (call.cx.facade, opened.client());
+    let known = facade
+        .store()
+        .person_of_party(id)
+        .await
+        .map_err(|error| crate::facade::handlers::write::store_refusal(&error))?;
+    let person = match known {
+        None if resource_type == party::provision::PATIENT => {
+            let subject = Subject::Patient(id.to_owned());
+            match facade
+                .patients(client, call.cx.access)
+                .look_up(subject)
+                .await
+            {
+                Ok(person) => person,
+                // NOTE: no specification governs this: our own design; a patient without an
+                // identifier in an accepted domain has no pseudonym, so no record of the bridge.
+                Err(refused) if refused.status() == StatusCode::UNPROCESSABLE_ENTITY => None,
+                Err(refused) => return Err(refused.into()),
+            }
+        }
+        known => known,
+    };
+    let Some(person) = person else {
+        return Ok(());
+    };
+    match ehr::resolve(client, facade.store(), &person, Policy::Existing).await {
+        Ok(_) => Err(recorded()),
+        Err(EhrError::Absent { .. }) => Ok(()),
+        Err(error) => Err(crate::facade::ingest::refusal::ehr_refusal(&error).into()),
+    }
 }
 
 /// Reads the latest version of the opened party and refuses one that is no

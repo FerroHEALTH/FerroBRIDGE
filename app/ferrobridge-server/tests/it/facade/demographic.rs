@@ -757,3 +757,76 @@ async fn a_practitioner_of_another_server_is_a_422_and_reaches_no_cdr() -> Resul
     );
     Ok(())
 }
+
+/// Deletes the person the CDR holds as `body` over `resource_type`, and returns
+/// the answer and whether the CDR was asked to delete anything.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn deleted(
+    (cdr, facade): (&MockServer, &Arc<Facade>),
+    resource_type: &str,
+    body: &serde_json::Value,
+) -> Result<(StatusCode, serde_json::Value, bool), Box<dyn Error>> {
+    mount_person(cdr, UID, body, 1).await;
+    let path = format!("/fhir/{resource_type}/{UID}");
+    let (status, answer) =
+        call(app_over(facade), Request::delete(path).body(Body::empty())?).await?;
+    let asked = cdr.received_requests().await.unwrap_or_default();
+    let sent = asked
+        .iter()
+        .any(|request| request.method.as_str() == "DELETE");
+    Ok((status, answer, sent))
+}
+
+/// R4 http.html, `delete`: a server may refuse one for referential integrity.
+#[tokio::test]
+async fn a_person_a_record_is_about_is_not_deleted() -> Result<(), Box<dyn Error>> {
+    // The map knows the record: under either type the one PERSON reads as.
+    for resource_type in ["Patient", "Practitioner"] {
+        let (cdr, facade) = harness().await?;
+        let person_id = facade
+            .settings()
+            .subject
+            .person_of_pseudonym("8c1d6b1e-5f0a-4c52-9a77-0b6f2f6f0a11")?;
+        facade.store().record_party(UID, &person_id).await?;
+        let ehr = ferrobridge_server::cdr::ids::EhrId::new("7d44b88c-4199-4bad-97dc-d78268e01398")?;
+        facade.store().record_ehr(&person_id, &ehr).await?;
+        let (status, answer, sent) = deleted((&cdr, &facade), resource_type, &person(1)).await?;
+        assert_eq!(StatusCode::CONFLICT, status, "{resource_type}: {answer}");
+        assert!(!sent, "{resource_type}: the CDR is asked nothing");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_person_that_names_its_record_is_not_deleted() -> Result<(), Box<dyn Error>> {
+    let (cdr, facade) = harness().await?;
+    let mut body = person(1);
+    body["details"]["items"]
+        .as_array_mut()
+        .ok_or("the details have items")?
+        .push(serde_json::json!({
+            "_type": "ELEMENT",
+            "archetype_node_id": "id36",
+            "name": {
+                "_type": "DV_CODED_TEXT",
+                "value": "record_subject",
+                "defining_code": {
+                    "_type": "CODE_PHRASE",
+                    "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr_access"},
+                    "code_string": "record_subject"
+                }
+            },
+            "value": {"_type": "DV_IDENTIFIER", "issuer": "urn:oid:2.999.30", "id": "p-1"}
+        }));
+    let (status, answer, sent) = deleted((&cdr, &facade), "Patient", &body).await?;
+    assert_eq!(StatusCode::CONFLICT, status, "{answer}");
+    assert!(!sent, "the CDR is asked nothing");
+    Ok(())
+}
