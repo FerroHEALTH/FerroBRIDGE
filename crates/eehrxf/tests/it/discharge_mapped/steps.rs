@@ -3,6 +3,11 @@
 
 //! What became of a procedure in the discharge report (#3232).
 
+#![expect(
+    clippy::panic_in_result_fn,
+    reason = "a test asserts, and returns its setup errors"
+)]
+
 use std::error::Error;
 
 use fhirconnect::engine::context::CallContext;

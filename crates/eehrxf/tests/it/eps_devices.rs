@@ -213,7 +213,8 @@ fn a_device_without_a_date_or_details_is_listed() -> Result<(), Box<dyn Error>> 
 #[test]
 fn a_type_the_patient_never_had_is_no_device_and_keeps_the_others() -> Result<(), Box<dyn Error>> {
     let never = summary_of(NEVER, &[])?;
-    assert!(listed(std::slice::from_ref(&never))?.is_empty());
+    let alone = listed(std::slice::from_ref(&never))?;
+    assert!(alone.is_empty(), "no pacemaker is no device: {alone:?}");
     let listed = listed(&[
         never,
         summary_of(CURRENT, &[])?,
