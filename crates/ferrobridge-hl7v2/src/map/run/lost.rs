@@ -17,29 +17,37 @@ use base64::engine::general_purpose::STANDARD;
 use fhir_types::codec::Value;
 
 use crate::map::Outcome;
-use crate::map::run::text::holds_all;
+use crate::map::run::text::{holds_all, is_lined};
 use crate::map::run::{Resource, Run, Write};
+use crate::parse::Field;
 
 /// The field a result's value is in, OBX-5.
 const VALUE_FIELD: usize = 5;
 
-/// A write of an OBX-5 that stands: the full url of its resource, the
-/// sequence of its OBX and the repetition, both from 1, or no repetition for
-/// a write that carries every one.
-pub(super) type Landed = (String, usize, Option<usize>);
+/// The field a result's unit is in, OBX-6.
+const UNIT_FIELD: usize = 6;
 
-/// Returns what `write` carried of an OBX-5 into `resource`, `None` for a
+/// A write of an OBX-5 or an OBX-6 that stands: the full url of its resource,
+/// the sequence of its OBX, the field and the repetition, all from 1, or no
+/// repetition for a write that carries every one.
+pub(super) type Landed = (String, usize, usize, Option<usize>);
+
+/// Returns what `write` carried of a result into `resource`, `None` for a
 /// write of anything else.
 ///
 /// A row that names an extension's url writes a literal of the guide, which
 /// carries nothing of the value.
 pub(super) fn landed(resource: &Resource, write: &Write) -> Option<Landed> {
-    let of_value = write.at.segment == "OBX" && write.at.field == Some(VALUE_FIELD);
+    let field = write
+        .at
+        .field
+        .filter(|field| write.at.segment == "OBX" && [VALUE_FIELD, UNIT_FIELD].contains(field))?;
     let names_extension = write.row.target.rsplit('.').next() == Some("url");
-    (of_value && !names_extension).then(|| {
+    (!names_extension).then(|| {
         (
             resource.full_url.clone(),
             write.at.sequence,
+            field,
             write.at.repetition,
         )
     })
@@ -47,7 +55,7 @@ pub(super) fn landed(resource: &Resource, write: &Write) -> Option<Landed> {
 
 impl Run<'_> {
     /// Counts each valued repetition of an OBX-5 that no kept entry holds, or
-    /// holds a text of without all its words.
+    /// holds a text of without all its words, and each unit nothing holds.
     pub(super) fn lost(&mut self, landed: &BTreeSet<Landed>, entries: &[(&Resource, Value)]) {
         let kept: BTreeMap<&str, Option<String>> = entries
             .iter()
@@ -72,10 +80,11 @@ impl Run<'_> {
             for (repetition, value) in (1_usize..).zip(field.repetitions()) {
                 let stands = landed
                     .iter()
-                    .filter(|(_, sequence, carried)| {
-                        *sequence == at.sequence && carried.is_none_or(|one| one == repetition)
+                    .filter(|(_, sequence, field, carried)| {
+                        (*sequence, *field) == (at.sequence, VALUE_FIELD)
+                            && carried.is_none_or(|one| one == repetition)
                     })
-                    .filter_map(|(full_url, _, _)| kept.get(full_url.as_str()))
+                    .filter_map(|(full_url, _, _, _)| kept.get(full_url.as_str()))
                     .any(|text| {
                         text.as_deref()
                             .is_none_or(|text| holds_all(kind, value, escape, text))
@@ -85,6 +94,17 @@ impl Run<'_> {
                     at.repetition = Some(repetition);
                     self.outcomes.push(Outcome::ValueLost { at });
                 }
+            }
+            // A text holds its unit itself ([`Run::text`]), and any other value of a type the guide
+            // reads no unit for, such as a code, leaves it.
+            let unit = self.parsed.location(index).with_field(UNIT_FIELD);
+            let has_unit = is_lined(kind)
+                || kind == "ST"
+                || landed.iter().any(|(_, sequence, field, _)| {
+                    (*sequence, *field) == (unit.sequence, UNIT_FIELD)
+                });
+            if segment.field(UNIT_FIELD).is_some_and(Field::is_valued) && !has_unit {
+                self.outcomes.push(Outcome::UnmappedField { at: unit });
             }
         }
     }

@@ -34,8 +34,8 @@ use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
-    Face, Routed, answer, beside, control, document, edit, failed, intake, message_type_of, number,
-    origin, repeat, route_of, vaccination, wait,
+    Face, Routed, answer, beside, control, document, edit, failed, groups, intake, message_type_of,
+    number, origin, repeat, route_of, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -413,6 +413,7 @@ impl Face {
     /// [`Settled::DocumentEvent`] for a document message that brings no new
     /// document,
     /// [`Settled::Vaccination`] for an RXA that changes or deletes one sent before,
+    /// [`Settled::Grouped`] for results that could be taken for another group's,
     /// [`Settled::Unkeyed`] for an empty MSH-10, which keys the identity map,
     /// and [`Settled::Unmapped`] for a run the guide refused.
     pub(super) async fn guided(
@@ -438,6 +439,9 @@ impl Face {
         }
         if let Some(sequence) = origin::withdrawal(message) {
             return Err(Settled::Withdrawn(sequence));
+        }
+        if let Some(at) = groups::ambiguous(message) {
+            return Err(Settled::Grouped(at));
         }
         let control = message
             .control_id()

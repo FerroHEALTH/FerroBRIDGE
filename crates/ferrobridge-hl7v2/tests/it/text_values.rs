@@ -270,11 +270,19 @@ async fn the_results_of_a_device_s_own_messages_all_arrive() {
     for (message, values) in [
         (
             include_bytes!("../fixtures/practicum/lipid-panel-bounds.hl7").as_slice(),
-            ["4.85", "<1.87", ">2.59", "0.86", "<2.26", "<1.9"].as_slice(),
+            [
+                "4.85 mmol/L",
+                "<1.87 mmol/L",
+                ">2.59 mmol/L",
+                "0.86 mmol/L",
+                "<2.26 mmol/L",
+                "<1.9",
+            ]
+            .as_slice(),
         ),
         (
             include_bytes!("../fixtures/practicum/acr-no-result.hl7").as_slice(),
-            ["---", "<5.0", "<1.5"].as_slice(),
+            ["--- mg/mmol", "<5.0 mg/L", "<1.5 mmol/L"].as_slice(),
         ),
     ] {
         let mapped = map(
@@ -326,5 +334,76 @@ async fn a_note_and_the_name_of_a_code_are_kept_whole() {
     let bundle = serde_json::to_string(mapped.bundle()).expect("JSON");
     for whole in ["Phone & letter", "Call the ward & repeat the test"] {
         assert!(bundle.contains(whole), "{whole}: {bundle}");
+    }
+}
+
+/// The `valueQuantity` of the one Observation of `result`, as JSON.
+async fn quantity_of(result: &str) -> String {
+    let mapped = run("2.5.1", &[result], support::shipped()).await;
+    assert_eq!(lost(&mapped), Vec::<String>::new(), "{result}");
+    let held = resources(mapped.bundle(), "Observation")
+        .into_iter()
+        .next()
+        .and_then(|observation| observation.get("valueQuantity"))
+        .expect("a quantity");
+    serde_json::to_string(held).expect("JSON")
+}
+
+#[tokio::test]
+async fn a_number_with_its_bound_in_a_numeric_field_keeps_the_bound() {
+    for (sent, comparator, value) in [
+        ("<5", "<", "5"),
+        ("< 5.0", "<", "5.0"),
+        (">=250", ">=", "250"),
+    ] {
+        let result = format!("OBX|1|NM|1988-5^CRP^LN||{sent}|mg/L|||||F");
+        let held = quantity_of(&result).await;
+        assert!(
+            held.contains(&format!(r#""comparator":"{comparator}""#)),
+            "{sent}: {held}"
+        );
+        assert!(
+            held.contains(&format!(r#""value":{value}}}"#)),
+            "{sent}: {held}"
+        );
+        assert!(held.contains(r#""unit":"mg/L""#), "{sent}: {held}");
+    }
+    // What can be read in two ways is still refused.
+    for sent in ["5-7", "<", "about 5", "<5>"] {
+        let result = format!("OBX|1|NM|1988-5^CRP^LN||{sent}|mg/L|||||F");
+        let mapped = run("2.5.1", &[&result], support::shipped()).await;
+        assert_eq!(lost(&mapped), ["OBX[1]-5(1)"], "{sent}");
+    }
+}
+
+// The guide reads the unit of a number alone, and a unit beside a code says something too.
+#[tokio::test]
+async fn a_unit_nothing_holds_is_counted() {
+    let result = "OBX|1|CWE|1^Finding^L||POS^Positive^L|S/CO|||||F";
+    let mapped = run("2.5.1", &[result], support::shipped()).await;
+    let units = mapped.outcomes().iter().filter(
+        |outcome| matches!(outcome, Outcome::UnmappedField { at } if at.to_string() == "OBX[1]-6"),
+    );
+    assert_eq!(units.count(), 1, "{:?}", mapped.outcomes());
+}
+
+// A site's own code says nothing to a reader, and some senders write the unit in both places.
+#[tokio::test]
+async fn a_text_gets_the_unit_a_reader_knows_and_gets_it_once() {
+    for (text, unit, kept) in [
+        ("4.85", "07^mmol/L^L", "4.85 mmol/L"),
+        ("4.85", "mmol/L", "4.85 mmol/L"),
+        ("4.85 mmol/L", "mmol/L", "4.85 mmol/L"),
+        ("4.85 mmol/L", "07^mmol/L^L", "4.85 mmol/L"),
+        ("4.85mmol/L", "mmol/L", "4.85mmol/L"),
+        ("1.07", "07^mmol/L^L", "1.07 mmol/L"),
+        ("1.07", "07", "1.07 07"),
+        ("Neg", "g", "Neg g"),
+        ("Negative", "mg/dL", "Negative mg/dL"),
+        ("Negative", "", "Negative"),
+    ] {
+        let result = format!("OBX|1|ST|1^First^L||{text}|{unit}|||||F");
+        let mapped = run("2.5.1", &[&result], support::shipped()).await;
+        assert_eq!(texts(&mapped), [kept], "{text:?} with {unit:?}");
     }
 }
