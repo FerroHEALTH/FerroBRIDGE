@@ -34,8 +34,9 @@ struct Kind {
     resource: &'static str,
     /// What a sender calls it.
     word: &'static str,
-    /// The path of each value it cannot be without, with no index.
-    values: &'static [&'static str],
+    /// The path of each value it cannot be without, with no index. Those of one
+    /// group belong together: a mapping that stores one of them stores all.
+    values: &'static [&'static [&'static str]],
 }
 
 /// The types that are held against the record.
@@ -43,17 +44,22 @@ const KINDS: [Kind; 3] = [
     Kind {
         resource: "Observation",
         word: "result",
-        values: &["value", "component.value"],
+        values: &[&["value", "component.value"]],
     },
     Kind {
         resource: "Immunization",
         word: "vaccination",
-        values: &["vaccineCode", "occurrence", "doseQuantity", "lotNumber"],
+        values: &[
+            &["vaccineCode"],
+            &["occurrence"],
+            &["doseQuantity"],
+            &["lotNumber"],
+        ],
     },
     Kind {
         resource: "DocumentReference",
         word: "document",
-        values: &["content.attachment.data", "content.attachment.url"],
+        values: &[&["content.attachment.data", "content.attachment.url"]],
     },
 ];
 
@@ -168,7 +174,9 @@ fn path_of(arrival: &Arrival) -> Option<&str> {
 fn whole(kind: &Kind, resource: &Value, held: &Held<'_>) -> bool {
     kind.values
         .iter()
-        .filter(|value| held.values.contains(*value))
+        .filter(|group| group.iter().any(|value| held.values.contains(value)))
+        .copied()
+        .flatten()
         .flat_map(|value| places(resource, kind.resource, value))
         .all(|place| held.paths.iter().any(|path| holds(path, &place)))
 }
@@ -252,14 +260,21 @@ fn named(mappings: &[Mapping], kind: Option<&'static Kind>, stored: &mut BTreeSe
             let path = locate(&Value::Null, target.resolved(), &Occurrence::default());
             let path = path.strip_prefix(kind.resource).unwrap_or(&path);
             let path = without_indexes(path.trim_start_matches('.'));
-            stored.extend(kind.values.iter().copied().filter(|value| {
-                path.strip_prefix(value)
-                    .is_some_and(|below| below.is_empty() || below.starts_with('.'))
-                    || (path.ends_with("attachment")
-                        && value
-                            .strip_prefix(path.as_str())
-                            .is_some_and(|below| below.starts_with('.')))
-            }));
+            stored.extend(
+                kind.values
+                    .iter()
+                    .copied()
+                    .flatten()
+                    .copied()
+                    .filter(|value| {
+                        path.strip_prefix(value)
+                            .is_some_and(|below| below.is_empty() || below.starts_with('.'))
+                            || (path.ends_with("attachment")
+                                && value
+                                    .strip_prefix(path.as_str())
+                                    .is_some_and(|below| below.starts_with('.')))
+                    }),
+            );
         }
         match *mapping.method() {
             Method::Reference {
@@ -316,7 +331,7 @@ mod tests {
             .expect("a type that is held against the record");
         let held = Held {
             paths: paths.to_vec(),
-            values: kind.values.iter().copied().collect(),
+            values: kind.values.iter().copied().flatten().copied().collect(),
         };
         whole(kind, &Value::from_serde_json(resource), &held)
     }
@@ -376,6 +391,24 @@ mod tests {
             ),
             "a title is no content"
         );
+    }
+
+    #[test]
+    fn a_mapping_that_stores_a_result_stores_its_components_too() {
+        let result = Value::from_serde_json(json!({"resourceType": "Observation",
+            "valueQuantity": {"value": 5.4},
+            "component": [{"valueQuantity": {"value": 1.5}}]}));
+        let kind = kind_of("Observation").expect("a kind");
+        let held = |paths: Vec<&'static str>| Held {
+            paths,
+            values: BTreeSet::from(["value"]),
+        };
+        assert!(!whole(kind, &result, &held(vec!["Observation.value"])));
+        assert!(whole(
+            kind,
+            &result,
+            &held(vec!["Observation.value", "Observation.component[0].value"])
+        ));
     }
 
     #[test]

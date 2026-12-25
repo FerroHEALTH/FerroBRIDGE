@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferrobridge_hl7v2::parse::Message;
+use ferrobridge_hl7v2::parse::{Field, Message};
 use fhir_types::codec::Value;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
@@ -176,11 +176,7 @@ fn incomplete(message: &Message) -> Refusal {
         .find_map(|(sequence, segment)| {
             [5, 3]
                 .into_iter()
-                .find(|field| {
-                    !segment
-                        .field(*field)
-                        .is_some_and(ferrobridge_hl7v2::parse::Field::is_valued)
-                })
+                .find(|field| !segment.field(*field).is_some_and(Field::is_valued))
                 .map(|field| Refusal::of(Why::Incomplete, sequence, field))
         })
         .unwrap_or(Refusal::of(Why::Incomplete, 1, 5))
@@ -219,8 +215,8 @@ pub async fn settle<'f>(
     let keys: Vec<Option<Key>> = found
         .iter()
         .map(|one| {
-            one.number
-                .map(|(issuer, number)| Key::of::<VaccinationRecord>(store, issuer, number))
+            let (issuer, number) = one.number.as_ref()?;
+            Some(Key::of::<VaccinationRecord>(store, *issuer, number))
         })
         .collect();
     let first = found.first().map_or(1, |one| one.sequence);

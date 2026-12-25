@@ -48,6 +48,8 @@ struct Given {
     dose: &'static str,
     /// What the message does with it (RXA-21).
     action: &'static str,
+    /// Why it was not given (RXA-18), empty for one that was.
+    refused: &'static str,
 }
 
 /// An influenza vaccination under the number `V-1`.
@@ -56,6 +58,7 @@ const INFLUENZA: Given = Given {
     vaccine: "141^Influenza^CVX",
     dose: "0.5",
     action: "A",
+    refused: "",
 };
 
 /// A tetanus vaccination under the number `V-2`.
@@ -64,6 +67,7 @@ const TETANUS: Given = Given {
     vaccine: "113^Tetanus^CVX",
     dose: "0.5",
     action: "A",
+    refused: "",
 };
 
 /// The VXU^V04 numbered `minute`, made at that minute, of `given`.
@@ -79,8 +83,8 @@ fn vxu(minute: u8, given: &[Given]) -> Vec<u8> {
     for one in given {
         message.push(format!("ORC|RE||{}", one.number));
         message.push(format!(
-            "RXA|0|1|20261204080000+0100||{}|{}|mL^mL^UCUM|||DR-1^Doctor^Dana^^^^^^NORTHLAB|||||LOT-1||||||{}",
-            one.vaccine, one.dose, one.action
+            "RXA|0|1|20261204080000+0100||{}|{}|mL^mL^UCUM|||DR-1^Doctor^Dana^^^^^^NORTHLAB|||||LOT-1|||{}|||{}",
+            one.vaccine, one.dose, one.refused, one.action
         ));
     }
     let mut bytes = Vec::new();
@@ -376,6 +380,26 @@ async fn one_message_that_says_two_things_of_one_vaccination_is_refused()
     );
     answered(&running, 30, &[half, half], "AA").await?;
     assert_eq!(2, running.contributions().await, "said twice, changed once");
+    running.stop().await
+}
+
+/// Senders give every vaccination that was not given one number, `9999` in the guide of the CDC, so
+/// the number alone names nobody.
+#[tokio::test]
+async fn two_refusals_of_one_number_are_two_vaccinations() -> Result<(), Box<dyn Error>> {
+    let refusal = |vaccine| Given {
+        number: "9999",
+        vaccine,
+        refused: "00^Parental decision^NIP002",
+        ..INFLUENZA
+    };
+    let running = start().await?;
+    let both = [refusal("141^Influenza^CVX"), refusal("113^Tetanus^CVX")];
+    answered(&running, 10, &both, "AA").await?;
+    answered(&running, 20, &both, "AA").await?;
+    let taken = contributions(&running).await?;
+    assert_eq!(1, taken.len(), "the same again changes nothing");
+    assert_eq!(2, taken[0].len());
     running.stop().await
 }
 

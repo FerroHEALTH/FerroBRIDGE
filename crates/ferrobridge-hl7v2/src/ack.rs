@@ -220,8 +220,9 @@ impl From<&Refusal> for Error {
 }
 
 /// Writes the error as one `ERR` segment: ERR-2 the location, ERR-3 the
-/// table 0357 code, ERR-4 the severity `E` and ERR-8 the text (HL7 v2.9
-/// chapter 2 §2.14.5).
+/// table 0357 code, ERR-4 the severity and ERR-8 the text (HL7 v2.9 chapter 2
+/// §2.14.5). The severity of HL7 table 0516 is `I`, information, for a message
+/// that was accepted, and `E` for any other.
 impl From<&Error> for Segment {
     fn from(error: &Error) -> Self {
         let location = error
@@ -236,7 +237,11 @@ impl From<&Error> for Segment {
                 Field::default(),
                 location,
                 Field::from(condition),
-                Field::from("E"),
+                Field::from(if error.code == ErrorCode::Accepted {
+                    "I"
+                } else {
+                    "E"
+                }),
                 Field::default(),
                 Field::default(),
                 Field::default(),

@@ -38,9 +38,15 @@ const TEMPLATE: &str = concat!(
 /// The profile a source claims for its vaccinations.
 const PROFILE: &str = "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-vaccination";
 
-/// Sends a message of `vaccination`, its RXA and RXR, and returns the one
-/// composition the CDR took for it.
+/// Sends a message of `vaccination`, its RXA and what follows it, and returns
+/// the one composition the CDR took for it.
 async fn stored(vaccination: &[&str]) -> Result<Value, Box<dyn Error>> {
+    Ok(answered(vaccination).await?.0)
+}
+
+/// Sends the message of [`stored`], and returns its answer beside the
+/// composition.
+async fn answered(vaccination: &[&str]) -> Result<(Value, String), Box<dyn Error>> {
     let mut lane = face_settings(false);
     let source = lane.source();
     source["routes"] = json!([route("VAX", "NORTHLAB", Some(super::NORTHLAB_SUBJECT), &[])]);
@@ -81,7 +87,7 @@ async fn stored(vaccination: &[&str]) -> Result<Value, Box<dyn Error>> {
     let taken: Value = serde_json::from_slice(body)?;
     running.stop().await?;
     match taken["versions"].as_array().map(Vec::as_slice) {
-        Some([version]) => Ok(version["data"].clone()),
+        Some([version]) => Ok((version["data"].clone(), ack)),
         _ => Err(format!("not one version: {taken}").into()),
     }
 }
@@ -156,5 +162,52 @@ async fn a_vaccination_that_was_refused_is_in_the_record_as_not_given_with_why()
         text(action, "at0020", "/value/defining_code/code_string")?
     );
     assert_eq!("Parental decision", text(action, "at0021", "/value/value")?);
+    Ok(())
+}
+
+/// Who paid for a dose, which leaflet the patient got or how an earlier dose went has no published
+/// archetype for every kind, so it stands in the `FEEDER_AUDIT` as the sender wrote it (RM Common
+/// IM, `FEEDER_AUDIT.original_content`), and the sender is told so.
+#[tokio::test]
+async fn an_observation_beside_a_vaccination_is_kept_word_for_word() -> Result<(), Box<dyn Error>> {
+    let observations = [
+        "OBX|1|CE|A-1^Paid by^L||P^Self^L||||||F",
+        "OBX|2|TX|A-2^Earlier reaction^L||Fever \\T\\ rash~two days||||||F",
+    ];
+    let (composition, ack) = answered(&[
+        "RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|0.5|mL^mL^UCUM",
+        observations[0],
+        observations[1],
+    ])
+    .await?;
+    let kept = &composition["feeder_audit"]["original_content"];
+    assert_eq!(Some("DV_PARSABLE"), kept["_type"].as_str(), "{composition}");
+    assert_eq!(
+        Some(observations.join("\r")).as_deref(),
+        kept["value"].as_str()
+    );
+    assert_eq!(Some("x-application/hl7-v2+er7"), kept["formalism"].as_str());
+    let told = segments(&ack, "ERR");
+    assert_eq!(2, told.len(), "{ack}");
+    for (information, place) in told.iter().zip(["OBX^1", "OBX^2"]) {
+        assert!(
+            information.contains(place) && information.contains("|I|"),
+            "{information}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_amount_without_a_unit_is_the_words_of_the_dose() -> Result<(), Box<dyn Error>> {
+    let composition =
+        stored(&["RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|999"])
+            .await?;
+    let action = element(&composition, "openEHR-EHR-ACTION.medication.v1")?;
+    assert_eq!("999", text(action, "at0178", "/value/value")?);
+    assert!(
+        element(action, "at0144").is_err(),
+        "a number without a unit is no quantity: {action}"
+    );
     Ok(())
 }

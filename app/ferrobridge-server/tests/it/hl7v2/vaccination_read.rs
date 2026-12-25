@@ -62,7 +62,11 @@ fn each_vaccination_has_the_number_of_its_own_order() -> Result<(), Box<dyn Erro
         .ok_or("the message names its time")?;
     let read: Vec<_> = found
         .iter()
-        .map(|one| (one.sequence, one.number, one.said.action))
+        .map(|one| {
+            let number = one.number.as_ref();
+            let number = number.map(|(issuer, number)| (*issuer, number.as_ref()));
+            (one.sequence, number, one.said.action)
+        })
         .collect();
     let sender = Issuer::Sender {
         application: "VAX",
@@ -137,5 +141,49 @@ fn another_vaccine_or_day_is_another_vaccination() -> Result<(), Box<dyn Error>>
     let later = whole.replace("|20261204090000", "|20261204110000");
     let later = message(&["ORC|RE||V-1", &later])?;
     assert_eq!(known.said.what, one(&later)?.said.what, "the same day");
+    Ok(())
+}
+
+/// Senders give every vaccination that was not given one number, `9999` in the guide of the CDC.
+#[test]
+fn the_number_of_what_was_not_given_names_it_for_its_patient_alone() -> Result<(), Box<dyn Error>> {
+    let of = |patient: &str, rest: &str| -> Result<String, Box<dyn Error>> {
+        let patient = format!("PID|1||{patient}^^^EAST^MR");
+        let vaccination = influenza(rest);
+        let message = message(&[&patient, "ORC|RE||9999", &vaccination])?;
+        let one = one(&message)?;
+        Ok(one.number.ok_or("a number")?.1.into_owned())
+    };
+    let refused = "||||||||||||".to_owned() + "|RE";
+    let reason = "|||||||||||00^Parental decision^NIP002";
+    for not_given in [refused.as_str(), reason] {
+        assert_ne!(
+            of("PAT-1", not_given)?,
+            of("PAT-2", not_given)?,
+            "{not_given}"
+        );
+        assert_eq!(
+            of("PAT-1", not_given)?,
+            of("PAT-1", not_given)?,
+            "{not_given}"
+        );
+    }
+    assert_eq!("9999", of("PAT-1", "")?, "one that was given has its own");
+    Ok(())
+}
+
+/// An observation beside a vaccination is part of what the message says of it.
+#[test]
+fn another_observation_says_something_else_of_the_same_vaccination() -> Result<(), Box<dyn Error>> {
+    let vaccination = influenza("");
+    let known = message(&["ORC|RE||V-1", &vaccination])?;
+    let told = message(&[
+        "ORC|RE||V-1",
+        &vaccination,
+        "OBX|1|TX|A-2^Reaction^L||Fever||||||F",
+    ])?;
+    let (known, told) = (one(&known)?, one(&told)?);
+    assert_eq!(known.said.what, told.said.what);
+    assert_ne!(known.said.content, told.said.content);
     Ok(())
 }

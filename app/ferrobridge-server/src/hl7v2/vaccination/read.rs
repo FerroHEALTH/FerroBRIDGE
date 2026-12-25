@@ -7,8 +7,10 @@
 //! (HL7 v2.5.1 §4.17.6, `VXU_V04`), so the order number of the ORC before an
 //! RXA is that vaccination's.
 
+use std::borrow::Cow;
+
 use ferrobridge_hl7v2::map::convert;
-use ferrobridge_hl7v2::parse::{Message, Repetition, Segment};
+use ferrobridge_hl7v2::parse::{Field, Message, Repetition, Segment};
 use jiff::Timestamp;
 
 use super::plan::{Action, Said};
@@ -25,6 +27,10 @@ const CONTENT: &str = "placed.vaccination.content";
 /// The characters of a v2 time stamp that name the day.
 const DAY: usize = 8;
 
+/// The completion statuses of a vaccination that was not given (RXA-20, HL7
+/// table 0322): refused, and not administered.
+const NOT_GIVEN: [&str; 2] = ["RE", "NA"];
+
 /// The RXA fields that say something of the message and nothing of the
 /// vaccination: the two counters (RXA-1, RXA-2), the action (RXA-21) and when
 /// the sender's system took it in (RXA-22).
@@ -36,8 +42,9 @@ pub struct Administration<'a> {
     /// Its place among the message's RXA segments, from one.
     pub sequence: usize,
     /// The filler order number of its ORC with who issued it, `None` when the
-    /// message numbers it not.
-    pub number: Option<(Issuer<'a>, &'a str)>,
+    /// message numbers it not. The number of one that was not given has its
+    /// patient beside it.
+    pub number: Option<(Issuer<'a>, Cow<'a, str>)>,
     /// What it says.
     pub said: Said,
 }
@@ -54,6 +61,12 @@ pub fn administrations<'a>(
     store: &dyn Store,
 ) -> Option<Vec<Administration<'a>>> {
     let at = instant(message.header()?.text(7)?)?;
+    let patient = message
+        .segments()
+        .iter()
+        .find(|segment| segment.id() == "PID")
+        .and_then(|segment| segment.field(3))
+        .map_or("", Field::written);
     let mut found = Vec::new();
     let mut order: Option<&'a Segment> = None;
     let segments = message.segments();
@@ -61,18 +74,20 @@ pub fn administrations<'a>(
         match segment.id() {
             "ORC" => order = Some(segment),
             "RXA" => {
-                let routes = segments
+                let beside = segments
                     .iter()
                     .skip(index.saturating_add(1))
                     .take_while(|next| !matches!(next.id(), "ORC" | "RXA"))
-                    .filter(|next| next.id() == "RXR");
+                    .filter(|next| matches!(next.id(), "RXR" | "OBX" | "NTE"));
                 found.push(Administration {
                     sequence: found.len().saturating_add(1),
-                    number: order.and_then(|order| number(order, sender)),
+                    number: order
+                        .and_then(|order| number(order, sender))
+                        .map(|(issuer, number)| (issuer, named(number, segment, patient))),
                     said: Said {
                         action: action(segment),
                         what: digest(store, WHAT, [code(segment), day(segment)]),
-                        content: digest(store, CONTENT, said(segment).chain(routes.flat_map(said))),
+                        content: digest(store, CONTENT, said(segment).chain(beside.flat_map(said))),
                         at,
                     },
                 });
@@ -81,6 +96,24 @@ pub fn administrations<'a>(
         }
     }
     Some(found)
+}
+
+/// Returns what `number` names `administration` of `patient` by.
+///
+/// Nothing was dispensed for a vaccination that was not given, so its order has
+/// no number of its own and senders give all of them one, `9999` in the guide of
+/// the CDC. Its patient stands beside it, or the number would name a vaccination
+/// of somebody else. No specification governs that: our own design.
+fn named<'a>(number: &'a str, administration: &Segment, patient: &str) -> Cow<'a, str> {
+    let given = administration.text(18).is_none()
+        && !administration
+            .text(20)
+            .is_some_and(|code| NOT_GIVEN.contains(&code));
+    if given {
+        Cow::Borrowed(number)
+    } else {
+        Cow::Owned(format!("{}:{number}{patient}", number.len()))
+    }
 }
 
 /// Returns what `administration` does (RXA-21).
