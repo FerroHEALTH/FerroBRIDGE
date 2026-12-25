@@ -138,12 +138,39 @@ mappings:
       targetAttribute: "value"
       operator: "empty"
 
-  # A range the sender wrote as a text stays that text; at0004 occurs once and holds the flag.
+  # A range of two limits is the normal range of the value. One in any other form stays the text the
+  # sender wrote, and so does one of a single limit: "<5" leaves 5 out, and R4 Range counts it in.
+  # at0004 occurs once and holds the flag.
   - name: "rangeText"
     unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.referenceRange.text"
       openehr: "$archetype/items[at0003]"
+    fhirCondition:
+      targetRoot: "$resource.referenceRange"
+      targetAttribute: "low"
+      operator: "empty"
+
+  - name: "rangeFromLow"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.referenceRange"
+      openehr: "$archetype"
+      type: "NONE"
+    fhirCondition:
+      targetRoot: "$resource.referenceRange"
+      targetAttribute: "low"
+      operator: "not empty"
+    followedBy:
+      mappings:
+        - name: "text"
+          with:
+            fhir: "text"
+            openehr: "items[at0003]"
+          fhirCondition:
+            targetRoot: "$resource.referenceRange"
+            targetAttribute: "high"
+            operator: "empty"
 
   - name: "flag"
     with:

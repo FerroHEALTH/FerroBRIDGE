@@ -34,7 +34,7 @@ Knowledge Manager.
 | The specimen (SPM) | Specimen detail |
 | The name of a result (OBX-3) | Analyte name |
 | Its value, bound and unit (OBX-5, OBX-6) | Analyte result, once for each value of a repeated OBX-5 |
-| Its range (OBX-7) | The comment, as the sender wrote it |
+| Its range (OBX-7) | The normal range of the value, for a range of numbers such as `3.5-5.6`, `<5` or `>60`. A range of one limit also stands in the comment as the sender wrote it, since `<5` leaves 5 out. Any other text, such as `see report`, stands in the comment alone |
 | Its flag (OBX-8) | Reference range guidance |
 | Its status (OBX-11) | Result status |
 | Its method (OBX-17) | Test method |

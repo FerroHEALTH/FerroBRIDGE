@@ -18,6 +18,7 @@ mod endpoint;
 mod finish;
 mod grouping;
 mod lost;
+mod range;
 mod registry;
 mod report;
 mod resource;
