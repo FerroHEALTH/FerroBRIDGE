@@ -38,7 +38,7 @@ pub enum Finality {
 pub struct Stored {
     /// The test and its sub-ID.
     pub what: Digest,
-    /// The value with its unit and its time, `None` without a value.
+    /// The value with its unit, `None` without a value.
     pub value: Option<Digest>,
     /// Each thing the message said of it but its status, so that a later one is
     /// seen to say less.
@@ -52,12 +52,37 @@ pub struct Stored {
     pub nodes: Vec<String>,
 }
 
+/// When results were measured: a digest of the moment at each precision the
+/// message gave it, the coarsest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Measured {
+    /// The moment, or the start of a period.
+    pub from: Vec<Digest>,
+    /// The end of a period, empty for a moment.
+    pub to: Vec<Digest>,
+}
+
+impl Measured {
+    /// Whether this is the time `other` is, to the coarser precision of the two.
+    #[must_use]
+    pub fn is(&self, other: &Self) -> bool {
+        let agree = |one: &[Digest], other: &[Digest]| {
+            let last = one.len().min(other.len()).checked_sub(1);
+            last.map_or(one.len() == other.len(), |last| {
+                one.get(last) == other.get(last)
+            })
+        };
+        agree(&self.from, &other.from) && agree(&self.to, &other.to)
+    }
+}
+
 /// What a report says of all its results together, each as a digest.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Frame {
     /// When the specimen was taken, when the message says.
-    pub time: Option<Digest>,
+    pub time: Option<Measured>,
     /// Each specimen by its identifier, with what the message says of it: the
     /// digest of each element, by the element's name.
     pub specimens: BTreeMap<Digest, BTreeMap<String, Digest>>,
@@ -72,7 +97,12 @@ impl Frame {
     #[must_use]
     pub fn takes(&self, said: &Self) -> bool {
         let other = |mine: &Option<Digest>, its: &Option<Digest>| its.is_some() && mine != its;
-        !other(&self.time, &said.time)
+        let same_time = match (&self.time, &said.time) {
+            (Some(mine), Some(its)) => mine.is(its),
+            (None, Some(_)) => false,
+            (_, None) => true,
+        };
+        same_time
             && said.specimens.iter().all(|(id, told)| {
                 self.specimens.get(id).is_some_and(|stands| {
                     told.iter()
@@ -140,7 +170,7 @@ impl Record for ResultRecord {
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::Frame;
+    use super::{Frame, Measured};
     use crate::identity::placed::Digest;
 
     /// The frame of the time, the specimens and the conclusion given, each empty
@@ -148,7 +178,10 @@ mod tests {
     fn frame(time: &str, specimens: &[&str], conclusion: &str) -> Frame {
         let some = |text: &str| (!text.is_empty()).then(|| Digest::of(text.as_bytes()));
         Frame {
-            time: some(time),
+            time: some(time).map(|time| Measured {
+                from: vec![time],
+                to: Vec::new(),
+            }),
             specimens: specimens
                 .iter()
                 .map(|id| (Digest::of(id.as_bytes()), BTreeMap::new()))
@@ -168,6 +201,32 @@ mod tests {
         ] {
             assert!(report.takes(&said), "{said:?}");
         }
+    }
+
+    #[test]
+    fn a_time_without_its_seconds_is_the_one_that_has_them() {
+        let at = |levels: &[&str]| Measured {
+            from: levels
+                .iter()
+                .map(|level| Digest::of(level.as_bytes()))
+                .collect(),
+            to: Vec::new(),
+        };
+        let stands = at(&["day", "08:15", "08:15:30"]);
+        for (said, is) in [
+            (at(&["day", "08:15"]), true),
+            (at(&["day"]), true),
+            (at(&["day", "08:16"]), false),
+            (at(&["day", "08:15", "08:15:40"]), false),
+        ] {
+            assert_eq!(is, stands.is(&said), "{said:?}");
+            assert_eq!(is, said.is(&stands), "{said:?}");
+        }
+        let period = Measured {
+            to: at(&["day"]).from,
+            ..at(&["day"])
+        };
+        assert!(!stands.is(&period), "a period is no moment");
     }
 
     #[test]

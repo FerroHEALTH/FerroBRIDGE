@@ -120,6 +120,34 @@ async fn a_curve_has_each_value_at_its_own_time_and_a_correction_changes_one()
 }
 
 #[tokio::test]
+async fn a_correction_finds_its_result_by_a_coarser_time() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(CURVE).await?;
+    laboratory
+        .accepted(Oru {
+            control: "ORU-2",
+            minute: 20,
+            status: "C",
+            results: &[(GLUCOSE, "8.9", "C")],
+            measured: &["09"],
+            to_the_minute: true,
+            ..CURVE
+        })
+        .await?;
+    assert_eq!(
+        vec![
+            point("08", 5.1, "Final"),
+            point("09", 8.9, "Corrected"),
+            point("10", 7.2, "Final"),
+        ],
+        laboratory.curve().await?
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_correction_of_a_time_no_value_has_changes_nothing() -> Result<(), Box<dyn Error>> {
     let Some(laboratory) = Laboratory::open().await? else {
         return Ok(());

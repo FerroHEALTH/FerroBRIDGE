@@ -104,7 +104,7 @@ fn matched<'c, 'b: 'c>(
 }
 
 /// Returns what `resource`, a report or a result of `bundle`, says of all its
-/// results together, digested by `store`.
+/// results together but their time, digested by `store`.
 ///
 /// A specimen is known by its identifiers, or by all it says when it has none,
 /// and is told of element by element, so that one left empty says nothing.
@@ -112,13 +112,6 @@ pub(super) fn frame(store: &dyn Store, bundle: &Value, resource: &Value) -> Fram
     let digest = |value: &Value| {
         let text = serde_json::to_string(value).ok()?;
         Some(Digest::of(&store.digest(FRAME, &text)))
-    };
-    let time = match resource {
-        Value::Object(members) => members
-            .iter()
-            .find(|(name, _)| name.starts_with("effective"))
-            .and_then(|(_, value)| digest(value)),
-        _ => None,
     };
     let specimens = of_kind(bundle, SPECIMEN);
     let referred = match resource.get("specimen") {
@@ -150,7 +143,7 @@ pub(super) fn frame(store: &dyn Store, bundle: &Value, resource: &Value) -> Fram
         Some((id, told))
     };
     Frame {
-        time,
+        time: None,
         specimens: referred.into_iter().filter_map(known_by).collect(),
         conclusion: resource.get("conclusion").and_then(digest),
     }

@@ -16,8 +16,10 @@ use ferrobridge_hl7v2::parse::{Field, Message, Segment};
 use jiff::Timestamp;
 
 use super::plan::{Said, Status};
+use crate::hl7v2::measured::{Stated, stated};
 use crate::hl7v2::times;
 use crate::identity::placed::{Digest, Issuer};
+use crate::identity::result::Measured;
 use crate::identity::store::Store;
 
 /// What the digest of an ordered test is taken for.
@@ -32,13 +34,16 @@ const VALUE: &str = "placed.result.value";
 /// What the digest of all a message says of a result is taken for.
 const CONTENT: &str = "placed.result.content";
 
-/// The fields of an OBX that are its value: the type (OBX-2), the value
-/// (OBX-5), the unit (OBX-6) and the time (OBX-14).
-const OF_THE_VALUE: [usize; 4] = [2, 5, 6, 14];
+/// What the digest of a time is taken for.
+const TIME: &str = "placed.result.time";
 
-/// The fields of an OBX that say nothing of the result: the counter (OBX-1)
-/// and the status (OBX-11), which is read on its own.
-const BESIDE: [usize; 2] = [1, 11];
+/// The fields of an OBX that are its value: the type (OBX-2), the value
+/// (OBX-5) and the unit (OBX-6).
+const OF_THE_VALUE: [usize; 3] = [2, 5, 6];
+
+/// The fields of an OBX that say nothing of the result: the counter (OBX-1),
+/// and the status (OBX-11) and the time (OBX-14), which are read on their own.
+const BESIDE: [usize; 3] = [1, 11, 14];
 
 /// One result of an order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,8 +51,8 @@ pub struct Unit {
     /// The place of each of its OBX segments among those of the message, from
     /// one.
     pub segments: Vec<usize>,
-    /// When it was measured, `None` for the time of its order.
-    pub time: Option<Timestamp>,
+    /// When it was measured, `None` when nobody states it.
+    pub measured: Option<Measured>,
     /// The code of the test (OBX-3.1), or its name without one.
     pub code: String,
     /// What it says.
@@ -85,7 +90,7 @@ pub fn orders<'a>(
     let segments = message.segments();
     let mut orders: Vec<Order<'a>> = Vec::new();
     let mut control: Option<&'a Segment> = None;
-    let mut collected: [Option<Timestamp>; 2] = [None; 2];
+    let measured = stated(message, zones);
     let (mut requests, mut results) = (0_usize, 0_usize);
     let mut open = false;
     for (index, segment) in segments.iter().enumerate() {
@@ -97,7 +102,6 @@ pub fn orders<'a>(
             "OBR" => {
                 requests = requests.saturating_add(1);
                 open = true;
-                collected = [7, 8].map(|field| times::instant(segment.text(field)?, zones));
                 let number = number(segment, 3, sender)
                     .or_else(|| control.take().and_then(|order| number(order, 3, sender)));
                 orders.push(Order {
@@ -116,11 +120,11 @@ pub fn orders<'a>(
                     .iter()
                     .skip(index.saturating_add(1))
                     .take_while(|next| next.id() == "NTE");
-                let own = segment
-                    .text(14)
-                    .and_then(|time| times::instant(time, zones))
-                    .filter(|time| !collected.contains(&Some(*time)));
-                add(order, store, (segment, comments), (results, own, at));
+                let time = results
+                    .checked_sub(1)
+                    .and_then(|place| measured.get(place)?.as_ref())
+                    .map(|time| measured_at(store, time));
+                add(order, store, (segment, comments), (results, time, at));
             }
             _ => {}
         }
@@ -130,12 +134,12 @@ pub fn orders<'a>(
 }
 
 /// Adds the result `segment` with its `comments` to `order`: a unit of its own,
-/// or a further part of the unit of the same test, sub-ID and `time`.
+/// or a further part of the unit of the same test, sub-ID and time.
 fn add<'a>(
     order: &mut Order<'_>,
     store: &dyn Store,
     (segment, comments): (&'a Segment, impl Iterator<Item = &'a Segment>),
-    (sequence, time, at): (usize, Option<Timestamp>, Option<Timestamp>),
+    (sequence, measured, at): (usize, Option<Measured>, Option<Timestamp>),
 ) {
     let what = digest(
         store,
@@ -157,11 +161,11 @@ fn add<'a>(
             .collect()
     };
     let status = Status::of(segment.text(11));
-    let same = |unit: &&mut Unit| unit.said.what == what && unit.time == time;
+    let same = |unit: &&mut Unit| unit.said.what == what && unit.measured == measured;
     let Some(unit) = order.units.iter_mut().find(same) else {
         order.units.push(Unit {
             segments: vec![sequence],
-            time,
+            measured,
             code: code(segment).to_owned(),
             said: Said {
                 status,
@@ -188,6 +192,20 @@ fn add<'a>(
         (Status::Absent, Status::Absent) => Status::Absent,
         (Status::Final | Status::Absent, Status::Final | Status::Absent) => Status::Final,
     };
+}
+
+/// Returns the digests of `time`.
+fn measured_at(store: &dyn Store, time: &Stated) -> Measured {
+    let digests = |levels: &[String]| {
+        levels
+            .iter()
+            .map(|level| digest(store, TIME, [level]))
+            .collect()
+    };
+    Measured {
+        from: digests(&time.from),
+        to: digests(&time.to),
+    }
 }
 
 /// Returns what the message wrote in the field of `segment` at `position`.

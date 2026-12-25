@@ -10,6 +10,8 @@
 //! collection of the order's one specimen (SPM-17, §7.4.3.17), the moment
 //! OBR-7 stands for in "a specimen-associated study".
 //!
+//! Each is compared by its own precision ([`stated`]).
+//!
 //! The analysis (OBX-19) is "the time stamp associated with generation of the
 //! analytical result by the instrument" (§7.4.2.19). The specimen was taken
 //! before it, so it is the latest the result can be of and never its time. A
@@ -19,6 +21,7 @@
 
 use std::collections::BTreeMap;
 
+use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Field, Message};
 use fhir_types::codec::Value;
 use fhirconnect::engine::absent::DATA_ABSENT_REASON;
@@ -27,6 +30,7 @@ use uuid::Uuid;
 
 use crate::hl7v2::correction::bundle::{aligned, of_kind};
 use crate::hl7v2::correction::read::codes;
+use crate::hl7v2::measured::{Source, stated};
 
 /// The R4 type a report is mapped as.
 const REPORT: &str = "DiagnosticReport";
@@ -68,8 +72,13 @@ struct Group {
 ///
 /// `made` is when the message was made (MSH-7), which stands for a time nobody
 /// states when no analysis does.
-pub(super) fn place(bundle: &mut Value, message: &Message, made: Timestamp) -> bool {
+pub(super) fn place(
+    bundle: &mut Value,
+    (message, zones): (&Message, &Zones<'_>),
+    made: Timestamp,
+) -> bool {
     drop_analyses(bundle, message);
+    let measured = measured(bundle, message, zones);
     let reports: Vec<usize> = of_kind(bundle, REPORT)
         .iter()
         .map(|(place, _, _)| *place)
@@ -81,15 +90,11 @@ pub(super) fn place(bundle: &mut Value, message: &Message, made: Timestamp) -> b
             continue;
         };
         let own = time_of(&report).or_else(|| collected(bundle, &report));
-        let groups = grouped(bundle, &report, own.as_ref());
-        let first = groups
-            .iter()
-            .position(|group| own.is_some() && group.time == own)
-            .unwrap_or_default();
+        let groups = grouped(&measured, &report, own.as_ref());
         for (index, group) in groups.into_iter().enumerate() {
             unstated |= group.time.is_none();
             let timed = timed(bundle, &report, group, made);
-            if index == first {
+            if index == 0 {
                 put(bundle, place, timed);
             } else {
                 let name = format!("{url}#{index}");
@@ -140,6 +145,32 @@ fn drop_analyses(bundle: &mut Value, message: &Message) {
     }
 }
 
+/// Returns the time of its own of each result of `bundle` by its `fullUrl`,
+/// leaving out one that has the time of its order or none.
+///
+/// A result that cannot be told from the others has the time the maps wrote.
+fn measured(bundle: &Value, message: &Message, zones: &Zones<'_>) -> BTreeMap<String, Time> {
+    let results = of_kind(bundle, RESULT);
+    let Some(pairs) = aligned(&codes(message), &results) else {
+        return results
+            .iter()
+            .filter_map(|(_, url, result)| Some(((*url).to_owned(), time_of(result)?)))
+            .collect();
+    };
+    pairs
+        .iter()
+        .zip(stated(message, zones))
+        .filter_map(|(pair, stated)| {
+            let (_, url, _) = (*pair)?;
+            let Source::Result(place) = stated?.source else {
+                return None;
+            };
+            let (_, _, result) = (*pairs.get(place.checked_sub(1)?)?)?;
+            Some((url.to_owned(), time_of(result)?))
+        })
+        .collect()
+}
+
 /// Returns when `result` was analysed, when it says.
 fn analysed(result: &Value) -> Option<&Value> {
     result
@@ -183,18 +214,16 @@ fn collected(bundle: &Value, report: &Value) -> Option<Time> {
 
 /// Returns the results of `report` by their time, each time once, in the order
 /// the report lists them. A result that states none has the report's `own`.
-fn grouped(bundle: &Value, report: &Value, own: Option<&Time>) -> Vec<Group> {
-    let observed = of_kind(bundle, RESULT);
+fn grouped(measured: &BTreeMap<String, Time>, report: &Value, own: Option<&Time>) -> Vec<Group> {
     let mut groups: Vec<Group> = Vec::new();
     let listed = report.get("result").and_then(Value::as_array);
     for reference in listed.unwrap_or_default() {
         let url = reference.get("reference").and_then(Value::as_str);
-        let time = observed
-            .iter()
-            .find(|(_, of, _)| Some(*of) == url)
-            .and_then(|(_, _, result)| time_of(result))
+        let time = url
+            .and_then(|url| measured.get(url))
             .filter(|time| !own.is_some_and(|own| within(own, time)))
-            .or_else(|| own.cloned());
+            .or(own)
+            .cloned();
         match groups
             .iter_mut()
             .find(|group| alike(group.time.as_ref(), time.as_ref()))
@@ -361,6 +390,7 @@ fn append(bundle: &mut Value, url: String, resource: Value) {
 )]
 mod tests {
     use ferrobridge_hl7v2::decode::Charset;
+    use ferrobridge_hl7v2::map::zone::Zones;
     use ferrobridge_hl7v2::parse::lex::lex;
     use fhir_types::codec::{Path, Value};
     use serde_json::{Value as Json, json};
@@ -389,10 +419,10 @@ mod tests {
 
     /// Places the results in reports, with `more` on the one report the maps
     /// wrote and one specimen that says `collection` of itself. A result of the
-    /// message has an OBX-14 when `stated` says so.
+    /// message has the OBX-14 `written` gives it, after the OBR-7 that comes first.
     fn placed(
         results: &[Json],
-        stated: &[bool],
+        (ordered, written): (&str, &[&str]),
         more: Json,
         collection: Json,
     ) -> Result<(bool, Vec<Json>), Box<dyn std::error::Error>> {
@@ -413,17 +443,21 @@ mod tests {
             json!({"fullUrl": "urn:uuid:s",
                 "resource": {"resourceType": "Specimen", "collection": collection}}),
         ];
-        let mut message = String::from("MSH|^~\\&|LAB|NORTHLAB\rOBR|1\r");
-        for (index, (result, stated)) in results.iter().zip(stated).enumerate() {
+        let mut message =
+            format!("MSH|^~\\&|LAB|NORTHLAB|||20260925150000+0000\rOBR|1||||||{ordered}\r");
+        for (index, (result, time)) in results.iter().zip(written).enumerate() {
             entries.push(json!({"fullUrl": format!("urn:uuid:r{index}"), "resource": result}));
             let code = result["code"]["coding"][0]["code"].as_str().unwrap_or("");
-            let time = if *stated { "20260925" } else { "" };
             message.push_str(&format!("OBX|{index}|NM|{code}||1||||||F|||{time}\r"));
         }
         let bundle = json!({"resourceType": "Bundle", "entry": entries});
         let mut bundle = Value::from_serde_json(bundle);
         let message = lex(&message, Charset::Ascii)?.message;
-        let unstated = place(&mut bundle, &message, MADE.parse()?);
+        let unstated = place(
+            &mut bundle,
+            (&message, &Zones::of(&message, None)),
+            MADE.parse()?,
+        );
         let bundle = bundle.to_serde_json(&mut Path::root("Bundle"))?;
         let reports = bundle["entry"]
             .as_array()
@@ -453,7 +487,15 @@ mod tests {
                 result("GLU", Some(ten), None),
                 result("INS", Some(nine), None),
             ],
-            &[false, true, true, true],
+            (
+                "202609250800+0000",
+                &[
+                    "",
+                    "202609250900+0000",
+                    "202609251000+0000",
+                    "202609250900+0000",
+                ],
+            ),
             json!({"effectiveDateTime": "2026-09-25T08:00:00Z"}),
             json!({}),
         )?;
@@ -483,6 +525,60 @@ mod tests {
     }
 
     #[test]
+    fn two_precisions_of_one_moment_are_one_report() -> Result<(), Box<dyn std::error::Error>> {
+        let (exact, minute) = ("2026-09-25T08:15:30Z", "2026-09-25T08:15:00Z");
+        for (ordered, order, written, own) in [
+            ("20260925081530+0000", exact, "202609250815+0000", minute),
+            ("20260925081530+0000", exact, "20260925", "2026-09-25"),
+            ("202609250815+0000", minute, "20260925081530+0000", exact),
+            ("20260925", "2026-09-25", "20260925081530+0000", exact),
+        ] {
+            let (_, reports) = placed(
+                &[result("NA", None, None), result("K", Some(own), None)],
+                (ordered, &["", written]),
+                json!({"effectiveDateTime": order}),
+                json!({}),
+            )?;
+            let [report] = reports.as_slice() else {
+                return Err(format!("one report for {ordered} and {written}: {reports:?}").into());
+            };
+            assert_eq!(
+                exact, report["effectiveDateTime"],
+                "the finer one: {report}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_day_of_a_curve_does_not_make_its_points_one() -> Result<(), Box<dyn std::error::Error>> {
+        let hours = [
+            "2026-09-25T08:00:00Z",
+            "2026-09-25T09:00:00Z",
+            "2026-09-25T10:00:00Z",
+        ];
+        let (_, reports) = placed(
+            &hours.map(|hour| result("GLU", Some(hour), None)),
+            (
+                "20260925",
+                &[
+                    "202609250800+0000",
+                    "202609250900+0000",
+                    "202609251000+0000",
+                ],
+            ),
+            json!({"effectiveDateTime": "2026-09-25"}),
+            json!({}),
+        )?;
+        let times: Vec<_> = reports
+            .iter()
+            .map(|report| report["effectiveDateTime"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(hours.to_vec(), times);
+        Ok(())
+    }
+
+    #[test]
     fn a_result_of_a_timed_collection_is_of_the_whole_of_it()
     -> Result<(), Box<dyn std::error::Error>> {
         let (start, end) = ("2026-09-24T08:00:00Z", "2026-09-25T08:00:00Z");
@@ -492,7 +588,10 @@ mod tests {
                 result("PROT", Some(end), None),
                 result("CREA", Some(start), None),
             ],
-            &[true, true],
+            (
+                "20260924080000+0000|20260925080000+0000",
+                &["20260925080000+0000", "20260924080000+0000"],
+            ),
             json!({"effectivePeriod": period}),
             json!({}),
         )?;
@@ -513,7 +612,7 @@ mod tests {
         ] {
             let (unstated, reports) = placed(
                 &[result("GLU", None, Some("2026-09-25T11:00:00Z"))],
-                &[false],
+                ("", &[""]),
                 json!({}),
                 collection,
             )?;
@@ -533,7 +632,7 @@ mod tests {
         ] {
             let (unstated, reports) = placed(
                 &[result("GLU", None, analysis)],
-                &[false],
+                ("", &[""]),
                 json!({}),
                 json!({}),
             )?;

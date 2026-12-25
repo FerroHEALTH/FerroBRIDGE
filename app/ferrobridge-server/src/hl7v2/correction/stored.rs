@@ -27,7 +27,7 @@ use crate::facade::ingest::{Committed, Ingest, Ingested, Refused, Update};
 use crate::identity::FhirResourceId;
 use crate::identity::claims::Claim;
 use crate::identity::placed::{self, Digest, Key};
-use crate::identity::result::{Finality, Frame, Report, ResultRecord, Stored};
+use crate::identity::result::{Finality, Frame, Measured, Report, ResultRecord, Stored};
 use crate::identity::store::StoreError;
 
 /// The R4 type a result is mapped as.
@@ -348,10 +348,10 @@ impl<'f> Settling<'f> {
             let place = report_of(&reports, &one.urls());
             told.entry(place).or_default().push(one);
         }
-        let times: Vec<Digest> = reports
-            .iter()
-            .filter(|(place, _, _)| told.contains_key(&Some(*place)))
-            .filter_map(|(_, _, report)| frame(facade.store(), bundle, report).time)
+        let times: Vec<Measured> = told
+            .values()
+            .flatten()
+            .filter_map(|one| one.unit.measured.clone())
             .collect();
         for (place, sent) in told {
             self.apply_report(
@@ -372,22 +372,27 @@ impl<'f> Settling<'f> {
         &mut self,
         facade: &'f Facade,
         (ingest, bundle, patient): (&Ingest<'_>, &Value, &mut Patient),
-        (row, order, times): (usize, &Order<'_>, &[Digest]),
+        (row, order, times): (usize, &Order<'_>, &[Measured]),
         (of_report, sent): (Option<usize>, Vec<Sent<'_>>),
     ) -> Result<(), Unsettled> {
         let mut groups: BTreeMap<Option<usize>, Vec<Sent<'_>>> = BTreeMap::new();
         let reports = of_kind(bundle, REPORT);
+        let measured = sent.first().and_then(|one| one.unit.measured.clone());
         let frame_of = |one: Option<&Sent<'_>>| {
             let entry = reports
                 .iter()
                 .find(|(place, _, _)| Some(*place) == of_report);
             let entry = entry.or_else(|| one.and_then(|one| one.entries.first()));
-            entry.map_or_default(|entry| frame(facade.store(), bundle, entry.2))
+            let said = entry.map_or_default(|entry| frame(facade.store(), bundle, entry.2));
+            let own = one.map(|one| one.unit.measured.clone());
+            Frame {
+                time: own.unwrap_or_else(|| measured.clone()),
+                ..said
+            }
         };
-        let own = frame_of(None).time;
         let of_another = |report: &Report| {
-            let time = report.frame.time.as_ref();
-            time != own.as_ref() && time.is_some_and(|time| times.contains(time))
+            let is = |time: &Measured| report.frame.time.as_ref().is_some_and(|mine| mine.is(time));
+            !measured.as_ref().is_some_and(is) && times.iter().any(is)
         };
         let mut known = self
             .rows
@@ -512,9 +517,11 @@ impl<'f> Settling<'f> {
             return refuse(Why::Unpaired);
         };
         let planned = planned(report, sent)?;
-        if planned
-            .iter()
-            .all(|(_, _, plan)| matches!(plan, Some(Plan::Same | Plan::Older)))
+        // A correction of the time or the specimen alone changes no result, and is one.
+        if (takes || correction.is_none())
+            && planned
+                .iter()
+                .all(|(_, _, plan)| matches!(plan, Some(Plan::Same | Plan::Older)))
         {
             self.unkept |= adds;
             self.passed.insert(place);
@@ -549,9 +556,10 @@ impl<'f> Settling<'f> {
             let (part, recorded) = part_of(report, &planned);
             (Some(part), (recorded, false))
         };
-        let corrects = planned
-            .iter()
-            .any(|(_, _, plan)| *plan == Some(Plan::Replace { corrects: true }));
+        let corrects = !takes && correction.is_some()
+            || planned
+                .iter()
+                .any(|(_, _, plan)| *plan == Some(Plan::Replace { corrects: true }));
         self.corrected.insert(
             place,
             (Update { id, binding }, Correction { corrects, part }),

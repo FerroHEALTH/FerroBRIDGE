@@ -85,6 +85,8 @@ struct Oru<'a> {
     /// OBX-14 of each result, the hour of that day it was measured, empty or left
     /// out for none.
     measured: &'a [&'a str],
+    /// Whether OBX-14 leaves the seconds out.
+    to_the_minute: bool,
     /// SPM-17, the hour of that day each specimen was taken, empty for none.
     drawn: &'a str,
     /// The number of each specimen (SPM-2).
@@ -104,6 +106,7 @@ const PANEL: Oru<'static> = Oru {
     comment: "",
     collected: "12",
     measured: &[],
+    to_the_minute: false,
     drawn: "",
     specimens: &[],
     site: "",
@@ -185,6 +188,7 @@ impl Laboratory {
             comment,
             collected,
             measured,
+            to_the_minute,
             drawn,
             specimens,
             site,
@@ -205,6 +209,11 @@ impl Laboratory {
         ];
         message.extend((1_usize..).zip(results).map(|(place, (code, value, status))| {
             let measured = hour(measured.get(place - 1).copied().unwrap_or_default());
+            let measured = if to_the_minute {
+                measured.replace("0000+", "00+")
+            } else {
+                measured
+            };
             format!(
                 "OBX|{place}|NM|{code}^Synthetic {code}^LN||{value}|mmol/L|||||{status}|||{measured}"
             )

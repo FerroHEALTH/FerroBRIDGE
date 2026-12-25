@@ -40,6 +40,7 @@ mod exchange;
 mod failed;
 pub mod intake;
 mod kept;
+mod measured;
 pub mod messages;
 pub mod number;
 pub mod origin;

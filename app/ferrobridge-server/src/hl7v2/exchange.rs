@@ -768,7 +768,7 @@ pub(super) fn checked(
     let made = made.and_then(|made| times::instant(made, &zones));
     tally.untimed = collection::place(
         &mut bundle,
-        message,
+        (message, &zones),
         made.unwrap_or_else(jiff::Timestamp::now),
     );
     Ok(Checked {

@@ -259,6 +259,10 @@ measured. The bridge takes the first of these that the message fills:
    period, such as urine of 24 hours.
 3. SPM-17, when the order has one specimen.
 
+Two of these times are the same when they agree to the coarser precision of the two, so
+`08:15` and `08:15:30` are one moment, and the bridge keeps the finer one. A day alone
+never makes the points of a curve one.
+
 An order whose results have several times, such as a glucose curve, is stored as a
 report for each time, and each report has the order numbers, the specimen and the
 conclusion. HL7 v2.5.1 §7.4.2.14 has OBX-14 hold the time the specimen was collected. A
