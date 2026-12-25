@@ -38,7 +38,16 @@ pub(crate) const PARTY: &str = "8849182c-82ad-4088-a07f-48ead4180515";
 /// The facade over `annex-x` with its parties, and the CDR it would write to.
 pub(crate) async fn facade() -> Result<(Arc<Facade>, MockServer), Box<dyn Error>> {
     let cdr = MockServer::start().await;
-    let client = CdrClient::new(&CdrConfig::new(cdr.uri().parse()?).with_demographic(true))?;
+    Ok((facade_over(&cdr.uri(), &cdr).await?, cdr))
+}
+
+/// The facade over `annex-x` with its parties, writing to the CDR at `cdr` and
+/// asking the identity source `identity` serves.
+pub(crate) async fn facade_over(
+    cdr: &str,
+    identity: &MockServer,
+) -> Result<Arc<Facade>, Box<dyn Error>> {
+    let client = CdrClient::new(&CdrConfig::new(cdr.parse()?).with_demographic(true))?;
     let set = Shipped::named("annex-x").ok_or("the set ships")?;
     let sets = programs::read_sets(&[set], None)?;
     let indexes = Library::of(&sets)?
@@ -59,11 +68,8 @@ pub(crate) async fn facade() -> Result<(Arc<Facade>, MockServer), Box<dyn Error>
         ehr_status_system: None,
         custodian: crate::facade::custodian(),
     };
-    let settings = crate::support::served_identity(&cdr, settings).await;
-    Ok((
-        Arc::new(Facade::new(compiled, store, client, settings)),
-        cdr,
-    ))
+    let settings = crate::support::served_identity(identity, settings).await;
+    Ok(Arc::new(Facade::new(compiled, store, client, settings)))
 }
 
 /// The body of a `resource_type` with a name, and `more` beside it.
