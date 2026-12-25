@@ -3356,7 +3356,7 @@ callers. No specification governs the split: our own design.
 - `hl7v2::visit` to the ingest: a plan per ADT message, from what the message
   states (`read`) and what the earlier ones left (`plan`), reaching neither the
   store nor the CDR. The visit is found by the digest of PV1-19 and its issuer
-  in `placed_visit` (`0018`), whose record names the `Encounter` and which
+  in `placed` (`0018`), whose record names the `Encounter` and which
   message, by EVN-2, last set each part, so a late message changes only what an
   older one set. A stated admit time (PV1-44) stands over one read from EVN-6
   or EVN-2, and the composition names the field a time was read from (no
