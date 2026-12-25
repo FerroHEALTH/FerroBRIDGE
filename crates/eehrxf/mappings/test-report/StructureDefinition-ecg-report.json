@@ -1,0 +1,42 @@
+{
+  "resourceType": "StructureDefinition",
+  "id": "ecg-report",
+  "url": "https://ferrobridge.eu/fhir/StructureDefinition/ecg-report",
+  "version": "1.0.0",
+  "name": "EcgReport",
+  "title": "Electrocardiogram report",
+  "status": "active",
+  "experimental": false,
+  "date": "2026-12-25",
+  "publisher": "Cadasto B.V.",
+  "description": "The DiagnosticReport FerroBRIDGE maps to and from an openEHR OBSERVATION.ecg_result.v1. Its code tells it from the other reports; everything else is as FHIR R4 has it.",
+  "copyright": "Cadasto B.V., under the MIT License or the Apache License 2.0.",
+  "fhirVersion": "4.0.1",
+  "kind": "resource",
+  "abstract": false,
+  "type": "DiagnosticReport",
+  "baseDefinition": "http://hl7.org/fhir/StructureDefinition/DiagnosticReport",
+  "derivation": "constraint",
+  "differential": {
+    "element": [
+      {
+        "id": "DiagnosticReport",
+        "path": "DiagnosticReport",
+        "short": "The report of an electrocardiogram"
+      },
+      {
+        "id": "DiagnosticReport.code",
+        "path": "DiagnosticReport.code",
+        "short": "The LOINC code that tells the report from every other",
+        "patternCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "11524-6"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
