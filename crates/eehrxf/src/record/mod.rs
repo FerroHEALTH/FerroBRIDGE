@@ -28,6 +28,8 @@ mod same;
 use std::collections::BTreeMap;
 use std::fmt;
 
+use openehr_mapping_core::subject;
+use openehr_mapping_core::subject::Subject;
 use serde_json::{Map, Value, json};
 
 use crate::crosswalk::patient_summary::PATIENT_SUMMARY_TEMPLATE;
@@ -598,13 +600,10 @@ fn alike(id: &str, held: &str) -> bool {
     concept(id).is_some_and(|own| concept(held) == Some(own))
 }
 
-/// Whether the subject of `entry` is the patient: a `PARTY_SELF`, or none
-/// given (RM Release-1.1.0 `ENTRY.subject`).
+/// Whether `entry` is about the patient ([`subject::of_entry`]). One that does
+/// not say whom it is about is nobody's, so never the patient's.
 fn is_about_patient(entry: &Value) -> bool {
-    entry
-        .pointer("/subject/_type")
-        .and_then(Value::as_str)
-        .is_none_or(|kind| kind == "PARTY_SELF")
+    subject::of_entry(entry) == Ok(Subject::Patient)
 }
 
 /// Whether the record marks the problem `entry` as refuted
