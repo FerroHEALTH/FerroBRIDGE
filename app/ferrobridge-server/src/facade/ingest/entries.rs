@@ -17,6 +17,7 @@ use crate::facade::patients::Named;
 use crate::facade::programs::Loaded;
 use crate::facade::request::Inbound;
 use crate::facade::request::RequestError;
+use crate::identity::PersonId;
 use crate::identity::subject::Subject;
 use crate::identity::subject::SubjectLink;
 use ferrohealth_server::run::chain;
