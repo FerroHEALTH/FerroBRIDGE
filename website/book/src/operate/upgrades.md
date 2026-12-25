@@ -69,6 +69,32 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   a local file.
 - [Filling an OMOP database again](#filling-an-omop-database-again-0044): 0.0.44 corrects
   rows that every earlier release wrote wrongly.
+- [A key for the patient numbers](#a-key-for-the-patient-numbers-0044): 0.0.44 needs one
+  more key before the FHIR facade or the HL7 v2 face starts.
+
+### A key for the patient numbers (0.0.44)
+
+From 0.0.44 the bridge keeps under which patient number each composition came in
+([why, and for how long](patient-numbers.md)). It seals the numbers under a key of their
+own, and the FHIR facade and the HL7 v2 face refuse to start without it. Before you
+upgrade:
+
+1. Make the key with `openssl rand -base64 32`, into a file only the bridge reads. Do not
+   use a key of `[state.seal]`.
+2. Name it in the configuration file:
+
+   ```toml
+   [[state.numbers.keys]]
+   id = "2026-12"
+   key_file = "/run/secrets/state_numbers_2026_12"
+   ```
+
+3. Back it up with the database of the state store. Without it the numbers cannot be read.
+
+With the state store of the compose file, download the new `compose.yaml` and name the key
+it makes, `key_file = "/run/state/numbers_key"`.
+
+A composition stored before the upgrade has no number, and the bridge never guesses one.
 
 ### Filling an OMOP database again (0.0.44)
 

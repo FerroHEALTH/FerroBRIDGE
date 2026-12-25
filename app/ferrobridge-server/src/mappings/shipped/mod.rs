@@ -42,19 +42,30 @@ use crate::mappings::tree::Tree;
 use crate::mappings::tree::fhirconnect_set;
 
 pub mod holds;
+pub mod messages;
 pub mod provision;
 mod sources;
 
 /// Every set the server ships, in name order.
-static SETS: [Project; 8] = [
+static SETS: [Project; 9] = [
     eehrxf::mappings::ANNEX_X,
     eehrxf::mappings::EPS,
     eehrxf::mappings::EUVAC,
     eehrxf::mappings::HDR,
+    eehrxf::mappings::hl7v2::LABORATORY,
     eehrxf::mappings::IMAGING,
     eehrxf::mappings::LABORATORY,
     eehrxf::mappings::MPD,
     eehrxf::mappings::TEST_REPORT,
+];
+
+/// The party contexts of the shipped sets, whose resources are read and
+/// written over the CDR's Demographic API.
+const PARTY_CONTEXTS: [&str; 4] = [
+    "ferrobridge_ehds_health_professional.context.yml",
+    "ferrobridge_ehds_organisation.context.yml",
+    "ferrobridge_ehds_patient.context.yml",
+    "ferrobridge_ehds_related_person.context.yml",
 ];
 
 /// One mapping set the server ships.
@@ -62,6 +73,8 @@ static SETS: [Project; 8] = [
 pub struct Shipped {
     /// The project of the set.
     project: &'static Project,
+    /// Whether the set serves its party contexts.
+    parties: bool,
 }
 
 impl fmt::Debug for Shipped {
@@ -73,13 +86,39 @@ impl fmt::Debug for Shipped {
 impl Shipped {
     /// Returns every set the server ships, in name order.
     pub fn all() -> impl Iterator<Item = Self> {
-        SETS.iter().map(|project| Self { project })
+        SETS.iter().map(|project| Self {
+            project,
+            parties: true,
+        })
     }
 
     /// Returns the set called `name`, when the server ships it.
     #[must_use]
     pub fn named(name: &str) -> Option<Self> {
         Self::all().find(|set| set.name() == name)
+    }
+
+    /// Returns the set with its party contexts when `parties`, and without
+    /// them otherwise: a CDR with no Demographic API serves no party, and the
+    /// clinical contexts of the set need none (no specification governs this:
+    /// our own design).
+    #[must_use]
+    pub const fn with_parties(self, parties: bool) -> Self {
+        Self { parties, ..self }
+    }
+
+    /// Returns the party contexts the set leaves out, by file name.
+    pub fn left_out(self) -> impl Iterator<Item = &'static str> {
+        self.project
+            .files()
+            .iter()
+            .map(|file| file.name)
+            .filter(move |name| !self.keeps(name))
+    }
+
+    /// Whether the set runs the file called `name`.
+    fn keeps(self, name: &str) -> bool {
+        self.parties || !PARTY_CONTEXTS.contains(&name)
     }
 
     /// Returns the name `[mappings] shipped` takes.
@@ -104,10 +143,25 @@ impl Shipped {
     fn tree(self, files: &[eehrxf::mappings::File]) -> Tree {
         let root = PathBuf::from("shipped").join(self.name());
         let mut tree = Tree::default();
-        for file in files {
+        for file in files.iter().filter(|file| self.keeps(file.name)) {
             tree.insert(root.join(file.name), Arc::from(file.text.as_bytes()));
         }
         tree
+    }
+}
+
+/// Says which party contexts the sets `shipped` run without.
+pub fn say_left_out(shipped: &[Shipped]) {
+    for set in shipped {
+        let left_out: Vec<&str> = set.left_out().collect();
+        if !left_out.is_empty() {
+            tracing::info!(
+                lane = "facade",
+                set = set.name(),
+                contexts = left_out.join(","),
+                "[cdr] demographic is off, so the shipped set serves no patient, professional, related person or organisation from the CDR"
+            );
+        }
     }
 }
 

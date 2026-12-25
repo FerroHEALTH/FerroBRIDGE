@@ -23,19 +23,32 @@ use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
 use tracing::Instrument;
 
 use crate::config::hl7v2::Sender;
-use crate::facade::ingest::{Cause, Provenance, Refused};
+use crate::facade::ingest::{Cause, Ingested, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
 use crate::hl7v2::stamped::Stamped;
+use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
     Face, Routed, answer, control, edit, failed, intake, message_type_of, number, origin, repeat,
-    route_of, sending_facility,
+    route_of, sending_facility, wait,
 };
 use crate::identity::message::MessageKey;
+use crate::mappings::shipped::messages;
 use crate::sources::document::{Document, Mllp, Origin};
 
 /// The processing id (HL7 table 0103) of a production message.
 const PRODUCTION: &str = "P";
+
+/// Returns the span of the message `header` opens, which names its MSH-10, its
+/// type and how long it waited for its patient, and nothing else of it.
+fn span_of(header: Option<&Header>) -> tracing::Span {
+    tracing::info_span!(
+        "hl7v2_message",
+        control_id = header.and_then(Header::control_id),
+        message_type = header.and_then(Header::type_code),
+        waited_ms = tracing::field::Empty,
+    )
+}
 
 /// What became of the patient event of a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,11 +99,7 @@ impl Face {
         connection: &Connection,
     ) -> Option<Vec<u8>> {
         let header = Header::from_bytes(message);
-        let span = tracing::info_span!(
-            "hl7v2_message",
-            control_id = header.as_ref().and_then(Header::control_id),
-            message_type = header.as_ref().and_then(Header::type_code),
-        );
+        let span = span_of(header.as_ref());
         let started = Instant::now();
         let answered = async {
             let stamped = Stamped::now();
@@ -379,6 +388,37 @@ impl Face {
         Ok((control, mapped))
     }
 
+    /// Claims the profiles in `bundle`, links each resource to its subject, and
+    /// returns who is responsible for the message's compositions.
+    ///
+    /// The profiles are the source's own. A source that names none goes to the
+    /// shipped HL7 v2 sets this bridge runs, so a site's mapping takes the place
+    /// of theirs and never stands beside it (no specification governs this: our
+    /// own design).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Settled::Lost`] for a result whose value the run lost, `lost`
+    /// naming each, and the refusal of [`Face::responsible`].
+    pub(super) fn edited(
+        &self,
+        (bundle, lost): (&mut Value, Vec<Location>),
+        message: &Message,
+        mllp: &Mllp,
+    ) -> Result<origin::Responsible, Settled> {
+        if !lost.is_empty() {
+            return Err(Settled::Lost(lost));
+        }
+        if mllp.profiles.is_empty() {
+            let shipped = messages::profiles(&self.facade.programs());
+            edit::claim_profiles(bundle, &shipped);
+        } else {
+            edit::claim_profiles(bundle, &mllp.profiles);
+        }
+        edit::link_subjects(bundle);
+        Self::responsible(message, mllp)
+    }
+
     /// Runs one parsed message through the guide and the ingest service.
     async fn ingest(
         &self,
@@ -414,7 +454,7 @@ impl Face {
             facility,
             composer,
             device_id,
-        } = match edited((&mut bundle, lost), message, mllp) {
+        } = match self.edited((&mut bundle, lost), message, mllp) {
             Ok(found) => found,
             Err(settled) => return (settled, tally),
         };
@@ -430,15 +470,9 @@ impl Face {
             Ok(id) => self.facade.client().with_request_id(id),
             Err(_) => self.facade.client().clone(),
         };
-        let place = match self.access_log.as_ref() {
-            Some((log, _)) => match log.recorder().reserve().await {
-                Ok(place) => place,
-                Err(error) => {
-                    tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a message was refused: its import record has no place");
-                    return (Settled::Unrecorded, tally);
-                }
-            },
-            None => None,
+        let place = match self.reserved().await {
+            Ok(place) => place,
+            Err(settled) => return (settled, tally),
         };
         let mut settings = self.facade.settings().clone();
         if let Some(policy) = mllp.policy() {
@@ -460,9 +494,12 @@ impl Face {
         if let Some(composer) = composer {
             ingest = ingest.with_composer(composer);
         }
-        let outcome = ingest
-            .ingest_bundle(&bundle, mllp.unmapped_entries.into(), &provenance)
-            .await;
+        let run = || ingest.ingest_bundle(&bundle, mllp.unmapped_entries.into(), &provenance);
+        let outcome = match self.once_registered(&bundle, run().await).await {
+            Ok(Some(outcome)) => outcome,
+            Ok(None) => run().await,
+            Err(settled) => return (settled, tally),
+        };
         match outcome {
             Ok(ingested) => {
                 tally.committed = ingested.committed().count();
@@ -479,6 +516,59 @@ impl Face {
                     tally.skipped = untaken;
                 }
                 (settled, tally)
+            }
+        }
+    }
+
+    /// Reserves the place of a message's import record, `None` for a face that
+    /// keeps none.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Settled::Unrecorded`] when no place can be reserved.
+    async fn reserved(&self) -> Result<Option<Box<dyn ihe_atna::balp::Reserved>>, Settled> {
+        let Some((log, _)) = self.access_log.as_ref() else {
+            return Ok(None);
+        };
+        log.recorder().reserve().await.map_err(|error| {
+            tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a message was refused: its import record has no place");
+            Settled::Unrecorded
+        })
+    }
+
+    /// Returns `outcome` for the message of `bundle`, or nothing when its
+    /// patient was unknown and is registered now, so the message is to be
+    /// taken again.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Settled::Registering`] when the registration did not arrive in
+    /// time or the intake could not be read, and
+    /// [`Settled::RegistrationParked`] when it failed for good.
+    async fn once_registered(
+        &self,
+        bundle: &Value,
+        outcome: Result<Ingested, Refused>,
+    ) -> Result<Option<Result<Ingested, Refused>>, Settled> {
+        let unknown = outcome
+            .as_ref()
+            .is_err_and(|refused| refused.cause() == Some(Cause::PatientUnknown));
+        let Some(inbox) = self.inbox.as_ref().filter(|_| unknown) else {
+            return Ok(Some(outcome));
+        };
+        let patient = wait::identifiers(bundle);
+        let started = Instant::now();
+        let arrival = wait::arrival(self.registration_wait, || inbox.standing(&patient)).await;
+        let waited = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        tracing::Span::current().record("waited_ms", waited);
+        match arrival {
+            Ok(Arrival::Nobody) => Ok(Some(outcome)),
+            Ok(Arrival::Arrived) => Ok(None),
+            Ok(Arrival::Late) => Err(Settled::Registering),
+            Ok(Arrival::Parked(reason)) => Err(Settled::RegistrationParked(reason)),
+            Err(error) => {
+                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the inbound intake could not be read for the patient of a message");
+                Err(Settled::Registering)
             }
         }
     }
@@ -546,7 +636,7 @@ impl Face {
         place: Option<Box<dyn ihe_atna::balp::Reserved>>,
         message: &Message,
         peer: Option<SocketAddr>,
-        ingested: &crate::facade::ingest::Ingested,
+        ingested: &Ingested,
     ) -> Result<(), ihe_atna::balp::AuditError> {
         let Some((log, listen)) = self.access_log.as_ref() else {
             return Ok(());
@@ -669,26 +759,6 @@ pub(super) fn checked(
         bundle,
         lost,
     })
-}
-
-/// Claims the source's profiles in `bundle`, links each resource to its
-/// subject, and returns who is responsible for the message's compositions.
-///
-/// # Errors
-///
-/// Returns [`Settled::Lost`] for a result whose value the run lost, `lost`
-/// naming each, and the refusal of [`Face::responsible`].
-pub(super) fn edited(
-    (bundle, lost): (&mut Value, Vec<Location>),
-    message: &Message,
-    mllp: &Mllp,
-) -> Result<origin::Responsible, Settled> {
-    if !lost.is_empty() {
-        return Err(Settled::Lost(lost));
-    }
-    edit::claim_profiles(bundle, &mllp.profiles);
-    edit::link_subjects(bundle);
-    Face::responsible(message, mllp)
 }
 
 /// Returns `text` with every character outside printable ASCII replaced by

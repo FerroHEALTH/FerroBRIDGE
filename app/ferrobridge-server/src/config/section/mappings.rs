@@ -31,11 +31,13 @@ pub struct Mappings {
     /// The directory the FHIRconnect files are read from, recursively.
     pub directory: Option<PathBuf>,
     /// The mapping sets of the server itself this deployment runs, by name:
-    /// `annex-x`, `eps`, `euvac`, `hdr`, `imaging`, `laboratory`, `mpd` and
-    /// `test-report`.
+    /// `annex-x`, `eps`, `euvac`, `hdr`, `hl7v2-laboratory`, `imaging`,
+    /// `laboratory`, `mpd` and `test-report`.
     ///
     /// Each runs beside the files of `directory`. The start checks that the
     /// `[cdr]` serves the templates of these sets as shipped.
+    /// With `[hl7v2]` on and neither this key nor `directory` named, the
+    /// `hl7v2-` sets run.
     pub shipped: Vec<String>,
     /// Whether the server stores a template of a shipped set the `[cdr]`
     /// lacks.

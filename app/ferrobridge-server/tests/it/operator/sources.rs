@@ -52,6 +52,7 @@ async fn sourced() -> Result<Option<Sourced>, Box<dyn Error>> {
     }
     let postgres = containers::postgres().await?;
     let store = Store::open(&ferrobridge_server::store::Settings {
+        numbers: None,
         connection: omop_cdm::connection::CdmConnection::new(postgres.url(), None)?,
         max_connections: 4,
         acquire_timeout: Duration::from_secs(30),
@@ -489,6 +490,7 @@ async fn nedap() -> Result<Option<Nedap>, Box<dyn Error>> {
     }
     let postgres = containers::postgres().await?;
     let store = Store::open(&ferrobridge_server::store::Settings {
+        numbers: None,
         connection: omop_cdm::connection::CdmConnection::new(postgres.url(), None)?,
         max_connections: 4,
         acquire_timeout: Duration::from_secs(30),

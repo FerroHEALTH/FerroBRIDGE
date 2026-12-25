@@ -651,3 +651,59 @@ async fn an_unknown_subject_creates_no_ehr_under_the_default_policy() -> Result<
     );
     Ok(())
 }
+
+/// Returns the patient numbers the composition of [`CONTAINER`] came in under,
+/// each its system and value.
+async fn numbers(harness: &super::Harness) -> Result<Vec<(String, String)>, Box<dyn Error>> {
+    use secrecy::ExposeSecret as _;
+
+    Ok(harness
+        .store
+        .numbers_of(CONTAINER)
+        .await?
+        .iter()
+        .map(|number| {
+            (
+                number.system().to_owned(),
+                number.value().expose_secret().to_owned(),
+            )
+        })
+        .collect())
+}
+
+/// The number the synthetic Condition names its patient by.
+fn own_number() -> (String, String) {
+    (
+        String::from("http://example.org/fhir/sid/ferrobridge-subject"),
+        String::from("synthetic-subject-0001"),
+    )
+}
+
+#[tokio::test]
+async fn a_create_keeps_the_number_its_subject_names() -> Result<(), Box<dyn Error>> {
+    let harness = harness().await;
+    create_one(&harness).await?;
+    assert_eq!(vec![own_number()], numbers(&harness).await?);
+    Ok(())
+}
+
+/// A pseudonym is never asked of the identity source, so there is no number
+/// to keep.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_subject_named_by_its_pseudonym_keeps_no_number() -> Result<(), Box<dyn Error>> {
+    let harness = harness().await;
+    mount_ehr(&harness.cdr).await;
+    mount_create(&harness.cdr, VERSION_ONE, &harness.composition()).await;
+    let mut resource = condition();
+    resource["subject"] = serde_json::json!({
+        "reference": format!("Patient/{}", crate::support::PSEUDONYM)
+    });
+    let (status, body) = call(harness.app(), post_condition(&resource)).await?;
+    assert_eq!(StatusCode::CREATED, status, "{body}");
+    assert_eq!(Vec::<(String, String)>::new(), numbers(&harness).await?);
+    Ok(())
+}

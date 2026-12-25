@@ -37,13 +37,31 @@ pub(in crate::config) fn resolve(config: &Config) -> Result<Option<MappingSettin
     }
 }
 
-/// Returns the shipped sets called `names`, in the order written.
+/// Returns the shipped sets `config` runs: the ones it names, and with the HL7
+/// v2 face on and no mapping named, the sets for its messages.
+///
+/// # Errors
+///
+/// Returns the refusal of [`shipped`].
+pub(in crate::config) fn sets(config: &Config) -> Result<Vec<Shipped>, Error> {
+    let mappings = &config.mappings;
+    if config.hl7v2.enabled && mappings.shipped.is_empty() && mappings.directory.is_none() {
+        return Ok(crate::mappings::shipped::messages::sets().collect());
+    }
+    shipped(
+        &mappings.shipped,
+        config.cdr.as_ref().is_some_and(|cdr| cdr.demographic),
+    )
+}
+
+/// Returns the shipped sets called `names`, in the order written, with their
+/// party contexts when `demographic`, `[cdr] demographic`, is on.
 ///
 /// # Errors
 ///
 /// Returns [`Error::ShippedSet`] for a name the server ships no set under and
 /// for a name written twice.
-pub(crate) fn shipped(names: &[String]) -> Result<Vec<Shipped>, Error> {
+pub(crate) fn shipped(names: &[String], demographic: bool) -> Result<Vec<Shipped>, Error> {
     let mut sets = Vec::with_capacity(names.len());
     for name in names {
         let refused = |reason| Error::ShippedSet {
@@ -54,7 +72,9 @@ pub(crate) fn shipped(names: &[String]) -> Result<Vec<Shipped>, Error> {
                 .collect::<Vec<_>>()
                 .join(", "),
         };
-        let set = Shipped::named(name).ok_or_else(|| refused("which is no set it ships"))?;
+        let set = Shipped::named(name)
+            .ok_or_else(|| refused("which is no set it ships"))?
+            .with_parties(demographic);
         if sets.contains(&set) {
             return Err(refused("which it already names"));
         }
