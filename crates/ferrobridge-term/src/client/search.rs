@@ -30,13 +30,40 @@ impl Client {
     /// its `total`; [`Error`] otherwise when the call did not reach an
     /// answer.
     pub async fn code_system_count(&self, system: &str) -> Result<u32, Error> {
-        let mut url = self.url("CodeSystem")?;
+        self.count("CodeSystem", crate::CODE_SYSTEM_SEARCH, system)
+            .await
+    }
+
+    /// Returns how many `ConceptMap` resources the server holds under the
+    /// canonical URL `url`, asked as
+    /// `GET [base]/ConceptMap?url=<url>&_summary=count`
+    /// (<https://hl7.org/fhir/R4/search.html#summary>).
+    ///
+    /// A count of `0` says the server cannot translate through the map, which
+    /// tells a code the map does not hold from a map nobody loaded.
+    ///
+    /// # Errors
+    /// As [`Client::code_system_count`].
+    pub async fn concept_map_count(&self, url: &str) -> Result<u32, Error> {
+        self.count("ConceptMap", crate::CONCEPT_MAP_SEARCH, url)
+            .await
+    }
+
+    /// Returns how many resources of `kind` the server holds under the
+    /// canonical URL `canonical`.
+    async fn count(
+        &self,
+        kind: &str,
+        operation: &'static str,
+        canonical: &str,
+    ) -> Result<u32, Error> {
+        let mut url = self.url(kind)?;
         url.query_pairs_mut()
-            .append_pair("url", &escaped(system))
+            .append_pair("url", &escaped(canonical))
             .append_pair("_summary", "count");
         let answer = self
             .execute(Call {
-                operation: crate::CODE_SYSTEM_SEARCH,
+                operation,
                 url,
                 body: None,
             })
