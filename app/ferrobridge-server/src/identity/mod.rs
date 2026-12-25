@@ -27,6 +27,7 @@ pub mod derive;
 pub mod ehr;
 pub mod forget;
 pub mod message;
+pub mod placed;
 pub mod record;
 pub mod state;
 pub mod store;
