@@ -340,20 +340,35 @@ fn a_panel_result_is_an_event_of_its_own_with_its_members_as_analytes() -> Resul
     Ok(())
 }
 
-/// Runs `$tofhir` over `composition`, stamped with the version id a commit
-/// gives it, through the shipped laboratory project.
+/// Runs `$tofhir` over `composition` through the shipped laboratory project.
 fn to_fhir(
     composition: &Value,
 ) -> Result<Result<fhirconnect::operations::contract::ToFhirResponse, OperationError>, Box<dyn Error>>
 {
+    to_fhir_in(
+        (PROJECT, PROJECT, "ferrobridge_laborbericht.opt"),
+        "ferrobridge_eu_laboratory.context",
+        composition,
+    )
+}
+
+/// Runs `$tofhir` over `composition`, stamped with the version id a commit
+/// gives it, through the context `context` of the project in the first of the
+/// directories, over the template in the second.
+pub(super) fn to_fhir_in(
+    (project, templates, opt): (&str, &str, &str),
+    context: &str,
+    composition: &Value,
+) -> Result<Result<fhirconnect::operations::contract::ToFhirResponse, OperationError>, Box<dyn Error>>
+{
     let loaded = mappings::load(&MappingSettings {
-        directory: Path::new(PROJECT).to_path_buf(),
-        templates: Path::new(PROJECT).to_path_buf(),
+        directory: Path::new(project).to_path_buf(),
+        templates: Path::new(templates).to_path_buf(),
     })?;
     // The report's context alone, since the document's Composition context
     // answers the same template.
     let mut programs = fhirconnect::operations::programs::ProgramSet::new();
-    let opt = std::fs::read_to_string(Path::new(PROJECT).join("ferrobridge_laborbericht.opt"))?;
+    let opt = std::fs::read_to_string(Path::new(templates).join(opt))?;
     programs.insert_template(openehr_mapping_core::index::WebTemplateIndex::build(
         &openehr_mapping_core::template::TemplateSource::opt14(&opt)?,
     )?);
@@ -361,7 +376,7 @@ fn to_fhir(
         loaded
             .programs()
             .iter()
-            .find(|program| program.context().as_str() == "ferrobridge_eu_laboratory.context")
+            .find(|program| program.context().as_str() == context)
             .ok_or("the report's context is loaded")?,
     ))?;
     let mut stamped = composition.clone();
