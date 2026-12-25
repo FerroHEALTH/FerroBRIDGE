@@ -239,6 +239,23 @@ mappings:
       targetAttribute: "reportOrigin"
       operator: "empty"
 
+  # The action has one comment, and the source stands there. The face keeps the note itself in the
+  # feeder audit, so the report tells a reader that there is one.
+  - name: "noteBesideSource"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.note"
+      openehr: "$composition/context/other_context[at0001]/items[at0007]"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "reportOrigin"
+      operator: "not empty"
+    manual:
+      - name: "keptWithTheMessage"
+        openehr:
+          - path: "value"
+            value: "The sender added a note to this vaccination. It is kept with the original message, in the feeder audit."
+
   # The way in stores a source with its code and a note as a text, so the code tells them apart.
   - name: "sourceOut"
     unidirectional: "openEHR->fhir"

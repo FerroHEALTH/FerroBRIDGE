@@ -91,7 +91,9 @@ a document is stored as well, and who may read it is for the CDR's own access co
 ## Read as FHIR
 
 The set reads a document back as a `DocumentReference`, with its type, its files, when
-they were made and the code of each status. One that is authenticated or legally
+they were made and the code of each status. The file name (TXA-16) stays in the record.
+A message with neither TXA-4 nor TXA-6 names no time: the Comment of the report says so,
+and the time of receipt is never given out as the time of the document. One that is authenticated or legally
 authenticated (TXA-17 `AU`, `LA`) has the `docStatus` `final`. Any other, such as one that
 is dictated or not finished, is `preliminary`, so no letter reads as signed before it is.
 
