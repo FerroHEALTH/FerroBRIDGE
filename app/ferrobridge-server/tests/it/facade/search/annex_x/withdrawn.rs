@@ -121,7 +121,14 @@ async fn a_resource_entered_in_error_is_gone_and_its_first_version_stays()
     }
     let cdr = containers::cdr().await?;
     let (_pix, facade) = shipped_facade(&cdr).await?;
-    for name in ["EHDSCondition", "EHDSObservation", "EHDSImmunisation"] {
+    // The last two hold their category or class in an entry of its own.
+    for name in [
+        "EHDSCondition",
+        "EHDSObservation",
+        "EHDSImmunisation",
+        "EHDSMedicationAdministration",
+        "EHDSEncounter",
+    ] {
         let group = group_named(name)?;
         let kind = group.resource_type;
         let number = format!("SYN-ERROR-{name}");
