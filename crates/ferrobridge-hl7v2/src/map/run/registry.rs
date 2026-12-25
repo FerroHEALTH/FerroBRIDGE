@@ -5,14 +5,22 @@
 //! carries a universal id is written by the `HD` to `uri` map, and any other
 //! assigning authority is searched as an identifier `NamingSystem` on the
 //! terminology server, whose `uri` unique id becomes the system.
+//!
+//! A code system the message names by a short name or an OID (CWE.3, HL7
+//! table 0396) is searched there as a `codesystem` one. The guide's row says
+//! that "the vocabulary table will give the actual uri" and names no table.
 
 use std::collections::BTreeMap;
 
+use fhir_types::codec::Value;
+
 use crate::map::maps::Row;
 use crate::map::run::datum::Datum;
+use crate::map::run::write::resolve_path;
 use crate::map::run::{Base, Lookup, Pending, Run, Scope};
-use crate::map::terminology::Terminology;
+use crate::map::terminology::{Registry, Terminology};
 use crate::map::{MapError, Outcome, RowRef};
+use crate::parse::Location;
 
 /// The universal id types the `HD` to `uri` map writes as a URN
 /// (`datatype-hd-to-uri`, HD.2 under `HD-3 = "ISO"` and `"UUID"`).
@@ -64,7 +72,8 @@ impl<'a> Run<'a> {
         };
         let lookup = self.lookups.len();
         self.lookups.push(Lookup {
-            authority,
+            registry: Registry::Identifier,
+            name: authority,
             at: scope.at.clone(),
             row: reference.clone(),
             answer: None,
@@ -79,18 +88,70 @@ impl<'a> Run<'a> {
         Ok(())
     }
 
-    /// Resolves every assigning authority the walk recorded, each once, and
-    /// returns how many registry searches it sent.
+    /// Whether `leaf` is the `system` of a `Coding` or a `Quantity`, the URI
+    /// that names a code system
+    /// (<https://hl7.org/fhir/R4/datatypes.html#Coding>).
+    pub(super) fn names_code_system(&self, leaf: &Base) -> bool {
+        let Some((last, parents)) = leaf.slots.split_last() else {
+            return false;
+        };
+        if &*last.name != "system" {
+            return false;
+        }
+        let Some(resource) = self.resources.get(leaf.resource) else {
+            return false;
+        };
+        let names: Vec<&str> = parents.iter().map(|slot| &*slot.name).collect();
+        resolve_path(&resource.type_name, &names).is_ok_and(|parent| {
+            matches!(
+                parent.location(),
+                fhirconnect::tree::element::Location::Complex(schema)
+                    if matches!(schema.name, "Coding" | "Quantity")
+            )
+        })
+    }
+
+    /// Writes the code system the message names `sent` at `leaf`: a URI as it
+    /// is, and a short name or an OID as what the registry holds for it.
     ///
-    /// An authority `terminology` resolved within its max age takes the
-    /// held answer; any other is searched on the server's identifier
-    /// registry, and the answer is held ([`Terminology`]).
+    /// A name the registry does not settle stays as the sender wrote it, so
+    /// no address is guessed. No specification governs that: our own design.
+    pub(super) fn code_system(
+        &mut self,
+        sent: &str,
+        leaf: &Base,
+        at: &Location,
+        reference: &RowRef,
+    ) {
+        let written = || Value::String(sent.to_owned());
+        if sent.contains(':') {
+            self.write(leaf, Pending::Ready(written()), at, reference, false);
+            return;
+        }
+        let lookup = self.lookups.len();
+        self.lookups.push(Lookup {
+            registry: Registry::CodeSystem,
+            name: sent.to_owned(),
+            at: at.clone(),
+            row: reference.clone(),
+            answer: Some(sent.to_owned()),
+        });
+        self.write(leaf, Pending::Registry { lookup }, at, reference, false);
+    }
+
+    /// Resolves every assigning authority and every code system the walk
+    /// recorded, each once, and returns how many registry searches it sent.
     ///
-    /// One `NamingSystem` answers the authority with its `uri`; none is
-    /// [`Outcome::Unregistered`] and more than one
+    /// A name `terminology` resolved within its max age takes the held
+    /// answer; any other is searched on the server, and the answer is held
+    /// ([`Terminology`]).
+    ///
+    /// One `NamingSystem` answers the name with its `uri`. For an assigning
+    /// authority none is [`Outcome::Unregistered`] and more than one
     /// [`Outcome::RegistryAmbiguous`], and either leaves the system
-    /// unwritten. With no terminology server each is
-    /// [`Outcome::NoTerminology`].
+    /// unwritten. For a code system both are
+    /// [`Outcome::CodeSystemUnresolved`], and the system stays as it was
+    /// sent. With no terminology server each is [`Outcome::NoTerminology`].
     ///
     /// # Errors
     ///
@@ -112,50 +173,61 @@ impl<'a> Run<'a> {
             self.outcomes.extend(unanswered);
             return Ok(0);
         };
-        let mut answered: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut answered: BTreeMap<(Registry, String), Vec<String>> = BTreeMap::new();
         let mut searches = 0usize;
         for lookup in &self.lookups {
-            if answered.contains_key(&lookup.authority) {
+            let key = (lookup.registry, lookup.name.clone());
+            if answered.contains_key(&key) {
                 continue;
             }
-            let systems = if let Some(held) = terminology.held(&lookup.authority) {
-                held
-            } else {
-                let systems = terminology
-                    .client()
-                    .identifier_systems(&lookup.authority)
-                    .await
-                    .map_err(|source| MapError::Registry {
-                        authority: lookup.authority.clone(),
-                        source: Box::new(source),
-                    })?;
-                searches = searches.saturating_add(1);
-                terminology.hold(&lookup.authority, &systems);
-                systems
-            };
-            answered.insert(lookup.authority.clone(), systems);
+            let (systems, sent) = terminology
+                .systems(lookup.registry, &lookup.name)
+                .await
+                .map_err(|source| MapError::Registry {
+                    authority: lookup.name.clone(),
+                    source: Box::new(source),
+                })?;
+            searches = searches.saturating_add(usize::from(sent));
+            answered.insert(key, systems);
         }
         let mut outcomes = Vec::new();
         for lookup in &mut self.lookups {
             let systems = answered
-                .get(&lookup.authority)
+                .get(&(lookup.registry, lookup.name.clone()))
                 .map_or_default(Vec::as_slice);
-            match systems {
-                [system] => lookup.answer = Some(system.clone()),
-                [] => outcomes.push(Outcome::Unregistered {
-                    at: lookup.at.clone(),
-                    row: lookup.row.clone(),
-                    authority: lookup.authority.clone(),
-                }),
-                found => outcomes.push(Outcome::RegistryAmbiguous {
-                    at: lookup.at.clone(),
-                    row: lookup.row.clone(),
-                    authority: lookup.authority.clone(),
-                    systems: found.to_vec(),
-                }),
+            if let [system] = systems {
+                lookup.answer = Some(system.clone());
+            } else {
+                outcomes.push(unsettled(lookup, systems));
             }
         }
         self.outcomes.extend(outcomes);
         Ok(searches)
+    }
+}
+
+/// Returns the outcome of `lookup`, whose name the registry holds under
+/// `systems`, none or several.
+fn unsettled(lookup: &Lookup, systems: &[String]) -> Outcome {
+    let at = lookup.at.clone();
+    let row = lookup.row.clone();
+    match (lookup.registry, systems) {
+        (Registry::CodeSystem, _) => Outcome::CodeSystemUnresolved {
+            at,
+            row,
+            system: lookup.name.clone(),
+            systems: systems.to_vec(),
+        },
+        (Registry::Identifier, []) => Outcome::Unregistered {
+            at,
+            row,
+            authority: lookup.name.clone(),
+        },
+        (Registry::Identifier, _) => Outcome::RegistryAmbiguous {
+            at,
+            row,
+            authority: lookup.name.clone(),
+            systems: systems.to_vec(),
+        },
     }
 }

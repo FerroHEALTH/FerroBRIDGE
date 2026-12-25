@@ -85,6 +85,9 @@ pub enum Command {
         /// FerroBRIDGE's structure overrides of the v2-to-FHIR guide.
         #[arg(long, value_name = "DIR", default_value = concat!(env!("CARGO_MANIFEST_DIR"), "/overrides/hl7.fhir.uv.v2mappings"))]
         overrides: PathBuf,
+        /// The table maps of the guide FerroBRIDGE corrected, which `FerroTERM` serves.
+        #[arg(long, value_name = "DIR", default_value = concat!(env!("CARGO_MANIFEST_DIR"), "/overrides/tables"))]
+        tables: PathBuf,
         /// FerroBRIDGE's value package for the terminology server.
         #[arg(long, value_name = "DIR", default_value = concat!(env!("CARGO_MANIFEST_DIR"), "/../../terminology/hl7v2-values"))]
         values: PathBuf,
@@ -165,6 +168,7 @@ pub fn run(cli: &Cli) -> Result<Report, Error> {
             hl7v2_out,
             maps_out,
             overrides,
+            tables,
             values,
         } => {
             let fhir = emit::emit(&emit::EmitOptions {
@@ -182,6 +186,7 @@ pub fn run(cli: &Cli) -> Result<Report, Error> {
             let maps = v2maps::emit::emit(&v2maps::emit::EmitOptions {
                 guide: vendor.join("hl7.fhir.uv.v2mappings"),
                 overrides: overrides.clone(),
+                tables: tables.clone(),
                 values: values.clone(),
                 crate_dir: maps_out.clone(),
                 check: *check,
