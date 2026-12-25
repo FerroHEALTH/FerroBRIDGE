@@ -133,7 +133,7 @@ fn composition(systems: [&str; 2]) -> Result<serde_json::Value, Box<dyn Error>> 
         &StaticMappingCodes::default(),
     )
     .map_err(|diagnostics| render(&diagnostics))?;
-    let sent = Value::from_serde_json(serde_json::json!({
+    let procedure = Value::from_serde_json(serde_json::json!({
         "resourceType": "Procedure",
         "status": "completed",
         "identifier": systems.map(|system| serde_json::json!({
@@ -146,7 +146,7 @@ fn composition(systems: [&str; 2]) -> Result<serde_json::Value, Box<dyn Error>> 
         &program,
         &SCHEMAS,
         &index,
-        &sent,
+        &procedure,
         &Seams::default(),
         &laws::defaults(),
         &CallContext::new(),
