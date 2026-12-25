@@ -184,9 +184,10 @@ impl Face {
         tally.specimen_unkept = results.unkept();
         tally.left_out = correction::answer::left_out(results.left_out());
         let ingest = results.apply_to(made());
+        let stated = results.stated(&ready.bundle);
         let run = || {
             ingest.try_bundle(
-                &ready.bundle,
+                &stated,
                 routed.mllp().unmapped_entries.into(),
                 &ready.provenance,
             )

@@ -71,8 +71,9 @@ pub struct Stored {
     pub mark: Mark,
     /// Whether it is final.
     pub finality: Finality,
-    /// Whether the message that last set it corrected it.
-    pub corrected: bool,
+    /// Its FHIR status since a message corrected it, `None` when none did.
+    /// Only another correction changes it.
+    pub corrected: Option<String>,
     /// When the message that last set it was made (MSH-7), when it says.
     pub at: Option<Timestamp>,
     /// The `uid` of each node of the composition that holds it; empty for a
@@ -91,6 +92,10 @@ pub struct Frame {
     pub specimens: BTreeMap<Digest, BTreeMap<String, Digest>>,
     /// The conclusion about the whole report.
     pub conclusion: Option<Digest>,
+    /// The numbers of its specimens (SPM-2), each under who gave it.
+    pub numbers: BTreeMap<Digest, BTreeSet<Digest>>,
+    /// Its FHIR status when that says that it was corrected.
+    pub corrected: Option<String>,
 }
 
 impl Frame {
@@ -108,6 +113,18 @@ impl Frame {
                 })
             })
             && !(self.conclusion.is_some() && other(&self.conclusion, &said.conclusion))
+    }
+
+    /// Whether `said` is of another specimen: both number theirs, somebody
+    /// numbered both, and no number is the same.
+    #[must_use]
+    pub fn is_of_another_specimen(&self, said: &Self) -> bool {
+        let mut shared = self
+            .numbers
+            .iter()
+            .filter_map(|(by, mine)| Some((mine, said.numbers.get(by)?)))
+            .peekable();
+        shared.peek().is_some() && shared.all(|(mine, its)| mine.is_disjoint(its))
     }
 
     /// Whether `said` tells more of a specimen of this report than stands.
@@ -182,6 +199,29 @@ mod tests {
                 .map(|id| (Digest::of(id.as_bytes()), BTreeMap::new()))
                 .collect(),
             conclusion: some(conclusion),
+            ..Frame::default()
+        }
+    }
+
+    #[test]
+    fn a_specimen_is_another_only_by_the_numbers_one_party_gave() {
+        let numbered = |numbers: &[(&str, &str)]| {
+            let mut frame = Frame::default();
+            for (by, number) in numbers {
+                let held = frame.numbers.entry(Digest::of(by.as_bytes()));
+                held.or_default().insert(Digest::of(number.as_bytes()));
+            }
+            frame
+        };
+        let stands = numbered(&[("placer", "A"), ("filler", "1")]);
+        for (said, another) in [
+            (numbered(&[("placer", "B"), ("filler", "2")]), true),
+            (numbered(&[("filler", "2")]), true),
+            (numbered(&[("placer", "A"), ("filler", "2")]), false),
+            (numbered(&[("third", "A")]), false),
+            (numbered(&[]), false),
+        ] {
+            assert_eq!(another, stands.is_of_another_specimen(&said), "{said:?}");
         }
     }
 

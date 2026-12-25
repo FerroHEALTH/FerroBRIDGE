@@ -19,8 +19,9 @@ use crate::identity::result::{Finality, Frame, Report, Stored};
 
 /// What a message does to a report that stands.
 pub(super) enum Taken {
-    /// Nothing: a later message set what it is about.
-    Nothing,
+    /// Nothing: a later message set what it is about. What it says otherwise is
+    /// compared and told.
+    Nothing(Part),
     /// Its results are new and stand in a composition of their own.
     Apart,
     /// It takes the place of the whole report.
@@ -45,7 +46,7 @@ pub(super) fn taken(
         .any(|(_, _, plan)| *plan == Some(Plan::Older));
     let altered = planned.iter().any(alters);
     if older && !altered {
-        return Ok(Taken::Nothing);
+        return Ok(Taken::Nothing(part_of(report, planned).0));
     }
     let covered = report.results.iter().all(|stored| {
         planned

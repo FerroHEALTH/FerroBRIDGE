@@ -15,4 +15,5 @@ mod changes;
 mod matching;
 pub mod plan;
 pub mod read;
+mod recorded;
 pub mod stored;

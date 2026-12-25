@@ -11,23 +11,23 @@
 //! and stored as a new one otherwise. No specification governs how a receiver
 //! finds a result again: our own design.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::Message;
 use fhir_types::codec::Value;
 
-use super::bundle::{Entry, aligned, frame, of_kind, report_of};
-use super::changes::{Taken, alters, left_out, planned, restates, taken};
+use super::bundle::{Entry, aligned, frame, of_kind, report_of, restated, status_of_correction};
+use super::changes::{Planned, Taken, alters, left_out, planned, restates, taken};
 use super::matching::{holding, of_another_device};
 use super::plan::{Plan, Status};
 use super::read::{Order, STATUS_ALONE, Unit, codes, orders};
+use super::recorded::{place, stored};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::Correction;
-use crate::facade::ingest::{
-    Committed, Ingest, Ingested, Provenance, Refused, UnmappedEntries, Update,
-};
+use crate::facade::ingest::{Ingest, Ingested, Provenance, Refused, UnmappedEntries, Update};
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::origin;
 use crate::identity::FhirResourceId;
@@ -127,6 +127,8 @@ struct Set {
     unit: Unit,
     /// The `fullUrl` of each of its entries.
     urls: Vec<String>,
+    /// Its status when it was corrected, by this message or before.
+    corrected: Option<String>,
     /// What the message says of its report.
     frame: Frame,
     /// Whether the message holds the whole of its report.
@@ -144,6 +146,9 @@ pub struct Settling<'f> {
     set: Vec<Set>,
     /// The rows.
     rows: Vec<Row>,
+    /// The status each entry keeps, since what it is about was corrected and
+    /// the message does not correct it.
+    kept: BTreeMap<usize, String>,
     /// The changes that only add to a report, by the entry of the report. One
     /// that turns out to add nothing is passed over.
     additions: BTreeMap<usize, Addition>,
@@ -164,6 +169,8 @@ struct Addition {
     entries: Vec<usize>,
     /// The name of each result that is to be stored anew.
     names: Vec<String>,
+    /// Whether a later message set what the report says, so nothing is added.
+    superseded: bool,
 }
 
 /// A result of an order with its entries.
@@ -445,10 +452,17 @@ impl<'f> Settling<'f> {
         sent: Vec<Sent<'_>>,
     ) {
         for one in sent {
+            let first = one.entries.first();
+            let corrected = if one.corrects() {
+                first.map(|(_, _, result)| status_of_correction(result))
+            } else {
+                first.and_then(|(place, _, _)| self.kept.get(place).cloned())
+            };
             self.set.push(Set {
                 row,
                 test: test.clone(),
                 urls: one.urls(),
+                corrected,
                 unit: one.unit,
                 frame: frame.clone(),
                 whole,
@@ -490,7 +504,8 @@ impl<'f> Settling<'f> {
                 || sent.iter().all(|one| one.unit.said.what != stored.what)
         });
         let apart = takes && correction.is_none() && of_another_device(report, (said, sent))?;
-        if (!takes || apart) && correction.is_none() && settled {
+        let elsewhere = !takes && (settled || report.frame.is_of_another_specimen(said));
+        if correction.is_none() && (elsewhere || (apart && settled)) {
             // The same test on another specimen, at another time or by another device is a result
             // of its own.
             return Ok(all());
@@ -509,6 +524,7 @@ impl<'f> Settling<'f> {
         };
         let planned = planned(report, sent)?;
         self.left_out.extend(left_out(&planned));
+        self.keep((place, report), said, &planned);
         let entries: Vec<usize> = sent
             .iter()
             .flat_map(|one| &one.entries)
@@ -517,11 +533,11 @@ impl<'f> Settling<'f> {
         self.unkept |= takes && adds;
         let done = taken((report, said), takes, &planned)
             .map_err(|why| correction.unwrap_or(first).refused(why))?;
+        let mut superseded = false;
         let (part, recorded) = match done {
-            Taken::Nothing => {
-                self.passed.insert(place);
-                self.passed.extend(entries);
-                return Ok((Vec::new(), false));
+            Taken::Nothing(part) => {
+                superseded = true;
+                (Some(part), (Vec::new(), false))
             }
             Taken::Apart => return Ok(all()),
             Taken::Whole => (None, all()),
@@ -533,13 +549,51 @@ impl<'f> Settling<'f> {
         if !planned.iter().any(restates) {
             let altered = planned.iter().filter(|one| alters(one));
             let names = altered.map(|(one, _, _)| one.name()).collect();
-            self.additions.insert(place, Addition { entries, names });
+            let addition = Addition {
+                entries,
+                names,
+                superseded,
+            };
+            self.additions.insert(place, addition);
         }
         self.corrected.insert(
             place,
             (Update { id, binding }, Correction { corrects, part }),
         );
         Ok(recorded)
+    }
+
+    /// Keeps the status of each corrected result that `planned` does not
+    /// correct, and of `report`, the entry at `place`, when it was corrected and
+    /// the message `said` nothing of a correction.
+    // NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result."
+    fn keep(
+        &mut self,
+        (place, report): (usize, &Report),
+        said: &Frame,
+        planned: &[Planned<'_, '_>],
+    ) {
+        if let (Some(status), None) = (&report.frame.corrected, &said.corrected) {
+            self.kept.insert(place, status.clone());
+        }
+        for (one, stood, _) in planned.iter().filter(|(one, ..)| !one.corrects()) {
+            if let Some(status) = stood.and_then(|stored| stored.corrected.as_ref()) {
+                let places = one.entries.iter().map(|(place, _, _)| *place);
+                self.kept
+                    .extend(places.map(|place| (place, status.clone())));
+            }
+        }
+    }
+
+    /// Returns `bundle`, the message's, as it is stored: what was corrected
+    /// before keeps the status of its correction.
+    #[must_use]
+    pub fn stated<'b>(&self, bundle: &'b Value) -> Cow<'b, Value> {
+        if self.kept.is_empty() {
+            Cow::Borrowed(bundle)
+        } else {
+            Cow::Owned(restated(bundle, &self.kept))
+        }
     }
 
     /// Returns `ingest` doing what the message does: passing over what the
@@ -585,9 +639,12 @@ impl<'f> Settling<'f> {
         ingest: &Ingest<'_>,
         (bundle, unmapped, provenance): (&Value, UnmappedEntries, &Provenance),
     ) -> Result<(), Refused> {
-        for (place, found) in ingest.compare(bundle, unmapped, provenance).await? {
-            self.left_out.extend(found.unkept);
-            if found.changes {
+        let bundle = self.stated(bundle).into_owned();
+        for (place, found) in ingest.compare(&bundle, unmapped, provenance).await? {
+            let superseded = self.additions.get(&place).is_some_and(|one| one.superseded);
+            self.left_out
+                .extend(if superseded { found.new } else { found.unkept });
+            if found.changes && !superseded {
                 continue;
             }
             if let Some(addition) = self.additions.remove(&place) {
@@ -650,7 +707,7 @@ impl<'f> Settling<'f> {
                     content: set.unit.said.content,
                     mark: set.unit.said.mark,
                     finality: set.unit.said.status.finality(),
-                    corrected: set.unit.said.status == Status::Corrects,
+                    corrected: set.corrected,
                     at: set.unit.said.at,
                     nodes,
                 },
@@ -664,61 +721,5 @@ impl<'f> Settling<'f> {
             }
         }
         Ok(true)
-    }
-}
-
-/// Returns the committed entry that holds the results at `urls`, with the `uid`
-/// of each node they have there; `None` when no mapping took them.
-fn stored<'i>(ingested: &'i Ingested, urls: &[String]) -> Option<(&'i Committed, Vec<String>)> {
-    ingested.committed().find_map(|entry| {
-        if urls.contains(&entry.full_url) {
-            return Some((entry, Vec::new()));
-        }
-        let nodes: Option<Vec<String>> = urls
-            .iter()
-            .map(|url| {
-                let (_, uid) = entry.nodes.iter().find(|(from, _)| from == url)?;
-                Some(uid.clone())
-            })
-            .collect();
-        nodes.map(|nodes| (entry, nodes))
-    })
-}
-
-/// Puts `result` of the ordered `test`, which `entry` holds, in `record`. `frame`
-/// is what its message says of the report, the `whole` of it or a part.
-fn place(
-    record: &mut ResultRecord,
-    (entry, test): (&Committed, &Digest),
-    (frame, whole): (Frame, bool),
-    result: Stored,
-) {
-    let id = entry.id.as_str();
-    let held = record
-        .reports
-        .iter_mut()
-        .find(|report| report.kind == entry.resource_type && report.id == id);
-    let Some(report) = held else {
-        record.reports.push(Report {
-            test: test.clone(),
-            kind: entry.resource_type.clone(),
-            id: id.to_owned(),
-            frame,
-            results: vec![result],
-        });
-        return;
-    };
-    if whole {
-        report.frame = frame;
-    } else if report.frame.conclusion.is_none() {
-        report.frame.conclusion = frame.conclusion;
-    }
-    match report
-        .results
-        .iter_mut()
-        .find(|stored| stored.what == result.what)
-    {
-        Some(stood) => *stood = result,
-        None => report.results.push(result),
     }
 }

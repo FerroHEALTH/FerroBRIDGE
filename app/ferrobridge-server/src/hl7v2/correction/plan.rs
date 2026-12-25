@@ -124,7 +124,7 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
         };
     }
     // A final result that nobody corrected and that arrives late is judged as any other.
-    if older && (stored.corrected || said.status != Status::Final) {
+    if older && (stored.corrected.is_some() || said.status != Status::Final) {
         return Ok(Plan::Older);
     }
     match (stored.finality, said.status) {
@@ -248,7 +248,7 @@ mod tests {
             content: said.content.clone(),
             mark: said.mark.clone(),
             finality: said.status.finality(),
-            corrected: said.status == Status::Corrects,
+            corrected: (said.status == Status::Corrects).then(|| String::from("corrected")),
             at: said.at,
             nodes: Vec::new(),
         }

@@ -5,7 +5,7 @@
 //! entry of each OBX, the report that lists it, and what that report says of
 //! all its results together.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fhir_types::codec::Value;
 
@@ -146,11 +146,66 @@ pub(super) fn frame(store: &dyn Store, bundle: &Value, resource: &Value) -> Fram
         };
         Some((id, told))
     };
+    let mut numbers: BTreeMap<Digest, BTreeSet<Digest>> = BTreeMap::new();
+    for reference in &referred {
+        let url = reference.get("reference").and_then(Value::as_str);
+        let specimen = specimens
+            .iter()
+            .find(|(_, full_url, _)| Some(*full_url) == url);
+        let given = specimen.and_then(|(_, _, specimen)| specimen.get("identifier"));
+        for identifier in given.and_then(Value::as_array).unwrap_or_default() {
+            let by: BTreeMap<&String, &Value> = members(identifier)
+                .into_iter()
+                .filter(|(name, _)| name.as_str() != "value")
+                .collect();
+            let by = serde_json::to_string(&by).ok();
+            if let (Some(by), Some(number)) = (by, identifier.get("value").and_then(digest)) {
+                let by = Digest::of(&store.digest(FRAME, &by));
+                numbers.entry(by).or_default().insert(number);
+            }
+        }
+    }
     Frame {
         time,
         specimens: referred.into_iter().filter_map(known_by).collect(),
         conclusion: resource.get("conclusion").and_then(digest),
+        numbers,
+        corrected: corrected(resource),
     }
+}
+
+/// Returns the status of `resource` when it says that it was corrected.
+// NOTE: FHIR R4, ObservationStatus and DiagnosticReportStatus: `corrected` is a kind of `amended`.
+fn corrected(resource: &Value) -> Option<String> {
+    let status = resource.get("status")?.as_str()?;
+    ["corrected", "amended"]
+        .contains(&status)
+        .then(|| status.to_owned())
+}
+
+/// Returns the status `resource`, a result a message corrects, stands with.
+pub(super) fn status_of_correction(resource: &Value) -> String {
+    corrected(resource).unwrap_or_else(|| String::from("corrected"))
+}
+
+/// Returns `bundle` with the status of the resource of each entry `statuses`
+/// names replaced by the one it holds there.
+pub(super) fn restated(bundle: &Value, statuses: &BTreeMap<usize, String>) -> Value {
+    let mut bundle = bundle.clone();
+    let Value::Object(document) = &mut bundle else {
+        return bundle;
+    };
+    let Some(Value::Array(entries)) = document.get_mut("entry") else {
+        return bundle;
+    };
+    for (place, status) in statuses {
+        if let Some(Value::Object(entry)) = entries.get_mut(*place)
+            && let Some(Value::Object(resource)) = entry.get_mut("resource")
+        {
+            resource.insert(String::from("status"), Value::String(status.clone()));
+        }
+    }
+    bundle
 }
 
 /// The members of a specimen that say which it is and whose, and nothing of the

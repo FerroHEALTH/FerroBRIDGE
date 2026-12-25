@@ -205,7 +205,7 @@ impl Face {
         let ingest = results.apply_to(made());
         let unmapped = routed.mllp().unmapped_entries.into();
         let outcome = ingest
-            .ingest_bundle(&ready.bundle, unmapped, &ready.provenance)
+            .ingest_bundle(&results.stated(&ready.bundle), unmapped, &ready.provenance)
             .await;
         Ok(Attempt {
             results,

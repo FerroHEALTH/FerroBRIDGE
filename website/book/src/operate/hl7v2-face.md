@@ -872,8 +872,9 @@ design.
 | `F` after `F` with the same value and another comment, reference range, flag or method | `AE`: these change what a reader makes of the value, so they take a correction |
 | `F` from a second device (OBX-18) with the same value | A report of its own: two devices that agree are two results |
 | `F` from a second device with another value | `AE`, unless nobody names a specimen and the two were measured at two times (OBX-14): those are two results |
-| A new result of an order the record holds a report of | It joins that report, in a new version. On another specimen (SPM-2), at another time (OBR-7) or with another conclusion it becomes a report of its own |
+| A new result of an order the record holds a report of | It joins that report, in a new version. On another specimen (SPM-2, also when the first result is still preliminary), at another time (OBR-7) or with another conclusion it becomes a report of its own |
 | `F` after a final result, with another value | `AE`: the message does not say that it corrects the first |
+| `F` after a correction, with something new beside the same value | The new is taken in, and the result, its report and its status stay corrected |
 | A message older (MSH-7) than the one that set the result | Nothing is stored for that result: the newer one holds, and the `AA` names the result. An older correction that says something else is refused with `AE`, and so is an older final result with another value when nobody corrected the one that stands |
 | `U`: a status that changes, without the result | `AE` |
 

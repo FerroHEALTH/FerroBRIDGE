@@ -45,6 +45,9 @@ pub struct Compared {
     pub changes: bool,
     /// The name of each thing the message says that the composition would not.
     pub unkept: BTreeSet<String>,
+    /// The name of each thing the message says that the composition does not
+    /// say as it stands.
+    pub new: BTreeSet<String>,
 }
 
 /// Returns what `said`, the composition a message makes, does to `standing`
@@ -60,13 +63,21 @@ pub(super) fn compared(
     instant: &str,
 ) -> Compared {
     let changes = content(standing) != content(merged);
-    let held = leaves(if changes { merged } else { standing });
-    let unkept = leaves(said)
-        .into_iter()
-        .filter(|(leaf, _)| leaf.1 != instant && !held.contains_key(leaf))
-        .map(|(_, name)| name)
-        .collect();
-    Compared { changes, unkept }
+    let said = leaves(said);
+    let beside = |held: &Value| -> BTreeSet<String> {
+        let held = leaves(held);
+        said.iter()
+            .filter(|(leaf, _)| leaf.1 != instant && !held.contains_key(*leaf))
+            .map(|(_, name)| name.clone())
+            .collect()
+    };
+    let new = beside(standing);
+    let unkept = if changes { beside(merged) } else { new.clone() };
+    Compared {
+        changes,
+        unkept,
+        new,
+    }
 }
 
 /// Returns `value` without what names its nodes and its message.

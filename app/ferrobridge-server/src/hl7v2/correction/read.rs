@@ -109,7 +109,7 @@ pub fn orders<'a>(
                 orders.push(Order {
                     sequence: requests,
                     number,
-                    test: digest(store, TEST, [written(segment, 4)]),
+                    test: digest(store, TEST, [identifier(segment, 4)]),
                     units: Vec::new(),
                 });
             }
@@ -142,7 +142,7 @@ fn add<'a>(
     let what = digest(
         store,
         WHAT,
-        [identifier(segment).as_str(), written(segment, 4)],
+        [identifier(segment, 3).as_str(), written(segment, 4)],
     );
     let valued = segment.field(5).is_some_and(Field::is_valued);
     let value = valued.then(|| {
@@ -231,10 +231,10 @@ fn written(segment: &Segment, position: usize) -> &str {
     segment.field(position).map_or("", Field::written)
 }
 
-/// Returns what tells the test of `result` (OBX-3) from another: its code with
-/// the code's system, or its name without a code.
-fn identifier(result: &Segment) -> String {
-    let part = |position| component(result, 3, position).unwrap_or_default();
+/// Returns what tells the test in the `field` of `segment` (OBR-4, OBX-3) from
+/// another: its code with the code's system, or its name without a code.
+fn identifier(segment: &Segment, field: usize) -> String {
+    let part = |position| component(segment, field, position).unwrap_or_default();
     match part(1) {
         "" => format!("name:{}", part(2)),
         code => format!("code:{}:{code}{}", code.len(), part(3)),

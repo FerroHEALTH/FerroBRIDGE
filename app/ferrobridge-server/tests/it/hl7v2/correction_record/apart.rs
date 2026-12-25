@@ -11,10 +11,10 @@ use std::error::Error;
 use super::{CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte, segments};
 
 /// When every result of a message was measured (OBX-14).
-const MEASURED: &str = "20260925130000+0200";
+pub(super) const MEASURED: &str = "20260925130000+0200";
 
 /// The potassium of the panel alone.
-const POTASSIUM_ALONE: Oru<'static> = Oru {
+pub(super) const POTASSIUM_ALONE: Oru<'static> = Oru {
     results: &[(POTASSIUM, "5.4", "F")],
     ..PANEL
 };
@@ -29,7 +29,7 @@ const AGAIN: Oru<'static> = Oru {
 impl Laboratory {
     /// Sends `oru` with the first of each pair of `edits` replaced by the
     /// second, and returns the code it is answered with and the answer.
-    async fn send_edited(
+    pub(super) async fn send_edited(
         &self,
         oru: Oru<'_>,
         edits: &[(&str, &str)],
@@ -49,7 +49,7 @@ impl Laboratory {
     }
 
     /// Sends `oru` with `edits`, which is accepted, and returns the answer.
-    async fn accepted_edited(
+    pub(super) async fn accepted_edited(
         &self,
         oru: Oru<'_>,
         edits: &[(&str, &str)],
@@ -60,7 +60,9 @@ impl Laboratory {
     }
 
     /// Returns each standing report, the one with the smallest value first.
-    async fn sorted(&self) -> Result<Vec<(String, Vec<super::Analyte>)>, Box<dyn Error>> {
+    pub(super) async fn sorted(
+        &self,
+    ) -> Result<Vec<(String, Vec<super::Analyte>)>, Box<dyn Error>> {
         let mut found = self.reports().await?;
         found.sort_by(|(_, one), (_, other)| {
             let value = |results: &[super::Analyte]| results.first().map_or(0.0, |one| one.1);
@@ -77,7 +79,7 @@ fn by(device: &str) -> String {
 
 /// The report that holds the potassium `value` with `status` alone, at its
 /// `version`.
-fn potassium(version: &str, value: f64, status: &str) -> (String, Vec<super::Analyte>) {
+pub(super) fn potassium(version: &str, value: f64, status: &str) -> (String, Vec<super::Analyte>) {
     (version.to_owned(), vec![analyte(POTASSIUM, value, status)])
 }
 
