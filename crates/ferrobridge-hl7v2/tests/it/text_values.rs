@@ -359,7 +359,7 @@ async fn a_number_with_its_bound_in_a_numeric_field_keeps_the_bound() {
             held.contains(&format!(r#""value":{value}}}"#)),
             "{sent}: {held}"
         );
-        assert!(held.contains(r#""code":"mg/L""#), "{sent}: {held}");
+        assert!(held.contains(r#""unit":"mg/L""#), "{sent}: {held}");
     }
     // What can be read in two ways is still refused.
     for sent in ["5-7", "<", "about 5", "<5>"] {
