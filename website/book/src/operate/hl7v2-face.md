@@ -33,8 +33,19 @@ facade's. `[hl7v2] enabled` with the facade off is a boot error, and so is a
 port that cannot be bound. The guide's message, segment and data type maps are
 built into the bridge. Every table value is translated on the `[terminology]`
 server, so load the guide's package and FerroBRIDGE's value package into it
-([Loading the value maps](#loading-the-value-maps)). Without a `[terminology]`
-section every table value is a counted `no-terminology` outcome.
+([Loading the value maps](#loading-the-value-maps)). The bridge holds no code
+list of its own, so `[hl7v2] enabled` without a `[terminology]` section is a
+boot error too, in `serve` and in `config check`.
+
+The bridge asks the server which of the table maps it holds before it reads the
+first message:
+
+| The terminology server | What the bridge does |
+|---|---|
+| does not answer | answers every message `AR`, so the sender sends it again, and asks anew at the next message. The readiness indicator `hl7v2-table-maps` is `degraded` and says why. The FHIR side does not wait for it |
+| holds none of the maps | the same, and the reason names the package to load |
+| lacks some of them | reads messages, names the maps in the log and in the same indicator, and asks for them again at each check. A code of such a table stays as the sender wrote it and is counted |
+| lacks the maps of tables 0165, 0276, 0443 or 0488 | reads messages and logs it once. Those maps list SNOMED CT codes, so your site loads them under its own licence |
 
 ```toml
 [facade]
@@ -321,7 +332,15 @@ accepts again; it never stops the bridge.
    `Patient`. The guide leaves the relationships between the resources of one
    message to the implementer, and the facade selects a program by
    `meta.profile`, so these two steps are what let a message reach a mapping.
-5. The Bundle's entries go through the ingest service as one transaction. The
+5. Every reference of the message is read from the message itself. One that names an entry
+   which is not there refuses the message.
+6. Before anything is stored, each result (an `Observation`) is held against what the
+   compositions hold. When one left nothing in them, or its value is missing while the
+   mapping stores values, the whole message is answered `AE`, and the `ERR` names the
+   result by its number in the message. This holds whatever the cause, and no setting
+   turns it off. A mapping that names no value of an `Observation` leaves the values out
+   by its author's choice, and FerroBRIDGE does not refuse for it.
+7. The Bundle's entries go through the ingest service as one transaction. The
    programs are selected as the facade selects them, and the subject is read
    from the `Patient` entry's first identifier. Each composition's
    `FEEDER_AUDIT` names where it came from: the sending application (MSH-3)
@@ -357,7 +376,7 @@ accepts again; it never stops the bridge.
    `device_identifier_issuer`, and the device is the originating system. The
    device's identifier is a composer identifier issued by
    `device_identifier_issuer`.
-6. The acknowledgment is sent once the ingest settled, so `AA` means the CDR
+8. The acknowledgment is sent once the ingest settled, so `AA` means the CDR
    holds the message's compositions.
 
 ## Corrections to the guide
@@ -454,6 +473,7 @@ The structure corrections built into the bridge:
 | `datatype-pl-to-location` | override | Links the six Locations of a PL (bed, room, point of care, floor, building, facility) into one `partOf` chain in the order the guide's PL.10 rows give the finest level, where the guide's `partOf` rows disagree with it and the building's names itself; writes the point of care's `mode` and `physicalType` (`wa`, the code the guide repository's MDM^T02 sample gives PL.1) at elements Location has; names the point of care and the building in the PL.10 rows as their second set does; and writes PL.9 into the finest valued level (#342, #332) |
 | `segment-msh-to-messageheader` | override | With both MSH-3 and MSH-24 valued, MSH-3 names the source and MSH-24 gives its endpoint; with one of them empty, the other runs as the guide writes it (#311) |
 | `segment-orc-to-diagnosticreport` | override | Writes ORC-2 into `basedOn.identifier` (R4 `Reference.identifier`), where the guide writes `basedOn(ServiceRequest)` with no map to fill it (#336) |
+| `segment-obr-to-diagnosticreport` | override | Runs the rows of OBR-2 and OBR-3 when the ORC of the same order does not value the number (HL7 v2.5.1 §4.5.3.3). The guide gates them on a narrative condition, which no machine evaluates, so a report without an ORC had no order number (#3052) |
 | `segment-obx-to-observation`, `segment-obx-component-to-observation` | override | Run the row of an OBX-5 of type `ST`, `FT` or `TX` into `valueString`. The guide puts a remark on markup beside its condition as a narrative condition, which no machine evaluates, so a result sent as text had no value (#3050) |
 | `segment-sch-to-appointment` | override | Writes SCH-26 and SCH-27 into `basedOn[1].identifier` and `basedOn[2].identifier` for the same reason (#336) |
 | `segment-pid-to-appointment` | override | Writes PID-2, PID-3 and PID-4 into the identifier of the Appointment's patient references, so the message keeps one Patient where the guide's `(Patient)` rows would create one per row (#336) |
@@ -542,6 +562,7 @@ ERR-3 and the text in ERR-8.
 | A condition of the guide that stops the mapper, a Bundle with no `MessageHeader` | `AE` | `101` or `207` |
 | No program maps any entry, an entry that does not map, a second subject, a conflict with the identity map | `AE` | `207`, one per refused entry, naming its `fullUrl` |
 | The terminology server refused or did not answer a translation | `AR` | `207` |
+| The terminology server holds none of HL7's table maps, or has not said so yet | `AR` | `207` |
 | The CDR failed, was unreachable, timed out, or refused the bridge's credentials (`5xx`, `401`, `403`, `407`, `408`, `429`) | `AR` | `207` |
 
 An `AR` asks the sender to resend later; an `AE` says the message itself cannot

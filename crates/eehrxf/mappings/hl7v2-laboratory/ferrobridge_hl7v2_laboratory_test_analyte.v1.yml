@@ -188,6 +188,8 @@ mappings:
   # NOTE: the archetype on at0005: "The values have been specifically chosen to match those in the
   # HL7 FHIR Diagnostic report". R4 observation-status `preliminary` is "an initial or interim
   # observation: data may be incomplete or unverified", which is at0016 Partial, never at0017.
+  # The archetype calls at0017 "a sub-category of 'Partial'" and at0021 "a sub-category of
+  # 'Amended'", so those two only go out.
   - name: "status"
     with:
       fhir: "$resource"
@@ -235,6 +237,26 @@ mappings:
           targetAttribute: "status"
           operator: "one of"
           criteria: "preliminary"
+      - name: "verifiedEarly"
+        unidirectional: "openehr->fhir"
+        fhir:
+          - path: "status"
+            value: "preliminary"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "at0017"
+      - name: "appended"
+        unidirectional: "openehr->fhir"
+        fhir:
+          - path: "status"
+            value: "amended"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "at0021"
       - name: "final"
         fhir:
           - path: "status"

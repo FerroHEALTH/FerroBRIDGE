@@ -24,6 +24,7 @@ mod grouping;
 mod map;
 mod parse;
 mod refusals;
+mod report;
 mod sender;
 mod supplement;
 mod support;
