@@ -348,7 +348,8 @@ export const nl: ConsoleMessages = {
             confirm: 'Afwijzen',
         },
         moving: {
-            title: (count: number) => (count === 1 ? 'Deze compositie verplaatsen?' : `${count} composities verplaatsen?`),
+            title: (count: number) =>
+                count === 1 ? 'Deze compositie verplaatsen?' : `${count} composities verplaatsen?`,
             line: 'De bridge vraagt de patiëntindex opnieuw, legt de compositie vast in het dossier van de persoon bij wie ze hoort en verwijdert haar daarna in dit dossier. Het CDR bewaart de reden in beide.',
             confirm: 'Verplaatsen',
         },

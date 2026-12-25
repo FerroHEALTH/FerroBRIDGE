@@ -79,7 +79,8 @@ export default function FailuresShow({
     const f = m.failures;
     const format = useFormat();
     const [open, setOpen] = useState<'retry' | 'move' | 'assign' | 'dismiss' | null>(null);
-    const toggle = (action: 'retry' | 'move' | 'assign' | 'dismiss') => (next: boolean) => setOpen(next ? action : null);
+    const toggle = (action: 'retry' | 'move' | 'assign' | 'dismiss') => (next: boolean) =>
+        setOpen(next ? action : null);
     const label = failureLabel(failure.id);
     setLayoutProps({ crumbs: [{ title: f.title, href: '/failures' }, { title: label }] });
     const lane = f.lanes[failure.lane];
