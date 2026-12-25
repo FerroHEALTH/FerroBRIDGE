@@ -1,0 +1,431 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+#
+# FerroBRIDGE with the servers it stands between, on one machine: an overlay of
+# compose.yaml that shows an HL7 v2 message ending in the patient's record. The
+# page that walks through it is
+# https://ferrobridge.eu/docs/tutorials/first-hl7v2-message.html
+#
+#   export COMPOSE_FILE=compose.yaml:compose.quickstart.yaml
+#   docker compose up --wait
+#   docker compose exec -T sender send < registration.hl7
+#   docker compose exec -T sender send < laboratory.hl7
+#
+# FOR A DEMO AND NO REAL PATIENT. It has no TLS, FerroEHR asks nobody to sign
+# in, the one user is demo with the password demo, and the issuer signs a token
+# for whoever asks. To install FerroBRIDGE beside servers of your own, use
+# compose.yaml alone, with compose.caddy.yaml in front.
+#
+# WHAT RUNS. The released images of FerroEHR (the openEHR CDR), FerroPIX (the
+# patient index) and FerroTERM (the terminology server, with HL7's version 2
+# tables and their maps to FHIR in its image), and a development token issuer,
+# through which the bridge signs in at FerroPIX. e2e/family/compose.yaml pins
+# the same images, which scripts/quickstart/hl7v2.sh holds.
+#
+# ONE NETWORK NAMESPACE, the issuer's: a product takes a plain http issuer on
+# localhost alone (RFC 8414 §2), and no database and no HL7 v2 port is
+# reachable from outside. The databases listen on its loopback and take no
+# password. Published, on loopback:
+#
+#   127.0.0.1:8080  FerroBRIDGE      127.0.0.1:8081  FerroEHR
+#
+# FERROBRIDGE_PORT and FERROEHR_PORT move them.
+#
+# The state store, its certificate and its keys are those of compose.yaml.
+# `docker compose down --volumes` removes everything.
+
+name: ferrobridge
+
+x-hardened: &hardened
+  network_mode: service:issuer
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp
+
+x-postgres-image: &postgres-image postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60
+
+services:
+  # A development OpenID Provider: it signs a client credentials token for any
+  # client, under its own name.
+  issuer:
+    image: ghcr.io/navikt/mock-oauth2-server:6.1.5@sha256:d88e445d55c4ff6eed59b02d86adfece47d985233b1616fb712669b98328c8a2
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${FERROBRIDGE_PORT:-8080}:8080"
+      - "127.0.0.1:${FERROEHR_PORT:-8081}:8081"
+    environment:
+      SERVER_PORT: "8180"
+      # `$$` is a literal `$` to compose.
+      JSON_CONFIG: >-
+        {"tokenCallbacks":[{"issuerId":"quickstart","requestMappings":[
+        {"requestParam":"grant_type","match":"client_credentials","typeHeader":"at+jwt",
+        "claims":{"sub":"$${clientId}","client_id":"$${clientId}",
+        "aud":["http://localhost:8070/fhir"],"scope":"$${scope}"}}]}]}
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+
+  # Waits for the issuer, whose image has no health check.
+  issuer-ready:
+    image: *postgres-image
+    network_mode: service:issuer
+    restart: "no"
+    entrypoint:
+      - bash
+      - -c
+      - for i in $$(seq 60); do (exec 3<>/dev/tcp/127.0.0.1/8180) 2>/dev/null && exit 0; sleep 1; done; exit 1
+    depends_on:
+      issuer: { condition: service_started }
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  ferroehr-postgres:
+    image: ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc16@sha256:5818742015f8a7e4bbc179ced666645ca447b64c372756777df68f5feef2196b
+    network_mode: service:issuer
+    restart: unless-stopped
+    command: [postgres, -c, listen_addresses=127.0.0.1]
+    environment:
+      PGPORT: "5401"
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - ferroehr-data:/var/lib/postgresql
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -p, "5401", -U, ferroehr, -d, ferroehr]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 10s
+
+  ferroehr:
+    <<: *hardened
+    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc16@sha256:69e432aed6a3d1ca4554b23a0d9affe6dfe5b8d76d39df1c0b70bd3e4b640e9b
+    depends_on:
+      ferroehr-postgres: { condition: service_healthy }
+    environment:
+      FERROEHR__SERVER__LISTEN: 0.0.0.0:8081
+      FERROEHR__DATABASE__URL: postgres://ferroehr@127.0.0.1:5401/ferroehr?sslmode=disable
+      FERROEHR__AUTH__ENABLED: "false"
+      FERROEHR__RECORD__SUBJECT_INDEX: local
+      FERROEHR__USAGE_REPORT__ENABLED: ${FERROBRIDGE__USAGE_REPORT__ENABLED:-true}
+    healthcheck:
+      test: [CMD, /usr/local/bin/ferroehr, healthcheck]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 10s
+
+  # One shot: the key FerroPIX seals its identifiers with, made once, and the
+  # file its database URL is read from.
+  ferropix-key:
+    image: *postgres-image
+    network_mode: none
+    restart: "no"
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        umask 077;
+        [ -s /key/data-key ] || openssl rand -base64 32 > /key/data-key;
+        printf '%s' 'postgres://ferropix@127.0.0.1:5403/ferropix?sslmode=disable' > /key/db-url;
+        chown 65532:65532 /key /key/data-key /key/db-url
+    volumes:
+      - ferropix-key:/key
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt:
+      - no-new-privileges:true
+
+  ferropix-postgres:
+    image: *postgres-image
+    network_mode: service:issuer
+    restart: unless-stopped
+    command: [postgres, -c, listen_addresses=127.0.0.1]
+    environment:
+      PGPORT: "5403"
+      POSTGRES_HOST_AUTH_METHOD: trust
+    configs:
+      - source: ferropix-role
+        target: /docker-entrypoint-initdb.d/10-ferropix-role.sql
+    volumes:
+      - ferropix-data:/var/lib/postgresql
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -p, "5403", -U, ferropix, -d, ferropix]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 10s
+
+  ferropix:
+    <<: *hardened
+    image: ghcr.io/ferrohealth/ferropix:0.0.71@sha256:659df7556e1de5378a772896eb10d3539e5a81f689b32a8ba3280d05d67a06a7
+    depends_on:
+      issuer-ready: { condition: service_completed_successfully }
+      ferropix-key: { condition: service_completed_successfully }
+      ferropix-postgres: { condition: service_healthy }
+    environment:
+      FERROPIX_CONFIG: /etc/ferropix/ferropix.toml
+      FERROPIX__SERVER__LISTEN: 127.0.0.1:8070
+      FERROPIX__USAGE_REPORT__ENABLED: ${FERROBRIDGE__USAGE_REPORT__ENABLED:-true}
+    configs:
+      - source: ferropix-toml
+        target: /etc/ferropix/ferropix.toml
+    volumes:
+      - ferropix-key:/run/ferropix:ro
+      - ferropix-state:/var/lib/ferropix
+    healthcheck:
+      test: [CMD, /usr/local/bin/ferropix, healthcheck]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 10s
+
+  ferroterm:
+    <<: *hardened
+    image: ghcr.io/ferrohealth/ferroterm:0.8.4@sha256:41b6b82c01e1e11b74c0c3ce2dfd366dbbb6f7a559937e13458cb44685d9b399
+    depends_on:
+      issuer: { condition: service_started }
+    environment:
+      FERROTERM__SERVER__LISTEN: 127.0.0.1:8083
+      # HL7's version 2 tables and their maps to FHIR, which the image carries.
+      FERROTERM__TERMINOLOGY__CODE_SYSTEMS: /usr/share/ferroterm/hl7v2
+      FERROTERM__USAGE_REPORT__ENABLED: ${FERROBRIDGE__USAGE_REPORT__ENABLED:-true}
+    healthcheck:
+      test: [CMD, /usr/local/bin/ferroterm, healthcheck]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 10s
+
+  # The bridge of compose.yaml, in the issuer's namespace, with a configuration
+  # of its own. No secret file is needed.
+  ferrobridge:
+    network_mode: service:issuer
+    ports: !reset []
+    secrets: !reset []
+    # Compose writes an inline config into a writable root alone.
+    read_only: false
+    depends_on:
+      issuer-ready: { condition: service_completed_successfully }
+      ferroehr: { condition: service_healthy }
+      ferropix: { condition: service_healthy }
+      ferroterm: { condition: service_healthy }
+      state: { condition: service_healthy }
+    environment:
+      FERROBRIDGE_CONFIG: /quickstart.toml
+    configs:
+      - source: ferrobridge-toml
+        target: /quickstart.toml
+
+  state:
+    profiles: !reset []
+  state-tls:
+    profiles: !reset []
+  state-keys:
+    profiles: !reset []
+
+  # One shot: names the hospital as a sender of HL7 v2 messages, over the
+  # operator API. The bridge answers 409 to a name it has.
+  sender-setup:
+    image: *postgres-image
+    network_mode: service:issuer
+    restart: "no"
+    entrypoint: [bash, /sender-setup.sh]
+    depends_on:
+      ferrobridge: { condition: service_healthy }
+    configs:
+      - source: sender-setup-sh
+        target: /sender-setup.sh
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  # The hospital's system: `docker compose exec -T sender send < FILE` sends a
+  # message over MLLP and prints the answer.
+  sender:
+    image: *postgres-image
+    network_mode: service:issuer
+    restart: unless-stopped
+    entrypoint: [sleep, infinity]
+    init: true
+    depends_on:
+      sender-setup: { condition: service_completed_successfully }
+    configs:
+      - source: send-sh
+        target: /usr/local/bin/send
+        mode: 0555
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+configs:
+  ferropix-role:
+    content: |
+      -- FerroPIX refuses to connect as a superuser.
+      CREATE ROLE ferropix LOGIN;
+      CREATE DATABASE ferropix OWNER ferropix;
+
+  # Every OID lies under 2.999, the arc reserved for examples.
+  ferropix-toml:
+    content: |
+      profile = "production"
+      public_base_url = "http://localhost:8070"
+
+      [db]
+      url_file = "/run/ferropix/db-url"
+      data_key_file = "/run/ferropix/data-key"
+
+      [auth.issuer.quickstart]
+      issuer = "http://localhost:8180/quickstart"
+      audience = ["http://localhost:8070/fhir"]
+
+      [[trust.issuer]]
+      issuer = "quickstart"
+      clients = ["ferrobridge"]
+
+      [[domain]]
+      system = "urn:oid:2.999.1.1"
+      name = "Example hospital"
+      kind = "local"
+      identifier_type = "PI"
+      source_client_id = "ferrobridge"
+
+      [[pseudonym_domain]]
+      namespace = "urn:oid:2.999.30"
+      name = "Example hospital record pseudonyms"
+      consumer_client_ids = ["ferrobridge"]
+
+  ferrobridge-toml:
+    content: |
+      [cdr.endpoint]
+      url = "http://localhost:8081/ferroehr/rest/openehr/v1"
+
+      [terminology.endpoint]
+      url = "http://localhost:8083/r4"
+
+      # No `shipped` here: with HL7 v2 on, every set for its messages runs. Once
+      # you name a set, only those you name run, so to write single FHIR
+      # resources too, name annex-x and every set that begins with hl7v2-.
+      [mappings]
+      store_templates = true
+
+      [operations]
+      enabled = false
+
+      [identity_source]
+      endpoint.url = "http://localhost:8070/fhir"
+      pseudonym_domain = "urn:oid:2.999.30"
+      source_domains = ["urn:oid:2.999.1.1"]
+
+      [identity_source.endpoint.credentials.oauth]
+      issuer = "http://localhost:8180/quickstart"
+      client_id = "ferrobridge"
+      client_secret = "quickstart"
+      scope = "system/Patient.cruds"
+
+      [facade]
+      enabled = true
+      base_url = "http://localhost:8080/fhir"
+      ehr_policy = "create_on_first_write"
+      composition_language = "en"
+      composition_territory = "NL"
+
+      [facade.custodian]
+      name = "Example hospital"
+      identifier_system = "urn:oid:2.999.7.1"
+      identifier_value = "EXAMPLE"
+
+      [auth.issuer.quickstart]
+      issuer = "http://localhost:8180/quickstart"
+
+      # The person at the keyboard: demo, with the password demo.
+      [[auth.basic.users]]
+      user = "demo"
+      password_hash = "$$argon2id$$v=19$$m=19456,t=2,p=1$$cXVpY2tzdGFydC1kZW1vMQ$$1xuF3lT1crku/c/PmzxHzUIYo1FO9ziLXzriLKQItyg"
+
+      [basic_grants.demo]
+      scopes = ["user/*.rs", "__ferrobridge.operator"]
+
+      [operator]
+      enabled = true
+
+      [state]
+      url_file = "/run/state/url"
+
+      [state.seal]
+      lookup_key_file = "/run/state/lookup_key"
+
+      [[state.seal.keys]]
+      id = "first"
+      key_file = "/run/state/seal_key"
+
+      [[state.numbers.keys]]
+      id = "first"
+      key_file = "/run/state/numbers_key"
+
+      [inbound]
+      enabled = true
+
+      [hl7v2]
+      enabled = true
+
+      [hl7v2.plain]
+      bind = "127.0.0.1:2576"
+
+  sender-setup-sh:
+    content: |
+      # SPDX-FileCopyrightText: Cadasto B.V.
+      # SPDX-License-Identifier: BUSL-1.1
+      set -euo pipefail
+      body='{
+        "name": "example-hospital", "kind": "mllp", "enabled": true,
+        "document": {
+          "routes": [
+            { "sending_application": "ADT", "sending_facility": "EXAMPLE", "source_cidrs": ["127.0.0.1/32"] },
+            { "sending_application": "LAB", "sending_facility": "EXAMPLE", "source_cidrs": ["127.0.0.1/32"] }
+          ],
+          "patient_domains": ["urn:oid:2.999.1.1"],
+          "facility_identifier_issuer": "urn:oid:2.999.7.1"
+        }
+      }'
+      exec 3<>/dev/tcp/127.0.0.1/8080
+      printf 'POST /operator/sources HTTP/1.1\r\nHost: localhost:8080\r\nConnection: close\r\nAuthorization: Basic %s\r\nFerrobridge-Reason: the hospital of the quickstart\r\nContent-Type: application/json\r\nContent-Length: %s\r\n\r\n%s' \
+        "$$(printf demo:demo | base64)" "$${#body}" "$$body" >&3
+      answer="$$(cat <&3)"
+      case "$$answer" in
+        'HTTP/1.1 201'* | 'HTTP/1.1 409'*) echo "the hospital is a sender" ;;
+        *) echo "$$answer" >&2; exit 1 ;;
+      esac
+
+  send-sh:
+    content: |
+      #!/bin/bash
+      # SPDX-FileCopyrightText: Cadasto B.V.
+      # SPDX-License-Identifier: BUSL-1.1
+      #
+      # Sends the message on standard input over MLLP (HL7 v2 Transport
+      # Specification: MLLP, Release 1) and prints the answer. A segment ends
+      # in a carriage return, which a text file has as a line feed.
+      set -euo pipefail
+      exec 3<>/dev/tcp/127.0.0.1/2576
+      { printf '\x0b'; tr '\n' '\r'; printf '\x1c\r'; } >&3
+      IFS= read -r -d $$'\x1c' -t 60 answer <&3 || { echo "no answer" >&2; exit 1; }
+      tr -d '\013' <<< "$$answer" | tr '\r' '\n'
+      # MSA-1: AA is stored; AE and AR are not.
+      [[ "$$answer" == *"MSA|AA|"* ]]
+
+volumes:
+  ferroehr-data:
+  ferropix-data:
+  ferropix-key:
+  ferropix-state:

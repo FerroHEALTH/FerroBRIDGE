@@ -278,21 +278,22 @@ jobs:
               ;;
           esac
 
-      # The quickstart compose file rides along as a release asset with its
-      # SHA-256 in sha256sum form: one self-contained file that pulls the image
-      # this tag publishes and mounts nothing from the repository, so a
-      # downloader never clones it (#1874).
-      - name: Attach the quickstart and its Caddy overlay
+      # The compose files and the quickstart's two messages ride along as release
+      # assets, each with its SHA-256 in sha256sum form. They pull the image this
+      # tag publishes and mount nothing from the repository, so a downloader
+      # never clones it (#1874).
+      - name: Attach the quickstart and its overlays
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
         run: |
           set -euo pipefail
-          for file in compose.yaml compose.caddy.yaml Caddyfile; do
-            sha256sum "$file" > "$file.sha256sum"
-          done
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
-            compose.yaml compose.yaml.sha256sum compose.caddy.yaml compose.caddy.yaml.sha256sum Caddyfile Caddyfile.sha256sum
+          mkdir quickstart
+          cp compose.yaml compose.quickstart.yaml compose.caddy.yaml Caddyfile \
+            e2e/family/messages/registration.hl7 e2e/family/messages/laboratory.hl7 quickstart/
+          cd quickstart
+          for file in *; do sha256sum "$file" > "$file.sha256sum"; done
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber ./*
 
       # The EHR system's information sheet and instructions for use accompany
       # every release free of charge (EHDS Art. 30(1)(d)): the FerroHEALTH
@@ -618,8 +619,10 @@ jobs:
                 || missing="$missing ferrobridge-console-${TAG}-${target}${suffix}"
             done
           done < <(printf '%s' "$CONSOLE_TARGETS" | jq -r '.include[].target')
-          for asset in compose.yaml compose.yaml.sha256sum compose.caddy.yaml compose.caddy.yaml.sha256sum Caddyfile Caddyfile.sha256sum; do
-            printf '%s\n' "$assets" | grep -Fxq "$asset" || missing="$missing $asset"
+          for file in compose.yaml compose.quickstart.yaml compose.caddy.yaml Caddyfile registration.hl7 laboratory.hl7; do
+            for asset in "$file" "$file.sha256sum"; do
+              printf '%s\n' "$assets" | grep -Fxq "$asset" || missing="$missing $asset"
+            done
           done
           for page in information-sheet instructions-for-use; do
             printf '%s\n' "$assets" | grep -Fxq "ferrobridge-${TAG}-${page}.md" || missing="$missing ferrobridge-${TAG}-${page}.md"
