@@ -216,20 +216,6 @@ fetch_packages() {
   )" >>"$WORK/bridge.env"
 }
 
-# The FHIR packages a patient summary is validated over, as the product's own
-# compose.yaml pins and fetches them; the bridge gets their paths.
-fetch_packages() {
-  local -a product=(docker compose -p ferrobridge-family-packages -f "$root/compose.yaml" --profile summary)
-  mkdir -p "$WORK/packages"
-  "${product[@]}" run --rm --no-deps --user "$(id -u):$(id -g)" -v "$WORK/packages:/packages" fhir-packages ||
-    fail "the FHIR packages were not fetched"
-  "${product[@]}" down -v >/dev/null 2>&1 || true
-  printf 'FERROBRIDGE__FACADE__PACKAGES=%s\n' "$(
-    find "$WORK/packages" -name '*.tgz' -exec basename {} \; | sort |
-      jq -Rnc '[inputs | "/var/lib/ferrobridge/packages/" + .]'
-  )" >>"$WORK/bridge.env"
-}
-
 # FerroEHR's first administrator: the operator admits the hospital's staff
 # system, which provisions the administrator over SCIM (RFC 7644).
 provision_admin() {
