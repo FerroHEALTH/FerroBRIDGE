@@ -47,10 +47,15 @@ mappings:
 
         # NOTE: R4 diagnostic-report-status: `final` is "complete and verified by an authorized person",
         # which the archetype's "Overall clinical interpretation" (at0130) records.
+        # Coming in, `final` is held by the interpretation stored with it.
         - name: "interpreted"
-          unidirectional: "openEHR->fhir"
           with:
             fhir: "$resource"
+          fhirCondition:
+            targetRoot: "$resource"
+            targetAttribute: "status"
+            operator: "one of"
+            criteria: "final"
           openehrCondition:
             targetRoot: "$archetype"
             targetAttribute: "data[at0001]/events[at0002]/data[at0003]/items[at0130]"
@@ -60,6 +65,10 @@ mappings:
               fhir:
                 - path: "status"
                   value: "final"
+              fhirCondition:
+                targetRoot: "$resource"
+                targetAttribute: "conclusion"
+                operator: "not empty"
 
         # NOTE: R4 diagnostic-report-status: `unknown` where the source system "does not know which of
         # the status values currently applies"; nothing says who has seen these measurements.
@@ -91,16 +100,31 @@ mappings:
               - "data[at0001]/events[at0002]/data[at0003]/items[at0156]"
               - "data[at0001]/events[at0002]/data[at0003]/items[at0055]"
               - "data[at0001]/events[at0002]/data[at0003]/items[at0013]"
+              - "data[at0001]/events[at0002]/data[at0003]/items[at0101]"
+              - "data[at0001]/events[at0002]/state[at0031]/items[at0098]"
+              - "protocol[at0029]/items[at0192]"
+              - "protocol[at0029]/items[at0199]"
             operator: "not empty"
           manual:
-            - name: "measurements"
+            - name: "more"
               fhir:
                 - path: "status"
                   value: "additional"
                 - path: "div"
-                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The record holds measurements of this spirometry that this report does not show.</p></div>"
+                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The record holds more about this spirometry, such as measurements, remarks or how it was done, that this report does not show.</p></div>"
 
         - name: "conclusion"
           with:
             fhir: "conclusion"
             openehr: "data[at0003]/items[at0130]"
+          # NOTE: R4 diagnostic-report-status: these four alone follow a report "verified by an authorized
+          # person"; the archetype holds no status, so any other conclusion would be read as a verified one.
+          fhirCondition:
+            targetRoot: "$resource"
+            targetAttribute: "status"
+            operator: "one of"
+            criteria:
+              - "final"
+              - "amended"
+              - "corrected"
+              - "appended"

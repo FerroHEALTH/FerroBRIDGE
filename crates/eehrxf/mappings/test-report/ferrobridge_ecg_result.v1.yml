@@ -48,10 +48,15 @@ mappings:
 
         # NOTE: R4 diagnostic-report-status: `final` is "complete and verified by an authorized person",
         # which the archetype's "Narrative synthesis" (at0089) or "overall clinical meaning" (at0081) records.
+        # Coming in, `final` is held by the conclusion or the diagnosis stored with it.
         - name: "judged"
-          unidirectional: "openEHR->fhir"
           with:
             fhir: "$resource"
+          fhirCondition:
+            targetRoot: "$resource"
+            targetAttribute: "status"
+            operator: "one of"
+            criteria: "final"
           openehrCondition:
             targetRoot: "$archetype"
             targetAttributes:
@@ -63,6 +68,12 @@ mappings:
               fhir:
                 - path: "status"
                   value: "final"
+              fhirCondition:
+                targetRoot: "$resource"
+                targetAttributes:
+                  - "conclusion"
+                  - "conclusionCode"
+                operator: "not empty"
 
         # NOTE: R4 diagnostic-report-status: data in a `partial` report "may be incomplete or unverified",
         # where `preliminary` holds "Verified early results"; no person has verified what a device says.
@@ -115,19 +126,36 @@ mappings:
               - "data[at0001]/events[at0002]/data[at0005]/items[at0022]"
               - "data[at0001]/events[at0002]/data[at0005]/items[at0027]"
               - "data[at0001]/events[at0002]/data[at0005]/items[at0101]"
+              - "data[at0001]/events[at0002]/data[at0005]/items[at0090]"
+              - "data[at0001]/events[at0002]/data[at0005]/items[at0096]"
+              - "data[at0001]/events[at0002]/state[at0077]/items[at0079]"
+              - "data[at0001]/events[at0002]/state[at0077]/items[at0116]"
+              - "protocol[at0003]/items[at0102]"
+              - "protocol[at0003]/items[at0095]"
             operator: "not empty"
           manual:
-            - name: "measurements"
+            - name: "more"
               fhir:
                 - path: "status"
                   value: "additional"
                 - path: "div"
-                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The record holds measurements or findings of this ECG that this report does not show.</p></div>"
+                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The record holds more about this ECG, such as measurements, findings or remarks, that this report does not show.</p></div>"
 
         - name: "conclusion"
           with:
             fhir: "conclusion"
             openehr: "data[at0005]/items[at0089]"
+          # NOTE: R4 diagnostic-report-status: these four alone follow a report "verified by an authorized
+          # person"; the archetype holds no status, so any other conclusion would be read as a verified one.
+          fhirCondition:
+            targetRoot: "$resource"
+            targetAttribute: "status"
+            operator: "one of"
+            criteria:
+              - "final"
+              - "amended"
+              - "corrected"
+              - "appended"
 
         # NOTE: R4 DiagnosticReport.conclusionCode: "One or more codes that represent the summary
         # conclusion"; each ECG diagnosis is one.
@@ -135,11 +163,19 @@ mappings:
           with:
             fhir: "conclusionCode"
             openehr: "data[at0005]/items[at0081]"
+          fhirCondition:
+            targetRoot: "$resource"
+            targetAttribute: "status"
+            operator: "one of"
+            criteria:
+              - "final"
+              - "amended"
+              - "corrected"
+              - "appended"
 
         # The archetype on at0009: "Interpretative comment on this ECG result, originating from a device",
         # so it is a result of its own that says so and never the report's conclusion.
         - name: "deviceInterpretation"
-          unidirectional: "openEHR->fhir"
           with:
             fhir: "result"
             openehr: "data[at0005]/items[at0009]"
@@ -154,6 +190,7 @@ mappings:
                   mappings:
                     # NOTE: R4 observation-status: a `preliminary` observation "may be incomplete or unverified".
                     - name: "unverified"
+                      unidirectional: "openEHR->fhir"
                       with:
                         fhir: "$fhirRoot"
                       manual:
@@ -164,7 +201,18 @@ mappings:
                             - path: "code.text"
                               value: "Device interpretation"
 
+                    - name: "recorded"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "effective.as(DateTime)"
+                        openehr: "$archetype/data[at0001]/events[at0002]/time"
+
                     - name: "statement"
                       with:
                         fhir: "value.as(CodeableConcept)"
                         openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.text"
+                        operator: "one of"
+                        criteria: "Device interpretation"
