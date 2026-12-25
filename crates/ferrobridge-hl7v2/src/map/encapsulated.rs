@@ -192,54 +192,11 @@ fn unhex(data: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-/// Returns the plain text of `text`, whose formatting commands stand between
-/// `escape` characters.
-///
-/// HL7 v2.5.1 §2.7.6: `.br` begins a new line, `.sp` ends the line and skips
-/// lines, `.sk` skips spaces and `.ce` ends the line and centres the next. The
-/// commands that only say how a line looks have no form in a plain text.
-#[must_use]
-pub fn plain(text: &str, escape: char) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut parts = text.split(escape);
-    out.push_str(parts.next().unwrap_or_default());
-    while let Some(command) = parts.next() {
-        let count = |name: &str| {
-            let given = command.strip_prefix(name)?.trim();
-            if given.is_empty() {
-                return Some(1);
-            }
-            given.trim_start_matches('+').parse::<u16>().ok()
-        };
-        if command == ".br" || command == ".ce" {
-            out.push('\n');
-        } else if let Some(lines) = count(".sp") {
-            out.extend(core::iter::repeat_n('\n', usize::from(lines).max(1)));
-        } else if let Some(spaces) = count(".sk") {
-            out.extend(core::iter::repeat_n(' ', usize::from(spaces)));
-        } else if !formats(command) {
-            // The character stands for itself: no command opens here.
-            out.push(escape);
-            out.push_str(command);
-            continue;
-        }
-        out.push_str(parts.next().unwrap_or_default());
-    }
-    out
-}
-
-/// Whether `command` only says how a line looks.
-fn formats(command: &str) -> bool {
-    matches!(command, "H" | "N" | ".fi" | ".nf")
-        || command.starts_with(".in")
-        || command.starts_with(".ti")
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{MediaTypes, media_type, plain, unhex};
+    use super::{MediaTypes, media_type, unhex};
 
     #[test]
     fn a_site_names_the_type_of_what_its_sender_writes() {
@@ -281,18 +238,5 @@ mod tests {
         assert_eq!(unhex("2550 4446").as_deref(), Some(&b"%PDF"[..]));
         assert_eq!(unhex("255"), None);
         assert_eq!(unhex("25GG"), None);
-    }
-
-    #[test]
-    fn a_formatted_text_keeps_its_lines_and_loses_its_looks() {
-        // HL7 v2.5.1 §2.7.6.
-        assert_eq!(
-            plain("Seen today.\\.br\\No fever.", '\\'),
-            "Seen today.\nNo fever."
-        );
-        assert_eq!(plain("One\\.sp2\\Two", '\\'), "One\n\nTwo");
-        assert_eq!(plain("\\H\\Bold\\N\\ text", '\\'), "Bold text");
-        assert_eq!(plain("a\\.sk3\\b", '\\'), "a   b");
-        assert_eq!(plain("C:\\files", '\\'), "C:\\files");
     }
 }

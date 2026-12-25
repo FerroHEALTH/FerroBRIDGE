@@ -25,10 +25,11 @@ use std::sync::Arc;
 
 use fhir_types::codec::Value;
 
-use crate::map::encapsulated::{Encapsulated, plain};
+use crate::map::encapsulated::Encapsulated;
+use crate::map::run::text::line_of;
 use crate::map::run::{Base, Kept, Pending, Run, Slot};
 use crate::map::{Outcome, RowRef};
-use crate::parse::{Location, Repetition, Segment};
+use crate::parse::{Delimiters, Location, Repetition, Segment};
 
 /// The message structure whose OBX segments are a document (HL7 v2.5.1 §9.5.2).
 const STRUCTURE: &str = "MDM_T02";
@@ -356,18 +357,12 @@ impl Run<'_> {
             .resources
             .get(resource)
             .map_or_default(|document| document.full_url.clone());
-        let delimiters: Vec<char> = self
-            .parsed
-            .message()
-            .delimiters()
-            .encoding_characters()
-            .chars()
-            .collect();
+        let delimiters = self.parsed.message().delimiters();
         let mut parts: Vec<Part> = Vec::new();
         for (index, segment) in self.parsed.message().segments().iter().enumerate() {
             if segment.id() == "NTE" {
                 let at = self.parsed.location(index).with_field(3);
-                if let Some(note) = note(segment, at, &parts, &delimiters) {
+                if let Some(note) = note(segment, at, &parts, delimiters) {
                     parts.push(note);
                 }
                 continue;
@@ -404,10 +399,9 @@ impl Run<'_> {
                     }
                     continue;
                 }
-                let Some(line) = line(segment, value, &delimiters) else {
+                let Some(line) = line(segment, value, delimiters) else {
                     continue;
                 };
-                let line = read(&line, &delimiters);
                 if let Some(lines) = parts.last_mut().and_then(|part| part.under(&under)) {
                     lines.push(line);
                     self.joined
@@ -430,14 +424,14 @@ impl Run<'_> {
 
 /// The note `segment` writes on the last of `parts`, `None` for one on no block of
 /// the document or with no text.
-fn note(segment: &Segment, at: Location, parts: &[Part], delimiters: &[char]) -> Option<Part> {
+fn note(segment: &Segment, at: Location, parts: &[Part], delimiters: &Delimiters) -> Option<Part> {
     let on = parts.last()?;
     let lines: Vec<String> = segment
         .field(3)
         .filter(|text| text.is_valued())?
         .repetitions()
         .iter()
-        .map(|line| read(&whole(line, delimiters), delimiters))
+        .map(|line| line_of("FT", line, delimiters))
         .collect();
     Some(Part {
         title: on.title.clone(),
@@ -462,14 +456,14 @@ fn title(segment: &Segment) -> Option<String> {
 ///
 /// HL7 v2.5.1 §9.3 lets a document hold coded and numeric blocks beside its text.
 /// A coded one is its text, a number has its unit from OBX-6.
-fn line(segment: &Segment, value: &Repetition, delimiters: &[char]) -> Option<String> {
+fn line(segment: &Segment, value: &Repetition, delimiters: &Delimiters) -> Option<String> {
     let part = |position: usize| {
         value
             .component(position)
             .and_then(|component| component.subcomponent(1))
     };
     match segment.text(2)? {
-        "TX" | "FT" | "ST" => Some(whole(value, delimiters)),
+        kind @ ("TX" | "FT" | "ST") => Some(line_of(kind, value, delimiters)),
         "CE" | "CWE" | "CNE" | "CF" => [2, 9, 1].into_iter().find_map(part).map(String::from),
         "NM" => {
             let unit = segment
@@ -480,24 +474,4 @@ fn line(segment: &Segment, value: &Repetition, delimiters: &[char]) -> Option<St
         }
         _ => None,
     }
-}
-
-/// The plain text of `line`, its formatting commands read.
-fn read(line: &str, delimiters: &[char]) -> String {
-    delimiters
-        .get(2)
-        .map_or_else(|| String::from(line), |escape| plain(line, *escape))
-}
-
-/// The text of a value whose type has no components, put together again where the
-/// sender left a delimiter in it unescaped. `delimiters` are the encoding
-/// characters of MSH-2, in their order.
-fn whole(value: &Repetition, delimiters: &[char]) -> String {
-    let joint = |position: usize| delimiters.get(position).map_or_default(ToString::to_string);
-    let components: Vec<String> = value
-        .components()
-        .iter()
-        .map(|component| component.subcomponents().join(&joint(3)))
-        .collect();
-    components.join(&joint(0))
 }

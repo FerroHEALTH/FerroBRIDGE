@@ -86,7 +86,7 @@ impl<'a> Run<'a> {
 }
 
 /// Returns the text of `line`, of the type `kind`.
-fn line_of(kind: &str, line: &Repetition, delimiters: &Delimiters) -> String {
+pub(super) fn line_of(kind: &str, line: &Repetition, delimiters: &Delimiters) -> String {
     if kind == FORMATTED {
         formatted(line, delimiters.subcomponent, delimiters.escape)
     } else {
@@ -275,6 +275,19 @@ mod tests {
             assert_eq!(holds_all("TX", line, '\\', held), whole, "{held:?}");
         }
         assert!(holds_all("NM", line, '\\', ""), "a number is no text");
+    }
+
+    #[test]
+    fn a_formatted_text_keeps_its_lines_and_loses_its_looks() {
+        // HL7 v2.5.1 §2.7.6.
+        assert_eq!(
+            commands("Seen today.\\.br\\No fever.", '\\'),
+            "Seen today.\nNo fever."
+        );
+        assert_eq!(commands("One\\.sp2\\Two", '\\'), "One\n\nTwo");
+        assert_eq!(commands("\\H\\Bold\\N\\ text", '\\'), "Bold text");
+        assert_eq!(commands("a\\.sk3\\b", '\\'), "a   b");
+        assert_eq!(commands("C:\\files", '\\'), "C:\\files");
     }
 
     #[test]
