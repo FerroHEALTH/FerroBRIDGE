@@ -69,7 +69,7 @@ mappings:
         - "no-known-environmental-allergies"
         - "no-known-food-allergies"
 
-  - name: "activeInactive"| inactive only) and is dropped
+  - name: "activeInactive"
     with:
       fhir: "$resource.clinicalStatus"
       openehr: "$archetype"
