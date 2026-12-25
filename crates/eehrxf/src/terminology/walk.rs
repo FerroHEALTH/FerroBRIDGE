@@ -52,14 +52,6 @@ pub(crate) struct Occurrence<'d> {
     pub(crate) value: Coded<'d>,
 }
 
-/// An element the R4 table does not describe, at the location it names.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{location} is an element the R4 element table does not describe")]
-pub(crate) struct Unwalkable {
-    /// The element path.
-    pub(crate) location: String,
-}
-
 /// Returns every coded element of `resource`, found at `location`, and of
 /// the resources it carries when `nested`.
 pub(crate) fn coded<'d>(

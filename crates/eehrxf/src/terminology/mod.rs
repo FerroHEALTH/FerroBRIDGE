@@ -383,8 +383,9 @@ impl Terminology {
             })
     }
 
-    /// Returns the address of the one code system the server registers under
-    /// `name`, a short name such as an openEHR terminology id.
+    /// Returns the address of the code system `name` names, a short name such
+    /// as an openEHR terminology id: the one a published text gives
+    /// ([`system::known`]), or else the one the server registers for it.
     ///
     /// `None` is a name with no address: no server is configured, none is
     /// registered, or several are and the name does not say which. `local` is
@@ -394,6 +395,9 @@ impl Terminology {
     ///
     /// The server's [`TerminologyError`] for a call that gives no answer.
     pub async fn system_named(&self, name: &str) -> Result<Option<String>, TerminologyError> {
+        if let Some(uri) = system::known(name) {
+            return Ok(Some(uri));
+        }
         let Some(server) = self.server.as_deref().filter(|_| name != "local") else {
             return Ok(None);
         };
@@ -417,6 +421,15 @@ impl Terminology {
         let server = self.ask(Operation::ValidateCode)?;
         server.validate_code(value_set, concept).await
     }
+}
+
+/// An element the R4 element table does not describe, at the location it
+/// names.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{location} is an element the R4 element table does not describe")]
+pub struct Unwalkable {
+    /// The element path.
+    pub location: String,
 }
 
 /// A concept a value set is asked about.

@@ -60,6 +60,7 @@ use crate::terminology::Candidate;
 use crate::terminology::Terminology;
 use crate::terminology::TerminologyError;
 use crate::terminology::Translated;
+use crate::terminology::Unwalkable;
 use crate::terminology::ehn;
 use crate::terminology::system;
 use crate::terminology::walk;
@@ -468,7 +469,7 @@ impl<'t> Translator<'t> {
     /// is a name the address the server registers for it, and answers whether
     /// any changed.
     async fn address(&mut self, object: &mut Object, kind: &str) -> Result<bool, TranslationError> {
-        let unwalkable = |refused: walk::Unwalkable| TranslationError::Unwalkable {
+        let unwalkable = |refused: Unwalkable| TranslationError::Unwalkable {
             location: refused.location,
         };
         for name in system::names(object, kind).map_err(unwalkable)? {

@@ -436,7 +436,8 @@ pub(crate) async fn render(
     party: &CanonicalParty,
     version: &ObjectVersionId,
 ) -> Result<Object, Refused> {
-    let outcome = translator
+    let session = translator.session();
+    let outcome = session
         .run(Direction::ToFhir, |terminology| {
             crate::facade::engine::party_outbound(
                 loaded.program(),
@@ -455,6 +456,12 @@ pub(crate) async fn render(
                 .diagnosing("the party program produced no resource object"),
         ));
     };
+    crate::facade::handlers::complete::address(
+        &session,
+        &mut resource,
+        loaded.program().resource().as_str(),
+    )
+    .await?;
     stamp(&mut resource, version);
     claim(&mut resource, loaded.program().profile().url().as_str());
     Ok(resource)

@@ -42,11 +42,11 @@ use openehr_base::v1_3::base_types::identification::archetype_id::ArchetypeId;
 use openehr_base::v1_3::base_types::identification::lexical::IdError;
 use url::Url;
 
+use crate::terminology::Unwalkable;
 use crate::terminology::ehn;
 use crate::terminology::walk;
 use crate::terminology::walk::Coded;
 use crate::terminology::walk::Step;
-use crate::terminology::walk::Unwalkable;
 
 /// The base of the system URI of each archetype's local terminology, which
 /// the archetype id completes.
@@ -189,8 +189,8 @@ fn is_digits(text: &str) -> bool {
 }
 
 /// Returns the system URI [`OPENEHR_NAMES`] gives the terminology `name`.
-#[cfg(feature = "openehr")]
-pub(crate) fn known(name: &str) -> Option<String> {
+#[must_use]
+pub fn known(name: &str) -> Option<String> {
     OPENEHR_NAMES
         .iter()
         .find(|(held, _)| *held == name)
@@ -203,7 +203,7 @@ pub(crate) fn known(name: &str) -> Option<String> {
 /// # Errors
 ///
 /// [`Unwalkable`] for an element the R4 element table does not describe.
-pub(crate) fn names(resource: &mut Object, kind: &str) -> Result<BTreeSet<String>, Unwalkable> {
+pub fn names(resource: &mut Object, kind: &str) -> Result<BTreeSet<String>, Unwalkable> {
     let mut names = BTreeSet::new();
     each_coding(resource, kind, |coding| {
         if let Some(Value::String(system)) = coding.get("system")
@@ -228,7 +228,7 @@ pub(crate) fn names(resource: &mut Object, kind: &str) -> Result<BTreeSet<String
 /// # Errors
 ///
 /// [`Unwalkable`] for an element the R4 element table does not describe.
-pub(crate) fn rewrite_systems(
+pub fn rewrite_systems(
     resource: &mut Object,
     kind: &str,
     uri_of: impl Fn(&str) -> Option<String>,
