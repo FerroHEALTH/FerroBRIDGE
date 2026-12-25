@@ -137,14 +137,14 @@ pub fn unsettled(outcomes: &[Outcome]) -> Vec<Unsettled> {
     found
 }
 
-/// Returns where each result is whose value a run carried into no value, from
-/// its `outcomes`.
+/// Returns where each result is whose value a run carried into no value, and
+/// each code without a translation that is needed, from its `outcomes`.
 #[must_use]
 pub fn lost(outcomes: &[Outcome]) -> Vec<Location> {
     outcomes
         .iter()
         .filter_map(|outcome| match outcome {
-            Outcome::ValueLost { at } => Some(at.clone()),
+            Outcome::ValueLost { at } | Outcome::CodeNeeded { at, .. } => Some(at.clone()),
             _ => None,
         })
         .collect()
@@ -332,7 +332,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         )),
         Settled::Lost(_) => Some((
             "value-lost",
-            "a result of the message holds a value this receiver cannot store, so nothing of it is stored",
+            "the message holds a value or a code this receiver cannot store, so nothing of it is stored",
         )),
         Settled::Refused(refused) => match refused.cause()? {
             Cause::NumberReused => Some((
@@ -418,14 +418,24 @@ fn other_event(event: &str) -> (Code, Vec<Error>) {
     )
 }
 
-/// Returns the `ERR` of the result at `at`, whose value the run lost.
+/// Returns the `ERR` of what the run lost at `at`: the value of a result
+/// (OBX-5), or a code its content means something else without.
 fn value_lost(at: &Location) -> Error {
+    let (code, text) = if at.segment == "OBX" && at.field == Some(5) {
+        (
+            ErrorCode::Application,
+            "the value of this result cannot be stored, so nothing of the message is",
+        )
+    } else {
+        (
+            ErrorCode::TableValue,
+            "the terminology server has no translation for this code, and the content means something else without it, so nothing of the message is stored",
+        )
+    };
     Error {
         location: Some(at.clone()),
-        code: ErrorCode::Application,
-        text: String::from(
-            "the value of this result cannot be stored, so nothing of the message is",
-        ),
+        code,
+        text: String::from(text),
     }
 }
 
@@ -566,11 +576,6 @@ fn of_map_error(error: &MapError) -> (Code, Vec<Error>) {
         MapError::Stopped { at, .. } => (
             Code::Error,
             ErrorCode::RequiredFieldMissing,
-            Some(at.as_ref().clone()),
-        ),
-        MapError::Untranslated { at, .. } => (
-            Code::Error,
-            ErrorCode::TableValue,
             Some(at.as_ref().clone()),
         ),
         MapError::NoMessageHeader { .. } => (Code::Error, ErrorCode::Application, None),

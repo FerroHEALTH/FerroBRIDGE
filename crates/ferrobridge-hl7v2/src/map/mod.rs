@@ -292,6 +292,15 @@ pub enum Outcome {
         /// The table map's canonical url.
         concept_map: String,
     },
+    /// A code without a translation that its content means something else
+    /// without, such as the status of a report. It is written nowhere, so the
+    /// message says more than the Bundle does.
+    CodeNeeded {
+        /// Where.
+        at: Location,
+        /// The row.
+        row: RowRef,
+    },
     /// A value the target's FHIR type cannot hold.
     Unconvertible {
         /// Where.
@@ -603,6 +612,7 @@ impl Outcome {
             Self::UnresolvedTable { .. } => "unresolved-table",
             Self::NoTerminology { .. } => "no-terminology",
             Self::Untranslated { .. } => "untranslated",
+            Self::CodeNeeded { .. } => "code-needed",
             Self::Unconvertible { .. } => "unconvertible",
             Self::UntypedTarget { .. } => "untyped-target",
             Self::RepetitionDropped { .. } => "repetition-dropped",
@@ -658,15 +668,6 @@ pub enum MapError {
         /// The cause, with the upstream status and body.
         #[source]
         source: Box<ferrobridge_term::error::Error>,
-    },
-    /// The terminology server has no translation for a code the message means
-    /// nothing without, such as the status of a result.
-    #[error("the code has no translation in {concept_map}, and its field cannot be left out")]
-    Untranslated {
-        /// Where.
-        at: Box<Location>,
-        /// The table map's canonical url.
-        concept_map: String,
     },
     /// The run completed no `MessageHeader`, which a `message` Bundle holds
     /// as its first resource (<https://hl7.org/fhir/R4/bundle.html#invs>,
