@@ -485,7 +485,7 @@ pub const FERROBRIDGE_LIBRARY_TEMPLATES: [(&str, &str); 14] = [
 /// qualifier, laboratory analyte and specimen clusters of
 /// [`FERROBRIDGE_LIBRARY_TEMPLATES`], and the
 /// organisation cluster the imaging service slot of
-/// [`FERROBRIDGE_IMAGING_TEMPLATE`] holds.
+/// [`crate::report_fixtures::FERROBRIDGE_IMAGING_TEMPLATE`] holds.
 ///
 /// `scripts/vendor/ckm-library.sh` fetches them at the CKM mirror commit
 /// `docs/VERSIONS.md` pins, and `PROVENANCE.md` beside them records their
