@@ -234,6 +234,7 @@ jobs:
           : > secrets/console_oidc_client_secret
           docker compose --profile console config
           docker compose --profile cdm --profile vocab --profile console config --quiet
+          docker compose --profile facade --profile summary config --quiet
           docker compose -f compose.yaml -f compose.caddy.yaml --profile console config --quiet
       # Every upstream credential variable set in the shell reaches the bridge,
       # and its password is mounted as a secret.
@@ -244,7 +245,7 @@ jobs:
       - name: compose.yaml mounts nothing from the repository
         run: |
           set -euo pipefail
-          sources="$(docker compose --profile cdm --profile vocab --profile console config --format json \
+          sources="$(docker compose --profile facade --profile summary --profile cdm --profile vocab --profile console config --format json \
             | jq -r --arg root "$PWD/" '[.services[].volumes[]? | select(.type == "bind") | .source] + [.secrets[]?.file] + [.configs[]?.file // empty] | .[] | ltrimstr($root)')"
           if grep -vE '^(secrets|config|operator-mappings|vocabulary)(/|$)' <<< "$sources"; then
             echo "::error::compose.yaml reads the host paths above from the repository; inline them as configs" >&2
@@ -270,6 +271,24 @@ jobs:
             jq -e --arg s "$secret" 'any(.services.ferrobridge.secrets[]; .source == $s)' <<<"$rendered" > /dev/null ||
               { echo "compose.yaml does not mount the ${secret} secret on the bridge" >&2; exit 1; }
           done
+      # The facade's state store answers under the certificate, the password
+      # and the keys its own one-shot services make, a second start keeps
+      # them, and every pinned FHIR package is the file its publisher serves.
+      - name: compose.yaml starts the state store and fetches the FHIR packages
+        env:
+          COMPOSE_PROFILES: facade,summary
+          FERROBRIDGE__USAGE_REPORT__ENABLED: "false"
+        run: |
+          set -euo pipefail
+          docker compose up -d --wait state
+          docker compose exec -T state sh -c 'psql "$(cat /run/state/url)" -c "SELECT 1"'
+          before="$(docker compose exec -T state sh -c 'cd /run/state && sha256sum url lookup_key seal_key password')"
+          docker compose up -d --force-recreate --wait state
+          after="$(docker compose exec -T state sh -c 'cd /run/state && sha256sum url lookup_key seal_key password')"
+          [[ -n "$before" && "$before" == "$after" ]] ||
+            { echo "::error::a second start made another password or key" >&2; exit 1; }
+          docker compose run --rm fhir-packages
+          docker compose down --volumes
       # The README's quick start is the anchored steps of this script: the
       # self-test holds each copy to its anchor, and the run starts the
       # published image with every lane off and asks for liveness.
@@ -957,7 +976,10 @@ jobs:
       # the filter scripts/checks/fast.sh applies. The server's Patient/$summary
       # suites write each document they serve under EEHRXF_EMIT_DIR too, for
       # the fhir-validator job.
-      - if: github.event_name != 'merge_group'
+      # A red package stops neither the ones after it nor the all-features step
+      # below, so one run names every red test.
+      - id: tests
+        if: github.event_name != 'merge_group'
         env:
           PACKAGES: ${{ matrix.packages }}
           EEHRXF_EMIT_DIR: ${{ runner.temp }}/eehrxf-documents
@@ -966,7 +988,8 @@ jobs:
           read -ra packages <<<"$PACKAGES"
           args=()
           for package in "${packages[@]}"; do args+=(-p "$package"); done
-          cargo hack nextest run "${args[@]}" --locked --no-tests=pass
+          status=0
+          cargo hack nextest run "${args[@]}" --keep-going --locked --no-tests=pass || status=1
           libraries="$(cargo metadata --no-deps --format-version 1 --locked |
             jq -r '.packages[] | select(any(.targets[]; any(.kind[]; . == "lib" or . == "rlib"))) | .name')"
           docs=()
@@ -974,8 +997,9 @@ jobs:
             if grep -qxF "$package" <<<"$libraries"; then docs+=(-p "$package"); fi
           done
           if [ "${#docs[@]}" -gt 0 ]; then
-            cargo hack test --doc "${docs[@]}" --locked
+            cargo hack test --doc "${docs[@]}" --keep-going --locked || status=1
           fi
+          exit "$status"
       # The merge group's smoke set: the pull request ran every suite, so the
       # queue compiles every test target of the reached packages, with every
       # feature where a package has more, and runs only the unit tests, the
@@ -1012,7 +1036,7 @@ jobs:
       # the vendored profiles also write it under EEHRXF_EMIT_DIR, and so does
       # the one that maps a prescription and a dispense to their MPD
       # collections, for the fhir-validator job.
-      - if: github.event_name != 'merge_group'
+      - if: "!cancelled() && steps.tests.outcome != 'skipped'"
         env:
           PACKAGES: ${{ matrix.packages }}
           EEHRXF_EMIT_DIR: ${{ runner.temp }}/eehrxf-documents
@@ -1020,10 +1044,12 @@ jobs:
           set -euo pipefail
           read -ra packages <<<"$PACKAGES"
           featured="$(bash scripts/checks/featured.sh "${packages[@]}")"
+          status=0
           for package in $featured; do
-            cargo nextest run -p "$package" --all-features --locked --no-tests=pass
-            cargo test --doc -p "$package" --all-features --locked
+            cargo nextest run -p "$package" --all-features --locked --no-tests=pass || status=1
+            cargo test --doc -p "$package" --all-features --locked || status=1
           done
+          exit "$status"
       # The EEHRxF draft corpora (#2084) measure the documents the eehrxf suites
       # write against the draft annexes. The step writes them first with the
       # eehrxf suites, in a pull request and in the merge group alike, so it
@@ -1079,6 +1105,24 @@ jobs:
         with:
           name: reference-pages-patch
           path: reference-pages.patch
+          if-no-files-found: ignore
+          retention-days: 7
+      # The HL7 v2 templates are written from the vendored archetypes,
+      # and a test refuses a file left behind. After a failure this writes them
+      # again and keeps the difference, as for the reference pages.
+      - name: Write the HL7 v2 templates again
+        if: failure() && contains(matrix.packages, 'hl7v2-templates')
+        run: |
+          set -euo pipefail
+          cargo run -p hl7v2-templates --locked
+          git add --intent-to-add crates/eehrxf/templates
+          git diff --binary -- crates/eehrxf/templates > hl7v2-templates.patch
+      - name: Keep the HL7 v2 templates' difference
+        if: failure() && contains(matrix.packages, 'hl7v2-templates')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hl7v2-templates-patch
+          path: hl7v2-templates.patch
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload the emitted exchange-format documents
@@ -1798,7 +1842,27 @@ jobs:
         run: bash scripts/vendor/v2-legacy.sh
       # A release build: a full emit of the two generated crates takes minutes
       # in a debug build, and this job is the one place it runs.
-      - run: cargo run --locked --release -p fhir-codegen -- emit --check
+      - name: Compare the generated trees with their inputs
+        id: drift
+        run: cargo run --locked --release -p fhir-codegen -- emit --check
+      # What the generator writes for the inputs of this change, so a reviewed
+      # change of them can be finished with `git apply` where the generator
+      # cannot run. The job stays red until the patch is committed.
+      - name: Write what the generator makes of these inputs
+        id: regenerate
+        if: failure() && steps.drift.outcome == 'failure'
+        run: |
+          cargo run --locked --release -p fhir-codegen -- emit
+          git add --intent-to-add crates
+          git diff --binary -- crates > "$RUNNER_TEMP/generated.patch"
+      - name: Hand out the generated files as a patch
+        if: failure() && steps.regenerate.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: generated-patch
+          path: ${{ runner.temp }}/generated.patch
+          if-no-files-found: error
+          retention-days: 7
 
   # The tests that emit a whole crate run only here, behind the gate the test
   # binary reads (tools/fhir-codegen/tests/it/main.rs); the `test` and coverage

@@ -117,7 +117,7 @@ impl<'a> Compiler<'a> {
         if self.party_refuses_field(&site, &resolved) {
             return None;
         }
-        match self.locate(&resolved) {
+        match self.locate(&resolved, scope.value.as_ref()) {
             Ok(reached) => self.target_of(&site, resolved, reached),
             Err(error) => {
                 let (code, message) = match error {

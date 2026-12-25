@@ -134,8 +134,14 @@ pub(super) async fn read(
     let Some(first) = listed.first() else {
         return Err(super::unknown(LIST, id));
     };
-    crate::facade::compartment::admit_ehr(facade, access, Permission::Read, LIST, &first.ehr_id)
-        .await?;
+    crate::facade::compartment::admit_ehr(
+        (facade, access),
+        &facade.patients(client, access),
+        Permission::Read,
+        LIST,
+        &first.ehr_id,
+    )
+    .await?;
     let held: Vec<&Listed> = listed
         .iter()
         .filter(|one| one.ehr_id == first.ehr_id)

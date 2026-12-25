@@ -63,15 +63,15 @@ const NOW: &str = "2026-10-01T09:00:00Z";
 /// A report mapped into a composition: the losses the run declared and the
 /// input elements it read.
 #[derive(Debug)]
-struct Mapped {
-    composition: Value,
+pub(super) struct Mapped {
+    pub(super) composition: Value,
     warnings: Vec<Warning>,
     reads: Vec<Location>,
 }
 
 /// Maps the `DiagnosticReport` of the document `bundle` through the project in
 /// `directory` against the templates in `templates`.
-fn map_in(
+pub(super) fn map_in(
     directory: &str,
     templates: &str,
     bundle: &Value,

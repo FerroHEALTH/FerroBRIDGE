@@ -914,12 +914,21 @@ export const nl: ConsoleMessages = {
         contexts: 'Contexten',
         omocl: 'OMOCL-bestanden',
         state: 'Status',
-        sources: { cdr: 'Het CDR', directory: 'Templatemap' },
+        sources: { cdr: 'Het CDR', directory: 'Templatemap', shipped: 'FerroBRIDGE' },
         states: {
             compiled: 'Gecompileerd',
             warnings: 'Gecompileerd met waarschuwingen',
             errors: 'Een context compileert niet',
             unavailable: 'Niet gelezen',
+            waiting: 'Wacht op het CDR',
+        },
+        held: {
+            missing: (since: string) =>
+                `Staat sinds ${since} niet in het CDR. De mappings die hem nodig hebben, wachten tot hij daar geladen is.`,
+            differs: (since: string) =>
+                `Het CDR heeft sinds ${since} een andere template onder deze naam. De mappings die hem nodig hebben, wachten.`,
+            refused: (since: string) =>
+                `Het CDR weigert deze template sinds ${since}. De mappings die hem nodig hebben, wachten. Het antwoord staat in het log.`,
         },
         caption: (count: string) => `${count} templates`,
         none: 'Geen template past bij deze filters.',
@@ -928,6 +937,7 @@ export const nl: ConsoleMessages = {
             'Een template verschijnt hier zodra een FHIRconnect-context ernaar verwijst of de templatemap hem bevat.',
         operationalTemplate: 'Operationele template',
         fromCdr: 'Opgehaald uit het CDR',
+        fromShipped: 'Meegeleverd met FerroBRIDGE',
         fromDirectory: (file: string) => `Gelezen uit de templatemap, ${file}`,
         notRead: 'Een context verwijst ernaar, en het laden kon hem niet lezen.',
         noArchetypes: 'Het laden las geen archetype ervan.',

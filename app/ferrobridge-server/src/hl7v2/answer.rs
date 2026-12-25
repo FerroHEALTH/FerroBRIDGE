@@ -18,11 +18,12 @@ use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::ack::{Code, Error};
 use ferrobridge_hl7v2::map::{MapError, Outcome};
-use ferrobridge_hl7v2::parse::ErrorCode;
+use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 use http::StatusCode;
 
-use crate::facade::ingest::{Ingested, Refused};
+use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
+use crate::hl7v2::number::{self, Why};
 use crate::hl7v2::origin::OtherSpecimen;
 
 /// How one parsed message settled.
@@ -32,6 +33,15 @@ pub enum Settled {
     Ingested(Box<Ingested>),
     /// The ingest refused the message's Bundle.
     Refused(Refused),
+    /// The inbound intake stored the patient of the message, and no mapping
+    /// takes another entry of it.
+    Registered {
+        /// The entries nothing took.
+        untaken: usize,
+    },
+    /// A patient trigger reached a face with no inbound intake, and no mapping
+    /// takes an entry of it.
+    NoIntake,
     /// The v2-to-FHIR run refused the message.
     Unmapped(MapError),
     /// MSH-11 names no processing id, or this one that is not `P`.
@@ -43,6 +53,12 @@ pub enum Settled {
     Unkeyed,
     /// The face is switched off in the `general` register.
     SwitchedOff,
+    /// The terminology server has not said which HL7 table maps it holds, or
+    /// holds none.
+    TableMaps,
+    /// The sender's source names no `patient_domains`, so no patient of it
+    /// can be taken.
+    Undomained,
     /// MSH-4 names a sending facility the face does not accept.
     Sender,
     /// The connection's client certificate does not name the sender MSH-4
@@ -65,6 +81,15 @@ pub enum Settled {
     /// terminology server's registry does not settle, so the patient carries
     /// an identifier with no system.
     Unregistered(Vec<Unsettled>),
+    /// A result withdraws one stored before (OBX-11 `D` or `W`), by its place
+    /// among the OBX segments.
+    Withdrawn(usize),
+    /// The value of each result named reached no value of the Bundle, so an
+    /// accepted message would lose it.
+    Lost(Vec<Location>),
+    /// The patient number of the message is missing, or is one its source does
+    /// not take.
+    PatientNumber(number::Refusal),
     /// The patient event could not be stored in the inbound intake, so the
     /// message may be sent again.
     Unstored,
@@ -111,7 +136,29 @@ pub fn unsettled(outcomes: &[Outcome]) -> Vec<Unsettled> {
     found
 }
 
+/// Returns where each result is whose value a run carried into no value, from
+/// its `outcomes`.
+#[must_use]
+pub fn lost(outcomes: &[Outcome]) -> Vec<Location> {
+    outcomes
+        .iter()
+        .filter_map(|outcome| match outcome {
+            Outcome::ValueLost { at } => Some(at.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 impl Unsettled {
+    /// Returns the `ERR` of the authority, at PID-3.
+    fn error(&self) -> Error {
+        Error {
+            location: Some(Location::segment("PID", 1).with_field(3)),
+            code: ErrorCode::Application,
+            text: self.text(),
+        }
+    }
+
     /// Returns what PID-3 lacks, for an `ERR` text.
     fn text(&self) -> String {
         if self.systems.is_empty() {
@@ -143,7 +190,13 @@ pub struct Tally {
 #[must_use]
 pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
     match settled {
-        Settled::Ingested(_) => (Code::Accept, Vec::new()),
+        Settled::Ingested(_) | Settled::Registered { .. } => (Code::Accept, Vec::new()),
+        Settled::NoIntake => one(
+            Code::Error,
+            None,
+            ErrorCode::Application,
+            String::from(NO_INTAKE),
+        ),
         Settled::Refused(refused) => of_refusal(refused),
         Settled::Unmapped(error) => of_map_error(error),
         Settled::Facility(facility) => one(
@@ -195,31 +248,22 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         ),
         // NOTE: HL7 v2.5.1 §2.9.2.2: a face switched off fails the message for a reason
         // unrelated to its content, so AR, and the sender resends it once it is on.
-        Settled::SwitchedOff => one(
-            Code::Reject,
-            None,
-            ErrorCode::Application,
-            String::from("the receiver is switched off; send the message again later"),
-        ),
-        Settled::Unrecorded => one(
-            Code::Reject,
-            None,
-            ErrorCode::Application,
-            String::from("the message could not be recorded in the audit trail"),
-        ),
+        Settled::SwitchedOff => {
+            rejected("the receiver is switched off; send the message again later")
+        }
+        // NOTE: HL7 v2.5.1 §2.9.2.2: no message can be read without the maps, a reason
+        // unrelated to its content, so AR, and the sender resends it once they are there.
+        Settled::TableMaps => {
+            rejected("the receiver cannot translate codes yet; send the message again later")
+        }
+        Settled::Unrecorded => rejected("the message could not be recorded in the audit trail"),
         Settled::Unregistered(unsettled) => (
             Code::Error,
-            unsettled
-                .iter()
-                .map(|authority| Error {
-                    location: Some(
-                        ferrobridge_hl7v2::parse::Location::segment("PID", 1).with_field(3),
-                    ),
-                    code: ErrorCode::Application,
-                    text: authority.text(),
-                })
-                .collect(),
+            unsettled.iter().map(Unsettled::error).collect(),
         ),
+        Settled::Withdrawn(sequence) => withdrawn(*sequence),
+        Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
+        Settled::PatientNumber(refusal) => refused_number(refusal),
         Settled::Unstored => one(
             Code::Error,
             None,
@@ -234,6 +278,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ErrorCode::RequiredFieldMissing,
             unidentified.to_string(),
         ),
+        Settled::Undomained => undomained(),
         Settled::Processing(id) => of_processing(id.as_deref()),
         Settled::Specimen(specimen) => of_specimen(specimen),
         Settled::Unkeyed => one(
@@ -264,11 +309,100 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             "not-a-patient-specimen",
             "the specimen role is not P: a result of a control, a calibrator or a pool is no result of one patient",
         )),
-        Settled::Refused(refused) if refused.number_reused() => Some((
-            "message-number-reused",
-            "the sender used the MSH-10 of a committed message for another one, which is not stored",
+        Settled::Undomained => Some((
+            "patient-domains-missing",
+            "the source names no patient_domains, so no patient of its sender can be taken",
         )),
+        Settled::PatientNumber(refusal) => Some((
+            match refusal.why {
+                Why::Missing => "patient-number-missing",
+                Why::NoSystem => "patient-number-without-domain",
+            },
+            of_number(refusal.why).1,
+        )),
+        Settled::NoIntake => Some(("patient-not-registered", NO_INTAKE)),
+        Settled::Withdrawn(_) => Some(("result-withdrawn", WITHDRAWN)),
+        Settled::Lost(_) => Some((
+            "value-lost",
+            "a result of the message holds a value this receiver cannot store, so nothing of it is stored",
+        )),
+        Settled::Refused(refused) => match refused.cause()? {
+            Cause::NumberReused => Some((
+                "message-number-reused",
+                "the sender used the MSH-10 of a committed message for another one, which is not stored",
+            )),
+            Cause::PatientUnknown => Some(("patient-unknown", UNKNOWN)),
+            Cause::DomainUnknown => Some(("patient-domain-unknown", DOMAIN_UNKNOWN)),
+            Cause::NothingMapped => None,
+        },
         _ => None,
+    }
+}
+
+/// Returns the answer to a message whose source names no `patient_domains`.
+// NOTE: HL7 v2.5.1 §2.9.2.2: the setting is missing, not the message's content, so AR, and
+// the sender keeps the message and sends it again.
+fn undomained() -> (Code, Vec<Error>) {
+    one(
+        Code::Reject,
+        None,
+        ErrorCode::Application,
+        String::from(
+            "the source of this sender names no patient_domains yet; send the message again later",
+        ),
+    )
+}
+
+/// Returns the answer to a message whose patient number is refused.
+fn refused_number(refusal: &number::Refusal) -> (Code, Vec<Error>) {
+    let (error, text) = of_number(refusal.why);
+    one(Code::Error, Some(refusal.at), error, String::from(text))
+}
+
+/// Returns the error code and the words of a patient number refused for `why`.
+const fn of_number(why: Why) -> (ErrorCode, &'static str) {
+    match why {
+        Why::Missing => (
+            ErrorCode::RequiredFieldMissing,
+            "the message carries a result and names no patient",
+        ),
+        Why::NoSystem => (
+            ErrorCode::Application,
+            "the patient number names no assigning authority, and the source of this sender names no domain for it",
+        ),
+    }
+}
+
+/// What a person has to do about a patient event nothing takes.
+const NO_INTAKE: &str = "the message registers a patient, and this receiver registers none: turn its inbound intake on ([inbound])";
+
+/// What a person has to do about a patient nobody knows.
+const UNKNOWN: &str = "the identity source knows no patient by this number: correct the number at the sender or register the patient, then send the message again";
+
+/// What a person has to do about a domain the identity source does not know.
+const DOMAIN_UNKNOWN: &str = "the identity source does not know the domain of this patient number: correct the domains of the source or add the domain there, then send the message again";
+
+/// What a person has to do about a withdrawn result.
+const WITHDRAWN: &str = "the sender withdraws a result it sent before as deleted or wrong, and the record still holds it: correct the record by hand";
+
+/// Returns the answer to a message whose OBX at `sequence` withdraws a result.
+fn withdrawn(sequence: usize) -> (Code, Vec<Error>) {
+    let error = Error {
+        location: Some(Location::segment("OBX", sequence).with_field(11)),
+        code: ErrorCode::Application,
+        text: String::from(WITHDRAWN),
+    };
+    (Code::Error, vec![error])
+}
+
+/// Returns the `ERR` of the result at `at`, whose value the run lost.
+fn value_lost(at: &Location) -> Error {
+    Error {
+        location: Some(at.clone()),
+        code: ErrorCode::Application,
+        text: String::from(
+            "the value of this result cannot be stored, so nothing of the message is",
+        ),
     }
 }
 
@@ -291,8 +425,8 @@ fn of_processing(id: Option<&str>) -> (Code, Vec<Error>) {
 
 /// Returns the answer to a message with `specimen`, which is not a patient's.
 fn of_specimen(specimen: &OtherSpecimen) -> (Code, Vec<Error>) {
-    let (segment, sequence, field) = specimen.at;
-    let location = ferrobridge_hl7v2::parse::Location::segment(segment, sequence).with_field(field);
+    let (segment, sequence, field) = &specimen.at;
+    let location = Location::segment(segment, *sequence).with_field(*field);
     (
         Code::Error,
         vec![Error {
@@ -304,6 +438,12 @@ fn of_specimen(specimen: &OtherSpecimen) -> (Code, Vec<Error>) {
             ),
         }],
     )
+}
+
+/// Returns the `AR` of a message refused for the reason `text`, which is
+/// unrelated to its content.
+fn rejected(text: &str) -> (Code, Vec<Error>) {
+    one(Code::Reject, None, ErrorCode::Application, text.to_owned())
 }
 
 /// Returns the acknowledgment `code` with one `ERR` of `error` and `text`, at
@@ -318,9 +458,7 @@ fn one(
     (
         code,
         vec![Error {
-            location: at.map(|(segment, field)| {
-                ferrobridge_hl7v2::parse::Location::segment(segment, 1).with_field(field)
-            }),
+            location: at.map(|(segment, field)| Location::segment(segment, 1).with_field(field)),
             code: error,
             text,
         }],
@@ -339,6 +477,19 @@ fn one(
 /// HL7 table 0008, original mode, HL7 v2.5.1 §2.9.2.2; the split is our own
 /// design over its two definitions).
 fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
+    let unknown = match refused.cause() {
+        Some(Cause::PatientUnknown) => Some(UNKNOWN),
+        Some(Cause::DomainUnknown) => Some(DOMAIN_UNKNOWN),
+        _ => None,
+    };
+    if let Some(text) = unknown {
+        return one(
+            Code::Error,
+            Some(("PID", 3)),
+            ErrorCode::UnknownKeyIdentifier,
+            String::from(text),
+        );
+    }
     if refused.number_reused() {
         let text = refused
             .issues()
@@ -569,6 +720,13 @@ mod tests {
     #[test]
     fn a_face_switched_off_is_ar_so_the_sender_resends() {
         let (code, errors) = acknowledgment(&Settled::SwitchedOff);
+        assert_eq!(Code::Reject, code);
+        assert_eq!(1, errors.len());
+    }
+
+    #[test]
+    fn a_face_without_the_table_maps_is_ar_so_the_sender_resends() {
+        let (code, errors) = acknowledgment(&Settled::TableMaps);
         assert_eq!(Code::Reject, code);
         assert_eq!(1, errors.len());
     }

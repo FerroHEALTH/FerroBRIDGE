@@ -48,13 +48,13 @@ const PROFILE: &str = "http://example.org/fhir/StructureDefinition/ferrobridge-i
 const CONTRIBUTION: &str = "7b0a4c2e-0000-4000-8000-00000000000c";
 
 /// The version container the stub CDR's commit produces.
-const CONTAINER: &str = "3c9d6a70-0000-4000-8000-00000000000e";
+pub(crate) const CONTAINER: &str = "3c9d6a70-0000-4000-8000-00000000000e";
 
 /// The version the stub CDR's commit produces.
 const VERSION: &str = "3c9d6a70-0000-4000-8000-00000000000e::ferrobridge.test::1";
 
 /// The containers the stub CDR hands out, in commit order.
-const CONTAINERS: &[&str] = &[
+pub(crate) const CONTAINERS: &[&str] = &[
     CONTAINER,
     "3c9d6a70-0000-4000-8000-000000000010",
     "3c9d6a70-0000-4000-8000-000000000011",
@@ -64,13 +64,13 @@ const CONTAINERS: &[&str] = &[
 const CONTROL_ID: &str = "MSG-0001";
 
 /// Returns the provenance of the synthetic `ORU^R01` message.
-fn message() -> Provenance {
+pub(crate) fn message() -> Provenance {
     numbered(CONTROL_ID, &[1])
 }
 
 /// Returns the provenance of the `ORU^R01` message `control_id` whose content
 /// has `digest`.
-fn numbered(control_id: &str, digest: &[u8]) -> Provenance {
+pub(crate) fn numbered(control_id: &str, digest: &[u8]) -> Provenance {
     let sender = MessageSender {
         application: "LAB",
         facility: "NORTHLAB",
@@ -87,22 +87,41 @@ fn numbered(control_id: &str, digest: &[u8]) -> Provenance {
 
 /// Returns a facade over the Observation mapping set and a stub CDR that
 /// serves its template, resolves the EHR and takes a contribution.
-async fn facade() -> Result<(MockServer, Facade), Box<dyn Error>> {
+pub(crate) async fn facade() -> Result<(MockServer, Facade), Box<dyn Error>> {
     facade_answering(Echo::Sent).await
 }
 
 /// Returns the facade of [`facade`] over a CDR that lists what it committed
 /// as `echo` says.
 async fn facade_answering(echo: Echo) -> Result<(MockServer, Facade), Box<dyn Error>> {
+    facade_over(
+        std::path::Path::new(FIXTURES),
+        (
+            "ferrobridge.diagnose.v1",
+            ferrobridge_testkit::fixtures::DIAGNOSE_OPT,
+        ),
+        echo,
+    )
+    .await
+}
+
+/// Returns a facade over the mapping set in `directory` and a stub CDR that
+/// serves the template `opt` as `template`, and answers as [`facade_answering`]
+/// says.
+pub(crate) async fn facade_over(
+    directory: &std::path::Path,
+    (template, opt): (&str, &str),
+    echo: Echo,
+) -> Result<(MockServer, Facade), Box<dyn Error>> {
     let cdr = MockServer::start().await;
     Mock::given(matchers::method("GET"))
-        .and(matchers::path(
-            "/definition/template/adl1.4/ferrobridge.diagnose.v1",
-        ))
+        .and(matchers::path(format!(
+            "/definition/template/adl1.4/{template}"
+        )))
         .respond_with(
             ResponseTemplate::new(200)
                 .insert_header("Content-Type", "application/xml")
-                .set_body_string(ferrobridge_testkit::fixtures::DIAGNOSE_OPT),
+                .set_body_string(opt),
         )
         .mount(&cdr)
         .await;
@@ -112,9 +131,10 @@ async fn facade_answering(echo: Echo) -> Result<(MockServer, Facade), Box<dyn Er
         .mount(&cdr)
         .await;
     mount_echo(&cdr, CONTAINERS, echo).await;
-    let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-    let templates = programs::fetch_templates(&set, &client(&cdr)).await?;
-    let compiled = programs::compile_set(&set, &templates)?;
+    let set = programs::read_set(directory)?;
+    let templates =
+        programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None).await?;
+    let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let store = Arc::new(MemoryStore::default());
     let facade_settings = crate::support::served_identity(&cdr, settings()).await;
     let facade = Facade::new(compiled, handle(&store), client(&cdr), facade_settings);
@@ -126,7 +146,7 @@ async fn facade_answering(echo: Echo) -> Result<(MockServer, Facade), Box<dyn Er
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn observation() -> serde_json::Value {
+pub(crate) fn observation() -> serde_json::Value {
     let mut resource: serde_json::Value =
         serde_json::from_str(ferrobridge_testkit::fixtures::R4_OBSERVATION)
             .expect("the synthetic Observation reads");
@@ -140,7 +160,7 @@ fn observation() -> serde_json::Value {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn bundle(observation: &serde_json::Value) -> fhir_types::codec::Value {
+pub(crate) fn bundle(observation: &serde_json::Value) -> fhir_types::codec::Value {
     let document = serde_json::json!({
         "resourceType": "Bundle",
         "type": "transaction",
@@ -165,7 +185,7 @@ fn bundle(observation: &serde_json::Value) -> fhir_types::codec::Value {
 }
 
 /// Returns how many contributions the stub CDR received.
-async fn contributions(cdr: &MockServer) -> usize {
+pub(crate) async fn contributions(cdr: &MockServer) -> usize {
     cdr.received_requests()
         .await
         .unwrap_or_default()

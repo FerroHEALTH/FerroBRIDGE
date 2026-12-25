@@ -527,6 +527,12 @@ pub enum Outcome {
         /// The full url of the resource left out.
         target: String,
     },
+    /// A valued repetition of an OBX-5 whose value no resource of the Bundle
+    /// holds, whatever took it out.
+    ValueLost {
+        /// Where.
+        at: Location,
+    },
     /// A Bundle entry member the writer refused, which leaves the entry
     /// without it.
     EntryUnwritable {
@@ -615,6 +621,7 @@ impl Outcome {
             Self::MissingRequired { .. } => "missing-required",
             Self::Undecodable { .. } => "undecodable",
             Self::DanglingReference { .. } => "dangling-reference",
+            Self::ValueLost { .. } => "value-lost",
             Self::EntryUnwritable { .. } => "entry-unwritable",
             Self::Unregistered { .. } => "unregistered",
             Self::RegistryAmbiguous { .. } => "registry-ambiguous",

@@ -17,10 +17,12 @@ use std::path::PathBuf;
 use ferrobridge_operator_api::operator::{
     EngineState, Extension, Listed, Model, Omocl, Program, Template,
 };
+use fhirconnect::model::load::MappingSet;
 use openehr_mapping_core::diagnostic::Severity;
 
 use crate::check::Report;
 use crate::mappings::compile::TemplateOrigin;
+use crate::mappings::compile::set_of;
 use crate::mappings::files;
 use crate::mappings::files::Language;
 use crate::mappings::files::Owner;
@@ -82,17 +84,21 @@ impl Snapshot {
     #[must_use]
     pub fn document(&self, roots: &[Root]) -> EngineState {
         let shown = |path: &Path| shown(roots, path);
-        let set = self.report.fhirconnect_set();
-        let file_of = |name: &openehr_mapping_core::header::metadata::MappingName| {
-            set.and_then(|set| set.file_of(name)).map(shown)
-        };
+        let sets = self.report.fhirconnect_sets();
+        let file_of =
+            |program: &fhirconnect::resolve::program::Program,
+             name: &openehr_mapping_core::header::metadata::MappingName| {
+                set_of(sets, program.context())
+                    .and_then(|set| set.file_of(name))
+                    .map(shown)
+            };
         let contexts = self
             .report
             .programs()
             .iter()
             .map(|program| Program {
                 context: program.context().as_str().to_owned(),
-                file: file_of(program.context()),
+                file: file_of(program, program.context()),
                 template: program.template().id().as_str().to_owned(),
                 profile: program.profile().url().as_str().to_owned(),
                 profile_version: program.profile().version().to_string(),
@@ -102,13 +108,13 @@ impl Snapshot {
                     .iter()
                     .map(|model| Model {
                         name: model.name().as_str().to_owned(),
-                        file: file_of(model.name()),
+                        file: file_of(program, model.name()),
                         extensions: model
                             .extensions()
                             .iter()
                             .map(|name| Extension {
                                 name: name.as_str().to_owned(),
-                                file: file_of(name),
+                                file: file_of(program, name),
                             })
                             .collect(),
                     })
@@ -129,6 +135,9 @@ impl Snapshot {
                     file: shown(path),
                 },
                 TemplateOrigin::Cdr => Template::Cdr {
+                    id: template.id().to_owned(),
+                },
+                TemplateOrigin::Shipped => Template::Shipped {
                     id: template.id().to_owned(),
                 },
             })
@@ -256,11 +265,16 @@ impl Snapshot {
                 if crate::walk::is_declaration(path) {
                     return Some("search");
                 }
-                let set = self.report.fhirconnect_set()?;
-                if set.contexts().any(|context| context.file() == path) {
+                let sets = self.report.fhirconnect_sets();
+                if sets
+                    .iter()
+                    .flat_map(MappingSet::contexts)
+                    .any(|context| context.file() == path)
+                {
                     return Some("context");
                 }
-                set.models()
+                sets.iter()
+                    .flat_map(MappingSet::models)
                     .find(|model| model.file() == path)
                     .and_then(|model| model.header().mapping_type())
                     .map(|kind| kind.value().as_str())

@@ -19,6 +19,9 @@ use std::net::IpAddr;
 
 use serde::Deserialize;
 
+use crate::hl7v2::control::ControlMark;
+use crate::identity_source::domains::Domains;
+
 /// A secret, by its name in the `[secrets]` directory.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -262,6 +265,10 @@ pub struct Mllp {
     /// The profile each R4 resource type claims when the message map wrote
     /// none, by resource type.
     pub profiles: std::collections::BTreeMap<String, String>,
+    /// The identifier systems the senders' patients are numbered in, in the
+    /// order a patient's identifiers are chosen by; a message that names its
+    /// patient in none of them is refused.
+    pub patient_domains: Vec<String>,
     /// What an entry no program maps does to the message.
     pub unmapped_entries: Unmapped,
     /// The EHR policy, `existing` or `create_on_first_write`; absent, the
@@ -272,6 +279,12 @@ pub struct Mllp {
     /// The `DV_IDENTIFIER.issuer` of a facility's namespace id; absent, the
     /// identifier names no issuer.
     pub facility_identifier_issuer: Option<String>,
+    /// The identifier system of a patient number that names no assigning
+    /// authority; absent, a message with one is refused.
+    pub patient_number_system: Option<String>,
+    /// The places this sender marks a quality control in, beside the
+    /// standard's.
+    pub control_marks: Vec<ControlMark>,
     /// Whether an `AE` or an `AR` also logs the counted outcomes.
     pub log_outcomes: bool,
 }
@@ -283,10 +296,13 @@ impl Default for Mllp {
             origin: Origin::Clinician,
             device_identifier_issuer: None,
             profiles: std::collections::BTreeMap::new(),
+            patient_domains: Vec::new(),
             unmapped_entries: Unmapped::SkipAndCount,
             ehr_policy: None,
             default_charset: String::from("ASCII"),
             facility_identifier_issuer: None,
+            patient_number_system: None,
+            control_marks: Vec::new(),
             log_outcomes: false,
         }
     }
@@ -311,9 +327,37 @@ impl Mllp {
         }
     }
 
+    /// Returns the domains the senders may name a patient in: the
+    /// `patient_domains`, then the domain of a number without an authority.
+    #[must_use]
+    pub fn domains(&self) -> Domains {
+        let mut domains = self.patient_domains.clone();
+        if let Some(system) = &self.patient_number_system
+            && !domains.contains(system)
+        {
+            domains.push(system.clone());
+        }
+        Domains::new(domains, "the source's patient_domains")
+    }
+
     /// Refuses a setting that does not read.
     fn check(&self) -> Result<(), Invalid> {
         routes(&self.routes)?;
+        for (index, domain) in self.patient_domains.iter().enumerate() {
+            if url::Url::parse(domain).is_err() {
+                return Err(Invalid(format!(
+                    "patient_domains names {domain}, which is no absolute URI"
+                )));
+            }
+            if self
+                .patient_domains
+                .iter()
+                .take(index)
+                .any(|seen| seen == domain)
+            {
+                return Err(Invalid(format!("patient_domains names {domain} twice")));
+            }
+        }
         if ferrobridge_hl7v2::decode::Charset::from_code(&self.default_charset).is_none() {
             return Err(Invalid(format!(
                 "default_charset {} is no HL7 table 0211 code",
@@ -333,6 +377,18 @@ impl Mllp {
             return Err(Invalid(String::from(
                 "device_identifier_issuer is named with origin = device, and only then",
             )));
+        }
+        if self
+            .patient_number_system
+            .as_deref()
+            .is_some_and(|system| url::Url::parse(system).is_err())
+        {
+            return Err(Invalid(String::from(
+                "patient_number_system is no absolute URI",
+            )));
+        }
+        if let Some(fault) = self.control_marks.iter().find_map(ControlMark::fault) {
+            return Err(Invalid(String::from(fault)));
         }
         for (resource_type, profile) in &self.profiles {
             if !fhir_types::r4::schema::SCHEMAS.is_resource(resource_type) {
@@ -733,8 +789,48 @@ mod tests {
                 Kind::Mllp,
                 json!({"routes": [{"sending_application": "A", "sending_facility": "F", "source_cidrs": ["10.0.0.0/33"]}]}),
             ),
+            (
+                Kind::Mllp,
+                json!({"routes": [{"sending_application": "A", "sending_facility": "F", "source_cidrs": ["10.0.0.1/32"]}],
+                    "patient_number_system": "mrn"}),
+            ),
+            (
+                Kind::Mllp,
+                json!({"routes": [{"sending_application": "A", "sending_facility": "F", "source_cidrs": ["10.0.0.1/32"]}],
+                    "control_marks": [{"segment": "OBR", "field": 15}]}),
+            ),
         ] {
             assert!(Document::read(kind, &value).is_err(), "{value}");
+        }
+    }
+
+    #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    fn an_mllp_source_names_each_patient_domain_once_as_an_absolute_uri() {
+        let read = |domains: serde_json::Value| {
+            Document::read(
+                Kind::Mllp,
+                &json!({
+                    "routes": [{"sending_application": "A", "sending_facility": "F", "source_cidrs": ["10.0.0.1/32"]}],
+                    "patient_domains": domains
+                }),
+            )
+        };
+        let Ok(Document::Mllp(mllp)) = read(json!(["urn:oid:2.999.2", "urn:oid:2.999.1"])) else {
+            panic!("two domains are legal");
+        };
+        assert_eq!(
+            ["urn:oid:2.999.2", "urn:oid:2.999.1"],
+            mllp.domains().accepted()
+        );
+        for broken in [
+            json!(["mrn"]),
+            json!(["urn:oid:2.999.1", "urn:oid:2.999.1"]),
+        ] {
+            assert!(read(broken.clone()).is_err(), "{broken}");
         }
     }
 

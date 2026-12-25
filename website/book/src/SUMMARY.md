@@ -4,6 +4,7 @@
 # Summary
 
 [Introduction](introduction.md)
+[What works today](evaluate/what-works-today.md)
 
 # Tutorials
 
@@ -41,6 +42,7 @@
 - [Upgrading](operate/upgrades.md)
   - [Upgrading to the state store](operate/upgrade-state-store.md)
 - [Running behind FerroSMART](operate/behind-ferrosmart.md)
+- [The rights FerroBRIDGE needs in the CDR](operate/cdr-rights.md)
 - [The HL7 v2 face](operate/hl7v2-face.md)
 - [The access record](operate/access-record.md)
 - [The operator console](operate/operator-console.md)
@@ -74,6 +76,7 @@
   - [Receiving a document](evaluate/receiving-documents.md)
   - [Prescriptions and dispensations from openEHR](evaluate/prescription-mapping.md)
   - [Laboratory reports from openEHR](evaluate/laboratory-mapping.md)
+  - [Laboratory results over HL7 v2](evaluate/hl7v2-laboratory-mapping.md)
   - [Imaging reports from openEHR](evaluate/imaging-mapping.md)
   - [Discharge reports from openEHR](evaluate/discharge-mapping.md)
 - [CRA information for users](evaluate/cra-user-information.md)

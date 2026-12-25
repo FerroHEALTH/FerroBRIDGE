@@ -90,6 +90,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             for entry in mapping.manual() {
                 for binding in &bindings {
                     self.manual(mapping, entry, binding)?;
+                    self.arrivals.end();
                 }
             }
             return Ok(bindings);
@@ -111,7 +112,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
             return Err(unsupported_tail(mapping, openehr));
         }
         for (input, binding) in inputs.iter().zip(bindings.iter()) {
+            if self.direction == Direction::FhirToOpenehr {
+                self.arrives(mapping.name(), mapping.fhir(), (input, &binding.elements));
+            }
             self.convert(mapping, input, binding)?;
+            self.arrivals.end();
             if self.direction == Direction::FhirToOpenehr {
                 self.reads.push(self.locate(mapping, input));
             }
@@ -223,17 +228,19 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let Some((openehr, view)) = found else {
             return Ok(());
         };
-        let node = openehr.node();
         let Some(view) = self.translated(mapping, view, Output::openehr(openehr, input))? else {
             return Ok(());
         };
         if !openehr.tail().segments.is_empty() {
             return self.convert_tail(mapping, target, openehr, &view, binding);
         }
+        let text = self.text_place(openehr, &view);
+        let openehr = text.as_ref().unwrap_or(openehr);
+        let node = openehr.node();
         let held = self.held(&binding.openehr, node.flat_id());
         let mut produced = cell::put(
             &view,
-            node.rm_type(),
+            openehr.value_class(),
             held.as_ref(),
             self.binding_of(node).as_deref(),
             self.index.ordinal_options(node).unwrap_or_default(),
@@ -504,12 +511,14 @@ impl<T: Table + ?Sized> Run<'_, T> {
     }
 
     /// Stores one written value, overwriting what the same place holds.
-    pub(super) fn store(&mut self, written: Written) {
+    pub(super) fn store(&mut self, mut written: Written) {
         if let Some(slot) = self
             .written
             .iter_mut()
             .find(|held| held.flat_id == written.flat_id && held.positions == written.positions)
         {
+            let beside = self.arrivals.beside(&slot.from);
+            written.from.extend(beside);
             *slot = written;
         } else {
             self.written.push(written);

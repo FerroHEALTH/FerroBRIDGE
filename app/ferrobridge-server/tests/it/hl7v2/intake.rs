@@ -9,10 +9,19 @@ use ferrobridge_hl7v2::decode::{self, Charset};
 use ferrobridge_hl7v2::parse::Message;
 use ferrobridge_server::hl7v2::intake::{Trigger, Unidentified, events, trigger};
 use ferrobridge_server::identity::message::{MessageKey, MessageSender};
+use ferrobridge_server::identity_source::domains::Domains;
 use fhir_types::codec::Value;
 
 /// The identifier system the registry settles the assigning authority in.
 const SYSTEM: &str = "http://example.org/fhir/sid/northhosp-mrn";
+
+/// The identifier system of another sender's patients.
+const OTHER: &str = "http://example.org/fhir/sid/southhosp-mrn";
+
+/// Returns the domains of the source ADMIT is routed to: [`SYSTEM`] alone.
+fn domains() -> Domains {
+    Domains::new(vec![String::from(SYSTEM)], "the source's patient_domains")
+}
 
 /// Returns the key of a message of ADMIT whose content has `digest`.
 fn key(digest: u8) -> MessageKey {
@@ -97,7 +106,7 @@ fn an_upsert_is_keyed_by_its_message_stamped_by_evn_2_and_carries_the_minimised_
     let stored = events(
         &adt("A08", &[]),
         &bundle(&["PAT-0002"]),
-        Trigger::Upsert,
+        (Trigger::Upsert, &domains()),
         &key(1),
     )?;
     let [patient] = stored.as_slice() else {
@@ -109,7 +118,7 @@ fn an_upsert_is_keyed_by_its_message_stamped_by_evn_2_and_carries_the_minimised_
     let again = events(
         &adt("A08", &[]),
         &bundle(&["PAT-0002"]),
-        Trigger::Upsert,
+        (Trigger::Upsert, &domains()),
         &key(1),
     )?;
     assert_eq!(
@@ -120,7 +129,7 @@ fn an_upsert_is_keyed_by_its_message_stamped_by_evn_2_and_carries_the_minimised_
     let other = events(
         &adt("A08", &[]),
         &bundle(&["PAT-0002"]),
-        Trigger::Upsert,
+        (Trigger::Upsert, &domains()),
         &key(2),
     )?;
     assert_ne!(
@@ -141,7 +150,12 @@ fn an_event_without_evn_2_is_stamped_by_msh_7() -> Result<(), Box<dyn std::error
         "EVN|",
         "PID|1||PAT-0002^^^NORTHHOSP^MR",
     ]);
-    let stored = events(&message, &bundle(&["PAT-0002"]), Trigger::Upsert, &key(1))?;
+    let stored = events(
+        &message,
+        &bundle(&["PAT-0002"]),
+        (Trigger::Upsert, &domains()),
+        &key(1),
+    )?;
     assert_eq!(
         Some("2026-09-25T07:00:00Z"),
         stored
@@ -167,7 +181,12 @@ fn a_patient_without_a_system_is_unidentified_at_pid_3() {
             segment: "PID",
             field: 3
         }),
-        events(&adt("A01", &[]), &bare, Trigger::Upsert, &key(1))
+        events(
+            &adt("A01", &[]),
+            &bare,
+            (Trigger::Upsert, &domains()),
+            &key(1)
+        )
     );
 }
 
@@ -179,7 +198,12 @@ fn a_patient_without_a_system_is_unidentified_at_pid_3() {
 fn a40_states_the_prior_identifier_replaced_by_the_patient()
 -> Result<(), Box<dyn std::error::Error>> {
     let merge = adt("A40", &["MRG|PAT-0001^^^NORTHHOSP^MR"]);
-    let stored = events(&merge, &bundle(&["PAT-0002"]), Trigger::Merge, &key(1))?;
+    let stored = events(
+        &merge,
+        &bundle(&["PAT-0002"]),
+        (Trigger::Merge, &domains()),
+        &key(1),
+    )?;
     let [statement] = stored.as_slice() else {
         return Err(format!("one event, got {stored:?}").into());
     };
@@ -204,8 +228,84 @@ fn a_prior_identifier_of_another_authority_is_unidentified_at_mrg_1() {
             segment: "MRG",
             field: 1
         }),
-        events(&merge, &bundle(&["PAT-0002"]), Trigger::Merge, &key(1))
+        events(
+            &merge,
+            &bundle(&["PAT-0002"]),
+            (Trigger::Merge, &domains()),
+            &key(1)
+        )
     );
+}
+
+/// Returns a Bundle of one `Patient` numbered by each of `identifiers`, a
+/// system and a value.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn numbered(identifiers: &[(&str, &str)]) -> Value {
+    let identifiers: Vec<serde_json::Value> = identifiers
+        .iter()
+        .map(|(system, value)| serde_json::json!({"system": system, "value": value}))
+        .collect();
+    serde_json::from_value(serde_json::json!({"resourceType": "Bundle", "entry": [
+        {"resource": {"resourceType": "Patient", "identifier": identifiers}}
+    ]}))
+    .expect("a legal Bundle")
+}
+
+#[test]
+fn a_patient_named_in_another_senders_domain_is_unidentified_at_pid_3() {
+    let unidentified = Err(Unidentified {
+        segment: "PID",
+        field: 3,
+    });
+    let foreign = numbered(&[(OTHER, "PAT-0002")]);
+    assert_eq!(
+        unidentified,
+        events(
+            &adt("A08", &[]),
+            &foreign,
+            (Trigger::Upsert, &domains()),
+            &key(1)
+        )
+    );
+    // MRG-1 is paired with the first PID-3, so a later one of its own does not save the merge.
+    let merge = adt("A40", &["MRG|PAT-0001^^^NORTHHOSP^MR"]);
+    let second = numbered(&[(OTHER, "PAT-0002"), (SYSTEM, "PAT-0003")]);
+    assert_eq!(
+        unidentified,
+        events(&merge, &second, (Trigger::Merge, &domains()), &key(1))
+    );
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn an_upsert_takes_its_own_domain_and_tells_nothing_of_another()
+-> Result<(), Box<dyn std::error::Error>> {
+    let both = numbered(&[(OTHER, "PAT-0002"), (SYSTEM, "PAT-0003")]);
+    let stored = events(
+        &adt("A08", &[]),
+        &both,
+        (Trigger::Upsert, &domains()),
+        &key(1),
+    )?;
+    let [patient] = stored.as_slice() else {
+        return Err(format!("one event, got {stored:?}").into());
+    };
+    assert_eq!(
+        (SYSTEM, "PAT-0003"),
+        (patient.tenant.as_str(), patient.event.entity.as_str())
+    );
+    let body: serde_json::Value = serde_json::from_slice(patient.body.as_bytes())?;
+    assert_eq!(
+        serde_json::json!([{"system": SYSTEM, "value": "PAT-0003"}]),
+        body["identifier"]
+    );
+    Ok(())
 }
 
 /// The inbox of a state store no server answers, sealing under a test key.
@@ -279,7 +379,8 @@ async fn each_patient_trigger_is_stored_and_answered_aa_after_the_commit()
             enabled: true,
             document: serde_json::json!({
                 "routes": [super::route("ADT", "NORTHLAB", Some(super::NORTHLAB_SUBJECT), &[])],
-                "profiles": {"Observation": super::PROFILE}
+                "profiles": {"Observation": super::PROFILE},
+                "patient_domains": [super::PATIENTS]
             }),
         },
     )
@@ -323,5 +424,103 @@ async fn each_patient_trigger_is_stored_and_answered_aa_after_the_commit()
     .fetch_one(inbox.pool())
     .await?;
     assert_eq!(6, stored, "one stored patient event per trigger");
+    running.stop().await
+}
+
+/// A registration of `event`, with `rest` after its PID: no mapping of the
+/// suite takes anything of it.
+fn plain(event: &str, structure: &str, control: &str, rest: &[&str]) -> Vec<u8> {
+    let header = format!(
+        "MSH|^~\\&|ADT|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||ADT^{event}^{structure}|{control}|P|2.5.1"
+    );
+    let mut segments = vec![
+        header.as_str(),
+        "EVN||20260925143000+0200|||OP-1^Operator^Olive^^^^^^NORTHLAB",
+        "PID|1||synthetic-subject-0001^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M",
+    ];
+    segments.extend_from_slice(rest);
+    segments.join("\r").into_bytes()
+}
+
+#[tokio::test]
+async fn a_registration_without_an_intake_is_refused_and_says_what_is_off()
+-> Result<(), Box<dyn std::error::Error>> {
+    let running = super::Running::start(true, std::time::Duration::ZERO).await?;
+    let message = plain("A04", "ADT_A01", "MSG-PLAIN-OFF", &["PV1|1|O"]);
+    let ack = running.send(&message).await?;
+    assert_eq!(
+        vec!["MSA|AE|MSG-PLAIN-OFF"],
+        super::segments(&ack, "MSA"),
+        "{ack}"
+    );
+    assert!(ack.contains("[inbound]"), "{ack}");
+    assert_eq!(0, running.contributions().await);
+    running.stop().await
+}
+
+// HL7 v2.5.1 §2.9.2.2: `AE` is for a message with an error, and a registration whose patient is
+// stored has none.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_registration_with_nothing_else_is_stored_and_answered_aa()
+-> Result<(), Box<dyn std::error::Error>> {
+    let Some((_postgres, store)) = crate::store::sealed_store().await? else {
+        return Ok(());
+    };
+    let secrets = tempfile::tempdir()?;
+    let sources = std::sync::Arc::new(crate::inbound::store::sources(&store, secrets.path())?);
+    crate::inbound::store::create(
+        &sources,
+        &ferrobridge_operator_api::sources::Write {
+            name: String::from("northlab-adt"),
+            kind: ferrobridge_operator_api::sources::Kind::Mllp,
+            enabled: true,
+            document: serde_json::json!({
+                "routes": [super::route("ADT", "NORTHLAB", Some(super::NORTHLAB_SUBJECT), &[])],
+                "patient_domains": [super::PATIENTS],
+            }),
+        },
+    )
+    .await?;
+    let inbox = ferrobridge_server::inbound::store::InboxStore::new(store.pool().clone())
+        .with_seal(store.seal().cloned());
+    let lookup = wiremock::ResponseTemplate::new(200).set_body_string(crate::facade::ehr_body());
+    let running = Box::pin(super::Running::start_wired(
+        (super::listeners(), sources, Some(inbox.clone()), None),
+        lookup,
+        None,
+        ferrobridge_testkit::fixtures::DIAGNOSE_OPT,
+    ))
+    .await?;
+    let visit = ["PV1|1|O"];
+    let prior = ["MRG|PAT-0002^^^&2.999.1&ISO^MR"];
+    let result = [
+        "PV1|1|O",
+        "OBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L|||||F|||20260925130000+0200",
+    ];
+    // An A08 whose result nothing takes stays refused: an AA would lose the result.
+    for (event, structure, rest, code) in [
+        ("A04", "ADT_A01", visit.as_slice(), "AA"),
+        ("A40", "ADT_A39", prior.as_slice(), "AA"),
+        ("A08", "ADT_A01", result.as_slice(), "AE"),
+    ] {
+        let control = format!("MSG-PLAIN-{event}");
+        let ack = running
+            .send(&plain(event, structure, &control, rest))
+            .await?;
+        assert_eq!(
+            vec![format!("MSA|{code}|{control}")],
+            super::segments(&ack, "MSA"),
+            "{event}: {ack}"
+        );
+    }
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM inbound_event")
+        .fetch_one(inbox.pool())
+        .await?;
+    assert_eq!(3, stored, "each patient event is stored");
+    assert_eq!(0, running.contributions().await);
     running.stop().await
 }

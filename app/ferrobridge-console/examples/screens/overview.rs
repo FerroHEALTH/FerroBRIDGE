@@ -20,6 +20,7 @@ pub(super) fn info() -> Info {
         listen: listen.map(str::to_owned),
         up: listen.map(|_| true),
         plain: None,
+        sources_without_domains: Vec::new(),
     };
     Info {
         product: String::from("ferrobridge"),

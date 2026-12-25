@@ -1,0 +1,86 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+#
+# FerroBRIDGE in the family demo. Every key is on
+# <https://ferrobridge.eu/docs/operate/configuration.html>.
+
+[cdr.endpoint]
+url = "http://localhost:8081/ferroehr/rest/openehr/v1"
+
+# The bridge signs in at FerroSMART as itself. Its scope is in the environment
+# (compose.yaml), read from rights.tsv.
+[cdr.endpoint.credentials.oauth]
+issuer = "http://localhost:8280"
+client_id = "ferrobridge"
+client_auth = "private_key_jwt"
+private_key_file = "/run/demo/client.pem"
+kid = "ferrobridge"
+resource = "http://localhost:8081/ferroehr/rest/openehr/v1"
+
+[terminology.endpoint]
+url = "http://localhost:8083/r4"
+
+# The shipped projects run.sh copies out of the image.
+[mappings]
+directory = "/run/demo/mappings"
+
+[operations]
+enabled = false
+
+[identity_source]
+endpoint.url = "http://localhost:8070/fhir"
+pseudonym_domain = "urn:oid:2.999.30"
+source_domains = ["urn:oid:2.999.1.1"]
+
+[identity_source.endpoint.credentials.oauth]
+issuer = "http://localhost:8280"
+client_id = "ferrobridge"
+client_auth = "private_key_jwt"
+private_key_file = "/run/demo/client.pem"
+kid = "ferrobridge"
+resource = "http://localhost:8070/fhir"
+scope = "system/Patient.cruds"
+
+[facade]
+enabled = true
+base_url = "http://localhost:8090/fhir"
+ehr_policy = "create_on_first_write"
+composition_language = "en"
+composition_territory = "NL"
+
+[facade.custodian]
+name = "Example hospital"
+identifier_system = "urn:oid:2.999.7"
+identifier_value = "example-hospital"
+
+[auth.issuer.ferrosmart]
+issuer = "http://localhost:8280"
+
+[[auth.basic.users]]
+user = "operator"
+password_hash_file = "/run/demo/operator.phc"
+
+[basic_grants.operator]
+scopes = ["__ferrobridge.operator"]
+
+[operator]
+enabled = true
+
+[state]
+url = "postgres://ferrobridge@127.0.0.1:5404/ferrobridge?sslmode=disable"
+
+[state.seal]
+lookup_key_file = "/run/demo/lookup-key"
+
+[[state.seal.keys]]
+id = "demo"
+key_file = "/run/demo/seal-key"
+
+[inbound]
+enabled = true
+
+[hl7v2]
+enabled = true
+
+[hl7v2.plain]
+bind = "127.0.0.1:2576"

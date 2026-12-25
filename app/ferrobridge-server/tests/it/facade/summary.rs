@@ -3,7 +3,7 @@
 
 //! `Patient/[id]/$summary` over a `wiremock` CDR and terminology server: the
 //! patient read through the reference CDR's patient `PERSON`, the record
-//! read as the patient summary compositions of the patient's EHR, the
+//! read as the compositions of the patient's EHR a query names, the
 //! document written in the IPS 2.0.1 form or the HL7 Europe Patient Summary
 //! form and validated against its `Bundle` profile before it is served
 //! (HL7 IPS 2.0.1, `OperationDefinition/summary`).
@@ -12,6 +12,8 @@
     clippy::disallowed_types,
     reason = "the tests' fixtures and wire assertions are JSON"
 )]
+
+mod record;
 
 use std::error::Error;
 use std::path::PathBuf;
@@ -218,8 +220,8 @@ pub(crate) async fn summary_facade(
     };
     mount_person_template(cdr).await?;
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-    let templates = programs::fetch_templates(&set, &client).await?;
-    let compiled = programs::compile_set(&set, &templates)?;
+    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
+    let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     programs::check_parties(&compiled, true)?;
     let summary = Summary::new(
         &summary_template()?,
@@ -291,8 +293,8 @@ pub(crate) fn person(sex: &str) -> serde_json::Value {
     })
 }
 
-/// Mounts the synthetic patient, its EHR and `compositions` as the patient
-/// summary compositions the EHR holds.
+/// Mounts the synthetic patient, its EHR and `compositions` as what the EHR
+/// holds: the query that names each version, and the read of each.
 pub(crate) async fn mount_record(cdr: &MockServer, compositions: &[serde_json::Value]) {
     mount_patient(cdr, &person("at11")).await;
     Mock::given(matchers::method("GET"))
@@ -305,22 +307,19 @@ pub(crate) async fn mount_record(cdr: &MockServer, compositions: &[serde_json::V
         .respond_with(ResponseTemplate::new(200).set_body_string(ehr_body()))
         .mount(cdr)
         .await;
-    let rows: Vec<serde_json::Value> = compositions
-        .iter()
-        .enumerate()
-        .map(|(position, composition)| {
-            serde_json::json!([composition, format!("summary-{position}::synthetic.cdr::1")])
-        })
-        .collect();
+    let mut rows: Vec<serde_json::Value> = Vec::new();
+    for composition in compositions {
+        let version = composition["uid"]["value"].as_str().unwrap_or_default();
+        rows.push(serde_json::json!([version]));
+        super::stub::mount_version_read(cdr, version, composition).await;
+    }
     Mock::given(matchers::method("POST"))
         .and(matchers::path("/query/aql"))
         .and(matchers::body_string_contains(EHR_ID))
-        .and(matchers::body_string_contains(
-            FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE_ID,
-        ))
+        .and(matchers::body_string_contains("SELECT DISTINCT"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "q": "synthetic",
-            "columns": [{ "name": "c", "path": "c" }, { "name": "version_uid", "path": "/uid/value" }],
+            "columns": [{ "name": "version_uid", "path": "/uid/value" }],
             "rows": rows
         })))
         .mount(cdr)
@@ -689,7 +688,21 @@ async fn an_empty_record_answers_the_eps_medical_devices_with_a_data_absent_reas
         devices["emptyReason"]["coding"][0]["code"], "unknown",
         "the medical devices are fed by the project and empty in the record: {devices}"
     );
+    says_nothing_is_recorded(devices)?;
     assert_eq!(0, of_kind(&body, "DeviceUseStatement").len());
+    Ok(())
+}
+
+/// Holds the empty `section` to a narrative that says nothing is recorded and
+/// that this is no statement that the patient has none.
+fn says_nothing_is_recorded(section: &serde_json::Value) -> Result<(), Box<dyn Error>> {
+    let narrative = section["text"]["div"].as_str().ok_or("a narrative")?;
+    for words in [
+        "Nothing is recorded for this section",
+        "This does not mean that the patient has none.",
+    ] {
+        assert!(narrative.contains(words), "{words}: {narrative}");
+    }
     Ok(())
 }
 
@@ -709,14 +722,16 @@ async fn an_empty_record_answers_every_required_section_with_its_empty_reason()
     .await?;
     assert_eq!(StatusCode::OK, status, "{body}");
     let medications = section(&body, "10160-0").ok_or("the medication summary")?;
-    assert_eq!(medications["emptyReason"]["coding"][0]["code"], "nilknown");
     assert!(medications.get("entry").is_none(), "{medications}");
-    for code in ["11450-4", "48765-2"] {
+    // NOTE: FHIR R4 `list-empty-reason`: `nilknown` is "a positive statement by a clinical user", and IPS 2.0.1 "Empty
+    // Sections and Missing Data" names `unavailable` for a source with no information about a section.
+    for code in ["10160-0", "11450-4", "48765-2"] {
         let empty = section(&body, code).ok_or(code)?;
         assert_eq!(
-            empty["emptyReason"]["coding"][0]["code"], "nilknown",
-            "{code} is fed by the project and empty in the record: {empty}"
+            empty["emptyReason"]["coding"][0]["code"], "unavailable",
+            "nobody stated that the patient has none in {code}: {empty}"
         );
+        says_nothing_is_recorded(empty)?;
     }
     assert_eq!(0, of_kind(&body, "MedicationStatement").len());
     emit("server-summary-ips-empty", &body)?;
@@ -743,7 +758,12 @@ async fn a_patient_with_no_ehr_has_an_empty_record() -> Result<(), Box<dyn Error
     .await?;
     assert_eq!(StatusCode::OK, status, "{body}");
     let medications = section(&body, "10160-0").ok_or("the medication summary")?;
-    assert_eq!(medications["emptyReason"]["coding"][0]["code"], "nilknown");
+    // NOTE: FHIR R4 `list-empty-reason`: `nilknown` is a clinical user's statement, and nobody made one here.
+    assert_eq!(
+        medications["emptyReason"]["coding"][0]["code"],
+        "unavailable"
+    );
+    says_nothing_is_recorded(medications)?;
     Ok(())
 }
 

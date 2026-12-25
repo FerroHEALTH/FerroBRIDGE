@@ -20,6 +20,8 @@ use ferrobridge_hl7v2::parse::{Message, Segment};
 use fhir_types::codec::{Object, Value};
 
 use crate::identity::message::MessageKey;
+use crate::identity::subject::identifiers_of;
+use crate::identity_source::domains::Domains;
 use crate::inbound::event::{Change, DedupeKey, Event};
 use crate::inbound::store::Body;
 use crate::sources::document::Tenant;
@@ -79,19 +81,21 @@ pub fn trigger(message: &Message) -> Option<Trigger> {
     }
 }
 
-/// Returns the patient events of `message`, whose maps wrote `bundle`.
+/// Returns the patient events of `message`, whose maps wrote `bundle`, each
+/// patient named in one of `domains`, its source's own.
 ///
 /// An event is a repeat when `key`, the message's own, and its place in the
 /// message are the same.
 ///
 /// # Errors
-/// Returns [`Unidentified`] when a patient has no identifier with a system,
-/// or when MRG-1 names an assigning authority other than the PID-3 it is
-/// paired with, so its system is not known.
+/// Returns [`Unidentified`] when a patient has no identifier in `domains`,
+/// when a merge names its patient first in another domain, or when MRG-1
+/// names an assigning authority other than the PID-3 it is paired with, so
+/// its system is not known.
 pub fn events(
     message: &Message,
     bundle: &Value,
-    trigger: Trigger,
+    (trigger, domains): (Trigger, &Domains),
     key: &MessageKey,
 ) -> Result<Vec<PatientEvent>, Unidentified> {
     let stamp = stamp(message);
@@ -115,9 +119,9 @@ pub fn events(
     match trigger {
         Trigger::Upsert => {
             let patient = patients.first().ok_or(PID_3)?;
-            let (system, value) = identifier(patient).ok_or(PID_3)?;
+            let (system, value) = chosen(patient, domains).ok_or(PID_3)?;
             let tenant = tenant_of(&system);
-            let kept = crate::inbound::apply::minimised(patient, &tenant, &value);
+            let kept = crate::inbound::apply::minimised(&own(patient, domains), &tenant, &value);
             Ok(vec![event(0, system, value, &kept)])
         }
         Trigger::Merge => {
@@ -130,7 +134,11 @@ pub fn events(
                 .enumerate()
                 .map(|(index, mrg)| {
                     let patient = patients.get(index).ok_or(PID_3)?;
-                    let (system, survivor) = identifier(patient).ok_or(PID_3)?;
+                    // NOTE: our own design; MRG-1 is paired with the first PID-3, so that one has to be
+                    // in the source's domains, whatever the other repetitions name.
+                    let (system, survivor) = identifier(patient)
+                        .filter(|(system, _)| domains.holds(system))
+                        .ok_or(PID_3)?;
                     let prior = mrg.field(1).and_then(|field| field.repetitions().first());
                     let value = prior
                         .and_then(|cx| cx.component(1))
@@ -187,6 +195,36 @@ fn patients(bundle: &Value) -> Vec<&Value> {
         .filter_map(|entry| entry.get("resource"))
         .filter(|resource| resource.get("resourceType").and_then(Value::as_str) == Some("Patient"))
         .collect()
+}
+
+/// Returns `patient` with its identifiers in `domains` alone, so a sender
+/// tells the identity source nothing about the numbers of another.
+fn own(patient: &Value, domains: &Domains) -> Value {
+    let mut patient = patient.clone();
+    if let Value::Object(object) = &mut patient
+        && let Some(Value::Array(mut identifiers)) = object.remove("identifier")
+    {
+        identifiers.retain(|identifier| {
+            identifier
+                .get("system")
+                .and_then(Value::as_str)
+                .is_some_and(|system| domains.holds(system))
+        });
+        object.insert(String::from("identifier"), Value::Array(identifiers));
+    }
+    patient
+}
+
+/// Returns the system and value of the identifier of `patient` in the first
+/// of `domains` it carries one in.
+fn chosen(patient: &Value, domains: &Domains) -> Option<(String, String)> {
+    let identifiers = identifiers_of(patient);
+    domains.accepted().iter().find_map(|domain| {
+        identifiers
+            .iter()
+            .find(|(system, value)| *system == Some(domain.as_str()) && !value.is_empty())
+            .map(|(_, value)| (domain.clone(), (*value).to_owned()))
+    })
 }
 
 /// Returns the system and value of the first identifier of `patient` that

@@ -7,7 +7,7 @@
 use crate::model::{Cardinality, Group, GroupKind, Max, Node, SegmentRef, Structure};
 
 /// The top-level nodes of [`RQP_I04`], one `static` so a structure with the same tree links to it.
-pub static RQP_I04_NODES: [Node; 2] = [
+pub static RQP_I04_NODES: [Node; 6] = [
     Node::Segment(SegmentRef {
         id: "RQP_I04.1-MSH",
         position: 1,
@@ -48,47 +48,47 @@ pub static RQP_I04_NODES: [Node; 2] = [
                 },
                 status: None,
             }),
-            Node::Segment(SegmentRef {
-                id: "RQP_I04.2-PROVIDER.3-PID",
-                position: 3,
-                segment: &crate::legacy::v2_4::segment::pid::PID,
-                cardinality: Cardinality {
-                    min: 1,
-                    max: Max::Bounded(1),
-                },
-                status: None,
-            }),
-            Node::Segment(SegmentRef {
-                id: "RQP_I04.2-PROVIDER.4-NK1",
-                position: 4,
-                segment: &crate::legacy::v2_4::segment::nk1::NK1,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Unbounded,
-                },
-                status: None,
-            }),
-            Node::Segment(SegmentRef {
-                id: "RQP_I04.2-PROVIDER.5-GT1",
-                position: 5,
-                segment: &crate::legacy::v2_4::segment::gt1::GT1,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Unbounded,
-                },
-                status: None,
-            }),
-            Node::Segment(SegmentRef {
-                id: "RQP_I04.2-PROVIDER.6-NTE",
-                position: 6,
-                segment: &crate::legacy::v2_4::segment::nte::NTE,
-                cardinality: Cardinality {
-                    min: 0,
-                    max: Max::Unbounded,
-                },
-                status: None,
-            }),
         ],
+    }),
+    Node::Segment(SegmentRef {
+        id: "RQP_I04.3-PID",
+        position: 3,
+        segment: &crate::legacy::v2_4::segment::pid::PID,
+        cardinality: Cardinality {
+            min: 1,
+            max: Max::Bounded(1),
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RQP_I04.4-NK1",
+        position: 4,
+        segment: &crate::legacy::v2_4::segment::nk1::NK1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RQP_I04.5-GT1",
+        position: 5,
+        segment: &crate::legacy::v2_4::segment::gt1::GT1,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
+    }),
+    Node::Segment(SegmentRef {
+        id: "RQP_I04.6-NTE",
+        position: 6,
+        segment: &crate::legacy::v2_4::segment::nte::NTE,
+        cardinality: Cardinality {
+            min: 0,
+            max: Max::Unbounded,
+        },
+        status: None,
     }),
 ];
 

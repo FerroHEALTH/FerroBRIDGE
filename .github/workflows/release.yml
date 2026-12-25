@@ -348,6 +348,19 @@ jobs:
       tag: ${{ needs.plan.outputs.tag }}
       version: ${{ needs.plan.outputs.version }}
 
+  # ---- family-demo: the pushed image shows a result in every lane ----------
+  # The bridge image beside the released images of the family, before a tag or
+  # the release names it (#3093).
+  family-demo:
+    name: family demo
+    needs: [plan, build-image]
+    permissions:
+      contents: read # check out the demo
+      packages: read # pull the pushed digest
+    uses: ./.github/workflows/family-demo.yml
+    with:
+      bridge-digest: ${{ needs.build-image.outputs.digest }}
+
   # ---- build-console: the operator console's binaries and image -------------
   # A call and nothing else, for the same Build L3 reason. It attaches the
   # console's assets to the draft, so it waits for the draft to exist.
@@ -481,7 +494,7 @@ jobs:
   # gets no image tags.
   scan-and-tag:
     name: scan + tag
-    needs: [build-image, build-console, vulnerability-record]
+    needs: [build-image, build-console, vulnerability-record, family-demo]
     permissions:
       contents: read # check out trivy.yaml, verify the attestations
       packages: write # pull the pushed digests, then tag them
@@ -557,7 +570,7 @@ jobs:
 
   finalize-release:
     name: github release (publish)
-    needs: [plan, github-release, build-binaries, build-image, build-console, vulnerability-record, validation-evidence]
+    needs: [plan, github-release, build-binaries, build-image, build-console, vulnerability-record, validation-evidence, family-demo]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -684,7 +697,7 @@ jobs:
   # already-closed milestone counts as done.
   milestone:
     name: close the milestone
-    needs: [plan, github-release, build-binaries, build-image, build-console, vulnerability-record, validation-evidence, scan-and-tag, finalize-release, crates]
+    needs: [plan, github-release, build-binaries, build-image, build-console, vulnerability-record, validation-evidence, family-demo, scan-and-tag, finalize-release, crates]
     if: ${{ always() && needs.plan.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

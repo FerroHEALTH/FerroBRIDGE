@@ -1109,7 +1109,7 @@ The identity source every EHR subject is asked of, when one is configured. Optio
 | Key | Type | Default | Environment variable | Description |
 |---|---|---|---|---|
 | `pseudonym_domain` | string | `""` | `FERROBRIDGE__IDENTITY_SOURCE__PSEUDONYM_DOMAIN` | The identifier system of the pseudonym every EHR subject is, the ITI-83 `targetSystem`. |
-| `source_domains` | array of string | `[]` | `FERROBRIDGE__IDENTITY_SOURCE__SOURCE_DOMAINS` | The identifier systems a source identifier may be in, in the order a Patient's identifiers are chosen by. |
+| `source_domains` | array of string | `[]` | `FERROBRIDGE__IDENTITY_SOURCE__SOURCE_DOMAINS` | The identifier systems a caller of the FHIR facade may name a patient in, in the order a Patient's identifiers are chosen by. An inbound source names its own. |
 
 ## `[identity_source.cache]`
 
@@ -1299,6 +1299,8 @@ Where the mapping files are read from.
 | `directory` | string, optional | none | `FERROBRIDGE__MAPPINGS__DIRECTORY` | The directory the FHIRconnect files are read from, recursively. |
 | `fhir_omop` | string, optional | none | `FERROBRIDGE__MAPPINGS__FHIR_OMOP` | The directory holding the patched copy of the HL7 FHIR to OMOP guide 2.0.0 `etl fhir` maps with: its R4 maps and its logical models, as `scripts/vendor/apply-patches.sh --into DIR fhir-omop-ig` writes it. |
 | `omocl` | string, optional | none | `FERROBRIDGE__MAPPINGS__OMOCL` | The directory the OMOCL files `etl run` maps with are read from, recursively. |
+| `shipped` | array of string | `[]` | `FERROBRIDGE__MAPPINGS__SHIPPED` | The mapping sets of the server itself this deployment runs, by name: `annex-x`, `eps`, `euvac`, `hdr`, `imaging`, `laboratory`, `mpd` and `test-report`. |
+| `store_templates` | boolean | `false` | `FERROBRIDGE__MAPPINGS__STORE_TEMPLATES` | Whether the server stores a template of a shipped set the `[cdr]` lacks. |
 | `templates` | string, optional | none | `FERROBRIDGE__MAPPINGS__TEMPLATES` | The directory holding the templates: OPT 1.4 XML, and ADL 2 templates built against the ADL 1.4 and ADL 2 archetypes beside them. |
 
 ## `[notifications]`

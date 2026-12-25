@@ -15,6 +15,7 @@ use crate::identity::FhirResourceId;
 use crate::identity::PersonId;
 use crate::identity::record::CommittedSource;
 use crate::identity::record::ConsumedSource;
+use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::subject::SubjectIdentifier;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
@@ -46,6 +47,8 @@ pub(super) struct Mapped {
     pub(super) offered: Vec<SubjectIdentifier>,
     /// The losses the entry's mapping declared.
     pub(super) losses: Vec<Warning>,
+    /// The elements of the message or the Bundle that the composition holds.
+    pub(super) arrived: Vec<Arrival>,
 }
 
 /// Which versions of a committed contribution the entries being bound
@@ -66,6 +69,9 @@ pub(super) enum Mapping {
     Mapped(Box<Mapped>, crate::identity::subject::Subject),
     /// No program ran: the skip, and the issue that refuses the Bundle.
     Unmapped(Skipped, Issue),
+    /// The program the entry needs waits for its template, so the whole
+    /// Bundle is refused and may be sent again.
+    Held(Refused),
 }
 
 /// Where one entry of a Bundle stands before the commit.

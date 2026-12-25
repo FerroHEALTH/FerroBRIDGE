@@ -39,6 +39,7 @@ use std::error::Error;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -205,15 +206,19 @@ impl Respond for Tables {
 /// The assigning authority the stub's identifier registry holds.
 pub(crate) const REGISTERED: &str = "NORTHHOSP";
 
-/// Returns a terminology client over a started stub, whose identifier
-/// registry holds [`REGISTERED`] under the testkit's patient system.
-async fn terminology_stub() -> (MockServer, ferrobridge_term::client::Client) {
-    let server = MockServer::start().await;
+/// Has `server` translate, hold `maps` of each table map and register
+/// [`REGISTERED`] under the testkit's patient system.
+async fn mount_terminology(server: &MockServer, maps: u32) {
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/r4/ConceptMap"))
+        .respond_with(terminology::search_count(maps))
+        .mount(server)
+        .await;
     for route in ["/r4/ConceptMap/$translate", "/r4"] {
         Mock::given(matchers::method("POST"))
             .and(matchers::path(route))
             .respond_with(Tables)
-            .mount(&server)
+            .mount(server)
             .await;
     }
     Mock::given(matchers::method("GET"))
@@ -224,14 +229,21 @@ async fn terminology_stub() -> (MockServer, ferrobridge_term::client::Client) {
             crate::support::PATIENT_SYSTEM,
         )]))
         .with_priority(1)
-        .mount(&server)
+        .mount(server)
         .await;
     Mock::given(matchers::method("GET"))
         .and(matchers::path("/r4/NamingSystem"))
         .respond_with(terminology::naming_systems(&[]))
         .with_priority(2)
-        .mount(&server)
+        .mount(server)
         .await;
+}
+
+/// Returns a terminology client over a started stub that holds every table
+/// map ([`mount_terminology`]).
+async fn terminology_stub() -> (MockServer, ferrobridge_term::client::Client) {
+    let server = MockServer::start().await;
+    mount_terminology(&server, 1).await;
     let base = format!("{}/r4", server.uri()).parse().expect("a base url");
     let config =
         ferrobridge_term::config::Config::new(base, ferrobridge_term::config::WireVersion::R4)
@@ -263,6 +275,9 @@ pub(crate) async fn connect(
     let connector = PKI.connector(Some(&NORTHLAB), Peer::Hybrid)?;
     Ok(ferrobridge_testkit::mllp_tls::connect(address, &connector).await?)
 }
+
+/// The identifier system the messages number their patient in (PID-3).
+pub(crate) const PATIENTS: &str = "urn:oid:2.999.1";
 
 /// The face's listeners and the documents of its MLLP sources, one source
 /// each.
@@ -376,6 +391,7 @@ pub(crate) fn face_settings(claim: bool) -> Lane {
                 route("ADT", "NORTHLAB", Some(NORTHLAB_SUBJECT), &[]),
             ],
             "profiles": profiles,
+            "patient_domains": [PATIENTS],
             "log_outcomes": true,
         })],
         inbox: None,
@@ -395,7 +411,7 @@ pub(crate) type Wiring = (
 /// A face serving on an ephemeral port, with its terminology stub.
 struct Serving {
     /// The stub terminology server, held so it keeps answering.
-    _terminology: MockServer,
+    terminology: MockServer,
     /// Where the listener accepts.
     address: SocketAddr,
     /// Whether the listener reads up.
@@ -450,6 +466,7 @@ impl Serving {
         let messages = Arc::new(ferrobridge_server::hl7v2::messages::Messages::new(
             jiff::tz::TimeZone::UTC,
         ));
+        let tables = ferrobridge_server::hl7v2::tables::Tables::new(terminology.clone());
         let face = Face::new(
             facade,
             Some(ferrobridge_hl7v2::map::terminology::Terminology::new(
@@ -457,6 +474,7 @@ impl Serving {
             )),
             routes,
         )
+        .with_tables(tables)
         .with_usage(Arc::clone(&usage))
         .with_traffic(Arc::clone(&traffic))
         .with_messages(Arc::clone(&messages))
@@ -484,7 +502,7 @@ impl Serving {
             },
         ));
         Ok(Self {
-            _terminology: terminology_server,
+            terminology: terminology_server,
             address,
             listening,
             usage,
@@ -649,8 +667,9 @@ impl Running {
             .await;
         mount_echo(&cdr, CONTAINERS, Echo::Sent).await;
         let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-        let templates = programs::fetch_templates(&set, &client(&cdr)).await?;
-        let compiled = programs::compile_set(&set, &templates)?;
+        let templates =
+            programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None).await?;
+        let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
         let store = Arc::new(MemoryStore::default());
         let facade_settings = crate::support::served_identity(&cdr, settings()).await;
         let facade = Arc::new(Facade::new(
@@ -687,6 +706,35 @@ impl Running {
             .collect()
     }
 
+    /// Has the identity source know no patient until the returned switch is
+    /// on (`PIXm` 3.1.0 §2:3.83.4.2.2.2).
+    ///
+    /// A switch, since the guard of a scoped `wiremock` 0.6.5 mock ends another
+    /// mock once a request has sorted them by priority.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    pub(crate) async fn unknown_patient(&self) -> Arc<AtomicBool> {
+        let registered = Arc::new(AtomicBool::new(false));
+        let asked = Arc::clone(&registered);
+        Mock::given(matchers::method("POST"))
+            .and(matchers::path(crate::support::PIX_PATH))
+            .and(move |_: &Request| !asked.load(Ordering::SeqCst))
+            .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
+                "resourceType": "OperationOutcome",
+                "issue": [{
+                    "severity": "error",
+                    "code": "not-found",
+                    "diagnostics": "sourceIdentifier Patient Identifier not found",
+                }],
+            })))
+            .with_priority(1)
+            .mount(&self.cdr)
+            .await;
+        registered
+    }
+
     /// Signals the stop and waits for the listener to end.
     pub(crate) async fn stop(self) -> Result<(), Box<dyn Error>> {
         self.serving.stop().await
@@ -717,10 +765,13 @@ fn assert_counted(counts: &Counts, (aa, ae, ar): (u64, u64, u64), mapping_failur
 mod answers;
 mod certificate;
 mod clinician;
+mod domains;
 mod dry_run;
 mod facility;
 mod feeder_audit;
 mod intake;
+mod lost;
+mod number;
 mod plain;
 mod processing;
 mod proofs;
@@ -728,3 +779,6 @@ mod registry;
 mod relay;
 mod repeats;
 mod routes;
+mod tables;
+mod visit;
+mod visit_encounter;

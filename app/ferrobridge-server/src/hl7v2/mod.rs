@@ -29,6 +29,7 @@
 
 pub mod answer;
 pub mod authorities;
+pub mod control;
 pub mod directory;
 pub mod dry_run;
 pub mod edit;
@@ -37,10 +38,13 @@ mod exchange;
 mod failed;
 pub mod intake;
 pub mod messages;
+pub mod number;
 pub mod origin;
 pub mod plain;
 mod repeat;
 mod stamped;
+pub mod tables;
+pub mod visit;
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -97,6 +101,9 @@ pub struct Face {
     /// The face's switch in the `general` register, when the bridge keeps
     /// one.
     switches: Option<crate::settings::general::Switches>,
+    /// The table maps the terminology server holds, asked for before the
+    /// first message is read.
+    tables: Option<tables::Tables>,
 }
 
 impl Sender {
@@ -230,6 +237,7 @@ impl Face {
             access_log: None,
             inbox: None,
             switches: None,
+            tables: None,
         }
     }
 
@@ -238,6 +246,14 @@ impl Face {
     #[must_use]
     pub fn with_switches(mut self, switches: Option<crate::settings::general::Switches>) -> Self {
         self.switches = switches;
+        self
+    }
+
+    /// Returns the face that reads a message only once the terminology server
+    /// has said which of `tables` it holds.
+    #[must_use]
+    pub fn with_tables(mut self, tables: tables::Tables) -> Self {
+        self.tables = Some(tables);
         self
     }
 

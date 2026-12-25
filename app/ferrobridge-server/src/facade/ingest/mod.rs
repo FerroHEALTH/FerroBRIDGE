@@ -25,8 +25,10 @@ mod pairing;
 mod plan;
 mod reconcile;
 pub(crate) mod refusal;
+mod results;
 pub(crate) mod single;
 mod transaction;
+pub mod withdrawal;
 
 use plan::{Mapped, Mapping, Partition, Pending, Placed, Recorded, Scope, Standing};
 
@@ -37,7 +39,7 @@ use fhirconnect::engine::origin::ItemId;
 use fhirconnect::engine::origin::Party;
 use fhirconnect::engine::origin::SourceItem;
 use fhirconnect::engine::outcome::Warning;
-use fhirconnect::engine::seam::NoReferences;
+use fhirconnect::engine::seam::NoReferenceSource;
 use fhirconnect::engine::seam::ReferenceSource;
 use fhirconnect::resolve::program::binding::TemplateId;
 use http::StatusCode;
@@ -127,9 +129,22 @@ pub struct Refused {
     challenge: Option<String>,
     /// The status the CDR answered, when the refusal is the CDR's.
     upstream: Option<StatusCode>,
-    /// Whether the sender used the message number of a committed message for
-    /// another one.
-    number_reused: bool,
+    /// Why, when a lane names the refusal by its cause.
+    cause: Option<Cause>,
+}
+
+/// A cause of a refusal that a lane names in words of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cause {
+    /// The sender used the message number of a committed message for another
+    /// one.
+    NumberReused,
+    /// The identity source knows no patient by the identifier.
+    PatientUnknown,
+    /// The identity source does not know the domain of the identifier.
+    DomainUnknown,
+    /// No loaded mapping takes any entry of the Bundle.
+    NothingMapped,
 }
 
 impl Refused {
@@ -148,7 +163,7 @@ impl Refused {
             entity_tag: None,
             challenge: None,
             upstream: None,
-            number_reused: false,
+            cause: None,
         }
     }
 
@@ -161,7 +176,7 @@ impl Refused {
             entity_tag: answer.entity_tag().map(str::to_owned),
             challenge: answer.challenge().map(str::to_owned),
             upstream: None,
-            number_reused: false,
+            cause: None,
         }
     }
 
@@ -172,11 +187,10 @@ impl Refused {
         self
     }
 
-    /// Returns this refusal as one of a message whose number the sender used
-    /// before for another one.
+    /// Returns this refusal as one that has `cause`.
     #[must_use]
-    pub const fn with_number_reused(mut self) -> Self {
-        self.number_reused = true;
+    pub const fn with_cause(mut self, cause: Cause) -> Self {
+        self.cause = Some(cause);
         self
     }
 
@@ -184,7 +198,13 @@ impl Refused {
     /// another one.
     #[must_use]
     pub const fn number_reused(&self) -> bool {
-        self.number_reused
+        matches!(self.cause, Some(Cause::NumberReused))
+    }
+
+    /// Returns the cause a lane names in words of its own, when it has one.
+    #[must_use]
+    pub const fn cause(&self) -> Option<Cause> {
+        self.cause
     }
 
     /// Returns this refusal with `issue` rendered after its own.
@@ -525,6 +545,8 @@ pub struct Ingest<'a> {
     /// The Bundle entries that update a resource the identity map binds, by
     /// position; every other mapped entry creates.
     updates: BTreeMap<usize, Update>,
+    /// The compositions the Bundle's CONTRIBUTION withdraws.
+    withdrawals: Vec<HierObjectId>,
 }
 
 /// The translator of an ingest built with none: no server, so a
@@ -552,7 +574,7 @@ impl<'a> Ingest<'a> {
             client,
             settings,
             translator: &NO_TRANSLATOR,
-            references: &NoReferences,
+            references: &NoReferenceSource,
             usage: None,
             traffic: None,
             failures: None,
@@ -567,6 +589,7 @@ impl<'a> Ingest<'a> {
             on_behalf: ihe_atna::user::OnBehalfOf::System,
             matched: BTreeSet::new(),
             updates: BTreeMap::new(),
+            withdrawals: Vec::new(),
         }
     }
 
@@ -614,6 +637,7 @@ impl<'a> Ingest<'a> {
             client: &self.client,
             renders: (self.translator, self.demographics),
             on_behalf: self.on_behalf.clone(),
+            asked: std::sync::Mutex::default(),
         }
         .person(subject)
         .await
@@ -723,7 +747,8 @@ impl<'a> Ingest<'a> {
 ///
 /// Returns a `422` [`Refused`] located at `Resource.meta.profile` when no
 /// program, or more than one, answers; an ambiguous choice lists the
-/// candidates the `templateId` pin can name. A program that only reads
+/// candidates the `templateId` pin can name. A program whose template is held
+/// answers `503` ([`Programs::ready`]), and one that only reads
 /// ([`Loaded::read_only`]) answers `405`.
 pub fn select<'p>(
     programs: &'p Programs,
@@ -746,6 +771,7 @@ pub fn select<'p>(
             issue.at("Resource.meta.profile"),
         )
     })?;
+    programs.ready(selected)?;
     if selected.read_only() {
         return Err(Refused::new(
             StatusCode::METHOD_NOT_ALLOWED,

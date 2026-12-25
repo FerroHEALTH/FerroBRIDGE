@@ -952,6 +952,7 @@ tools/ferrobridge-testkit/fixtures/opt/kds-todesursache|KDS Todesursache operati
 tools/ferrobridge-testkit/fixtures/opt/kds-vitalstatus|KDS Vitalstatus operational template (fixture)
 crates/eehrxf/templates/ckm/medication|CKM medication archetypes (fixture)
 crates/eehrxf/templates/ckm/library|CKM library archetypes (fixture)
+crates/eehrxf/templates/ckm/hl7v2-xml|CKM archetypes of the HL7 v2 templates (XML)
 tools/ferrobridge-testkit/fixtures/ckm/highmed|CKM HiGHmed archetypes (fixture)
 crates/eehrxf/templates/ckm/imaging|CKM imaging archetypes (fixture)
 crates/eehrxf/templates/ckm/ehds|CKM EHDS archetypes (fixture)

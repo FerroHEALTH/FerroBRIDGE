@@ -16,7 +16,8 @@
 //! ([`MYHEALTH_EU_CORE`]).
 //!
 //! The patient is the party the `Patient` context renders. The record is
-//! every patient summary composition of the patient's EHR, read as the
+//! every current composition of the patient's EHR that can hold an entry of
+//! the summary, whatever its template (`record`), read as the
 //! caller through [`Facade::client_for`], so the CDR applies the caller's own
 //! access rules. Before it is served, the document is validated in process
 //! against the form's `Bundle` profile; a document that breaks it answers
@@ -26,9 +27,11 @@
 //! design.
 
 mod assemble;
+mod record;
 pub mod terminology;
 
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use axum::extract::Path;
@@ -43,7 +46,9 @@ use eehrxf::mapping::Mapping;
 use eehrxf::mapping::MappingError;
 use eehrxf::mappings::EPS;
 use eehrxf::receive::ReceivedDocument;
+use eehrxf::receive::conform::Finding;
 use eehrxf::receive::validation::ValidationError;
+use eehrxf::record::Gathered;
 use eehrxf::terminology::translation::Binding;
 use eehrxf::terminology::translation::MYHEALTH_EU_CORE;
 use ferrobridge_validator::set::PackageSet;
@@ -56,12 +61,9 @@ use fhir_types::r4::resource::Resource;
 use http::HeaderMap;
 use http::StatusCode;
 use http::Uri;
-use openehr_its::rest::generated::query::AdhocQueryExecute;
 use openehr_mapping_core::template::TemplateSource;
 
 use crate::cdr::CdrClient;
-use crate::cdr::ids::EhrId;
-use crate::cdr::query::PageSize;
 use crate::facade::Facade;
 use crate::facade::compartment;
 use crate::facade::context::Context;
@@ -134,16 +136,6 @@ impl Requested {
         bindings: &MYHEALTH_EU_CORE,
     };
 }
-
-/// The patient summary compositions of one EHR, every current version.
-// NOTE: AQL 1.1.0 §6 `versionPredicate`: under `VERSION [LATEST_VERSION]` no superseded or deleted
-// version is read.
-const QUERY: &str = "SELECT c, v/uid/value AS version_uid FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
-WHERE e/ehr_id/value = $ehr_id AND c/archetype_details/template_id/value = $template_id \
-ORDER BY v/uid/value";
-
-/// The rows one page of [`QUERY`] asks for.
-const PAGE: u32 = 50;
 
 /// What the operation runs on: the EPS project compiled against the patient
 /// summary template, the profile packages the document is validated over,
@@ -243,12 +235,12 @@ pub(crate) async fn document(
         ))
     })?;
     party::party_id(PATIENT, id).map_err(|_refused| unknown(id))?;
+    facade.programs().ready(&loaded)?;
+    facade.programs().template_ready(Summary::template_id())?;
     let client = facade.client_for(headers, access).await?;
-    let person = facade
-        .patients(&client, access)
-        .person_of_patient(id)
-        .await?;
-    let (patient, compositions) = record(facade, &client, &loaded, (id, &person)).await?;
+    let patients = facade.patients(&client, access);
+    let person = patients.person_of_patient(id).await?;
+    let (patient, gathered) = Box::pin(held(facade, &client, &loaded, (id, &person))).await?;
     let timestamp = jiff::Timestamp::now().to_string();
     let base = facade.settings().base_url.trim_end_matches('/').to_owned();
     let identifier = uuid::Uuid::new_v5(
@@ -265,41 +257,114 @@ pub(crate) async fn document(
             eehrxf::terminology::Terminology::server(Arc::new(terminology::Server::new(client)))
         },
     );
-    let assembled = assemble::assemble(
-        assemble::Inputs {
-            form,
-            bindings: requested.bindings,
-            base: &base,
-            identifier: format!("urn:uuid:{identifier}"),
-            timestamp,
-            patient,
-            operator: &summary.operator,
-            custodian: &facade.settings().custodian,
-            compositions: &compositions,
-        },
-        &summary.mapping,
-        &terminology,
-    )
-    .await
-    .map_err(|error| internal(ferrohealth_server::run::chain(&error)))?;
-    let object = Json::to_json(&assembled.bundle)
-        .map_err(|error| internal(format!("the patient summary could not be encoded: {error}")))?;
-    for kind in entry_kinds(&object, &assembled.authored) {
-        compartment::admit_person(facade, access, Permission::Read, &kind, Some(&person)).await?;
+    let mut unfit = BTreeSet::new();
+    loop {
+        let assembled = Box::pin(assemble::assemble(
+            assemble::Inputs {
+                form,
+                bindings: requested.bindings,
+                base: &base,
+                identifier: format!("urn:uuid:{identifier}"),
+                timestamp: timestamp.clone(),
+                patient: patient.clone(),
+                operator: &summary.operator,
+                custodian: &facade.settings().custodian,
+                record: &gathered,
+                unfit: &unfit,
+            },
+            &summary.mapping,
+            &terminology,
+        ))
+        .await
+        .map_err(|error| internal(ferrohealth_server::run::chain(&error)))?;
+        let object = Json::to_json(&assembled.bundle).map_err(|error| {
+            internal(format!("the patient summary could not be encoded: {error}"))
+        })?;
+        for kind in entry_kinds(&object, &assembled.authored) {
+            compartment::admit_person(&patients, access, Permission::Read, &kind, Some(&person))
+                .await?;
+        }
+        let findings = findings(summary, facade, form, &object).await?;
+        if findings.is_empty() {
+            return Ok(object);
+        }
+        // NOTE: no specification governs this: our own design; an entry recorded for another purpose
+        // that breaks the profile is named and left out, once, so it never keeps the rest unread.
+        let broken = broken_by(&findings, &object, &assembled.gathered);
+        if broken.is_empty() || !unfit.is_empty() {
+            return Err(nonconformant(form, &findings));
+        }
+        unfit = broken;
     }
-    validate(summary, facade, form, &object).await?;
-    Ok(object)
+}
+
+/// The runs of `gathered` whose resource, or one it refers to, a finding
+/// names; none when a finding names anything else, since leaving entries out
+/// would then not make the document conform.
+fn broken_by(
+    findings: &[Finding],
+    object: &fhir_types::codec::Object,
+    gathered: &BTreeMap<String, usize>,
+) -> BTreeSet<usize> {
+    let entries: Vec<&Value> = object
+        .get("entry")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .collect();
+    let url = |entry: &Value| {
+        entry
+            .get("fullUrl")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    let mut broken = BTreeSet::new();
+    for finding in findings {
+        let named = finding
+            .location
+            .strip_prefix("Bundle.entry[")
+            .and_then(|rest| rest.split_once(']'))
+            .and_then(|(position, _)| position.parse::<usize>().ok())
+            .and_then(|position| entries.get(position))
+            .and_then(|entry| url(entry));
+        let Some(named) = named else {
+            return BTreeSet::new();
+        };
+        let run = gathered.get(&named).copied().or_else(|| {
+            entries
+                .iter()
+                .filter_map(|entry| Some((gathered.get(&url(entry)?)?, entry)))
+                .find(|(_, entry)| refers_to(entry, &named))
+                .map(|(run, _)| *run)
+        });
+        let Some(run) = run else {
+            return BTreeSet::new();
+        };
+        broken.insert(run);
+    }
+    broken
+}
+
+/// Whether `value` holds the text `url`, as a reference to it does.
+fn refers_to(value: &Value, url: &str) -> bool {
+    value.as_str() == Some(url)
+        || value
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| refers_to(item, url)))
+        || value
+            .as_object()
+            .is_some_and(|object| object.values().any(|held| refers_to(held, url)))
 }
 
 /// Returns the patient `id` names, as the party context `loaded` renders
-/// it, and the patient summary compositions of the EHR of `person`, read
-/// through `client`.
-async fn record(
+/// it, and what the record of `person` holds for a summary, read through
+/// `client`.
+async fn held(
     facade: &Facade,
     client: &CdrClient,
     loaded: &crate::facade::programs::Loaded,
     (id, person): (&str, &crate::identity::PersonId),
-) -> Result<(Patient, Vec<String>), Refusal> {
+) -> Result<(Patient, Gathered), Refusal> {
     let uid = party::party_id(PATIENT, id)?;
     let (demographic, class) = party::reach(client, loaded)?;
     let held = party::get(demographic, class, PATIENT, uid.value()).await?;
@@ -319,10 +384,10 @@ async fn record(
                     Some(&ensured.id),
                     crate::cdr::reach::canonical(&held.value),
                 );
-                compositions(client, &ensured.id).await?
+                record::compositions(client, &ensured.id).await?
             }
             // NOTE: no specification governs this: our own design; a patient with no EHR has an
-            // empty record, so every section the project feeds is `nilknown`.
+            // empty record, which says nothing about what the patient has.
             Err(ehr::EhrError::Absent { .. }) => Vec::new(),
             Err(error) => {
                 return Err(Refusal::from(crate::facade::ingest::refusal::ehr_refusal(
@@ -330,7 +395,7 @@ async fn record(
                 )));
             }
         };
-    Ok((patient, compositions))
+    Ok((patient, eehrxf::record::gather(&compositions)))
 }
 
 /// Returns the document the `profile` input names, the IPS document when it
@@ -393,48 +458,6 @@ pub(crate) const fn default_profile() -> Requested {
     Requested::IPS
 }
 
-/// Returns the canonical JSON of every patient summary composition the EHR
-/// `ehr_id` holds, each recorded as read.
-async fn compositions(client: &CdrClient, ehr_id: &EhrId) -> Result<Vec<String>, Refusal> {
-    let request = AdhocQueryExecute {
-        q: QUERY.to_owned(),
-        offset: None,
-        fetch: None,
-        query_parameters: Some(BTreeMap::from([
-            (
-                String::from("ehr_id"),
-                serde_json::Value::String(ehr_id.as_str().to_owned()),
-            ),
-            (
-                String::from("template_id"),
-                serde_json::Value::String(PATIENT_SUMMARY_TEMPLATE.to_owned()),
-            ),
-        ])),
-        additional_properties: BTreeMap::new(),
-    };
-    let page = PageSize::new(PAGE).map_err(|error| internal(error.to_string()))?;
-    let keyset = crate::aql::keyset_of("patient summary query", QUERY)
-        .map_err(|error| internal(error.to_string()))?;
-    let rows = crate::facade::handlers::search::every_row(client, request, &keyset, page).await?;
-    let mut held = Vec::with_capacity(rows.len());
-    for row in rows {
-        let Some(composition) = row.first() else {
-            return Err(bad_gateway("the CDR answered a row with no composition"));
-        };
-        crate::cdr::reach::touched(
-            crate::cdr::reach::Touch::Read,
-            Some(ehr_id),
-            crate::cdr::reach::canonical(composition),
-        );
-        held.push(
-            serde_json::to_string(composition).map_err(|error| {
-                internal(format!("a composition could not be encoded: {error}"))
-            })?,
-        );
-    }
-    Ok(held)
-}
-
 /// Returns the `Patient` the party context rendered.
 fn patient_of(rendered: &fhir_types::codec::Object) -> Result<Patient, Refusal> {
     match Resource::from_json(rendered, &mut fhir_types::codec::Path::root(PATIENT)) {
@@ -475,13 +498,19 @@ fn entry_kinds(bundle: &fhir_types::codec::Object, authored: &[String]) -> Vec<S
 
 /// Validates `object`, the document, against the `Bundle` profile of
 /// `form` over the summary's packages, asking the `[terminology]` server the
-/// bindings the packages cannot decide.
-async fn validate(
+/// bindings the packages cannot decide, and returns every finding that keeps
+/// it from being served.
+///
+/// # Errors
+///
+/// The refusal of a document that breaks the document rules, and of a
+/// terminology server or a package set that gives no answer.
+async fn findings(
     summary: &Summary,
     facade: &Facade,
     form: &Form,
     object: &fhir_types::codec::Object,
-) -> Result<(), Refusal> {
+) -> Result<Vec<Finding>, Refusal> {
     let text = serde_json::to_string(object)
         .map_err(|error| internal(format!("the patient summary could not be encoded: {error}")))?;
     let document = ReceivedDocument::read(&text).map_err(|error| {
@@ -501,33 +530,32 @@ async fn validate(
         .validate(&summary.packages, form.bundle, facade.translator().client())
         .await
     {
-        Ok(_) => Ok(()),
-        Err(ValidationError::NonConformant { findings }) => {
-            tracing::warn!(
-                findings = findings.len(),
-                profile = form.bundle,
-                "a patient summary broke its profile and was not served"
-            );
-            let issues: Vec<Issue> = findings
-                .iter()
-                .map(|finding| {
-                    Issue::error(IssueType::Processing)
-                        .diagnosing(format!("{}: {finding}", finding.profile))
-                        .at(finding.location.clone())
-                })
-                .collect();
-            Err(reply::refusals(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                &issues,
-                &[],
-            ))
-        }
+        Ok(_) => Ok(Vec::new()),
+        Err(ValidationError::NonConformant { findings }) => Ok(findings),
         Err(error @ ValidationError::Terminology { .. }) => Err(reply::refusal(
             StatusCode::BAD_GATEWAY,
             Issue::error(IssueType::Exception).diagnosing(error.to_string()),
         )),
         Err(error) => Err(internal(ferrohealth_server::run::chain(&error))),
     }
+}
+
+/// The `422` of a document of `form` that breaks its profile in `findings`.
+fn nonconformant(form: &Form, findings: &[Finding]) -> Refusal {
+    tracing::warn!(
+        findings = findings.len(),
+        profile = form.bundle,
+        "a patient summary broke its profile and was not served"
+    );
+    let issues: Vec<Issue> = findings
+        .iter()
+        .map(|finding| {
+            Issue::error(IssueType::Processing)
+                .diagnosing(format!("{}: {finding}", finding.profile))
+                .at(finding.location.clone())
+        })
+        .collect();
+    reply::refusals(StatusCode::UNPROCESSABLE_ENTITY, &issues, &[])
 }
 
 /// The `404` of an operation this server does not serve.
@@ -565,20 +593,4 @@ fn internal(text: String) -> Refusal {
         StatusCode::INTERNAL_SERVER_ERROR,
         Issue::error(IssueType::Exception).diagnosing(text),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::QUERY;
-
-    #[test]
-    fn the_summary_query_pages_past_the_last_version_uid() {
-        let keyset = crate::aql::keyset_of("patient summary query", QUERY).expect("a keyset");
-        let keys: Vec<(&str, usize)> = keyset
-            .keys
-            .iter()
-            .map(|key| (key.alias.as_str(), key.column))
-            .collect();
-        assert_eq!(vec![("version_uid", 1)], keys);
-    }
 }

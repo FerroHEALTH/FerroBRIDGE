@@ -112,6 +112,7 @@ exceptions = [
   { allow = ["BUSL-1.1"], crate = "forwarders" },
   { allow = ["BUSL-1.1"], crate = "generated-tree" },
   { allow = ["BUSL-1.1"], crate = "config-reference" },
+  { allow = ["BUSL-1.1"], crate = "hl7v2-templates" },
 ]
 
 [bans]

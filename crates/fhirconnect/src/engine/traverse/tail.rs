@@ -74,7 +74,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     ) -> Result<(), EngineError> {
         let node = openehr.node();
         let segments = tail_segments(openehr);
-        if openehr.on_element() && segments == [rm::null_flavour::NULL_FLAVOUR] {
+        if names_null_flavour(openehr) {
             let refuse = EngineError::cell(mapping, target);
             let FhirValue::String(ref code) = *view else {
                 return Err(refuse(LensError::NoCell {
@@ -107,6 +107,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 }
                 self.families
                     .extend(family::provider(node, &binding.openehr, &under, party));
+                self.arrivals.keep();
             }
             RmValue::DateTime(ref date_time) => {
                 self.families.push(family::text(
@@ -115,6 +116,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     &under,
                     &date_time.value,
                 ));
+                self.arrivals.keep();
             }
             _ => {
                 return Err(EngineError::rm(mapping, node)(RmError::UnknownClass {
@@ -251,6 +253,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             flat_id: node.flat_id().clone(),
             positions: binding.openehr.clone(),
             value: Held::Partial(object),
+            from: self.arrivals.now(),
         });
         Ok(())
     }
@@ -329,12 +332,13 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     index: None,
                 }]),
         );
+        self.arrivals.keep();
         Ok(())
     }
 
     /// Returns the canonical JSON the run holds at one place, empty when it
     /// holds nothing there.
-    fn held_object(
+    pub(super) fn held_object(
         &self,
         positions: &[RmPosition],
         flat_id: &FlatId,
@@ -426,6 +430,14 @@ pub(super) fn tail_segments(target: &OpenehrTarget) -> Vec<&str> {
         .collect()
 }
 
+/// Whether a target names the null flavour of an `ELEMENT`: the one its value
+/// node was compacted from, or a polymorphic one, which the Web Template keeps as
+/// a node of its own over its value alternatives.
+pub(super) fn names_null_flavour(target: &OpenehrTarget) -> bool {
+    (target.on_element() || target.node().rm_type() == "ELEMENT")
+        && tail_segments(target) == [rm::null_flavour::NULL_FLAVOUR]
+}
+
 /// Returns the refusal of a tail no FLAT part of the node's class carries.
 pub(super) fn unsupported_tail(mapping: &Mapping, target: &OpenehrTarget) -> EngineError {
     EngineError::UnsupportedTail {
@@ -492,14 +504,14 @@ pub(super) fn scalar(value: &serde_json::Value) -> Option<String> {
     }
 }
 
-/// Writes one manual path's text into the object the entry builds for a node
+/// Writes one manual path's value into the object the entry builds for a node
 /// of `class`, through `openehr_rm::v1_2::paths::set_at_path`, so paths that
 /// share a prefix merge into one data element.
 pub(super) fn merge(
     object: &mut serde_json::Map<String, serde_json::Value>,
     class: &str,
     segments: &[&str],
-    value: &str,
+    value: serde_json::Value,
 ) -> Result<(), SetPathError> {
     let path = RmPath {
         absolute: false,
@@ -513,12 +525,7 @@ pub(super) fn merge(
             .collect(),
     };
     let mut whole = serde_json::Value::Object(core::mem::take(object));
-    let written = set_at_path(
-        &mut whole,
-        &RmType::simple(class),
-        &path,
-        serde_json::Value::String(String::from(value)),
-    );
+    let written = set_at_path(&mut whole, &RmType::simple(class), &path, value);
     if let serde_json::Value::Object(held) = whole {
         *object = held;
     }
@@ -540,12 +547,18 @@ mod tests {
             &mut object,
             class,
             &["defining_code", "terminology_id", "value"],
-            "openehr",
+            "openehr".into(),
         )
         .expect("the terminology should be written");
-        merge(&mut object, class, &["defining_code", "code_string"], "524")
-            .expect("the code should merge beside the terminology");
-        merge(&mut object, class, &["value"], "Initial").expect("the text should be written");
+        merge(
+            &mut object,
+            class,
+            &["defining_code", "code_string"],
+            "524".into(),
+        )
+        .expect("the code should merge beside the terminology");
+        merge(&mut object, class, &["value"], "Initial".into())
+            .expect("the text should be written");
         assert_eq!(
             serde_json::Value::Object(object),
             serde_json::json!({

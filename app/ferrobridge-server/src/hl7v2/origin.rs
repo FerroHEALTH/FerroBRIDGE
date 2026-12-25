@@ -341,7 +341,7 @@ pub fn clinician(message: &Message) -> Option<Composer> {
 }
 
 /// Returns the clinician an `XCN` names.
-fn person(xcn: &ferrobridge_hl7v2::parse::Repetition) -> Option<Composer> {
+pub(super) fn person(xcn: &ferrobridge_hl7v2::parse::Repetition) -> Option<Composer> {
     let part = |component: usize, sub: usize| {
         xcn.component(component)
             .and_then(|component| component.subcomponent(sub))
@@ -388,7 +388,7 @@ const PATIENT_SPECIMEN: &str = "P";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OtherSpecimen {
     /// The segment, its place among the segments of its id, and the field.
-    pub at: (&'static str, usize, usize),
+    pub at: (String, usize, usize),
     /// The role the message names.
     pub role: String,
 }
@@ -416,11 +416,38 @@ pub fn other_specimen(message: &Message) -> Option<OtherSpecimen> {
                     .filter_map(|role| role.component(component)?.subcomponent(1))
                     .find(|role| *role != PATIENT_SPECIMEN)
                     .map(|role| OtherSpecimen {
-                        at: (id, sequence, position),
+                        at: (id.to_owned(), sequence, position),
                         role: role.to_owned(),
                     })
             })
         })
+}
+
+/// The codes of HL7 table 0085 that withdraw a result sent before: `D`
+/// "Deletes the OBX record", `W` "Post original as wrong, e.g., transmitted for
+/// wrong patient".
+const WITHDRAWN: [&str; 2] = ["D", "W"];
+
+/// Returns the place of the first OBX of `message` that withdraws a result
+/// sent before, from 1.
+///
+/// Its value is the one that is deleted or wrong (HL7 v2.5.1 §7.4.2.11), so it
+/// is never a result to store. A `C` carries the value that replaces the
+/// earlier one and is no withdrawal.
+#[must_use]
+pub fn withdrawal(message: &Message) -> Option<usize> {
+    let results = message
+        .segments()
+        .iter()
+        .filter(|segment| segment.id() == "OBX");
+    (1_usize..)
+        .zip(results)
+        .find(|(_, result)| {
+            result
+                .text(11)
+                .is_some_and(|status| WITHDRAWN.contains(&status))
+        })
+        .map(|(sequence, _)| sequence)
 }
 
 /// Returns the device a device sender's result is an act of: the equipment
