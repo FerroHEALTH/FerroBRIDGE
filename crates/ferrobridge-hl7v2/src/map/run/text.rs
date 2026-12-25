@@ -22,8 +22,9 @@ use fhir_types::codec::Value;
 use crate::map::MapError;
 use crate::map::RowRef;
 use crate::map::maps::Row;
+use crate::map::run::datum::Datum;
 use crate::map::run::{Base, Pending, Run, Scope};
-use crate::parse::{Field, Repetition};
+use crate::parse::{Component, Delimiters, Field, Repetition};
 
 /// The types whose repetitions are the lines of one text.
 const LINED: [&str; 2] = ["TX", "FT"];
@@ -66,19 +67,15 @@ impl<'a> Run<'a> {
         else {
             return Ok(());
         };
-        let escape = self.parsed.message().delimiters().escape;
         let delimiters = self.parsed.message().delimiters();
-        let separators = (delimiters.component, delimiters.subcomponent);
         let lines: Vec<String> = field
             .repetitions()
             .iter()
             .map(|line| {
                 if !line.is_valued() {
                     String::new()
-                } else if kind == FORMATTED {
-                    formatted(line, separators.1, escape)
                 } else {
-                    whole(line, separators)
+                    line_of(kind, line, delimiters)
                 }
             })
             .collect();
@@ -88,15 +85,79 @@ impl<'a> Run<'a> {
     }
 }
 
+/// Returns the text of `line`, of the type `kind`.
+fn line_of(kind: &str, line: &Repetition, delimiters: &Delimiters) -> String {
+    if kind == FORMATTED {
+        formatted(line, delimiters.subcomponent, delimiters.escape)
+    } else {
+        whole(line, delimiters)
+    }
+}
+
 /// Returns the text of `line` as the message has it. A text has no
 /// components, so a separator in it is a character the sender did not escape.
-fn whole(line: &Repetition, (component, subcomponent): (char, char)) -> String {
+fn whole(line: &Repetition, delimiters: &Delimiters) -> String {
     let parts: Vec<String> = line
         .components()
         .iter()
-        .map(|part| part.subcomponents().join(&subcomponent.to_string()))
+        .map(|part| joined(part, delimiters))
         .collect();
-    parts.join(&component.to_string())
+    parts.join(&delimiters.component.to_string())
+}
+
+/// Returns the text of `part` as the message has it.
+fn joined(part: &Component, delimiters: &Delimiters) -> String {
+    part.subcomponents()
+        .join(&delimiters.subcomponent.to_string())
+}
+
+/// Returns the whole text of `datum`, of the type `kind`, when a row writes it
+/// into a `target` that holds a text; `None` for any other type and target.
+///
+/// A text has no parts, so a separator in it is a character the sender did not
+/// escape, and a text of which a part is dropped says something else
+/// (`No growth & see note`).
+pub(super) fn whole_of(
+    (kind, target): (&str, &str),
+    datum: Datum<'_>,
+    delimiters: &Delimiters,
+) -> Option<String> {
+    let is_text = kind == "ST" || LINED.contains(&kind);
+    if !is_text || !matches!(target, "string" | "markdown") || !datum.valued() {
+        return None;
+    }
+    match datum {
+        Datum::Repetition(line) => Some(line_of(kind, line, delimiters)),
+        Datum::Component(part) => Some(joined(part, delimiters)),
+        Datum::Segment | Datum::Text(_) | Datum::Absent => None,
+    }
+}
+
+/// Whether `held` has every word of `line`, a repetition of an OBX-5 of the
+/// type `kind`; true for a type that is no text.
+///
+/// The check asks what the Bundle holds and never how it got there, so it
+/// also holds for a text a later change cuts.
+pub(super) fn holds_all(kind: &str, line: &Repetition, escape: char, held: &str) -> bool {
+    if kind != "ST" && !LINED.contains(&kind) {
+        return true;
+    }
+    let mut rest = held;
+    line.components()
+        .iter()
+        .flat_map(Component::subcomponents)
+        .map(|part| match kind {
+            FORMATTED => commands(part, escape),
+            _ => part.clone(),
+        })
+        .all(|part| {
+            part.split_whitespace().all(|word| {
+                rest.split_once(word).is_some_and(|(_, after)| {
+                    rest = after;
+                    true
+                })
+            })
+        })
 }
 
 /// Returns the text of the formatted `line`, its commands and its component
@@ -162,7 +223,33 @@ fn command_text(command: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::commands;
+    use super::{commands, holds_all};
+    use crate::decode::Charset;
+    use crate::parse::lex::lex;
+
+    // NOTE: a text cut at a separator the sender did not escape reads as another finding.
+    #[test]
+    fn a_text_that_lost_a_word_is_not_whole() {
+        let message = "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925||ORU^R01|M1|P|2.5.1\r\
+                       OBX|1|TX|1^First^L||No growth^see the note\r";
+        let lexed = lex(message, Charset::Ascii).expect("the message lexes");
+        let line = lexed
+            .message
+            .segments()
+            .get(1)
+            .and_then(|obx| obx.field(5)?.repetitions().first())
+            .expect("the text");
+        for (held, whole) in [
+            ("No growth^see the note", true),
+            ("No growth\nsee the note", true),
+            ("No growth", false),
+            ("see the note", false),
+            ("", false),
+        ] {
+            assert_eq!(holds_all("TX", line, '\\', held), whole, "{held:?}");
+        }
+        assert!(holds_all("NM", line, '\\', ""), "a number is no text");
+    }
 
     #[test]
     fn a_command_is_what_it_says_of_the_text() {

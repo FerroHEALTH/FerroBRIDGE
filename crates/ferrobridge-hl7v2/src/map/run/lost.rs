@@ -7,14 +7,15 @@
 //! A row that does not run, a value its type refuses and a resource left out
 //! for lack of a required element are each counted where they happen. Any of
 //! them can take a result out of the Bundle, so the run looks once at the end
-//! and names each result that is gone. No specification governs this: our
-//! own design.
+//! and names each result that is gone, and each text that is there in part.
+//! No specification governs this: our own design.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fhir_types::codec::Value;
 
 use crate::map::Outcome;
+use crate::map::run::text::holds_all;
 use crate::map::run::{Resource, Run, Write};
 
 /// The field a result's value is in, OBX-5.
@@ -43,29 +44,34 @@ pub(super) fn landed(resource: &Resource, write: &Write) -> Option<Landed> {
 }
 
 impl Run<'_> {
-    /// Counts each valued repetition of an OBX-5 that no kept entry holds.
+    /// Counts each valued repetition of an OBX-5 that no kept entry holds, or
+    /// holds a text of without all its words.
     pub(super) fn lost(&mut self, landed: &BTreeSet<Landed>, entries: &[(&Resource, Value)]) {
-        let kept: BTreeSet<&str> = entries
+        let kept: BTreeMap<&str, Option<String>> = entries
             .iter()
             .filter(|(resource, document)| {
                 resource.type_name != "Observation" || holds_value(document)
             })
-            .map(|(resource, _)| resource.full_url.as_str())
-            .collect();
-        let standing: BTreeSet<(usize, Option<usize>)> = landed
-            .iter()
-            .filter(|(full_url, _, _)| kept.contains(full_url.as_str()))
-            .map(|(_, sequence, repetition)| (*sequence, *repetition))
+            .map(|(resource, document)| (resource.full_url.as_str(), text_of(document)))
             .collect();
         for (index, segment) in self.parsed.message().segments().iter().enumerate() {
             let Some(field) = segment.field(VALUE_FIELD).filter(|_| segment.id() == "OBX") else {
                 continue;
             };
+            let kind = segment.text(2).unwrap_or_default();
+            let escape = self.parsed.message().delimiters().escape;
             let at = self.parsed.location(index).with_field(VALUE_FIELD);
             for (repetition, value) in (1_usize..).zip(field.repetitions()) {
-                let stands = [None, Some(repetition)]
+                let stands = landed
                     .iter()
-                    .any(|carried| standing.contains(&(at.sequence, *carried)));
+                    .filter(|(_, sequence, carried)| {
+                        *sequence == at.sequence && carried.is_none_or(|one| one == repetition)
+                    })
+                    .filter_map(|(full_url, _, _)| kept.get(full_url.as_str()))
+                    .any(|text| {
+                        text.as_deref()
+                            .is_none_or(|text| holds_all(kind, value, escape, text))
+                    });
                 if value.is_valued() && !stands {
                     let mut at = at.clone();
                     at.repetition = Some(repetition);
@@ -74,6 +80,17 @@ impl Run<'_> {
             }
         }
     }
+}
+
+/// Returns the text an `Observation` holds as its value or its components',
+/// `None` for one that holds none.
+fn text_of(observation: &Value) -> Option<String> {
+    let components = observation.get("component").and_then(Value::as_array);
+    let texts: Vec<&str> = core::iter::once(observation)
+        .chain(components.unwrap_or_default())
+        .filter_map(|element| element.get("valueString")?.as_str())
+        .collect();
+    (!texts.is_empty()).then(|| texts.join("\n"))
 }
 
 /// Whether an `Observation` holds a value, its own or a component's.

@@ -13,6 +13,7 @@ use crate::map::convert;
 use crate::map::maps::{Assignment, Kind, Map, MappedVia, Row};
 use crate::map::notation::{Label, Step, Target};
 use crate::map::run::datum::Datum;
+use crate::map::run::text;
 use crate::map::run::write::resolve_path;
 use crate::map::run::{Base, Pending, Run, Scope, TEMPORAL_SOURCES, TEMPORAL_TARGETS, concatenate};
 use crate::map::{MapError, Outcome, RowRef};
@@ -300,15 +301,17 @@ impl<'a> Run<'a> {
             self.endpoint(datum, leaf, at, reference);
             return Ok(());
         }
-        let text = if source_type == "TS" {
-            datum.child(1).text()
-        } else {
-            datum.text()
+        let delimiters = self.parsed.message().delimiters();
+        let whole = text::whole_of((&source_type, &target_type), datum, delimiters);
+        let text = match whole.as_deref() {
+            Some(whole) => Some(whole),
+            None if source_type == "TS" => datum.child(1).text(),
+            None => datum.text(),
         };
         let Some(text) = text else {
             return Ok(());
         };
-        if source_type != "TS" && datum.extra() {
+        if whole.is_none() && source_type != "TS" && datum.extra() {
             self.outcomes.push(Outcome::ComponentsDropped {
                 at: at.clone(),
                 row: reference.clone(),

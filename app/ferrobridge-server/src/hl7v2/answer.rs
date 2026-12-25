@@ -153,6 +153,10 @@ pub fn lost(outcomes: &[Outcome]) -> Vec<Location> {
         .iter()
         .filter_map(|outcome| match outcome {
             Outcome::ValueLost { at } | Outcome::CodeNeeded { at, .. } => Some(at.clone()),
+            // A result of which a part is dropped says something else.
+            Outcome::ComponentsDropped { at, .. } if at.segment == "OBX" && at.field == Some(5) => {
+                Some(at.clone())
+            }
             _ => None,
         })
         .collect()

@@ -283,3 +283,41 @@ async fn the_results_of_a_device_s_own_messages_all_arrive() {
         assert_eq!(held, values);
     }
 }
+
+// NOTE: HL7 v2 has a sender escape a separator in a text. One that did not still wrote the whole
+// text, and the first part alone can say another finding.
+#[tokio::test]
+async fn a_text_with_a_separator_nobody_escaped_is_kept_whole() {
+    for (kind, sent, kept) in [
+        ("ST", "No growth & see note", "No growth & see note"),
+        ("ST", "Line one^Line two", "Line one^Line two"),
+        ("TX", "No growth & see note", "No growth & see note"),
+        ("FT", "No growth & see note", "No growth & see note"),
+        ("FT", "Line one^Line two", "Line one\nLine two"),
+    ] {
+        for version in ["2.3.1", "2.4", "2.5.1", "2.9.1"] {
+            let result = format!("OBX|1|{kind}|1^First^L||{sent}||||||F");
+            let mapped = run(version, &[&result], support::shipped()).await;
+            assert_eq!(texts(&mapped), [kept], "{kind} in {version}");
+            assert_eq!(lost(&mapped), Vec::<String>::new(), "{kind} in {version}");
+        }
+    }
+}
+
+// A note is a text as well (NTE-3, `FT`), and so is the name of a coded value (CWE.2, `ST`).
+#[tokio::test]
+async fn a_note_and_the_name_of_a_code_are_kept_whole() {
+    let mapped = run(
+        "2.5.1",
+        &[
+            "OBX|1|CWE|1^First^L||A^Phone & letter^L||||||F",
+            "NTE|1||Call the ward & repeat the test",
+        ],
+        support::shipped(),
+    )
+    .await;
+    let bundle = serde_json::to_string(mapped.bundle()).expect("JSON");
+    for whole in ["Phone & letter", "Call the ward & repeat the test"] {
+        assert!(bundle.contains(whole), "{whole}: {bundle}");
+    }
+}
