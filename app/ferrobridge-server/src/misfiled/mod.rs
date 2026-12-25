@@ -207,8 +207,8 @@ impl Misfiled {
             if persons.contains_key(&key) {
                 continue;
             }
-            let person = match identity.pseudonym(number, &OnBehalfOf::System).await {
-                Ok(person) => Some(person),
+            let person = match identity.recorded(number, &OnBehalfOf::System).await {
+                Ok(person) => person,
                 Err(error) if unsettled(&error) => return Err(CheckError::Identity(error)),
                 // NOTE: a number the identity source knows nobody by, or refuses to be asked about,
                 // legitimately names no person.
