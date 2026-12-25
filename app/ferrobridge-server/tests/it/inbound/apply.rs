@@ -185,7 +185,8 @@ impl Upstreams {
     /// ITI-8 as `feed` says.
     pub(super) fn over_iti8(&self, resolve: Arc<dyn Resolve>, feed: Option<Feed>) -> Apply {
         let base = format!("{}/pix", self.cdr.uri());
-        let identity = Arc::new(identity_source_of(&base, DOMAIN, &[LOCAL]).with_iti8(feed));
+        let identity =
+            Arc::new(identity_source_of((&base, DOMAIN), &[LOCAL], false).with_iti8(feed));
         let store: Arc<dyn Store> = crate::facade::handle(&self.store);
         Apply::new(resolve, identity, client(&self.cdr), store)
     }

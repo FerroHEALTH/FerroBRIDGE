@@ -837,7 +837,18 @@ operator changes without a restart, and it reads nothing from this list:
 endpoint.url = "https://pix.example.org/fhir"
 pseudonym_domain = "https://example.org/fhir/sid/pseudonym"
 source_domains = ["http://fhir.nl/fhir/NamingSystem/bsn", "https://example.org/fhir/sid/mrn"]
+pdqm = true
 ```
+
+`pdqm` says that the identity source is a Patient Demographics Supplier under the same
+base too (PDQm 3.2.0 ITI-78), as FerroPIX is. A read of a `Patient` then asks it whether
+that patient was merged into another one, and the answer has `active` false and names
+the survivor in `Patient.link` with `replaced-by`: by its address when the bridge knows
+one, and by its identifier. FHIR R4 says that such a resource "must no longer be used".
+An identity source that does not answer refuses the read with `502`. Off, the default,
+nothing is asked and a read says nothing of a merge: PIXm does not oblige a Manager to
+be a Supplier. A read of the survivor does not name the merged patients, because the
+identity source does not say them.
 
 ### `[identity_source.iti8]`
 

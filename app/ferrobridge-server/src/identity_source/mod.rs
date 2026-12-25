@@ -19,6 +19,7 @@ pub mod demographics;
 pub mod domains;
 pub mod feed;
 pub mod iti8;
+pub mod merged;
 pub mod subscription;
 
 use std::sync::Arc;
@@ -29,7 +30,7 @@ use http::StatusCode;
 use ihe_atna::user::OnBehalfOf;
 use ihe_iti::pdqm::PdqmClient;
 use ihe_iti::pixm::PixmClient;
-use ihe_iti::pixm::error::{InvalidInput, PixmError};
+use ihe_iti::pixm::error::{InvalidInput, PixmError, Undecided};
 use ihe_iti::pixm::identifier::{CrossReference, SourceIdentifier, TargetSystem};
 use ihe_iti::pixm::source::PixmSourceClient;
 use ihe_iti::pixm::source::error::SourceError as FeedError;
@@ -48,6 +49,8 @@ pub struct IdentitySource {
     feed: PixmSourceClient,
     /// The Patient Demographics Consumer bound to the identity source.
     pdqm: PdqmClient,
+    /// Whether a read of a patient asks if they were merged.
+    asks_about_merges: bool,
     /// The domain the pseudonym is asked in.
     pseudonym_domain: TargetSystem,
     /// The domains a caller of the FHIR facade may name a patient in.
@@ -146,6 +149,7 @@ impl std::fmt::Debug for IdentitySource {
             .field("endpoint", &self.pixm.endpoint().as_str())
             .field("feed", &self.feed.endpoint().as_str())
             .field("demographics", &self.pdqm.endpoint().as_str())
+            .field("asks_about_merges", &self.asks_about_merges)
             .field("pseudonym_domain", &self.pseudonym_domain.as_str())
             .field("source_domains", &self.source_domains)
             .field("timeout", &self.timeout)
@@ -214,6 +218,18 @@ pub enum PseudonymError {
         /// How many it holds.
         count: usize,
     },
+    /// The identity source holds several identifiers for the patient in the
+    /// pseudonym domain, and does not say which one is current.
+    #[error(
+        "the identity source does not say which identifier of the patient in {domain} is current"
+    )]
+    Undecided {
+        /// The pseudonym domain.
+        domain: String,
+        /// How it leaves it open.
+        #[source]
+        source: Undecided,
+    },
     /// The exchange did not end in a cross-reference.
     #[error("the identity source did not answer the pseudonym query")]
     Upstream(#[source] Box<PixmError>),
@@ -238,6 +254,7 @@ impl PseudonymError {
             Self::NotFound { .. }
             | Self::DomainUnknown { .. }
             | Self::NotOne { .. }
+            | Self::Undecided { .. }
             | Self::Subject(_) => false,
         }
     }
@@ -271,12 +288,23 @@ impl IdentitySource {
             pixm: pixm.invoked_by(ihe_iti::pixm::Invocation::Post),
             feed,
             pdqm,
+            asks_about_merges: false,
             pseudonym_domain,
             source_domains: Arc::new(source_domains),
             timeout,
             cache: None,
             cache_settings: None,
             iti8: None,
+        }
+    }
+
+    /// Returns this identity source asked, when `asked` says so, whether the
+    /// patient of a read was merged.
+    #[must_use]
+    pub fn naming_merges(self, asked: bool) -> Self {
+        Self {
+            asks_about_merges: asked,
+            ..self
         }
     }
 
@@ -400,6 +428,12 @@ impl IdentitySource {
         }
     }
 
+    /// Whether the bridge asks this identity source if a patient was merged.
+    #[must_use]
+    pub const fn asks_about_merges(&self) -> bool {
+        self.asks_about_merges
+    }
+
     /// Returns the domain every EHR subject is a pseudonym in.
     #[must_use]
     pub fn pseudonym_domain(&self) -> &str {
@@ -450,7 +484,8 @@ impl IdentitySource {
     ///
     /// # Errors
     /// Returns the errors of [`IdentitySource::pseudonym`], and
-    /// [`PseudonymError::NotOne`] for several pseudonyms alone.
+    /// [`PseudonymError::Undecided`] when it does not say which of several is
+    /// current.
     pub async fn recorded(
         &self,
         source: &SourceIdentifier,
@@ -488,16 +523,17 @@ impl IdentitySource {
             });
         };
         let domain = self.pseudonym_domain.as_str();
-        let mut held = found.in_domain(domain);
-        let pseudonym = match (held.next(), held.next()) {
-            (Some(pseudonym), None) => pseudonym,
-            (None, _) => return Ok(None),
-            (Some(_), Some(_)) => {
-                return Err(PseudonymError::NotOne {
+        // NOTE: no specification says how the current pseudonym is told from those of the persons
+        // merged into this one (PIXm 3.1.0 §2:3.83.4.2.2.1 asks for all): `use` `old` marks the latter.
+        let Some(pseudonym) =
+            found
+                .current_in(domain)
+                .map_err(|source| PseudonymError::Undecided {
                     domain: domain.to_owned(),
-                    count: found.in_domain(domain).count(),
-                });
-            }
+                    source,
+                })?
+        else {
+            return Ok(None);
         };
         let person = PersonId::new(domain, pseudonym.value().expose_secret())
             .map_err(PseudonymError::Subject)?;

@@ -834,7 +834,7 @@ sensitive = false
 [[pseudonym_domain]]
 namespace = "$PSEUDONYMS"
 name = "Perf pseudonyms"
-consumer_client_id = "ferrobridge-perf"
+consumer_client_ids = ["ferrobridge-perf"]
 
 [usage_report]
 enabled = false

@@ -293,6 +293,7 @@ mod tests {
             },
             pseudonym_domain: String::from("urn:oid:2.999.9"),
             source_domains: vec![String::from(MRN), String::from(NATIONAL)],
+            pdqm: false,
         };
         SubjectLink::new(std::sync::Arc::new(
             crate::config::identity_source::resolve(&section).expect("a legal identity source"),

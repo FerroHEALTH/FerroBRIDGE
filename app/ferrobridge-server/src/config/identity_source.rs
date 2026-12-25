@@ -99,7 +99,8 @@ pub fn resolve(section: &Section) -> Result<IdentitySource, Error> {
         section.endpoint.timeout.into(),
     )
     .with_cache_settings(cache)
-    .with_iti8(iti8))
+    .with_iti8(iti8)
+    .naming_merges(section.pdqm))
 }
 
 /// Returns what `cache` configures over the identity source's `client`.

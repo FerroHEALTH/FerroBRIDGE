@@ -81,6 +81,7 @@ fn settings() -> Result<Settings, Box<dyn Error>> {
         },
         pseudonym_domain: String::from("http://example.org/fhir"),
         source_domains: vec![String::from("http://example.org/fhir")],
+        pdqm: false,
     };
     let source = ferrobridge_server::config::identity_source::resolve(&section)?;
     Ok(Settings {
