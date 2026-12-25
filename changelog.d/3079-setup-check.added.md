@@ -3,3 +3,5 @@
   what to do for each thing that is missing. It changes nothing (#3079).
 - **operator API:** a mapping file of a shipped set is named with its set, as in
   `shipped/hl7v2-laboratory/…`, so `GET /operator/state` says which sets are in use (#3079).
+- **hl7v2:** the refusal of a result that names no clinician says how a device is named as the
+  sender, whose results need none (#3079).

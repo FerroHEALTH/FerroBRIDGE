@@ -831,7 +831,9 @@ on and `[mappings]` names no set and no directory:
    or let the administrator of the CDR load the file that
    `ferrobridge mapping templates --directory templates hl7v2-laboratory` writes.
 3. Load the [value maps](#loading-the-value-maps).
-4. Add the [sender](#the-senders) and leave its `profiles` empty.
+4. Add the [sender](#the-senders) and leave its `profiles` empty. For an analyser, set
+   its `origin` to `device`: its results name no clinician, so the device itself is the
+   composer. Without it, each of them is answered `AE`.
 5. Run [`ferrobridge check`](configuration.md#checking-the-whole-set-up). It names
    what is still missing in any of these servers.
 6. Send a message through the dry run (`POST /operator/hl7v2/transform`) and read
