@@ -24,6 +24,7 @@ use fhir_types::r4::schema::SCHEMAS;
 use fhir_types::schema::Kind;
 use fhir_types::schema::Member;
 
+use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::arrival::Arrival;
 use crate::resolve::program::Program;
 use crate::resolve::program::mapping::Mapping;
@@ -277,10 +278,19 @@ impl Walk<'_> {
             if top && APART.contains(&key.as_str()) {
                 continue;
             }
-            let Some(member) = schema.member(key).filter(|member| !member.sibling) else {
+            let Some(member) = schema.member(key) else {
                 continue;
             };
             let below = format!("{path}.{}", member.field.name);
+            if member.sibling {
+                if member.field.is_modifier
+                    && members.get(member.field.name).is_none()
+                    && says_more(value)
+                {
+                    self.modifier_beside(below, found);
+                }
+                continue;
+            }
             let items: Vec<(&Value, String)> = match value {
                 Value::Array(items) => items
                     .iter()
@@ -298,6 +308,19 @@ impl Walk<'_> {
                     }
                 }
             }
+        }
+    }
+
+    /// Collects the modifier element at `path`, which has no code and says in an
+    /// extension what it is, when nothing of it is held: without it the
+    /// resource reads as one that names no value there.
+    fn modifier_beside(&self, path: String, found: &mut Vec<Missing>) {
+        if !self.held.iter().any(|held| covers(&path, held)) {
+            found.push(Missing {
+                weight: Weight::Meaning,
+                path,
+                code: None,
+            });
         }
     }
 
@@ -371,6 +394,17 @@ fn as_missing(owner: &str, member: &Member, value: &Value) -> bool {
     AS_MISSING.iter().any(|(kind, element, values)| {
         *kind == owner && *element == member.field.name && values.contains(&text.as_str())
     })
+}
+
+/// Whether the extensions of the primitive `sibling` say more than that its
+/// value is missing.
+fn says_more(sibling: &Value) -> bool {
+    sibling
+        .get("extension")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|extension| extension.get("url").and_then(Value::as_str) != Some(DATA_ABSENT_REASON))
 }
 
 /// Whether the loss of the element `member` at `path` changes what the
@@ -573,6 +607,30 @@ pub(super) mod tests {
                 &["Consent.category[0]", "Consent.category[1].coding[0].code"]
             )),
             "the label of a stored code is a detail"
+        );
+    }
+
+    #[test]
+    fn a_status_said_only_in_words_is_not_a_missing_one() {
+        let sent = |extension: &str| {
+            format!(r#"{{"resourceType":"Consent","_status":{{"extension":[{extension}]}}}}"#)
+        };
+        let absent = r#"{"url":"http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+            "valueCode":"unknown"}"#;
+        let words = r#"{"url":"https://example.org/words","valueString":"Revoked"}"#;
+        assert_eq!(
+            vec![(Weight::Meaning, "Consent.status")],
+            paths(&found(&sent(&format!("{absent},{words}")), &[]))
+        );
+        assert_eq!(
+            Vec::<(Weight, &str)>::new(),
+            paths(&found(&sent(absent), &[])),
+            "no reason says a value"
+        );
+        assert_eq!(
+            Vec::<(Weight, &str)>::new(),
+            paths(&found(&sent(words), &["Consent.status.extension"])),
+            "what is stored is not lost"
         );
     }
 

@@ -107,17 +107,7 @@ mappings:
             - "at0045"
             - "at0047"
 
-  - name: "statusWords"
-    with:
-      fhir: "$resource.status.extension('https://ferrobridge.eu/fhir/StructureDefinition/recorded-value').value.as(String)"
-      openehr: "$archetype/data[at0001]/items[at0004]"
-    openehrCondition:
-      targetRoot: "$archetype"
-      targetAttribute: "data[at0001]/items[at0004]"
-      operator: "type"
-      criteria: "DV_TEXT"
-
-  - name: "statusCoded"
+  - name: "statusRecorded"
     unidirectional: "openehr->fhir"
     with:
       fhir: "$resource.status.extension('https://ferrobridge.eu/fhir/StructureDefinition/recorded-value').value.as(CodeableConcept)"

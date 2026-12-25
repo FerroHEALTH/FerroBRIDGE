@@ -208,7 +208,7 @@ async fn do_not_resuscitate_goes_out_without_a_status_or_a_document() -> Result<
     let said = extension(&consent, &format!("{OWN}advance-directive-description"));
     assert_eq!(
         Some(&json!("Do not resuscitate")),
-        said.map(|said| &said["valueString"]),
+        said.map(|said| &said["valueCodeableConcept"]["text"]),
         "{consent}"
     );
     assert!(
@@ -422,6 +422,13 @@ async fn a_write_that_would_lose_its_kind_or_a_rule_is_refused() -> Result<(), B
         .as_array_mut()
         .ok_or("the categories")?
         .push(json!({ "text": "Power of attorney" }));
+    let mut worded = sent.clone();
+    let status = worded.as_object_mut().ok_or("the directive")?;
+    status.remove("status").ok_or("the status")?;
+    worded["_status"] = json!({ "extension": [{
+        "url": format!("{OWN}recorded-value"),
+        "valueCodeableConcept": { "text": "Revoked" }
+    }] });
     let mut ruled = sent;
     ruled["provision"]["actor"] = json!([{
         "role": { "text": "Decides for the patient" },
@@ -429,6 +436,7 @@ async fn a_write_that_would_lose_its_kind_or_a_rule_is_refused() -> Result<(), B
     }]);
     for (resource, lost) in [
         (kinds, "Consent.category"),
+        (worded, "Consent.status"),
         (ruled, "Consent.provision.actor[0]"),
     ] {
         let (status, body) = call(
