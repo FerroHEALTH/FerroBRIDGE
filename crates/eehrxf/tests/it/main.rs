@@ -132,6 +132,9 @@ mod myhealtheu_discharge;
 #[cfg(all(feature = "openehr", feature = "patient-summary"))]
 mod own;
 #[cfg(test)]
+#[cfg(feature = "fhir-r4")]
+mod own_definitions;
+#[cfg(test)]
 #[cfg(all(
     feature = "openehr",
     any(feature = "patient-summary", feature = "discharge")
