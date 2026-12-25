@@ -20,9 +20,11 @@ use openehr_its::rest::generated::definition::client::DefinitionTemplateAdl2List
 use crate::cdr::CdrClient;
 use crate::cdr::error::CdrError;
 
-/// Returns what every version of the template `id` with its major version
-/// starts with, `openEHR-EHR-COMPOSITION.report.v1.` for its `v1.1.0`; `None`
-/// for an id that states no version in that form, as an OPT 1.4 id may.
+/// Returns the start every version of the template `id` with its major version
+/// shares, `openEHR-EHR-COMPOSITION.report.v1.` for its `v1.1.0`.
+///
+/// It is `None` for an id that states no version in that form, as an OPT 1.4
+/// id may.
 #[must_use]
 pub fn line(id: &str) -> Option<&str> {
     let (stem, version) = id.rsplit_once(".v")?;

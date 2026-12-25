@@ -156,15 +156,7 @@ pub(crate) async fn search(
             )),
         ));
     };
-    // NOTE: no specification governs this: our own design; a page that leaves out what one
-    // declaration would find reads as complete, so a held one refuses the search.
-    let programs = facade.programs();
-    for loaded in declarations
-        .iter()
-        .filter_map(|declared| programs.by_context(declared.context()))
-    {
-        programs.ready(loaded)?;
-    }
+    ready(facade, declarations)?;
     let base = facade.settings().base_url.as_str();
     let criteria = criteria::read(
         pairs,
@@ -315,6 +307,22 @@ struct Plan<'a> {
     /// share, so a code repeated across their entries is translated once (no
     /// specification governs this: our own design).
     session: &'a Session<'a>,
+}
+
+/// Checks that no declaration waits for its template.
+///
+/// A page that leaves out what one declaration would find reads as complete, so
+/// a held one refuses the search (no specification governs this: our own
+/// design).
+fn ready(facade: &Facade, declarations: &[Declared]) -> Result<(), Refusal> {
+    let programs = facade.programs();
+    for loaded in declarations
+        .iter()
+        .filter_map(|declared| programs.by_context(declared.context()))
+    {
+        programs.ready(loaded)?;
+    }
+    Ok(())
 }
 
 /// Returns the plan of each declaration of the searched type, under
