@@ -163,8 +163,10 @@ async fn the_names_openehr_publishes_are_the_ones_the_real_server_registers()
     let server = containers::terminology(&[], &[containers::CARRIED_V2]).await?;
     let client = Client::new(Config::new(server.base_url("r4").parse()?, WireVersion::R4))?;
     for (name, address) in OPENEHR_NAMES {
+        // TODO(#3332): FerroTERM 0.8.4 registers ICD-10 as `retired`, which the client skips.
+        let registered: &[&str] = if name == "ICD10" { &[] } else { &[address] };
         assert_eq!(
-            [address],
+            registered,
             client.code_systems(name).await?.as_slice(),
             "{name}"
         );
