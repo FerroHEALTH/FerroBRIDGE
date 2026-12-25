@@ -333,7 +333,8 @@ async fn a_letter_whose_times_name_no_zone_is_refused_and_not_stored_without_the
 async fn a_message_without_a_time_is_never_read_with_the_time_it_was_received()
 -> Result<(), Box<dyn Error>> {
     let file = format!("OBX|1|ED|2^Letter^L||^application^pdf^Base64^{PDF}||||||F");
-    let message = String::from_utf8(mdm("|||", &[&file]))?.replace("|20260925095000+0200|", "||");
+    let message = String::from_utf8(mdm("||||DR-2^Writer^Wim^^^^^^NORTHLAB", &[&file]))?
+        .replace("|20260925095000+0200|", "||");
     let running = start(&[]).await?;
     let ack = running.send(message.as_bytes()).await?;
     assert_eq!(

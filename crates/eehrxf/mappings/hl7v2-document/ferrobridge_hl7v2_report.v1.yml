@@ -100,74 +100,78 @@ mappings:
   # NOTE: R4 composition-status: `final` is "complete and verified by an authorized person", which
   # HL7 table 0271 calls authenticated or legally authenticated; `preliminary` "may be incomplete
   # or unverified", which each of its other codes is.
-  - name: "completionOut"
+  - name: "signed"
     unidirectional: "openEHR->fhir"
     with:
       fhir: "$resource"
       openehr: "$composition/context/other_context[at0001]/items[at0005]"
+    openehrCondition:
+      targetRoot: "$composition/context/other_context[at0001]/items[at0005]"
+      targetAttribute: "defining_code/code_string"
+      operator: "one of"
+      criteria:
+        - "AU"
+        - "LA"
     manual:
-      - name: "signed"
+      - name: "complete"
         fhir:
           - path: "docStatus"
             value: "final"
-        openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "defining_code/code_string"
-          operator: "one of"
-          criteria:
-            - "AU"
-            - "LA"
-      - name: "notSigned"
-        fhir:
-          - path: "docStatus"
-            value: "preliminary"
-        openehrCondition:
-          targetRoot: "$openehrRoot"
-          targetAttribute: "defining_code/code_string"
-          operator: "one of"
-          criteria:
-            - "DI"
-            - "DO"
-            - "IN"
-            - "IP"
-            - "PA"
 
-  # Each status goes out by the table its code is of.
-  - name: "statusesOut"
+  - name: "notSigned"
     unidirectional: "openEHR->fhir"
     with:
       fhir: "$resource"
       openehr: "$composition/context/other_context[at0001]/items[at0005]"
-      type: "NONE"
-    followedBy:
-      mappings:
-        - name: "completionSent"
-          with:
-            fhir: "$resource.docStatus.extension('http://hl7.org/fhir/StructureDefinition/alternate-codes').value.as(CodeableConcept)"
-            openehr: "$openehrRoot"
-          openehrCondition:
-            targetRoot: "$openehrRoot"
-            targetAttribute: "defining_code/terminology_id/value"
-            operator: "one of"
-            criteria: "http://terminology.hl7.org/CodeSystem/v2-0271"
-        - name: "availabilitySent"
-          with:
-            fhir: "$resource.status.extension('http://hl7.org/fhir/StructureDefinition/alternate-codes').value.as(CodeableConcept)"
-            openehr: "$openehrRoot"
-          openehrCondition:
-            targetRoot: "$openehrRoot"
-            targetAttribute: "defining_code/terminology_id/value"
-            operator: "one of"
-            criteria: "http://terminology.hl7.org/CodeSystem/v2-0273"
-        - name: "confidentialityOut"
-          with:
-            fhir: "$resource.securityLabel"
-            openehr: "$openehrRoot"
-          openehrCondition:
-            targetRoot: "$openehrRoot"
-            targetAttribute: "defining_code/terminology_id/value"
-            operator: "one of"
-            criteria: "http://terminology.hl7.org/CodeSystem/v2-0272"
+    openehrCondition:
+      targetRoot: "$composition/context/other_context[at0001]/items[at0005]"
+      targetAttribute: "defining_code/code_string"
+      operator: "one of"
+      criteria:
+        - "DI"
+        - "DO"
+        - "IN"
+        - "IP"
+        - "PA"
+    manual:
+      - name: "notComplete"
+        fhir:
+          - path: "docStatus"
+            value: "preliminary"
+
+  # A document has several statuses, so each goes out by the table its code is of.
+  - name: "completionSent"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.docStatus.extension('http://hl7.org/fhir/StructureDefinition/alternate-codes').value.as(CodeableConcept)"
+      openehr: "$composition/context/other_context[at0001]/items[at0005]"
+    openehrCondition:
+      targetRoot: "$composition/context/other_context[at0001]/items[at0005]"
+      targetAttribute: "defining_code/terminology_id/value"
+      operator: "one of"
+      criteria: "http://terminology.hl7.org/CodeSystem/v2-0271"
+
+  - name: "availabilitySent"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.status.extension('http://hl7.org/fhir/StructureDefinition/alternate-codes').value.as(CodeableConcept)"
+      openehr: "$composition/context/other_context[at0001]/items[at0005]"
+    openehrCondition:
+      targetRoot: "$composition/context/other_context[at0001]/items[at0005]"
+      targetAttribute: "defining_code/terminology_id/value"
+      operator: "one of"
+      criteria: "http://terminology.hl7.org/CodeSystem/v2-0273"
+
+  - name: "confidentialityOut"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.securityLabel"
+      openehr: "$composition/context/other_context[at0001]/items[at0005]"
+    openehrCondition:
+      targetRoot: "$composition/context/other_context[at0001]/items[at0005]"
+      targetAttribute: "defining_code/terminology_id/value"
+      operator: "one of"
+      criteria: "http://terminology.hl7.org/CodeSystem/v2-0272"
 
   - name: "content"
     with:
