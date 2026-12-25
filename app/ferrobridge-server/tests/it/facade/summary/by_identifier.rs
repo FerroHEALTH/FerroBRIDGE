@@ -124,18 +124,17 @@ async fn mount_registry(server: &MockServer, patients: &[serde_json::Value]) {
         .and(matchers::path(PDQ_PATH))
         .and(matchers::body_string_contains("SYN-PAT-2014"))
         .respond_with(
-            ResponseTemplate::new(200)
-                .insert_header("Content-Type", "application/fhir+json")
-                .set_body_string(
-                    serde_json::json!({
-                        "resourceType": "Bundle",
-                        "type": "searchset",
-                        "total": entries.len(),
-                        "link": [{"relation": "self", "url": "http://registry.example/fhir/Patient"}],
-                        "entry": entries
-                    })
-                    .to_string(),
-                ),
+            ResponseTemplate::new(200).set_body_raw(
+                serde_json::json!({
+                    "resourceType": "Bundle",
+                    "type": "searchset",
+                    "total": entries.len(),
+                    "link": [{"relation": "self", "url": "http://registry.example/fhir/Patient"}],
+                    "entry": entries
+                })
+                .to_string(),
+                "application/fhir+json",
+            ),
         )
         .mount(server)
         .await;
@@ -242,19 +241,18 @@ async fn an_identifier_nobody_is_known_by_answers_404() -> Result<(), Box<dyn Er
     Mock::given(matchers::method("POST"))
         .and(matchers::path(crate::support::PIX_PATH))
         .respond_with(
-            ResponseTemplate::new(404)
-                .insert_header("Content-Type", "application/fhir+json")
-                .set_body_string(
-                    serde_json::json!({
-                        "resourceType": "OperationOutcome",
-                        "issue": [{
-                            "severity": "error",
-                            "code": "not-found",
-                            "diagnostics": "sourceIdentifier Patient Identifier not found"
-                        }]
-                    })
-                    .to_string(),
-                ),
+            ResponseTemplate::new(404).set_body_raw(
+                serde_json::json!({
+                    "resourceType": "OperationOutcome",
+                    "issue": [{
+                        "severity": "error",
+                        "code": "not-found",
+                        "diagnostics": "sourceIdentifier Patient Identifier not found"
+                    }]
+                })
+                .to_string(),
+                "application/fhir+json",
+            ),
         )
         .with_priority(1)
         .mount(&harness.cdr)

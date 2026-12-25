@@ -236,6 +236,17 @@ refused ([What a write must keep](fhir-facade.md#what-a-write-must-keep)):
 | `MedicationStatement.status` | `active`, `completed`, `stopped`, `on-hold`, `unknown` | `intended`, `not-taken`, `entered-in-error` |
 | `Observation.status` of a body weight | `final` | every other |
 
+A create of these resources through the set is checked value by value against
+the reference CDR. These are not kept yet:
+
+- **A `BodyStructure`** is refused with `422`, since the template asks for a
+  diagnosis beside it
+  ([#3163](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3163)).
+- **The system of a `DiagnosticReport`'s identifier**, and the identifier of who
+  collected the specimen of a `ServiceRequest`, are left out and named
+  in the answer
+  ([#3164](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3164)).
+
 | Annex X group | Resource | Profile | Search (IHE QEDm 3.0.0 PCC-44) |
 |---|---|---|---|
 | EHDSAllergyIntolerance | `AllergyIntolerance` | `allergyIntolerance-eu-core` | `patient` (2:3.44.4.1.2.2) |
