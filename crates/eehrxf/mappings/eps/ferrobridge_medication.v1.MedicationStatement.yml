@@ -38,6 +38,29 @@ mappings:
         fhir:
           - path: "status"
             value: "active"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+          operator: "not of"
+          criteria: "at0018"
+
+  # NOTE: CKM ACTION.medication.v1 at0018, a dose "withheld and not given", keeps the active state;
+  # R4 medication-statement-status `not-taken`: "the medication was not consumed by the patient".
+  - name: "statusNotTaken"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0018"
+    manual:
+      - name: "notTaken"
+        fhir:
+          - path: "status"
+            value: "not-taken"
 
   - name: "statusOnHold"
     unidirectional: "openEHR->fhir"

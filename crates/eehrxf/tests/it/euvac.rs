@@ -373,6 +373,40 @@ fn an_administered_dose_maps_to_a_euvac_vaccination() -> Result<(), Box<dyn Erro
 }
 
 #[test]
+fn a_dose_given_in_part_and_one_never_given_are_told_apart() -> Result<(), Box<dyn Error>> {
+    for (step, name, status, partial) in [
+        ("at0158", "Dose administration aborted", "completed", true),
+        ("at0018", "Dose administration omitted", "not-done", false),
+    ] {
+        let resources = run(
+            &history()?,
+            &vaccinated(Some(2))
+                .replace("at0006", step)
+                .replace("Dose administered", name),
+            call("Patient/synthetic-subject", "Device/gateway"),
+        )?;
+        let immunizations = objects(&resources, "Immunization")?;
+        let [immunization] = immunizations.as_slice() else {
+            return Err(format!("{name}: {} immunizations", immunizations.len()).into());
+        };
+        assert_eq!(immunization["status"], status, "{name}");
+        assert_eq!(
+            immunization["isSubpotent"].as_bool(),
+            partial.then_some(true),
+            "{name}"
+        );
+        assert_eq!(
+            immunization["subpotentReason"][0]["coding"][0]["code"].as_str(),
+            partial.then_some("partial"),
+            "{name}"
+        );
+        let object = Json::to_json(&serde_json::from_value::<Resource>(immunization.clone())?)?;
+        check_resource(&euvac(EUVAC_IMMUNIZATION)?, "Immunization", &object)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn a_dose_with_no_sequence_number_states_its_number_absent() -> Result<(), Box<dyn Error>> {
     let (answer, warnings) = history()?.to_fhir_with_warnings(
         &vaccinated(None),

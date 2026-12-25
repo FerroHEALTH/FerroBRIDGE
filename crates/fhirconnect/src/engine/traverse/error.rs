@@ -7,6 +7,7 @@ use core::fmt;
 
 use openehr_mapping_core::composition::PositionError;
 use openehr_mapping_core::index::ResolvedNode;
+use openehr_mapping_core::subject::NoSubject;
 use openehr_mapping_core::template::PathError;
 use openehr_rm::v1_2::paths::EhrUriError;
 use openehr_rm::v1_2::paths::write::SetPathError;
@@ -53,6 +54,24 @@ pub enum EngineError {
         mapping: String,
         /// The node of the template.
         node: String,
+    },
+    /// The entry the run would map is about somebody else than the person of the
+    /// record, so no resource of the patient may come of it.
+    #[error(
+        "the context {context} maps no resource here: the entry is about somebody else than the patient"
+    )]
+    AnotherSubject {
+        /// The context mapping the program compiled from.
+        context: String,
+    },
+    /// An entry of the composition does not say whom it is about.
+    #[error("the context {context} cannot read the composition")]
+    NoSubject {
+        /// The context mapping the program compiled from.
+        context: String,
+        /// What the entry lacks.
+        #[source]
+        source: NoSubject,
     },
     /// A party program reached an entry point that runs over a composition.
     #[error(

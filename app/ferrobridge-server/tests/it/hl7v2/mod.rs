@@ -30,6 +30,7 @@ use ferrobridge_server::hl7v2::Face;
 use ferrobridge_server::hl7v2::Listener;
 use ferrobridge_server::hl7v2::Listening;
 use ferrobridge_server::identity::store::MemoryStore;
+use ferrobridge_server::mappings::shipped::holds::{Fault, Holds};
 use ferrobridge_server::sources::{Fixed, Routes, Source};
 use ferrobridge_testkit::mllp_tls::{ClientIdentity, Keys, Pki};
 use ferrobridge_testkit::post_quantum::Peer;
@@ -615,6 +616,8 @@ impl Serving {
 pub(crate) struct Running {
     /// The stub CDR.
     cdr: MockServer,
+    /// The facade the face writes through.
+    facade: Arc<Facade>,
     /// The face.
     serving: Serving,
 }
@@ -737,6 +740,7 @@ impl Running {
         let templates =
             programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None).await?;
         let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
+        crate::conform::checked(&cdr, &compiled).await;
         let store = Arc::new(MemoryStore::default());
         let facade_settings = crate::support::served_identity(&cdr, settings()).await;
         let facade = Arc::new(Facade::new(
@@ -745,8 +749,29 @@ impl Running {
             client(&cdr),
             facade_settings,
         ));
-        let serving = Serving::start_routed(facade, wiring, log).await?;
-        Ok(Self { cdr, serving })
+        let serving = Serving::start_routed(Arc::clone(&facade), wiring, log).await?;
+        Ok(Self {
+            cdr,
+            facade,
+            serving,
+        })
+    }
+
+    /// Has the CDR hold every template of the fixtures in another form than
+    /// the server ships it, so each mapping waits for its own.
+    pub(crate) async fn hold_templates(&self) -> Result<(), Box<dyn Error>> {
+        let set = programs::read_set(std::path::Path::new(FIXTURES))?;
+        let sets = std::slice::from_ref(&set);
+        let templates = programs::fetch_templates(sets, &client(&self.cdr), None).await?;
+        let holds = Arc::new(Holds::default());
+        for template in templates.keys() {
+            holds.hold(template, Fault::Differs, String::from("another form"));
+        }
+        self.facade.replace(
+            programs::compile_sets(sets, &templates)?.with_holds(holds),
+            ferrobridge_server::facade::search::Catalog::default(),
+        );
+        Ok(())
     }
 
     /// Sends one framed message on a new connection and reads the answer.
@@ -850,6 +875,7 @@ mod reports;
 mod routes;
 mod tables;
 mod times;
+mod trial;
 mod visit;
 mod visit_encounter;
 mod visit_record;
