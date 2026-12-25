@@ -57,17 +57,17 @@ use super::support::{annex_iii, emit, eps, profile_set, vendored};
 const ROOT: &str = "ferrobridge_eu_eps.context";
 
 /// The LOINC code of the medication summary section.
-const MEDICATIONS: &str = "10160-0";
+pub(crate) const MEDICATIONS: &str = "10160-0";
 
 /// The LOINC code of the immunisations section.
-const IMMUNIZATIONS: &str = "11369-6";
+pub(crate) const IMMUNIZATIONS: &str = "11369-6";
 
 /// The EPS profile of a medication summary entry.
 const MEDICATION_STATEMENT: &str =
     "http://hl7.eu/fhir/eps/StructureDefinition/MedicationStatement-eu-eps";
 
 /// The EU core profile of an immunisations entry.
-const IMMUNIZATION_EU_CORE: &str =
+pub(crate) const IMMUNIZATION_EU_CORE: &str =
     "http://hl7.eu/fhir/base/StructureDefinition/immunization-eu-core";
 
 /// The EPS `Composition` profile.
@@ -78,10 +78,10 @@ const EPS_COMPOSITION: &str = "http://hl7.eu/fhir/eps/StructureDefinition/compos
 pub(crate) const BASE: &str = "https://gateway.example.org/fhir";
 
 /// The medicine's ATC code, which MVC 10.1.0 `eHDSIActiveIngredient` lists.
-const MEDICINE: &str = "N02BE01";
+pub(crate) const MEDICINE: &str = "N02BE01";
 
 /// The vaccine's SNOMED CT code, which MVC 10.1.0 `eHDSIVaccine` lists.
-const VACCINE: &str = "836398006";
+pub(crate) const VACCINE: &str = "836398006";
 
 /// The ATC code system.
 const ATC: &str = "http://www.whocc.no/atc";
@@ -231,10 +231,12 @@ fn taken(code: &str) -> String {
 }
 
 /// The medication summary section of the template.
-const MEDICATION_SUMMARY: (&str, &str) = ("Medication summary", "openEHR-EHR-SECTION.adhoc.v1");
+pub(crate) const MEDICATION_SUMMARY: (&str, &str) =
+    ("Medication summary", "openEHR-EHR-SECTION.adhoc.v1");
 
 /// The immunisations section of the template.
-const IMMUNISATIONS: (&str, &str) = ("Immunisations", "openEHR-EHR-SECTION.immunisation_list.v0");
+pub(crate) const IMMUNISATIONS: (&str, &str) =
+    ("Immunisations", "openEHR-EHR-SECTION.immunisation_list.v0");
 
 /// The section `(name, archetype)` of the template, holding `items`.
 pub(crate) fn section((name, archetype): (&str, &str), items: &[String]) -> String {
@@ -504,66 +506,6 @@ fn a_vaccine_and_a_medicine_are_each_placed_by_their_template_section() -> Resul
         Some(&Value::String("completed".into()))
     );
     check_resource(&vendored(IMMUNIZATION_EU_CORE)?, "Immunization", &object)?;
-    Ok(())
-}
-
-#[test]
-fn a_dose_given_in_part_and_one_never_given_are_told_apart() -> Result<(), Box<dyn Error>> {
-    for (step, name, status, partial) in [
-        ("at0006", "Dose administered", "completed", false),
-        ("at0158", "Dose administration aborted", "completed", true),
-        ("at0018", "Dose administration omitted", "not-done", false),
-    ] {
-        let action = administered(VACCINE)
-            .replace("at0006", step)
-            .replace("Dose administered", name);
-        let resources = run(
-            &summary()?,
-            &composition(&[section(IMMUNISATIONS, &[action])]),
-            call("Patient/synthetic-subject", "Device/gateway"),
-        )?;
-        let immunizations = section_entries(&resources, IMMUNIZATIONS)?;
-        let [immunization] = immunizations.as_slice() else {
-            return Err(format!("{name}: {} immunisations", immunizations.len()).into());
-        };
-        let object = Json::to_json(*immunization)?;
-        assert_eq!(
-            Some(&Value::String(status.into())),
-            object.get("status"),
-            "{name}"
-        );
-        assert_eq!(
-            partial.then_some(&Value::Bool(true)),
-            object.get("isSubpotent"),
-            "{name}"
-        );
-        assert_eq!(
-            partial,
-            format!("{:?}", object.get("subpotentReason")).contains("\"partial\""),
-            "{name}: {object:?}"
-        );
-        check_resource(&vendored(IMMUNIZATION_EU_CORE)?, "Immunization", &object)?;
-    }
-    Ok(())
-}
-
-#[test]
-fn a_medicine_withheld_is_a_statement_not_taken() -> Result<(), Box<dyn Error>> {
-    let withheld = administered(MEDICINE)
-        .replace("at0006", "at0018")
-        .replace("Dose administered", "Dose administration omitted");
-    let resources = run(
-        &summary()?,
-        &composition(&[section(MEDICATION_SUMMARY, &[withheld])]),
-        call("Patient/synthetic-subject", "Device/gateway"),
-    )?;
-    let statements = section_entries(&resources, MEDICATIONS)?;
-    let object = Json::to_json(*statements.first().ok_or("the statement")?)?;
-    assert_eq!(
-        Some(&Value::String("not-taken".into())),
-        object.get("status"),
-        "a dose withheld keeps the active state, and the patient did not take it"
-    );
     Ok(())
 }
 
