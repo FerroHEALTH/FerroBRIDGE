@@ -17,6 +17,8 @@ use fhir_types::r4::schema::SCHEMAS;
 use fhir_types::schema::Kind;
 use fhir_types::schema::TypeSchema;
 
+use crate::terminology::Unwalkable;
+
 /// One step from a resource to an element: a member name or an array index.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Step {
