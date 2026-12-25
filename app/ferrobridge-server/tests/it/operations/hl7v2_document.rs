@@ -203,11 +203,15 @@ fn a_document_has_its_number_and_its_times() -> Result<(), Box<dyn Error>> {
 /// The documents that come back as FHIR of the one `content` and `more` make,
 /// none when the set keeps it in the record alone.
 fn read_back(content: &Value, more: Value) -> Result<Vec<Value>, Box<dyn Error>> {
-    let composition = stored(&bundle(content, more))?;
+    read_out(&stored(&bundle(content, more))?)
+}
+
+/// The documents that come back as FHIR of the stored `composition`.
+pub(crate) fn read_out(composition: &Value) -> Result<Vec<Value>, Box<dyn Error>> {
     let answer = super::laboratory::to_fhir_in(
         (PROJECT, TEMPLATES, "ferrobridge_document.opt"),
         "ferrobridge_hl7v2_document.context",
-        &composition,
+        composition,
     )?
     .map_err(|error| ferrohealth_server::run::chain(&error))?;
     let answer =
@@ -343,18 +347,33 @@ fn a_document_without_a_time_never_gives_out_the_time_of_receipt() -> Result<(),
         text(context, "at0007", "/value/value")?.contains("names no time"),
         "the record says so: {context}"
     );
-    let answer = super::laboratory::to_fhir_in(
-        (PROJECT, TEMPLATES, "ferrobridge_document.opt"),
-        "ferrobridge_hl7v2_document.context",
-        &composition,
-    )?
-    .map_err(|error| ferrohealth_server::run::chain(&error))?;
-    let answer =
-        fhir_types::codec::Value::Object(fhir_types::codec::Json::to_json(answer.bundle())?)
-            .to_serde_json(&mut fhir_types::codec::Path::root("Bundle"))?;
-    assert!(
-        !answer.to_string().contains("\"period\""),
-        "no time is given out: {answer}"
+    let read = read_out(&composition)?;
+    let [one] = read.as_slice() else {
+        return Err(format!("{} documents, not one", read.len()).into());
+    };
+    assert_eq!(None, one.pointer("/context/period"), "{one}");
+    Ok(())
+}
+
+#[test]
+fn a_comment_of_another_application_leaves_the_time_of_a_document_alone()
+-> Result<(), Box<dyn Error>> {
+    let mut composition = stored(&bundle(&letter(), json!({})))?;
+    composition
+        .pointer_mut("/context/other_context/items")
+        .and_then(Value::as_array_mut)
+        .ok_or("the context has items")?
+        .push(json!({"_type": "ELEMENT", "archetype_node_id": "at0007",
+            "name": {"_type": "DV_TEXT", "value": "Comment"},
+            "value": {"_type": "DV_TEXT", "value": "Seen by the secretary."}}));
+    let read = read_out(&composition)?;
+    let [one] = read.as_slice() else {
+        return Err(format!("{} documents, not one", read.len()).into());
+    };
+    assert_eq!(
+        Some("2026-09-30T08:15:00+02:00"),
+        one.pointer("/context/period/start").and_then(Value::as_str),
+        "{one}"
     );
     Ok(())
 }
