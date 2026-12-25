@@ -60,7 +60,7 @@ async fn taken(pseudonyms: &[(&str, Option<&str>)]) -> Result<[Taken; 2], Box<dy
         person
             .pseudonyms()
             .map(|pseudonym| pseudonym.id().to_owned())
-            .collect()
+            .collect::<Vec<String>>()
     };
     Ok([
         recorded.map(|person| person.as_ref().map(ids).unwrap_or_default()),
