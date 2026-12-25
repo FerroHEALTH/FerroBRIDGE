@@ -156,6 +156,12 @@ expression: pretty(mapped.bundle())
         ],
         "referenceRange": [
           {
+            "high": {
+              "value": 5.8
+            },
+            "low": {
+              "value": 3.9
+            },
             "text": "3.9-5.8"
           }
         ],
@@ -191,6 +197,12 @@ expression: pretty(mapped.bundle())
         ],
         "referenceRange": [
           {
+            "high": {
+              "value": 145
+            },
+            "low": {
+              "value": 135
+            },
             "text": "135-145"
           }
         ],

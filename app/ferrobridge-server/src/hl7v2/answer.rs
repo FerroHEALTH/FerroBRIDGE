@@ -153,6 +153,10 @@ pub fn lost(outcomes: &[Outcome]) -> Vec<Location> {
         .iter()
         .filter_map(|outcome| match outcome {
             Outcome::ValueLost { at } | Outcome::CodeNeeded { at, .. } => Some(at.clone()),
+            // A result of which a part is dropped says something else.
+            Outcome::ComponentsDropped { at, .. } if at.segment == "OBX" && at.field == Some(5) => {
+                Some(at.clone())
+            }
             _ => None,
         })
         .collect()
@@ -474,7 +478,7 @@ fn value_lost(at: &Location) -> Error {
     } else {
         (
             ErrorCode::TableValue,
-            "the terminology server has no translation for this code, and the content means something else without it, so nothing of the message is stored",
+            "this value cannot be stored whole, or the terminology server has no translation for its code, and the content means something else without it, so nothing of the message is stored",
         )
     };
     Error {

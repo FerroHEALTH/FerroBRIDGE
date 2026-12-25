@@ -48,6 +48,8 @@ pub(super) struct Arrivals {
     now: Vec<usize>,
     /// The elements that reached an attribute no template node holds.
     kept: Vec<usize>,
+    /// The elements that were stored as a whole value, each at its place.
+    whole: Vec<usize>,
 }
 
 impl Arrivals {
@@ -79,22 +81,26 @@ impl Arrivals {
         self.kept.extend_from_slice(&self.now);
     }
 
-    /// Returns the elements of `earlier` that stay when a value from the
-    /// elements named now is stored at the same place.
+    /// Says that the elements named now are stored as a `whole` value, or as
+    /// part of one, and returns the elements of `earlier` that stay beside them
+    /// at the same place.
     ///
     /// Two mappings fill one value together, such as a number and its range,
     /// while a second occurrence of one mapping replaces the first
-    /// (`recurrence/TransformingList.adoc`).
-    pub(super) fn beside(&self, earlier: &[usize]) -> Vec<usize> {
+    /// (`recurrence/TransformingList.adoc`), and so does a whole value where
+    /// another whole one stood.
+    pub(super) fn stored(&mut self, whole: bool, earlier: &[usize]) -> Vec<usize> {
+        if whole {
+            self.whole.extend_from_slice(&self.now);
+        }
         let writer = |at: usize| self.read.get(at).map(|(writer, _)| writer);
         earlier
             .iter()
             .copied()
             .filter(|&held| {
-                !self
-                    .now
-                    .iter()
-                    .any(|&new| new != held && writer(new) == writer(held))
+                let replaced = whole && self.whole.contains(&held);
+                self.now.contains(&held)
+                    || !(replaced || self.now.iter().any(|&new| writer(new) == writer(held)))
             })
             .collect()
     }
@@ -127,16 +133,21 @@ mod tests {
             .collect()
     }
 
-    /// Reads `path` through the mapping `writer`, and returns what stays of
-    /// `earlier` at the same place.
-    fn stored(arrivals: &mut Arrivals, writer: &str, path: &str, earlier: &[usize]) -> Vec<usize> {
+    /// Reads `path` through the mapping `writer`, stores it as a `whole` value
+    /// or a part of one, and returns what the place holds with `earlier` there.
+    fn stored(
+        arrivals: &mut Arrivals,
+        (writer, path): (&str, &str),
+        whole: bool,
+        earlier: &[usize],
+    ) -> Vec<usize> {
         arrivals.begin(
             (String::from(writer), Vec::new()),
             None,
             Location::default().with_fhir(path),
         );
         let mut from = arrivals.now();
-        from.extend(arrivals.beside(earlier));
+        from.extend(arrivals.stored(whole, earlier));
         arrivals.end();
         from
     }
@@ -144,11 +155,11 @@ mod tests {
     #[test]
     fn two_mappings_that_fill_one_value_both_arrive() {
         let mut arrivals = Arrivals::default();
-        let value = stored(&mut arrivals, "value", "Observation.value", &[]);
+        let value = stored(&mut arrivals, ("value", "Observation.value"), true, &[]);
         let both = stored(
             &mut arrivals,
-            "low",
-            "Observation.referenceRange[0].low",
+            ("low", "Observation.referenceRange[0].low"),
+            false,
             &value,
         );
         assert_eq!(
@@ -160,15 +171,33 @@ mod tests {
     #[test]
     fn a_later_occurrence_of_one_mapping_leaves_the_earlier_one_out() {
         let mut arrivals = Arrivals::default();
-        let first = stored(&mut arrivals, "value", "Observation.note[0]", &[]);
-        let last = stored(&mut arrivals, "value", "Observation.note[1]", &first);
+        let first = stored(&mut arrivals, ("value", "Observation.note[0]"), true, &[]);
+        let last = stored(
+            &mut arrivals,
+            ("value", "Observation.note[1]"),
+            true,
+            &first,
+        );
         assert_eq!(paths(arrivals, &last), ["Observation.note[1]"]);
+    }
+
+    #[test]
+    fn a_whole_value_of_another_mapping_leaves_the_one_it_replaces_out() {
+        let mut arrivals = Arrivals::default();
+        let value = stored(&mut arrivals, ("value", "Observation.value"), true, &[]);
+        let part = stored(
+            &mut arrivals,
+            ("part", "Observation.component[0].value"),
+            true,
+            &value,
+        );
+        assert_eq!(paths(arrivals, &part), ["Observation.component[0].value"]);
     }
 
     #[test]
     fn an_element_that_was_read_and_stored_nowhere_does_not_arrive() {
         let mut arrivals = Arrivals::default();
-        let _unstored = stored(&mut arrivals, "value", "Observation.value", &[]);
+        let _unstored = stored(&mut arrivals, ("value", "Observation.value"), true, &[]);
         assert_eq!(paths(arrivals, &[]), Vec::<String>::new());
     }
 }

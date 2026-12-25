@@ -13,9 +13,11 @@ use crate::map::convert;
 use crate::map::maps::{Assignment, Kind, Map, MappedVia, Row};
 use crate::map::notation::{Label, Step, Target};
 use crate::map::run::datum::Datum;
+use crate::map::run::text;
 use crate::map::run::write::resolve_path;
 use crate::map::run::{Base, Pending, Run, Scope, TEMPORAL_SOURCES, TEMPORAL_TARGETS, concatenate};
 use crate::map::{MapError, Outcome, RowRef};
+use crate::parse::Location;
 
 impl<'a> Run<'a> {
     /// Applies one row whose condition holds to a valued `datum`.
@@ -246,6 +248,21 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// Returns `text`, a time, in the zone of its sender, and notes a time the
+    /// change of the clock makes ambiguous.
+    fn in_zone<'t>(&mut self, text: &'t str, at: &Location) -> Cow<'t, str> {
+        let (completed, occurrence) = self.zones.complete(text);
+        let change = crate::map::ClockChange {
+            at: at.clone(),
+            occurrence,
+        };
+        if occurrence != crate::map::zone::Occurrence::Once && !self.clock_changes.contains(&change)
+        {
+            self.clock_changes.push(change);
+        }
+        completed
+    }
+
     /// Writes the value of `datum` at `leaf`: an assignment, a translation,
     /// a data type map or a converted primitive.
     pub(super) fn value(
@@ -300,15 +317,17 @@ impl<'a> Run<'a> {
             self.endpoint(datum, leaf, at, reference);
             return Ok(());
         }
-        let text = if source_type == "TS" {
-            datum.child(1).text()
-        } else {
-            datum.text()
+        let delimiters = self.parsed.message().delimiters();
+        let whole = text::whole_of((&source_type, &target_type), datum, delimiters);
+        let text = match whole.as_deref() {
+            Some(whole) => Some(whole),
+            None if source_type == "TS" => datum.child(1).text(),
+            None => datum.text(),
         };
         let Some(text) = text else {
             return Ok(());
         };
-        if source_type != "TS" && datum.extra() {
+        if whole.is_none() && source_type != "TS" && datum.extra() {
             self.outcomes.push(Outcome::ComponentsDropped {
                 at: at.clone(),
                 row: reference.clone(),
@@ -320,22 +339,17 @@ impl<'a> Run<'a> {
         }
         let zoned = temporal && source_type != "TM" && target_type != "date";
         let text = if zoned {
-            let (completed, occurrence) = self.zones.complete(text);
-            let change = crate::map::ClockChange {
-                at: at.clone(),
-                occurrence,
-            };
-            if occurrence != crate::map::zone::Occurrence::Once
-                && !self.clock_changes.contains(&change)
-            {
-                self.clock_changes.push(change);
-            }
-            completed
+            self.in_zone(text, at)
         } else {
             Cow::Borrowed(text)
         };
         match convert::primitive(&target_type, &text) {
-            Ok(value) => self.write(leaf, Pending::Ready(value), at, reference, false),
+            Ok(value) => {
+                self.write(leaf, Pending::Ready(value), at, reference, false);
+                if text::is_copied((&source_type, &target_type)) {
+                    self.says(leaf, text::words_of(&source_type, datum, delimiters.escape));
+                }
+            }
             Err(error) => self.outcomes.push(Outcome::Unconvertible {
                 at: at.clone(),
                 row: reference.clone(),
