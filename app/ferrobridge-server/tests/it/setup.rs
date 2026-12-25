@@ -148,7 +148,7 @@ fn a_shipped_file_is_shown_with_its_set() -> Result<(), Box<dyn Error>> {
         .paths()
         .map(|path| ferrobridge_server::operator::snapshot::shown(&[], path))
         .collect();
-    assert!(!shown.is_empty());
+    assert_ne!(Vec::<String>::new(), shown, "the set holds files");
     for file in &shown {
         assert!(file.starts_with("shipped/hl7v2-laboratory/"), "{file}");
     }
