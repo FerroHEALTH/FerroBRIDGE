@@ -94,11 +94,15 @@ fn without(value: &mut Value, node: &str) {
     match value {
         Value::Array(items) => {
             items.retain(|item| item["archetype_node_id"] != node);
-            items.iter_mut().for_each(|item| without(item, node));
+            for item in items {
+                without(item, node);
+            }
         }
-        Value::Object(members) => members
-            .values_mut()
-            .for_each(|member| without(member, node)),
+        Value::Object(members) => {
+            for member in members.values_mut() {
+                without(member, node);
+            }
+        }
         _ => {}
     }
 }
