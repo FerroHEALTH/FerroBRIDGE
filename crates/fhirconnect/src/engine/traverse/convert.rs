@@ -41,6 +41,7 @@ use crate::tree::Occurrence;
 use crate::tree::element::Table;
 
 use crate::engine::traverse::Binding;
+use crate::engine::traverse::Held;
 use crate::engine::traverse::Leaf;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::Written;
