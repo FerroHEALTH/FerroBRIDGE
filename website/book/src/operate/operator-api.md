@@ -307,8 +307,8 @@ MSH-10), once per record: a lane that fails the record again counts one
 more try. An entry names its `lane` (`omop-etl`, `fhir-facade`, `hl7v2`,
 `change-feed`, `inbound`), the `record` by id, the `mapping`, a
 `reason_code` (`mapping-refused`, `resource-refused`, `record-unnamed`, `parked`, `reference-unfetched`,
-`terminology-failed`, `message-refused`, `message-rejected`,
-`not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `value-lost`, `result-withdrawn`, `patient-not-registered`, `death-not-registered`, `visit-unknown`, `visit-time-missing`, `visit-cancelled`, `visit-changed-since`, `visit-not-in-record`, `visit-of-another-patient`, `patient-number-missing`, `patient-number-without-domain`, `time-zone-missing`, `result-time-after-message`,
+`terminology-failed`, `message-refused`, `message-rejected`, `death-not-registered`, `visit-unknown`, `visit-time-missing`, `visit-cancelled`, `visit-changed-since`, `visit-not-in-record`, `visit-of-another-patient`,
+`not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `value-lost`, `result-withdrawn`, `patient-not-registered`, `patient-number-missing`, `patient-number-without-domain`, `time-zone-missing`, `result-time-after-message`,
 `patient-unknown`, `patient-domain-unknown`, `patient-domains-missing`) and the
 lane's `reason`, when
 it was first and last seen, its `tries`, its `state` and its `assignee`. A
