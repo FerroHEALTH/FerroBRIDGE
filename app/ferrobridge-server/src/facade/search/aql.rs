@@ -777,9 +777,15 @@ mod tests {
         let text = count_text(&conditions, Some(&entry));
         assert!(
             text.starts_with(
-                "SELECT COUNT(*) AS total FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c CONTAINS EVALUATION x[openEHR-EHR-EVALUATION.problem_diagnosis.v1] WHERE"
+                "SELECT COUNT(*) AS total, COUNT(x/subject/external_ref/id/value) AS referenced FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c CONTAINS EVALUATION x[openEHR-EHR-EVALUATION.problem_diagnosis.v1] WHERE"
             ),
             "{text}"
+        );
+        assert!(
+            text.ends_with(
+                "AND (x/subject/relationship/defining_code/code_string = '0' AND x/subject/relationship/defining_code/terminology_id/value = 'openehr' OR NOT EXISTS x/subject/relationship/value AND (NOT EXISTS x/subject/name AND NOT EXISTS x/subject/identifiers/id))"
+            ),
+            "the entries counted are about the patient: {text}"
         );
         parses(&text).expect("the entry count parses");
         let bare = count_text(&conditions, None);

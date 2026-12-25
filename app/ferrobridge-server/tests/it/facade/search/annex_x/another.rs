@@ -222,13 +222,16 @@ async fn beside(facade: &Arc<Facade>, group: &Group) -> Result<usize, Box<dyn Er
         .map(|(at, _)| at.to_owned())
         .ok_or("the EHR's compositions")?;
     let http = reqwest::Client::new();
-    let mut patients: serde_json::Value = http
+    let read = http
         .get(source)
         .header("Accept", "application/json")
         .send()
-        .await?
-        .json()
         .await?;
+    let status = read.status();
+    let mut patients: serde_json::Value = read.json().await?;
+    ensure(status.is_success(), || {
+        format!("{source} answered {status}: {patients}")
+    })?;
     unidentified(&mut patients);
     let mut mothers = patients.clone();
     let entries = all_about_mother(&mut mothers["content"]);
