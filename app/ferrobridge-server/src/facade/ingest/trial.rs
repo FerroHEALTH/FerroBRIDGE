@@ -248,7 +248,7 @@ impl Ingest<'_> {
             .map_err(|error| unlooked(&error))?;
         if let Some(ehr_id) = held {
             trial.record = Some(Record::Held);
-            self.standing(&ehr_id, &mut partition.mapped, provenance)
+            self.changes(&ehr_id, &mut partition.mapped, provenance)
                 .await?;
             return Ok(());
         }

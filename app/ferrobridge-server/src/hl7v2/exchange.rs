@@ -24,7 +24,7 @@ use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
 use tracing::Instrument;
 
 use crate::config::hl7v2::Sender;
-use crate::facade::ingest::{Cause, Ingest, Ingested, Provenance, Refused};
+use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
 use crate::hl7v2::kept::{attributed, sender_of};
@@ -595,7 +595,7 @@ impl Face {
     /// # Errors
     ///
     /// Returns the refusals of [`checked`], of the patient events, of
-    /// [`Face::edited`] and of [`Face::visit`].
+    /// `Face::edited` and of `Face::visit`.
     pub(super) async fn ready(
         &self,
         inbound: &Inbound,

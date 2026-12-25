@@ -163,7 +163,7 @@ fn distinct(mapped: &[Mapped], sources: &[Option<SourceVersion>]) -> Result<(), 
 ///
 /// # Errors
 ///
-/// Returns the refusals of [`Partition::one_subject`], of a result that would
+/// Returns the refusals of `Partition::one_subject`, of a result that would
 /// be lost ([`super::results::kept`]), of an entry stored under another meaning
 /// ([`super::meaning::all_kept`]) and of [`distinct`].
 pub(super) fn committable<P>(
@@ -180,7 +180,7 @@ pub(super) fn committable<P>(
 }
 
 /// What a Bundle changes in an EHR, in the order of its mapped entries.
-pub(super) struct Standing {
+pub(super) struct Changes {
     /// The resource each entry updates, when it updates one.
     targets: Vec<Option<Update>>,
     /// The version each updating entry follows.
@@ -357,12 +357,12 @@ impl Ingest<'_> {
             .await
             .map_err(|error| ehr_refusal(&error))?
             .id;
-        let Standing {
+        let Changes {
             targets,
             preceding,
             withdrawn,
         } = self
-            .standing(&ehr_id, &mut partition.mapped, provenance)
+            .changes(&ehr_id, &mut partition.mapped, provenance)
             .await?;
         let offered: Vec<SubjectIdentifier> = partition
             .mapped
@@ -406,19 +406,19 @@ impl Ingest<'_> {
     ///
     /// Returns the refusals of an update that belongs to another EHR, of two
     /// changes to one composition, and the CDR's refusal of a read.
-    pub(super) async fn standing(
+    pub(super) async fn changes(
         &self,
         ehr_id: &EhrId,
         mapped: &mut [Mapped],
         provenance: &Provenance,
-    ) -> Result<Standing, Refused> {
+    ) -> Result<Changes, Refused> {
         let targets: Vec<Option<Update>> = mapped
             .iter()
             .map(|entry| self.updates.get(&entry.position).cloned())
             .collect();
         let preceding = self.preceding(ehr_id, mapped, &targets, provenance).await?;
         let withdrawn = self.standing_versions(ehr_id, &self.withdrawals).await?;
-        Ok(Standing {
+        Ok(Changes {
             targets,
             preceding,
             withdrawn,
