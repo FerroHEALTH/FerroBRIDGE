@@ -79,8 +79,8 @@ struct Oru<'a> {
     results: &'a [(&'a str, &'a str, &'a str)],
     /// The comment of the last result (NTE-3), empty for none.
     comment: &'a str,
-    /// OBR-7, the hour of 25 September 2026 the specimen was taken, empty for
-    /// none.
+    /// OBR-7, the hour of 25 September 2026 the specimen was taken, `day` for that
+    /// day alone, empty for none.
     collected: &'a str,
     /// OBX-14 of each result, the hour of that day it was measured, empty or left
     /// out for none.
@@ -195,6 +195,7 @@ impl Laboratory {
         } = oru;
         let hour = |hour: &str| match hour {
             "" => String::new(),
+            "day" => String::from("20260925"),
             hour => format!("20260925{hour}0000+0200"),
         };
         let (collected, drawn) = (hour(collected), hour(drawn));

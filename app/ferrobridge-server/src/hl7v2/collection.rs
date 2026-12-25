@@ -534,7 +534,6 @@ mod tests {
             ("20260925081530+0000", exact, "202609250815+0000", minute),
             ("20260925081530+0000", exact, "20260925", "2026-09-25"),
             ("202609250815+0000", minute, "20260925081530+0000", exact),
-            ("20260925", "2026-09-25", "20260925081530+0000", exact),
         ] {
             let (_, reports) = placed(
                 &[result("NA", None, None), result("K", Some(own), None)],
@@ -548,6 +547,39 @@ mod tests {
             assert_eq!(
                 exact, report["effectiveDateTime"],
                 "the finer one: {report}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_day_does_not_take_the_hour_of_another_result() {
+        let (day, ten) = ("2026-09-25", "2026-09-25T10:00:00Z");
+        for (ordered, order, written, fasting) in [
+            ("20260925", json!({"effectiveDateTime": day}), "", None),
+            ("", json!({}), "20260925", Some(day)),
+        ] {
+            let (_, reports) = placed(
+                &[
+                    result("GLU", fasting, None),
+                    result("GLU2H", Some(ten), None),
+                ],
+                (ordered, &[written, "20260925100000+0000"]),
+                &order,
+                &json!({}),
+            );
+            let read: Vec<_> = reports
+                .iter()
+                .map(|report| {
+                    (
+                        report["effectiveDateTime"].clone(),
+                        report["result"].clone(),
+                    )
+                })
+                .collect();
+            assert_eq!(
+                vec![(json!(day), at(&[0])), (json!(ten), at(&[1]))],
+                read,
+                "nobody said that the fasting value is of ten o'clock"
             );
         }
     }

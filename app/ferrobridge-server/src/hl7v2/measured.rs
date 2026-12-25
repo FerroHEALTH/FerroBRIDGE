@@ -6,13 +6,18 @@
 //! A sender writes one moment to the second in one field and to the minute or
 //! the day in another. Two times are the same when they agree to the coarser
 //! precision of the two, and the finer one is the time. A coarse time that
-//! several finer ones agree with, such as the day of a curve, is none of them.
+//! several finer ones agree with, such as the day of a curve, is none of them, and
+//! one without its minute never takes the hour of another result.
 //! No specification governs how two precisions compare: our own design.
 
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Message, Segment};
 
 use crate::hl7v2::times;
+
+/// How many precisions a time has that states its minute: the year, the month,
+/// the day, the hour and the minute.
+const TO_THE_MINUTE: usize = 5;
 
 /// Where a message states a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,11 +151,19 @@ impl Order<'_> {
 
 /// Returns the one of `all` that `time` is: the finest it agrees with, or
 /// itself when several that do not agree with each other are finer.
+///
+/// The finer time of the order or its specimen holds for every result. That of
+/// another result is this one only when this one states its minute.
 fn settled<'a>(time: &'a Stated, all: &[&'a Stated]) -> &'a Stated {
     let same: Vec<&Stated> = all
         .iter()
         .copied()
         .filter(|other| time.agrees(other) && other.from.len() >= time.from.len())
+        .filter(|other| {
+            other.from.len() == time.from.len()
+                || !matches!(other.source, Source::Result(_))
+                || time.from.len() >= TO_THE_MINUTE
+        })
         .collect();
     let precision = same.iter().map(|other| other.from.len()).max();
     let finest = same

@@ -75,6 +75,12 @@ impl Measured {
         };
         agree(&self.from, &other.from) && agree(&self.to, &other.to)
     }
+
+    /// Whether this is the time `other` is, told less precisely.
+    #[must_use]
+    pub fn is_coarser_than(&self, other: &Self) -> bool {
+        self.is(other) && (self.from.len() < other.from.len() || self.to.len() < other.to.len())
+    }
 }
 
 /// What a report says of all its results together, each as a digest.
@@ -126,15 +132,18 @@ impl Frame {
     /// conclusion and its specimens, or others in their place.
     ///
     /// A message that names some of the specimens and no other leaves the rest
-    /// out, so it tells a part.
+    /// out, so it tells a part. So does one that tells the time less precisely.
     #[must_use]
     pub fn is_told_by(&self, said: &Self) -> bool {
         let (mine, its) = (&self.specimens, &said.specimens);
         let each = mine.keys().all(|id| its.contains_key(id));
         let others = its.keys().any(|id| !mine.contains_key(id));
-        (self.time.is_none() || said.time.is_some())
-            && (each || others)
-            && (self.conclusion.is_none() || said.conclusion.is_some())
+        let time = match (&self.time, &said.time) {
+            (None, _) => true,
+            (Some(_), None) => false,
+            (Some(mine), Some(its)) => !its.is_coarser_than(mine),
+        };
+        time && (each || others) && (self.conclusion.is_none() || said.conclusion.is_some())
     }
 }
 
@@ -227,6 +236,20 @@ mod tests {
             ..at(&["day"])
         };
         assert!(!stands.is(&period), "a period is no moment");
+
+        let report = |time: Measured| Frame {
+            time: Some(time),
+            ..frame("", &["A"], "")
+        };
+        let exact = report(stands.clone());
+        for (said, told) in [
+            (stands, true),
+            (at(&["day", "08:15"]), false),
+            (at(&["day"]), false),
+            (at(&["another day"]), true),
+        ] {
+            assert_eq!(told, exact.is_told_by(&report(said.clone())), "{said:?}");
+        }
     }
 
     #[test]

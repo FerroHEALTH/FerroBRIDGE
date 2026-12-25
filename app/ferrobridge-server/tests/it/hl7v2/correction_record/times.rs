@@ -9,7 +9,7 @@ use std::error::Error;
 
 use serde_json::Value;
 
-use super::{Analyte, Laboratory, Oru, PANEL, analyte, analytes};
+use super::{Analyte, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte, analytes};
 
 /// The glucose of a curve.
 const GLUCOSE: &str = "2345-7";
@@ -215,5 +215,88 @@ async fn a_result_without_a_time_is_stored_and_said_to_have_none() -> Result<(),
     let made: jiff::Timestamp = "2026-09-25T14:10:00+02:00".parse()?;
     assert_eq!(made, time.parse()?, "when the message was made");
     assert_eq!(2, results.len(), "{results:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_correction_that_names_only_the_day_keeps_the_exact_time() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(PANEL).await?;
+    let before = laboratory.timed().await?;
+    laboratory
+        .accepted(Oru {
+            control: "ORU-2",
+            minute: 20,
+            status: "C",
+            results: &[(POTASSIUM, "4.5", "C"), (SODIUM, "141", "C")],
+            collected: "day",
+            ..PANEL
+        })
+        .await?;
+    let after = laboratory.timed().await?;
+    let ([(time, ..)], [(kept, _, results)]) = (before.as_slice(), after.as_slice()) else {
+        return Err(format!("one report: {after:?}").into());
+    };
+    assert!(time.contains("T12:00:00"), "{time}");
+    assert_eq!(time, kept, "the time is as exact as it was");
+    assert_eq!(
+        &vec![
+            analyte(POTASSIUM, 4.5, "Corrected"),
+            analyte(SODIUM, 141.0, "Corrected"),
+        ],
+        results
+    );
+    Ok(())
+}
+
+/// The panel as it stands, corrected to have been taken at one o'clock.
+const AT_ONE: Oru<'static> = Oru {
+    control: "ORU-2",
+    minute: 20,
+    status: "C",
+    results: &[(POTASSIUM, "5.4", "C"), (SODIUM, "140", "C")],
+    collected: "13",
+    ..PANEL
+};
+
+#[tokio::test]
+async fn a_whole_report_with_another_time_alone_takes_the_place_of_the_old_one()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(PANEL).await?;
+    laboratory.accepted(AT_ONE).await?;
+    assert_eq!(
+        vec![(
+            String::from("13"),
+            vec![
+                analyte(POTASSIUM, 5.4, "Corrected"),
+                analyte(SODIUM, 140.0, "Corrected"),
+            ]
+        )],
+        laboratory.curve().await?
+    );
+    assert_eq!("2", laboratory.report().await?.0, "a new version of it");
+    Ok(())
+}
+
+#[tokio::test]
+async fn one_result_of_several_does_not_move_to_another_time() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(PANEL).await?;
+    let before = laboratory.timed().await?;
+    let (code, ack) = laboratory
+        .send(Oru {
+            results: &[(POTASSIUM, "5.4", "C")],
+            ..AT_ONE
+        })
+        .await?;
+    assert_eq!("AE", code, "a person looks at it: {ack}");
+    assert_eq!(before, laboratory.timed().await?);
     Ok(())
 }

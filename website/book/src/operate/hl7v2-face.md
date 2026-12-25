@@ -261,7 +261,8 @@ measured. The bridge takes the first of these that the message fills:
 
 Two of these times are the same when they agree to the coarser precision of the two, so
 `08:15` and `08:15:30` are one moment, and the bridge keeps the finer one. A day alone
-never makes the points of a curve one.
+never makes the points of a curve one, and never takes the hour of another result. A
+correction that names the time less precisely leaves the time as it stands.
 
 An order whose results have several times, such as a glucose curve, is stored as a
 report for each time, and each report has the order numbers, the specimen and the
