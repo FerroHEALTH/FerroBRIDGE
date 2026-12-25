@@ -37,7 +37,7 @@ async fn a_pid_maps_and_writes_back_through_the_reference_terminology_server()
         return Ok(());
     }
     let server =
-        containers::terminology_with_values("hl7v2-values", &containers::V2_PACKAGES).await?;
+        containers::terminology_with_values("hl7v2-values", &[], &[containers::CARRIED_V2]).await?;
     let client = Terminology::new(Client::new(Config::new(
         server.base_url("r4").parse()?,
         WireVersion::R4,
@@ -88,6 +88,43 @@ async fn a_pid_maps_and_writes_back_through_the_reference_terminology_server()
         "PID|||PAT-1||Doe^Ann^^^^^L||19800229|F|||||^PRS^PH^^^^^^^^^+31600000000|^WPN^PH^^^^^^^^^+31207654321",
         "{:?}",
         inverted.outcomes()
+    );
+    Ok(())
+}
+
+// FHIR R4 `Coding.system` is the URI of the code system, and HL7 v2 names the system by its code in
+// table 0396 (https://hl7.org/fhir/R4/datatypes.html#Coding).
+#[tokio::test]
+async fn a_glucose_names_loinc_and_ucum_by_their_uris_through_the_reference_terminology_server()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let server = containers::terminology(&[], &[containers::CARRIED_V2]).await?;
+    let client = Terminology::new(Client::new(Config::new(
+        server.base_url("r4").parse()?,
+        WireVersion::R4,
+    ))?);
+    let mapped = ferrobridge_hl7v2::map::map(
+        &support::parsed(&fixtures::oul_r22()),
+        Maps::corrected(),
+        Some(&client),
+    )
+    .await?;
+    let bundle = serde_json::to_string(mapped.bundle())?;
+    for system in ["http://loinc.org", "http://unitsofmeasure.org"] {
+        assert!(
+            bundle.contains(&format!(r#""system":"{system}""#)),
+            "{system}: {bundle}"
+        );
+    }
+    assert!(
+        !mapped
+            .outcomes()
+            .iter()
+            .any(|outcome| matches!(outcome, Outcome::CodeSystemUnresolved { .. })),
+        "{:?}",
+        mapped.outcomes()
     );
     Ok(())
 }

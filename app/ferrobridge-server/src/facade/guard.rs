@@ -63,7 +63,7 @@ pub enum Interaction {
     /// `POST [base]/{type}/$validate`.
     Validate,
     /// `GET [base]/Composition/[id]/$document` and its type-level form, and
-    /// `GET [base]/Patient/[id]/$summary`.
+    /// `GET [base]/Patient/[id]/$summary` and its type-level form.
     Document,
     /// `GET [base]/{type}` and `POST [base]/{type}/_search`.
     Search,
@@ -185,7 +185,7 @@ pub const LAUNCH_TASK: [(Method, &str, Interaction); 4] = [
 /// [`Interaction::Unclassified`], which a guarded deployment refuses, so a
 /// route mounted without a classification fails closed (no specification
 /// governs the table: our own design).
-pub const CLASSIFIED: [(Method, &str, Interaction); 24] = [
+pub const CLASSIFIED: [(Method, &str, Interaction); 25] = [
     (Method::GET, "/metadata", Interaction::Capabilities),
     (Method::GET, SMART_CONFIGURATION, Interaction::Discovery),
     (Method::POST, "", Interaction::Transaction),
@@ -205,6 +205,11 @@ pub const CLASSIFIED: [(Method, &str, Interaction); 24] = [
     (
         Method::GET,
         "/{resource_type}/$document",
+        Interaction::Document,
+    ),
+    (
+        Method::GET,
+        "/{resource_type}/$summary",
         Interaction::Document,
     ),
     (

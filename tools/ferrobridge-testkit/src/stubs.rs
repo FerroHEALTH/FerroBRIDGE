@@ -543,6 +543,19 @@ pub mod terminology {
     /// (<https://hl7.org/fhir/R4/namingsystem.html>).
     #[must_use]
     pub fn naming_systems(registered: &[(&str, &str)]) -> ResponseTemplate {
+        naming_systems_of("identifier", registered)
+    }
+
+    /// Returns the `searchset` `Bundle` of a `NamingSystem` search for code
+    /// systems: one active `NamingSystem` per `(unique id, uri)` pair, as
+    /// [`naming_systems`] builds them.
+    #[must_use]
+    pub fn code_system_names(registered: &[(&str, &str)]) -> ResponseTemplate {
+        naming_systems_of("codesystem", registered)
+    }
+
+    /// Returns the `searchset` `Bundle` of the `NamingSystem`s of `kind`.
+    fn naming_systems_of(kind: &str, registered: &[(&str, &str)]) -> ResponseTemplate {
         let entries: Vec<serde_json::Value> = registered
             .iter()
             .enumerate()
@@ -553,7 +566,7 @@ pub mod terminology {
                         "resourceType": "NamingSystem",
                         "name": format!("Registered{index}"),
                         "status": "active",
-                        "kind": "identifier",
+                        "kind": kind,
                         "date": "2026-01-01",
                         "uniqueId": [
                             {"type": "other", "value": unique},

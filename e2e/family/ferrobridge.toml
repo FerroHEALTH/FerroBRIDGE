@@ -20,9 +20,10 @@ resource = "http://localhost:8081/ferroehr/rest/openehr/v1"
 [terminology.endpoint]
 url = "http://localhost:8083/r4"
 
-# No mapping is named, so an HL7 v2 message goes to the sets FerroBRIDGE ships for
-# it, whose templates it stores in FerroEHR.
+# The shipped sets by name, whose templates the bridge puts into FerroEHR itself:
+# single FHIR resources, and laboratory results over HL7 v2.
 [mappings]
+shipped = ["annex-x", "hl7v2-laboratory"]
 store_templates = true
 
 [operations]
@@ -49,10 +50,17 @@ ehr_policy = "create_on_first_write"
 composition_language = "en"
 composition_territory = "NL"
 
+# The hospital, under the identifier FerroEHR lets the bridge write for.
 [facade.custodian]
 name = "Example hospital"
-identifier_system = "urn:oid:2.999.7"
-identifier_value = "example-hospital"
+identifier_system = "urn:oid:2.999.7.1"
+identifier_value = "EXAMPLE"
+
+# run.sh fetches the packages each summary is validated over, the ones the
+# product's own compose.yaml pins, and names them in the environment.
+[facade.summary]
+enabled = true
+operator = "Example hospital"
 
 [auth.issuer.ferrosmart]
 issuer = "http://localhost:8280"

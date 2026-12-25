@@ -1117,7 +1117,8 @@ expression is a load error: the reference CDR's connector let `where()` and
 - **`Patient/$summary` answers the patient summary, validated before it is
   served.** `GET [base]/Patient/[id]/$summary` (HL7 IPS 2.0.1,
   `OperationDefinition/summary`) reads the patient through the `Patient`
-  party context and every current composition of the patient's EHR that can
+  party context, and `GET [base]/Patient/$summary?identifier=` from the
+  identity source over ITI-78, and every current composition of the patient's EHR that can
   hold an entry of the summary, whatever its template (`eehrxf::record`),
   as the caller (the onward exchange carries a patient's token to the CDR),
   maps them through the `eehrxf` EPS project, translates each code in no

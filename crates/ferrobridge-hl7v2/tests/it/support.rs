@@ -51,6 +51,11 @@ pub(crate) fn values() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../terminology/hl7v2-values")
 }
 
+/// The guide's table maps FerroBRIDGE corrected, which `FerroTERM` serves.
+pub(crate) fn corrected_tables() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/fhir-codegen/overrides/tables")
+}
+
 /// The guide's maps alone.
 pub(crate) fn corpus() -> &'static Maps {
     Maps::guide()
@@ -62,15 +67,15 @@ pub(crate) fn shipped() -> &'static Maps {
     Maps::corrected()
 }
 
-/// A terminology stub loaded with the table maps of the guide and of the
-/// value package, and a client of it.
+/// A terminology stub loaded with the table maps of the guide, the corrected
+/// ones and those of the value package, and a client of it.
 pub(crate) async fn terminology() -> (MockServer, Terminology) {
     terminology_reversing(ReverseShape::Outcome).await
 }
 
 /// The stub of [`terminology`], reporting each `reverse` match in `shape`.
 pub(crate) async fn terminology_reversing(shape: ReverseShape) -> (MockServer, Terminology) {
-    let tables = PackageTables::load(&[&package(), &values()])
+    let tables = PackageTables::load(&[&package(), &corrected_tables(), &values()])
         .expect("the table maps load")
         .with_reverse_shape(shape);
     tables.serve().await.expect("the stub serves")
@@ -215,15 +220,33 @@ impl Tables {
     }
 }
 
-/// Mounts the identifier registry: the `NamingSystem` search answers one
-/// identifier `NamingSystem` per `(assigning authority, uri)` in
-/// `registered`, and none for any other authority.
+/// The code systems every stub registers: the short name of HL7 table 0396,
+/// and the URI HL7 Terminology registers for the system.
+const CODE_SYSTEMS: [(&str, &str); 2] = [
+    ("LN", "http://loinc.org"),
+    ("UCUM", "http://unitsofmeasure.org"),
+];
+
+/// Mounts the registry: the `NamingSystem` search answers one identifier
+/// `NamingSystem` per `(assigning authority, uri)` in `registered`, one code
+/// system `NamingSystem` per entry of [`CODE_SYSTEMS`], and none for any
+/// other name.
 pub(crate) async fn mount_registry(server: &MockServer, registered: &[(&str, &str)]) {
     for (authority, uri) in registered {
         Mock::given(wiremock::matchers::method("GET"))
             .and(wiremock::matchers::path("/r4/NamingSystem"))
             .and(wiremock::matchers::query_param("value", *authority))
             .respond_with(terminology::naming_systems(&[(authority, uri)]))
+            .with_priority(1)
+            .mount(server)
+            .await;
+    }
+    for (name, uri) in CODE_SYSTEMS {
+        Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path("/r4/NamingSystem"))
+            .and(wiremock::matchers::query_param("kind", "codesystem"))
+            .and(wiremock::matchers::query_param("value", name))
+            .respond_with(terminology::code_system_names(&[(name, uri)]))
             .with_priority(1)
             .mount(server)
             .await;
