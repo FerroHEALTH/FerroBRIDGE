@@ -17,7 +17,9 @@ archetypes of the openEHR Clinical Knowledge Manager.
   `https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-document`.
 - The template is `ferrobridge_document.v1.0.0`, in OPT 1.4 and English, at
   `templates/hl7v2-document/ferrobridge_document.opt`. The CDR needs it before the
-  first document.
+  first document, and `[mappings] store_templates = true` puts it there.
+- The set runs when [no mapping is named](../operate/hl7v2-face.md#what-a-site-needs-before-a-message-is-stored),
+  or when `[mappings] shipped` names `hl7v2-document`.
 
 ## Which messages it takes
 

@@ -19,7 +19,7 @@ Knowledge Manager.
 - The template is `ferrobridge_laboratory_report.v1.0.0`, in OPT 1.4 and English,
   at `templates/hl7v2-laboratory/ferrobridge_laboratory_report.opt`. The CDR needs
   it before the first result, and `[mappings] store_templates = true` puts it there.
-- The set runs when [no mapping is named](../operate/hl7v2-face.md#what-a-site-needs-before-a-result-is-stored),
+- The set runs when [no mapping is named](../operate/hl7v2-face.md#what-a-site-needs-before-a-message-is-stored),
   or when `[mappings] shipped` names `hl7v2-laboratory`.
 
 ## What is stored where
