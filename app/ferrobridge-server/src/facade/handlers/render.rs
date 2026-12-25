@@ -106,7 +106,7 @@ pub(crate) struct Origin<'a> {
     /// it records no identity; `None` records every created resource.
     pub(crate) standing: Option<&'a CompositionBinding>,
     /// What became of the order the entry is; nothing is known of it unless
-    /// [`Origin::ordered`] says so.
+    /// `Origin::ordered` says so.
     pub(crate) order: &'a Standing,
 }
 

@@ -21,7 +21,6 @@
 
 use openehr_its::json::from_canonical_value;
 use openehr_rm::v1_2::data_types::quantity::date_time::dv_date_time::DvDateTime;
-use openehr_rm::v1_2::data_types::quantity::dv_ordered_impl::OrderedLimit as _;
 use openehr_rm::v1_2::paths::RmPath;
 use openehr_rm::v1_2::paths::items_at_path;
 use serde_json::Value;
@@ -156,7 +155,7 @@ impl Act {
                 words: careflow
                     .and_then(|step| text(step.get("value")))
                     .map(str::to_owned),
-                time: from_canonical_value(time).map_err(|_| Unreadable("time"))?,
+                time: from_canonical_value(time).map_err(|_undecoded| Unreadable("time"))?,
                 committed: source.committed.and_then(moment),
                 version: source.version.to_owned(),
             },
