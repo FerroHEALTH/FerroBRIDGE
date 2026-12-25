@@ -67,6 +67,19 @@ pub enum Error {
         /// Every set the server ships.
         known: String,
     },
+    /// Two contexts of the sets `[mappings] shipped` names claim one profile.
+    #[error("mappings.shipped: {clash}")]
+    ShippedProfile {
+        /// Which contexts share which profile, and what to do.
+        clash: String,
+    },
+    /// A shipped set did not load.
+    #[error("mappings.shipped: a shipped set did not load")]
+    ShippedLoad {
+        /// What its load reported.
+        #[source]
+        source: Box<crate::mappings::Error>,
+    },
     /// `[server.caller_rate]` is set, and the bridge limits no caller's rate.
     #[error(
         "server.caller_rate: FerroBRIDGE applies no per-caller rate limit; remove the table, or bound the server with server.max_concurrent_requests"
