@@ -1,0 +1,378 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A diagnosis, two medicines and an allergy another application stored in one
+//! composition of the reference CDR, behind the `FERROBRIDGE_E2E` gate: an
+//! update of the diagnosis over FHIR changes the diagnosis alone.
+
+use std::collections::BTreeMap;
+use std::error::Error;
+use std::sync::Arc;
+
+use axum::body::Body;
+use ferrobridge_server::facade::Facade;
+use ferrobridge_testkit::containers;
+use http::Request;
+use http::StatusCode;
+use http::header;
+
+use super::Group;
+use super::ensure;
+use super::groups::group_allergy_intolerance;
+use super::groups::group_condition;
+use super::groups::group_medication_use;
+use super::matches;
+use super::written::about;
+use super::written::shipped_facade;
+use crate::facade::app_over;
+use crate::facade::call;
+use crate::support::PATIENT_SYSTEM;
+
+/// The number of the invented patient.
+const NUMBER: &str = "SYN-BESIDE";
+
+/// The query the release note gives a site: one row for each entry of each
+/// version, so a version with fewer rows than the one before it lost some.
+const ENTRIES_BY_VERSION: &str = "SELECT e/ehr_id/value AS ehr_id, v/uid/value AS version, \
+     v/commit_audit/change_type/value AS change, v/commit_audit/system_id AS system, \
+     x/archetype_node_id AS archetype \
+     FROM EHR e CONTAINS VERSION v[ALL_VERSIONS] CONTAINS COMPOSITION c CONTAINS ENTRY x";
+
+/// Returns how many entries each version of the composition at `address` holds,
+/// oldest first, as [`ENTRIES_BY_VERSION`] answers it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn entries_by_version(base: &str, address: &str) -> Result<Vec<usize>, Box<dyn Error>> {
+    let (_, container) = address.rsplit_once('/').ok_or("a container")?;
+    let body: serde_json::Value = reqwest::Client::new()
+        .post(format!("{base}/query/aql"))
+        .header("Accept", "application/json")
+        .header("Content-Type", "application/json")
+        .body(serde_json::json!({ "q": ENTRIES_BY_VERSION }).to_string())
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let mut counted = BTreeMap::new();
+    for row in body["rows"].as_array().ok_or("the query answers rows")? {
+        let version = row[1].as_str().ok_or("a version")?;
+        if version.starts_with(container) {
+            *counted.entry(version.to_owned()).or_insert(0) += 1;
+        }
+    }
+    Ok(counted.into_values().collect())
+}
+
+/// Sends `body` to `/fhir{path}` with `method`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn send(
+    facade: &Arc<Facade>,
+    method: &str,
+    path: &str,
+    body: &serde_json::Value,
+) -> Result<(StatusCode, serde_json::Value), Box<dyn Error>> {
+    call(
+        app_over(facade),
+        Request::builder()
+            .method(method)
+            .uri(format!("/fhir{path}"))
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(body.to_string()))?,
+    )
+    .await
+}
+
+/// Returns the resource of `group` about the invented patient, claiming the
+/// profile of the group.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn resource(group: &Group) -> serde_json::Value {
+    let mut resource = about(group.resource.clone(), NUMBER);
+    resource["meta"] = serde_json::json!({ "profile": [group.profile] });
+    resource
+}
+
+/// Reads the composition at `address` in the CDR.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn composition(address: &str) -> Result<serde_json::Value, Box<dyn Error>> {
+    Ok(reqwest::Client::new()
+        .get(address)
+        .header("Accept", "application/json")
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?)
+}
+
+/// Writes the resource of `group` through the facade, and returns the address
+/// of its EHR's compositions and the composition it became.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn written(
+    facade: &Arc<Facade>,
+    group: &Group,
+) -> Result<(String, serde_json::Value), Box<dyn Error>> {
+    let path = format!("/{}", group.resource_type);
+    let (status, created) = send(facade, "POST", &path, &resource(group)).await?;
+    ensure(status == StatusCode::CREATED, || {
+        format!("the create answered {status}: {created}")
+    })?;
+    // `meta.source` is the composition's own address in the CDR.
+    let source = created["meta"]["source"].as_str().ok_or("the source")?;
+    let (compositions, _) = source.rsplit_once('/').ok_or("a composition's address")?;
+    Ok((compositions.to_owned(), composition(source).await?))
+}
+
+/// Stores the four entries as one composition of another application, and
+/// returns its address in the CDR.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn stored(facade: &Arc<Facade>) -> Result<String, Box<dyn Error>> {
+    let (compositions, mut whole) = written(facade, &group_condition()).await?;
+    let (_, mut medicines) = written(facade, &group_medication_use()).await?;
+    let (_, allergies) = written(facade, &group_allergy_intolerance()).await?;
+    let section = medicines["content"][0]["items"]
+        .as_array_mut()
+        .ok_or("the medicines stand in a section")?;
+    let first = section.first().ok_or("a medicine")?.to_string();
+    let second = first
+        .replace("387517004", "387207008")
+        .replace("Paracetamol", "Ibuprofen");
+    ensure(first != second, || String::from("two medicines differ"))?;
+    section.push(serde_json::from_str(&second)?);
+    let content = whole["content"].as_array_mut().ok_or("content")?;
+    for other in [&medicines, &allergies] {
+        content.extend(other["content"].as_array().into_iter().flatten().cloned());
+    }
+    whole["composer"] =
+        serde_json::json!({ "_type": "PARTY_IDENTIFIED", "name": "Invented Author" });
+    whole["context"]["participations"] = serde_json::json!([{
+        "_type": "PARTICIPATION",
+        "function": { "_type": "DV_TEXT", "value": "witness" },
+        "performer": { "_type": "PARTY_IDENTIFIED", "name": "Invented Witness" }
+    }]);
+    if let Some(members) = whole.as_object_mut() {
+        members.remove("feeder_audit");
+    }
+    unidentified(&mut whole);
+    let stored = reqwest::Client::new()
+        .post(&compositions)
+        .header("Content-Type", "application/json")
+        .body(whole.to_string())
+        .send()
+        .await?;
+    let status = stored.status();
+    let version = stored
+        .headers()
+        .get("ETag")
+        .and_then(|tag| tag.to_str().ok())
+        .map(|tag| tag.trim_start_matches("W/").trim_matches('"').to_owned());
+    let answer = stored.text().await?;
+    ensure(status.is_success(), || {
+        format!("the CDR refused the composition: {status} {answer}")
+    })?;
+    let version = version.ok_or("the new composition has an ETag")?;
+    let container = version.split("::").next().ok_or("a version id")?;
+    Ok(format!("{compositions}/{container}"))
+}
+
+/// Removes every `uid`, which a new composition takes from the CDR.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn unidentified(node: &mut serde_json::Value) {
+    match node {
+        serde_json::Value::Object(members) => {
+            members.remove("uid");
+            members.values_mut().for_each(unidentified);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(unidentified),
+        _ => {}
+    }
+}
+
+/// Returns the resources of `kind` that the composition at `address` holds.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn read(
+    facade: &Arc<Facade>,
+    kind: &str,
+    address: &str,
+) -> Result<Vec<serde_json::Value>, Box<dyn Error>> {
+    let patient = crate::support::pseudonym_of(PATIENT_SYSTEM, NUMBER);
+    let query = format!("/{kind}?patient=Patient/{patient}");
+    let (status, body) = send(facade, "GET", &query, &serde_json::Value::Null).await?;
+    ensure(status == StatusCode::OK, || {
+        format!("{query} answered {status}: {body}")
+    })?;
+    Ok(matches(&body)
+        .into_iter()
+        .map(|entry| entry["resource"].clone())
+        .filter(|resource| {
+            resource["meta"]["source"]
+                .as_str()
+                .is_some_and(|source| source.starts_with(address))
+        })
+        .map(|mut resource| {
+            // The version is the composition's, which every entry shares.
+            resource["meta"] = serde_json::Value::Null;
+            resource
+        })
+        .collect())
+}
+
+/// Holds the composition at `address` to `stood` in all but the diagnosis.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn kept(stood: &serde_json::Value, stands: &serde_json::Value) {
+    for member in ["composer", "context", "category", "language", "territory"] {
+        assert_eq!(stood[member], stands[member], "{member} stands as it stood");
+    }
+    for place in [1, 2] {
+        assert_eq!(
+            stood["content"][place], stands["content"][place],
+            "section {place} stands as it stood"
+        );
+    }
+    assert_ne!(
+        stood["content"][0], stands["content"][0],
+        "the diagnosis is changed"
+    );
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn an_update_of_the_diagnosis_keeps_the_medicines_the_allergy_and_the_author()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let cdr = containers::cdr().await?;
+    let (_pix, facade) = shipped_facade(&cdr).await?;
+    let address = stored(&facade).await?;
+    let stood = composition(&address).await?;
+    let medicines = read(&facade, "MedicationStatement", &address).await?;
+    let allergies = read(&facade, "AllergyIntolerance", &address).await?;
+    let diagnoses = read(&facade, "Condition", &address).await?;
+    assert_eq!(
+        (2, 1, 1),
+        (medicines.len(), allergies.len(), diagnoses.len()),
+        "the four entries are four resources"
+    );
+    let id = diagnoses
+        .first()
+        .and_then(|found| found["id"].as_str())
+        .ok_or("the diagnosis has an id")?;
+
+    let mut corrected = resource(&group_condition());
+    corrected["id"] = serde_json::json!(id);
+    corrected["onsetDateTime"] = serde_json::json!("2026-01-12");
+    let (status, body) = send(&facade, "PUT", &format!("/Condition/{id}"), &corrected).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(Some("2026-01-12"), body["onsetDateTime"].as_str(), "{body}");
+    let second = composition(&address).await?;
+    kept(&stood, &second);
+
+    corrected["onsetDateTime"] = serde_json::json!("2026-01-14");
+    let bundle = serde_json::json!({
+        "resourceType": "Bundle",
+        "type": "transaction",
+        "entry": [{
+            "fullUrl": "urn:uuid:0000-update",
+            "request": { "method": "PUT", "url": format!("Condition/{id}") },
+            "resource": corrected
+        }]
+    });
+    let (status, body) = send(&facade, "POST", "", &bundle).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    kept(&second, &composition(&address).await?);
+    let base = cdr.base_url().trim_end_matches('/');
+    assert_eq!(
+        vec![4, 4, 4],
+        entries_by_version(base, &address).await?,
+        "each version holds the four entries"
+    );
+
+    assert_eq!(
+        medicines,
+        read(&facade, "MedicationStatement", &address).await?
+    );
+    assert_eq!(
+        allergies,
+        read(&facade, "AllergyIntolerance", &address).await?
+    );
+    assert_eq!(
+        Some("2026-01-14"),
+        read(&facade, "Condition", &address)
+            .await?
+            .first()
+            .and_then(|found| found["onsetDateTime"].as_str())
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn an_update_that_changes_the_time_all_entries_share_is_refused() -> Result<(), Box<dyn Error>>
+{
+    // The shipped mapping writes `dateAsserted` to `COMPOSITION.context.start_time`.
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let cdr = containers::cdr().await?;
+    let (_pix, facade) = shipped_facade(&cdr).await?;
+    let address = stored(&facade).await?;
+    let stood = composition(&address).await?;
+    let medicines = read(&facade, "MedicationStatement", &address).await?;
+    let id = medicines
+        .first()
+        .and_then(|found| found["id"].as_str())
+        .ok_or("the medicine has an id")?;
+
+    let mut sent = resource(&group_medication_use());
+    sent["id"] = serde_json::json!(id);
+    sent["dateAsserted"] = serde_json::json!("2020-01-01T08:00:00Z");
+    let path = format!("/MedicationStatement/{id}");
+    let (status, body) = send(&facade, "PUT", &path, &sent).await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    assert_eq!(
+        Some("not-supported"),
+        body["issue"][0]["code"].as_str(),
+        "{body}"
+    );
+    assert!(
+        body["issue"][0]["diagnostics"]
+            .as_str()
+            .is_some_and(|said| said.contains("MedicationStatement.dateAsserted")),
+        "{body}"
+    );
+    assert_eq!(stood, composition(&address).await?, "nothing is written");
+    Ok(())
+}

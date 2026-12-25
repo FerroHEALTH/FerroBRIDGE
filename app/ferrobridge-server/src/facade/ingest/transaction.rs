@@ -61,7 +61,7 @@ use super::refusal::ehr_refusal;
 use super::refusal::refuse_all;
 use super::refusal::store_refusal;
 use super::refusal::stored_identifier;
-use super::single::splice;
+use super::replace::Sent;
 use super::single::writing_under;
 use super::withdrawal::aggregate;
 
@@ -501,7 +501,14 @@ impl Ingest<'_> {
             if rooted.program().inbound_place() != entry.program.program().inbound_place() {
                 self.rebuild(entry, rooted, provenance).await?;
             }
-            let spliced = splice(&entry.program, &entry.built, &revision)?;
+            let sent = Sent {
+                document: entry.inbound.document(),
+                built: &entry.built,
+                arrived: &entry.arrived,
+            };
+            let spliced = Box::pin(self.replaced(&entry.program, &revision, sent))
+                .await
+                .map_err(|refused| refused.located(&entry.full_url))?;
             *entry.composition = strict_read(&spliced)?;
             entry.built = spliced;
             preceding.push(Some(latest));

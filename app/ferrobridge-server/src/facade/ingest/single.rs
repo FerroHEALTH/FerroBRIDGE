@@ -46,13 +46,15 @@ use super::linked::Linker;
 use super::linked::with_committed;
 use super::pairing::same_content;
 use super::reconcile::one_composition;
-use super::refusal::about_another;
 use super::refusal::cdr_refusal;
 use super::refusal::ehr_refusal;
 use super::refusal::engine_refusal;
 use super::refusal::precondition_refusal;
 use super::refusal::store_refusal;
 use super::refusal::upstream_refusal;
+use super::replace::Next;
+use super::replace::Sent;
+use super::replace::next;
 
 impl Ingest<'_> {
     /// Returns what the identity map knows of the source a single create of
@@ -157,6 +159,7 @@ impl Ingest<'_> {
         let Engined {
             composition: built,
             instant,
+            arrived,
             ..
         } = self
             .run_linking(program, inbound, provenance, Some(&Linker::default()))
@@ -169,20 +172,32 @@ impl Ingest<'_> {
         else {
             return Ok(Recognised::Revised(known));
         };
-        let (built, instant) = if entry.root() == program.program().inbound_place() {
-            (built, instant)
+        let (built, instant, arrived) = if entry.root() == program.program().inbound_place() {
+            (built, instant, arrived)
         } else {
             let rooted = rooted_at(program, &entry)?;
             let engined = self
                 .run_linking(&rooted, inbound, provenance, Some(&Linker::default()))
                 .await
                 .map_err(|error| engine_refusal(&error))?;
-            (engined.composition, engined.instant)
+            (engined.composition, engined.instant, engined.arrived)
         };
-        let sent = strict_read(&built)?;
-        let Some(committed) = would_commit(program, &whole, &entry, &built, sent)? else {
+        let sent = Sent {
+            document: inbound.document(),
+            built: &built,
+            arrived: &arrived,
+        };
+        // A replay changes nothing, so it is held against what a revision would commit.
+        let committed = next(program, &self.settings.system_id, (&whole, &entry), sent)?;
+        if let Next::Replaced(ref composition) = committed
+            && !self
+                .outside_changed(program, composition, &entry, sent)
+                .await?
+                .is_empty()
+        {
             return Ok(Recognised::Revised(known));
-        };
+        }
+        let committed = strict_read(&committed.into_composition())?;
         if same_content(&committed, &instant, &standing.composition) {
             return Ok(Recognised::Replayed(
                 standing.replayed(entry.isolate(&whole)),
@@ -302,6 +317,7 @@ impl Ingest<'_> {
                     committed: Vec::new(),
                     subject: engined.subject,
                     losses: engined.losses,
+                    arrived: engined.arrived,
                 }
             }
         };
@@ -431,7 +447,12 @@ impl Ingest<'_> {
             ..
         } = *revision;
         self.decided(container).await?;
-        let composition = splice(program, built, revision)?;
+        let sent = Sent {
+            document: inbound.document(),
+            built,
+            arrived: &linked.arrived,
+        };
+        let composition = Box::pin(self.replaced(program, revision, sent)).await?;
         let rm = strict_read(&composition)?;
         Box::pin(self.write_subject(ehr_id, offered)).await?;
         let context = self.commit_context(commit::Change::Modification, &composition)?;
@@ -514,61 +535,6 @@ impl Ingest<'_> {
     }
 }
 
-/// Returns the composition an update of one entry commits: the standing
-/// composition with that entry's item replaced by the one `built` carries.
-///
-/// The standing `uid` names the version the update follows, so the spliced
-/// composition leaves it out, as a built one carries none (no specification
-/// governs this: our own design). An entry about somebody else than the
-/// patient is no resource of the patient, so no update replaces it.
-pub(super) fn splice(
-    program: &Loaded,
-    built: &CanonicalComposition,
-    revision: &Revision<'_>,
-) -> Result<CanonicalComposition, Refused> {
-    let standing = canonical_of(revision.standing, built)?;
-    let target = engine::entry::entry_named(
-        program.program(),
-        program.index(),
-        &standing,
-        revision.entry_path,
-    )?
-    .ok_or_else(|| {
-        Refused::new(
-            StatusCode::NOT_FOUND,
-            Issue::error(IssueType::NotFound).diagnosing(format!(
-                "the composition version {} no longer holds the entry the resource names",
-                revision.preceding.value()
-            )),
-        )
-    })?;
-    if !target.is_about_patient() {
-        return Err(about_another("the resource to update"));
-    }
-    if engine::entry::entries_of(program.program(), program.index(), &standing)?.len() <= 1 {
-        return Ok(built.clone());
-    }
-    let item = engine::entry::entry_of(program.program(), program.index(), built)?
-        .and_then(|entry| entry.item(built).cloned())
-        .ok_or_else(|| {
-            Refused::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Issue::error(IssueType::Processing)
-                    .diagnosing("the resource maps to no entry of the archetype the program maps"),
-            )
-        })?;
-    let spliced = target.replaced(&standing, item);
-    let mut value = spliced.value().clone();
-    if let Some(members) = value.as_object_mut() {
-        members.remove("uid");
-    }
-    Ok(CanonicalComposition::new(
-        value,
-        spliced.template_id(),
-        spliced.generation(),
-    ))
-}
-
 /// Returns `program` taken to write under the root `entry` sits under, so
 /// the resource of an entry under any root of the program maps back there.
 ///
@@ -612,38 +578,6 @@ pub(super) fn writing_under(program: &Loaded, revision: &Revision<'_>) -> Result
         Some(entry) => rooted_at(program, &entry),
         None => Ok(program.clone()),
     }
-}
-
-/// Returns the composition a revision of `entry` by `built` would commit, or
-/// nothing when `built` maps no entry of the program's archetype.
-///
-/// A replay is a create that would change nothing, so it is judged against
-/// what [`Ingest::revise_resource`] commits: `sent`, the built composition,
-/// when `whole` holds one entry of the archetype, and otherwise `whole` with
-/// the entry's item replaced, so the entries beside it and the composition's
-/// own fields stand as they are (no specification governs this: our own
-/// design).
-///
-/// # Errors
-///
-/// Returns a `422` [`Refused`] when the spliced composition is no valid
-/// openEHR `COMPOSITION`.
-fn would_commit(
-    program: &Loaded,
-    whole: &CanonicalComposition,
-    entry: &engine::entry::Entry,
-    built: &CanonicalComposition,
-    sent: Composition,
-) -> Result<Option<Composition>, Refused> {
-    if engine::entry::entries_of(program.program(), program.index(), whole)?.len() <= 1 {
-        return Ok(Some(sent));
-    }
-    let Some(item) = engine::entry::entry_of(program.program(), program.index(), built)?
-        .and_then(|mapped| mapped.item(built).cloned())
-    else {
-        return Ok(None);
-    };
-    strict_read(&entry.replaced(whole, item)).map(Some)
 }
 
 /// Whether a create follows the `link` mappings of the resource it maps.

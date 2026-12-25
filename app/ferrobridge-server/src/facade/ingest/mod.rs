@@ -27,6 +27,7 @@ mod pairing;
 mod plan;
 mod reconcile;
 pub(crate) mod refusal;
+mod replace;
 mod results;
 pub(crate) mod single;
 mod transaction;
@@ -215,6 +216,18 @@ impl Refused {
     #[must_use]
     pub fn with_issue(mut self, issue: Issue) -> Self {
         self.issues.push(issue);
+        self
+    }
+
+    /// Returns this refusal with each issue at `full_url`, the entry of the
+    /// Bundle it is about.
+    #[must_use]
+    pub(super) fn located(mut self, full_url: &str) -> Self {
+        self.issues = self
+            .issues
+            .into_iter()
+            .map(|issue| issue.at(full_url.to_owned()))
+            .collect();
         self
     }
 
