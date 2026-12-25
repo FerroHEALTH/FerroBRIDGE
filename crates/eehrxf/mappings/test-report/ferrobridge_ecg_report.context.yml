@@ -3,7 +3,9 @@
 # FerroBRIDGE's context for the electrocardiogram report of draft EEHRxF Annex VIII
 # over FerroBRIDGE's medical test report template, whose archetypes are
 # CKM's. No HL7 Europe guide profiles a non-laboratory test report, so the
-# result becomes an R4 DiagnosticReport that claims no profile.
+# result becomes an R4 DiagnosticReport that claims no profile. A context is
+# picked by the profile a resource claims, so this one has a name of
+# FerroBRIDGE's own for it.
 grammar: FHIRConnect/v1.0.0
 type: context
 metadata:
@@ -14,8 +16,8 @@ spec:
   version: R4
 context:
   profile:
-    url: "http://hl7.org/fhir/StructureDefinition/DiagnosticReport"
-    version: "4.0.1"
+    url: "https://ferrobridge.eu/fhir/StructureDefinition/ecg-report"
+    version: "1.0.0"
   template:
     id: "openEHR-EHR-COMPOSITION.ferrobridge_test_report.v1.0.0"
   archetypes:

@@ -21,9 +21,9 @@ resource = "http://localhost:8081/ferroehr/rest/openehr/v1"
 url = "http://localhost:8083/r4"
 
 # The shipped sets by name, whose templates the bridge puts into FerroEHR itself:
-# single FHIR resources, and laboratory results over HL7 v2.
+# single FHIR resources, and laboratory results and visits over HL7 v2.
 [mappings]
-shipped = ["annex-x", "hl7v2-laboratory"]
+shipped = ["annex-x", "hl7v2-laboratory", "hl7v2-visit"]
 store_templates = true
 
 [operations]

@@ -360,6 +360,11 @@ impl ErrorCode {
     }
 
     /// Returns the table 0357 display.
+    ///
+    /// The text is that of the version a message names in MSH-12, which its
+    /// answer repeats: 207 reads alike from v2.3.1 to v2.8.
+    // NOTE: HL7 v2.5.1 chapter 2, table 0357: 207 is "Application internal error"; the CodeSystem v2-0357 of
+    // HL7 Terminology 3.0.0 shortens it to "Application error", so a display is not taken from there.
     #[must_use]
     pub const fn display(self) -> &'static str {
         match self {
@@ -372,7 +377,7 @@ impl ErrorCode {
             Self::UnsupportedVersion => "Unsupported version id",
             Self::UnknownKeyIdentifier => "Unknown key identifier",
             Self::DuplicateKeyIdentifier => "Duplicate key identifier",
-            Self::Application => "Application error",
+            Self::Application => "Application internal error",
         }
     }
 }
@@ -573,6 +578,25 @@ pub enum Unplaced {
 }
 
 impl Unplaced {
+    /// Returns where the parse left something out, `None` for an outcome that
+    /// only names the definitions the message was read by.
+    #[must_use]
+    pub const fn location(&self) -> Option<&Location> {
+        match self {
+            Self::UnknownSegment { location }
+            | Self::OutOfStructure { location }
+            | Self::ExtraField { location }
+            | Self::ExtraRepetition { location, .. }
+            | Self::ExtraComponent { location, .. }
+            | Self::ExtraSubcomponent { location, .. }
+            | Self::MissingRequiredField { location, .. } => Some(location),
+            Self::EarlierVersion { .. }
+            | Self::VersionSelected { .. }
+            | Self::OtherStructure { .. }
+            | Self::WithdrawnStructure { .. } => None,
+        }
+    }
+
     /// Returns a short name of the outcome's kind, for a count.
     #[must_use]
     pub const fn kind(&self) -> &'static str {

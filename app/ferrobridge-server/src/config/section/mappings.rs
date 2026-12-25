@@ -31,7 +31,7 @@ pub struct Mappings {
     /// The directory the FHIRconnect files are read from, recursively.
     pub directory: Option<PathBuf>,
     /// The mapping sets of the server itself this deployment runs, by name:
-    /// `annex-x`, `eps`, `euvac`, `hdr`, `hl7v2-laboratory`, `imaging`,
+    /// `annex-x`, `eps`, `euvac`, `hdr`, `hl7v2-laboratory`, `hl7v2-visit`, `imaging`,
     /// `laboratory`, `mpd` and `test-report`.
     ///
     /// Each runs beside the files of `directory`. The start checks that the

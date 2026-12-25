@@ -1,0 +1,1 @@
+- The `ERR` segment of an HL7 v2 answer names code 207 as the standard's table 0357 does: `Application internal error` (#3086).

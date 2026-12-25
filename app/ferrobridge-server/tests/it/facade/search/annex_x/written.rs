@@ -30,6 +30,7 @@ use http::header;
 use super::Group;
 use super::ensure;
 use super::groups::diagnostic_report;
+use super::groups::doses;
 use super::groups::groups;
 use super::groups::subject;
 use super::matches;
@@ -350,7 +351,8 @@ async fn every_clinical_type_is_written_found_and_read_in_a_real_cdr() -> Result
     let written_groups = groups()
         .into_iter()
         .filter(|group| group.name != "EHDSBodyStructure")
-        .chain([diagnostic_report()]);
+        .chain([diagnostic_report()])
+        .chain(doses().into_iter().map(|(group, _, _)| group));
     for group in written_groups {
         match written(&facade, &group).await {
             Ok(lost) => failed.extend(

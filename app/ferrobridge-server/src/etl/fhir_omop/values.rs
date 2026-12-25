@@ -245,6 +245,10 @@ pub trait ValueSource: Sync {
     /// Returns whether `text` is known to be a code of the value set of
     /// `map`, so a report may name it.
     fn is_code(&self, map: &'static ValueMap, text: &str) -> impl Future<Output = bool> + Send;
+
+    /// Returns whether `text` is known to be the address of a code system, so a
+    /// report may name it.
+    fn is_system(&self, text: &str) -> impl Future<Output = bool> + Send;
 }
 
 /// The value maps on the `[terminology]` server, each code asked once a run.
@@ -287,6 +291,17 @@ impl<'a> ServerMaps<'a> {
             self.client.lookup(map.system, text, None).await,
             Ok(LookupOutcome::Found { .. })
         )
+    }
+
+    /// Returns whether the server registers or serves a code system under the
+    /// address `text`.
+    pub async fn is_system(&self, text: &str) -> bool {
+        // NOTE: no specification governs this: our own design; a text the server does not
+        // confirm, a failed search included, is counted and never named.
+        matches!(
+            self.client.registered_code_system_count(text).await,
+            Ok(1..)
+        ) || matches!(self.client.code_system_count(text).await, Ok(1..))
     }
 
     /// Returns the concept id the server translates `code` to through `map`.
@@ -386,5 +401,9 @@ impl ValueSource for ServerValues<'_> {
 
     async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {
         self.maps.is_code(map, text).await
+    }
+
+    async fn is_system(&self, text: &str) -> bool {
+        self.maps.is_system(text).await
     }
 }

@@ -6,10 +6,13 @@
 use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::map::convert;
+use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Field, Message, Segment};
 use jiff::Timestamp;
 
-use crate::identity::visit::{Issuer, TimeSource, VisitField};
+use crate::hl7v2::times;
+use crate::identity::placed::Issuer;
+use crate::identity::visit::{TimeSource, VisitField};
 
 /// What an ADT trigger does to a visit (HL7 v2.4 §3.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,13 +175,8 @@ pub fn number<'a>(
 ///
 /// Returns [`Unreadable`] when the message names no instant to order it by,
 /// or an admit or discharge time that is none.
-pub fn said(message: &Message, trigger: Trigger) -> Result<Said, Unreadable> {
-    let recorded = segment(message, "EVN").and_then(|event| event.text(2));
-    let made = message.header().and_then(|header| header.text(7));
-    let at = recorded
-        .or(made)
-        .and_then(instant)
-        .ok_or(Unreadable::Unordered)?;
+pub fn said(message: &Message, trigger: Trigger, zones: &Zones<'_>) -> Result<Said, Unreadable> {
+    let at = times::recorded(message, zones).ok_or(Unreadable::Unordered)?;
     let mut edits = BTreeMap::new();
     for (part, id, position) in FIELDS {
         let field = segment(message, id).and_then(|segment| segment.field(position));
@@ -186,11 +184,14 @@ pub fn said(message: &Message, trigger: Trigger) -> Result<Said, Unreadable> {
             edits.insert(part, edit);
         }
     }
-    if let Some(start) = start(message, trigger)? {
+    if let Some(start) = start(message, trigger, zones)? {
         edits.insert(VisitField::Start, start);
     }
-    if let Some(end) = end(message, trigger)? {
+    if let Some(end) = end(message, trigger, zones)? {
         edits.insert(VisitField::End, end);
+    }
+    if let Some(death) = death(message, zones)? {
+        edits.insert(VisitField::Death, death);
     }
     Ok(Said { trigger, at, edits })
 }
@@ -212,20 +213,16 @@ fn edit(field: &Field) -> Option<Edit> {
     }
 }
 
-/// Returns the instant `text`, a v2 time stamp, names.
-fn instant(text: &str) -> Option<Timestamp> {
-    let converted = convert::primitive("dateTime", text).ok()?;
-    converted.as_str()?.parse().ok()
-}
-
 /// Returns the time `text` states, read from `segment`-`field`.
 fn time(
     text: &str,
     source: TimeSource,
     (segment, field): (&'static str, usize),
+    zones: &Zones<'_>,
 ) -> Result<Edit, Unreadable> {
     let refused = Unreadable::Time { segment, field };
-    let converted = convert::primitive("dateTime", text).map_err(|_no_time| refused)?;
+    let (text, _) = zones.complete(text);
+    let converted = convert::primitive("dateTime", &text).map_err(|_no_time| refused)?;
     let text = converted.as_str().ok_or(refused)?.to_owned();
     Ok(Edit::Time { text, source })
 }
@@ -234,14 +231,36 @@ fn time(
 /// without it.
 // NOTE: HL7 v2.4 §3.4.3.44 and §3.4.3.45: PV1-44 and PV1-45 are "to be used if the event
 // date/time is different", and the A01 of §3.5.1 has its admission in EVN-2 alone.
-fn event_time(message: &Message) -> Result<Option<Edit>, Unreadable> {
+fn event_time(message: &Message, zones: &Zones<'_>) -> Result<Option<Edit>, Unreadable> {
     let Some(event) = segment(message, "EVN") else {
         return Ok(None);
     };
     match (event.text(6), event.text(2)) {
-        (Some(occurred), _) => time(occurred, TimeSource::Occurred, ("EVN", 6)).map(Some),
-        (None, Some(recorded)) => time(recorded, TimeSource::Recorded, ("EVN", 2)).map(Some),
+        (Some(occurred), _) => time(occurred, TimeSource::Occurred, ("EVN", 6), zones).map(Some),
+        (None, Some(recorded)) => time(recorded, TimeSource::Recorded, ("EVN", 2), zones).map(Some),
         (None, None) => Ok(None),
+    }
+}
+
+/// Returns what `message` says of the death of the patient: its time, that it
+/// took place, or that it did not.
+// NOTE: HL7 v2.4 §3.3.3: "To indicate that a patient has expired, use an A03 event with the
+// PID-29 ... and PID-30 ... filled in"; the other triggers carry the same two fields.
+fn death(message: &Message, zones: &Zones<'_>) -> Result<Option<Edit>, Unreadable> {
+    let Some(patient) = segment(message, "PID") else {
+        return Ok(None);
+    };
+    let deleted = |position| {
+        patient
+            .field(position)
+            .is_some_and(|field| edit(field) == Some(Edit::Clear))
+    };
+    match (patient.text(29), patient.text(30)) {
+        (_, Some("N")) => Ok(Some(Edit::Clear)),
+        (Some(at), _) => time(at, TimeSource::Stated, ("PID", 29), zones).map(Some),
+        (None, Some("Y")) => Ok(Some(Edit::Take)),
+        _ if deleted(29) || deleted(30) => Ok(Some(Edit::Clear)),
+        _ => Ok(None),
     }
 }
 
@@ -249,25 +268,29 @@ fn event_time(message: &Message) -> Result<Option<Edit>, Unreadable> {
 ///
 /// A null PV1-44 is passed over, since a visit without a start cannot stand
 /// (RM EHR IM, `EVENT_CONTEXT.start_time`, `1..1`).
-fn start(message: &Message, trigger: Trigger) -> Result<Option<Edit>, Unreadable> {
+fn start(
+    message: &Message,
+    trigger: Trigger,
+    zones: &Zones<'_>,
+) -> Result<Option<Edit>, Unreadable> {
     let stated = segment(message, "PV1").and_then(|visit| visit.text(44));
     match (stated, trigger) {
-        (Some(text), _) => time(text, TimeSource::Stated, ("PV1", 44)).map(Some),
-        (None, Trigger::Open) => event_time(message),
+        (Some(text), _) => time(text, TimeSource::Stated, ("PV1", 44), zones).map(Some),
+        (None, Trigger::Open) => event_time(message, zones),
         (None, _) => Ok(None),
     }
 }
 
 /// Returns what `message` says of the end of the visit.
-fn end(message: &Message, trigger: Trigger) -> Result<Option<Edit>, Unreadable> {
+fn end(message: &Message, trigger: Trigger, zones: &Zones<'_>) -> Result<Option<Edit>, Unreadable> {
     if trigger == Trigger::CancelDischarge {
         return Ok(Some(Edit::Clear));
     }
     let field = segment(message, "PV1").and_then(|visit| visit.field(45));
     let stated = field.and_then(Field::text);
     match (stated, trigger) {
-        (Some(text), _) => time(text, TimeSource::Stated, ("PV1", 45)).map(Some),
-        (None, Trigger::Discharge) => event_time(message),
+        (Some(text), _) => time(text, TimeSource::Stated, ("PV1", 45), zones).map(Some),
+        (None, Trigger::Discharge) => event_time(message, zones),
         (None, _) => Ok(field.and_then(edit)),
     }
 }

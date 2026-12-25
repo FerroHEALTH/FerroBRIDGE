@@ -258,3 +258,61 @@ fn a_participation_is_written_and_read_back() -> Result<(), Box<dyn Error>> {
     );
     Ok(())
 }
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_participant_named_by_an_identifier_alone_is_written_and_read_back()
+-> Result<(), Box<dyn Error>> {
+    // R4 references.html §2.3.0.3: a logical reference names its target by an identifier, so no
+    // demographics endpoint is asked for it.
+    let program = compiled("ferrobridge_context_participation")?;
+    let index = template()?;
+    for participant in [
+        serde_json::json!({
+            "identifier": {"system": "urn:oid:2.999.7", "value": "D-1"},
+            "display": "Synthetic Practitioner Three"
+        }),
+        serde_json::json!({"display": "Synthetic Practitioner Four"}),
+    ] {
+        let inbound = to_openehr(
+            &program,
+            &SCHEMAS,
+            &index,
+            &condition_with(serde_json::json!({"asserter": participant}))?,
+            &Seams::default(),
+            &defaults(),
+            &CallContext::new(),
+        )?;
+        let context = index.node(&AqlPath::new("/context"))?;
+        let written = index
+            .read(inbound.value(), context, &[])?
+            .ok_or("the context was written")?;
+        let performer = written
+            .pointer("/participations/0/performer")
+            .ok_or("the context carries the participation")?;
+        assert_eq!(participant["display"], performer["name"]);
+        assert_eq!(
+            participant["identifier"]["value"],
+            performer["identifiers"][0]["id"]
+        );
+        assert_eq!(None, performer.get("external_ref"));
+        let outbound = to_fhir(
+            &program,
+            &SCHEMAS,
+            &index,
+            inbound.value(),
+            &Seams::default(),
+            &CallContext::new(),
+        )?;
+        let read = outbound
+            .value()
+            .get("asserter")
+            .map(|found| found.to_serde_json(&mut fhir_types::codec::Path::root("Reference")))
+            .transpose()?;
+        assert_eq!(Some(participant), read);
+    }
+    Ok(())
+}
