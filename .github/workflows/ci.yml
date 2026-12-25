@@ -1648,15 +1648,28 @@ jobs:
   # pull request's base, on a push the last commit of main that passed the
   # gate (perf-base), and on a dispatch the previous release. A perf-base
   # that fails skips the gate, and conclusion fails on it.
-  perf:
-    name: perf
-    needs: [detect, perf-base, mappings]
-    if: ${{ !cancelled() && needs.detect.result == 'success' && (needs.mappings.result == 'success' || needs.mappings.result == 'skipped') && needs.perf-base.result != 'failure' && github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.perf == 'true' }}
+  # The two arms build at once, since they take longer than the mappings job;
+  # only the measurement waits for it, so a green run is no longer for it (#3285).
+  perf-builds:
+    name: perf builds
+    needs: [detect, perf-base]
+    if: ${{ !cancelled() && needs.perf-base.result != 'failure' && github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.perf == 'true' }}
     permissions:
       contents: read
     uses: ./.github/workflows/perf.yml
     with:
+      part: build
       base: ${{ github.event.pull_request.base.sha || needs.perf-base.outputs.base }}
+
+  perf:
+    name: perf
+    needs: [perf-builds, mappings]
+    if: ${{ !cancelled() && needs.perf-builds.result == 'success' && (needs.mappings.result == 'success' || needs.mappings.result == 'skipped') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/perf.yml
+    with:
+      part: measure
 
   # The CPU instructions of each hot path's in-process work (#2249), counted
   # by callgrind in a release build and held to perf/instructions.ceilings.
@@ -2255,6 +2268,7 @@ jobs:
       - console
       - family
       - perf-base
+      - perf-builds
       - perf
       - instructions
       - conflict-markers
@@ -2272,7 +2286,7 @@ jobs:
           set -euo pipefail
           echo "needed job results: ${RESULTS}"
           if [ "$MAPPINGS" = failure ]; then
-            echo "::error::a shipped mapping set or template does not load, so e2e, the family demo, conformance and perf did not run; the mappings job names every diagnostic"
+            echo "::error::a shipped mapping set or template does not load, so e2e, the family demo, conformance and the performance measurement did not run; the mappings job names every diagnostic"
           fi
           case " ${RESULTS} " in
             *" failure "* | *" cancelled "*)
