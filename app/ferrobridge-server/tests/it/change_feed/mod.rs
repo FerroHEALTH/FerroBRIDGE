@@ -140,6 +140,7 @@ pub(crate) async fn led(url: &str) -> Result<(Store, Term), Box<dyn Error>> {
         acquire_timeout: Duration::from_secs(5),
         identity_copy_entries: 0,
         seal: None,
+        numbers: None,
     })
     .await?;
     let lease = store.lease(

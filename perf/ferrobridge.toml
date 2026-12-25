@@ -69,6 +69,10 @@ lookup_key = "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI="
 id = "perf"
 key = "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE="
 
+[[state.numbers.keys]]
+id = "perf"
+key = "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI="
+
 # The pseudonym cache's feed receiver admits only the identity source's
 # token, so the arm checks every token against the gate's stub issuer, and
 # the request set carries one (perf/plan.toml).

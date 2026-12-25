@@ -16,6 +16,7 @@
 use std::error::Error;
 use std::path::Path;
 
+use ferrobridge_server::facade::Facade;
 use ferrobridge_server::facade::ingest::{Ingested, Refused, UnmappedEntries};
 use ferrobridge_server::facade::references::entries_of;
 use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
@@ -24,9 +25,8 @@ use serde_json::{Value, json};
 use wiremock::MockServer;
 
 use crate::facade::EHR_ID;
-use crate::facade::client;
 use crate::facade::stub::Echo;
-use crate::ingest::{contributions, facade_over, message};
+use crate::ingest::{CONTAINER, contributions, facade_over, message};
 
 /// The shipped laboratory mappings.
 const PROJECT: &str = concat!(
@@ -94,27 +94,42 @@ fn bundle(referred: &[usize], resources: &[Value]) -> fhir_types::codec::Value {
     )
 }
 
-/// Ingests `bundle` as one message, with its own entries as the source of its
-/// references when `given` says so, and returns the CDR with the answer.
-async fn ingested(
-    bundle: &fhir_types::codec::Value,
-    given: bool,
-) -> Result<(MockServer, Result<Ingested, Refused>), Box<dyn Error>> {
+/// Returns the facade over the shipped laboratory mapping and its CDR.
+async fn laboratory() -> Result<(MockServer, Facade), Box<dyn Error>> {
     let opt = std::fs::read_to_string(TEMPLATE)?;
-    let (cdr, facade) = facade_over(
+    facade_over(
         Path::new(PROJECT),
         ("ferrobridge_laboratory_report.v1.0.0", &opt),
         Echo::Sent,
     )
-    .await?;
+    .await
+}
+
+/// Ingests `bundle` through `facade` as one message, with its own entries as the
+/// source of its references when `given` says so.
+async fn answered(
+    facade: &Facade,
+    bundle: &fhir_types::codec::Value,
+    given: bool,
+) -> Result<Ingested, Refused> {
     let entries = BundleReferences::new(entries_of(bundle), &NoReferenceSource);
-    let mut ingest = facade.ingest(client(&cdr));
+    let mut ingest = facade.ingest(facade.client().clone());
     if given {
         ingest = ingest.with_references(&entries);
     }
-    let answer = ingest
+    ingest
         .ingest_bundle(bundle, UnmappedEntries::SkipAndCount, &message())
-        .await;
+        .await
+}
+
+/// Ingests `bundle` as [`answered`] does over a facade of its own, and returns
+/// the CDR with the answer.
+async fn ingested(
+    bundle: &fhir_types::codec::Value,
+    given: bool,
+) -> Result<(MockServer, Result<Ingested, Refused>), Box<dyn Error>> {
+    let (cdr, facade) = laboratory().await?;
+    let answer = answered(&facade, bundle, given).await;
     Ok((cdr, answer))
 }
 
@@ -193,6 +208,28 @@ async fn a_component_whose_value_is_not_stored_refuses_the_message() -> Result<(
 }
 
 #[tokio::test]
+async fn each_of_several_answers_to_one_test_is_stored() -> Result<(), Box<dyn Error>> {
+    let answer = |code: &str, name: &str| {
+        json!({"code": {"text": "Synthetic question"}, "valueCodeableConcept": {"coding": [
+            {"system": "http://example.org/fhir/CodeSystem/answers", "code": code, "display": name}]}})
+    };
+    let mut several = result(
+        0.0,
+        &json!({"component": [answer("A", "First"), answer("B", "Second")]}),
+    );
+    if let Some(result) = several.as_object_mut() {
+        result.remove("valueQuantity");
+    }
+    let (cdr, answer) = ingested(&bundle(&[2], &[several]), true).await?;
+    answer.map_err(|refused| format!("{refused:?}"))?;
+    let stored = stored(&cdr).await?;
+    for value in ["\"code_string\":\"A\"", "\"code_string\":\"B\""] {
+        assert!(stored.contains(value), "{value}: {stored}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_report_with_no_result_is_stored() -> Result<(), Box<dyn Error>> {
     let (cdr, answer) = ingested(&bundle(&[], &[]), true).await?;
     answer.map_err(|refused| format!("{refused:?}"))?;
@@ -236,5 +273,28 @@ async fn a_run_given_no_source_of_references_refuses_the_message() -> Result<(),
         "{:?}",
         refused.issues()
     );
+    Ok(())
+}
+
+/// The map keeps the patient number of what was stored, so a message of which
+/// nothing is stored leaves none behind (#3128).
+#[tokio::test]
+async fn a_message_refused_for_a_lost_result_leaves_no_patient_number() -> Result<(), Box<dyn Error>>
+{
+    let none = json!({});
+    let results = [result(5.4, &none), result(6.1, &none)];
+    let (_cdr, facade) = laboratory().await?;
+    let refused = answered(&facade, &bundle(&[2], &results), true).await;
+    assert_eq!(
+        Some(StatusCode::UNPROCESSABLE_ENTITY),
+        refused.err().map(|refused| refused.status())
+    );
+    let map = format!("{:?}", facade.store());
+    assert!(map.contains("numbers: {}"), "no number is kept: {map}");
+
+    answered(&facade, &bundle(&[2, 3], &results), true)
+        .await
+        .map_err(|refused| format!("{refused:?}"))?;
+    assert_eq!(1, facade.store().numbers_of(CONTAINER).await?.len());
     Ok(())
 }
