@@ -386,6 +386,34 @@ mappings:
             openehr: "$archetype/protocol[at0025]/items[at0062]"
           fhirCondition:
             targetRoot: "$resource.extension"
+            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).text"
+            operator: "one of"
+            criteria: "Procedure summary"
+          followedBy:
+            mappings:
+              - name: "noteUrl"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "note"
+                    fhir:
+                      - path: "url"
+                        value: "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note"
+                      - path: "value.as(Annotation).extension.url"
+                        value: "http://hl7.org/fhir/StructureDefinition/annotationType"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).text"
+                        value: "Procedure summary"
+              - name: "noteText"
+                with:
+                  fhir: "value.as(Annotation).text"
+                  openehr: "$openehrRoot"
+
+        - name: "techniqueSummary"
+          with:
+            fhir: "$resource.extension"
+            openehr: "$archetype/protocol[at0025]/items[at0049]"
+          fhirCondition:
+            targetRoot: "$resource.extension"
             targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).coding.code"
             operator: "one of"
             criteria: "55111-9"
@@ -405,34 +433,6 @@ mappings:
                         value: "http://loinc.org"
                       - path: "value.as(Annotation).extension.value.as(CodeableConcept).coding.code"
                         value: "55111-9"
-              - name: "noteText"
-                with:
-                  fhir: "value.as(Annotation).text"
-                  openehr: "$openehrRoot"
-
-        - name: "techniqueSummary"
-          with:
-            fhir: "$resource.extension"
-            openehr: "$archetype/protocol[at0025]/items[at0049]"
-          fhirCondition:
-            targetRoot: "$resource.extension"
-            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).text"
-            operator: "one of"
-            criteria: "Technique summary"
-          followedBy:
-            mappings:
-              - name: "noteUrl"
-                with:
-                  fhir: "$fhirRoot"
-                manual:
-                  - name: "note"
-                    fhir:
-                      - path: "url"
-                        value: "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note"
-                      - path: "value.as(Annotation).extension.url"
-                        value: "http://hl7.org/fhir/StructureDefinition/annotationType"
-                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).text"
-                        value: "Technique summary"
               - name: "noteText"
                 with:
                   fhir: "value.as(Annotation).text"
@@ -463,7 +463,34 @@ mappings:
                   openehr: "$openehrRoot"
 
         # NOTE: R4 narrative-status: an `additional` text "may contain additional information not found in
-        # the structured data"; what the report has no element for is said to its reader.
+        # the structured data". A note is an R5 element in an R4 extension, which a reader need not know, so the
+        # text tells of it, and of what the report has no element for.
+        - name: "inNotes"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "$resource.text"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttributes:
+              - "data[at0001]/events[at0002]/data[at0003]/items[at0008]"
+              - "data[at0001]/events[at0002]/data[at0003]/items[at0059]"
+              - "data[at0001]/events[at0002]/data[at0003]/items[at0056]"
+              - "data[at0001]/events[at0002]/data[at0003]/items[at0058]"
+              - "data[at0001]/events[at0002]/data[at0003]/items[at0023]"
+              - "data[at0001]/events[at0002]/data[at0003]/items[at0014]"
+              - "data[at0001]/events[at0002]/data[at0003]/items[at0061]"
+              - "data[at0001]/events[at0002]/data[at0003]/items[at0063]"
+              - "data[at0001]/events[at0002]/data[at0003]/items[at0057]"
+              - "data[at0001]/events[at0002]/state[at0047]/items[at0048]"
+            operator: "not empty"
+          manual:
+            - name: "words"
+              fhir:
+                - path: "status"
+                  value: "additional"
+                - path: "div"
+                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The radiologist's words stand in the notes of this report: its findings, comparison, differential diagnosis, recommendation and comments, each where the record holds it.</p></div>"
+
         - name: "notShown"
           unidirectional: "openEHR->fhir"
           with:
@@ -484,6 +511,40 @@ mappings:
                   value: "additional"
                 - path: "div"
                   value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The record holds more about this examination, such as how it was done, the study it was compared with or a link to the images, that this report does not show.</p></div>"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttributes:
+                  - "data[at0001]/events[at0002]/data[at0003]/items[at0008]"
+                  - "data[at0001]/events[at0002]/data[at0003]/items[at0059]"
+                  - "data[at0001]/events[at0002]/data[at0003]/items[at0056]"
+                  - "data[at0001]/events[at0002]/data[at0003]/items[at0058]"
+                  - "data[at0001]/events[at0002]/data[at0003]/items[at0023]"
+                  - "data[at0001]/events[at0002]/data[at0003]/items[at0014]"
+                  - "data[at0001]/events[at0002]/data[at0003]/items[at0061]"
+                  - "data[at0001]/events[at0002]/data[at0003]/items[at0063]"
+                  - "data[at0001]/events[at0002]/data[at0003]/items[at0057]"
+                  - "data[at0001]/events[at0002]/state[at0047]/items[at0048]"
+                operator: "empty"
+            - name: "wordsAndMore"
+              fhir:
+                - path: "status"
+                  value: "additional"
+                - path: "div"
+                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The radiologist's words stand in the notes of this report: its findings, comparison, differential diagnosis, recommendation and comments, each where the record holds it.</p><p>The record holds more about this examination, such as how it was done, the study it was compared with or a link to the images, that this report does not show.</p></div>"
+              openehrCondition:
+                targetRoot: "$archetype"
+                targetAttributes:
+                  - "data[at0001]/events[at0002]/data[at0003]/items[at0008]"
+                  - "data[at0001]/events[at0002]/data[at0003]/items[at0059]"
+                  - "data[at0001]/events[at0002]/data[at0003]/items[at0056]"
+                  - "data[at0001]/events[at0002]/data[at0003]/items[at0058]"
+                  - "data[at0001]/events[at0002]/data[at0003]/items[at0023]"
+                  - "data[at0001]/events[at0002]/data[at0003]/items[at0014]"
+                  - "data[at0001]/events[at0002]/data[at0003]/items[at0061]"
+                  - "data[at0001]/events[at0002]/data[at0003]/items[at0063]"
+                  - "data[at0001]/events[at0002]/data[at0003]/items[at0057]"
+                  - "data[at0001]/events[at0002]/state[at0047]/items[at0048]"
+                operator: "not empty"
 
         # NOTE: DV_CODED_TEXT.adoc, a FHIR `code` cannot convert to a DV_CODED_TEXT, so the
         # status maps through a `manual` table over the archetype's local codes.

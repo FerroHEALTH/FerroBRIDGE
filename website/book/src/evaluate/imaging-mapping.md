@@ -55,8 +55,8 @@ Each narrative the archetype holds is a note of the report, the profile's
 | Imaging findings | LOINC `59776-5` |
 | Comparison findings | LOINC `18834-2` |
 | Recommendation | LOINC `18783-1` |
-| Procedure summary | LOINC `55111-9` |
-| Clinical indication, imaging differential diagnosis, comment, imaging quality and its description, confounding factors, position, technique summary | the element's name as text |
+| Technique summary | LOINC `55111-9` |
+| Clinical indication, imaging differential diagnosis, comment, imaging quality and its description, confounding factors, position, procedure summary | the element's name as text |
 
 The codes are those of the profile's own value set for notes. A received
 report's note comes back as the element it was. The archetype holds one
@@ -67,7 +67,8 @@ region.
 What has no place in the report, such as the technique, the procedure or the
 details of the study it was compared with, is a `warning` issue of the run's
 `OperationOutcome`, which names its openEHR path. The report's narrative tells
-its reader that the record holds more.
+its reader that the record holds more, and that the radiologist's words stand
+in the notes, for a reader that does not know the extension.
 
 ## Mapping out of openEHR
 

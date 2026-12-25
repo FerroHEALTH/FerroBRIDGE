@@ -158,6 +158,13 @@ fn a_report_of_findings_and_a_recommendation_alone_says_both() -> Result<(), Box
     ])?;
     let (report, _) = served(&canonical)?;
     assert!(report.get("conclusion").is_none(), "{report}");
+    assert_eq!(report["text"]["status"], "additional", "{report}");
+    assert!(
+        report["text"]["div"]
+            .as_str()
+            .is_some_and(|text| text.contains("stand in the notes of this report")),
+        "a reader that does not know the extension is told: {report}"
+    );
     assert_eq!(
         notes(&report),
         [
@@ -221,6 +228,89 @@ fn a_note_the_template_holds_is_not_declared_lost() -> Result<(), Box<dyn Error>
         extensions.len(),
         1,
         "the report's link to its composition alone: {extensions:?}"
+    );
+    Ok(())
+}
+
+/// Adds `items` to the observation's protocol, answering whether it found
+/// one.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn add_protocol(canonical: &mut Value, items: &[Value]) -> bool {
+    let protocol = &mut canonical["content"][0]["protocol"]["items"];
+    let Some(held) = protocol.as_array_mut() else {
+        return false;
+    };
+    held.extend(items.iter().cloned());
+    true
+}
+
+// NOTE: valueset-diagnosticreport-notes: 55111-9 Procedure, the imaging procedure, which the archetype
+// describes in at0049; its at0062 describes the clinical procedure around it.
+#[test]
+fn the_technique_is_the_imaging_procedure_and_the_clinical_one_is_named()
+-> Result<(), Box<dyn Error>> {
+    let mut canonical = with_only(&[])?;
+    assert!(
+        add_protocol(
+            &mut canonical,
+            &[
+                element("at0049", "Technique summary", "Synthetic low dose."),
+                element("at0062", "Procedure summary", "Synthetic sedation."),
+                element("at0087", "Technique", "Synthetic technique"),
+            ]
+        ),
+        "the observation holds a protocol"
+    );
+    let (report, unread) = served(&canonical)?;
+    assert_eq!(
+        notes(&report),
+        [
+            (String::from("55111-9"), String::from("Synthetic low dose.")),
+            (
+                String::from("Procedure summary"),
+                String::from("Synthetic sedation.")
+            ),
+        ],
+        "{report}"
+    );
+    assert!(unread.contains(&String::from("at0087")), "{unread:?}");
+    assert!(
+        report["text"]["div"]
+            .as_str()
+            .is_some_and(|text| text.contains("that this report does not show")),
+        "{report}"
+    );
+    Ok(())
+}
+
+#[test]
+fn two_received_findings_notes_are_both_kept() -> Result<(), Box<dyn Error>> {
+    let note = |text: &str| {
+        serde_json::json!({
+            "url": NOTE,
+            "valueAnnotation": {
+                "extension": [{
+                    "url": "http://hl7.org/fhir/StructureDefinition/annotationType",
+                    "valueCodeableConcept": {
+                        "coding": [{"system": "http://loinc.org", "code": "59776-5"}]
+                    }
+                }],
+                "text": text
+            }
+        })
+    };
+    let mut received = report();
+    received["extension"] =
+        serde_json::json!([note("Synthetic left lung."), note("Synthetic right lung.")]);
+    let kept: Value = serde_json::from_str(&composition_of(&received)?)?;
+    let (again, _) = served(&kept)?;
+    let said: String = notes(&again).into_iter().map(|(_, text)| text).collect();
+    assert!(
+        said.contains("Synthetic left lung.") && said.contains("Synthetic right lung."),
+        "{again}"
     );
     Ok(())
 }
