@@ -158,12 +158,51 @@ fn segments<'a>(ack: &'a str, id: &str) -> Vec<&'a str> {
         .collect()
 }
 
-/// A terminology server loaded with the table values a result and a vaccination
-/// need, alone or in a `batch`.
-///
-/// `F` in OBX-11 goes through `table-hl70085-to-observation-status`, and in OBR-25
-/// through `table-hl70123-queries-to-diagnostic-report-status`; `CP` in RXA-20 goes
-/// through `table-hl70322-to-event-status`. Every other translation states no match.
+/// The table values the stub terminology server translates: the map, the code
+/// and the system, code and display it becomes. As `FerroTERM` over the published maps, a
+/// translation has no display, and a `$lookup` of the code has it. A result needs OBX-11 `F` and
+/// OBR-25 `F`, the visit PV1-2 `I` and PV1-4 `R`, and a vaccination RXA-20 `CP`.
+const TRANSLATED: [(&str, &str, [&str; 3]); 5] = [
+    (
+        "/table-hl70085-to-observation-status",
+        "F",
+        ["http://hl7.org/fhir/observation-status", "final", "Final"],
+    ),
+    (
+        "/table-hl70123-queries-to-diagnostic-report-status",
+        "F",
+        [
+            "http://hl7.org/fhir/diagnostic-report-status",
+            "final",
+            "Final",
+        ],
+    ),
+    (
+        "/table-hl70322-to-event-status",
+        "CP",
+        ["http://hl7.org/fhir/event-status", "completed", "Completed"],
+    ),
+    (
+        "/table-hl70004-to-v3-actcode",
+        "I",
+        [
+            "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+            "IMP",
+            "inpatient encounter",
+        ],
+    ),
+    (
+        "/table-hl70007-to-v2-0007",
+        "R",
+        [
+            "http://terminology.hl7.org/CodeSystem/v2-0007",
+            "R",
+            "Routine",
+        ],
+    ),
+];
+
+/// A terminology server loaded with [`TRANSLATED`], alone or in a `batch`. Every other translation states no match.
 #[derive(Debug, Clone, Copy)]
 struct Tables;
 
@@ -187,28 +226,25 @@ impl Respond for Tables {
             };
             let url = parameter("url", "valueUri");
             let code = parameter("code", "valueCode");
-            let status = [
-                (
-                    ("/table-hl70085-to-observation-status", "F"),
-                    ("http://hl7.org/fhir/observation-status", "final", "Final"),
-                ),
-                (
-                    ("/table-hl70123-queries-to-diagnostic-report-status", "F"),
-                    (
-                        "http://hl7.org/fhir/diagnostic-report-status",
-                        "final",
-                        "Final",
-                    ),
-                ),
-                (
-                    ("/table-hl70322-to-event-status", "CP"),
-                    ("http://hl7.org/fhir/event-status", "completed", "Completed"),
-                ),
-            ]
-            .into_iter()
-            .find(|((table, sent), _)| code == *sent && url.ends_with(table));
-            let parameters = if let Some((_, (system, status, display))) = status {
-                terminology::translate_body(&[("equivalent", system, status, display)])
+            let system = parameter("system", "valueUri");
+            let known = TRANSLATED
+                .iter()
+                .find(|(_, _, [of, name, _])| url.is_empty() && system == *of && code == *name);
+            if let Some((_, _, [of, _, display])) = known {
+                let looked_up = terminology::lookup_body(of, display, None, &[], &[]);
+                return (200, terminology::parameters_resource(&looked_up));
+            }
+            let found = TRANSLATED
+                .iter()
+                .find(|(map, from, _)| url.ends_with(map) && code == *from);
+            let parameters = if let Some((_, _, [system, code, _])) = found {
+                vec![
+                    serde_json::json!({"name": "result", "valueBoolean": true}),
+                    serde_json::json!({"name": "match", "part": [
+                        {"name": "equivalence", "valueCode": "equivalent"},
+                        {"name": "concept", "valueCoding": {"system": system, "code": code}},
+                    ]}),
+                ]
             } else {
                 vec![
                     serde_json::json!({"name": "result", "valueBoolean": false}),
@@ -231,7 +267,7 @@ async fn mount_terminology(server: &MockServer, maps: u32) {
         .respond_with(terminology::search_count(maps))
         .mount(server)
         .await;
-    for route in ["/r4/ConceptMap/$translate", "/r4"] {
+    for route in ["/r4/ConceptMap/$translate", "/r4/CodeSystem/$lookup", "/r4"] {
         Mock::given(matchers::method("POST"))
             .and(matchers::path(route))
             .respond_with(Tables)
@@ -822,4 +858,5 @@ mod times;
 mod vaccination;
 mod visit;
 mod visit_encounter;
+mod visit_record;
 mod waiting;

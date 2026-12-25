@@ -14,8 +14,12 @@
 
 use std::collections::BTreeMap;
 
-use ferrobridge_hl7v2::parse::{Message, Repetition};
+use ferrobridge_hl7v2::parse::{Component, Message, Repetition};
 use fhir_types::codec::Value;
+use openehr_rm::v1_2::common::generic::party_identified::PartyIdentified;
+use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use openehr_rm::v1_2::composition::composition::Composition;
+use openehr_rm::v1_2::data_types::text::dv_text::DvText;
 
 use super::read::Edit;
 use crate::hl7v2::origin;
@@ -26,27 +30,44 @@ use crate::identity::visit::VisitField;
 const OF_THE_MESSAGE: [&str; 4] = ["resourceType", "meta", "identifier", "subject"];
 
 /// The parts that are one member of the `Encounter` each.
-const MEMBERS: [(VisitField, &str); 4] = [
-    (VisitField::Class, "class"),
+const MEMBERS: [(VisitField, &str); 3] = [
     (VisitField::AdmissionType, "type"),
     (VisitField::Reason, "reasonCode"),
     (VisitField::Facility, "serviceProvider"),
 ];
 
-/// The part each clinician takes in the visit: the field, and the code of
-/// `v3-ParticipationType` the v2-to-FHIR guide writes for it.
-const CLINICIANS: [(VisitField, usize, &str); 3] = [
-    (VisitField::Attending, 7, "ATND"),
-    (VisitField::Referring, 8, "REF"),
-    (VisitField::Consulting, 9, "CON"),
+/// The part each clinician takes in the visit: the field, the code of
+/// `v3-ParticipationType` the v2-to-FHIR guide writes for it, and the function
+/// the shipped mapping gives the participation.
+const CLINICIANS: [(VisitField, usize, &str, &str); 3] = [
+    (VisitField::Attending, 7, "ATND", "attender"),
+    (VisitField::Referring, 8, "REF", "referrer"),
+    (VisitField::Consulting, 9, "CON", "consultant"),
 ];
 
 /// The code system of a clinician's part.
 const PARTICIPATION: &str = "http://terminology.hl7.org/CodeSystem/v3-ParticipationType";
 
+/// The extension of the visit's `Encounter` that holds the death of the patient.
+/// FHIR has the death on the `Patient`, which the visit's composition does not
+/// hold, so this one is our own design.
+pub const DEATH: &str = "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-visit-death";
+
+/// The code system a patient class is translated into.
+const ACT_CODE: &str = "http://terminology.hl7.org/CodeSystem/v3-ActCode";
+
+/// The code system of the patient classes (HL7 table 0004).
+const PATIENT_CLASS: &str = "http://terminology.hl7.org/CodeSystem/v2-0004";
+
+/// The code system of the admission types (HL7 table 0007).
+const ADMISSION_TYPE: &str = "http://terminology.hl7.org/CodeSystem/v2-0007";
+
 /// The components of a `PL` that name a place inside a facility, the ward
 /// first (HL7 v2.4 §2.9.29).
-const PLACE: [usize; 6] = [1, 2, 3, 8, 7, 9];
+const PLACE: [usize; 6] = [1, 2, 3, 8, 7, DESCRIPTION];
+
+/// The component of a `PL` that describes the place in words.
+const DESCRIPTION: usize = 9;
 
 /// Returns the `Encounter` that is stored once `edits` are applied: each part
 /// they name from `message` and `told`, the `Encounter` its maps wrote, and
@@ -77,6 +98,35 @@ pub fn merged(
         part(edits.get(&VisitField::Place), place.as_ref(), held),
     );
     put("participant", participants(message, standing, edits));
+    put("extension", death(standing, edits));
+    let taken = |field| edits.get(&field) == Some(&Edit::Take);
+    let class = told
+        .get("class")
+        .filter(|class| coded(class, &[ACT_CODE, PATIENT_CLASS]));
+    let class = match edits.get(&VisitField::Class) {
+        Some(Edit::Take) => class
+            .cloned()
+            .or_else(|| written(message, 2, PATIENT_CLASS)),
+        Some(_) => None,
+        None => standing.and_then(|standing| standing.get("class")).cloned(),
+    };
+    put("class", Some(class.unwrap_or_else(unknown_class)));
+    if taken(VisitField::Reason) {
+        put("reasonCode", told.get("reasonCode").map(readable));
+    }
+    let admission = told.get("type").and_then(Value::as_array);
+    let translated = admission.is_some_and(|concepts| {
+        let mut codings = concepts
+            .iter()
+            .filter_map(|concept| concept.get("coding").and_then(Value::as_array))
+            .flatten();
+        codings.any(|coding| coded(coding, &[ADMISSION_TYPE]))
+    });
+    if taken(VisitField::AdmissionType) && !translated {
+        let coding = written(message, 4, ADMISSION_TYPE);
+        let concept = coding.map(|coding| object([("coding", Value::Array(vec![coding]))]));
+        put("type", concept.map(|concept| Value::Array(vec![concept])));
+    }
     let period = period(standing, edits);
     let ended = period.contains_key("end");
     put("period", Some(Value::Object(period)));
@@ -106,6 +156,31 @@ fn part(edit: Option<&Edit>, told: Option<&Value>, held: Option<&Value>) -> Opti
     }
 }
 
+/// Returns the extension that says the patient died during the visit. A death
+/// without its time has a data-absent-reason code in its place, so no time is
+/// made up.
+fn death(standing: Option<&Value>, edits: &BTreeMap<VisitField, Edit>) -> Option<Value> {
+    let (member, value) = match edits.get(&VisitField::Death) {
+        Some(Edit::Clear) => return None,
+        Some(Edit::Time { text: at, .. }) => ("valueDateTime", text(at)),
+        Some(Edit::Take) => ("valueCode", text("unknown")),
+        None => {
+            let held: Vec<Value> = standing?
+                .get("extension")?
+                .as_array()?
+                .iter()
+                .filter(|extension| extension.get("url").and_then(Value::as_str) == Some(DEATH))
+                .cloned()
+                .collect();
+            return (!held.is_empty()).then_some(Value::Array(held));
+        }
+    };
+    Some(Value::Array(vec![object([
+        ("url", text(DEATH)),
+        (member, value),
+    ])]))
+}
+
 /// Returns when the visit began and ended.
 fn period(standing: Option<&Value>, edits: &BTreeMap<VisitField, Edit>) -> BTreeMap<String, Value> {
     let held = standing.and_then(|standing| standing.get("period"));
@@ -122,9 +197,17 @@ fn period(standing: Option<&Value>, edits: &BTreeMap<VisitField, Edit>) -> BTree
 /// components in the order a reader looks for them.
 fn place(message: &Message) -> Option<Value> {
     let place = visit_field(message, 3)?;
-    let parts: Vec<&str> = PLACE
+    let parts: Vec<String> = PLACE
         .into_iter()
-        .filter_map(|position| place.component(position)?.subcomponent(1))
+        .filter_map(|position| {
+            let part = place.component(position)?;
+            // NOTE: HL7 v2.5.1 chapter 2, `HD`: HD.2 and HD.3 stand together, so a part with a third
+            // subcomponent is an HD, whose name is HD.1. PL.9 is a text in every version.
+            if position != DESCRIPTION && part.subcomponent(3).is_some() {
+                return part.subcomponent(1).map(str::to_owned);
+            }
+            whole(message, part)
+        })
         .collect();
     if parts.is_empty() {
         return None;
@@ -132,6 +215,81 @@ fn place(message: &Message) -> Option<Value> {
     let named = object([("display", text(&parts.join(", ")))]);
     let active = object([("location", named), ("status", text("active"))]);
     Some(Value::Array(vec![active]))
+}
+
+/// Whether `coding` has a code of one of `systems`, by which the shipped mapping
+/// tells a class from an admission type when it reads the visit back.
+fn coded(coding: &Value, systems: &[&str]) -> bool {
+    let system = coding.get("system").and_then(Value::as_str);
+    coding.get("code").is_some() && system.is_some_and(|system| systems.contains(&system))
+}
+
+/// Returns the patient class of a visit whose messages give none (HL7 table
+/// 0004, `U`).
+fn unknown_class() -> Value {
+    object([
+        ("system", text(PATIENT_CLASS)),
+        ("code", text("U")),
+        ("display", text("Unknown")),
+    ])
+}
+
+/// Returns `concepts` with every code that names no system as a text, since a
+/// code means nothing without its system and openEHR holds none.
+fn readable(concepts: &Value) -> Value {
+    let concept = |concept: &Value| {
+        let codings = concept
+            .get("coding")
+            .and_then(Value::as_array)
+            .unwrap_or_default();
+        let (coded, plain): (Vec<_>, Vec<_>) = codings.iter().cloned().partition(|coding| {
+            ["system", "code"]
+                .iter()
+                .all(|name| coding.get(name).is_some())
+        });
+        let written = concept.get("text").or_else(|| {
+            let coding = plain.first()?;
+            coding.get("display").or_else(|| coding.get("code"))
+        });
+        let mut members = BTreeMap::new();
+        if let Some(written) = written {
+            members.insert(String::from("text"), written.clone());
+        }
+        if !coded.is_empty() {
+            members.insert(String::from("coding"), Value::Array(coded));
+        }
+        Value::Object(members)
+    };
+    let concepts = concepts.as_array().unwrap_or_default();
+    Value::Array(concepts.iter().map(concept).collect())
+}
+
+/// Returns the code of PV1-`position` as the sender wrote it, for one the
+/// terminology server translated to nothing. `system` is that of the field's
+/// HL7 table, which a site fills with codes of its own.
+fn written(message: &Message, position: usize, system: &str) -> Option<Value> {
+    let field = visit_field(message, position)?;
+    let part = |component: usize| whole(message, field.component(component)?);
+    let mut coding = BTreeMap::from([
+        (String::from("system"), text(system)),
+        (String::from("code"), text(&part(1)?)),
+    ]);
+    // NOTE: HL7 v2.7 chapter 2A, `CWE`: CWE.2 is the text and CWE.9 the original text. A code sent
+    // without words is all the sender wrote, and no terminology server knows a site's own.
+    let display = part(2).or_else(|| part(9)).or_else(|| part(1))?;
+    coding.insert(String::from("display"), text(&display));
+    Some(Value::Object(coding))
+}
+
+/// Returns the text of `part` as the message has it, `None` for an empty one.
+///
+/// A text has no parts, so a separator in it is a character the sender did not
+/// escape.
+fn whole(message: &Message, part: &Component) -> Option<String> {
+    let subcomponents = part.subcomponents();
+    let held = (1..=subcomponents.len()).any(|position| part.subcomponent(position).is_some());
+    let separator = message.delimiters().subcomponent.to_string();
+    held.then(|| subcomponents.join(&separator))
 }
 
 /// Returns the first repetition of PV1-`position`.
@@ -156,7 +314,7 @@ fn participants(
         .and_then(Value::as_array)
         .unwrap_or_default();
     let mut found = Vec::new();
-    for (field, position, code) in CLINICIANS {
+    for (field, position, code, _) in CLINICIANS {
         match edits.get(&field) {
             Some(Edit::Clear) => {}
             Some(_) => found.extend(
@@ -168,6 +326,43 @@ fn participants(
         }
     }
     (!found.is_empty()).then_some(Value::Array(found))
+}
+
+/// Returns the clinicians `composition` holds, each in its part.
+///
+/// A FHIR read of the visit names each doctor and not the part they take, so a
+/// change reads them from the composition itself.
+#[must_use]
+pub fn clinicians(composition: &Composition) -> Value {
+    let held = composition
+        .context
+        .as_ref()
+        .and_then(|context| context.participations.as_ref());
+    let found = held.into_iter().flatten().filter_map(|part| {
+        let function = match &part.function {
+            DvText::DvText(text) => &text.value,
+            DvText::DvCodedText(text) => &text.value,
+        };
+        let (_, _, code, _) = CLINICIANS.into_iter().find(|taken| taken.3 == function)?;
+        let PartyProxy::PartyIdentified(PartyIdentified::PartyIdentified(party)) =
+            part.performer.as_ref()
+        else {
+            return None;
+        };
+        let mut individual = BTreeMap::new();
+        if let Some(name) = &party.name {
+            individual.insert(String::from("display"), text(name));
+        }
+        if let Some(id) = party.identifiers.as_ref().and_then(|ids| ids.first()) {
+            let mut identifier = BTreeMap::from([(String::from("value"), text(&id.id))]);
+            if let Some(issuer) = &id.issuer {
+                identifier.insert(String::from("system"), text(issuer));
+            }
+            individual.insert(String::from("identifier"), Value::Object(identifier));
+        }
+        Some(taking(code, individual))
+    });
+    Value::Array(found.collect())
 }
 
 /// Whether `participant` takes the part `code` names.
@@ -186,12 +381,17 @@ fn has_code(participant: &Value, code: &str) -> bool {
 
 /// Returns `doctor` as the participant that takes the part `code` names.
 fn participant(code: &str, doctor: &crate::facade::engine::Composer) -> Value {
-    let coding = object([("system", text(PARTICIPATION)), ("code", text(code))]);
     let mut individual = BTreeMap::from([(String::from("display"), text(&doctor.name))]);
     if let Some(id) = &doctor.id {
         let identifier = object([("system", text(&id.namespace)), ("value", text(&id.id))]);
         individual.insert(String::from("identifier"), identifier);
     }
+    taking(code, individual)
+}
+
+/// Returns the participant `individual` is in the part `code` names.
+fn taking(code: &str, individual: BTreeMap<String, Value>) -> Value {
+    let coding = object([("system", text(PARTICIPATION)), ("code", text(code))]);
     object([
         (
             "type",

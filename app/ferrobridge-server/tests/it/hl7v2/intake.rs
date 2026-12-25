@@ -442,6 +442,29 @@ fn plain(event: &str, structure: &str, control: &str, rest: &[&str]) -> Vec<u8> 
     segments.join("\r").into_bytes()
 }
 
+/// A discharge whose PID-29 states a death.
+fn died(control: &str) -> Vec<u8> {
+    let message = plain("A03", "ADT_A03", control, &["PV1|1|I"]);
+    let text = String::from_utf8(message).expect("an ASCII message");
+    let at = format!("|19800101|M{}20260925140000+0200", "|".repeat(21));
+    text.replace("|19800101|M", &at).into_bytes()
+}
+
+#[tokio::test]
+async fn a_death_without_an_intake_is_refused_at_its_field()
+-> Result<(), Box<dyn std::error::Error>> {
+    let running = super::Running::start(true, std::time::Duration::ZERO).await?;
+    let ack = running.send(&died("MSG-DIED-OFF")).await?;
+    assert_eq!(
+        vec!["MSA|AE|MSG-DIED-OFF"],
+        super::segments(&ack, "MSA"),
+        "{ack}"
+    );
+    assert!(ack.contains("PID^1^30"), "{ack}");
+    assert!(ack.contains("[inbound]"), "{ack}");
+    running.stop().await
+}
+
 #[tokio::test]
 async fn a_registration_without_an_intake_is_refused_and_says_what_is_off()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -517,10 +540,138 @@ async fn a_registration_with_nothing_else_is_stored_and_answered_aa()
             "{event}: {ack}"
         );
     }
+    // The death of a discharge is stored, and the visit it ends has no place yet.
+    let ack = running.send(&died("MSG-DIED")).await?;
+    assert_eq!(
+        vec!["MSA|AE|MSG-DIED"],
+        super::segments(&ack, "MSA"),
+        "{ack}"
+    );
     let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM inbound_event")
         .fetch_one(inbox.pool())
         .await?;
-    assert_eq!(3, stored, "each patient event is stored");
+    assert_eq!(4, stored, "each patient event is stored");
     assert_eq!(0, running.contributions().await);
+    running.stop().await
+}
+
+/// Returns an ADT of trigger `event` whose PID-29 and PID-30 are `at` and
+/// `indicator`, and whose PID-7 is `birth`.
+fn stating(event: &str, birth: &str, at: &str, indicator: &str) -> Message {
+    let header = format!(
+        "MSH|^~\\&|ADMIT|NORTHHOSP|EHR|SOUTH|20260925090000+0200||ADT^{event}^ADT_A03|MSG-{event}|P|2.4"
+    );
+    let empty = "|".repeat(20);
+    let pid = format!(
+        "PID|1||PAT-0002^^^NORTHHOSP^MR||Doe^Anna^^^^^L||{birth}|F{empty}|{at}|{indicator}"
+    );
+    message(&[header.as_str(), "EVN||20260925085900+0200", pid.as_str()])
+}
+
+/// Returns the record the event of `message` carries.
+fn record(message: &Message, trigger: Trigger) -> Result<Value, Box<dyn std::error::Error>> {
+    let stored = events(
+        message,
+        &bundle(&["PAT-0002"]),
+        (trigger, &domains()),
+        &key(1),
+    )?;
+    let [patient] = stored.as_slice() else {
+        return Err(format!("one event, got {stored:?}").into());
+    };
+    Ok(serde_json::from_slice(patient.body.as_bytes())?)
+}
+
+#[test]
+fn a_discharge_enters_the_intake_only_when_it_speaks_of_a_death() {
+    for (at, indicator) in [
+        ("20260925080000+0200", "Y"),
+        ("20260925080000+0200", ""),
+        ("", "Y"),
+        ("", "N"),
+        ("\"\"", "\"\""),
+    ] {
+        assert_eq!(
+            Some(Trigger::Death),
+            trigger(&stating("A03", "19920304", at, indicator)),
+            "PID-29 {at}, PID-30 {indicator}"
+        );
+    }
+    assert_eq!(None, trigger(&stating("A03", "19920304", "", "")));
+    assert_eq!(None, trigger(&stating("A02", "19920304", "", "Y")));
+}
+
+#[test]
+fn an_indicator_of_no_death_wins_over_a_time_still_repeated()
+-> Result<(), Box<dyn std::error::Error>> {
+    let told = record(
+        &stating("A03", "19920304", "20260925080000+0200", "N"),
+        Trigger::Death,
+    )?;
+    assert_eq!(Some(&Value::Bool(false)), told.get("deceasedBoolean"));
+    assert_eq!(None, told.get("deceasedDateTime"));
+    Ok(())
+}
+
+#[test]
+fn an_event_dated_without_a_time_is_ordered_by_its_message()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dated = message(&[
+        "MSH|^~\\&|ADMIT|NORTHHOSP|EHR|SOUTH|20260925090000+0200||ADT^A08^ADT_A01|MSG-1|P|2.4",
+        "EVN||20260925",
+        "PID|1||PAT-0002^^^NORTHHOSP^MR||Doe^Anna",
+    ]);
+    let stored = events(
+        &dated,
+        &bundle(&["PAT-0002"]),
+        (Trigger::Upsert, &domains()),
+        &key(1),
+    )?;
+    let stamps: Vec<_> = stored
+        .iter()
+        .map(|each| each.event.stamp.as_deref())
+        .collect();
+    assert_eq!(vec![Some("2026-09-25T07:00:00Z")], stamps);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_accepted_message_says_that_its_visit_is_not_kept()
+-> Result<(), Box<dyn std::error::Error>> {
+    let running = super::Running::start(true, std::time::Duration::ZERO).await?;
+    let unnumbered = String::from_utf8(super::adt_a01("MSG-VISIT-1"))?;
+    let numbered = unnumbered
+        .replace("MSG-VISIT-1", "MSG-VISIT-2")
+        .replace("BED-1", &format!("BED-1{}VISIT-1", "|".repeat(16)));
+    for (message, why) in [
+        (&unnumbered, "the message does not number it"),
+        (&numbered, "list the set hl7v2-visit in [mappings] shipped"),
+    ] {
+        let ack = running.send(message.as_bytes()).await?;
+        assert!(ack.contains("MSA|AA|"), "the result is stored: {ack}");
+        assert!(ack.contains("ERR||PV1^1^19|"), "{ack}");
+        assert!(ack.contains("|W|"), "it is a warning: {ack}");
+        assert!(ack.contains(why), "{ack}");
+    }
+    let without = unnumbered
+        .replace("MSG-VISIT-1", "MSG-VISIT-3")
+        .replace("PV1|1|I|", "PV1|1|N|");
+    let ack = running.send(without.as_bytes()).await?;
+    assert_eq!(0, super::segments(&ack, "ERR").len(), "{ack}");
+    let (visit, _result) = numbered.split_once("OBX|").ok_or("a result")?;
+    let moved = visit
+        .replace("MSG-VISIT-2", "MSG-VISIT-4")
+        .replace("ADT^A01^ADT_A01", "ADT^A02^ADT_A02");
+    let ack = running.send(moved.as_bytes()).await?;
+    assert!(ack.contains("MSA|AE|"), "nothing of it is stored: {ack}");
+    let first = super::segments(&ack, "ERR")
+        .first()
+        .copied()
+        .ok_or("an ERR")?;
+    assert!(
+        first.starts_with("ERR||PV1^1^19|") && first.contains("|E|"),
+        "{first}"
+    );
+    assert!(first.contains("hl7v2-visit"), "{first}");
     running.stop().await
 }
