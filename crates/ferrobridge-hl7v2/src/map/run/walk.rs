@@ -127,6 +127,9 @@ impl<'a> Run<'a> {
                 None => base,
             };
             ran = true;
+            if rest.is_empty() {
+                self.placed_in(visit, (base.resource, head.name.as_str()), &at, &reference);
+            }
             self.segment(&scope, segment_map, &base, &mut named)?;
             self.facility_endpoints(&scope, segment_map, &base);
         }

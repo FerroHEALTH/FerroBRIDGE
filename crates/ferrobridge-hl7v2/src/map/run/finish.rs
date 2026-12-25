@@ -20,7 +20,7 @@ use crate::map::run::lost::{Landed, landed};
 use crate::map::run::patient;
 use crate::map::run::resource::document_of;
 use crate::map::run::write::{path_of, repeats};
-use crate::map::run::{Identity, Part, Pending, Resource, Run, Write};
+use crate::map::run::{Identity, Kept, Pending, Resource, Run, Write};
 use crate::map::{ElementError, MapError, Outcome};
 use ferrobridge_term::client::Client;
 
@@ -34,7 +34,9 @@ impl Run<'_> {
     /// # Errors
     ///
     /// Returns [`MapError::Terminology`] when the server refuses a
-    /// translation before the one that answers, or cannot be reached.
+    /// translation before the one that answers, or cannot be reached, and
+    /// [`MapError::Untranslated`] when it has none for a code the message
+    /// means nothing without.
     pub(in crate::map) async fn translate(
         &mut self,
         translator: Option<&Client>,
@@ -86,6 +88,12 @@ impl Run<'_> {
                 request.answer = answer.accepted().find_map(|found| found.concept.clone());
             }
             if request.answer.is_none() {
+                if request.kept == Kept::Never {
+                    return Err(MapError::Untranslated {
+                        at: Box::new(request.at.clone()),
+                        concept_map: request.url.clone(),
+                    });
+                }
                 outcomes.push(Outcome::Untranslated {
                     at: request.at.clone(),
                     row: request.row.clone(),
@@ -398,19 +406,7 @@ impl Run<'_> {
     pub(super) fn settle(&self, pending: &Pending) -> Option<Value> {
         match pending {
             Pending::Ready(value) => Some(value.clone()),
-            Pending::Translation { request, part } => {
-                let concept = self.requests.get(*request)?.answer.as_ref()?;
-                let text = match part {
-                    Part::Code => concept.code.clone(),
-                    Part::System => concept.system.clone(),
-                    Part::Display => concept.display.clone(),
-                }?;
-                Some(match text.as_str() {
-                    "true" if *part == Part::Code => Value::Bool(true),
-                    "false" if *part == Part::Code => Value::Bool(false),
-                    _ => Value::String(text),
-                })
-            }
+            Pending::Translation { request, part } => self.requests.get(*request)?.part(*part),
             Pending::Registry { lookup } => {
                 self.lookups.get(*lookup)?.answer.clone().map(Value::String)
             }

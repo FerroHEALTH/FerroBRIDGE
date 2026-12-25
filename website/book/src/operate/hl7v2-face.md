@@ -395,6 +395,22 @@ that is FerroBRIDGE's own design, and it works as follows.
 - The run counts each correction it uses once per message, as `supplemented`
   naming the map, so an outcome list shows which values a correction wrote.
 
+### A code without a translation
+
+The terminology server translates the codes of a message, and the bridge holds no list
+of its own. When the server has no translation for a code, the bridge keeps what the
+sender wrote:
+
+| Where the code goes | What is kept |
+|---|---|
+| A coded element, such as a route, a body site or an abnormal flag | The code, its text and its system as sent. A code whose system the message does not name is kept as text alone, since a code means nothing without one |
+| An element with codes of FHIR's own, such as a patient's sex or a priority | The sender's code beside the element, in HL7's extension [`alternate-codes`](http://hl7.org/fhir/StructureDefinition/alternate-codes) |
+| The status of a result, a report or a vaccination, and the yes or no of PID-24 and PID-30 | Nothing: the message is answered `AE` at that field, since a wrong or missing status changes what the content means |
+
+The run counts each as `untranslated`. A server that does not answer is another matter:
+the message is answered `AR`, and the sender sends it again. No specification governs a
+code without a translation: this is FerroBRIDGE's own design.
+
 ### Loading the value maps
 
 Load three directories into the terminology server, each the `package`
@@ -454,6 +470,7 @@ The structure corrections built into the bridge:
 | `datatype-pl-to-location` | override | Links the six Locations of a PL (bed, room, point of care, floor, building, facility) into one `partOf` chain in the order the guide's PL.10 rows give the finest level, where the guide's `partOf` rows disagree with it and the building's names itself; writes the point of care's `mode` and `physicalType` (`wa`, the code the guide repository's MDM^T02 sample gives PL.1) at elements Location has; names the point of care and the building in the PL.10 rows as their second set does; and writes PL.9 into the finest valued level (#342, #332) |
 | `segment-msh-to-messageheader` | override | With both MSH-3 and MSH-24 valued, MSH-3 names the source and MSH-24 gives its endpoint; with one of them empty, the other runs as the guide writes it (#311) |
 | `segment-orc-to-diagnosticreport` | override | Writes ORC-2 into `basedOn.identifier` (R4 `Reference.identifier`), where the guide writes `basedOn(ServiceRequest)` with no map to fill it (#336) |
+| `segment-obr-to-diagnosticreport` | override | Runs the rows of OBR-2 and OBR-3 when the ORC of the same order does not value the number (HL7 v2.5.1 §4.5.3.3). The guide gates them on a narrative condition, which no machine evaluates, so a report without an ORC had no order number (#3052) |
 | `segment-obx-to-observation`, `segment-obx-component-to-observation` | override | Run the row of an OBX-5 of type `ST`, `FT` or `TX` into `valueString`. The guide puts a remark on markup beside its condition as a narrative condition, which no machine evaluates, so a result sent as text had no value (#3050) |
 | `segment-rxa-to-immunization` | override | Writes `not-done` whenever RXA-18 holds a refusal reason, where the guide writes `completed` when RXA-20 is empty; marks a dose administered in part with `isSubpotent`, where the guide makes it a whole dose; and maps RXA-9, for which the guide has no row ([vaccinations](#vaccinations), #3088) |
 | `segment-sch-to-appointment` | override | Writes SCH-26 and SCH-27 into `basedOn[1].identifier` and `basedOn[2].identifier` for the same reason (#336) |
@@ -543,6 +560,7 @@ ERR-3 and the text in ERR-8.
 | A health care facility no listed sender names | `AE` | `207` at its field |
 | A condition of the guide that stops the mapper, a Bundle with no `MessageHeader` | `AE` | `101` or `207` |
 | No program maps any entry, an entry that does not map, a second subject, a conflict with the identity map | `AE` | `207`, one per refused entry, naming its `fullUrl` |
+| A status, or the yes or no of PID-24 or PID-30, that the terminology server has no translation for | `AE` | `103` at its field |
 | The terminology server refused or did not answer a translation | `AR` | `207` |
 | The CDR failed, was unreachable, timed out, or refused the bridge's credentials (`5xx`, `401`, `403`, `407`, `408`, `429`) | `AR` | `207` |
 
