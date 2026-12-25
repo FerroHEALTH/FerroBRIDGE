@@ -56,8 +56,8 @@ The maps are:
 | `Observation` | `MeasurementV4`, `SimpleVitalSignsMapV4`, `BloodPressureVitalSignsMapV4` | `MEASUREMENT` |
 | `Observation` | `ObservationV4` | `OBSERVATION` |
 
-The job reads the maps and the guide's logical models from the directory
-`[mappings] fhir_omop` names, which holds the patched copy of the guide
+The job reads the maps, the guide's logical models and its ConceptMaps from the
+directory `[mappings] fhir_omop` names, which holds the patched copy of the guide
 `scripts/vendor/apply-patches.sh --into DIR fhir-omop-ig` writes. It reads
 `[etl]` and `[cdm]` for the database and the vocabulary, and `[terminology]`
 for the value sets; it needs no `[cdr]`.
@@ -86,14 +86,51 @@ later load in another zone is refused. A local zone repeats one hour each autumn
 when summer time ends, so two events an hour apart can carry the same time.
 Choose `UTC` when that order matters more to you than the local day.
 
+### Your code systems
+
+A code in FHIR names its system by an address, and OHDSI names a vocabulary by
+an id. Nobody publishes which address belongs to which id, so you state it:
+
+```toml
+[etl.code_systems]
+"https://example.org/fhir/CodeSystem/example" = ["EXAMPLE"]
+"https://example.org/fhir/CodeSystem/local" = []
+```
+
+- **On the left:** the address your data uses in `Coding.system`, and in
+  `Quantity.system` for a unit.
+- **On the right:** the `vocabulary_id` as your `VOCABULARY` table writes it.
+  Name two when one address covers both. An empty list says that OHDSI has no
+  vocabulary for the system.
+
+You find the address of a vocabulary on FHIR's page
+[Code systems](https://hl7.org/fhir/R4/terminologies-systems.html), at
+[HL7 Terminology](https://terminology.hl7.org/external_code_systems.html), or
+with the organisation that owns it.
+
+Four systems need no line when your vocabulary holds them: SNOMED CT, LOINC,
+RxNorm and CVX. The guide's ConceptMaps name the OMOP concept of some of their
+codes. When your `CONCEPT` table holds that concept under the same code, its
+vocabulary is the vocabulary of the system. The job works this out on every run.
+When you state another vocabulary than your table shows, yours is used and the
+log names both.
+
+**State the system of your units too.** Without it no measurement gets a
+`unit_concept_id`.
+
+The run report counts the codes of every system without a vocabulary. It names
+the system when you, the guide or your terminology server know it. Any other text
+is counted as "other code system" and never shown, since a sender can type
+anything there.
+
+### What is written
+
 - **Concepts.** Every `*_concept_id` is the answer of the OHDSI vocabulary
   loaded into the CDM database for the code and system the resource carries,
-  whatever the date of the row. A code of a system the bridge does not know
-  or of no system, writes concept 0, and the run report counts it by code
-  system. It knows SNOMED CT, LOINC, RxNorm, CVX, UCUM, ICD-10 (WHO),
-  ICD-10-CM, ICD-10-PCS, ICD-9-CM, ICD-O-3, CPT, HCPCS, CDT, ATC, NDC, MedDRA
-  and MeSH. A national edition of ICD-10, the Dutch or the German one for
-  example, is not among them. The guide's own ConceptMaps are examples and are never read.
+  whatever the date of the row. Which vocabulary a code system is looked up in,
+  you state ([Your code systems](#your-code-systems)). A code of any other
+  system, or of none, writes concept 0 with its source value, and the run report
+  counts it by code system.
 - **Several codings.** All codings of an element count, whatever their order:
   a condition coded in SNOMED CT and in your own system gets the SNOMED CT
   concept. When SNOMED CT and ICD-10 name different concepts, SNOMED CT
