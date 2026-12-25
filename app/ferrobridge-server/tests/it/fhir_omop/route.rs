@@ -8,6 +8,7 @@
 //! value, its concept id or the row it names, or the reason a case with no
 //! required date is refused.
 
+use super::reading;
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt::Write as _;
@@ -289,7 +290,7 @@ fn rendered(cell: &Cell) -> String {
 #[tokio::test]
 async fn every_case_writes_its_expected_rows() -> Result<(), Box<dyn Error>> {
     let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
     let vocabulary = Fixture::load()?;
     let values = Package::load()?;
     let zone = TimeZone::get("Europe/Amsterdam")?;
@@ -462,7 +463,7 @@ fn business_identifiers() -> Vec<serde_json::Value> {
 #[tokio::test]
 async fn a_business_identifier_changes_no_row_and_stands_in_none() -> Result<(), Box<dyn Error>> {
     let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
     let vocabulary = Fixture::load()?;
     let values = Package::load()?;
     let clock = Clock {
@@ -519,7 +520,7 @@ async fn a_business_identifier_changes_no_row_and_stands_in_none() -> Result<(),
 #[test]
 fn the_guide_names_its_package_and_version() -> Result<(), Box<dyn Error>> {
     let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
     assert_eq!("hl7.fhir.uv.omop 2.0.0", guide.version());
     Ok(())
 }
@@ -527,7 +528,7 @@ fn the_guide_names_its_package_and_version() -> Result<(), Box<dyn Error>> {
 #[tokio::test]
 async fn a_bound_whose_operator_the_vocabulary_lacks_is_counted() -> Result<(), Box<dyn Error>> {
     let scratch = tempfile::tempdir()?;
-    let guide = Guide::load(&patched(scratch.path())?)?;
+    let guide = reading(&patched(scratch.path())?)?;
     let mut vocabulary = Fixture::load()?;
     vocabulary.forget(("FB-STANDARD", "OP-LT"));
     let system = System::new("clinic-a");

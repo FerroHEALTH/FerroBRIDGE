@@ -53,18 +53,25 @@ async fn today(Lane(messages): Lane<Messages>) -> Response {
 /// `POST /operator/hl7v2/transform`: the dry run of the message the body
 /// holds.
 async fn transform(Lane(face): Lane<Face>, body: Bytes) -> Result<Response, Refused> {
-    match face.dry_run(&body).await {
-        Ok(transformed) => Ok(axum::Json(transformed).into_response()),
-        Err(DryRunError::Unanswerable) => Err(Refused::Problem(
-            Kind::BadSample,
-            "the message names no readable MSH segment",
-        )),
-        Err(error @ DryRunError::Bundle(_)) => {
-            tracing::error!(reason = %crate::indicators::reason(&error), "the Bundle of an HL7 v2 dry run could not be written");
-            Err(Refused::Problem(
+    face.dry_run(&body)
+        .await
+        .map(|transformed| axum::Json(transformed).into_response())
+        .map_err(|error| unanswered(&error))
+}
+
+/// Returns the refusal of a message a dry run or a trial answers no document
+/// for.
+pub(super) fn unanswered(error: &DryRunError) -> Refused {
+    match error {
+        DryRunError::Unanswerable => {
+            Refused::Problem(Kind::BadSample, "the message names no readable MSH segment")
+        }
+        DryRunError::Bundle(_) => {
+            tracing::error!(reason = %crate::indicators::reason(error), "the Bundle of an HL7 v2 dry run could not be written");
+            Refused::Problem(
                 Kind::BundleUnwritable,
                 "the Bundle the guide wrote could not be written as JSON",
-            ))
+            )
         }
     }
 }

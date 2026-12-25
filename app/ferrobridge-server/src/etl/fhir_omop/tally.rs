@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use super::values::{ValueMap, ValueSource};
+use crate::structuremap::engine::vocabulary::Systems;
 
 /// What the report counts a text under that is not known to be a code.
 pub const NOT_A_CODE: &str = "not a known code";
@@ -22,34 +23,6 @@ pub const OTHER_SYSTEM: &str = "other code system";
 
 /// The value set the report counts the operators of bounded numbers under.
 const OPERATORS: &str = "quantity-comparator";
-
-/// The code systems HL7 publishes a URI for (the `NamingSystem`s of
-/// `hl7.terminology`) that OHDSI loads no vocabulary from, so the report may
-/// name them.
-const LISTED: [&str; 12] = [
-    "http://hl7.org/fhir/sid/icd-10-nl",
-    "http://hl7.org/fhir/sid/icd-10-ca",
-    "http://id.who.int/icd/release/11/mms",
-    "http://hl7.org/fhir/sid/icpc-1",
-    "http://hl7.org/fhir/sid/icpc-2",
-    "http://hl7.org/fhir/sid/icf",
-    "http://hl7.org/fhir/sid/icf-nl",
-    "http://hl7.org/fhir/ndfrt",
-    "http://fdasis.nlm.nih.gov",
-    "https://www.orpha.net",
-    "http://human-phenotype-ontology.org",
-    "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
-];
-
-/// Returns `system` as the report names it: itself when HL7 lists it, and
-/// never another text of the input.
-#[must_use]
-pub fn system_name(system: &str) -> &'static str {
-    LISTED
-        .into_iter()
-        .find(|listed| *listed == system)
-        .unwrap_or(OTHER_SYSTEM)
-}
 
 /// The counts of the report: by value set, then by code.
 pub type Counts = BTreeMap<String, BTreeMap<String, u64>>;
@@ -82,6 +55,8 @@ pub struct Tally {
     not_standard: Texts,
     /// The operators of bounded numbers that no concept answered.
     operators: BTreeMap<&'static str, u64>,
+    /// The systems no vocabulary is read for, as the input wrote them.
+    systems: BTreeMap<String, u64>,
 }
 
 /// The texts of each value set, by the set's name.
@@ -117,6 +92,35 @@ impl Tally {
             let count = self.operators.entry(symbol).or_default();
             *count = count.saturating_add(1);
         }
+    }
+
+    /// Counts `systems`, each the system of a code no vocabulary is read for.
+    pub fn add_systems(&mut self, systems: &[String]) {
+        for system in systems {
+            let count = self.systems.entry(system.clone()).or_default();
+            *count = count.saturating_add(1);
+        }
+    }
+
+    /// Returns the counts of the systems no vocabulary is read for, and forgets
+    /// them, naming each one `held` holds or `values` knows and counting every
+    /// other text under [`OTHER_SYSTEM`].
+    pub async fn systems<V: ValueSource>(
+        &mut self,
+        held: &Systems,
+        values: &V,
+    ) -> BTreeMap<String, u64> {
+        let mut counts = BTreeMap::new();
+        for (system, count) in std::mem::take(&mut self.systems) {
+            let name = if held.holds(&system) || values.is_system(&system).await {
+                system
+            } else {
+                OTHER_SYSTEM.to_owned()
+            };
+            let total: &mut u64 = counts.entry(name).or_default();
+            *total = total.saturating_add(count);
+        }
+        counts
     }
 
     /// Returns the counts of the codes with no equivalent concept, and of the

@@ -687,6 +687,13 @@ impl Facade {
         &self.settings
     }
 
+    /// Returns the claims the deliveries of this deployment hold while they
+    /// commit.
+    #[must_use]
+    pub const fn claims(&self) -> &Claims {
+        &self.claims
+    }
+
     /// Returns the ingest service over this facade, calling the CDR through
     /// `client`.
     ///

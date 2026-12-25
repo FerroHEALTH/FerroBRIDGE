@@ -19,8 +19,8 @@
 
 pub mod misfiled;
 mod numbers;
+mod placed;
 mod rows;
-mod visits;
 
 use std::sync::Arc;
 

@@ -442,6 +442,30 @@ async fn an_mllp_source_without_patient_domains_is_refused() -> Result<(), Box<d
 }
 
 #[tokio::test]
+async fn a_bridge_without_the_face_tries_no_message() -> Result<(), Box<dyn Error>> {
+    let Some(Sourced { case, _kept, .. }) = sourced().await? else {
+        return Ok(());
+    };
+    let created = case
+        .write_source(
+            Method::POST,
+            "/operator/sources",
+            OPERATOR,
+            None,
+            Some(&webhook("ons-try", true, &[])),
+        )
+        .await?;
+    let (_tag, source) = read(created).await?;
+    let path = format!("/operator/sources/{}/try", source.id);
+    let refused = case.post(&path, "patient/*.read").await?;
+    assert_eq!(StatusCode::FORBIDDEN, refused.status());
+    let absent = case.post(&path, OPERATOR).await?;
+    assert_eq!(StatusCode::NOT_FOUND, absent.status());
+    assert!(String::from_utf8_lossy(&bytes(absent).await?).contains("no HL7 v2 face"));
+    Ok(())
+}
+
+#[tokio::test]
 async fn the_sources_need_the_operator_scope() -> Result<(), Box<dyn Error>> {
     let Some(Sourced { case, _kept, .. }) = sourced().await? else {
         return Ok(());

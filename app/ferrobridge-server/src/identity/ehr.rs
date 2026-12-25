@@ -103,6 +103,52 @@ pub struct Ensured {
     pub created: bool,
 }
 
+/// Returns the EHR of `person` that the identity map or the CDR holds, `None`
+/// when neither does. It creates and records nothing.
+///
+/// # Errors
+///
+/// Returns the transport and store refusals of [`EhrError`].
+pub async fn held(
+    client: &CdrClient,
+    store: &dyn Store,
+    person: &PersonId,
+) -> Result<Option<EhrId>, EhrError> {
+    if let Some(id) = store.ehr_of(person).await.map_err(store_error)? {
+        return Ok(Some(id));
+    }
+    let (subject_id, namespace) = subject_of(person)?;
+    looked_up(client, &subject_id, &namespace).await
+}
+
+/// Returns the id and the namespace the CDR is asked for `person` by.
+fn subject_of(person: &PersonId) -> Result<(SubjectId, SubjectNamespace), EhrError> {
+    let refused = |source| EhrError::Subject {
+        subject: person.to_string(),
+        source: Box::new(source),
+    };
+    Ok((
+        SubjectId::new(person.id()).map_err(refused)?,
+        SubjectNamespace::new(person.namespace()).map_err(refused)?,
+    ))
+}
+
+/// Returns the EHR the CDR holds for a subject, `None` when it holds none.
+async fn looked_up(
+    client: &CdrClient,
+    subject_id: &SubjectId,
+    namespace: &SubjectNamespace,
+) -> Result<Option<EhrId>, EhrError> {
+    let found = client
+        .ehr_by_subject(subject_id, namespace)
+        .await
+        .map_err(client_error)?;
+    match found.outcome {
+        EhrGetBySubjectOutcome::Ok { body, .. } => ehr_id_of(&body).map(Some),
+        EhrGetBySubjectOutcome::NotFound { .. } => Ok(None),
+    }
+}
+
 /// Returns the EHR of `person`, resolving or creating it per `policy`.
 ///
 /// # Errors
@@ -119,22 +165,10 @@ pub async fn resolve(
     if let Some(id) = store.ehr_of(person).await.map_err(store_error)? {
         return Ok(Ensured { id, created: false });
     }
-    let subject_id = SubjectId::new(person.id()).map_err(|source| EhrError::Subject {
-        subject: person.to_string(),
-        source: Box::new(source),
-    })?;
-    let namespace =
-        SubjectNamespace::new(person.namespace()).map_err(|source| EhrError::Subject {
-            subject: person.to_string(),
-            source: Box::new(source),
-        })?;
-    let found = client
-        .ehr_by_subject(&subject_id, &namespace)
-        .await
-        .map_err(client_error)?;
-    let (ehr_id, created) = match found.outcome {
-        EhrGetBySubjectOutcome::Ok { body, .. } => (ehr_id_of(&body)?, false),
-        EhrGetBySubjectOutcome::NotFound { .. } => match policy {
+    let (subject_id, namespace) = subject_of(person)?;
+    let (ehr_id, created) = match looked_up(client, &subject_id, &namespace).await? {
+        Some(ehr_id) => (ehr_id, false),
+        None => match policy {
             Policy::Existing => {
                 return Err(EhrError::Absent {
                     subject: person.to_string(),

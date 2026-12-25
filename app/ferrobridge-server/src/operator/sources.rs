@@ -49,7 +49,7 @@ pub fn routes(sources: Option<Arc<Sources>>, smart: &crate::smart::Smart) -> Rou
 }
 
 /// The `404` of an id no source has.
-const NO_SOURCE: Refused = Refused::Problem(Kind::NotFound, "no source has this id");
+pub(super) const NO_SOURCE: Refused = Refused::Problem(Kind::NotFound, "no source has this id");
 
 /// Returns the `ETag` of `version`.
 fn etag(version: i64) -> HeaderValue {
@@ -137,7 +137,7 @@ fn refused(error: &WriteError) -> Refused {
 }
 
 /// Returns the `503` of a read that failed.
-fn unavailable(error: &sqlx::Error) -> Refused {
+pub(super) fn unavailable(error: &sqlx::Error) -> Refused {
     tracing::error!(reason = %crate::indicators::reason(error), "the source store failed");
     Refused::Problem(
         Kind::SourcesUnavailable,
@@ -323,7 +323,10 @@ async fn remove(
 
 /// Returns the sources and the source id `id` names, or the `404` of a
 /// bridge that keeps no sources or an id that names none.
-fn held(sources: Option<Arc<Sources>>, id: &str) -> Result<(Arc<Sources>, Uuid), Refused> {
+pub(super) fn held(
+    sources: Option<Arc<Sources>>,
+    id: &str,
+) -> Result<(Arc<Sources>, Uuid), Refused> {
     match (sources, id_of(id)) {
         (Some(sources), Some(id)) => Ok((sources, id)),
         _ => Err(NO_SOURCE),

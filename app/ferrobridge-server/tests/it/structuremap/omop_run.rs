@@ -51,7 +51,14 @@ fn engine(guide: &Path) -> Result<Engine, Box<dyn Error>> {
     for name in MAPS.iter().filter(|name| **name != "RecordSetMapV4.fml") {
         maps.push(parse(&std::fs::read_to_string(guide.join(name))?)?);
     }
-    Ok(Engine::new(maps, known).with_vocabulary(Systems::default()))
+    Ok(Engine::new(maps, known).with_vocabulary(
+        Systems::default()
+            .with("http://snomed.info/sct", "SNOMED")
+            .with("http://loinc.org", "LOINC")
+            .with("http://www.nlm.nih.gov/research/umls/rxnorm", "RxNorm")
+            .with("http://hl7.org/fhir/sid/cvx", "CVX")
+            .with("http://unitsofmeasure.org", "UCUM"),
+    ))
 }
 
 /// The key of `code` in the vocabulary `vocabulary`.

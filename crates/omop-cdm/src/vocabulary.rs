@@ -370,6 +370,33 @@ impl ConceptResolver {
         Ok(rows.into_iter().collect())
     }
 
+    /// Returns the `vocabulary_id` and the `concept_code` of every concept of
+    /// `concepts` the vocabulary holds, by concept id; a concept it does not
+    /// hold is absent.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LookupError::Query`] when the database fails the query.
+    pub async fn codes(
+        &self,
+        concepts: &[i32],
+    ) -> Result<BTreeMap<i32, (String, String)>, LookupError> {
+        let rows: Vec<(i32, String, String)> = sqlx::query_as(
+            "SELECT concept_id, vocabulary_id, concept_code FROM concept WHERE concept_id = ANY($1)",
+        )
+        .bind(concepts)
+        .fetch_all(self.pool.pool())
+        .await
+        .map_err(|source| LookupError::Query {
+            what: String::from("the codes of the guide's concepts"),
+            source: Box::new(source),
+        })?;
+        Ok(rows
+            .into_iter()
+            .map(|(concept, vocabulary, code)| (concept, (vocabulary, code)))
+            .collect())
+    }
+
     /// Returns whether `descendant` lies below `ancestor` in
     /// `CONCEPT_ANCESTOR`; no concept lies below itself.
     ///
