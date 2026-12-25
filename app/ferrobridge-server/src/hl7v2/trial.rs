@@ -20,15 +20,18 @@ use ferrobridge_hl7v2::ack::{Code, Header};
 use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
 use ferrobridge_hl7v2::map::Outcome;
 use ferrobridge_hl7v2::parse::structure::structure_for;
-use ferrobridge_operator_api::trial::{Composed, Failure, Loss, Patient, Record, Step, Tried};
+use ferrobridge_operator_api::trial::{
+    Composed, Failure, Loss, Patient, Record, Step, Tried, Visit,
+};
 use ihe_atna::user::OnBehalfOf;
 use serde_json::value::RawValue;
 
 use crate::facade::ingest::{SkipReason, Skipped, trial};
 use crate::hl7v2::answer::{self, Settled, Tally};
 use crate::hl7v2::dry_run::{DryRunError, refused};
-use crate::hl7v2::exchange::{Run, charset_of, registered, routed_by};
+use crate::hl7v2::exchange::{Run, alone, answered, charset_of, registered, routed_by};
 use crate::hl7v2::stamped::Stamped;
+use crate::hl7v2::visit::stored;
 use crate::hl7v2::{Face, Routed, failed, results, route_of};
 use crate::sources::Source;
 
@@ -64,10 +67,20 @@ impl Face {
                     tried.structure = Some(parsed.structure_name().to_owned());
                     tried.version = parsed.message().version().map(str::to_owned);
                     let routed = routed.ok().flatten();
-                    match self.tried(&inbound, routed, on_behalf, &mut tried).await? {
+                    let mut tally = Tally::default();
+                    let found = (&mut tried, &mut tally);
+                    let settled = self.tried(&inbound, routed, on_behalf, found).await?;
+                    if let Some(why) = tally.visit_unkept {
+                        tried.losses.push(Loss {
+                            step: Step::Resource,
+                            at: String::from("PV1[1]-19"),
+                            what: why.to_owned(),
+                        });
+                    }
+                    match settled {
                         None => (Code::Accept, Vec::new(), None),
                         Some(settled) => {
-                            let (code, errors) = answer::acknowledgment(&settled);
+                            let (code, errors) = answered(&settled, &tally);
                             (code, errors, answer::reason(&settled))
                         }
                     }
@@ -99,7 +112,7 @@ impl Face {
         inbound: &Inbound,
         routed: Option<Routed>,
         on_behalf: &OnBehalfOf,
-        tried: &mut Tried,
+        (tried, tally): (&mut Tried, &mut Tally),
     ) -> Result<Option<Settled>, DryRunError> {
         let Some(routed) = routed else {
             return Ok(Some(Settled::Sender));
@@ -122,24 +135,29 @@ impl Face {
             .filter(|outcome| outcome.is_loss())
             .map(of_guide)
             .collect();
-        let ready = match self
-            .ready(
-                inbound,
-                guided,
-                (&routed, Run::Trial),
-                &mut Tally::default(),
-            )
-            .await
-        {
+        let client = self.facade.client().clone();
+        let run = (&routed, Run::Trial, &client);
+        let (ready, visit) = match self.ready(inbound, guided, run, tally).await {
             Ok(ready) => ready,
             Err(settled) => return Ok(Some(settled)),
         };
+        tried.visit = visit.as_ref().map(|visit| match visit.change() {
+            stored::Change::Opened => Visit::Opened,
+            stored::Change::Changed => Visit::Changed,
+            stored::Change::Withdrawn => Visit::Withdrawn,
+            stored::Change::Unchanged => Visit::Unchanged,
+        });
         tried.patient_event = ready.stores_patient();
         tried.bundle =
             Some(serde_json::value::to_raw_value(&ready.bundle).map_err(DryRunError::Bundle)?);
         let references = ready.references();
+        let message = inbound.parsed().message();
         let ingest = ready
-            .ingest(&self.facade, self.facade.client().clone(), &references)
+            .ingest(
+                (&self.facade, client),
+                &references,
+                (message, visit.as_ref()),
+            )
             .uncounted()
             .with_on_behalf(on_behalf.clone());
         let run = || {
@@ -161,10 +179,22 @@ impl Face {
         if let Err(settled) = registered_since {
             return Ok(Some(settled));
         }
-        let settled = found
-            .refused
-            .map(|refused| registered(refused, inbound.parsed().message(), ready.event));
-        Ok(settled.filter(|settled| !matches!(settled, Settled::Registered { .. })))
+        if found
+            .entries
+            .iter()
+            .any(|entry| entry.resource_type == "Encounter")
+        {
+            tally.visit_unkept = None;
+        }
+        let Some(refused) = found.refused else {
+            return Ok(None);
+        };
+        if let Some(visit) = visit.filter(|_| alone(&refused, message)) {
+            let fault = visit.try_alone(&ingest, &ready.bundle).await.err();
+            return Ok(fault.map(Settled::Visit));
+        }
+        let settled = registered(refused, message, ready.event);
+        Ok(Some(settled).filter(|settled| !matches!(settled, Settled::Registered { .. })))
     }
 }
 

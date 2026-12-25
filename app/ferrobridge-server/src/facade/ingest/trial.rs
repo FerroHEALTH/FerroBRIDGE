@@ -16,9 +16,10 @@ use secrecy::ExposeSecret as _;
 
 use super::entries::{Resolve, Resolved};
 use super::reconcile::one_contribution;
-use super::refusal::ehr_refusal;
+use super::refusal::{ehr_refusal, store_refusal};
 use super::transaction::committable;
 use super::{Ingest, Partition, Pending, Provenance, Refused, Skipped, UnmappedEntries};
+use crate::cdr::ids::EhrId;
 use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::patients;
 use crate::identity::PersonId;
@@ -165,6 +166,10 @@ impl Ingest<'_> {
             }),
             ..Trial::default()
         };
+        trial.refused = self
+            .judge(&mut partition, (provenance, entries), &mut trial)
+            .await
+            .err();
         for mapped in &partition.mapped {
             match serde_json::to_string(mapped.built.value()) {
                 Ok(composition) => trial.entries.push(Tried {
@@ -188,11 +193,28 @@ impl Ingest<'_> {
                 trial.skipped.push(skipped.clone());
             }
         }
-        trial.refused = self
-            .judge(&mut partition, (provenance, entries), &mut trial)
-            .await
-            .err();
         trial
+    }
+
+    /// Returns the EHR `patient`, a FHIR `Patient`, has, as
+    /// [`Ingest::ehr_of_patient`] does, and asks for no pseudonym.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`Ingest::ehr_of_patient`].
+    pub async fn known_ehr(&self, patient: &Value) -> Result<Option<EhrId>, Refused> {
+        let subject = self.subject_of(patient)?;
+        match Known.resolve(self, subject).await?.person {
+            Asked::Held(person) => self
+                .store
+                .ehr_of(&person)
+                .await
+                .map_err(|error| store_refusal(&error)),
+            Asked::Unnamed { .. } => Ok(None),
+            Asked::Unknown { system, .. } => {
+                Err(patients::refused(&PseudonymError::NotFound { system }))
+            }
+        }
     }
 
     /// Takes the mapped `partition` through the steps a delivery takes before
@@ -219,18 +241,20 @@ impl Ingest<'_> {
             .await?;
         let Asked::Held(person) = asked else {
             trial.record = Some(Record::Unasked);
-            return Ok(());
+            return self.no_update(&partition.mapped);
         };
         let held = ehr::held(&self.client, self.store, &person)
             .await
             .map_err(|error| unlooked(&error))?;
-        if held.is_some() {
+        if let Some(ehr_id) = held {
             trial.record = Some(Record::Held);
+            self.standing(&ehr_id, &mut partition.mapped, provenance)
+                .await?;
             return Ok(());
         }
         trial.record = Some(Record::Absent);
         match self.settings.ehr_policy {
-            Policy::CreateOnFirstWrite => Ok(()),
+            Policy::CreateOnFirstWrite => self.no_update(&partition.mapped),
             Policy::Existing => Err(Refused::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 Issue::error(IssueType::NotFound).diagnosing(

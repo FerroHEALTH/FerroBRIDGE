@@ -990,6 +990,7 @@ holds the message's own values for the caller, and the bridge keeps none:
 | `patient` | `known` or `unknown` to the identity source, never who it is |
 | `record` | `held` or `absent` in the CDR, or `not-asked` |
 | `patient_event` | Whether the inbound intake would store the patient of the message |
+| `visit` | What an ADT message does to the composition of its visit: `opened`, `changed`, `withdrawn` or `unchanged`; `null` without a visit the bridge keeps |
 | `repeated` | Whether the message is stored already, so a delivery stores nothing |
 | `results` | Each result: `test`, `codes`, `value`, `unit`, `at` and `status` |
 | `compositions` | Each composition a delivery would commit, with its `template_id` |

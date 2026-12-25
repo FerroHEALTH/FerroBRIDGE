@@ -179,6 +179,28 @@ pub(super) fn committable<P>(
     Ok((subject, sources))
 }
 
+/// What a Bundle changes in an EHR, in the order of its mapped entries.
+pub(super) struct Standing {
+    /// The resource each entry updates, when it updates one.
+    targets: Vec<Option<Update>>,
+    /// The version each updating entry follows.
+    preceding: Vec<Option<ObjectVersionId>>,
+    /// The latest version of each composition that is withdrawn.
+    withdrawn: Vec<ObjectVersionId>,
+}
+
+/// Returns the refusal of `entry`, which updates a resource of another EHR.
+fn in_another_ehr(entry: &Mapped) -> Refused {
+    Refused::new(
+        StatusCode::CONFLICT,
+        Issue::error(IssueType::Conflict)
+            .diagnosing(
+                "the identity map binds this resource to a composition in another EHR than the Bundle's subject",
+            )
+            .at(entry.full_url.clone()),
+    )
+}
+
 /// Returns the refusal of a Bundle only some of whose entries were consumed.
 ///
 /// A transaction is all or nothing (<https://hl7.org/fhir/R4/http.html#transaction>),
@@ -335,15 +357,13 @@ impl Ingest<'_> {
             .await
             .map_err(|error| ehr_refusal(&error))?
             .id;
-        let targets: Vec<Option<Update>> = partition
-            .mapped
-            .iter()
-            .map(|entry| self.updates.get(&entry.position).cloned())
-            .collect();
-        let preceding = self
-            .preceding(&ehr_id, &mut partition.mapped, &targets, provenance)
+        let Standing {
+            targets,
+            preceding,
+            withdrawn,
+        } = self
+            .standing(&ehr_id, &mut partition.mapped, provenance)
             .await?;
-        let withdrawn = self.standing_versions(&ehr_id, &self.withdrawals).await?;
         let offered: Vec<SubjectIdentifier> = partition
             .mapped
             .iter()
@@ -376,6 +396,42 @@ impl Ingest<'_> {
             commit: Commit::Contribution(contribution),
             entries: outcomes(partition, placed),
         })
+    }
+
+    /// Reads what the Bundle changes and withdraws in the EHR `ehr_id`, and
+    /// splices each updating entry of `mapped` into the composition it changes.
+    /// It writes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of an update that belongs to another EHR, of two
+    /// changes to one composition, and the CDR's refusal of a read.
+    pub(super) async fn standing(
+        &self,
+        ehr_id: &EhrId,
+        mapped: &mut [Mapped],
+        provenance: &Provenance,
+    ) -> Result<Standing, Refused> {
+        let targets: Vec<Option<Update>> = mapped
+            .iter()
+            .map(|entry| self.updates.get(&entry.position).cloned())
+            .collect();
+        let preceding = self.preceding(ehr_id, mapped, &targets, provenance).await?;
+        let withdrawn = self.standing_versions(ehr_id, &self.withdrawals).await?;
+        Ok(Standing {
+            targets,
+            preceding,
+            withdrawn,
+        })
+    }
+
+    /// Refuses the first entry of `mapped` that updates a resource, for a
+    /// subject whose EHR is not there yet: the resource is in another one.
+    pub(super) fn no_update(&self, mapped: &[Mapped]) -> Result<(), Refused> {
+        mapped
+            .iter()
+            .find(|entry| self.updates.contains_key(&entry.position))
+            .map_or(Ok(()), |entry| Err(in_another_ehr(entry)))
     }
 
     /// Returns what the identity map records of each of `sources`, in order:
@@ -474,14 +530,7 @@ impl Ingest<'_> {
                 .map_err(|error| stored_identifier(&error))?;
             self.decided(&container).await?;
             if binding.ehr_id != ehr_id.as_str() {
-                return Err(Refused::new(
-                    StatusCode::CONFLICT,
-                    Issue::error(IssueType::Conflict)
-                        .diagnosing(
-                            "the identity map binds this resource to a composition in another EHR than the Bundle's subject",
-                        )
-                        .at(entry.full_url.clone()),
-                ));
+                return Err(in_another_ehr(entry));
             }
             if !containers.insert(binding.versioned_object_uid.clone()) {
                 return Err(Refused::new(

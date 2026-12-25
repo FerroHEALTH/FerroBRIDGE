@@ -40,6 +40,9 @@ pub struct Tried {
     /// Whether the message would register, change or merge its patient in the
     /// inbound intake.
     pub patient_event: bool,
+    /// What the message would do to the composition of its visit, `None` for a
+    /// message with no visit the bridge keeps.
+    pub visit: Option<Visit>,
     /// Whether an earlier delivery stored the message, so a delivery is taken
     /// and stores nothing.
     pub repeated: bool,
@@ -51,6 +54,20 @@ pub struct Tried {
     pub losses: Vec<Loss>,
     /// The message Bundle, as its JSON text, once the message mapped.
     pub bundle: Option<Box<RawValue>>,
+}
+
+/// What a message does to the composition of its visit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Visit {
+    /// It is stored for the first time.
+    Opened,
+    /// It takes a new version.
+    Changed,
+    /// It is deleted.
+    Withdrawn,
+    /// It stays as it is, or there is none.
+    Unchanged,
 }
 
 /// How the failures queue names a refusal.
@@ -152,6 +169,7 @@ impl std::fmt::Debug for Tried {
             .field("patient", &self.patient)
             .field("record", &self.record)
             .field("patient_event", &self.patient_event)
+            .field("visit", &self.visit)
             .field("repeated", &self.repeated)
             .field("results", &self.results)
             .field("compositions", &self.compositions)
