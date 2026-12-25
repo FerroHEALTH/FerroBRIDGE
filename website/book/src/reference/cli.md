@@ -22,6 +22,7 @@ Commands:
   serve        Serves until the process is asked to stop
   config       Works on the configuration
   healthcheck  Asks the server running beside this process whether it is ready, and exits 0 only when it is
+  check        Asks every server the configuration names whether it has what the bridge needs, changes nothing, and says what to do for each thing that is missing
   etl          Runs an OMOP extract, transform and load job
   cdm          Works on the OMOP CDM database
   vocab        Works on the OHDSI vocabulary
@@ -117,6 +118,33 @@ Options:
 
   -h, --help
           Print help
+```
+
+## `ferrobridge check`
+
+```text
+Asks every server the configuration names whether it has what the bridge needs, changes nothing, and says what to do for each thing that is missing
+
+Usage: ferrobridge check [OPTIONS]
+
+Options:
+      --config <PATH>
+          The TOML configuration file; unset, the product's `_CONFIG` variable names it
+
+      --format <FORMAT>
+          How the report is written to stdout
+
+          Possible values:
+          - text: One line per diagnostic and a summary line
+          - json: One JSON document
+          
+          [default: text]
+
+      --set <KEY=VALUE>
+          One configuration key set over the file and the environment, as `key=value`; repeatable
+
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ## `ferrobridge etl`
