@@ -491,6 +491,10 @@ async fn binary_read_is_neither_claimed_nor_served() -> Result<(), Box<dyn Error
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_document_only_a_draft_holds_is_left_out_and_named() -> Result<(), Box<dyn Error>> {
     // ITI TF-2: 3.67.4.2.2: the answer is 200 with the warnings in an
     // OperationOutcome; that a draft is one of them is our own design (#3248).

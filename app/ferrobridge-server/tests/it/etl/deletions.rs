@@ -257,6 +257,10 @@ fn draft_row(index: usize) -> serde_json::Value {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_draft_is_never_loaded_and_the_finished_version_below_it_is() -> Result<(), Box<dyn Error>>
 {
     // openEHR RM Common, §Version Lifecycle; what a load does with a draft is our own design

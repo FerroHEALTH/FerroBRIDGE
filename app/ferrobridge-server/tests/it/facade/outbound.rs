@@ -321,7 +321,7 @@ async fn an_event_of_a_draft_waits_for_the_version_its_author_finishes()
         bundles(&lane.endpoint).await.is_empty(),
         "nothing is sent of a draft"
     );
-    assert!(lane.recorded().await?.is_empty());
+    assert_eq!(Vec::<String>::new(), lane.recorded().await?);
     lane.harness.cdr.reset().await;
     mount_read(&lane.harness.cdr, VERSION_TWO, &composition).await;
     lane.outbound.process(&event(2, "251", false)?).await?;
