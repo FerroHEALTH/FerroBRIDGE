@@ -364,10 +364,6 @@ async fn the_mothers_entry_is_left_out_under_every_template() -> Result<(), Box<
 }
 
 #[tokio::test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn the_mothers_entry_beside_the_patients_is_told_apart_in_either_order()
 -> Result<(), Box<dyn Error>> {
     let group = super::group_named("EHDSCondition")?;
