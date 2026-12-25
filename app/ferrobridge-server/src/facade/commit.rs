@@ -32,6 +32,8 @@ use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::basic::dv_identifier::DvIdentifier;
 use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
+use openehr_rm::v1_2::data_types::text::dv_text::DvText;
+use openehr_rm::v1_2::data_types::text::dv_text::DvTextData;
 use openehr_rm::v1_2::support::terminology::openehr_terminology_group_identifiers::OpenehrTerminologyGroupIdentifiersData;
 use openehr_term::codes::AuditChangeType;
 use openehr_term::codes::VersionLifecycleState;
@@ -246,6 +248,28 @@ pub fn context(
 #[must_use]
 pub fn audit(change: Change, system_id: &str, committer: &Committer) -> UpdateAudit {
     UpdateAudit::UpdateAudit(audit_data(change, system_id, committer))
+}
+
+/// Returns the `UpdateAudit` a contribution entry carries, with `description`
+/// as the reason of the change (RM Common IM, `AUDIT_DETAILS.description`).
+#[must_use]
+pub fn audit_for(
+    change: Change,
+    system_id: &str,
+    committer: &Committer,
+    description: &str,
+) -> UpdateAudit {
+    UpdateAudit::UpdateAudit(UpdateAuditData {
+        description: Some(DvText::DvText(DvTextData {
+            value: String::from(description),
+            hyperlink: None,
+            formatting: None,
+            mappings: None,
+            language: None,
+            encoding: None,
+        })),
+        ..audit_data(change, system_id, committer)
+    })
 }
 
 /// Returns the `openehr-audit-details` a header commit states.

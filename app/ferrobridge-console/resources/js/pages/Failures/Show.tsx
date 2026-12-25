@@ -23,7 +23,7 @@ import {
     type Definition,
 } from '@ferrohealth/ui';
 import { Head, router, setLayoutProps } from '@inertiajs/react';
-import { CircleAlertIcon, FileCode2Icon, RotateCcwIcon } from 'lucide-react';
+import { ArrowRightLeftIcon, CircleAlertIcon, FileCode2Icon, RotateCcwIcon } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
 import { useConsoleMessages } from '@/lang';
@@ -78,8 +78,9 @@ export default function FailuresShow({
     const t = m.failure;
     const f = m.failures;
     const format = useFormat();
-    const [open, setOpen] = useState<'retry' | 'assign' | 'dismiss' | null>(null);
-    const toggle = (action: 'retry' | 'assign' | 'dismiss') => (next: boolean) => setOpen(next ? action : null);
+    const [open, setOpen] = useState<'retry' | 'move' | 'assign' | 'dismiss' | null>(null);
+    const toggle = (action: 'retry' | 'move' | 'assign' | 'dismiss') => (next: boolean) =>
+        setOpen(next ? action : null);
     const label = failureLabel(failure.id);
     setLayoutProps({ crumbs: [{ title: f.title, href: '/failures' }, { title: label }] });
     const lane = f.lanes[failure.lane];
@@ -91,6 +92,9 @@ export default function FailuresShow({
             : failure.reason_code === 'resource-refused'
               ? t.fromFile
               : null;
+    // A person decides these: one that belongs to another person is moved, and nothing is retried.
+    const decided = failure.lane === 'patient-record';
+    const movable = failure.reason_code === 'another-persons-record';
     const name = (subject: string) => assigneeName(subject, assignees);
     const column = [failure.place.table, failure.place.column].filter(Boolean).join('.');
     const where: Definition[] = [
@@ -102,7 +106,8 @@ export default function FailuresShow({
     ];
     const record: Definition[] = [
         { id: 'record', label: t.record, value: <code className="break-all">{failure.record}</code> },
-        ...(failure.composition
+        // The record of a decision names its composition already.
+        ...(failure.composition && !decided
             ? [
                   {
                       id: 'composition',
@@ -132,9 +137,20 @@ export default function FailuresShow({
             <Head title={`${label}: ${failure.reason}`} />
             <PageHeader
                 title={failure.reason}
-                description={failure.run ? t.refusedIn(label, lane, shortId(failure.run)) : t.refused(label, lane)}
+                description={
+                    decided
+                        ? t.found(label)
+                        : failure.run
+                          ? t.refusedIn(label, lane, shortId(failure.run))
+                          : t.refused(label, lane)
+                }
                 primary={
-                    live && unreadable === null ? (
+                    live && movable ? (
+                        <Button onClick={() => setOpen('move')}>
+                            <ArrowRightLeftIcon aria-hidden="true" />
+                            {f.move}
+                        </Button>
+                    ) : live && unreadable === null && !decided ? (
                         <Button onClick={() => setOpen('retry')}>
                             <RotateCcwIcon aria-hidden="true" />
                             {f.retry}
@@ -147,7 +163,7 @@ export default function FailuresShow({
                               { id: 'assign', label: `${f.assign}…`, onSelect: () => setOpen('assign') },
                               {
                                   id: 'dismiss',
-                                  label: `${f.dismiss}…`,
+                                  label: `${decided ? f.leave : f.dismiss}…`,
                                   destructive: true,
                                   onSelect: () => setOpen('dismiss'),
                               },
@@ -185,19 +201,21 @@ export default function FailuresShow({
                     <AlertDescription>{t.notSeenLine}</AlertDescription>
                 </Alert>
             ) : null}
-            <div className="grid gap-4 lg:grid-cols-2">
-                <Card>
-                    <CardHeader>
-                        <CardTitle>{t.where}</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        {where.length === 0 ? (
-                            <p className="text-sm text-muted-foreground">{t.nowhere}</p>
-                        ) : (
-                            <DefinitionList items={where} />
-                        )}
-                    </CardContent>
-                </Card>
+            <div className={decided ? 'grid gap-4' : 'grid gap-4 lg:grid-cols-2'}>
+                {decided ? null : (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>{t.where}</CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                            {where.length === 0 ? (
+                                <p className="text-sm text-muted-foreground">{t.nowhere}</p>
+                            ) : (
+                                <DefinitionList items={where} />
+                            )}
+                        </CardContent>
+                    </Card>
+                )}
                 <Card>
                     <CardHeader>
                         <CardTitle>{t.theRecord}</CardTitle>
@@ -265,7 +283,7 @@ export default function FailuresShow({
                             return (
                                 <li key={`${entry.at}-${index}`} className="flex flex-col gap-0.5 text-sm">
                                     <span className="font-medium">
-                                        {t.kinds[entry.kind]}
+                                        {decided && index === history.length - 1 ? t.foundStep : t.kinds[entry.kind]}
                                         {detail ? <span className="font-normal">: {detail}</span> : null}
                                     </span>
                                     <span className="text-muted-foreground">
@@ -279,6 +297,12 @@ export default function FailuresShow({
             </Card>
             {live ? (
                 <>
+                    <SettleDialog
+                        action="move"
+                        ids={[failure.id]}
+                        open={open === 'move'}
+                        onOpenChange={toggle('move')}
+                    />
                     <SettleDialog
                         action="retry"
                         ids={[failure.id]}

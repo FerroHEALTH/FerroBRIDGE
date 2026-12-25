@@ -41,6 +41,7 @@
 - [Named secrets](operate/secrets.md)
 - [The state store and high availability](operate/high-availability.md)
 - [The patient numbers FerroBRIDGE keeps](operate/patient-numbers.md)
+- [After an undone merge](operate/undone-merge.md)
 - [Upgrading](operate/upgrades.md)
   - [Upgrading to the state store](operate/upgrade-state-store.md)
 - [Running behind FerroSMART](operate/behind-ferrosmart.md)

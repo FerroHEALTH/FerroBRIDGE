@@ -63,6 +63,13 @@ impl Optional for crate::failures::queue::Queue {
     );
 }
 
+impl Optional for crate::misfiled::Misfiled {
+    const OFF: Refused = Refused::Problem(
+        Kind::NotFound,
+        "this bridge moves no composition: it lacks [facade] or [state]",
+    );
+}
+
 impl Optional for crate::hl7v2::directory::Directory {
     const OFF: Refused = Refused::Problem(Kind::NotFound, "this bridge runs no HL7 v2 face");
 }

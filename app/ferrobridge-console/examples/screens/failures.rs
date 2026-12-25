@@ -263,6 +263,39 @@ fn failure_summary(fixture: &Fixture) -> FailureSummary {
     }
 }
 
+/// A composition that stands in the record of another person since a merge was undone.
+const MISFILED: Fixture = (
+    3110,
+    failures::Lane::PatientRecord,
+    "composition 2f6b9d10-4c3a-4e87-b1d5-7a8c9e0f1b23 in EHR 7d44c2ae-91b0-4f6e-8a37-0c5d6e7f8a90",
+    None,
+    "another-persons-record",
+    "this composition belongs to the other patient since a merge was undone",
+    "2026-12-18T09:00:00Z",
+    "2026-12-18T09:00:00Z",
+    1,
+    failures::State::NeedsDecision,
+    None,
+);
+
+/// That failure whole.
+fn misfiled() -> Failure {
+    let summary = failure_summary(&MISFILED);
+    Failure {
+        history: vec![Entry {
+            at: summary.first_seen.clone(),
+            kind: EntryKind::Refused,
+            by: None,
+            detail: Some(summary.reason.clone()),
+        }],
+        summary,
+        place: Place::default(),
+        composition: Some(String::from("2f6b9d10-4c3a-4e87-b1d5-7a8c9e0f1b23")),
+        run: None,
+        similar: Vec::new(),
+    }
+}
+
 /// One tab of the queue.
 fn tab(fixtures: &[Fixture]) -> Page {
     Page {
@@ -397,6 +430,11 @@ pub(super) async fn mount(bridge: &MockServer) {
     Mock::given(method("GET"))
         .and(path(format!("/operator/failures/{}", OPEN[0].0)))
         .respond_with(ResponseTemplate::new(200).set_body_json(failure()))
+        .mount(bridge)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/operator/failures/{}", MISFILED.0)))
+        .respond_with(ResponseTemplate::new(200).set_body_json(misfiled()))
         .mount(bridge)
         .await;
     for (state, fixtures) in [("resolved", &RESOLVED[..]), ("dismissed", &DISMISSED[..])] {
