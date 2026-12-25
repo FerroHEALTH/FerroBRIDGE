@@ -29,7 +29,11 @@ use fhir_types::r4::primitives;
 use fhir_types::r4::primitives::Code;
 
 use crate::engine::outcome::Loss;
+use crate::engine::outcome::SkipReason;
 use crate::engine::outcome::Warning;
+
+/// Where a report refers to its results.
+const REPORT_RESULT: &str = "DiagnosticReport.result";
 
 /// The `error` severity of `IssueSeverity`.
 pub const ERROR: &str = "error";
@@ -89,8 +93,25 @@ pub fn of_warning(warning: &Warning) -> OperationOutcomeIssue {
         // information": the display is whole, in the language the server fell back to.
         Loss::DisplayWarned { .. } => (WARNING, "informational"),
     };
-    let mut rendered = issue(severity, code, &warning.to_string());
     let location = warning.location();
+    let mut text = warning.to_string();
+    let unread = matches!(
+        *warning.loss(),
+        Loss::Skipped {
+            reason: SkipReason::UnresolvedReference { .. },
+            ..
+        }
+    );
+    // NOTE: engine/references.adoc lets the mapping proceed without a resource outside the
+    // Bundle; a report stored without its result has to say so (our own design, #3154).
+    if unread
+        && location
+            .fhir()
+            .is_some_and(|path| path.starts_with(REPORT_RESULT))
+    {
+        text.push_str("; this result of the report is not in the record");
+    }
+    let mut rendered = issue(severity, code, &text);
     // NOTE: R4 OperationOutcome.issue.expression, "a simple subset of FHIRPath limited to
     // element names, repetition indicators and the default child accessor", the subset
     // `tree::locate` writes; an openEHR path is no FHIRPath, so it never goes here.
@@ -160,6 +181,29 @@ mod tests {
         ));
         assert_eq!(issue.severity.value.as_deref(), Some("warning"));
         assert_eq!(issue.code.value.as_deref(), Some("incomplete"));
+    }
+
+    #[test]
+    fn a_report_whose_result_lies_outside_says_the_result_is_not_in_the_record() {
+        let text = |path: &str| {
+            of_warning(&Warning::new(
+                Loss::Skipped {
+                    mapping: String::from("result"),
+                    reason: SkipReason::UnresolvedReference {
+                        reference: String::from("Observation/7"),
+                    },
+                },
+                Location::default().with_fhir(path),
+            ))
+            .details
+            .and_then(|details| details.text)
+            .and_then(|text| text.value)
+            .unwrap_or_default()
+        };
+        let result = text("DiagnosticReport.result[1]");
+        assert!(result.contains("Observation/7"), "{result}");
+        assert!(result.ends_with("this result of the report is not in the record"));
+        assert!(!text("DiagnosticReport.performer[0]").contains("not in the record"));
     }
 
     #[test]
