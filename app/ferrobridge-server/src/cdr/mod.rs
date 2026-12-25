@@ -29,6 +29,7 @@ pub mod query;
 pub mod reach;
 pub mod template;
 mod transport;
+pub mod versions;
 
 use http::HeaderMap;
 use http::HeaderName;

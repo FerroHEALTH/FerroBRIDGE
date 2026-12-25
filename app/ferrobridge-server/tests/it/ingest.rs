@@ -351,13 +351,19 @@ async fn refuse_names_every_unmapped_entry_and_commits_nothing() -> Result<(), B
 )]
 async fn skip_and_count_types_a_profile_no_program_claims() -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = facade().await?;
+    // The suite's mapping gives a measured value no place, so the entry states none.
+    let mut claimed = observation();
+    claimed
+        .as_object_mut()
+        .ok_or("the Observation is an object")?
+        .remove("valueQuantity");
     let mut unclaimed = observation();
     unclaimed["meta"] = serde_json::json!({ "profile": ["http://example.org/other"] });
     let document = serde_json::json!({
         "resourceType": "Bundle",
         "type": "transaction",
         "entry": [
-            { "fullUrl": "urn:uuid:0000-observation", "resource": observation() },
+            { "fullUrl": "urn:uuid:0000-observation", "resource": claimed },
             { "fullUrl": "urn:uuid:0000-unclaimed", "resource": unclaimed }
         ]
     });

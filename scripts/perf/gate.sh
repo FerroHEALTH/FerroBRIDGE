@@ -135,7 +135,7 @@ readonly MAPPINGS=(app/ferrobridge-server/tests/it/repeated app/ferrobridge-serv
 # Where a tree from before the maps were generated keeps the guide, which its
 # binary still reads through [hl7v2] concept_maps.
 readonly DIRECTORY_MAPS=crates/ferrobridge-hl7v2/vendor/hl7.fhir.uv.v2mappings/package
-readonly CONDITION=tools/ferrobridge-testkit/fixtures/fhir/r4/condition.json
+readonly CONDITION=tools/ferrobridge-testkit/fixtures/fhir/r4/condition-plain.json
 readonly PROFILE=http://example.org/fhir/StructureDefinition/ferrobridge-facade-diagnosis
 readonly SUBJECTS=http://example.org/fhir/sid/ferrobridge-subject
 readonly READER=ferrobridge-perf-events

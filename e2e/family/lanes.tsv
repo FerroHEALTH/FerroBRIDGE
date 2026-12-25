@@ -15,4 +15,4 @@ fhir-out	-	the diagnosis found by its code and read back as a FHIR Condition
 summary	-	the patient summary by the hospital's number, with that diagnosis and the name FerroPIX holds
 merge	#3090, #3092	ADT^A40 in: results sent under both numbers, before and after the merge, are all found with the one person
 merge-undone	-	the merge undone in FerroPIX: each number is its own person again
-merge-undone-results	#3091	the merge undone in FerroPIX: each person has their own results again
+merge-undone-results	-	the merge undone in FerroPIX: the operator moves what came in meanwhile, and each person has their own results again

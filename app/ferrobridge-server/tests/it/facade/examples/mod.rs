@@ -90,6 +90,56 @@ const REFUSALS: [Refusal; 1] = [
     },
 ];
 
+/// The examples that state in words when the illness ended, which
+/// `EVALUATION.problem_diagnosis.v1` holds as a date alone (at0030): the
+/// diagnosis is stored, and the answer names the element (#3157).
+const NAMED: [(&str, &str); 6] = [
+    (
+        "ferrobridge_facade/Condition-f201.json",
+        "Condition.abatement",
+    ),
+    (
+        "ferrobridge_facade/Condition-f202.json",
+        "Condition.abatement",
+    ),
+    (
+        "ferrobridge_facade/Condition-f204.json",
+        "Condition.abatement",
+    ),
+    ("kds_diagnose/Condition-f201.json", "Condition.abatement"),
+    ("kds_diagnose/Condition-f202.json", "Condition.abatement"),
+    ("kds_diagnose/Condition-f204.json", "Condition.abatement"),
+];
+
+/// The rows that give the two statuses of a `Condition` a place in the suite's
+/// own mapping, which the examples state and the other cases do not.
+const STATUS_ROWS: &str = r#"
+  - name: "clinicalStatus"
+    with:
+      fhir: "$resource.clinicalStatus"
+      openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]"
+      type: "CODEABLECONCEPT"
+
+  - name: "verificationStatus"
+    with:
+      fhir: "$resource.verificationStatus"
+      openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]"
+      type: "CODEABLECONCEPT"
+"#;
+
+/// Writes the suite's own mapping into `directory`, with [`STATUS_ROWS`].
+fn write_suite(directory: &Path) -> Result<(), Box<dyn Error>> {
+    for entry in std::fs::read_dir(super::FIXTURES)? {
+        let entry = entry?;
+        let mut text = std::fs::read_to_string(entry.path())?;
+        if entry.file_name() == "ferrobridge_facade.yml" {
+            text.push_str(STATUS_ROWS);
+        }
+        std::fs::write(directory.join(entry.file_name()), text)?;
+    }
+    Ok(())
+}
+
 /// Why a round trip stopped.
 #[derive(Debug)]
 enum Stopped {
@@ -206,14 +256,11 @@ async fn compile(context: Context) -> Result<Compiled, Box<dyn Error>> {
             .await;
     }
     let directory = tempfile::tempdir()?;
-    let mappings = match context {
-        Context::Suite => Path::new(super::FIXTURES).to_path_buf(),
-        Context::Kds => {
-            crate::kds::write_mappings(directory.path())?;
-            directory.path().to_path_buf()
-        }
-    };
-    let set = programs::read_set(&mappings)?;
+    match context {
+        Context::Suite => write_suite(directory.path())?,
+        Context::Kds => crate::kds::write_mappings(directory.path())?,
+    }
+    let set = programs::read_set(directory.path())?;
     let templates =
         programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None).await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
@@ -275,6 +322,47 @@ fn claiming(resource: &serde_json::Value, profile: &str) -> serde_json::Value {
     claimed
 }
 
+/// Returns the application over a fresh facade that runs `compiled` over `cdr`.
+fn app_of(compiled: &Compiled, cdr: &MockServer) -> axum::Router {
+    let facade = Arc::new(Facade::new(
+        Programs::new(compiled.loaded.clone()),
+        handle(&Arc::new(MemoryStore::default())),
+        client(cdr),
+        compiled.context.settings(),
+    ));
+    let state = AppState::with_health(Registry::default()).with_facade(facade);
+    ferrobridge_server::router(Arc::new(state), &server_settings())
+}
+
+/// Returns why the answer to `resource` does not name `path`, or a part of it, as
+/// what the record is stored without, if it does not.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn unnamed(
+    compiled: &Compiled,
+    resource: &serde_json::Value,
+    path: &str,
+) -> Result<Option<String>, Box<dyn Error>> {
+    let cdr = MockServer::start().await;
+    let resource_type = resource["resourceType"].as_str().unwrap_or_default();
+    let request = Request::post(format!("/fhir/{resource_type}/$validate"))
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .body(Body::from(
+            claiming(resource, compiled.context.profile()).to_string(),
+        ))?;
+    let (status, body) = call(app_of(compiled, &cdr), request).await?;
+    let named = body["issue"].as_array().into_iter().flatten().any(|issue| {
+        issue["severity"] == "warning"
+            && issue["expression"][0]
+                .as_str()
+                .is_some_and(|named| named == path || named.starts_with(&format!("{path}.")))
+    });
+    Ok((status != StatusCode::OK || !named)
+        .then(|| format!("the answer {status} does not name {path}: {body}")))
+}
+
 /// Creates `resource` through a fresh facade over a fresh stub CDR and reads
 /// it back, or answers why the trip stopped.
 #[expect(
@@ -303,14 +391,7 @@ async fn trip(
         .mount(&cdr)
         .await;
     mount_history(&cdr, &[VERSION_ONE], COMMITTED).await;
-    let facade = Arc::new(Facade::new(
-        Programs::new(compiled.loaded.clone()),
-        handle(&Arc::new(MemoryStore::default())),
-        client(&cdr),
-        compiled.context.settings(),
-    ));
-    let state = AppState::with_health(Registry::default()).with_facade(facade);
-    let app = ferrobridge_server::router(Arc::new(state), &server_settings());
+    let app = app_of(compiled, &cdr);
     let resource_type = resource["resourceType"].as_str().unwrap_or_default();
     let claimed = claiming(resource, compiled.context.profile());
     let create = Request::post(format!("/fhir/{resource_type}"))
@@ -448,6 +529,13 @@ async fn case(compiled: &Compiled, id: String, resource: &serde_json::Value) -> 
     if let Some(reason) = invalid(&read) {
         return Case::fail(id, reason);
     }
+    if let Some((_, path)) = NAMED.iter().find(|(named, _)| *named == id) {
+        match unnamed(compiled, resource, path).await {
+            Ok(None) => {}
+            Ok(Some(reason)) => return Case::fail(id, reason),
+            Err(error) => return Case::fail(id, format!("the dry run did not answer: {error}")),
+        }
+    }
     let putget =
         ferrobridge_testkit::laws::declared(&[], &[], &compared(resource), &compared(&read));
     let outcomes: BTreeMap<String, usize> = ["lost", "added"]
@@ -550,6 +638,12 @@ async fn conformance_the_fhir_r4_examples_hold_their_facade_pass_list() -> Resul
             cases.iter().any(|case| case.id() == refusal.id),
             "the expected refusal {} is no case of the corpus",
             refusal.id
+        );
+    }
+    for (named, _) in NAMED {
+        assert!(
+            cases.iter().any(|case| case.id() == named),
+            "the example {named} is no case of the corpus"
         );
     }
     let outcome = record_set_aside(Corpus::FhirR4Facade, &cases, &set_aside)?;

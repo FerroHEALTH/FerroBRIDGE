@@ -11,7 +11,7 @@
 //! Some fixtures name systems outside that domain. [`KDS_DIAGNOSE_OPT`],
 //! [`KDS_PERSON_OPT`], [`KDS_LABORAUFTRAG_OPT`] and [`KDS_LABORBERICHT_OPT`]
 //! are published operational templates and [`CKM_MEDICATION_ARCHETYPES`],
-//! [`CKM_DISCHARGE_ARCHETYPES`], [`CKM_IMAGING_ARCHETYPES`], [`CKM_EHDS_ARCHETYPES`], [`CKM_LIBRARY_ARCHETYPES`]
+//! [`CKM_DISCHARGE_ARCHETYPES`], [`CKM_EHDS_ARCHETYPES`], [`CKM_LIBRARY_ARCHETYPES`]
 //! and [`CKM_HIGHMED_ARCHETYPES`] published archetypes, vendored verbatim
 //! with their provenance beside them: a template or an archetype carries
 //! constraints, never patient content.
@@ -26,33 +26,6 @@ macro_rules! ckm_medication {
             $file,
             include_str!(concat!(
                 "../../../crates/eehrxf/templates/ckm/medication/",
-                $file
-            )),
-        )
-    };
-}
-
-/// One vendored CKM imaging archetype as `(file name, source)`.
-macro_rules! ckm_imaging {
-    ($file:literal) => {
-        (
-            $file,
-            include_str!(concat!(
-                "../../../crates/eehrxf/templates/ckm/imaging/",
-                $file
-            )),
-        )
-    };
-}
-
-/// One vendored CKM archetype of the medical test report template as
-/// `(file name, source)`.
-macro_rules! ckm_test_report {
-    ($file:literal) => {
-        (
-            $file,
-            include_str!(concat!(
-                "../../../crates/eehrxf/templates/ckm/test-report/",
                 $file
             )),
         )
@@ -344,7 +317,7 @@ pub const FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE: &str =
 
 /// The template identifier [`FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE`] declares.
 pub const FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE_ID: &str =
-    "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0";
+    "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0";
 
 /// The thirteen published CKM archetypes of [`FERROBRIDGE_MEDICATION_TEMPLATE`]
 /// and [`FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE`].
@@ -425,12 +398,13 @@ pub const CKM_DISCHARGE_ARCHETYPES: [(&str, &str); 3] = [
 ///
 /// Each is `(file name, ADL 1.4 source)` from the vendored trees of
 /// [`CKM_DISCHARGE_ARCHETYPES`] and [`CKM_LIBRARY_ARCHETYPES`]: the problem or
-/// diagnosis evaluation, the adverse reaction risk evaluation, the procedure
-/// action and the medical device summary evaluation that
+/// diagnosis evaluation and its qualifier, the adverse reaction risk
+/// evaluation, the procedure action and the medical device summary evaluation that
 /// [`FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE`]'s problem list, allergies and
 /// intolerances, history of procedures and medical devices sections hold.
-pub const CKM_PATIENT_SUMMARY_ARCHETYPES: [(&str, &str); 4] = [
+pub const CKM_PATIENT_SUMMARY_ARCHETYPES: [(&str, &str); 5] = [
     ckm_discharge!("openEHR-EHR-EVALUATION.problem_diagnosis.v1.adl"),
+    ckm_library!("openEHR-EHR-CLUSTER.problem_qualifier.v2.adl"),
     ckm_library!("openEHR-EHR-EVALUATION.adverse_reaction_risk.v2.adl"),
     ckm_discharge!("openEHR-EHR-ACTION.procedure.v1.adl"),
     ckm_library!("openEHR-EHR-EVALUATION.device_summary.v0.adl"),
@@ -511,7 +485,7 @@ pub const FERROBRIDGE_LIBRARY_TEMPLATES: [(&str, &str); 14] = [
 /// qualifier, laboratory analyte and specimen clusters of
 /// [`FERROBRIDGE_LIBRARY_TEMPLATES`], and the
 /// organisation cluster the imaging service slot of
-/// [`FERROBRIDGE_IMAGING_TEMPLATE`] holds.
+/// [`crate::report_fixtures::FERROBRIDGE_IMAGING_TEMPLATE`] holds.
 ///
 /// `scripts/vendor/ckm-library.sh` fetches them at the CKM mirror commit
 /// `docs/VERSIONS.md` pins, and `PROVENANCE.md` beside them records their
@@ -702,6 +676,10 @@ pub const TERM_UNKNOWN_CODE: &str = "gamma";
 /// A synthetic FHIR R4 `Condition`.
 pub const R4_CONDITION: &str = include_str!("../fixtures/fhir/r4/condition.json");
 
+/// [`R4_CONDITION`] with no status, for a mapping that gives a status no place:
+/// a write that would lose one is refused.
+pub const R4_CONDITION_PLAIN: &str = include_str!("../fixtures/fhir/r4/condition-plain.json");
+
 /// A synthetic FHIR R4 `Condition` shaped like the MII Diagnose profile.
 ///
 /// It claims the profile the `KDS_Diagnose` mappings compile against, codes
@@ -734,58 +712,6 @@ pub const KDS_LABORAUFTRAG_SERVICE_REQUEST: &str =
 
 /// A synthetic FHIR R4 `Observation`.
 pub const R4_OBSERVATION: &str = include_str!("../fixtures/fhir/r4/observation.json");
-
-/// FerroBRIDGE's ADL 2 imaging report template.
-///
-/// A report result `COMPOSITION` holding one
-/// `OBSERVATION.imaging_exam_result.v1`, whose imaging service slot holds a
-/// `CLUSTER.organisation.v1`, at-coded with the ADL 1.4 codes of
-/// [`CKM_LIBRARY_ARCHETYPES`] and [`CKM_IMAGING_ARCHETYPES`]. A suite builds
-/// the ADL 2 operational template from them at test time. The template
-/// identifier is [`FERROBRIDGE_IMAGING_TEMPLATE_ID`].
-pub const FERROBRIDGE_IMAGING_TEMPLATE: &str =
-    include_str!("../../../crates/eehrxf/templates/ferrobridge_imaging_report.adlt");
-
-/// The template identifier [`FERROBRIDGE_IMAGING_TEMPLATE`] declares.
-pub const FERROBRIDGE_IMAGING_TEMPLATE_ID: &str =
-    "openEHR-EHR-COMPOSITION.ferrobridge_imaging_report.v1.0.0";
-
-/// The published CKM archetype of [`FERROBRIDGE_IMAGING_TEMPLATE`] beside the
-/// report result composition of [`CKM_LIBRARY_ARCHETYPES`], as
-/// `(file name, ADL 1.4 source)`.
-///
-/// `scripts/vendor/ckm-imaging.sh` fetches it at the CKM mirror commit
-/// `docs/VERSIONS.md` pins, and `PROVENANCE.md` beside it records its source
-/// and licence.
-pub const CKM_IMAGING_ARCHETYPES: [(&str, &str); 1] = [ckm_imaging!(
-    "openEHR-EHR-OBSERVATION.imaging_exam_result.v1.adl"
-)];
-
-/// FerroBRIDGE's ADL 2 medical test report template.
-///
-/// A report result `COMPOSITION` holding an `OBSERVATION.spirometry_result.v2`
-/// or an `OBSERVATION.ecg_result.v1`, at-coded with the ADL 1.4 codes of
-/// [`CKM_LIBRARY_ARCHETYPES`] and [`CKM_TEST_REPORT_ARCHETYPES`]. A suite
-/// builds the ADL 2 operational template from them at test time. The template
-/// identifier is [`FERROBRIDGE_TEST_REPORT_TEMPLATE_ID`].
-pub const FERROBRIDGE_TEST_REPORT_TEMPLATE: &str =
-    include_str!("../../../crates/eehrxf/templates/ferrobridge_test_report.adlt");
-
-/// The template identifier [`FERROBRIDGE_TEST_REPORT_TEMPLATE`] declares.
-pub const FERROBRIDGE_TEST_REPORT_TEMPLATE_ID: &str =
-    "openEHR-EHR-COMPOSITION.ferrobridge_test_report.v1.0.0";
-
-/// The published CKM archetypes of [`FERROBRIDGE_TEST_REPORT_TEMPLATE`] beside
-/// the report result composition of [`CKM_LIBRARY_ARCHETYPES`], as
-/// `(file name, ADL 1.4 source)`.
-///
-/// `scripts/vendor/ckm-test-report.sh` fetches them at the CKM mirror commit
-/// `docs/VERSIONS.md` pins, and `PROVENANCE.md` beside them records their
-/// source and licence.
-pub const CKM_TEST_REPORT_ARCHETYPES: [(&str, &str); 2] = [
-    ckm_test_report!("openEHR-EHR-OBSERVATION.ecg_result.v1.adl"),
-    ckm_test_report!("openEHR-EHR-OBSERVATION.spirometry_result.v2.adl"),
-];
 
 /// FerroBRIDGE's ADL 2 EHDS record template.
 ///
@@ -844,7 +770,7 @@ pub const CKM_EHDS_ARCHETYPES: [(&str, &str); 10] = [
 mod tests {
     use super::{
         MINIMAL_EVALUATION_COMPOSITION, MINIMAL_EVALUATION_NOTE, MINIMAL_EVALUATION_OPT,
-        MINIMAL_EVALUATION_TEMPLATE_ID, R4_CONDITION, R4_OBSERVATION,
+        MINIMAL_EVALUATION_TEMPLATE_ID, R4_CONDITION, R4_CONDITION_PLAIN, R4_OBSERVATION,
     };
 
     /// The code systems the R4 required bindings of the two `Condition`
@@ -986,7 +912,11 @@ mod tests {
             .iter()
             .map(|system| system.trim_start_matches("http://"))
             .collect();
-        for (name, resource) in [("Condition", R4_CONDITION), ("Observation", R4_OBSERVATION)] {
+        for (name, resource) in [
+            ("Condition", R4_CONDITION),
+            ("Condition without a status", R4_CONDITION_PLAIN),
+            ("Observation", R4_OBSERVATION),
+        ] {
             for url in resource.split("http://").skip(1) {
                 assert!(
                     url.starts_with("example.org/")

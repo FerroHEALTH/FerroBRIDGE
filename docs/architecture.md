@@ -3165,7 +3165,7 @@ no retry can read it. A FHIR resource `etl fhir` refuses is named by its system 
 its `type/id`, or its place in the input: a later load that takes it resolves it, and
 no retry can read the file again. A resource id may point at a person, so it is in the
 queue and the report and never in the log. A failure is open (needs a mapping change, waiting to retry,
-parked), resolved when a later run of its lane takes the record (an ETL run
+parked, or needs a decision, which only the lane `patient-record` of section 9 has), resolved when a later run of its lane takes the record (an ETL run
 that committed the composition or found it committed, a replay, an applied work
 item) or dismissed by an operator. A full run or a retry that would have read the
 record and did not resolves nothing: the composition may be deleted, moved or out
@@ -3405,7 +3405,8 @@ draft upstream change.
   `id` and `meta.versionId` to the mapping that consumed them, so a `PUT`
   resolves and a re-sent Bundle is recognised (section 4.6). One written entry records its rows in
   one statement, and each replica reads the rows no write changes (person to
-  EHR, EHR to person, sender id to internal id, internal id to binding)
+  EHR, EHR to person, sender id to internal id, internal id to binding, which a move
+  alone changes)
   through a copy bounded by `[state] identity_copy_entries`, which keeps only
   rows it found and serves only while its `LISTEN` session is connected (our
   own design). The acknowledged failure mode (a
@@ -3440,6 +3441,28 @@ draft upstream change.
   withdrawal, on an erasure tombstone of the change feed
   (`identity::forget`), and when the identity source deletes the patient. A
   composition recorded before has none and is reported so (our own design).
+
+  **After an undone merge.** What came in under the number of the merged patient
+  while the merge stood is in the survivor's record. `misfiled` asks the identity
+  source who each number of a record is now, and calls a composition another
+  person's only when the source answers the record's own subject for some number at
+  the same moment: then two persons stand, and no merge is mistaken for an undone
+  one. No older pseudonym is needed for that. It looks on an ITI-93 update, every
+  hour under a lease, and when an operator asks, and it writes what it finds into
+  the failures queue as the lane `patient-record` in the state `needs-decision`
+  (`0021_undone_merges.sql`). A person moves or dismisses each one; nothing moves by
+  itself and no setting changes that. A move commits the latest version in the right
+  EHR and only then deletes the original (RM Common IM, Logical Deletion), each as a
+  CONTRIBUTION whose audits name the reason and the other version. `composition_move`
+  holds the move and the contribution uid it is sent under from before the CDR hears
+  of it, so one that stops goes on and a lost answer makes no second copy, where the
+  CDR keeps the uid a client gives. The rows that named the original
+  (`composition_binding`, `consumed_source`, `composition_number`) name the copy
+  from then on, in one transaction that drops every replica's copy of them, and a
+  resource keeps its id. Until a person decided, a change to the composition is
+  refused: `AR` on HL7 v2, `409` on FHIR. The compositions of such a record that no
+  number is kept for are named and never moved. No specification governs any of this
+  (#3091, our own design).
 
   Each occurrence of the archetype a context's start model mapping names is a
   resource of its own (#530, #1276), wherever the template places it: a

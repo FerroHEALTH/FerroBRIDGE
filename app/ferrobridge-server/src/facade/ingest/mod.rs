@@ -21,6 +21,7 @@ mod claim;
 mod ehr_status;
 mod entries;
 pub(crate) mod linked;
+pub(crate) mod meaning;
 mod pairing;
 mod plan;
 mod reconcile;
@@ -145,6 +146,8 @@ pub enum Cause {
     DomainUnknown,
     /// No loaded mapping takes any entry of the Bundle.
     NothingMapped,
+    /// A person has to decide first in whose record the composition belongs.
+    AwaitsDecision,
 }
 
 impl Refused {

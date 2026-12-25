@@ -181,7 +181,7 @@ async fn sender(profiles: &[&str]) -> MockServer {
 )]
 fn condition(sender: &MockServer) -> serde_json::Value {
     let mut resource: serde_json::Value =
-        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)
+        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION_PLAIN)
             .unwrap_or_else(|_| serde_json::json!({}));
     resource["meta"] = serde_json::json!({ "profile": [LINKING_PROFILE] });
     resource["encounter"] = serde_json::json!({

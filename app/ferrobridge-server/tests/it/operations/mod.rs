@@ -12,6 +12,7 @@ mod answers;
 mod display;
 mod hl7v2_document;
 pub(crate) mod hl7v2_laboratory;
+mod hl7v2_laboratory_out;
 mod laboratory;
 mod lane;
 mod refusals;

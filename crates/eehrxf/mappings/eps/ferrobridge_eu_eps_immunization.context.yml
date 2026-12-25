@@ -19,7 +19,7 @@ context:
     url: "http://hl7.eu/fhir/eps/StructureDefinition/composition-eu-eps"
     version: "1.0.0-ballot"
   template:
-    id: "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0"
+    id: "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0"
   archetypes:
     - "SECTION.immunisation_list.v0"
     - "ACTION.medication.v1.Immunization"

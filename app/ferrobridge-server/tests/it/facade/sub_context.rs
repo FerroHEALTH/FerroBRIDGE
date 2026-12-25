@@ -44,7 +44,7 @@ async fn harness() -> Harness {
 )]
 fn condition(evidence: bool) -> serde_json::Value {
     let mut resource: serde_json::Value =
-        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)
+        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION_PLAIN)
             .expect("the synthetic Condition reads");
     resource["meta"] = serde_json::json!({ "profile": [PROFILE] });
     if evidence {
