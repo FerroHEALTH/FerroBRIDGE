@@ -40,12 +40,21 @@ fn quantity(value: u32, code: &str) -> serde_json::Value {
 fn back(dosage: &serde_json::Value) -> Result<serde_json::Value, Box<dyn Error>> {
     let (program, index) = program(REQUEST)?;
     let mut input = request();
-    input["dosageInstruction"] = json!([dosage]);
+    input
+        .as_object_mut()
+        .ok_or("the request is no object")?
+        .insert("dosageInstruction".to_owned(), json!([dosage]));
     let out = round_trip(&program, &index, input, "MedicationRequest")
         .map_err(|error| format!("{dosage}: {error}"))?;
-    let dosages = out.resource["dosageInstruction"].clone();
-    assert_eq!(Some(1), dosages.as_array().map(Vec::len), "{dosages}");
-    Ok(dosages[0].clone())
+    match out
+        .resource
+        .get("dosageInstruction")
+        .and_then(|held| held.as_array())
+        .map(Vec::as_slice)
+    {
+        Some([one]) => Ok(one.clone()),
+        other => Err(format!("one dosage went in and {other:?} came back").into()),
+    }
 }
 
 #[test]
