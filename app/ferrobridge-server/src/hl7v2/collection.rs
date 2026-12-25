@@ -423,9 +423,9 @@ mod tests {
     fn placed(
         results: &[Json],
         (ordered, written): (&str, &[&str]),
-        more: Json,
-        collection: Json,
-    ) -> Result<(bool, Vec<Json>), Box<dyn std::error::Error>> {
+        more: &Json,
+        collection: &Json,
+    ) -> (bool, Vec<Json>) {
         let mut report = json!({
             "resourceType": "DiagnosticReport",
             "identifier": [{"value": "FILLED-1"}],
@@ -436,7 +436,7 @@ mod tests {
                 .collect::<Vec<_>>()
         });
         if let (Json::Object(report), Json::Object(more)) = (&mut report, more) {
-            report.extend(more);
+            report.extend(more.clone());
         }
         let mut entries = vec![
             json!({"fullUrl": "urn:uuid:d", "resource": report}),
@@ -448,25 +448,29 @@ mod tests {
         for (index, (result, time)) in results.iter().zip(written).enumerate() {
             entries.push(json!({"fullUrl": format!("urn:uuid:r{index}"), "resource": result}));
             let code = result["code"]["coding"][0]["code"].as_str().unwrap_or("");
-            message.push_str(&format!("OBX|{index}|NM|{code}||1||||||F|||{time}\r"));
+            message.extend([format!("OBX|{index}|NM|{code}||1||||||F|||{time}\r")]);
         }
         let bundle = json!({"resourceType": "Bundle", "entry": entries});
         let mut bundle = Value::from_serde_json(bundle);
-        let message = lex(&message, Charset::Ascii)?.message;
+        let message = lex(&message, Charset::Ascii)
+            .expect("the message lexes")
+            .message;
         let unstated = place(
             &mut bundle,
             (&message, &Zones::of(&message, None)),
-            MADE.parse()?,
+            MADE.parse().expect("a time"),
         );
-        let bundle = bundle.to_serde_json(&mut Path::root("Bundle"))?;
+        let bundle = bundle
+            .to_serde_json(&mut Path::root("Bundle"))
+            .expect("the bundle is JSON");
         let reports = bundle["entry"]
             .as_array()
-            .ok_or("the entries")?
+            .expect("the entries")
             .iter()
             .map(|entry| entry["resource"].clone())
             .filter(|resource| resource["resourceType"] == "DiagnosticReport")
             .collect();
-        Ok((unstated, reports))
+        (unstated, reports)
     }
 
     /// The references to the results at `places`.
@@ -478,7 +482,7 @@ mod tests {
     }
 
     #[test]
-    fn each_time_of_an_order_has_a_report_of_its_own() -> Result<(), Box<dyn std::error::Error>> {
+    fn each_time_of_an_order_has_a_report_of_its_own() {
         let (nine, ten) = ("2026-09-25T09:00:00Z", "2026-09-25T10:00:00Z");
         let (unstated, reports) = placed(
             &[
@@ -496,9 +500,9 @@ mod tests {
                     "202609250900+0000",
                 ],
             ),
-            json!({"effectiveDateTime": "2026-09-25T08:00:00Z"}),
-            json!({}),
-        )?;
+            &json!({"effectiveDateTime": "2026-09-25T08:00:00Z"}),
+            &json!({}),
+        );
         assert!(!unstated);
         let read: Vec<_> = reports
             .iter()
@@ -521,11 +525,10 @@ mod tests {
             assert_eq!("synthetic", report["conclusion"], "{report}");
             assert_eq!("FILLED-1", report["identifier"][0]["value"], "{report}");
         }
-        Ok(())
     }
 
     #[test]
-    fn two_precisions_of_one_moment_are_one_report() -> Result<(), Box<dyn std::error::Error>> {
+    fn two_precisions_of_one_moment_are_one_report() {
         let (exact, minute) = ("2026-09-25T08:15:30Z", "2026-09-25T08:15:00Z");
         for (ordered, order, written, own) in [
             ("20260925081530+0000", exact, "202609250815+0000", minute),
@@ -536,22 +539,21 @@ mod tests {
             let (_, reports) = placed(
                 &[result("NA", None, None), result("K", Some(own), None)],
                 (ordered, &["", written]),
-                json!({"effectiveDateTime": order}),
-                json!({}),
-            )?;
+                &json!({"effectiveDateTime": order}),
+                &json!({}),
+            );
             let [report] = reports.as_slice() else {
-                return Err(format!("one report for {ordered} and {written}: {reports:?}").into());
+                panic!("one report for {ordered} and {written}: {reports:?}");
             };
             assert_eq!(
                 exact, report["effectiveDateTime"],
                 "the finer one: {report}"
             );
         }
-        Ok(())
     }
 
     #[test]
-    fn the_day_of_a_curve_does_not_make_its_points_one() -> Result<(), Box<dyn std::error::Error>> {
+    fn the_day_of_a_curve_does_not_make_its_points_one() {
         let hours = [
             "2026-09-25T08:00:00Z",
             "2026-09-25T09:00:00Z",
@@ -567,20 +569,18 @@ mod tests {
                     "202609251000+0000",
                 ],
             ),
-            json!({"effectiveDateTime": "2026-09-25"}),
-            json!({}),
-        )?;
+            &json!({"effectiveDateTime": "2026-09-25"}),
+            &json!({}),
+        );
         let times: Vec<_> = reports
             .iter()
             .map(|report| report["effectiveDateTime"].as_str().unwrap_or_default())
             .collect();
         assert_eq!(hours.to_vec(), times);
-        Ok(())
     }
 
     #[test]
-    fn a_result_of_a_timed_collection_is_of_the_whole_of_it()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn a_result_of_a_timed_collection_is_of_the_whole_of_it() {
         let (start, end) = ("2026-09-24T08:00:00Z", "2026-09-25T08:00:00Z");
         let period = json!({"start": start, "end": end});
         let (_, reports) = placed(
@@ -592,19 +592,17 @@ mod tests {
                 "20260924080000+0000|20260925080000+0000",
                 &["20260925080000+0000", "20260924080000+0000"],
             ),
-            json!({"effectivePeriod": period}),
-            json!({}),
-        )?;
+            &json!({"effectivePeriod": period}),
+            &json!({}),
+        );
         let [report] = reports.as_slice() else {
-            return Err(format!("one report: {reports:?}").into());
+            panic!("one report: {reports:?}");
         };
         assert_eq!(period, report["effectivePeriod"], "{report}");
-        Ok(())
     }
 
     #[test]
-    fn an_order_without_a_time_has_that_of_its_specimen() -> Result<(), Box<dyn std::error::Error>>
-    {
+    fn an_order_without_a_time_has_that_of_its_specimen() {
         let taken = "2026-09-25T07:30:00Z";
         for collection in [
             json!({"collectedDateTime": taken}),
@@ -613,19 +611,17 @@ mod tests {
             let (unstated, reports) = placed(
                 &[result("GLU", None, Some("2026-09-25T11:00:00Z"))],
                 ("", &[""]),
-                json!({}),
-                collection,
-            )?;
+                &json!({}),
+                &collection,
+            );
             assert!(!unstated);
             assert_eq!(1, reports.len());
             assert_eq!(taken, reports[0]["effectiveDateTime"], "{reports:?}");
         }
-        Ok(())
     }
 
     #[test]
-    fn the_analysis_is_the_latest_a_result_can_be_of_and_never_its_time()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn the_analysis_is_the_latest_a_result_can_be_of_and_never_its_time() {
         for (analysis, latest) in [
             (Some("2026-09-25T11:00:00Z"), "2026-09-25T11:00:00Z"),
             (None, MADE),
@@ -633,9 +629,9 @@ mod tests {
             let (unstated, reports) = placed(
                 &[result("GLU", None, analysis)],
                 ("", &[""]),
-                json!({}),
-                json!({}),
-            )?;
+                &json!({}),
+                &json!({}),
+            );
             assert!(unstated, "the sender is told");
             let report = &reports[0];
             assert_eq!(None, report.get("effectiveDateTime"), "{report}");
@@ -649,6 +645,5 @@ mod tests {
                 "{report}"
             );
         }
-        Ok(())
     }
 }
