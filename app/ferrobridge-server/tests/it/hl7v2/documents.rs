@@ -175,6 +175,37 @@ async fn a_file_its_sender_names_by_a_code_needs_the_site_to_name_its_type()
     Ok(())
 }
 
+/// HL7 v2.5.1 §9.5.2 has the order a document is about before its header. The parts after it are no
+/// results of that order, so a part under two sub-ids and one with a corrected status are kept.
+#[tokio::test]
+async fn a_letter_about_an_order_is_stored_with_all_its_parts() -> Result<(), Box<dyn Error>> {
+    let letter = mdm(
+        "DR-1^Dokter^Dana^^^^^^NORTHLAB||||",
+        &[
+            "OBX|1|TX|1^Findings^L|1|Seen today.||||||F",
+            "OBX|2|TX|2^Plan^L|1|Rest.||||||F",
+            "OBX|3|TX|1^Findings^L|2|No fever.||||||C",
+        ],
+    );
+    let letter = String::from_utf8(letter)?.replace(
+        "TXA|1|",
+        "ORC|RE|PLC-1|FIL-1\rOBR|1|PLC-1|FIL-1|24627-2^Chest^LN\rTXA|1|",
+    );
+    let running = start(&[]).await?;
+    let ack = running.send(letter.as_bytes()).await?;
+    assert_eq!(
+        vec![String::from("MSA|AA|MSG-DOC-0001")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    let stored = committed(&running).await?;
+    // "Seen today.", "Rest." and "No fever.", in base64.
+    for part in ["U2VlbiB0b2RheS4=", "UmVzdC4=", "Tm8gZmV2ZXIu"] {
+        assert!(stored.contains(part), "{part}: {stored}");
+    }
+    running.stop().await
+}
+
 /// T04, T06, T08 and T10 have the structure of T02 (HL7 v2.5.1 §9.5), so only the event tells a
 /// replacement from a new document.
 #[tokio::test]
