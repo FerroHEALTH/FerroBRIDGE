@@ -192,10 +192,6 @@ async fn what_is_only_left_out_is_stored_without_it_and_named() -> Result<(), Bo
 }
 
 #[tokio::test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn a_time_in_words_does_not_keep_the_diagnosis_out() -> Result<(), Box<dyn Error>> {
     let harness = harness().await;
     mount_ehr(&harness.cdr).await;
