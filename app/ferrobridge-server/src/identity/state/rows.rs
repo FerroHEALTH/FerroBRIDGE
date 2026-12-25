@@ -26,6 +26,8 @@ use crate::identity::record::SourceVersion;
 use crate::identity::store::EntryWrite;
 use crate::identity::store::StoreError;
 
+use super::numbers;
+
 /// Returns the identifier `value` read under `key` as a `kind`.
 pub(super) fn checked<T, E: std::error::Error + Send + Sync + 'static>(
     key: &str,
@@ -220,8 +222,8 @@ pub(super) async fn record_identifier(
 }
 
 /// Records one committed entry in one statement: its internal id, its
-/// binding, the identifiers `systems` and `digests` name pairwise, and the
-/// consumed `source`; returns the id and the binding that stand.
+/// binding, the identifiers `systems` and `digests` name pairwise, the
+/// consumed `source` and the patient `number` it came in under; returns the id and the binding that stand.
 ///
 /// `None` when a row the statement conflicted with was written by a
 /// transaction that committed after the statement began, so the caller
@@ -230,6 +232,7 @@ pub(super) async fn record_entry(
     connection: &mut PgConnection,
     write: &EntryWrite<'_>,
     (systems, digests): (&[&str], &[Vec<u8>]),
+    number: Option<&numbers::Sealed>,
 ) -> Result<Option<(FhirResourceId, CompositionBinding)>, StoreError> {
     let offered = serde_json::to_value(write.binding).map_err(|source| StoreError::Record {
         key: write.derived.as_str().to_owned(),
@@ -255,7 +258,14 @@ pub(super) async fn record_entry(
            SELECT $7, $8, $9, s.binding ->> 'ehr_id', s.binding ->> 'versioned_object_uid', \
            i.internal_id, s.binding ->> 'context' FROM internal i, stood s \
            WHERE $7::text IS NOT NULL \
-           ON CONFLICT (resource_type, source_id, version_id) DO NOTHING) \
+           ON CONFLICT (resource_type, source_id, version_id) DO NOTHING), \
+         number AS (INSERT INTO patient_number (system, number_hmac, key_id, number_sealed) \
+           SELECT $10, $11, $12, $13 WHERE $10::text IS NOT NULL \
+           ON CONFLICT (system, number_hmac) DO UPDATE SET key_id = patient_number.key_id), \
+         came AS (INSERT INTO composition_number (versioned_object_uid, system, number_hmac, \
+           ehr_id) SELECT s.binding ->> 'versioned_object_uid', $10, $11, \
+           s.binding ->> 'ehr_id' FROM stood s WHERE $10::text IS NOT NULL \
+           ON CONFLICT DO NOTHING) \
          SELECT i.internal_id, s.binding FROM internal i JOIN stood s ON true",
     )
     .bind(write.resource_type)
@@ -267,6 +277,10 @@ pub(super) async fn record_entry(
     .bind(write.source.map(SourceVersion::resource_type))
     .bind(write.source.map(|source| source.id().as_str()))
     .bind(write.source.map(version_slot))
+    .bind(number.map(|number| number.system.as_str()))
+    .bind(number.map(|number| number.hmac.as_slice()))
+    .bind(number.map(|number| number.key_id.as_str()))
+    .bind(number.map(|number| number.ciphertext.as_slice()))
     .fetch_optional(&mut *connection)
     .await?;
     let Some(row) = row else {
@@ -285,6 +299,7 @@ pub(super) async fn record_entry_stepwise(
     connection: &mut PgConnection,
     write: &EntryWrite<'_>,
     digests: &[Vec<u8>],
+    number: Option<&numbers::Sealed>,
 ) -> Result<(FhirResourceId, CompositionBinding), StoreError> {
     let mut transaction = sqlx::Connection::begin(&mut *connection).await?;
     let id = record_internal(
@@ -306,6 +321,9 @@ pub(super) async fn record_entry_stepwise(
     }
     if let Some(source) = write.source {
         record_consumed(&mut transaction, source, &ConsumedSource::of(&stood, &id)).await?;
+    }
+    if let Some(number) = number {
+        numbers::record(&mut transaction, &stood, number).await?;
     }
     transaction.commit().await?;
     Ok((id, stood))

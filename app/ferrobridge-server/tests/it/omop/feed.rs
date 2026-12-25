@@ -175,6 +175,7 @@ async fn feed(
         acquire_timeout: std::time::Duration::from_secs(5),
         identity_copy_entries: 0,
         seal: None,
+        numbers: None,
     })
     .await?;
     let lease = store.lease(

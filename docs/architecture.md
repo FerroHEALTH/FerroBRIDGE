@@ -3353,6 +3353,12 @@ callers. No specification governs the split: our own design.
   older one set. A stated admit time (PV1-44) stands over one read from EVN-6
   or EVN-2, and the composition names the field a time was read from (no
   specification governs a late message: our own design, #3086).
+- `hl7v2::wait` to the inbound intake: a message whose patient the identity
+  source does not know asks the intake for a registration of the same
+  identifier (`inbound_work`, by `inbound_work_entity`, `0019`), waits for it no
+  longer than `registration_wait` with nothing held, and is then taken again or
+  answered `AR` (no specification governs a registration that is applied later:
+  our own design, #3111).
 
 Identifiers cross every seam as distinct types: an `EhrId`, a version
 container `HierObjectId`, an `ObjectVersionId`, a `FhirResourceId`, a
@@ -3417,6 +3423,19 @@ draft upstream change.
   parent, and the map wins from then on. A source `id` a store bound to two
   compositions answers `409`, and the refusal names each composition's
   resource id, whose update revises it.
+
+  **The patient's number.** Beside the binding, the same statement records under
+  which patient number a composition came in (`0020_patient_numbers.sql`,
+  #3128): the identifier the identity source was asked with, once for each
+  number, sealed under a `[state.numbers]` key and found by its HMAC. It is
+  there for one purpose, an undone merge (#3091): the compositions that came in
+  meanwhile can be told apart by nothing else, and the identity source has to be
+  asked about the number again, which a digest cannot do. Every lane that
+  commits for a patient goes through `Ingest::write_entry`, the one place that
+  writes it. A number goes with the last composition it came with: on a
+  withdrawal, on an erasure tombstone of the change feed
+  (`identity::forget`), and when the identity source deletes the patient. A
+  composition recorded before has none and is reported so (our own design).
 
   Each occurrence of the archetype a context's start model mapping names is a
   resource of its own (#530, #1276), wherever the template places it: a

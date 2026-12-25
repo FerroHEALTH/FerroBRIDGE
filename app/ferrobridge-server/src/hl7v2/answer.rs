@@ -90,6 +90,12 @@ pub enum Settled {
     /// The patient number of the message is missing, or is one its source does
     /// not take.
     PatientNumber(number::Refusal),
+    /// The patient is unknown and their registration is still on its way, so
+    /// the message may be sent again.
+    Registering,
+    /// The patient is unknown and their registration failed for good, for this
+    /// reason of the inbound intake.
+    RegistrationParked(String),
     /// The patient event could not be stored in the inbound intake, so the
     /// message may be sent again.
     Unstored,
@@ -136,14 +142,14 @@ pub fn unsettled(outcomes: &[Outcome]) -> Vec<Unsettled> {
     found
 }
 
-/// Returns where each result is whose value a run carried into no value, from
-/// its `outcomes`.
+/// Returns where each result is whose value a run carried into no value, and
+/// each code without a translation that is needed, from its `outcomes`.
 #[must_use]
 pub fn lost(outcomes: &[Outcome]) -> Vec<Location> {
     outcomes
         .iter()
         .filter_map(|outcome| match outcome {
-            Outcome::ValueLost { at } => Some(at.clone()),
+            Outcome::ValueLost { at } | Outcome::CodeNeeded { at, .. } => Some(at.clone()),
             _ => None,
         })
         .collect()
@@ -199,15 +205,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         ),
         Settled::Refused(refused) => of_refusal(refused),
         Settled::Unmapped(error) => of_map_error(error),
-        Settled::Facility(facility) => one(
-            Code::Error,
-            Some(facility.field),
-            ErrorCode::Application,
-            format!(
-                "{} is not a facility of a sender this receiver accepts",
-                facility.display()
-            ),
-        ),
+        Settled::Facility(facility) => of_facility(facility),
         Settled::NoClinician => one(
             Code::Error,
             Some(("OBX", 16)),
@@ -264,6 +262,8 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::Withdrawn(sequence) => withdrawn(*sequence),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
         Settled::PatientNumber(refusal) => refused_number(refusal),
+        Settled::Registering => of_registration(None),
+        Settled::RegistrationParked(reason) => of_registration(Some(reason)),
         Settled::Unstored => one(
             Code::Error,
             None,
@@ -290,6 +290,37 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ),
         ),
     }
+}
+
+/// Returns the answer to a message whose patient is unknown: their
+/// registration is on its way, or was `parked` for a reason.
+fn of_registration(parked: Option<&str>) -> (Code, Vec<Error>) {
+    // NOTE: HL7 v2.5.1 §2.9.2.2: a registration that is not applied yet is a reason unrelated
+    // to the content, so AR, and the sender sends the message again.
+    let (code, text) = match parked {
+        None => (Code::Reject, String::from(REGISTERING)),
+        Some(reason) => (Code::Error, format!("{PARKED} ({reason})")),
+    };
+    one(
+        code,
+        Some(("PID", 3)),
+        ErrorCode::UnknownKeyIdentifier,
+        text,
+    )
+}
+
+/// Returns the answer to a message that names `facility`, which no listed
+/// sender does.
+fn of_facility(facility: &crate::hl7v2::origin::Facility) -> (Code, Vec<Error>) {
+    one(
+        Code::Error,
+        Some(facility.field),
+        ErrorCode::Application,
+        format!(
+            "{} is not a facility of a sender this receiver accepts",
+            facility.display()
+        ),
+    )
 }
 
 /// Returns the reason code and the reason a refusal enters the failures queue
@@ -321,10 +352,12 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             of_number(refusal.why).1,
         )),
         Settled::NoIntake => Some(("patient-not-registered", NO_INTAKE)),
+        Settled::Registering => Some(("patient-being-registered", REGISTERING)),
+        Settled::RegistrationParked(_) => Some(("registration-parked", PARKED)),
         Settled::Withdrawn(_) => Some(("result-withdrawn", WITHDRAWN)),
         Settled::Lost(_) => Some((
             "value-lost",
-            "a result of the message holds a value this receiver cannot store, so nothing of it is stored",
+            "the message holds a value or a code this receiver cannot store, so nothing of it is stored",
         )),
         Settled::Refused(refused) => match refused.cause()? {
             Cause::NumberReused => Some((
@@ -379,6 +412,12 @@ const NO_INTAKE: &str = "the message registers a patient, and this receiver regi
 /// What a person has to do about a patient nobody knows.
 const UNKNOWN: &str = "the identity source knows no patient by this number: correct the number at the sender or register the patient, then send the message again";
 
+/// What a sender has to do about a patient whose registration is on its way.
+const REGISTERING: &str = "the patient is being registered; send the message again";
+
+/// What a person has to do about a patient whose registration failed.
+const PARKED: &str = "the registration of this patient failed and is parked in the inbound intake: settle it there, then send the message again";
+
 /// What a person has to do about a domain the identity source does not know.
 const DOMAIN_UNKNOWN: &str = "the identity source does not know the domain of this patient number: correct the domains of the source or add the domain there, then send the message again";
 
@@ -395,14 +434,24 @@ fn withdrawn(sequence: usize) -> (Code, Vec<Error>) {
     (Code::Error, vec![error])
 }
 
-/// Returns the `ERR` of the result at `at`, whose value the run lost.
+/// Returns the `ERR` of what the run lost at `at`: the value of a result
+/// (OBX-5), or a code its content means something else without.
 fn value_lost(at: &Location) -> Error {
+    let (code, text) = if at.segment == "OBX" && at.field == Some(5) {
+        (
+            ErrorCode::Application,
+            "the value of this result cannot be stored, so nothing of the message is",
+        )
+    } else {
+        (
+            ErrorCode::TableValue,
+            "the terminology server has no translation for this code, and the content means something else without it, so nothing of the message is stored",
+        )
+    };
     Error {
         location: Some(at.clone()),
-        code: ErrorCode::Application,
-        text: String::from(
-            "the value of this result cannot be stored, so nothing of the message is",
-        ),
+        code,
+        text: String::from(text),
     }
 }
 

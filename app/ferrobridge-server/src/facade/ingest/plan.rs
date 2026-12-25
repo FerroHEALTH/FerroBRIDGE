@@ -48,6 +48,9 @@ pub(super) struct Mapped {
     pub(super) offered: Vec<SubjectIdentifier>,
     /// The losses the entry's mapping declared.
     pub(super) losses: Vec<Warning>,
+    /// The patient number the entry came in under, once its subject is
+    /// resolved.
+    pub(super) number: Option<ihe_iti::pixm::identifier::SourceIdentifier>,
     /// The elements of the message or the Bundle that the composition holds.
     pub(super) arrived: Vec<Arrival>,
     /// The elements of the resource that do not come back from the

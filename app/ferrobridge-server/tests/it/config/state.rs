@@ -394,3 +394,51 @@ fn the_identity_copy_holds_ten_thousand_entries_unless_configured()
     assert_eq!(0, none.identity_copy_entries);
     Ok(())
 }
+
+#[test]
+fn the_patient_numbers_have_keys_of_their_own() -> Result<(), Box<dyn std::error::Error>> {
+    let seal = format!(
+        "[state.seal]\nlookup_key = \"{KEY_A}\"\n\n[[state.seal.keys]]\nid = \"seal\"\nkey = \"{KEY_A}\"\n"
+    );
+    let state = resolve(&with_state(&format!(
+        "{seal}\n[[state.numbers.keys]]\nid = \"2026-12\"\nkey = \"{KEY_B}\"\n\n[[state.numbers.keys]]\nid = \"2026-06\"\nkey = \"{KEY_A}\"\n"
+    )))?
+    .state
+    .ok_or("the state store is configured")?;
+    let numbers = state.numbers.ok_or("the keys are configured")?;
+    assert_eq!("2026-12", numbers.current().0.as_str());
+    assert!(numbers.opening(&KeyId::new("2026-06")?).is_some());
+    assert!(numbers.opening(&KeyId::new("seal")?).is_none());
+    assert!(
+        resolve(&with_state(&seal))?
+            .state
+            .ok_or("the state store is configured")?
+            .numbers
+            .is_none()
+    );
+    Ok(())
+}
+
+#[test]
+fn the_keys_of_the_patient_numbers_need_the_lookup_key_and_name_themselves() {
+    let alone = with_state(&format!(
+        "[[state.numbers.keys]]\nid = \"a\"\nkey = \"{KEY_B}\"\n"
+    ));
+    assert!(matches!(
+        resolve(&alone),
+        Err(Error::Missing { key }) if key == "state.seal"
+    ));
+    let seal = format!(
+        "[state.seal]\nlookup_key = \"{KEY_A}\"\n\n[[state.seal.keys]]\nid = \"seal\"\nkey = \"{KEY_A}\"\n"
+    );
+    assert!(matches!(
+        resolve(&with_state(&format!("{seal}\n[state.numbers]\n"))),
+        Err(Error::Missing { key }) if key == "state.numbers.keys"
+    ));
+    assert!(matches!(
+        resolve(&with_state(&format!(
+            "{seal}\n[[state.numbers.keys]]\nid = \"a\"\nkey = \"QUFB\"\n"
+        ))),
+        Err(Error::SealKey { key, .. }) if key == "state.numbers.keys.key"
+    ));
+}
