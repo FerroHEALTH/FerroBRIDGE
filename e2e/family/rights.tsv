@@ -13,4 +13,5 @@ fhir-in	template:r composition:c composition:r	commit_composition
 fhir-out	template:r composition:r aql:s	query_system_wide
 summary	template:r composition:r aql:s	query_system_wide access_demographic
 merge	template:r composition:c composition:r aql:s	commit_composition query_system_wide
-merge-undone	template:r composition:r aql:s	query_system_wide
+merge-undone	-	-
+merge-undone-results	template:r composition:r aql:s	query_system_wide
