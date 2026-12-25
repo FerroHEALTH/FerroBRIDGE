@@ -707,6 +707,7 @@ ERR-3 and the text in ERR-8.
 | The sender used the MSH-10 of a committed message for another one | `AE` | `205` at MSH^1^10, and nothing is committed |
 | A result that withdraws an earlier one: OBX-11 `D` (deleted) or `W` (posted as wrong) | `AE` | `207` at the first such OBX-11, and nothing is committed |
 | A document message (MDM) of another event than T02, a new document with its content ([documents](../evaluate/hl7v2-document-mapping.md#which-messages-it-takes)) | `AR` | `201` at MSH^1^9, and nothing is committed |
+| One test in two groups of results that belong together (OBX-4, OBR-26) | `AE` | `207` at the first such OBX-4 or OBR-26, and nothing is committed |
 | A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) with no R4 code, such as `R` | `AE` | `207` at each OBX-5, and nothing is committed |
 | MSH-11 names another processing id than `P` | `AR` | `202` at MSH^1^11 |
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
@@ -827,6 +828,31 @@ it. To look for one:
 Those versions did not read MSH-11 either and kept no trace of it, so only the
 sender's own list can tell which of its earlier messages were tests or quality
 controls.
+
+### Values, units and bounds
+
+| The sender writes | The record holds |
+|---|---|
+| A number with a unit (`NM`, OBX-6) | A quantity |
+| A number without a unit | Nothing yet: the message is refused (#3055) |
+| A bound in a numeric field, such as `<5` | A quantity with the bound |
+| A text (`ST`, `TX`, `FT`) with a unit | The text with the unit after it, such as `4.85 mmol/L`: the unit's text (OBX-6.2) or else its code, and once when the text has it already |
+| Any other value with a unit | The value. The unit is counted as `unmapped-field` |
+
+### Results that belong together
+
+A culture with two organisms has the results of each under its own sub-id (OBX-4),
+or in an order of its own that names its parent result (OBR-26). The record has no
+place for such a group yet (#3228). When one test stands in two groups, nobody could
+tell afterwards which result belongs to which organism, so the message is refused
+with an `AE` and listed as `result-group-unstored`. A culture with one organism and a
+text in numbered lines are stored.
+
+The group is what stands before the first point or letter of the sub-id, so `1.1`,
+`1.2` and `1a` are group 1. An order that names one result of several as its parent,
+such as one of two organisms, is refused as well. So is a radiology report with an
+impression and a description under each number, until such reports are stored as the
+document they are (#3201).
 
 ### Results of several lines
 
