@@ -335,3 +335,30 @@ fn a_note_and_a_source_come_back_as_what_they_were() -> Result<(), Box<dyn Error
     assert!(told.get("note").is_none(), "{told}");
     Ok(())
 }
+
+#[test]
+fn the_place_of_a_vaccination_comes_back_with_its_country() -> Result<(), Box<dyn Error>> {
+    let composition = stored(&bundle(json!({
+        "contained": [{"resourceType": "Location", "id": "place",
+            "name": "Synthetic clinic", "address": {"country": "MA"}}],
+        "location": {"reference": "#place"}})))?;
+    let answer = super::laboratory::to_fhir_in(
+        (PROJECT, TEMPLATES, "ferrobridge_vaccination.opt"),
+        "ferrobridge_hl7v2_vaccination.context",
+        &composition,
+    )?
+    .map_err(|error| ferrohealth_server::run::chain(&error))?;
+    let answer =
+        fhir_types::codec::Value::Object(fhir_types::codec::Json::to_json(answer.bundle())?)
+            .to_serde_json(&mut fhir_types::codec::Path::root("Bundle"))?;
+    let place = answer["entry"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|entry| &entry["resource"])
+        .find(|resource| resource["resourceType"] == "Location")
+        .ok_or_else(|| format!("a place: {answer}"))?;
+    assert_eq!("Synthetic clinic", place["name"]);
+    assert_eq!("MA", place["address"]["country"]);
+    Ok(())
+}

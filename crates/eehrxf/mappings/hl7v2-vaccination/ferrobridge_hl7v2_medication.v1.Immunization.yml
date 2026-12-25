@@ -292,3 +292,40 @@ mappings:
             fhir: "actor"
             openehr: "other_participations"
           participationsFunction: "performer"
+
+  # The face builds the place of RXA-11 as a contained Location.
+  - name: "place"
+    with:
+      fhir: "$resource.location"
+      openehr: "$reference"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]"
+      operator: "not empty"
+    reference:
+      resourceType: "Location"
+      mappings:
+        - name: "name"
+          with:
+            fhir: "$fhirRoot.name"
+            openehr: "$archetype/protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[at0001]"
+        - name: "street"
+          with:
+            fhir: "$fhirRoot.address.line"
+            openehr: "$archetype/protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0001]"
+        - name: "city"
+          with:
+            fhir: "$fhirRoot.address.city"
+            openehr: "$archetype/protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0002]"
+        - name: "state"
+          with:
+            fhir: "$fhirRoot.address.state"
+            openehr: "$archetype/protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0004]"
+        - name: "postalCode"
+          with:
+            fhir: "$fhirRoot.address.postalCode"
+            openehr: "$archetype/protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0005]"
+        - name: "country"
+          with:
+            fhir: "$fhirRoot.address.country"
+            openehr: "$archetype/protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0006]"

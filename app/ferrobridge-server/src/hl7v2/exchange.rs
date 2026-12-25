@@ -453,6 +453,7 @@ impl Face {
             edit::claim_profiles(bundle, &mllp.profiles);
         }
         edit::link_subjects(bundle);
+        vaccination::place(message, bundle);
         vaccination::name_parties(bundle);
         Ok((Self::responsible(message, mllp)?, beside))
     }

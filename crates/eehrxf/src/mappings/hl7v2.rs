@@ -100,7 +100,7 @@ pub const VACCINATION: Project = Project {
         ),
     ],
     // NOTE: no specification governs this: our own design; no published archetype has a place for
-    // where a vaccination was given or for when it was entered, so each loss of one is declared.
+    // when a vaccination was entered, and a place none can read is lost, so each loss is declared.
     accounted: &["Immunization.location", "Immunization.recorded"],
     followed: &[],
     left_out: &[],

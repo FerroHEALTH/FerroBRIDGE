@@ -3,7 +3,7 @@
 
 # Provenance: the CKM archetypes of the HL7 v2 templates in XML
 
-13 published archetypes of the international openEHR Clinical Knowledge
+15 published archetypes of the international openEHR Clinical Knowledge
 Manager, each in the CKM's own XML form, vendored verbatim by
 `scripts/vendor/ckm-hl7v2-xml.sh` (.claude/rules/vendored-inputs.md).
 Never edit a file here: change the revisions in the script and the pin in
@@ -12,7 +12,7 @@ docs/VERSIONS.md, and re-run the script.
 - Source: <https://ckm.openehr.org/ckm/rest/v1/archetypes>, the CKM's REST interface
 - Pin: the revision of each archetype below; the CKM serves only the current one
 - Tree digest (sha256 over the sorted per-file `sha256  path` listing,
-  `PROVENANCE.md` excluded): `6fe96bc76921aeb98ce39ed61c2701972c66f3af3938c31dc7b33d8fa029dfa0`
+  `PROVENANCE.md` excluded): `5c9ad681e6ddcab6c24a1bebddcf8cb789ce2834f969300746db69568601f572`
 - Fetched: 2026-12-25
 - Upstream licence: Creative Commons Attribution-ShareAlike, 4.0 International or
   3.0 as each archetype states in its own description and the list below repeats;
@@ -40,3 +40,5 @@ Files:
 - `openEHR-EHR-COMPOSITION.encounter.v1.xml` revision 1.0.12, CC BY-SA 4.0, from <https://ckm.openehr.org/ckm/rest/v1/archetypes/1013.1.120/xml>, sha256 `f6491971ae9c094b19b997744950bf88afefb0b591f964689867b08283bf0790`
 - `openEHR-EHR-EVALUATION.reason_for_encounter.v1.xml` revision 1.0.3, CC BY-SA 3.0, from <https://ckm.openehr.org/ckm/rest/v1/archetypes/1013.1.290/xml>, sha256 `f9f555e52d557834758eb4b700b995f3f7aa14b8538c8a2bd0bb6205ab0d8b43`
 - `openEHR-EHR-EVALUATION.death_summary.v1.xml` revision 1.0.0, CC BY-SA 4.0, from <https://ckm.openehr.org/ckm/rest/v1/archetypes/1013.1.5605/xml>, sha256 `2b0cd9f99bbc6f30afe806aa6beed40a2943b966826878de00c5f8ba4b788a56`
+- `openEHR-EHR-CLUSTER.organisation.v1.xml` revision 1.0.4, CC BY-SA 4.0, from <https://ckm.openehr.org/ckm/rest/v1/archetypes/1013.1.371/xml>, sha256 `c265df91456e1087a19396f0e99aae7180bfb2abdccf117e774f1026a366cdd8`
+- `openEHR-EHR-CLUSTER.address.v1.xml` revision 1.1.3, CC BY-SA 4.0, from <https://ckm.openehr.org/ckm/rest/v1/archetypes/1013.1.273/xml>, sha256 `d974166282114c3a3054fc33773faadeed9895e9bb1c667a1e2264a412632a23`

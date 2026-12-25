@@ -43,6 +43,7 @@ patient, and never as one that was.
 | The batch, its expiry and the maker (RXA-15, RXA-16, RXA-17) | Batch ID, Expiry and Manufacturer |
 | The route and the place on the body (RXR-1, RXR-2) | Route and Body site |
 | Who gave it (RXA-10) | A participation of the action, as `performer` |
+| Where it was given (RXA-11, or RXA-27 and RXA-28) | Organisation and its address, with the country, in the extension of the action |
 | Why it was not given (RXA-18) | Reason |
 | What it was given for (RXA-19) | Clinical indication |
 | A vaccination told from history, or a note (RXA-9) | Comment: a source with its code, a note as a text. A note that stands beside a source is kept as text, with the whole RXA, in `feeder_audit/original_content` |
@@ -82,8 +83,7 @@ is planned.
 
 ## What it does not carry
 
-- Where the vaccination was given (RXA-11, RXA-27, RXA-28) and when it was entered
-  (RXA-22). The run declares each as a loss.
+- When the vaccination was entered (RXA-22). The run declares it as a loss.
 - A change or a deletion (RXA-21 `U`, `D`). Such a message is
   [refused](../operate/hl7v2-face.md#vaccinations).
 

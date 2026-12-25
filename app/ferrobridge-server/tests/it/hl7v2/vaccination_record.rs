@@ -252,3 +252,27 @@ async fn a_note_beside_the_source_of_a_vaccination_is_kept_word_for_word()
     );
     Ok(())
 }
+
+/// HL7 v2.5.1 §4.14.7.11: RXA-11 is where the dose was given, with the country of its address.
+#[tokio::test]
+async fn a_vaccination_is_stored_with_the_place_it_was_given_at() -> Result<(), Box<dyn Error>> {
+    let composition = stored(&[
+        "RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|0.5|mL^mL^UCUM||||Ward 3^^^Synthetic clinic&2.999.7&ISO^^^^^1 Test Street^^Test City^^00000^MA",
+    ])
+    .await?;
+    let place = element(&composition, "openEHR-EHR-CLUSTER.organisation.v1")?;
+    assert_eq!(
+        "Synthetic clinic, Ward 3",
+        text(place, "at0001", "/value/value")?
+    );
+    let address = element(place, "openEHR-EHR-CLUSTER.address.v1")?;
+    for (node, wanted) in [
+        ("at0001", "1 Test Street"),
+        ("at0002", "Test City"),
+        ("at0005", "00000"),
+        ("at0006", "MA"),
+    ] {
+        assert_eq!(wanted, text(address, node, "/value/value")?, "{node}");
+    }
+    Ok(())
+}

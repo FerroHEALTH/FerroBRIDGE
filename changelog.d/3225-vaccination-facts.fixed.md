@@ -1,1 +1,2 @@
+- A vaccination of an HL7 v2 message keeps where it was given (RXA-11), with the country.
 - A vaccination keeps its batch, its dose number and, when it was not given, the reason: over FHIR in and out, in the patient summary and in the European vaccination record.
