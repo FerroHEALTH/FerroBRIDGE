@@ -895,7 +895,7 @@ The patient summary, `Patient/[id]/$summary`.
 
 | Key | Type | Default | Environment variable | Description |
 |---|---|---|---|---|
-| `enabled` | boolean | `false` | `FERROBRIDGE__FACADE__SUMMARY__ENABLED` | Whether `Patient/[id]/$summary` is served. |
+| `enabled` | boolean | `false` | `FERROBRIDGE__FACADE__SUMMARY__ENABLED` | Whether `Patient/[id]/$summary` and `Patient/$summary` are served. |
 | `operator` | string | `""` | `FERROBRIDGE__FACADE__SUMMARY__OPERATOR` | The name of the organisation that operates this server, which each document names as an author. |
 
 ## `[fhir_outbound]`

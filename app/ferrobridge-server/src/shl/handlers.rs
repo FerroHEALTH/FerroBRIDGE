@@ -50,6 +50,7 @@ use crate::facade::outcome::IssueType;
 use crate::facade::reply;
 use crate::facade::reply::Refusal;
 use crate::facade::summary;
+use crate::identity::subject::Subject;
 
 /// The `contentType` of a FHIR file and its JWE's `cty`: "Servers SHOULD
 /// populate the `fhirVersion` parameter" (`links-specification`).
@@ -268,7 +269,14 @@ async fn created(
         None => summary::default_profile(),
     };
     let place = links.reserve().await.map_err(|error| unrecorded(&error))?;
-    let document = summary::document(&links.facade, access, &owner, headers, requested).await?;
+    let document = summary::document(
+        &links.facade,
+        access,
+        &Subject::Patient(owner.clone()),
+        headers,
+        requested,
+    )
+    .await?;
     let plaintext = serde_json::to_vec(&document).map_err(|_error| unsealed())?;
     let key = seal::LinkKey::generate().map_err(|_error| unsealed())?;
     let jwe = key
