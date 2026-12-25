@@ -9,13 +9,14 @@ use std::sync::Arc;
 
 use hl7v2_types::model::Max;
 
-use crate::map::maps::{Map, Origin};
+use crate::map::maps::{Map, Maps, Origin};
 use crate::map::notation::Target;
 use crate::map::run::segment::row_ref;
+use crate::map::run::text;
 use crate::map::run::{Base, Identity, Run, Scope, Visit, placed};
 use crate::map::single::SegmentError;
 use crate::map::{MapError, Outcome};
-use crate::parse::{Item, Location};
+use crate::parse::{Item, Location, Segment};
 
 impl<'a> Run<'a> {
     /// Records that the run applied `map`, and counts it as
@@ -85,7 +86,11 @@ impl<'a> Run<'a> {
                 .last()
                 .and_then(|step| step.reference.as_ref())
                 .map_or(head.name.as_str(), |reference| reference.resource.as_str());
-            let segment_map = match self.corpus.find("segment", segment.id(), target_type) {
+            let found = match spread_map(self.corpus, segment, target_type) {
+                Some(map) => Ok(map),
+                None => self.corpus.find("segment", segment.id(), target_type),
+            };
+            let segment_map = match found {
                 Ok(found) => found,
                 Err(candidates) => {
                     self.outcomes.push(Outcome::NoSegmentMap {
@@ -286,4 +291,30 @@ pub(super) const fn repeats(max: Max) -> bool {
         Max::Unbounded => true,
         Max::Bounded(bound) => bound > 1,
     }
+}
+
+/// The map that spreads an OBX with several values over the components of an
+/// Observation, for a segment that has them.
+///
+/// The guide's message maps have two rows for an OBX, one for a single value
+/// and one for several (`OBX-5 LST.count`), and name the map of neither. The
+/// lines of a text are one value ([`text::is_lined`]), and `NA` repeats by its
+/// own type (`segment-obx-to-observation`).
+fn spread_map<'m>(corpus: &'m Maps, segment: &Segment, target_type: &str) -> Option<&'m Map> {
+    let kind = segment.text(2).unwrap_or_default();
+    let several = segment.id() == "OBX"
+        && target_type == "Observation"
+        && kind != "NA"
+        && !text::is_lined(kind)
+        && segment.field(5).is_some_and(|field| {
+            field
+                .repetitions()
+                .iter()
+                .filter(|one| one.is_valued())
+                .count()
+                > 1
+        });
+    several
+        .then(|| corpus.get("segment-obx-component-to-observation"))
+        .flatten()
 }

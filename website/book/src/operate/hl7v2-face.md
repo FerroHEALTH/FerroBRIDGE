@@ -734,6 +734,31 @@ Those versions did not read MSH-11 either and kept no trace of it, so only the
 sender's own list can tell which of its earlier messages were tests or quality
 controls.
 
+### Results of several lines
+
+A text result can have many lines, as a microbiology or radiology report does.
+HL7 v2 repeats OBX-5 for each line of a `TX`, and an `FT` holds commands such as
+`\.br\` and ends a line at the separator `^`. The face writes them as one text with
+line breaks, in the order of the message and with the empty lines. openEHR keeps
+such a text in one `DV_TEXT`: a list of texts for it (`DV_PARAGRAPH`) is deprecated
+(RM 1.1.0, Data Types §5.1.2). Indents and highlights carry no text and are left
+out.
+
+A `^` or `&` that the sender did not escape stays in a text, so
+`No growth & see note` is kept whole. This also holds for a note (NTE-3) and for
+the name of a code. A result of another type with a part that has no place, such
+as a number of two parts, refuses the message at its OBX-5. The face also holds
+every text it copies, of any field, against the words the sender wrote, and
+refuses the message when one is missing.
+
+A sender that writes each line in an OBX of its own sends as many results, and
+each is stored as one.
+
+An OBX-5 that repeats a coded answer (`CE`, `CWE`) becomes one Observation with a
+component for each answer, and the laboratory mapping FerroBRIDGE ships stores each
+of them. With a mapping of your own that stores values and reads no
+components, such a message is refused and nothing of it is stored.
+
 ### Corrected and withdrawn results
 
 HL7 v2 corrects a result by sending it again (HL7 v2.5.1 §7.4.2.11, OBX-11).
