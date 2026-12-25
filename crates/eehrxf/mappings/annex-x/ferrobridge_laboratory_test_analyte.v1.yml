@@ -242,14 +242,21 @@ mappings:
       operator: "empty"
     followedBy:
       mappings:
-        - name: "words"
+        - name: "withoutHigh"
           with:
-            fhir: "text"
-            openehr: "items[at0003]"
+            fhir: "$fhirRoot"
+            openehr: "$openehrRoot"
+            type: "NONE"
           fhirCondition:
-            targetRoot: "$resource.referenceRange"
+            targetRoot: "$fhirRoot"
             targetAttribute: "high"
             operator: "empty"
+          followedBy:
+            mappings:
+              - name: "words"
+                with:
+                  fhir: "text"
+                  openehr: "items[at0003]"
 
   - name: "testmethod"
     with:

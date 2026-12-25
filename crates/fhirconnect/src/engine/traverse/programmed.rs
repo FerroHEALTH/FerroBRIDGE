@@ -105,8 +105,15 @@ impl<T: Table + ?Sized> Run<'_, T> {
             entries.extend(self.fhir_element(mapping, target, input)?);
         }
         for binding in &bindings {
+            let members = self.seams.functions().reads(code);
             for input in inputs {
-                self.arrives(mapping.name(), Some(target), (input, &binding.elements));
+                if members.is_empty() {
+                    self.arrives(mapping.name(), Some(target), (input, &binding.elements));
+                }
+                for member in members {
+                    self.arrives(mapping.name(), Some(target), (input, &binding.elements));
+                    self.arrivals.narrow(member);
+                }
             }
             let entries = Value::Array(entries.clone());
             self.programmed_in(mapping, code, ports, &entries, binding)?;

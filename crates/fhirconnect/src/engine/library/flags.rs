@@ -7,8 +7,7 @@
 //! v2.5.1 §7.4.2.8, R4 `Observation.interpretation` 0..*), and
 //! `openEHR-EHR-CLUSTER.laboratory_test_analyte.v1` `at0004` holds one text or
 //! code. One concept converts through the engine's own cell. Several stand in
-//! one `DV_TEXT`, a line each in the order sent, with a `TERM_MAPPING` for each
-//! code. The text says more than any one of the codes, so each mapping's `match`
+//! one `DV_TEXT` in the order sent, with a `TERM_MAPPING` for each code. The text says more than any one of the codes, so each mapping's `match`
 //! is `>`, "the mapping is to a broader term" (openEHR RM 1.1.0 data types,
 //! `TERM_MAPPING`). Coming out, each code is a concept of its own again. No
 //! specification defines the function: our own design.
@@ -77,12 +76,19 @@ pub fn to_openehr(element: &Value) -> Result<Ports, MappingCodeError> {
         .map_or_default(|text| Ports::new().with(SELF_PORT, datum(DV_TEXT, &DvText::DvText(text)))))
 }
 
-/// Returns the one text of `texts`, each a line of it.
+/// Returns the one text of `texts`.
+///
+/// Each is a line of it when each has one code, so a line and the code at its
+/// place belong together. Otherwise the words stand on one line, since nothing
+/// would say which of them a code belongs to.
 fn joined(texts: Vec<DvTextData>) -> DvTextData {
+    let paired = texts.iter().all(|text| {
+        !text.value.contains('\n') && text.mappings.as_ref().is_some_and(|codes| codes.len() == 1)
+    });
     let mut lines = Vec::with_capacity(texts.len());
     let mut mappings = Vec::new();
     for text in texts {
-        lines.push(text.value);
+        lines.push(text.value.replace('\n', " "));
         mappings.extend(
             text.mappings
                 .into_iter()
@@ -94,7 +100,7 @@ fn joined(texts: Vec<DvTextData>) -> DvTextData {
         );
     }
     DvTextData {
-        value: lines.join("\n"),
+        value: lines.join(if paired { "\n" } else { "; " }),
         hyperlink: None,
         formatting: None,
         mappings: NonEmptyVec::new(mappings).ok(),
@@ -106,8 +112,9 @@ fn joined(texts: Vec<DvTextData>) -> DvTextData {
 /// Reads the text back as the concepts it was written from: one for each code
 /// it maps to as a broader term, or the text as one concept.
 ///
-/// A line belongs to a code where the text has as many lines as codes.
-/// Otherwise the whole text is a concept beside them, so none of it is lost.
+/// A line belongs to the code at its place where the text has several lines and
+/// as many codes, as [`to_openehr`] writes them. Otherwise the whole text is a
+/// concept beside the codes, so no code gets the words of another.
 ///
 /// # Errors
 ///
@@ -154,7 +161,7 @@ pub fn to_fhir(ports: &Ports) -> Result<Option<Value>, MappingCodeError> {
 fn separate(text: &str, codes: &[&TermMapping]) -> Result<Vec<CodeableConcept>, MappingCodeError> {
     let lines: Vec<&str> = text.split('\n').collect();
     let named = |text: &str| Some(primitives::String::from(text));
-    let paired = lines.len() == codes.len();
+    let paired = codes.len() > 1 && lines.len() == codes.len();
     let mut concepts = Vec::with_capacity(codes.len().saturating_add(1));
     if !paired {
         concepts.push(CodeableConcept {

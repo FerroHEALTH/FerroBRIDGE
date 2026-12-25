@@ -17,6 +17,8 @@ use ferrobridge_server::mappings;
 use ferrobridge_server::mappings::Selection;
 use ferrobridge_server::mappings::shipped::Shipped;
 use ferrobridge_server::mappings::tree::Tree;
+use fhirconnect::engine::library::Library;
+use fhirconnect::engine::traverse::functions::MappingFunctions as _;
 use fhirconnect::model::ast::keyword::DataType;
 use fhirconnect::resolve::program::mapping::Derived;
 use fhirconnect::resolve::program::mapping::Mapping;
@@ -104,7 +106,7 @@ fn narrows(context: &str, mappings: &[Mapping], bound: &Bound, found: &mut BTree
                         && !matches!(mapping.derived(), Some(Derived::Anchor))
                         && mapping.fhir().is_some())
             }
-            Method::Programmed { .. } => true,
+            Method::Programmed { code, .. } => !Library.takes_whole_list(code),
             Method::Slot { mappings, .. }
             | Method::SlotContext { mappings, .. }
             | Method::Reference { mappings, .. } => {

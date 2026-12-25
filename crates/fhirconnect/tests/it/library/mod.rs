@@ -24,6 +24,7 @@ mod flags;
 mod joined;
 mod range;
 mod ratio;
+mod steps;
 
 /// The name of the administration duration function.
 const DURATION: &str = "dosageDurationToAdministrationDuration";
@@ -126,6 +127,7 @@ fn the_library_registers_each_function_with_its_ports() {
         [
             DURATION,
             "dosageQuantityToRange",
+            "dosageTexts",
             "ehrStatusAddExternalREF",
             "joinedConcepts",
             "joinedTexts",

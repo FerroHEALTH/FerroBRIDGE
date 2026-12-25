@@ -126,6 +126,18 @@ impl Arrivals {
         ));
     }
 
+    /// Says that the element named last is the member `member` of it alone.
+    pub(super) fn narrow(&mut self, member: &str) {
+        if let Some((_, arrival)) = self.read.last_mut()
+            && let Some(path) = arrival
+                .location
+                .fhir()
+                .map(|path| format!("{path}.{member}"))
+        {
+            arrival.location = arrival.location.clone().with_fhir(path);
+        }
+    }
+
     /// Says that what is stored next comes from none of the elements named.
     pub(super) fn end(&mut self) {
         self.now.clear();

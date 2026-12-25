@@ -189,6 +189,14 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
         false
     }
 
+    /// Returns the members of each entry of the list a whole-list function
+    /// reads, none when it reads the entry itself. The run then says of those
+    /// members alone that they reached the composition, so any other is still
+    /// named as left out.
+    fn reads(&self, _code: &str) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Runs a function that writes the subject reference of the EHR over the
     /// FHIR element the mapping's `with.fhir` names.
     ///

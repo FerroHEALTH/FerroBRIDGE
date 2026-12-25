@@ -126,9 +126,9 @@ mappings:
         - name: "directions"
           unidirectional: "fhir->openehr"
           with:
-            fhir: "dosage.text"
+            fhir: "dosage"
             openehr: "description[at0002]/items[at0009]"
-          mappingCode: "joinedTexts"
+          mappingCode: "dosageTexts"
 
         - name: "dosage"
           with:

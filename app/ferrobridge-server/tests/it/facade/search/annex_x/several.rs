@@ -42,15 +42,15 @@ fn with(name: &str, elements: &[(&str, serde_json::Value)]) -> Result<Group, Box
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 async fn a_course_that_is_reduced_keeps_every_step() -> Result<(), Box<dyn Error>> {
-    // R4 dosage.html, Dosage.sequence: "take one tablet daily and from ... take
-    // two tablets daily", each an entry of `dosage`.
+    // R4 dosage-definitions.html, Dosage.sequence: "the order in which the dosage
+    // instructions should be applied", whatever place each has in the list.
     let group = with(
         "EHDSMedicationUse",
         &[(
             "dosage",
             serde_json::json!([
-                { "sequence": 1, "text": "40 mg once a day for 5 days" },
-                { "sequence": 2, "text": "then 20 mg once a day" }
+                { "sequence": 2, "text": "then 20 mg once a day" },
+                { "sequence": 1, "text": "40 mg once a day for 5 days" }
             ]),
         )],
     )?;
@@ -246,6 +246,111 @@ async fn two_ranges_that_name_nobody_are_refused_and_never_made_one() -> Result<
             Err(fhirconnect::engine::traverse::error::EngineError::SeveralInOne { .. })
         ),
         "{built:?}"
+    );
+    Ok(())
+}
+
+/// What the write of `resource` under `context` says it would lose, or the
+/// refusal of the engine.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn lost(context: &str, resource: serde_json::Value) -> Result<Vec<String>, Box<dyn Error>> {
+    let harness = super::annex_x().await?;
+    let loaded = harness
+        .facade
+        .programs()
+        .by_context(context)
+        .cloned()
+        .ok_or("the context compiled")?;
+    let document: fhir_types::codec::Value = serde_json::from_value(resource)?;
+    let built = ferrobridge_server::facade::engine::inbound(
+        loaded.program(),
+        loaded.index(),
+        &document,
+        "2026-09-15T09:00:00Z",
+        &super::settings(),
+        &fhirconnect::engine::terminology::NoTerminology,
+        &fhirconnect::engine::demographics::IssuerDemographics::new(crate::facade::BASE_URL)?,
+    )?;
+    let missing = fhirconnect::engine::kept::missing(
+        loaded.program(),
+        &document,
+        (built.arrived(), built.displaced()),
+    );
+    Ok(missing
+        .iter()
+        .filter(|missing| missing.weight() == fhirconnect::engine::kept::Weight::Meaning)
+        .map(|missing| missing.path().to_owned())
+        .collect())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_range_that_loses_for_whom_it_is_refuses_the_write() -> Result<(), Box<dyn Error>> {
+    let normal = serde_json::json!({"coding": [{
+        "system": "http://terminology.hl7.org/CodeSystem/referencerange-meaning", "code": "normal"
+    }], "text": "Normal Range"});
+    let women = serde_json::json!([{ "text": "Women" }]);
+    let age = serde_json::json!({ "low": {
+        "value": 18, "unit": "a", "system": "http://unitsofmeasure.org", "code": "a"
+    }});
+    for (range, element) in [
+        (
+            serde_json::json!({ "high": bound(200), "type": normal, "appliesTo": women }),
+            "referenceRange[0].appliesTo",
+        ),
+        (
+            serde_json::json!({
+                "high": bound(200), "appliesTo": women, "age": age, "text": "Women from 18"
+            }),
+            "referenceRange[0].age",
+        ),
+    ] {
+        let group = result_with(&[("referenceRange", serde_json::json!([range]))])?;
+        let found = lost(group.context, group.resource).await?;
+        assert!(
+            found.iter().any(|path| path.contains(element)),
+            "{element} is named: {found:?}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn the_words_of_a_range_without_limits_are_kept_beside_one_with_limits()
+-> Result<(), Box<dyn Error>> {
+    let group = result_with(&[(
+        "referenceRange",
+        serde_json::json!([
+            { "low": bound(120), "high": bound(200), "text": "120 to 200" },
+            { "text": "Lower after a meal" }
+        ]),
+    )])?;
+    let harness = super::annex_x().await?;
+    let composition = super::composition_of(&harness, &group);
+    let analyte = super::node_of(&composition, group.archetype).ok_or("the analyte is written")?;
+    let comments: Vec<&str> = analyte["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| item["archetype_node_id"] == "at0003")
+        .filter_map(|item| item["value"]["value"].as_str())
+        .collect();
+    assert_eq!(vec!["Lower after a meal"], comments, "{analyte}");
+    let value = quantity(&group).await?;
+    assert_eq!(
+        Some(200.0),
+        value["normal_range"]["upper"]["magnitude"].as_f64(),
+        "{value}"
     );
     Ok(())
 }

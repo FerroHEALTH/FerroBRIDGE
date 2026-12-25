@@ -86,11 +86,43 @@ fn a_flag_with_no_code_stays_in_the_words() -> Result<(), Box<dyn Error>> {
     let back = Library.to_fhir(JOINED, &ports)?;
     assert_eq!(
         Some(element(serde_json::json!([
-            {"text": "Critically high\nCheck again"},
+            {"text": "Critically high; Check again"},
             {"coding": [{"system": FLAGS, "code": "HH"}]}
         ]))),
         back,
         "no flag is lost"
+    );
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_code_never_gets_the_words_of_another_flag() -> Result<(), Box<dyn Error>> {
+    // Two codes of one flag beside a flag with none: as many flags as codes.
+    let sent = serde_json::json!([
+        {
+            "coding": [
+                {"system": FLAGS, "code": "HH"},
+                {"system": "http://example.org/fhir/sid/ferrobridge-flags", "code": "PANIC"}
+            ],
+            "text": "Critically high"
+        },
+        {"text": "Rising"}
+    ]);
+    let ports = Library.to_openehr(JOINED, &element(sent))?;
+    let back = Library.to_fhir(JOINED, &ports)?;
+    assert_eq!(
+        Some(element(serde_json::json!([
+            {"text": "Critically high; Rising"},
+            {"coding": [{"system": FLAGS, "code": "HH"}]},
+            {"coding": [{
+                "system": "http://example.org/fhir/sid/ferrobridge-flags", "code": "PANIC"
+            }]}
+        ]))),
+        back
     );
     Ok(())
 }

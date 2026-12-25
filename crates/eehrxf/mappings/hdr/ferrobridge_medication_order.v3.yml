@@ -84,9 +84,9 @@ mappings:
         - name: "everyDirection"
           unidirectional: "fhir->openehr"
           with:
-            fhir: "dosageInstruction.text"
+            fhir: "dosageInstruction"
             openehr: "description[at0002]/items[at0009]"
-          mappingCode: "joinedTexts"
+          mappingCode: "dosageTexts"
 
         # NOTE: FHIRconnect recurrence/PopulatingAnEntry.adoc: the dosage anchors its children, so
         # the directions, the route and the start fill one R4 Dosage.

@@ -101,6 +101,14 @@ const APART: [&str; 8] = [
     "patient",
 ];
 
+/// The range a result is read against.
+const REFERENCE_RANGE: &str = "referenceRange";
+
+/// The members of a range that say what it is a range of. A range whose limits
+/// are kept without one of them reads as another range: that of women as the
+/// normal one.
+const FOR_WHOM: [&str; 3] = ["type", "appliesTo", "age"];
+
 /// What the loss of an element means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Weight {
@@ -351,7 +359,18 @@ impl Walk<'_> {
         }
         if let Kind::Complex(name) = member.kind {
             if let Value::Object(members) = value {
+                let start = found.len();
                 self.members(members, name, path, found);
+                if reached && member.field.name == REFERENCE_RANGE {
+                    for missing in found.iter_mut().skip(start) {
+                        if FOR_WHOM
+                            .iter()
+                            .any(|name| covers(&format!("{path}.{name}"), &missing.path))
+                        {
+                            missing.weight = Weight::Meaning;
+                        }
+                    }
+                }
             }
             return;
         }

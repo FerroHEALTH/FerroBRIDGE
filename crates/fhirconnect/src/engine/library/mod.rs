@@ -25,6 +25,7 @@ pub mod flags;
 pub mod joined;
 pub mod range;
 pub mod ratio;
+pub mod steps;
 pub mod timing;
 
 use fhir_types::codec::Json;
@@ -78,6 +79,8 @@ struct Function {
     subject: Option<ToSubject>,
     /// Whether the function takes every entry of the FHIR list at once.
     whole_list: bool,
+    /// The members of each entry it reads, none for the entry itself.
+    reads: &'static [&'static str],
 }
 
 /// Every function the library registers, by name.
@@ -90,6 +93,7 @@ const FUNCTIONS: &[Function] = &[
         to_openehr: dosage::administration_duration_to_openehr,
         subject: None,
         whole_list: false,
+        reads: &[],
     },
     Function {
         code: timing::NON_DAILY,
@@ -99,6 +103,7 @@ const FUNCTIONS: &[Function] = &[
         to_openehr: timing::non_daily_to_openehr,
         subject: None,
         whole_list: false,
+        reads: &[],
     },
     Function {
         code: daily::DAILY,
@@ -108,6 +113,7 @@ const FUNCTIONS: &[Function] = &[
         to_openehr: daily::to_openehr,
         subject: None,
         whole_list: false,
+        reads: &[],
     },
     Function {
         code: range::DOSE_RANGE,
@@ -117,6 +123,7 @@ const FUNCTIONS: &[Function] = &[
         to_openehr: range::dose_range_to_openehr,
         subject: None,
         whole_list: false,
+        reads: &[],
     },
     Function {
         code: range::RANGE_TEXT,
@@ -126,6 +133,7 @@ const FUNCTIONS: &[Function] = &[
         to_openehr: range::range_text_to_openehr,
         subject: None,
         whole_list: false,
+        reads: &[],
     },
     Function {
         code: ratio::DOSAGE_RATE,
@@ -135,6 +143,7 @@ const FUNCTIONS: &[Function] = &[
         to_openehr: |element| ratio::to_openehr(ratio::DOSAGE_RATE, element),
         subject: None,
         whole_list: false,
+        reads: &[],
     },
     Function {
         code: ratio::ACTION_RATE,
@@ -144,6 +153,7 @@ const FUNCTIONS: &[Function] = &[
         to_openehr: |element| ratio::to_openehr(ratio::ACTION_RATE, element),
         subject: None,
         whole_list: false,
+        reads: &[],
     },
     Function {
         code: ehr_status::EXTERNAL_REF,
@@ -153,6 +163,7 @@ const FUNCTIONS: &[Function] = &[
         to_openehr: ehr_status::to_openehr,
         subject: Some(ehr_status::to_subject),
         whole_list: false,
+        reads: &[],
     },
     Function {
         code: flags::JOINED_CONCEPTS,
@@ -162,6 +173,17 @@ const FUNCTIONS: &[Function] = &[
         to_openehr: flags::to_openehr,
         subject: None,
         whole_list: true,
+        reads: &[],
+    },
+    Function {
+        code: steps::DOSAGE_TEXTS,
+        ports: joined::PORTS,
+        repeating: &[],
+        to_fhir: steps::to_fhir,
+        to_openehr: steps::to_openehr,
+        subject: None,
+        whole_list: true,
+        reads: steps::READS,
     },
     Function {
         code: joined::JOINED_TEXTS,
@@ -171,6 +193,7 @@ const FUNCTIONS: &[Function] = &[
         to_openehr: joined::to_openehr,
         subject: None,
         whole_list: true,
+        reads: &[],
     },
 ];
 
@@ -232,6 +255,10 @@ impl MappingFunctions for Library {
 
     fn takes_whole_list(&self, code: &str) -> bool {
         function(code).is_ok_and(|function| function.whole_list)
+    }
+
+    fn reads(&self, code: &str) -> &'static [&'static str] {
+        function(code).map_or(&[], |function| function.reads)
     }
 
     fn to_subject(
