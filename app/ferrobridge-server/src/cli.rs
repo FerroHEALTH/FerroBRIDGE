@@ -221,13 +221,7 @@ mod tests {
 
     #[test]
     fn every_documented_subcommand_parses() {
-        let cases: [(&[&str], Command); 11] = [
-            (
-                &["ferrobridge", "check"],
-                Command::Check {
-                    format: ReportFormat::Text,
-                },
-            ),
+        let cases: [(&[&str], Command); 10] = [
             (&["ferrobridge", "serve"], Command::Common(Common::Serve)),
             (
                 &["ferrobridge", "etl", "run"],
@@ -326,6 +320,20 @@ mod tests {
             let cli = Cli::try_parse_from(argv).expect("the subcommand parses");
             assert_eq!(expected, cli.command, "{argv:?}");
             assert_eq!(None, cli.config.config, "no --config was given");
+        }
+    }
+
+    #[test]
+    fn the_check_of_the_set_up_writes_text_unless_told_otherwise() {
+        for (argv, format) in [
+            (["ferrobridge", "check"].as_slice(), ReportFormat::Text),
+            (
+                ["ferrobridge", "check", "--format", "json"].as_slice(),
+                ReportFormat::Json,
+            ),
+        ] {
+            let cli = Cli::try_parse_from(argv).expect("the subcommand parses");
+            assert_eq!(Command::Check { format }, cli.command);
         }
     }
 

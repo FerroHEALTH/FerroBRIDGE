@@ -364,10 +364,7 @@ impl Job {
                 };
                 match jobs::cdm_init_command(&cdm, with_constraints).await {
                     Ok(()) => ExitCode::SUCCESS,
-                    Err(error) => {
-                        tracing::error!(error = format!("{error:#}"), "cdm init failed");
-                        ExitCode::FAILURE
-                    }
+                    Err(error) => failed("cdm init", &error),
                 }
             }
             Job::VocabLoad { directory, schema } => {
@@ -377,10 +374,7 @@ impl Job {
                 };
                 match jobs::vocab_load_command(&cdm, &directory, &schema).await {
                     Ok(()) => ExitCode::SUCCESS,
-                    Err(error) => {
-                        tracing::error!(error = format!("{error:#}"), "vocab load failed");
-                        ExitCode::FAILURE
-                    }
+                    Err(error) => failed("vocab load", &error),
                 }
             }
             Job::EtlRun(options) => {
@@ -390,10 +384,7 @@ impl Job {
                 }
                 match jobs::etl_run_command(&settings, &options).await {
                     Ok(()) => ExitCode::SUCCESS,
-                    Err(error) => {
-                        tracing::error!(error = format!("{error:#}"), "etl run failed");
-                        ExitCode::FAILURE
-                    }
+                    Err(error) => failed("etl run", &error),
                 }
             }
             Job::DqCheck { format } => {
@@ -417,10 +408,7 @@ impl Job {
                 }
                 match jobs::etl_fhir_command(&settings, &input, extracted).await {
                     Ok(()) => ExitCode::SUCCESS,
-                    Err(error) => {
-                        tracing::error!(error = format!("{error:#}"), "etl fhir failed");
-                        ExitCode::FAILURE
-                    }
+                    Err(error) => failed("etl fhir", &error),
                 }
             }
             Job::MappingCheck { format, vocabulary } => {
@@ -439,6 +427,12 @@ impl Job {
             }
         }
     }
+}
+
+/// Logs why the job called `job` failed and returns its exit code.
+fn failed(job: &str, error: &anyhow::Error) -> ExitCode {
+    tracing::error!(error = format!("{error:#}"), "{job} failed");
+    ExitCode::FAILURE
 }
 
 /// The jobs the binary runs today.
