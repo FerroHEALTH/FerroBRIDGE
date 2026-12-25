@@ -30,6 +30,21 @@ fn query_of(
     })
 }
 
+/// Refuses an empty `vocabulary` and one wider than OMOP CDM v5.4
+/// `VOCABULARY.vocabulary_id`, naming the setting `key` answers.
+fn checked_vocabulary(key: impl FnOnce() -> String, vocabulary: &str) -> Result<(), Error> {
+    if vocabulary.is_empty() {
+        return Err(Error::Missing { key: key() });
+    }
+    omop_cdm::vocabulary::VocabularyId::new(vocabulary)
+        .map(drop)
+        .map_err(|source| Error::AliasVocabulary {
+            key: key(),
+            value: vocabulary.to_owned(),
+            source,
+        })
+}
+
 /// Returns the engine's vocabulary aliases with every alias `aliases` names
 /// added over them, refusing an empty terminology id, an empty vocabulary and
 /// a vocabulary wider than OMOP CDM v5.4 `VOCABULARY.vocabulary_id`.
@@ -45,17 +60,10 @@ fn resolve_aliases(aliases: &BTreeMap<String, String>) -> Result<VocabularyAlias
                 key: String::from("etl.vocabulary_aliases"),
             });
         }
-        let key = format!("etl.vocabulary_aliases.\"{terminology}\"");
-        if vocabulary.is_empty() {
-            return Err(Error::Missing { key });
-        }
-        if let Err(source) = omop_cdm::vocabulary::VocabularyId::new(vocabulary.as_str()) {
-            return Err(Error::AliasVocabulary {
-                key,
-                value: vocabulary.clone(),
-                source,
-            });
-        }
+        checked_vocabulary(
+            || format!("etl.vocabulary_aliases.\"{terminology}\""),
+            vocabulary,
+        )?;
         table = table.with(terminology.as_str(), vocabulary.as_str());
     }
     Ok(table)
@@ -74,17 +82,7 @@ fn resolve_systems(stated: &BTreeMap<String, Vec<String>>) -> Result<Systems, Er
         }
         systems = systems.without(system);
         for vocabulary in vocabularies {
-            let key = format!("etl.code_systems.\"{system}\"");
-            if vocabulary.is_empty() {
-                return Err(Error::Missing { key });
-            }
-            if let Err(source) = omop_cdm::vocabulary::VocabularyId::new(vocabulary.as_str()) {
-                return Err(Error::AliasVocabulary {
-                    key,
-                    value: vocabulary.clone(),
-                    source,
-                });
-            }
+            checked_vocabulary(|| format!("etl.code_systems.\"{system}\""), vocabulary)?;
             systems = systems.with(system, vocabulary);
         }
     }
