@@ -41,6 +41,19 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// Returns the scope of the whole segment of `visit`, which stands at `at`.
+    fn scope_of(&self, visit: &Visit<'a>, at: &Location) -> Scope<'a> {
+        Scope {
+            parsed: self.parsed,
+            index: visit.index,
+            definition: visit.definition,
+            chain: Arc::clone(&visit.chain),
+            at: at.clone(),
+            repetition: None,
+            datatype: None,
+        }
+    }
+
     /// Maps one placed segment through the message map rows naming it.
     pub(super) fn visit(&mut self, map: &'a Map, visit: &Visit<'a>) -> Result<(), MapError> {
         let at = self.parsed.location(visit.index);
@@ -49,15 +62,7 @@ impl<'a> Run<'a> {
             return Ok(());
         };
         self.applied(map, &at);
-        let scope = Scope {
-            parsed: self.parsed,
-            index: visit.index,
-            definition: visit.definition,
-            chain: Arc::clone(&visit.chain),
-            at: at.clone(),
-            repetition: None,
-            datatype: None,
-        };
+        let scope = self.scope_of(visit, &at);
         let Some(segment) = scope.segment() else {
             return Ok(());
         };
