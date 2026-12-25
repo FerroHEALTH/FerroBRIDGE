@@ -40,7 +40,7 @@ fn every_shipped_adl2_template_builds_and_is_specialised() -> Result<(), Box<dyn
         "openEHR-EHR-COMPOSITION.ferrobridge_ehds_administration.v1.0.0",
         "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.0.0",
         "openEHR-EHR-COMPOSITION.ferrobridge_imaging_report.v1.0.0",
-        "openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.0.0",
+        "openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.1.0",
         "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0",
         "openEHR-EHR-COMPOSITION.ferrobridge_test_report.v1.0.0",
     ] {

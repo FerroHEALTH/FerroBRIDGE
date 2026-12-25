@@ -111,6 +111,36 @@ mappings:
                   fhir: "route"
                   openehr: "../../items[at0091]"
 
+              # The maximum dose is the order's, so each dosage states it.
+              - name: "maximumDose"
+                with:
+                  fhir: "maxDosePerPeriod"
+                  openehr: "../../items[at0062]/items[at0051]"
+                mappingCode: "maxDosePerPeriodToMaximumDose"
+
+        # NOTE: CKM INSTRUCTION.medication_order.v3 at0009 is the "Complete narrative description
+        # about how the ordered item is to be used". R4 has a text on each dosage alone, so the
+        # narrative is that text where the order has no structured direction, and a note beside one.
+        - name: "overallDirections"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "dosageInstruction.text"
+            openehr: "description[at0002]/items[at0009]"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "activities[at0001]/description[at0002]/items[openEHR-EHR-CLUSTER.therapeutic_direction.v1]"
+            operator: "empty"
+
+        - name: "overallDirectionsBeside"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "note.text"
+            openehr: "description[at0002]/items[at0009]"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "activities[at0001]/description[at0002]/items[openEHR-EHR-CLUSTER.therapeutic_direction.v1]"
+            operator: "not empty"
+
         - name: "validityStart"
           with:
             fhir: "dispenseRequest.validityPeriod.start"

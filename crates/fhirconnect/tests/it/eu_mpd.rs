@@ -21,6 +21,7 @@ use ferrobridge_testkit::fixtures::FERROBRIDGE_MEDICATION_TEMPLATE_ID;
 use fhir_types::codec::Value;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::context::CallContext;
+use fhirconnect::engine::library::Library;
 use fhirconnect::engine::seam::BundleReferences;
 use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
@@ -28,7 +29,6 @@ use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::engine::traverse::to_fhir;
 use fhirconnect::engine::traverse::to_openehr;
 use fhirconnect::model::load::load_set;
-use fhirconnect::model::semantic::StaticMappingCodes;
 use fhirconnect::operations::contract::CompositionPayload;
 use fhirconnect::operations::contract::ToFhirRequest;
 use fhirconnect::operations::error::OperationError;
@@ -56,6 +56,7 @@ const PROJECT: &[&str] = &[
     "ferrobridge_medication_order.v3.yml",
     "ferrobridge_medication.v2.yml",
     "ferrobridge_dosage.v2.yml",
+    "ferrobridge_timing_daily.v1.yml",
     "ferrobridge_eu_mpd_request.yml",
     "ferrobridge_eu_mpd_medication.yml",
     "ferrobridge_eu_mpd_dispense.context.yml",
@@ -64,7 +65,7 @@ const PROJECT: &[&str] = &[
 ];
 
 /// The request context this crate authored.
-const REQUEST: &str = "ferrobridge_eu_mpd_request.context";
+pub(crate) const REQUEST: &str = "ferrobridge_eu_mpd_request.context";
 
 /// The dispense context this crate authored.
 const DISPENSE: &str = "ferrobridge_eu_mpd_dispense.context";
@@ -117,20 +118,19 @@ fn a_node_under_an_overlay_carries_the_published_archetype() -> Result<(), Box<d
 }
 
 /// Compiles the context `context` against the medication template.
-fn program(context: &str) -> Result<(Arc<Program>, WebTemplateIndex), Box<dyn Error>> {
+pub(crate) fn program(context: &str) -> Result<(Arc<Program>, WebTemplateIndex), Box<dyn Error>> {
     let index = medication_template()?;
     let files: Vec<String> = PROJECT
         .iter()
         .map(|file| format!("{SHIPPED}/{PROJECT_DIR}/{file}"))
         .collect();
-    let set = load_set(files, &StaticMappingCodes::default())
-        .map_err(|diagnostics| render(&diagnostics))?;
+    let set = load_set(files, &Library).map_err(|diagnostics| render(&diagnostics))?;
     let program = compile(
         &set,
         &MappingName::new(context)?,
         &index,
         &SCHEMAS,
-        &StaticMappingCodes::default(),
+        &Library,
     )
     .map_err(|diagnostics| render(&diagnostics))?;
     Ok((program, index))
@@ -189,7 +189,7 @@ fn medication() -> serde_json::Value {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn request() -> serde_json::Value {
+pub(crate) fn request() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "MedicationRequest",
         "meta": {"profile": [MEDICATION_REQUEST_EU_MPD]},
@@ -256,9 +256,9 @@ fn request() -> serde_json::Value {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-struct Outbound {
+pub(crate) struct Outbound {
     /// The resource the context names.
-    resource: serde_json::Value,
+    pub(crate) resource: serde_json::Value,
     /// The resources it created.
     created: Vec<serde_json::Value>,
 }
@@ -269,7 +269,7 @@ struct Outbound {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn round_trip(
+pub(crate) fn round_trip(
     program: &Program,
     index: &WebTemplateIndex,
     input: serde_json::Value,
@@ -287,7 +287,9 @@ fn round_trip(
         &SCHEMAS,
         index,
         &Value::from_serde_json(input),
-        &Seams::default().with_references(&bundle),
+        &Seams::default()
+            .with_functions(&Library)
+            .with_references(&bundle),
         &laws::defaults(),
         &CallContext::new(),
     )?;
@@ -296,7 +298,7 @@ fn round_trip(
         &SCHEMAS,
         index,
         into.value(),
-        &Seams::default(),
+        &Seams::default().with_functions(&Library),
         &CallContext::new(),
     )?;
     let created = back
@@ -588,7 +590,9 @@ fn a_composition_without_the_start_archetype_maps_no_resource() -> Result<(), Bo
         &SCHEMAS,
         &index,
         &Value::from_serde_json(request()),
-        &Seams::default().with_references(&bundle),
+        &Seams::default()
+            .with_functions(&Library)
+            .with_references(&bundle),
         &laws::defaults(),
         &CallContext::new(),
     )?;
@@ -610,7 +614,7 @@ fn a_composition_without_the_start_archetype_maps_no_resource() -> Result<(), Bo
     let answer = run::to_fhir_with_warnings(
         &set,
         &SCHEMAS,
-        &Seams::default(),
+        &Seams::default().with_functions(&Library),
         &Settings::new("Device/ferrobridge", "2026-11-04T10:00:00Z"),
         &ToFhirRequest::new(CompositionPayload::parse(&composition.to_string())?),
     );

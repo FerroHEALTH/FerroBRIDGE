@@ -21,8 +21,10 @@ pub mod daily;
 pub mod dosage;
 pub mod duration;
 pub mod ehr_status;
+pub mod maximum;
 pub mod range;
 pub mod ratio;
+pub mod rhythm;
 pub mod timing;
 
 use fhir_types::codec::Json;
@@ -100,6 +102,30 @@ const FUNCTIONS: &[Function] = &[
         repeating: daily::REPEATING_PORTS,
         to_fhir: daily::to_fhir,
         to_openehr: daily::to_openehr,
+        subject: None,
+    },
+    Function {
+        code: rhythm::RHYTHM,
+        ports: rhythm::PORTS,
+        repeating: daily::REPEATING_PORTS,
+        to_fhir: rhythm::to_fhir,
+        to_openehr: rhythm::to_openehr,
+        subject: None,
+    },
+    Function {
+        code: rhythm::RHYTHM_OF_DOSAGE,
+        ports: rhythm::DOSAGE_PORTS,
+        repeating: &[],
+        to_fhir: rhythm::dosage_to_fhir,
+        to_openehr: rhythm::dosage_to_openehr,
+        subject: None,
+    },
+    Function {
+        code: maximum::MAXIMUM_DOSE,
+        ports: maximum::PORTS,
+        repeating: &[],
+        to_fhir: maximum::to_fhir,
+        to_openehr: maximum::to_openehr,
         subject: None,
     },
     Function {

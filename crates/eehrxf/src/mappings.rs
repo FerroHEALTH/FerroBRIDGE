@@ -317,6 +317,7 @@ pub const MPD: Project = Project {
         shipped!("mpd", "ferrobridge_medication_order.v3.yml"),
         shipped!("mpd", "ferrobridge_medication.v2.yml"),
         shipped!("mpd", "ferrobridge_dosage.v2.yml"),
+        shipped!("mpd", "ferrobridge_timing_daily.v1.yml"),
         shipped!("mpd", "ferrobridge_eu_mpd_request.yml"),
         shipped!("mpd", "ferrobridge_eu_mpd_medication.yml"),
         shipped!("mpd", "ferrobridge_eu_mpd_dispense.context.yml"),

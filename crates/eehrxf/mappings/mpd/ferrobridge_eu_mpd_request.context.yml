@@ -17,11 +17,12 @@ context:
     url: "http://hl7.eu/fhir/mpd/StructureDefinition/MedicationRequest-eu-mpd"
     version: "1.0.0"
   template:
-    id: "openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.0.0"
+    id: "openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.1.0"
   archetypes:
     - "INSTRUCTION.medication_order.v3"
     - "CLUSTER.medication.v2"
     - "CLUSTER.dosage.v2"
+    - "CLUSTER.timing_daily.v1"
   extensions:
     - "ferrobridge_eu_mpd_request"
     - "ferrobridge_eu_mpd_medication"

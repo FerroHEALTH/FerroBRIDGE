@@ -99,7 +99,10 @@ impl<'a> Compiler<'a> {
                 ports.push(Port::new(name, self.port_values(&target)).repeating());
                 continue;
             }
-            if target.occurrences().len() != anchor.occurrences().len() {
+            // NOTE: no specification governs this: our own design, a port may name a node above the
+            // anchor, which every instance of the anchor below it shares.
+            let above = anchor.occurrences().starts_with(target.occurrences());
+            if !above && target.occurrences().len() != anchor.occurrences().len() {
                 self.diagnostics.push(diagnostic(
                     file.file(),
                     owner,

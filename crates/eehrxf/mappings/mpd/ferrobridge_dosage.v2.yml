@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM CLUSTER.dosage.v2 (revision 2.0.3)
 # to a FHIR R4 Dosage. The library's dosage.v2.yml reads through mapping
-# codes this bridge does not carry, so this one is FerroBRIDGE's: the
-# sequence, the free-text instruction and the dose as a quantity.
+# codes under names of its own, so this one is FerroBRIDGE's: the sequence,
+# the free-text instruction, the dose as a quantity or a range, the rate and
+# the timing.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -29,7 +30,66 @@ mappings:
       fhir: "$fhirRoot.sequence"
       openehr: "$archetype/items[at0164]"
 
-  - name: "doseQuantity"
+  - name: "doseAndRate"
     with:
-      fhir: "$fhirRoot.doseAndRate.dose.as(Quantity)"
-      openehr: "$archetype/items[at0144]"
+      fhir: "$fhirRoot.doseAndRate"
+      openehr: "$archetype"
+    followedBy:
+      mappings:
+        - name: "doseQuantity"
+          with:
+            fhir: "dose.as(Quantity)"
+            openehr: "items[at0144]"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "items[at0144]"
+            operator: "type"
+            criteria: "DV_QUANTITY"
+
+        - name: "doseRange"
+          with:
+            fhir: "dose.as(Range)"
+            openehr: "items[at0144]"
+          mappingCode: "dosageQuantityToRange"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "items[at0144]"
+            operator: "type"
+            criteria: "DV_INTERVAL<DV_QUANTITY>"
+
+        - name: "rateQuantity"
+          with:
+            fhir: "rate.as(Quantity)"
+            openehr: "items[at0134]"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "items[at0134]"
+            operator: "type"
+            criteria: "DV_QUANTITY"
+
+        # An amount over a time is the rate it divides to and the duration;
+        # both come back as they are held.
+        - name: "rateRatio"
+          unidirectional: "fhir->openEHR"
+          with:
+            fhir: "rate.as(Ratio)"
+            openehr: "$openehrRoot"
+          mappingCode: "ratio_to_dosage"
+
+  - name: "timing"
+    with:
+      fhir: "$fhirRoot"
+      openehr: "$archetype/items[openEHR-EHR-CLUSTER.timing_daily.v1]"
+    slotArchetype: "CLUSTER.timing_daily.v1"
+
+  # A dosage with no daily timing still has its repetition and its duration.
+  - name: "timingBeside"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$fhirRoot.timing"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "items[openEHR-EHR-CLUSTER.timing_daily.v1]"
+      operator: "empty"
+    mappingCode: "timingToDaily_NonDaily_dosage"

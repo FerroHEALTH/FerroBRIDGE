@@ -25,6 +25,7 @@ use crate::model::ast::keyword::Direction;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::port::Port;
 use crate::resolve::program::target::FhirTarget;
+use crate::resolve::program::target::OpenehrTarget;
 use crate::tree::Occurrence;
 use crate::tree::element::Table;
 use crate::tree::read::Match;
@@ -131,6 +132,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     )
                 })?;
                 let mut positions = binding.openehr.clone();
+                rise(&mut positions, mapping, node);
                 if port.repeats() {
                     positions.push(instance(mapping, index)?);
                 }
@@ -182,6 +184,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     }
                     let mut found = None;
                     for (class, node) in port.values() {
+                        rise(&mut at, mapping, node);
                         if let Some(value) = self.node_value(mapping.name(), node, &at)? {
                             found = Some(Datum::new(class, value));
                             break;
@@ -245,6 +248,18 @@ impl<T: Table + ?Sized> Run<'_, T> {
             (_, element) => element,
         };
         self.write_at(mapping.name(), target, &binding.fhir, merged)
+    }
+}
+
+/// Drops from `positions` each axis below `node`, when it lies above the node
+/// the mapping binds.
+fn rise(positions: &mut Vec<RmPosition>, mapping: &Mapping, node: &OpenehrTarget) {
+    let depth = node.occurrences().len();
+    if mapping
+        .openehr()
+        .is_some_and(|anchor| depth < anchor.occurrences().len())
+    {
+        positions.truncate(depth);
     }
 }
 

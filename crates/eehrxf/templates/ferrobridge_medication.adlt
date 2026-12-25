@@ -9,7 +9,7 @@
 -- trip. Node identifiers are
 -- at-coded, the ADL 1.4 codes of the CKM sources.
 template (adl_version=2.4.0; rm_release=1.1.0)
-    openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.0.0
+    openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.1.0
 
 specialize
     openEHR-EHR-COMPOSITION.encounter.v1
@@ -141,6 +141,7 @@ definition
     CLUSTER[at0000.1] matches {
         /items matches {
             use_archetype CLUSTER[at0176.1, openEHR-EHR-CLUSTER.dosage-ferrobridge.v1]
+            use_archetype CLUSTER[at0090.1, openEHR-EHR-CLUSTER.timing_nondaily.v1] occurrences matches {0..1}
         }
     }
 
@@ -154,6 +155,10 @@ terminology
             ["at0176.1"] = <
                 text = <"Dosage">
                 description = <"Dosage">
+            >
+            ["at0090.1"] = <
+                text = <"Repetition timing">
+                description = <"Repetition timing">
             >
         >
     >
