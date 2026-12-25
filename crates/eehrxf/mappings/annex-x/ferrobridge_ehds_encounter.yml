@@ -18,8 +18,7 @@ spec:
   extends: COMPOSITION.encounter.v1.Encounter
 
 mappings:
-  # The end of the visit says whether it is over, as in the visit of an ADT message (#3086). A record of one
-  # event, such as a vaccination, stands in the same template with no end: it is over, and no stay.
+  # The end of the visit says whether it is over, as in the visit of an ADT message (#3086).
   - name: "ended"
     extension: "add"
     unidirectional: "openehr->fhir"
@@ -36,6 +35,7 @@ mappings:
           - path: "status"
             value: "finished"
 
+  # A visit has its class in the reason for the encounter, whatever else it holds, or holds nothing.
   - name: "open"
     extension: "add"
     unidirectional: "openehr->fhir"
@@ -53,19 +53,10 @@ mappings:
             value: "in-progress"
         openehrCondition:
           targetRoot: "$composition"
-          targetAttributes:
-            - "content[openEHR-EHR-ACTION.medication.v1]"
-            - "content[openEHR-EHR-OBSERVATION.body_weight.v2]"
-            - "content[openEHR-EHR-EVALUATION.precaution.v1]"
-            - "content[openEHR-EHR-EVALUATION.advance_care_directive.v2]"
-            - "content[openEHR-EHR-EVALUATION.problem_diagnosis.v1]"
-            - "content[openEHR-EHR-INSTRUCTION.care_plan_request.v0]"
-            - "content[openEHR-EHR-OBSERVATION.pregnancy_assertion.v0]"
-            - "content[openEHR-EHR-EVALUATION.obstetric_summary.v1]"
-            - "content[openEHR-EHR-ADMIN_ENTRY.travel_event.v0]"
-          operator: "empty"
+          targetAttribute: "content[openEHR-EHR-EVALUATION.reason_for_encounter.v1]"
+          operator: "not empty"
 
-  - name: "recorded"
+  - name: "openAndEmpty"
     extension: "add"
     unidirectional: "openehr->fhir"
     with:
@@ -73,13 +64,44 @@ mappings:
       openehr: "$composition"
     openehrCondition:
       targetRoot: "$composition"
-      targetAttribute: "context/end_time"
+      targetAttributes:
+        - "context/end_time"
+        - "content[openEHR-EHR-EVALUATION.reason_for_encounter.v1]"
+        - "content[openEHR-EHR-ACTION.medication.v1]"
+        - "content[openEHR-EHR-OBSERVATION.body_weight.v2]"
+        - "content[openEHR-EHR-EVALUATION.precaution.v1]"
+        - "content[openEHR-EHR-EVALUATION.advance_care_directive.v2]"
+        - "content[openEHR-EHR-EVALUATION.problem_diagnosis.v1]"
+        - "content[openEHR-EHR-INSTRUCTION.care_plan_request.v0]"
+        - "content[openEHR-EHR-OBSERVATION.pregnancy_assertion.v0]"
+        - "content[openEHR-EHR-EVALUATION.obstetric_summary.v1]"
+        - "content[openEHR-EHR-ADMIN_ENTRY.travel_event.v0]"
       operator: "empty"
     manual:
-      - name: "finished"
+      - name: "in-progress"
         fhir:
           - path: "status"
-            value: "finished"
+            value: "in-progress"
+
+  # A record of one event, such as a vaccination, stands in the same template. With no end and no
+  # reason for an encounter it does not say that it was a visit, let alone that it is over.
+  - name: "record"
+    extension: "add"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$composition"
+    openehrCondition:
+      targetRoot: "$composition"
+      targetAttributes:
+        - "context/end_time"
+        - "content[openEHR-EHR-EVALUATION.reason_for_encounter.v1]"
+      operator: "empty"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "status"
+            value: "unknown"
         openehrCondition:
           targetRoot: "$composition"
           targetAttributes:
