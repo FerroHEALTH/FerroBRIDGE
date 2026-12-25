@@ -22,6 +22,7 @@ use super::super::post_transaction;
 use super::super::stub::ECHOED;
 use super::super::stub::Echo;
 use super::super::stub::mount_echo_tracked;
+use super::super::stub::mount_ehr;
 use super::super::stub::mount_read;
 use super::AQL;
 use super::diagnosis;
@@ -75,7 +76,6 @@ async fn stored(harness: &Harness) -> Result<(serde_json::Value, String), Box<dy
         )
         .mount(&harness.cdr)
         .await;
-    mount_read(&harness.cdr, VERSION_ONE, &composition).await;
     let (status, body) = get(harness, "Condition?code=SYN-001").await?;
     assert_eq!(StatusCode::OK, status, "{body}");
     let id = matches(&body)
@@ -113,6 +113,7 @@ async fn an_update_of_the_only_diagnosis_keeps_the_allergy_and_the_author()
 -> Result<(), Box<dyn Error>> {
     let harness = searching().await;
     let (composition, id) = stored(&harness).await?;
+    mount_read(&harness.cdr, VERSION_ONE, &composition).await;
     Mock::given(matchers::method("PUT"))
         .and(matchers::path(container_path()))
         .respond_with(EchoUpdate)
@@ -134,7 +135,12 @@ async fn an_update_in_a_transaction_keeps_the_allergy_and_the_author() -> Result
 {
     let harness = searching().await;
     let (composition, id) = stored(&harness).await?;
-    mount_echo_tracked(&harness.cdr, ECHOED, Echo::Sent, Duration::ZERO).await;
+    mount_ehr(&harness.cdr).await;
+    mount_echo_tracked(&harness.cdr, ECHOED, Echo::Sent, Duration::ZERO)
+        .await
+        .lock()
+        .map_err(|_poisoned| "the echo record is readable")?
+        .seed(VERSION_ONE, composition.clone());
 
     let bundle = serde_json::json!({
         "resourceType": "Bundle",

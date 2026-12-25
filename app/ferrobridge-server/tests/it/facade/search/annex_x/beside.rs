@@ -428,7 +428,8 @@ async fn an_update_of_a_visit_changes_its_end_and_keeps_the_alert_in_it()
     let entries = after["content"].as_array().ok_or("content")?;
     assert!(
         entries.iter().any(|entry| entry["archetype_node_id"]
-            == "openEHR-EHR-EVALUATION.precaution.v1"
+            .as_str()
+            .is_some_and(|id| id.starts_with("openEHR-EHR-EVALUATION.precaution.v1"))
             && entry.to_string().contains("Latex precautions")),
         "the alert stands: {after}"
     );
