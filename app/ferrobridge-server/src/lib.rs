@@ -50,6 +50,7 @@ pub mod problem;
 pub mod quality;
 pub mod retry;
 pub mod settings;
+pub mod setup;
 pub mod shl;
 pub mod smart;
 pub mod sources;
@@ -278,6 +279,7 @@ impl Job {
                 command: ConfigCommand::Check,
             }) => Self::ConfigCheck,
             cli::Command::Common(Common::Healthcheck) => Self::Healthcheck,
+            cli::Command::Check { format } => Self::SetupCheck { format: *format },
             cli::Command::Cdm {
                 command: cli::Cdm::Init { with_constraints },
             } => Job::CdmInit {
@@ -355,6 +357,7 @@ impl Job {
                     ExitCode::FAILURE
                 }
             },
+            Job::SetupCheck { format } => jobs::setup_check_command(&settings, format).await,
             Job::CdmInit { with_constraints } => {
                 let Some(cdm) = settings.cdm else {
                     eprintln!("ferrobridge: cannot start: `cdm init` needs a [cdm] section");
@@ -362,10 +365,7 @@ impl Job {
                 };
                 match jobs::cdm_init_command(&cdm, with_constraints).await {
                     Ok(()) => ExitCode::SUCCESS,
-                    Err(error) => {
-                        tracing::error!(error = format!("{error:#}"), "cdm init failed");
-                        ExitCode::FAILURE
-                    }
+                    Err(error) => failed("cdm init", &error),
                 }
             }
             Job::VocabLoad { directory, schema } => {
@@ -375,10 +375,7 @@ impl Job {
                 };
                 match jobs::vocab_load_command(&cdm, &directory, &schema).await {
                     Ok(()) => ExitCode::SUCCESS,
-                    Err(error) => {
-                        tracing::error!(error = format!("{error:#}"), "vocab load failed");
-                        ExitCode::FAILURE
-                    }
+                    Err(error) => failed("vocab load", &error),
                 }
             }
             Job::EtlRun(options) => {
@@ -388,10 +385,7 @@ impl Job {
                 }
                 match jobs::etl_run_command(&settings, &options).await {
                     Ok(()) => ExitCode::SUCCESS,
-                    Err(error) => {
-                        tracing::error!(error = format!("{error:#}"), "etl run failed");
-                        ExitCode::FAILURE
-                    }
+                    Err(error) => failed("etl run", &error),
                 }
             }
             Job::DqCheck { format } => {
@@ -415,10 +409,7 @@ impl Job {
                 }
                 match jobs::etl_fhir_command(&settings, &input, extracted).await {
                     Ok(()) => ExitCode::SUCCESS,
-                    Err(error) => {
-                        tracing::error!(error = format!("{error:#}"), "etl fhir failed");
-                        ExitCode::FAILURE
-                    }
+                    Err(error) => failed("etl fhir", &error),
                 }
             }
             Job::MappingCheck { format, vocabulary } => {
@@ -439,6 +430,12 @@ impl Job {
     }
 }
 
+/// Logs why the job called `job` failed and returns its exit code.
+fn failed(job: &str, error: &anyhow::Error) -> ExitCode {
+    tracing::error!(error = format!("{error:#}"), "{job} failed");
+    ExitCode::FAILURE
+}
+
 /// The jobs the binary runs today.
 enum Job {
     /// `serve`.
@@ -447,6 +444,11 @@ enum Job {
     ConfigCheck,
     /// `healthcheck`.
     Healthcheck,
+    /// `check`.
+    SetupCheck {
+        /// How the report is written.
+        format: cli::ReportFormat,
+    },
     /// `cdm init`.
     CdmInit {
         /// Whether OHDSI's foreign keys follow the tables.

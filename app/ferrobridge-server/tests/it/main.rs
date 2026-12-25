@@ -57,6 +57,7 @@ mod quality;
 mod readiness;
 mod run;
 mod search_e2e;
+mod setup;
 mod shipped_parties;
 mod shipped_sets;
 mod shutdown;
