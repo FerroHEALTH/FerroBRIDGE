@@ -59,10 +59,11 @@ Each narrative the archetype holds is a note of the report, the profile's
 | Clinical indication, imaging differential diagnosis, comment, imaging quality and its description, confounding factors, position, procedure summary | the element's name as text |
 
 The codes are those of the profile's own value set for notes. A received
-report's note comes back as the element it was. The archetype holds one
-findings element, so of several received findings notes the last is kept and
-the run declares the others. The target body site is the profile's anatomical
-region.
+recommendation, differential diagnosis or comment is stored as the element it
+was. A report can repeat any note, and the archetype holds one element for
+each of the other kinds, so a received note of those kinds is not stored: the
+run declares each, and the composition keeps the document as received. The
+target body site is the profile's anatomical region, out of openEHR.
 
 What has no place in the report, such as the technique, the procedure or the
 details of the study it was compared with, is a `warning` issue of the run's

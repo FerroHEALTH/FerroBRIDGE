@@ -199,35 +199,48 @@ fn every_narrative_of_the_result_is_a_note_that_says_what_it_is() -> Result<(), 
     Ok(())
 }
 
-#[test]
-fn each_note_is_received_back_as_the_element_it_was() -> Result<(), Box<dyn Error>> {
-    let (sent, _) = served(&with_only(&narrated())?)?;
-    let mut received = report();
-    received["extension"] = sent["extension"].clone();
-    let kept: Value = serde_json::from_str(&composition_of(&received)?)?;
-    let (again, _) = served(&kept)?;
-    assert_eq!(notes(&again), expected(), "{again}");
-    Ok(())
-}
+/// The narratives whose element repeats, so each received note has a place.
+const REPEATING: &[&str] = &["at0059", "at0058", "at0023"];
 
-#[test]
-fn a_note_the_template_holds_is_not_declared_lost() -> Result<(), Box<dyn Error>> {
-    let (sent, _) = served(&with_only(&narrated())?)?;
+/// The report received with the notes of `sent`, stored and served again,
+/// with the paths of the extensions declared not carried.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn received_with(extension: &Value) -> Result<(Value, Vec<String>), Box<dyn Error>> {
     let mut received = report();
-    received["extension"] = sent["extension"].clone();
+    received["extension"] = extension.clone();
+    let kept: Value = serde_json::from_str(&composition_of(&received)?)?;
     let lost = super::expressions_by(&mapping()?, &received_text_of(&received)?, |issue| {
         issue["details"]["text"]
             .as_str()
             .is_some_and(|text| text.contains("no structured element"))
     })?;
-    let extensions: Vec<&String> = lost
-        .iter()
+    let lost = lost
+        .into_iter()
         .filter(|path| path.starts_with("DiagnosticReport.extension"))
         .collect();
+    Ok((served(&kept)?.0, lost))
+}
+
+// NOTE: no specification governs this: our own design; a kind of note whose element occurs once has
+// no place for several, so none is stored and each is declared.
+#[test]
+fn a_received_note_comes_back_or_is_declared() -> Result<(), Box<dyn Error>> {
+    let (sent, _) = served(&with_only(&narrated())?)?;
+    let (again, lost) = received_with(&sent["extension"])?;
+    let mut kept: Vec<(String, String)> = NARRATIVES
+        .iter()
+        .filter(|(at, _, _)| REPEATING.contains(at))
+        .map(|(_, name, kind)| ((*kind).to_owned(), format!("Synthetic {name}.")))
+        .collect();
+    kept.sort();
+    assert_eq!(notes(&again), kept, "{again}");
     assert_eq!(
-        extensions.len(),
-        1,
-        "the report's link to its composition alone: {extensions:?}"
+        lost.len(),
+        NARRATIVES.len() - REPEATING.len() + 1,
+        "each other note, and the report's link to its composition: {lost:?}"
     );
     Ok(())
 }
@@ -287,7 +300,8 @@ fn the_technique_is_the_imaging_procedure_and_the_clinical_one_is_named()
 }
 
 #[test]
-fn two_received_findings_notes_are_both_kept() -> Result<(), Box<dyn Error>> {
+fn of_two_received_findings_notes_neither_is_stored_and_both_are_declared()
+-> Result<(), Box<dyn Error>> {
     let note = |text: &str| {
         serde_json::json!({
             "url": NOTE,
@@ -302,15 +316,15 @@ fn two_received_findings_notes_are_both_kept() -> Result<(), Box<dyn Error>> {
             }
         })
     };
-    let mut received = report();
-    received["extension"] =
-        serde_json::json!([note("Synthetic left lung."), note("Synthetic right lung.")]);
-    let kept: Value = serde_json::from_str(&composition_of(&received)?)?;
-    let (again, _) = served(&kept)?;
-    let said: String = notes(&again).into_iter().map(|(_, text)| text).collect();
-    assert!(
-        said.contains("Synthetic left lung.") && said.contains("Synthetic right lung."),
-        "{again}"
+    let (again, lost) = received_with(&serde_json::json!([
+        note("Synthetic left lung."),
+        note("Synthetic right lung.")
+    ]))?;
+    assert!(notes(&again).is_empty(), "never one of the two: {again}");
+    assert_eq!(
+        lost.len(),
+        3,
+        "both, and the report's link to its composition: {lost:?}"
     );
     Ok(())
 }

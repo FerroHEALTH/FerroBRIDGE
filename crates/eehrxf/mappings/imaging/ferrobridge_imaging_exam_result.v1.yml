@@ -64,15 +64,13 @@ mappings:
         # NOTE: HL7 Europe Imaging Report 1.0.0-ballot DiagnosticReportEuImaging.extension:note: a narrative of
         # the report is a note whose annotationType says what it is, by valueset-diagnosticreport-notes
         # (preferred) where that holds a code for it and by the archetype's own name where it holds none.
+        # A report repeats any of them. An element that occurs once cannot hold several, so its row runs
+        # outward alone and each received note of its kind is declared not carried, never one of them stored.
         - name: "clinicalSummary"
+          unidirectional: "openEHR->fhir"
           with:
             fhir: "$resource.extension"
             openehr: "data[at0003]/items[at0014]"
-          fhirCondition:
-            targetRoot: "$resource.extension"
-            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).coding.code"
-            operator: "one of"
-            criteria: "11329-0"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -95,14 +93,10 @@ mappings:
                   openehr: "$openehrRoot"
 
         - name: "findings"
+          unidirectional: "openEHR->fhir"
           with:
             fhir: "$resource.extension"
             openehr: "data[at0003]/items[at0008]"
-          fhirCondition:
-            targetRoot: "$resource.extension"
-            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).coding.code"
-            operator: "one of"
-            criteria: "59776-5"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -125,14 +119,10 @@ mappings:
                   openehr: "$openehrRoot"
 
         - name: "comparisonFindings"
+          unidirectional: "openEHR->fhir"
           with:
             fhir: "$resource.extension"
             openehr: "data[at0003]/items[at0056]"
-          fhirCondition:
-            targetRoot: "$resource.extension"
-            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).coding.code"
-            operator: "one of"
-            criteria: "18834-2"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -185,14 +175,10 @@ mappings:
                   openehr: "$openehrRoot"
 
         - name: "clinicalIndication"
+          unidirectional: "openEHR->fhir"
           with:
             fhir: "$resource.extension"
             openehr: "data[at0003]/items[at0061]"
-          fhirCondition:
-            targetRoot: "$resource.extension"
-            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).text"
-            operator: "one of"
-            criteria: "Clinical indication"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -269,14 +255,10 @@ mappings:
                   openehr: "$openehrRoot"
 
         - name: "imagingQuality"
+          unidirectional: "openEHR->fhir"
           with:
             fhir: "$resource.extension"
             openehr: "data[at0003]/items[at0063]"
-          fhirCondition:
-            targetRoot: "$resource.extension"
-            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).text"
-            operator: "one of"
-            criteria: "Imaging quality"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -297,14 +279,10 @@ mappings:
                   openehr: "$openehrRoot"
 
         - name: "imagingQualityDescription"
+          unidirectional: "openEHR->fhir"
           with:
             fhir: "$resource.extension"
             openehr: "data[at0003]/items[at0057]"
-          fhirCondition:
-            targetRoot: "$resource.extension"
-            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).text"
-            operator: "one of"
-            criteria: "Imaging quality description"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -325,14 +303,10 @@ mappings:
                   openehr: "$openehrRoot"
 
         - name: "confoundingFactors"
+          unidirectional: "openEHR->fhir"
           with:
             fhir: "$resource.extension"
             openehr: "state[at0047]/items[at0048]"
-          fhirCondition:
-            targetRoot: "$resource.extension"
-            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).text"
-            operator: "one of"
-            criteria: "Confounding factors"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -353,14 +327,10 @@ mappings:
                   openehr: "$openehrRoot"
 
         - name: "position"
+          unidirectional: "openEHR->fhir"
           with:
             fhir: "$resource.extension"
             openehr: "state[at0047]/items[at0108]"
-          fhirCondition:
-            targetRoot: "$resource.extension"
-            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).text"
-            operator: "one of"
-            criteria: "Position"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -381,14 +351,10 @@ mappings:
                   openehr: "$openehrRoot"
 
         - name: "procedureSummary"
+          unidirectional: "openEHR->fhir"
           with:
             fhir: "$resource.extension"
             openehr: "$archetype/protocol[at0025]/items[at0062]"
-          fhirCondition:
-            targetRoot: "$resource.extension"
-            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).text"
-            operator: "one of"
-            criteria: "Procedure summary"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -409,14 +375,10 @@ mappings:
                   openehr: "$openehrRoot"
 
         - name: "techniqueSummary"
+          unidirectional: "openEHR->fhir"
           with:
             fhir: "$resource.extension"
             openehr: "$archetype/protocol[at0025]/items[at0049]"
-          fhirCondition:
-            targetRoot: "$resource.extension"
-            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).coding.code"
-            operator: "one of"
-            criteria: "55111-9"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -439,14 +401,10 @@ mappings:
                   openehr: "$openehrRoot"
 
         - name: "targetBodySite"
+          unidirectional: "openEHR->fhir"
           with:
             fhir: "$resource.extension"
             openehr: "data[at0003]/items[at0055]"
-          fhirCondition:
-            targetRoot: "$resource.extension"
-            targetAttribute: "url"
-            operator: "one of"
-            criteria: "http://hl7.eu/fhir/imaging/StructureDefinition/AnatomicalRegionExtension"
           followedBy:
             mappings:
               - name: "regionUrl"
