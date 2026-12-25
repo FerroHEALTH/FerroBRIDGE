@@ -56,6 +56,25 @@ mappings:
           operator: "one of"
           criteria: "at0005"
 
+  # NOTE: FHIR R4 extension-data-absent-reason.html: device-statement-status has no code for "not known", so
+  # a device the record gives no status and no end date says that its status is unknown.
+  - name: "statusUnknown"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.status.extension"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0002]"
+      operator: "empty"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "url"
+            value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+          - path: "valueCode"
+            value: "unknown"
+
   # NOTE: FHIR R4 extension-data-absent-reason.html: deviceUseStatement-eu-eps requires timing[x], so a
   # device type with no details writes the period `unknown` and is not left out.
   - name: "timingUnknown"

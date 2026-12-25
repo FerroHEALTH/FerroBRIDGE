@@ -15,7 +15,7 @@ use fhirconnect::engine::context::CallContext;
 use super::{
     composition_of, mapping, of_type, only, procedure, reference, section_entries, settings,
 };
-use crate::procedure_steps::{STEPS, at_step, item};
+use crate::procedure_steps::{STEPS, at_step, item, without_step};
 
 #[test]
 fn each_step_says_what_the_archetype_says_of_it() -> Result<(), Box<dyn Error>> {
@@ -47,6 +47,20 @@ fn each_step_says_what_the_archetype_says_of_it() -> Result<(), Box<dyn Error>> 
             "{step} {name}: {written}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_procedure_without_a_step_is_unknown() -> Result<(), Box<dyn Error>> {
+    let run = mapping()?.to_fhir_with(
+        &composition_of(&[(
+            "Significant procedures",
+            &[without_step(&procedure())?.to_string()],
+        )]),
+        &settings(),
+        CallContext::new().with_patient(reference("Patient/synthetic-patient")),
+    )?;
+    assert_eq!("unknown", only(run.bundle(), "Procedure")?["status"]);
     Ok(())
 }
 

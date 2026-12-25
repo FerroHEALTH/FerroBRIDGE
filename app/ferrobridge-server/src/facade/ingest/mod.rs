@@ -28,6 +28,7 @@ mod plan;
 mod reconcile;
 pub(crate) mod refusal;
 mod results;
+mod several;
 pub(crate) mod single;
 mod transaction;
 pub mod trial;

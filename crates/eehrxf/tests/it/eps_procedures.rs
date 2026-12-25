@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 use super::eps_mapped::{call, composition, run, section, section_entries, summary};
 use super::eps_sections::{APPENDECTOMY, PROCEDURES, PROCEDURES_CODE, procedure};
-use super::procedure_steps::{STEPS, at_step, item};
+use super::procedure_steps::{STEPS, at_step, item, without_step};
 use super::support::vendored;
 
 /// The EPS profile of a history of procedures entry.
@@ -60,6 +60,16 @@ fn each_step_says_what_the_archetype_says_of_it() -> Result<(), Box<dyn Error>> 
         let expected: Vec<&str> = status.into_iter().chain(["completed"]).collect();
         assert_eq!(expected, told, "{step} {name}");
     }
+    Ok(())
+}
+
+#[test]
+fn a_procedure_without_a_step_is_unknown() -> Result<(), Box<dyn Error>> {
+    let listed = listed(&[without_step(&procedure(APPENDECTOMY))?])?;
+    let [procedure] = listed.as_slice() else {
+        return Err(format!("{} procedures", listed.len()).into());
+    };
+    assert_eq!("unknown", procedure["status"], "{procedure}");
     Ok(())
 }
 

@@ -540,6 +540,7 @@ pub(super) fn splice(
             )),
         )
     })?;
+    super::several::refuse(program, &target, &standing)?;
     if engine::entry::entries_of(program.program(), program.index(), &standing)?.len() <= 1 {
         return Ok(built.clone());
     }

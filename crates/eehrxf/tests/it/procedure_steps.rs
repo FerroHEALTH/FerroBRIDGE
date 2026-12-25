@@ -47,6 +47,17 @@ pub(crate) fn at_step(
     Ok(entry)
 }
 
+/// The procedure `entry` with no careflow step recorded, which the reference
+/// model leaves optional.
+pub(crate) fn without_step(entry: &str) -> Result<Value, Box<dyn Error>> {
+    let mut entry: Value = serde_json::from_str(entry)?;
+    entry["ism_transition"]
+        .as_object_mut()
+        .ok_or("the transition")?
+        .remove("careflow_step");
+    Ok(entry)
+}
+
 /// The element `node` holding the text or the date and time `value`.
 pub(crate) fn item(node: &str, name: &str, kind: &str, value: &str) -> Value {
     json!({

@@ -11,13 +11,22 @@
 
 use std::error::Error;
 
+use axum::body::Body;
+use http::Request;
 use http::StatusCode;
+use http::header;
 use serde_json::json;
+use wiremock::Mock;
+use wiremock::matchers;
 
+use super::super::super::CONTAINER;
+use super::super::super::EHR_ID;
 use super::super::super::Harness;
 use super::super::super::VERSION_ONE;
+use super::super::super::call;
 use super::super::super::stub::mount_read;
 use super::super::SUBJECT;
+use super::super::entry_update::EchoUpdate;
 use super::super::get;
 use super::super::matches;
 use super::super::mount_rows;
@@ -172,9 +181,183 @@ async fn a_named_device_is_stored_as_one_and_reads_back() -> Result<(), Box<dyn 
         .filter(|item| item["archetype_node_id"] == "at0022")
         .count();
     assert_eq!(1, stored, "one device has one set of details: {entry}");
-    let read = serve(&group).await?;
+    let body = searched(&harness, &composition).await?;
+    let found = matches(&body);
+    let [held] = found.as_slice() else {
+        return Err(format!("{} statements: {body}", found.len()).into());
+    };
+    let read = &held["resource"];
     assert_eq!(group.resource["timingPeriod"], read["timingPeriod"]);
     assert_eq!("completed", read["status"], "{read}");
+    let reference = read["device"]["reference"].as_str().ok_or("the device")?;
+    let (answered, device) = get(&harness, reference).await?;
+    assert_eq!(StatusCode::OK, answered, "{device}");
+    assert_eq!(
+        group.resource["contained"][0]["deviceName"], device["deviceName"],
+        "{device}"
+    );
+    Ok(())
+}
+
+/// The statement of `id` with another start, as a client that corrects it
+/// sends it.
+fn corrected(id: &str) -> serde_json::Value {
+    let group = group_device_use();
+    let mut resource = group.resource;
+    resource["id"] = json!(id);
+    resource["meta"] = json!({ "profile": [group.profile] });
+    resource["timingPeriod"] = json!({ "start": "2021-06-08T09:00:00Z" });
+    resource
+}
+
+/// Sends `resource` as the update of its id and returns the answer.
+async fn sent(
+    harness: &Harness,
+    resource: &serde_json::Value,
+) -> Result<(StatusCode, serde_json::Value), Box<dyn Error>> {
+    let id = resource["id"].as_str().ok_or("an id")?;
+    call(
+        harness.app(),
+        Request::put(format!("/fhir/DeviceUseStatement/{id}"))
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(resource.to_string()))?,
+    )
+    .await
+}
+
+/// Takes an update of the stored composition and answers it back.
+async fn mount_update(harness: &Harness) {
+    Mock::given(matchers::method("PUT"))
+        .and(matchers::path(format!(
+            "/ehr/{EHR_ID}/composition/{CONTAINER}"
+        )))
+        .respond_with(EchoUpdate)
+        .mount(&harness.cdr)
+        .await;
+}
+
+/// The bodies of the updates the CDR took.
+async fn updates(harness: &Harness) -> Result<Vec<serde_json::Value>, Box<dyn Error>> {
+    let requests = harness.cdr.received_requests().await.unwrap_or_default();
+    requests
+        .iter()
+        .filter(|request| request.method.as_str() == "PUT")
+        .map(|request| Ok(serde_json::from_slice(&request.body)?))
+        .collect()
+}
+
+#[tokio::test]
+async fn an_update_of_one_of_two_devices_is_refused_and_writes_nothing()
+-> Result<(), Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let mut composition = composition_of(&harness, &group_device_use());
+    let entry = composition
+        .pointer_mut("/content/0/items/0")
+        .ok_or("the summary")?;
+    holding(
+        entry,
+        vec![
+            details("Synthetic hip A", "2015-05-04T09:00:00Z", None),
+            details("Synthetic hip B", "2021-06-07T09:00:00Z", None),
+        ],
+    )?;
+    let body = searched(&harness, &composition).await?;
+    mount_update(&harness).await;
+    let ids: Vec<String> = matches(&body)
+        .iter()
+        .filter_map(|held| held["resource"]["id"].as_str().map(str::to_owned))
+        .collect();
+    // The second is a resource the split creates, which the identity map binds to the first.
+    let refusals = [
+        StatusCode::UNPROCESSABLE_ENTITY,
+        StatusCode::METHOD_NOT_ALLOWED,
+    ];
+    assert_eq!(refusals.len(), ids.len(), "{body}");
+    for (id, refusal) in ids.iter().zip(refusals) {
+        let (status, answer) = sent(&harness, &corrected(id)).await?;
+        assert_eq!(refusal, status, "{answer}");
+        let why = answer["issue"][0]["diagnostics"].as_str();
+        assert!(
+            why.is_some_and(|why| why.contains("nothing is changed")),
+            "{answer}"
+        );
+    }
+    assert!(
+        updates(&harness).await?.is_empty(),
+        "the record keeps both devices"
+    );
+    for (id, start) in ids
+        .iter()
+        .zip(["2015-05-04T09:00:00Z", "2021-06-07T09:00:00Z"])
+    {
+        let (status, read) = get(&harness, &format!("DeviceUseStatement/{id}")).await?;
+        assert_eq!(StatusCode::OK, status, "{read}");
+        assert_eq!(start, read["timingPeriod"]["start"], "{read}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_device_alone_in_its_entry_is_updated() -> Result<(), Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let composition = composition_of(&harness, &group_device_use());
+    let body = searched(&harness, &composition).await?;
+    mount_update(&harness).await;
+    let found = matches(&body);
+    let id = found
+        .first()
+        .and_then(|held| held["resource"]["id"].as_str())
+        .ok_or("an id")?;
+    let (status, answer) = sent(&harness, &corrected(id)).await?;
+    assert_eq!(StatusCode::OK, status, "{answer}");
+    let taken = updates(&harness).await?;
+    let [stored] = taken.as_slice() else {
+        return Err(format!("{} updates", taken.len()).into());
+    };
+    assert!(
+        stored.to_string().contains("2021-06-08T09:00:00Z"),
+        "{stored}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_entry_without_a_status_takes_no_search_down() -> Result<(), Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let mut composition = composition_of(&harness, &group_device_use());
+    composition
+        .pointer_mut("/content/0/items/0/data/items")
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or("the items")?
+        .retain(|item| item["archetype_node_id"] != "at0002");
+    let body = searched(&harness, &composition).await?;
+    let found = matches(&body);
+    let [device] = found.as_slice() else {
+        return Err(format!("{} statements: {body}", found.len()).into());
+    };
+    assert!(device["resource"]["status"].is_null(), "{device}");
+    assert_eq!(
+        "unknown", device["resource"]["_status"]["extension"][0]["valueCode"],
+        "{device}"
+    );
+
+    let harness = annex_x().await?;
+    let group = group_procedure();
+    let mut composition = composition_of(&harness, &group);
+    composition
+        .pointer_mut("/content/0/items/0/ism_transition")
+        .and_then(serde_json::Value::as_object_mut)
+        .ok_or("the transition")?
+        .remove("careflow_step");
+    mount_rows(&harness.cdr, &[entry_row(&composition, group.archetype)?]).await;
+    mount_read(&harness.cdr, VERSION_ONE, &composition).await;
+    let (status, body) = get(&harness, &format!("Procedure?patient={SUBJECT}")).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let found = matches(&body);
+    let [procedure] = found.as_slice() else {
+        return Err(format!("{} procedures: {body}", found.len()).into());
+    };
+    assert_eq!("unknown", procedure["resource"]["status"], "{procedure}");
     Ok(())
 }
 

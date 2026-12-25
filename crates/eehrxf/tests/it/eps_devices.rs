@@ -211,6 +211,29 @@ fn a_device_without_a_date_or_details_is_listed() -> Result<(), Box<dyn Error>> 
 }
 
 #[test]
+fn a_device_without_a_status_says_so_unless_it_was_removed() -> Result<(), Box<dyn Error>> {
+    for (devices, status) in [
+        (vec![], None),
+        (vec![left()], None),
+        (vec![right()], Some("completed")),
+    ] {
+        let mut entry = summary_of(CURRENT, &devices)?;
+        entry["data"]["items"]
+            .as_array_mut()
+            .ok_or("the items")?
+            .retain(|item| item["archetype_node_id"] != "at0002");
+        let listed = listed(&[entry])?;
+        let [(statement, _)] = listed.as_slice() else {
+            return Err(format!("{} statements", listed.len()).into());
+        };
+        assert_eq!(status, statement["status"].as_str(), "{statement}");
+        let absent = statement["_status"]["extension"][0]["valueCode"].as_str();
+        assert_eq!(status.is_none().then_some("unknown"), absent, "{statement}");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_type_the_patient_never_had_is_no_device_and_keeps_the_others() -> Result<(), Box<dyn Error>> {
     let never = summary_of(NEVER, &[])?;
     let alone = listed(std::slice::from_ref(&never))?;

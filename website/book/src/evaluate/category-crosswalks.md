@@ -87,7 +87,9 @@ entries:
   completed is `completed`, one commenced `in-progress`, one suspended
   `on-hold`, one aborted `stopped` and one cancelled `not-done`. One that is
   only planned, requested, scheduled or postponed is not listed, and the
-  summary counts it.
+  summary counts it. One with no recorded step is `unknown`. The date of a
+  `not-done` procedure is the day it was cancelled, which nothing else in the
+  resource says.
 - `ferrobridge_eu_eps_devices.context` maps each device a medical device
   summary details to a `deviceUseStatement-eu-eps` of its own: its start and
   end dates as the timing period, its body site, the description of the use,
@@ -95,7 +97,7 @@ entries:
   summary's device type, the SNOMED CT code the IPS medical devices value set
   binds. A device with an end date is `completed`; any other takes the status
   of the type (current is `active`, previous `completed`). A device with no
-  date says that the date is unknown. A type the patient never had is no
+  date or no status says that it is unknown. A type the patient never had is no
   device: the summary quotes it, and it says nothing of other devices.
 - `ferrobridge_eu_eps_medication.context` maps each order and each action
   of the medication summary section to a `MedicationStatement-eu-eps`. An

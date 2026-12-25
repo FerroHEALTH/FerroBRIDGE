@@ -218,6 +218,23 @@ mappings:
           operator: "one of"
           criteria: "at0047"
 
+  # NOTE: openEHR RM ehr §ISM_TRANSITION: `careflow_step` is optional. R4 `unknown`: "The authoring/source
+  # system does not know which of the status values currently applies for this event".
+  - name: "statusUnknown"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+      operator: "empty"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "status"
+            value: "unknown"
+
   # The time of the action is when its step was reached; the start and the end the record gives take its
   # place.
   - name: "performed"

@@ -29,6 +29,7 @@ use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_rm::v1_2::paths::RmPath;
 use openehr_rm::v1_2::paths::item_at_path;
+use openehr_rm::v1_2::paths::items_at_path;
 
 /// Where in a composition one entry a program maps sits.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,6 +114,25 @@ impl Entry {
             Some(ref path) => item_at_path(composition.value(), path),
             None => Some(composition.value()),
         }
+    }
+
+    /// Returns what the entry holds in `composition` at `path`, a path of the
+    /// template that runs through the entry, in document order.
+    #[must_use]
+    pub fn held_at<'c>(
+        &self,
+        composition: &'c CanonicalComposition,
+        path: &RmPath,
+    ) -> Vec<&'c serde_json::Value> {
+        let Some(item) = self.item(composition) else {
+            return Vec::new();
+        };
+        let depth = self.path.as_ref().map_or(0, |own| own.segments.len());
+        let below = RmPath {
+            absolute: false,
+            segments: path.segments.iter().skip(depth).cloned().collect(),
+        };
+        items_at_path(item, &below)
     }
 
     /// Returns `composition` with the entry's item replaced by `item`, and

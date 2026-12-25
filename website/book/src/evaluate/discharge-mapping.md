@@ -52,7 +52,8 @@ finished hospital stay. A procedure commenced is `in-progress`, one
 performed or completed `completed`, one suspended `on-hold`, one aborted
 `stopped` and one cancelled before it began `not-done`. A procedure that is
 only planned, requested, scheduled or postponed is no entry, and the report
-names what it leaves out of it. An `INSTRUCTION` records
+names what it leaves out of it. The date of a `not-done` procedure is the day
+it was cancelled, and a procedure with no recorded step is `unknown`. An `INSTRUCTION` records
 no request status, so a discharge medication is `unknown` and an `order`, as
 in the MPD project. The orders are written with the report at the end of the
 stay, so each is authored at the context's end time by the composer. The
