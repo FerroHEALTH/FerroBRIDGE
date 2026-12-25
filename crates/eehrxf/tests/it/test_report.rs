@@ -5,7 +5,7 @@
 //! mapped from openEHR through the shipped medical test report project, over
 //! FerroBRIDGE's template of published CKM archetypes: a spirometry result and
 //! an electrocardiogram result each become an R4 `DiagnosticReport` that
-//! claims no profile, written into a document with its Annex III metadata,
+//! claims a profile of FerroBRIDGE's own, written into a document with its Annex III metadata,
 //! and received back into a composition of the template.
 
 #![expect(
