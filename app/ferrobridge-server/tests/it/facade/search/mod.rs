@@ -149,6 +149,7 @@ fn is_count(request: &wiremock::Request) -> bool {
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 pub(super) async fn mount_rows(cdr: &MockServer, rows: &[serde_json::Value]) {
+    rows.iter().for_each(crate::conform::held);
     Mock::given(matchers::method("POST"))
         .and(matchers::path(AQL))
         .and(|request: &wiremock::Request| !is_count(request))

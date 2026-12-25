@@ -9,6 +9,10 @@
 //! validator of `openehr-sdt`, which `FerroEHR` runs too. ITS-REST 1.1.0 answers
 //! content that fails it with `422` (`responses/422.yaml`).
 //!
+//! The engine makes that check too when it builds a composition. A record a case
+//! writes by hand and mounts as what the CDR holds passes neither, so [`held`]
+//! makes it there: a record no CDR can hold proves nothing about reading one.
+//!
 //! The templates are the ones the mapping set under test was compiled against, so
 //! nothing is compiled twice.
 
@@ -17,8 +21,9 @@
     reason = "canonical JSON is what a CDR checks"
 )]
 
+use std::collections::BTreeMap;
 use std::io::Write as _;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ferrobridge_server::facade::programs::Programs;
 use openehr_mapping_core::index::WebTemplateIndex;
@@ -41,14 +46,15 @@ const FIRST: u8 = 1;
 /// write under, as a CDR does at a commit.
 ///
 /// A composition that does not conform is answered `422` with the reasons, and
-/// whatever the case mounts answers any other. A composition of a template
-/// `programs` do not know fails the case when `cdr` is dropped.
+/// whatever the case mounts answers any other. Such a composition, and one of a
+/// template `programs` do not know, fails the case when `cdr` is dropped.
 pub(crate) async fn checked(cdr: &MockServer, programs: &Programs) {
     let templates: Templates = programs
         .loaded()
         .iter()
         .map(|loaded| Arc::clone(loaded.index()))
         .collect();
+    templates.iter().cloned().for_each(knows);
     for (method, path) in [
         ("POST", "/ehr/[^/]+/composition$"),
         ("PUT", "/ehr/[^/]+/composition/[^/]+$"),
@@ -68,9 +74,100 @@ pub(crate) async fn checked(cdr: &MockServer, programs: &Programs) {
             .and(Refused(Arc::clone(&templates)))
             .respond_with(Refused(Arc::clone(&templates)))
             .with_priority(FIRST)
+            .expect(0)
+            .named("a composition its template refuses")
             .mount(cdr)
             .await;
     }
+}
+
+/// What a case of this process says of the records it mounts.
+struct Said {
+    /// The templates it knows, by their id.
+    templates: BTreeMap<String, Arc<WebTemplateIndex>>,
+    /// The templates of another system, which no file of this repository holds.
+    foreign: Vec<&'static str>,
+    /// The compositions that are broken on purpose.
+    broken: Vec<Value>,
+}
+
+/// What the case of this process said so far.
+static SAID: Mutex<Said> = Mutex::new(Said {
+    templates: BTreeMap::new(),
+    foreign: Vec::new(),
+    broken: Vec::new(),
+});
+
+/// Locks [`SAID`].
+fn said() -> MutexGuard<'static, Said> {
+    SAID.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Has [`held`] judge a composition of the template of `index`.
+pub(crate) fn knows(index: Arc<WebTemplateIndex>) {
+    let id = index.web_template().template_id.clone();
+    said().templates.insert(id, index);
+}
+
+/// Has [`held`] judge a composition of `template`, which another system made, by
+/// the reference model and the openEHR terminology alone.
+pub(crate) fn foreign(template: &'static str) {
+    said().foreign.push(template);
+}
+
+/// Has [`held`] pass over `composition`, which the case breaks on purpose to see
+/// its read refused.
+pub(crate) fn broken(composition: &Value) {
+    said().broken.push(composition.clone());
+}
+
+/// Fails the case unless a CDR can hold each composition in `value`, at any depth.
+///
+/// # Panics
+///
+/// Panics for a composition its template refuses, naming each path and reason,
+/// and for one of a template the case does not know.
+#[track_caller]
+pub(crate) fn held(value: &Value) {
+    match value {
+        Value::Object(_) if is_composition(value) => {
+            let refused = refusal(value);
+            assert!(
+                refused.is_empty(),
+                "no CDR holds this composition: {refused:#?}"
+            );
+        }
+        Value::Object(members) => members.values().for_each(held),
+        Value::Array(items) => items.iter().for_each(held),
+        _ => {}
+    }
+}
+
+/// Returns what a CDR refuses in `composition`, nothing for one that is broken on
+/// purpose.
+fn refusal(composition: &Value) -> Vec<(String, String)> {
+    let said = said();
+    let id = named(composition);
+    if said.broken.contains(composition) {
+        Vec::new()
+    } else if said.foreign.contains(&id) {
+        rm_instance::validate_rm_and_terminology(composition, "COMPOSITION")
+            .into_iter()
+            .map(|found| (found.path, found.message))
+            .collect()
+    } else if let Some(index) = said.templates.get(id) {
+        violations(composition, index.web_template(), false)
+    } else {
+        vec![(
+            id.to_owned(),
+            String::from("the case does not know this template"),
+        )]
+    }
+}
+
+/// Whether `value` is a composition; the root of a body may leave its class out.
+fn is_composition(value: &Value) -> bool {
+    value["_type"] == "COMPOSITION" || (value["_type"].is_null() && !named(value).is_empty())
 }
 
 /// The compiled templates a stub CDR knows.
@@ -235,6 +332,8 @@ async fn a_composition_its_template_refuses_is_answered_with_the_reason()
             .is_some_and(|errors| !errors.is_empty()),
         "{body}"
     );
+    let verified = tokio::spawn(async move { cdr.verify().await }).await;
+    assert!(verified.is_err_and(|error| error.is_panic()));
     Ok(())
 }
 

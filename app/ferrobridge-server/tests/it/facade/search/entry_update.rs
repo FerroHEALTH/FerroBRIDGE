@@ -212,6 +212,7 @@ pub(super) async fn updated(harness: &Harness) -> Result<serde_json::Value, Box<
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 async fn mount_version_two_read(harness: &Harness, composition: &serde_json::Value) {
+    crate::conform::held(composition);
     Mock::given(matchers::method("GET"))
         .and(matchers::path(container_path()))
         .respond_with(

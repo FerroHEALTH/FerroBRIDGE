@@ -33,6 +33,7 @@ pub(super) async fn mount_ehr(cdr: &MockServer) {
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 pub(super) async fn mount_create(cdr: &MockServer, version: &str, body: &serde_json::Value) {
+    crate::conform::held(body);
     Mock::given(matchers::method("POST"))
         .and(matchers::path(format!("/ehr/{EHR_ID}/composition")))
         .respond_with(
@@ -58,6 +59,7 @@ pub(super) const LAST_MODIFIED: &str = "Fri, 25 Sep 2026 09:00:00 GMT";
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 pub(super) async fn mount_read(cdr: &MockServer, version: &str, body: &serde_json::Value) {
+    crate::conform::held(body);
     Mock::given(matchers::method("GET"))
         .and(matchers::path(format!(
             "/ehr/{EHR_ID}/composition/{CONTAINER}"
@@ -116,6 +118,7 @@ pub(super) fn history_mock(versions: &[&str], committed: &str) -> Mock {
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 pub(super) async fn mount_version_read(cdr: &MockServer, version: &str, body: &serde_json::Value) {
+    crate::conform::held(body);
     Mock::given(matchers::method("GET"))
         .and(matchers::path(format!(
             "/ehr/{EHR_ID}/composition/{version}"
