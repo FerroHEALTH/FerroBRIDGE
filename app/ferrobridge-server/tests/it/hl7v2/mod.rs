@@ -745,6 +745,7 @@ impl Running {
         let templates =
             programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None).await?;
         let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
+        crate::conform::checked(&cdr, &compiled).await;
         let store = Arc::new(MemoryStore::default());
         let facade_settings = crate::support::served_identity(&cdr, settings()).await;
         let facade = Arc::new(Facade::new(

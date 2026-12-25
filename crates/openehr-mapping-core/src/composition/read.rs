@@ -410,6 +410,28 @@ impl WebTemplateIndex {
         }))
     }
 
+    /// Returns the JSON pointer (RFC 6901) of one instance of `node` in a
+    /// composition, or `None` when the composition does not hold that instance.
+    ///
+    /// [`WebTemplateIndex::entry_path`] names the instance in the terms of the
+    /// template, which are not always those of the data: an ADL 2 template says
+    /// `problem_diagnosis.v1` where the data says `problem_diagnosis.v1.0.0`,
+    /// and an instance may be renamed. The pointer is where the instance is.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`WebTemplateIndex::entry_path`].
+    pub fn entry_pointer<D: CanonicalDocument + ?Sized>(
+        &self,
+        composition: &D,
+        node: &ResolvedNode,
+        occurrences: &[RmPosition],
+    ) -> Result<Option<String>, PathError> {
+        let path = self.instance_in(composition.document_template_id(), node, occurrences)?;
+        let found = self.navigator().instances(composition.document(), &path);
+        Ok(found.first().map(Instance::pointer))
+    }
+
     /// Walks the instance path `segments` down a canonical document to the
     /// first instance it reaches, in document order.
     ///

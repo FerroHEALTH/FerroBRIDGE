@@ -4,14 +4,15 @@
 -- (crates/eehrxf/templates/ckm/discharge and crates/eehrxf/templates/ckm/medication): a transfer of care
 -- summary COMPOSITION, whose context is the hospital stay and whose
 -- other_context adds a free-text Comment to the archetype's open tree, with
--- three ad hoc SECTIONs: a diagnostic summary holding EVALUATION.problem_diagnosis.v1,
+-- three ad hoc SECTIONs: a diagnostic summary holding EVALUATION.problem_diagnosis.v1
+-- with its status in CLUSTER.problem_qualifier.v2,
 -- significant procedures holding ACTION.procedure.v1, and discharge
 -- medications holding INSTRUCTION.medication_order.v3. No specification
 -- governs this template: our own design for the HL7 Europe Hospital
 -- Discharge Report sections of the same names. Node identifiers are
 -- at-coded, the ADL 1.4 codes of the CKM sources.
 template (adl_version=2.4.0; rm_release=1.1.0)
-    openEHR-EHR-COMPOSITION.ferrobridge_discharge_report.v1.1.0
+    openEHR-EHR-COMPOSITION.ferrobridge_discharge_report.v1.2.0
 
 specialize
     openEHR-EHR-COMPOSITION.transfer_summary.v1
@@ -103,7 +104,7 @@ definition
             }
         }
         items matches {
-            use_archetype EVALUATION[at0000.2, openEHR-EHR-EVALUATION.problem_diagnosis.v1] occurrences matches {0..*}
+            use_archetype EVALUATION[at0000.2, openEHR-EHR-EVALUATION.problem_diagnosis-ferrobridge_discharge.v1] occurrences matches {0..*}
         }
     }
 
@@ -213,6 +214,49 @@ terminology
             ["at0000.2"] = <
                 text = <"Medication order">
                 description = <"Medication order">
+            >
+        >
+    >
+
+------------------------------------------------------------------------
+template_overlay
+    openEHR-EHR-EVALUATION.problem_diagnosis-ferrobridge_discharge.v1.0.0
+
+specialize
+    openEHR-EHR-EVALUATION.problem_diagnosis.v1
+
+language
+    original_language = <[ISO_639-1::en]>
+
+description
+    lifecycle_state = <"unmanaged">
+    original_author = <
+        ["name"] = <"FerroBRIDGE">
+    >
+    details = <
+        ["en"] = <
+            language = <[ISO_639-1::en]>
+            purpose = <"The HL7 Europe Hospital Discharge Report of FerroBRIDGE.">
+        >
+    >
+
+definition
+    EVALUATION[at0000.1] matches {
+        /data[at0001]/items matches {
+            use_archetype CLUSTER[at0046.1, openEHR-EHR-CLUSTER.problem_qualifier.v2] occurrences matches {0..1}
+        }
+    }
+
+terminology
+    term_definitions = <
+        ["en"] = <
+            ["at0000.1"] = <
+                text = <"Problem/Diagnosis">
+                description = <"Problem/Diagnosis">
+            >
+            ["at0046.1"] = <
+                text = <"Status">
+                description = <"Status">
             >
         >
     >
