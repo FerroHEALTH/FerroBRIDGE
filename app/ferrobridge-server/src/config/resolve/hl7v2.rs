@@ -71,7 +71,8 @@ fn timeout_of(span: ferrohealth_config::units::Duration) -> Option<Duration> {
 }
 
 /// Returns the HL7 v2 face `config` turns on, refused without the facade it
-/// writes through, without the state store its senders are routed from, and
+/// writes through, without the state store its senders are routed from,
+/// without the terminology server every table value is translated on, and
 /// without a listener; `None` while it is off.
 pub(in crate::config) fn resolve(config: &Config) -> Result<Option<Hl7v2Settings>, Error> {
     let hl7v2 = &config.hl7v2;
@@ -83,6 +84,7 @@ pub(in crate::config) fn resolve(config: &Config) -> Result<Option<Hl7v2Settings
         &[
             (config.facade.enabled, "facade.enabled"),
             (config.state.is_some(), "[state]"),
+            (config.terminology.is_some(), "[terminology]"),
         ],
     )?;
     let listen = hl7v2

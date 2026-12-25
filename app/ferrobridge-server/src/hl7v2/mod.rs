@@ -43,6 +43,7 @@ pub mod origin;
 pub mod plain;
 mod repeat;
 mod stamped;
+pub mod tables;
 pub mod visit;
 pub mod wait;
 
@@ -103,6 +104,9 @@ pub struct Face {
     /// The face's switch in the `general` register, when the bridge keeps
     /// one.
     switches: Option<crate::settings::general::Switches>,
+    /// The table maps the terminology server holds, asked for before the
+    /// first message is read.
+    tables: Option<tables::Tables>,
 }
 
 impl Sender {
@@ -237,6 +241,7 @@ impl Face {
             inbox: None,
             registration_wait: Duration::ZERO,
             switches: None,
+            tables: None,
         }
     }
 
@@ -245,6 +250,14 @@ impl Face {
     #[must_use]
     pub fn with_switches(mut self, switches: Option<crate::settings::general::Switches>) -> Self {
         self.switches = switches;
+        self
+    }
+
+    /// Returns the face that reads a message only once the terminology server
+    /// has said which of `tables` it holds.
+    #[must_use]
+    pub fn with_tables(mut self, tables: tables::Tables) -> Self {
+        self.tables = Some(tables);
         self
     }
 
