@@ -403,28 +403,52 @@ impl IdentitySource {
         if let Some(found) = self.cache.as_ref().and_then(|cache| cache.get(source)) {
             return Ok(found);
         }
-        let changes = self.cache.as_ref().map(PseudonymCache::changes);
-        let person = self.asked(source, on_behalf).await?;
-        if let (Some(cache), Some(changes)) = (&self.cache, changes) {
-            cache.put(changes, source, &person);
-        }
-        Ok(person)
+        // NOTE: PIXm 3.1.0 §2:3.83.4.1.2.2 leaves open whether a question about a named domain makes
+        // an identifier in it; FerroPIX does, so whoever writes a record names the domain.
+        let named = std::slice::from_ref(&self.pseudonym_domain);
+        self.asked(source, named, on_behalf)
+            .await?
+            .ok_or_else(|| PseudonymError::NotOne {
+                domain: self.pseudonym_domain().to_owned(),
+                count: 0,
+            })
     }
 
-    /// Asks the identity source for the pseudonym of `source` over ITI-83.
-    async fn asked(
+    /// Asks the identity source which pseudonym the patient `source` names
+    /// has already, `None` for a patient who has none.
+    ///
+    /// The question names no domain (`targetSystem` is optional, `PIXm` 3.1.0
+    /// §2:3.83.4.1.2.2), so an identity source that makes a pseudonym for
+    /// whoever asks in its domain makes none for a lookup. What the answer
+    /// holds of the other domains is dropped.
+    ///
+    /// # Errors
+    /// Returns the errors of [`IdentitySource::pseudonym`], and
+    /// [`PseudonymError::NotOne`] for several pseudonyms alone.
+    pub async fn recorded(
         &self,
         source: &SourceIdentifier,
         on_behalf: &OnBehalfOf,
-    ) -> Result<PersonId, PseudonymError> {
+    ) -> Result<Option<PersonId>, PseudonymError> {
+        if let Some(found) = self.cache.as_ref().and_then(|cache| cache.get(source)) {
+            return Ok(Some(found));
+        }
+        self.asked(source, &[], on_behalf).await
+    }
+
+    /// Asks the identity source over ITI-83 for the identifiers `source` has
+    /// in `targets`, or in every domain when it is empty, and returns the
+    /// pseudonym among them, which the cache then holds.
+    async fn asked(
+        &self,
+        source: &SourceIdentifier,
+        targets: &[TargetSystem],
+        on_behalf: &OnBehalfOf,
+    ) -> Result<Option<PersonId>, PseudonymError> {
+        let changes = self.cache.as_ref().map(PseudonymCache::changes);
         let answer = self
             .pixm
-            .cross_reference(
-                source,
-                std::slice::from_ref(&self.pseudonym_domain),
-                on_behalf,
-                self.timeout,
-            )
+            .cross_reference(source, targets, on_behalf, self.timeout)
             .await
             .map_err(|error| match error {
                 PixmError::SourceDomainNotRecognized => PseudonymError::DomainUnknown {
@@ -439,12 +463,21 @@ impl IdentitySource {
         };
         let domain = self.pseudonym_domain.as_str();
         let mut held = found.in_domain(domain);
-        let (Some(pseudonym), None) = (held.next(), held.next()) else {
-            return Err(PseudonymError::NotOne {
-                domain: domain.to_owned(),
-                count: found.in_domain(domain).count(),
-            });
+        let pseudonym = match (held.next(), held.next()) {
+            (Some(pseudonym), None) => pseudonym,
+            (None, _) => return Ok(None),
+            (Some(_), Some(_)) => {
+                return Err(PseudonymError::NotOne {
+                    domain: domain.to_owned(),
+                    count: found.in_domain(domain).count(),
+                });
+            }
         };
-        PersonId::new(domain, pseudonym.value().expose_secret()).map_err(PseudonymError::Subject)
+        let person = PersonId::new(domain, pseudonym.value().expose_secret())
+            .map_err(PseudonymError::Subject)?;
+        if let (Some(cache), Some(changes)) = (&self.cache, changes) {
+            cache.put(changes, source, &person);
+        }
+        Ok(Some(person))
     }
 }

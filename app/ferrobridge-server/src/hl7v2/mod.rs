@@ -44,6 +44,7 @@ pub mod plain;
 mod repeat;
 mod stamped;
 pub mod tables;
+pub mod times;
 pub mod visit;
 pub mod wait;
 

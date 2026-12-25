@@ -520,6 +520,18 @@ pub(super) static MAP: Declared = Declared {
             depends_on: &[],
         },
         DeclaredRow {
+            source: "OBX-19",
+            source_type: Some("DTM"),
+            target: Some("effectiveDateTime"),
+            target_type: Some("dateTime"),
+            assignment: None,
+            mapped_via: None,
+            depends_on: &[(
+                "Computable-ANTLR",
+                "IF OBX-14 NOT VALUED AND OBR-7 NOT VALUED",
+            )],
+        },
+        DeclaredRow {
             source: "OBX-20",
             source_type: Some("CWE"),
             target: Some("bodySite"),
