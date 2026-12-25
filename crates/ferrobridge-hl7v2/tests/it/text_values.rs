@@ -379,3 +379,20 @@ async fn a_unit_nothing_holds_is_counted() {
     );
     assert_eq!(units.count(), 1, "{:?}", mapped.outcomes());
 }
+
+// A site's own code says nothing to a reader, and some senders write the unit in both places.
+#[tokio::test]
+async fn a_text_gets_the_unit_a_reader_knows_and_gets_it_once() {
+    for (text, unit, kept) in [
+        ("4.85", "07^mmol/L^L", "4.85 mmol/L"),
+        ("4.85", "mmol/L", "4.85 mmol/L"),
+        ("4.85 mmol/L", "mmol/L", "4.85 mmol/L"),
+        ("4.85 mmol/L", "07^mmol/L^L", "4.85 mmol/L"),
+        ("Negative", "mg/dL", "Negative mg/dL"),
+        ("Negative", "", "Negative"),
+    ] {
+        let result = format!("OBX|1|ST|1^First^L||{text}|{unit}|||||F");
+        let mapped = run("2.5.1", &[&result], support::shipped()).await;
+        assert_eq!(texts(&mapped), [kept], "{text:?} with {unit:?}");
+    }
+}

@@ -19,6 +19,10 @@ use ferrobridge_hl7v2::parse::{Field, Location, Message};
 struct Order<'m> {
     /// The parent result it names, as the sender wrote it.
     parent: &'m str,
+    /// The code of the test that parent is a result of.
+    parent_test: Option<&'m str>,
+    /// The code of each of its results, one for each.
+    codes: Vec<&'m str>,
     /// Its place among the orders of the message, from 1.
     sequence: usize,
     /// The tests of each group, by its sub-id.
@@ -32,6 +36,11 @@ impl<'m> Order<'m> {
     fn tests(&self) -> BTreeSet<&'m str> {
         let grouped = self.groups.values().flatten();
         grouped.chain(&self.alone).copied().collect()
+    }
+
+    /// Whether the order has more than one result of the test `code`.
+    fn repeats(&self, code: &str) -> bool {
+        self.codes.iter().filter(|held| **held == code).count() > 1
     }
 
     /// Whether `test` stands in two groups of the order, one of which holds
@@ -49,6 +58,16 @@ impl<'m> Order<'m> {
     }
 }
 
+/// Returns the group the sub-id `id` is of: what stands before its first point or
+/// letter, so that `1.1`, `1.2` and `1a` are of the group `1`.
+fn group_of(id: &str) -> &str {
+    let end = id.find(|one: char| one == '.' || one.is_alphabetic());
+    match end.and_then(|end| id.get(..end)) {
+        Some(group) if !group.is_empty() => group,
+        _ => id,
+    }
+}
+
 /// Returns where `message` first has a result that could be taken for that of
 /// another group: the sub-id of an OBX, or the parent result of an OBR.
 #[must_use]
@@ -59,6 +78,7 @@ pub fn ambiguous(message: &Message) -> Option<Location> {
         match segment.id() {
             "OBR" => orders.push(Order {
                 parent: segment.field(26).map_or_default(Field::written),
+                parent_test: segment.text(26),
                 sequence: orders.len().saturating_add(1),
                 ..Order::default()
             }),
@@ -66,7 +86,8 @@ pub fn ambiguous(message: &Message) -> Option<Location> {
                 let test = segment.field(3).map_or_default(Field::written);
                 results.push((orders.len(), test));
                 if let Some(order) = orders.last_mut() {
-                    match segment.text(4) {
+                    order.codes.extend(segment.text(3));
+                    match segment.text(4).map(group_of) {
                         Some(group) => {
                             order.groups.entry(group).or_default().insert(test);
                         }
@@ -96,11 +117,18 @@ pub fn ambiguous(message: &Message) -> Option<Location> {
         .iter()
         .enumerate()
         .find(|(index, order)| {
+            // The parent is one of several, such as one of two organisms.
+            let one_of_several = order.parent_test.is_some_and(|test| {
+                orders
+                    .iter()
+                    .any(|other| other.sequence != order.sequence && other.repeats(test))
+            });
             let tests = order.tests();
-            children
-                .iter()
-                .take(*index)
-                .any(|other| other.parent != order.parent && !other.tests().is_disjoint(&tests))
+            one_of_several
+                || children
+                    .iter()
+                    .take(*index)
+                    .any(|other| other.parent != order.parent && !other.tests().is_disjoint(&tests))
         })
         .map(|(_, order)| Location::segment("OBR", order.sequence).with_field(26))
 }
@@ -153,6 +181,52 @@ mod tests {
             place(&[&first, result, &second, result])
         );
         assert_eq!(None, place(&[&first, result]), "one parent alone");
+    }
+
+    // The parts of a group behind a point or a letter, as some laboratories number them.
+    #[test]
+    fn the_parts_of_one_group_are_one_group() {
+        let culture = |ids: [&str; 4]| {
+            let [first, its, second, other] = ids;
+            place(&[
+                "OBR|1|P|F|600-7^Culture^LN",
+                &format!("OBX|1|CWE|600-7^Organism^LN|{first}|A^Synthetic organism A^L||||||F"),
+                &format!("OBX|2|ST|185-9^Ciprofloxacin^LN|{its}|S||||||F"),
+                &format!("OBX|3|CWE|600-7^Organism^LN|{second}|B^Synthetic organism B^L||||||F"),
+                &format!("OBX|4|ST|185-9^Ciprofloxacin^LN|{other}|R||||||F"),
+            ])
+        };
+        for ids in [
+            ["1.1", "1.2", "2.1", "2.2"],
+            ["1a", "1b", "2a", "2b"],
+            ["1", "1.1", "2", "2.1"],
+        ] {
+            assert_eq!(Some(String::from("OBX^1^4")), culture(ids), "{ids:?}");
+        }
+    }
+
+    // One organism of two was tested, and the order of its susceptibilities names it.
+    #[test]
+    fn an_order_about_one_result_of_several_is_ambiguous() {
+        let child = format!(
+            "OBR|2|P|F|18769-0^Susceptibility^LN{}600-7&Organism&LN^1^A",
+            "|".repeat(22)
+        );
+        let result = "OBX|1|ST|185-9^Ciprofloxacin^LN||S||||||F";
+        let organism = |number: usize| {
+            format!("OBX|{number}|CWE|600-7^Organism^LN|{number}|A^Synthetic organism^L||||||F")
+        };
+        let (first, second) = (organism(1), organism(2));
+        let culture = "OBR|1|P|F|600-7^Culture^LN";
+        assert_eq!(
+            Some(String::from("OBR^2^26")),
+            place(&[culture, &first, &second, &child, result])
+        );
+        assert_eq!(
+            None,
+            place(&[culture, &first, &child, result]),
+            "one organism"
+        );
     }
 
     #[test]

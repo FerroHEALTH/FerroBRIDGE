@@ -85,20 +85,31 @@ impl<'a> Run<'a> {
         let mut text = lines.join("\n");
         // NOTE: R4 `Observation.valueString` has no unit beside it, and a number without its unit is
         // another finding, so the unit the sender wrote (OBX-6) stands with the text.
-        let unit = scope
+        let units: Vec<String> = scope
             .segment()
             .and_then(|segment| segment.field(UNITS)?.repetitions().first())
-            .and_then(|unit| unit.components().iter().find(|part| part.is_valued()))
-            .map(|part| joined(part, delimiters));
-        if let Some(unit) = unit {
-            text.truncate(text.trim_end().len());
-            text.push(' ');
-            text.push_str(&unit);
+            .map_or_default(|unit| names_of(unit, delimiters));
+        let sent = text.trim_end();
+        if let Some(unit) = units.first()
+            && !units.iter().any(|unit| sent.ends_with(unit.as_str()))
+        {
+            text = format!("{sent} {unit}");
         }
         let text = Pending::Ready(Value::String(text));
         self.write(&leaf, text, &scope.at, reference, false);
         Ok(())
     }
+}
+
+/// Returns what `unit`, an OBX-6, calls itself: its text (`CE.2`) first, since a
+/// site's own code says nothing to a reader, and then its code.
+fn names_of(unit: &Repetition, delimiters: &Delimiters) -> Vec<String> {
+    [2, 1]
+        .iter()
+        .filter_map(|position| unit.component(*position))
+        .filter(|part| part.is_valued())
+        .map(|part| joined(part, delimiters))
+        .collect()
 }
 
 /// Returns the text of `line`, of the type `kind`.

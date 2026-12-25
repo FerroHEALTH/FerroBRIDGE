@@ -790,7 +790,7 @@ controls.
 | A number with a unit (`NM`, OBX-6) | A quantity |
 | A number without a unit | Nothing yet: the message is refused (#3055) |
 | A bound in a numeric field, such as `<5` | A quantity with the bound |
-| A text (`ST`, `TX`, `FT`) with a unit | The text with the unit after it, such as `4.85 mmol/L` |
+| A text (`ST`, `TX`, `FT`) with a unit | The text with the unit after it, such as `4.85 mmol/L`: the unit's text (OBX-6.2) or else its code, and once when the text has it already |
 | Any other value with a unit | The value. The unit is counted as `unmapped-field` |
 
 ### Results that belong together
@@ -801,6 +801,12 @@ place for such a group yet (#3228). When one test stands in two groups, nobody c
 tell afterwards which result belongs to which organism, so the message is refused
 with an `AE` and listed as `result-group-unstored`. A culture with one organism and a
 text in numbered lines are stored.
+
+The group is what stands before the first point or letter of the sub-id, so `1.1`,
+`1.2` and `1a` are group 1. An order that names one result of several as its parent,
+such as one of two organisms, is refused as well. So is a radiology report with an
+impression and a description under each number, until such reports are stored as the
+document they are (#3201).
 
 ### Results of several lines
 
