@@ -78,7 +78,11 @@ async fn mount_contribution(harness: &Harness) {
 /// Asserts that the CDR took one CONTRIBUTION, which deletes version one and
 /// changes nothing else.
 async fn assert_withdrawn(harness: &Harness) -> Result<(), Box<dyn Error>> {
-    assert_eq!(1, harness.received("POST", &contributions()).await);
+    assert_eq!(
+        1,
+        harness.received("POST", &contributions()).await,
+        "one CONTRIBUTION"
+    );
     let sent = harness
         .sent("POST", &contributions())
         .await
@@ -90,11 +94,13 @@ async fn assert_withdrawn(harness: &Harness) -> Result<(), Box<dyn Error>> {
     assert!(version["data"].is_null(), "{version}");
     assert_eq!(
         Some(VERSION_ONE),
-        version["preceding_version_uid"]["value"].as_str()
+        version["preceding_version_uid"]["value"].as_str(),
+        "the deletion follows the latest version"
     );
     assert_eq!(
         Some("523"),
-        version["lifecycle_state"]["defining_code"]["code_string"].as_str()
+        version["lifecycle_state"]["defining_code"]["code_string"].as_str(),
+        "the lifecycle state is deleted"
     );
     assert_eq!(
         0,

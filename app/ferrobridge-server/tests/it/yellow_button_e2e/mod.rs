@@ -352,7 +352,11 @@ impl Walk {
             ))
             .send()
             .await?;
-        assert_eq!(StatusCode::NO_CONTENT, deleted.status());
+        assert_eq!(
+            StatusCode::NO_CONTENT,
+            deleted.status(),
+            "the CDR deletes it"
+        );
         assert!(!listed(send(request()).await?), "nothing of it is left");
         Ok(())
     }
