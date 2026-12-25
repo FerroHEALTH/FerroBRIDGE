@@ -530,9 +530,9 @@ async fn a_message_sent_again_moves_no_time_of_the_visit() -> Result<(), Box<dyn
     let again = hospital.send(told("A01", "ADT-5", "1700")).await?;
     accepted(&again);
     assert!(
-        segments(&again.1, "ERR").iter().any(|err| {
-            err.contains("|W|") && err.contains("the visit has ended and stays so")
-        }),
+        segments(&again.1, "ERR")
+            .iter()
+            .any(|err| { err.contains("|W|") && err.contains("the visit has ended and stays so") }),
         "the sender is told to look: {}",
         again.1
     );
