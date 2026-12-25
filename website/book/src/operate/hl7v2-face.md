@@ -422,7 +422,8 @@ a warning at boot when the plain listener runs, so the route is never silent.
 A TLS-terminating proxy next to each device keeps the TLS listener the only
 way in. The device speaks plain MLLP to the proxy on its own host or cable,
 and the proxy connects to the TLS listener with a client certificate of its
-own, named as the route's `certificate_subject`. It needs a host per
+own, named as the route's `certificate_subject`. The certificate
+carries that whole name, since a wildcard names nobody. It needs a host per
 analyser, a certificate per proxy and someone to run both. Choose it when you
 can run it, and the plain listener when you cannot.
 
