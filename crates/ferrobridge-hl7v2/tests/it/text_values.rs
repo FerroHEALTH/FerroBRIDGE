@@ -277,9 +277,14 @@ async fn the_results_of_a_device_s_own_messages_all_arrive() {
             ["---", "<5.0", "<1.5"].as_slice(),
         ),
     ] {
-        let mapped = map(&support::parsed(message), support::shipped(), Some(&client))
-            .await
-            .expect("the message maps");
+        let mapped = map(
+            &support::parsed(message),
+            support::shipped(),
+            Some(&client),
+            &MediaTypes::default(),
+        )
+        .await
+        .expect("the message maps");
         assert_eq!(lost(&mapped), Vec::<String>::new());
         let held: Vec<&str> = texts(&mapped).into_iter().map(str::trim).collect();
         assert_eq!(held, values);
