@@ -175,6 +175,8 @@ an HL7 v2 message takes back:
   wrong result.
 - **A transaction** withdraws in the same CONTRIBUTION as what its other entries
   store, so a wrong resource and the right one change places at once.
+- **A client with a copy of its own** learns nothing from a search, which leaves
+  the resource out. It has to read the resource again.
 - **A new resource** with this status is refused where the record has no place
   for it: there is nothing to withdraw.
 - **The rights:** the caller needs `update` on the resource, and the bridge or
