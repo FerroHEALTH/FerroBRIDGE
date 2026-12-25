@@ -34,8 +34,7 @@ use crate::support::compiled_with;
 
 /// The FLAT key of the time of day of the first dosage, its instance index
 /// left open (Simplified Formats, §Flat format).
-const TIME_OF_DAY: &str =
-    "medication/medication_order/order:0/therapeutic_direction/dosage/daily_timing/specific_time:";
+const TIME_OF_DAY: &str = "medication/medication_order/order:0/therapeutic_direction:0/dosage:0/daily_timing/specific_time:";
 
 /// Returns a synthetic `MedicationRequest` whose one dosage instruction is
 /// taken at `times`.

@@ -38,6 +38,7 @@ use fhir_types::codec::Value;
 use fhir_types::r4::bundle::Bundle;
 use fhir_types::r4::operation_outcome::{OperationOutcome, OperationOutcomeIssue};
 use fhir_types::r4::schema::SCHEMAS;
+use fhirconnect::engine::library::Library;
 use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::operations::contract::ToOpenehrRequest;
@@ -229,7 +230,9 @@ impl Mapping {
         let transformed = run::to_openehr_with_warnings(
             self.programs(),
             &SCHEMAS,
-            &Seams::default().with_references(&NoReferences),
+            &Seams::default()
+                .with_functions(&Library)
+                .with_references(&NoReferences),
             settings,
             &request,
         )

@@ -91,15 +91,22 @@ impl<'a> Compiler<'a> {
                 continue;
             }
             // NOTE: no specification governs a function's interface: our own design, a port the
-            // function declares repeating may be a node that repeats directly below the anchor.
+            // function declares repeating may have one repeating node of its own, below the anchor
+            // or below a node the anchor stands in.
             let repeats = self.codes.repeating(&code, name)
-                && target.occurrences().len() == anchor.occurrences().len().saturating_add(1)
-                && target.occurrences().last() == Some(target.node().flat_id());
+                && !anchor.occurrences().starts_with(target.occurrences())
+                && target
+                    .occurrences()
+                    .split_last()
+                    .is_some_and(|(_, shared)| anchor.occurrences().starts_with(shared));
             if repeats {
                 ports.push(Port::new(name, self.port_values(&target)).repeating());
                 continue;
             }
-            if target.occurrences().len() != anchor.occurrences().len() {
+            // NOTE: no specification governs this: our own design, a port may name a node above the
+            // anchor, which every instance of the anchor below it shares.
+            let above = anchor.occurrences().starts_with(target.occurrences());
+            if !above && target.occurrences().len() != anchor.occurrences().len() {
                 self.diagnostics.push(diagnostic(
                     file.file(),
                     owner,

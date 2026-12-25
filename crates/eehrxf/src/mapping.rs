@@ -29,6 +29,7 @@ use fhir_types::r4::operation_outcome::OperationOutcome;
 use fhir_types::r4::resource::Resource;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::context::CallContext;
+use fhirconnect::engine::library::Library;
 use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Warning;
@@ -36,7 +37,6 @@ use fhirconnect::engine::seam::Seams;
 use fhirconnect::model::load::MappingSet;
 use fhirconnect::model::load::load_set;
 use fhirconnect::model::load::load_set_from_text;
-use fhirconnect::model::semantic::StaticMappingCodes;
 use fhirconnect::operations::contract::CompositionPayload;
 use fhirconnect::operations::contract::ToFhirRequest;
 use fhirconnect::operations::contract::ToFhirResponse;
@@ -82,9 +82,9 @@ impl Mapping {
     /// `files`, against the OPT 1.4 operational template `opt`.
     ///
     /// Every file is loaded, checked against the FHIRconnect schemas and the
-    /// semantic rules, and every context compiled, before the mapping exists;
-    /// no mapping function is registered, so a file that calls one is
-    /// refused.
+    /// semantic rules, and every context compiled, before the mapping exists.
+    /// A file may call the functions `fhirconnect` ships
+    /// ([`Library`]); one that calls any other is refused.
     ///
     /// # Errors
     ///
@@ -126,7 +126,7 @@ impl Mapping {
         let index = WebTemplateIndex::build(source).map_err(|source| MappingError::Template {
             source: Box::new(source),
         })?;
-        let codes = StaticMappingCodes::default();
+        let codes = Library;
         let set = load_set(files.iter().map(AsRef::as_ref), &codes)
             .map_err(|diagnostics| MappingError::Refused { diagnostics })?;
         let files = files
@@ -157,7 +157,7 @@ impl Mapping {
                 .files()
                 .iter()
                 .map(|file| (Path::new(project.directory()).join(file.name), file.text)),
-            &StaticMappingCodes::default(),
+            &Library,
         )
         .map_err(|diagnostics| MappingError::Refused { diagnostics })?;
         let files = project
@@ -176,7 +176,7 @@ impl Mapping {
         contexts: &[&str],
         files: Vec<String>,
     ) -> Result<Self, MappingError> {
-        let codes = StaticMappingCodes::default();
+        let codes = Library;
         let names = contexts
             .iter()
             .map(|context| MappingName::new(*context))
@@ -241,7 +241,7 @@ impl Mapping {
                 template: index.template_id().to_owned(),
             });
         }
-        let codes = StaticMappingCodes::default();
+        let codes = Library;
         let mut compiled = Vec::with_capacity(self.contexts.len());
         for name in &self.contexts {
             compiled.push(
@@ -468,7 +468,7 @@ impl Mapping {
         let (response, warnings) = run::to_fhir_with_warnings(
             &self.programs,
             &SCHEMAS,
-            &Seams::default(),
+            &Seams::default().with_functions(&Library),
             settings,
             &request,
         )

@@ -102,14 +102,47 @@ mappings:
             fhir: "dosageInstruction"
             openehr: "description[at0002]/items[openEHR-EHR-CLUSTER.therapeutic_direction.v1]/items[openEHR-EHR-CLUSTER.dosage.v2]"
           slotArchetype: "CLUSTER.dosage.v2"
-          # The order's route sits beside the therapeutic direction, two
-          # levels above the dosage, and FHIR carries it on the dosage.
+
+        # NOTE: CKM INSTRUCTION.medication_order.v3 at0009 is the "Complete narrative description
+        # about how the ordered item is to be used", and R5 MedicationRequest.renderedDosageInstruction
+        # the "Full representation of the dosage instructions". R4 names an R5 element by this extension
+        # (versions.html, section Extensions for converting between versions).
+        - name: "overallDirections"
+          with:
+            fhir: "$resource.extension"
+            openehr: "description[at0002]/items[at0009]"
+          fhirCondition:
+            targetRoot: "$resource.extension"
+            targetAttribute: "url"
+            operator: "one of"
+            criteria: "http://hl7.org/fhir/5.0/StructureDefinition/extension-MedicationRequest.renderedDosageInstruction"
           followedBy:
             mappings:
-              - name: "route"
+              - name: "overallDirectionsValue"
                 with:
-                  fhir: "route"
-                  openehr: "../../items[at0091]"
+                  fhir: "value.as(Markdown)"
+                  openehr: "$openehrRoot"
+
+              - name: "overallDirectionsUrl"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "url"
+                    fhir:
+                      - path: "url"
+                        value: "http://hl7.org/fhir/5.0/StructureDefinition/extension-MedicationRequest.renderedDosageInstruction"
+
+        # An order with no structured direction has its narrative as the text of the dosage too,
+        # where every reader of R4 looks.
+        - name: "overallDirectionsAlone"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "dosageInstruction.text"
+            openehr: "description[at0002]/items[at0009]"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "activities[at0001]/description[at0002]/items[openEHR-EHR-CLUSTER.therapeutic_direction.v1]"
+            operator: "empty"
 
         - name: "validityStart"
           with:
