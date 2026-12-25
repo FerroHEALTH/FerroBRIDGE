@@ -78,6 +78,13 @@ mappings:
             fhir: "$resource.date"
             openehr: "items[at0004]"
 
+        # A day without a time, which FHIR R4 has no element for.
+        - name: "createdOn"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "$resource.extension('http://hl7.org/fhir/6.0/StructureDefinition/extension-date').value.as(DateTime)"
+            openehr: "items[at0004]"
+
         - name: "fileName"
           unidirectional: "fhir->openehr"
           with:

@@ -431,6 +431,16 @@ expression: pretty(mapped.bundle())
           "value": "3738931392"
         },
         "resourceType": "DocumentReference",
+        "securityLabel": [
+          {
+            "coding": [
+              {
+                "code": "R",
+                "system": "http://terminology.hl7.org/CodeSystem/v2-0272"
+              }
+            ]
+          }
+        ],
         "status": "current",
         "type": {
           "coding": [
