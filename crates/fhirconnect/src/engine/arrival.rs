@@ -1,0 +1,174 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The FHIR elements whose content stands in the composition a run built.
+//!
+//! [`crate::engine::outcome::Outcome::reads`] lists what a mapping read. An
+//! element that was read may still leave nothing behind, because its code had
+//! no translation or a later occurrence took its place, so a caller that must
+//! not lose a value asks for its [`Arrival`]. No specification governs the
+//! record: our own design.
+
+use openehr_mapping_core::composition::RmPosition;
+
+use crate::engine::outcome::Location;
+
+/// One FHIR element that a written value of the composition came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Arrival {
+    reference: Option<String>,
+    location: Location,
+}
+
+impl Arrival {
+    /// Returns the literal reference the run reached the element's resource
+    /// through, as the document wrote it; `None` for an element of the
+    /// resource the run mapped.
+    #[must_use]
+    pub fn reference(&self) -> Option<&str> {
+        self.reference.as_deref()
+    }
+
+    /// Returns where the element is, and the openEHR node it went to.
+    #[must_use]
+    pub const fn location(&self) -> &Location {
+        &self.location
+    }
+}
+
+/// The name of a mapping, and the element of a list it writes.
+type Writer = (String, Vec<RmPosition>);
+
+/// What a run has read so far, and which of it is being written now.
+#[derive(Debug, Default)]
+pub(super) struct Arrivals {
+    /// Every element read, with the mapping that read it.
+    read: Vec<(Writer, Arrival)>,
+    /// The elements the values stored now come from.
+    now: Vec<usize>,
+    /// The elements that reached an attribute no template node holds.
+    kept: Vec<usize>,
+}
+
+impl Arrivals {
+    /// Says that what is stored next comes from the element at `location`,
+    /// beside any other named since the last [`Self::end`].
+    pub(super) fn begin(&mut self, writer: Writer, reference: Option<String>, location: Location) {
+        self.now.push(self.read.len());
+        self.read.push((
+            writer,
+            Arrival {
+                reference,
+                location,
+            },
+        ));
+    }
+
+    /// Says that what is stored next comes from none of the elements named.
+    pub(super) fn end(&mut self) {
+        self.now.clear();
+    }
+
+    /// Returns the elements the values stored now come from.
+    pub(super) fn now(&self) -> Vec<usize> {
+        self.now.clone()
+    }
+
+    /// Keeps the elements named now, whatever is stored later.
+    pub(super) fn keep(&mut self) {
+        self.kept.extend_from_slice(&self.now);
+    }
+
+    /// Returns the elements of `earlier` that stay when a value from the
+    /// elements named now is stored at the same place.
+    ///
+    /// Two mappings fill one value together, such as a number and its range,
+    /// while a second occurrence of one mapping replaces the first
+    /// (`recurrence/TransformingList.adoc`).
+    pub(super) fn beside(&self, earlier: &[usize]) -> Vec<usize> {
+        let writer = |at: usize| self.read.get(at).map(|(writer, _)| writer);
+        earlier
+            .iter()
+            .copied()
+            .filter(|&held| {
+                !self
+                    .now
+                    .iter()
+                    .any(|&new| new != held && writer(new) == writer(held))
+            })
+            .collect()
+    }
+
+    /// Returns each element that `written` or a kept attribute holds, in the
+    /// order the run read them.
+    pub(super) fn held(self, written: impl Iterator<Item = usize>) -> Vec<Arrival> {
+        let held: std::collections::BTreeSet<usize> =
+            self.kept.into_iter().chain(written).collect();
+        self.read
+            .into_iter()
+            .enumerate()
+            .filter(|(at, _)| held.contains(at))
+            .map(|(_, (_, arrival))| arrival)
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Arrivals;
+    use crate::engine::outcome::Location;
+
+    /// The paths of what `arrivals` holds once `written` was stored.
+    fn paths(arrivals: Arrivals, written: &[usize]) -> Vec<String> {
+        arrivals
+            .held(written.iter().copied())
+            .iter()
+            .filter_map(|arrival| arrival.location().fhir().map(String::from))
+            .collect()
+    }
+
+    /// Reads `path` through the mapping `writer`, and returns what stays of
+    /// `earlier` at the same place.
+    fn stored(arrivals: &mut Arrivals, writer: &str, path: &str, earlier: &[usize]) -> Vec<usize> {
+        arrivals.begin(
+            (String::from(writer), Vec::new()),
+            None,
+            Location::default().with_fhir(path),
+        );
+        let mut from = arrivals.now();
+        from.extend(arrivals.beside(earlier));
+        arrivals.end();
+        from
+    }
+
+    #[test]
+    fn two_mappings_that_fill_one_value_both_arrive() {
+        let mut arrivals = Arrivals::default();
+        let value = stored(&mut arrivals, "value", "Observation.value", &[]);
+        let both = stored(
+            &mut arrivals,
+            "low",
+            "Observation.referenceRange[0].low",
+            &value,
+        );
+        assert_eq!(
+            paths(arrivals, &both),
+            ["Observation.value", "Observation.referenceRange[0].low"]
+        );
+    }
+
+    #[test]
+    fn a_later_occurrence_of_one_mapping_leaves_the_earlier_one_out() {
+        let mut arrivals = Arrivals::default();
+        let first = stored(&mut arrivals, "value", "Observation.note[0]", &[]);
+        let last = stored(&mut arrivals, "value", "Observation.note[1]", &first);
+        assert_eq!(paths(arrivals, &last), ["Observation.note[1]"]);
+    }
+
+    #[test]
+    fn an_element_that_was_read_and_stored_nowhere_does_not_arrive() {
+        let mut arrivals = Arrivals::default();
+        let _unstored = stored(&mut arrivals, "value", "Observation.value", &[]);
+        assert_eq!(paths(arrivals, &[]), Vec::<String>::new());
+    }
+}

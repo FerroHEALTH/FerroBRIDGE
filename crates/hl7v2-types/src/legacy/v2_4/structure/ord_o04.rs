@@ -57,122 +57,124 @@ pub static ORD_O04_NODES: [Node; 5] = [
             max: Max::Bounded(1),
         },
         kind: GroupKind::Sequence,
-        children: &[Node::Group(Group {
-            id: "ORD_O04.5-RESPONSE.1-PATIENT",
-            position: 1,
-            name: "PATIENT",
-            cardinality: Cardinality {
-                min: 0,
-                max: Max::Bounded(1),
-            },
-            kind: GroupKind::Sequence,
-            children: &[
-                Node::Segment(SegmentRef {
-                    id: "ORD_O04.5-RESPONSE.1-PATIENT.1-PID",
-                    position: 1,
-                    segment: &crate::legacy::v2_4::segment::pid::PID,
-                    cardinality: Cardinality {
-                        min: 1,
-                        max: Max::Bounded(1),
-                    },
-                    status: None,
-                }),
-                Node::Segment(SegmentRef {
-                    id: "ORD_O04.5-RESPONSE.1-PATIENT.2-NTE",
-                    position: 2,
-                    segment: &crate::legacy::v2_4::segment::nte::NTE,
-                    cardinality: Cardinality {
-                        min: 0,
-                        max: Max::Unbounded,
-                    },
-                    status: None,
-                }),
-                Node::Group(Group {
-                    id: "ORD_O04.5-RESPONSE.1-PATIENT.3-ORDER_DIET",
-                    position: 3,
-                    name: "ORDER_DIET",
-                    cardinality: Cardinality {
-                        min: 1,
-                        max: Max::Unbounded,
-                    },
-                    kind: GroupKind::Sequence,
-                    children: &[
-                        Node::Segment(SegmentRef {
-                            id: "ORD_O04.5-RESPONSE.1-PATIENT.3-ORDER_DIET.1-ORC",
-                            position: 1,
-                            segment: &crate::legacy::v2_4::segment::orc::ORC,
-                            cardinality: Cardinality {
-                                min: 1,
-                                max: Max::Bounded(1),
-                            },
-                            status: None,
-                        }),
-                        Node::Segment(SegmentRef {
-                            id: "ORD_O04.5-RESPONSE.1-PATIENT.3-ORDER_DIET.2-ODS",
-                            position: 2,
-                            segment: &crate::legacy::v2_4::segment::ods::ODS,
-                            cardinality: Cardinality {
-                                min: 0,
-                                max: Max::Unbounded,
-                            },
-                            status: None,
-                        }),
-                        Node::Segment(SegmentRef {
-                            id: "ORD_O04.5-RESPONSE.1-PATIENT.3-ORDER_DIET.3-NTE",
-                            position: 3,
-                            segment: &crate::legacy::v2_4::segment::nte::NTE,
-                            cardinality: Cardinality {
-                                min: 0,
-                                max: Max::Unbounded,
-                            },
-                            status: None,
-                        }),
-                        Node::Group(Group {
-                            id: "ORD_O04.5-RESPONSE.1-PATIENT.3-ORDER_DIET.4-ORDER_TRAY",
-                            position: 4,
-                            name: "ORDER_TRAY",
-                            cardinality: Cardinality {
-                                min: 0,
-                                max: Max::Unbounded,
-                            },
-                            kind: GroupKind::Sequence,
-                            children: &[
-                                Node::Segment(SegmentRef {
-                                    id: "ORD_O04.5-RESPONSE.1-PATIENT.3-ORDER_DIET.4-ORDER_TRAY.1-ORC",
-                                    position: 1,
-                                    segment: &crate::legacy::v2_4::segment::orc::ORC,
-                                    cardinality: Cardinality {
-                                        min: 1,
-                                        max: Max::Bounded(1),
-                                    },
-                                    status: None,
-                                }),
-                                Node::Segment(SegmentRef {
-                                    id: "ORD_O04.5-RESPONSE.1-PATIENT.3-ORDER_DIET.4-ORDER_TRAY.2-ODT",
-                                    position: 2,
-                                    segment: &crate::legacy::v2_4::segment::odt::ODT,
-                                    cardinality: Cardinality {
-                                        min: 0,
-                                        max: Max::Unbounded,
-                                    },
-                                    status: None,
-                                }),
-                                Node::Segment(SegmentRef {
-                                    id: "ORD_O04.5-RESPONSE.1-PATIENT.3-ORDER_DIET.4-ORDER_TRAY.3-NTE",
-                                    position: 3,
-                                    segment: &crate::legacy::v2_4::segment::nte::NTE,
-                                    cardinality: Cardinality {
-                                        min: 0,
-                                        max: Max::Unbounded,
-                                    },
-                                    status: None,
-                                }),
-                            ],
-                        }),
-                    ],
-                }),
-            ],
-        })],
+        children: &[
+            Node::Group(Group {
+                id: "ORD_O04.5-RESPONSE.1-PATIENT",
+                position: 1,
+                name: "PATIENT",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Bounded(1),
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "ORD_O04.5-RESPONSE.1-PATIENT.1-PID",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::pid::PID,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ORD_O04.5-RESPONSE.1-PATIENT.2-NTE",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+            Node::Group(Group {
+                id: "ORD_O04.5-RESPONSE.2-ORDER_DIET",
+                position: 2,
+                name: "ORDER_DIET",
+                cardinality: Cardinality {
+                    min: 1,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "ORD_O04.5-RESPONSE.2-ORDER_DIET.1-ORC",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::orc::ORC,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ORD_O04.5-RESPONSE.2-ORDER_DIET.2-ODS",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::ods::ODS,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ORD_O04.5-RESPONSE.2-ORDER_DIET.3-NTE",
+                        position: 3,
+                        segment: &crate::legacy::v2_4::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+            Node::Group(Group {
+                id: "ORD_O04.5-RESPONSE.3-ORDER_TRAY",
+                position: 3,
+                name: "ORDER_TRAY",
+                cardinality: Cardinality {
+                    min: 0,
+                    max: Max::Unbounded,
+                },
+                kind: GroupKind::Sequence,
+                children: &[
+                    Node::Segment(SegmentRef {
+                        id: "ORD_O04.5-RESPONSE.3-ORDER_TRAY.1-ORC",
+                        position: 1,
+                        segment: &crate::legacy::v2_4::segment::orc::ORC,
+                        cardinality: Cardinality {
+                            min: 1,
+                            max: Max::Bounded(1),
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ORD_O04.5-RESPONSE.3-ORDER_TRAY.2-ODT",
+                        position: 2,
+                        segment: &crate::legacy::v2_4::segment::odt::ODT,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                    Node::Segment(SegmentRef {
+                        id: "ORD_O04.5-RESPONSE.3-ORDER_TRAY.3-NTE",
+                        position: 3,
+                        segment: &crate::legacy::v2_4::segment::nte::NTE,
+                        cardinality: Cardinality {
+                            min: 0,
+                            max: Max::Unbounded,
+                        },
+                        status: None,
+                    }),
+                ],
+            }),
+        ],
     }),
 ];
 

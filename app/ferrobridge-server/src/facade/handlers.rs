@@ -34,6 +34,7 @@ use axum::Extension;
 use axum::body::Bytes;
 use axum::extract::Path;
 use axum::response::Response;
+use ferrohealth_smart::resource::Compartment;
 use ferrohealth_smart::scope::Permission;
 use fhir_types::codec::Json;
 use http::HeaderMap;
@@ -87,6 +88,9 @@ pub async fn create_route(
             .unwrap_or_else(Refusal::into_response);
     }
     if let Some(loaded) = cx.facade.programs().party(&resource_type) {
+        if let Err(refused) = cx.facade.programs().ready(loaded) {
+            return Refusal::from(refused).into_response();
+        }
         return crate::facade::party::write::create(
             crate::facade::party::Call::new(cx, loaded),
             &resource_type,
@@ -393,6 +397,9 @@ pub async fn party_only_route(
     let Some(loaded) = programs.party(&resource_type) else {
         return not_supported(&resource_type).into_response();
     };
+    if let Err(refused) = programs.ready(loaded) {
+        return Refusal::from(refused).into_response();
+    }
     let call = crate::facade::party::Call::new(cx, loaded);
     let instance = (resource_type.as_str(), id.as_str());
     if method == http::Method::DELETE {
@@ -433,6 +440,7 @@ pub(crate) async fn read(
     (resource_type, id): (&str, &str),
 ) -> Result<Response, Refusal> {
     if let Some(loaded) = cx.facade.programs().party(resource_type) {
+        cx.facade.programs().ready(loaded)?;
         return crate::facade::party::read::get(
             crate::facade::party::Call::new(cx, loaded),
             (resource_type, id),
@@ -458,6 +466,7 @@ pub(crate) async fn vread(
     (resource_type, id, vid): (&str, &str, &str),
 ) -> Result<Response, Refusal> {
     if let Some(loaded) = cx.facade.programs().party(resource_type) {
+        cx.facade.programs().ready(loaded)?;
         return crate::facade::party::read::vread(
             crate::facade::party::Call::new(cx, loaded),
             (resource_type, id, vid),
@@ -482,6 +491,7 @@ pub(crate) async fn update(
     body: &[u8],
 ) -> Result<Response, Refusal> {
     if let Some(loaded) = cx.facade.programs().party(resource_type) {
+        cx.facade.programs().ready(loaded)?;
         return crate::facade::party::write::update(
             crate::facade::party::Call::new(cx, loaded),
             (resource_type, id),
@@ -513,7 +523,21 @@ async fn admit_existing(
     let ehr = binding
         .ehr(&internal)
         .map_err(|error| read::stored_identifier(&error))?;
-    compartment::admit_ehr(cx.facade, cx.access, permission, resource_type, &ehr).await
+    if matches!(
+        cx.access.reach(permission, resource_type),
+        Some(Compartment::Any)
+    ) {
+        return Ok(());
+    }
+    let client = cx.facade.client_for(cx.headers, cx.access).await?;
+    compartment::admit_ehr(
+        (cx.facade, cx.access),
+        &cx.facade.patients(&client, cx.access),
+        permission,
+        resource_type,
+        &ehr,
+    )
+    .await
 }
 
 /// Returns the IHE operation `uri` ends in on `resource_type`, or the
@@ -598,18 +622,8 @@ fn metadata(
     }
     if facade.summary().is_some()
         && let Some(rest) = statement.rest.first_mut()
-        && let Some(patient) = rest
-            .resource
-            .iter_mut()
-            .find(|entry| entry.r#type.value.as_deref() == Some(crate::facade::summary::PATIENT))
     {
-        patient.operation.push(
-            fhir_types::r4::capability_statement::CapabilityStatementRestResourceOperation {
-                name: crate::facade::summary::OPERATION.into(),
-                definition: crate::facade::summary::DEFINITION.into(),
-                ..Default::default()
-            },
-        );
+        crate::facade::summary::declare(&mut rest.resource);
     }
     if facade.endpoints().is_some()
         && let Some(rest) = statement.rest.first_mut()

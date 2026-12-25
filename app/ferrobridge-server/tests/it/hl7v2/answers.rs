@@ -89,6 +89,32 @@ async fn a_message_sent_again_is_answered_aa_and_commits_nothing() -> Result<(),
 }
 
 #[tokio::test]
+async fn a_message_is_answered_ar_until_the_table_maps_are_there() -> Result<(), Box<dyn Error>> {
+    let running = Running::start(true, Duration::ZERO).await?;
+    let terminology = &running.serving.terminology;
+    terminology.reset().await;
+    super::mount_terminology(terminology, 0).await;
+    let refused = running.send(&oru_r01(CONTROL_ID)).await?;
+    assert_eq!(
+        vec![format!("MSA|AR|{CONTROL_ID}")],
+        segments(&refused, "MSA"),
+        "{refused}"
+    );
+    assert_eq!(0, running.contributions().await, "nothing is stored");
+
+    terminology.reset().await;
+    super::mount_terminology(terminology, 1).await;
+    let stored = running.send(&oru_r01(CONTROL_ID)).await?;
+    assert_eq!(
+        vec![format!("MSA|AA|{CONTROL_ID}")],
+        segments(&stored, "MSA"),
+        "the same message is stored once the maps are loaded: {stored}"
+    );
+    assert_eq!(1, running.contributions().await, "one commit");
+    running.stop().await
+}
+
+#[tokio::test]
 async fn a_message_no_program_maps_is_answered_ae_naming_each_entry() -> Result<(), Box<dyn Error>>
 {
     let running = Running::start(false, Duration::ZERO).await?;
@@ -419,8 +445,8 @@ async fn an_oru_r01_over_mllp_commits_a_composition_into_a_real_cdr() -> Result<
         &ferrobridge_server::cdr::config::CdrConfig::new(cdr.base_url().parse()?),
     )?;
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-    let templates = programs::fetch_templates(&set, &client).await?;
-    let compiled = programs::compile_set(&set, &templates)?;
+    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
+    let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let pix = wiremock::MockServer::start().await;
     let mut facade_settings = crate::support::served_identity(&pix, settings()).await;
     facade_settings.ehr_policy = Policy::CreateOnFirstWrite;

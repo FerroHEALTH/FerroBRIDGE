@@ -13,10 +13,10 @@ use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
+use crate::facade::patients::Named;
 use crate::facade::programs::Loaded;
 use crate::facade::request::Inbound;
 use crate::facade::request::RequestError;
-use crate::identity::PersonId;
 use crate::identity::subject::Subject;
 use crate::identity::subject::SubjectLink;
 use ferrohealth_server::run::chain;
@@ -201,14 +201,15 @@ impl Ingest<'_> {
                 continue;
             }
             match result {
-                Ok(Mapping::Mapped(one, subject)) => {
-                    let person = match self.memoized(&mut known, subject).await {
-                        Ok(person) => person,
+                Ok(Mapping::Mapped(mut one, subject)) => {
+                    let Named { person, number } = match self.memoized(&mut known, subject).await {
+                        Ok(named) => named,
                         Err(refused) => {
                             partition.refused.get_or_insert(refused);
                             continue;
                         }
                     };
+                    one.number = number;
                     match partition.subject {
                         None => partition.subject = Some(person),
                         Some(ref held) if held == &person => {}
@@ -233,6 +234,9 @@ impl Ingest<'_> {
                         partition.pending.push(Pending::Skipped(skipped));
                     }
                 },
+                Ok(Mapping::Held(refused)) => {
+                    partition.refused.get_or_insert(refused);
+                }
                 Err(issue) => partition.failures.push(issue),
             }
         }
@@ -243,9 +247,9 @@ impl Ingest<'_> {
     /// identifier of one Bundle.
     async fn memoized(
         &self,
-        known: &mut BTreeMap<(String, String), PersonId>,
+        known: &mut BTreeMap<(String, String), Named>,
         subject: Subject,
-    ) -> Result<PersonId, Refused> {
+    ) -> Result<Named, Refused> {
         use secrecy::ExposeSecret;
 
         let Subject::Identified(ref source) = subject else {
@@ -255,12 +259,12 @@ impl Ingest<'_> {
             source.system().to_owned(),
             source.value().expose_secret().to_owned(),
         );
-        if let Some(person) = known.get(&key) {
-            return Ok(person.clone());
+        if let Some(named) = known.get(&key) {
+            return Ok(named.clone());
         }
-        let person = self.person_of(subject).await?;
-        known.insert(key, person.clone());
-        Ok(person)
+        let named = self.person_of(subject).await?;
+        known.insert(key, named.clone());
+        Ok(named)
     }
 
     /// Maps one Bundle entry, naming it by its `fullUrl` on refusal.
@@ -317,6 +321,9 @@ impl Ingest<'_> {
                 };
             }
         };
+        if let Err(refused) = self.programs.ready(program) {
+            return Ok(Mapping::Held(refused));
+        }
         let link = &self.settings.subject;
         let subject = match local_subject(&inbound, locals, link) {
             Some(local) => local.map_err(|error| chain(&error)),
@@ -333,6 +340,7 @@ impl Ingest<'_> {
             consumed,
             subject: offered,
             losses,
+            arrived,
         } = self
             .run_linking(program, &inbound, provenance, Some(&InBundle))
             .await
@@ -362,8 +370,10 @@ impl Ingest<'_> {
                 composition: Box::new(rm),
                 instant,
                 consumed,
+                number: None,
                 offered,
                 losses,
+                arrived,
             }),
             subject,
         ))
@@ -395,6 +405,7 @@ impl Ingest<'_> {
             consumed,
             subject,
             losses,
+            arrived,
         } = self
             .run_linking(&rooted, &entry.inbound, provenance, Some(&InBundle))
             .await
@@ -414,6 +425,7 @@ impl Ingest<'_> {
         entry.consumed = consumed;
         entry.offered = subject;
         entry.losses = losses;
+        entry.arrived = arrived;
         Ok(())
     }
 }

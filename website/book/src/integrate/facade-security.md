@@ -101,8 +101,8 @@ The facade reads a patient's data as the EHR it resolves for the subject
 the literal reference `Patient/<id>`, and a read reaches a resource only
 when the EHR holding its composition belongs to that subject. A search under
 a `patient/` token is held to that patient's EHR, whatever subject parameters
-it names, and answers an empty searchset when the identity map binds the
-patient no EHR. A resource
+it names, and answers an empty searchset when the CDR holds no EHR for the
+patient. A resource
 whose subject is named by identifier cannot be shown to be the patient's, so
 a patient-scoped token is refused for it. A `patient/` scope without a
 `patient` claim grants nothing.

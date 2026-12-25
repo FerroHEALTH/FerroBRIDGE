@@ -50,7 +50,7 @@ async fn code_and_system_are_compared_on_the_one_node_the_from_binds() -> Result
     );
     assert!(
         text.contains(
-            "WHERE c/archetype_details/template_id/value = $template AND (n0/data[at0001]/items[at0002]/value/defining_code/terminology_id/value = $p0 AND n0/data[at0001]/items[at0002]/value/defining_code/code_string = $p1)"
+            "WHERE c/archetype_details/template_id/value = $template AND ((n0/data[at0001]/items[at0002]/value/defining_code/terminology_id/value = $p0 OR n0/data[at0001]/items[at0002]/value/defining_code/terminology_id/value = $p1) AND n0/data[at0001]/items[at0002]/value/defining_code/code_string = $p2 OR "
         ),
         "the code and the system are not one node's: {text}"
     );
@@ -61,6 +61,7 @@ async fn code_and_system_are_compared_on_the_one_node_the_from_binds() -> Result
     );
     assert_eq!(
         vec![
+            String::from("http://snomed.info/sct"),
             String::from("SNOMED-CT"),
             String::from("44054006"),
             String::from("ferrobridge.diagnoses.v1"),

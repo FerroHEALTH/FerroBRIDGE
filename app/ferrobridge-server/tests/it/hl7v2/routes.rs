@@ -30,6 +30,7 @@ use crate::facade::ehr_body;
 /// A replica's sources over the database `postgres` holds, listening.
 async fn replica(postgres: &containers::Postgres) -> Result<Arc<Sources>, Box<dyn Error>> {
     let store = Store::open(&ferrobridge_server::store::Settings {
+        numbers: None,
         connection: omop_cdm::connection::CdmConnection::new(postgres.url(), None)?,
         max_connections: 4,
         acquire_timeout: Duration::from_secs(30),
@@ -93,11 +94,12 @@ async fn a_device_added_in_one_call_is_accepted_by_both_replicas() -> Result<(),
         document: serde_json::json!({
             "routes": [route("LAB", "NORTHLAB", Some(NORTHLAB_SUBJECT), &[])],
             "profiles": { "Observation": PROFILE },
+            "patient_domains": [super::PATIENTS],
         }),
     };
     let document = one.validate(write.kind, &write.document)?;
     one.store()
-        .create(&write, &document, "operator-test")
+        .create(&write, &document, crate::inbound::store::COMMIT)
         .await?;
     assert!(
         one.listened()

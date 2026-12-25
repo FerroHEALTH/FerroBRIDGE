@@ -139,12 +139,41 @@ expression: pretty(mapped.bundle())
             {
               "code": "2345-7",
               "display": "Glucose",
-              "system": "LN"
+              "system": "http://loinc.org"
             }
           ]
         },
         "effectiveDateTime": "2026-09-26T08:00:00+02:00",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "code": "PLAC",
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203"
+                }
+              ]
+            },
+            "value": "PLC-42"
+          },
+          {
+            "type": {
+              "coding": [
+                {
+                  "code": "FILL",
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203"
+                }
+              ]
+            },
+            "value": "FIL-42"
+          }
+        ],
         "resourceType": "DiagnosticReport",
+        "result": [
+          {
+            "reference": "urn:uuid:c2f0d527-5343-84ac-9bd1-b82f0cfe5328"
+          }
+        ],
         "status": "final"
       }
     },
@@ -156,7 +185,7 @@ expression: pretty(mapped.bundle())
             {
               "code": "2345-7",
               "display": "Glucose",
-              "system": "LN"
+              "system": "http://loinc.org"
             }
           ]
         },
@@ -181,7 +210,7 @@ expression: pretty(mapped.bundle())
         "status": "final",
         "valueQuantity": {
           "code": "mmol/L",
-          "system": "UCUM",
+          "system": "http://unitsofmeasure.org",
           "unit": "mmol/L",
           "value": 5.4
         }

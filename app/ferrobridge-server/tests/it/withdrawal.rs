@@ -275,3 +275,15 @@ async fn an_entry_that_updates_the_withdrawn_composition_refuses_the_bundle()
     assert_eq!(1, contributions(&cdr).await, "nothing more is committed");
     Ok(())
 }
+
+#[tokio::test]
+async fn a_withdrawn_composition_keeps_no_number() -> Result<(), Box<dyn Error>> {
+    let (_cdr, facade) = facade().await?;
+    commit_first(&facade).await?;
+    assert_eq!(1, facade.store().numbers_of(CONTAINER).await?.len());
+    withdraw(&facade, &[CONTAINER])
+        .await?
+        .map_err(|refused| failed(&refused))?;
+    assert!(facade.store().numbers_of(CONTAINER).await?.is_empty());
+    Ok(())
+}

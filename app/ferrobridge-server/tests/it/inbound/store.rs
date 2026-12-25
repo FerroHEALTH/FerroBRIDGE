@@ -13,12 +13,14 @@ use std::time::Duration;
 use ferrobridge_operator_api::failures::{Lane, State};
 use ferrobridge_operator_api::sources::{Kind, Write};
 use ferrobridge_server::failures::queue::{Filter, Queue};
+use ferrobridge_server::hl7v2::wait::Standing;
 use ferrobridge_server::inbound::event::{Change, EventMap, Reading};
 use ferrobridge_server::inbound::store::{
     Accepted, Claimed, InboxStore, Outcome, Replay, Returned, WorkKey,
 };
 use ferrobridge_server::inbound::worker::{Attempt, Failed, Handler, Pool, Settings};
 use ferrobridge_server::retry::{Backoff, Decided, Decision, Failure, Policy};
+use ferrobridge_server::sources::store::Commit;
 use ferrobridge_server::sources::{Source, Sources};
 use ferrobridge_server::store::Store;
 use ferrobridge_testkit::containers;
@@ -26,9 +28,16 @@ use http::HeaderMap;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+/// Who the cases write a source as, and why.
+pub(crate) const COMMIT: Commit<'static> = Commit {
+    committer: "operator-test",
+    reason: "a source of the case",
+};
+
 /// A replica's store on the database at `url`.
 pub(crate) async fn replica(url: &str) -> Result<Store, Box<dyn Error>> {
     Ok(Store::open(&ferrobridge_server::store::Settings {
+        numbers: None,
         connection: omop_cdm::connection::CdmConnection::new(url, None)?,
         max_connections: 8,
         acquire_timeout: Duration::from_secs(30),
@@ -98,10 +107,7 @@ pub(crate) fn sources(store: &Store, secrets: &std::path::Path) -> Result<Source
 /// Creates `write` through `sources`.
 pub(crate) async fn create(sources: &Sources, write: &Write) -> Result<Source, Box<dyn Error>> {
     let document = sources.validate(write.kind, &write.document)?;
-    Ok(sources
-        .store()
-        .create(write, &document, "operator-test")
-        .await?)
+    Ok(sources.store().create(write, &document, COMMIT).await?)
 }
 
 /// The event of tenant `tenant` about entity `id`.
@@ -671,5 +677,55 @@ async fn a_claim_takes_no_more_than_its_limit() -> Result<(), Box<dyn Error>> {
     }
     assert_eq!(1, inbox.claim(Uuid::new_v4(), LEASE, 1).await?.len());
     assert_eq!(2, inbox.claim(Uuid::new_v4(), LEASE, 5).await?.len());
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
+async fn a_registration_is_found_by_the_identifier_whichever_source_it_came_from()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = replica(postgres.url()).await?;
+    let secrets = tempfile::tempdir()?;
+    let source = create(
+        &sources(&store, secrets.path())?,
+        &webhook("ons", &["t1"], 4),
+    )
+    .await?;
+    let inbox = InboxStore::new(store.pool().clone());
+    // The document of `webhook` gives the tenant t1 the system urn:example:t1.
+    let system = "urn:example:t1";
+    assert_eq!(Standing::None, inbox.standing(&[(system, "7")]).await?);
+    inbox
+        .accept(source.id, "t1", &event("t1", "UPDATE", 7, "a"))
+        .await?;
+    for asked in [(system, "7"), ("t1", "7")] {
+        assert_eq!(Standing::Coming, inbox.standing(&[asked]).await?);
+    }
+    for other in [("urn:example:t2", "7"), (system, "8")] {
+        assert_eq!(Standing::None, inbox.standing(&[other]).await?, "{other:?}");
+    }
+    let worker = Uuid::new_v4();
+    let item = inbox.claim(worker, LEASE, 1).await?.remove(0);
+    assert_eq!(Standing::Coming, inbox.standing(&[(system, "7")]).await?);
+    inbox.give_back(&item, worker, Returned::Done).await?;
+    assert_eq!(Standing::Applied, inbox.standing(&[(system, "7")]).await?);
+    inbox
+        .accept(source.id, "t1", &event("t1", "UPDATE", 7, "b"))
+        .await?;
+    let item = inbox.claim(worker, LEASE, 1).await?.remove(0);
+    inbox
+        .give_back(&item, worker, Returned::Park("refused".into()))
+        .await?;
+    assert_eq!(
+        Standing::Parked(String::from("refused")),
+        inbox.standing(&[(system, "7")]).await?
+    );
     Ok(())
 }

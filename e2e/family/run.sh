@@ -50,11 +50,16 @@ readonly CONDITION_PROFILE=http://hl7.eu/fhir/base/StructureDefinition/condition
 # How long a result may take to arrive, in seconds.
 readonly WAIT=60
 
-# The FHIRconnect projects under /usr/share/ferrobridge/eehrxf/mappings of the
-# image that the bridge runs, and the OPT 1.4 templates, below templates/, the
-# CDR needs for them. A lane that needs a shipped set names it here.
-readonly PROJECTS=()
-readonly TEMPLATES=()
+# The laboratory results in FerroEHR, as any application asks for them: the time
+# of the specimen, the code and its system, the value and the unit.
+readonly RESULTS_QUERY="SELECT o/data[at0001]/events[at0002]/time/value AS time,
+  a/items[at0024]/value/defining_code/code_string AS code,
+  a/items[at0024]/value/defining_code/terminology_id/value AS system,
+  a/items[at0001]/value/magnitude AS value,
+  a/items[at0001]/value/units AS unit
+FROM EHR e CONTAINS COMPOSITION c
+  CONTAINS OBSERVATION o[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]
+  CONTAINS CLUSTER a[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]"
 
 version="$(sed -nE 's/^version = "([0-9.]+)"$/\1/p' "$root/Cargo.toml" | head -n1)"
 export FAMILY_BRIDGE_IMAGE="${FAMILY_BRIDGE_IMAGE:-ghcr.io/ferrohealth/ferrobridge:$version}"
@@ -163,13 +168,14 @@ client_document() {
 
 make_keys() {
   local point
-  mkdir -p "$WORK/smart" "$WORK/pix" "$WORK/ehr" "$WORK/bridge/mappings" "$WORK/demo"
+  mkdir -p "$WORK/smart" "$WORK/pix" "$WORK/ehr" "$WORK/bridge" "$WORK/demo"
   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$WORK/smart/signing.pem" 2>/dev/null
   openssl rand -base64 32 >"$WORK/pix/data-key"
   # The production profile reads its database URL from a file alone.
   printf "%s" "postgres://ferropix@127.0.0.1:5403/ferropix?sslmode=disable" >"$WORK/pix/db-url"
   openssl rand -base64 32 | tr -d '\n' >"$WORK/bridge/lookup-key"
   openssl rand -base64 32 | tr -d '\n' >"$WORK/bridge/seal-key"
+  openssl rand -base64 32 | tr -d '\n' >"$WORK/bridge/numbers-key"
 
   # The bridge's own key at FerroSMART, P-384: the last 96 octets of its
   # public key are the point's x and y.
@@ -183,7 +189,7 @@ make_keys() {
   # The key of this script, the client that asks the questions.
   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$WORK/demo/client.pem" 2>/dev/null
   client_document family-demo \
-    "system/Patient.rs system/Condition.crs system/Observation.rs system/composition-*.r system/aql-*.s system/template-*.cr" \
+    "system/*.rs system/Patient.rs system/Condition.crs system/Observation.rs system/composition-*.r system/aql-*.s system/template-*.cr" \
     "$(rsa_jwk "$WORK/demo/client.pem" family-demo RS384)" "$PIX" "$BRIDGE/fhir" "$CDR" >"$WORK/smart/family-demo.json"
 
   # The key of the hospital's login, which signs the data steward's token.
@@ -197,20 +203,18 @@ make_keys() {
   chmod -R a+rX "$WORK"
 }
 
-# Copies what the image ships to where the bridge and this script read it.
-take_shipped_files() {
-  local container project
-  container="$(docker create "$FAMILY_BRIDGE_IMAGE")"
-  # The image keeps its directories read-only, which tar sets last and
-  # `docker cp` into a directory does not.
-  mkdir -p "$WORK/shipped"
-  docker cp "$container:/usr/share/ferrobridge/eehrxf" - | tar -x -C "$WORK/shipped" --strip-components 1
-  docker rm "$container" >/dev/null
-  chmod -R u+w "$WORK/shipped"
-  for project in ${PROJECTS[@]+"${PROJECTS[@]}"}; do
-    cp -R "$WORK/shipped/mappings/$project" "$WORK/bridge/mappings/"
-  done
-  chmod -R a+rX "$WORK/bridge/mappings"
+# The FHIR packages a patient summary is validated over, as the product's own
+# compose.yaml pins and fetches them; the bridge gets their paths.
+fetch_packages() {
+  local -a product=(docker compose -p ferrobridge-family-packages -f "$root/compose.yaml" --profile summary)
+  mkdir -p "$WORK/packages"
+  "${product[@]}" run --rm --no-deps --user "$(id -u):$(id -g)" -v "$WORK/packages:/packages" fhir-packages ||
+    fail "the FHIR packages were not fetched"
+  "${product[@]}" down -v >/dev/null 2>&1 || true
+  printf 'FERROBRIDGE__FACADE__PACKAGES=%s\n' "$(
+    find "$WORK/packages" -name '*.tgz' -exec basename {} \; | sort |
+      jq -Rnc '[inputs | "/var/lib/ferrobridge/packages/" + .]'
+  )" >>"$WORK/bridge.env"
 }
 
 # FerroEHR's first administrator: the operator admits the hospital's staff
@@ -250,16 +254,6 @@ grant() {
   done
 }
 
-upload_templates() {
-  local template status
-  for template in ${TEMPLATES[@]+"${TEMPLATES[@]}"}; do
-    status="$(call POST "$CDR/definition/template/adl1.4" -H 'Content-Type: application/xml' \
-      -H "Authorization: Bearer $(token "$CDR" "system/template-*.cr")" \
-      --data-binary "@$WORK/shipped/templates/$template")"
-    [[ "$status" == 201 ]] || fail "FerroEHR answered $status to the template $template"
-  done
-}
-
 up() {
   local status tool
   local -a operations
@@ -274,9 +268,9 @@ up() {
   sed -nE 's/^ +image: (ghcr.io[^@]+)@.*/family: with \1/p' compose.yaml
   docker image inspect "$FAMILY_BRIDGE_IMAGE" >/dev/null 2>&1 || docker pull -q "$FAMILY_BRIDGE_IMAGE"
   printf 'FERROBRIDGE__CDR__ENDPOINT__CREDENTIALS__OAUTH__SCOPE=%s\n' "$(cdr_scope)" >"$WORK/bridge.env"
+  fetch_packages
   docker compose up -d net
   make_keys
-  take_shipped_files
   docker compose run --rm ferrosmart client apply /run/demo/ferrobridge.json /run/demo/family-demo.json ||
     fail "FerroSMART did not take its clients"
   docker compose up -d ferrosmart ferropix ferroterm ferroehr
@@ -289,12 +283,12 @@ up() {
   provision_admin
   grant ferrobridge "${operations[@]}"
   grant family-demo query_system_wide
-  upload_templates
   docker compose up -d ferrobridge
   wait_for FerroBRIDGE "$BRIDGE/health/readiness"
   say "adding the hospital as a sender of messages"
   status="$(call POST "$BRIDGE/operator/sources" -u "operator:$(cat "$WORK/demo/operator")" \
-    -H 'Content-Type: application/json' --data-binary @source.json)"
+    -H 'Content-Type: application/json' -H 'Ferrobridge-Reason: the hospital of the demo' \
+    --data-binary @source.json)"
   [[ "$status" == 201 ]] || fail "FerroBRIDGE answered $status to the new source"
   : >"$WORK/answer"
 }
@@ -438,9 +432,31 @@ lane_registration_answer() {
   grep -q '^MSA|AA|' "$WORK/registration.ack"
 }
 
+# tell_compositions: prints what the asking client can read, each composition as the
+# archetypes in it, so a missing result says where it stopped.
+tell_compositions() {
+  aql "SELECT c FROM EHR e CONTAINS COMPOSITION c" || return 0
+  say "  the client reads $(jq ".rows | length" "$WORK/answer") compositions"
+  jq -r '.rows[][0] | [.. | .archetype_node_id? // empty | select(startswith("openEHR-"))] | join(", ")' \
+    "$WORK/answer" | sed 's/^/family:     /'
+}
+
+# FerroPIX tells the pseudonym of a person to the bridge alone, so the record is
+# known by being the one record there is: the one the registration opened.
 lane_laboratory() {
   send laboratory
-  record_holds '[.. | objects | select(.magnitude? == 5.4 and .units? == "mmol/L")] | length > 0'
+  patient_has_one_record || { say "FerroEHR does not hold one record for the patient"; return 1; }
+  aql "$RESULTS_QUERY" || return 1
+  say "  $(jq -c .rows "$WORK/answer")"
+  jq -e '[.rows[] | del(.[2])] == [["2026-12-01T10:00:00+01:00", "2345-7", 5.4, "mmol/L"]]' "$WORK/answer" >/dev/null && return 0
+  tell_compositions
+  return 1
+}
+
+# The code of that result says that it is a LOINC code, by LOINC's own address.
+lane_laboratory_code() {
+  aql "$RESULTS_QUERY" || return 1
+  jq -e '[.rows[][2]] == ["http://loinc.org"]' "$WORK/answer" >/dev/null
 }
 
 # The admission, a transfer, the discharge and its cancel are one visit: one
@@ -483,16 +499,18 @@ lane_fhir_in() {
 }
 
 lane_fhir_out() {
-  [[ "$(bridge_fhir GET "Condition?code=J45.9" system/Condition.crs)" == 200 ]] &&
-    jq -e '[.entry[]?.resource | select(.resourceType == "Condition")] | length > 0' "$WORK/answer" >/dev/null
+  [[ "$(bridge_fhir GET "Condition?code=http://hl7.org/fhir/sid/icd-10%7CJ45.9" system/Condition.crs)" == 200 ]] &&
+    jq -e '[.entry[]?.resource | select(.resourceType == "Condition")
+      | select(any(.code.coding[]?; .system == "http://hl7.org/fhir/sid/icd-10" and .code == "J45.9"))
+      | select(.onsetDateTime == "2026-12-01")] | length > 0' "$WORK/answer" >/dev/null
 }
 
 lane_summary() {
-  local id
-  patient_has_one_record || return 1
-  id="$(jq -r '.rows[0][1]' "$WORK/answer")"
-  [[ "$(bridge_fhir GET "Patient/$id/\$summary" system/Patient.rs)" == 200 ]] &&
-    jq -e '.type == "document" and ([.. | strings | select(contains("J45.9"))] | length > 0)' "$WORK/answer" >/dev/null
+  [[ "$(bridge_fhir GET "Patient/\$summary?identifier=$PATIENT_SYSTEM%7C$PATIENT_ID" "system/*.rs")" == 200 ]] &&
+    ID="$PATIENT_ID" jq -e '.type == "document"
+      and ([.. | strings | select(contains("J45.9"))] | length > 0)
+      and any(.entry[].resource | select(.resourceType == "Patient");
+        any(.identifier[]?; .value == env.ID) and (.name[0].family | length > 0))' "$WORK/answer" >/dev/null
 }
 
 second_has_a_record() { subjects && jq -e '.rows | length == 2' "$WORK/answer" >/dev/null; }
@@ -536,6 +554,11 @@ lane_merge_undone() {
     { say "FerroPIX did not undo the merge"; return 1; }
   eventually two_persons || { say "FerroPIX still answers one person"; tell_persons; return 1; }
   say "FerroPIX answers each number with its own person again"
+}
+
+lane_merge_undone_results() {
+  [[ -s "$WORK/second.person" ]] || { say "run the lane merge first"; return 1; }
+  two_persons || { say "FerroPIX still answers one person"; return 1; }
   results_are "$(cat "$WORK/first.person")" "[5.4]" && results_are "$(cat "$WORK/second.person")" "[6.1, 7.2]"
 }
 
@@ -595,7 +618,7 @@ logs() {
 
 down() {
   docker compose down -v --remove-orphans
-  rm -rf "${WORK:?}/smart" "${WORK:?}/pix" "${WORK:?}/ehr" "${WORK:?}/bridge" "${WORK:?}/demo" "${WORK:?}/shipped"
+  rm -rf "${WORK:?}/smart" "${WORK:?}/pix" "${WORK:?}/ehr" "${WORK:?}/bridge" "${WORK:?}/demo"
   rm -f "${WORK:?}"/*.ack "${WORK:?}"/*.person "${WORK:?}/report.tsv" "${WORK:?}/bridge.env"
 }
 

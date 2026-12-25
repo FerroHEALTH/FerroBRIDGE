@@ -26,7 +26,7 @@ pub mod document;
 pub mod error;
 pub mod hl7v2;
 pub mod identity_source;
-mod resolve;
+pub(crate) mod resolve;
 pub mod section;
 
 use ferrohealth_config::loader::{Loaded, Loader};
@@ -245,7 +245,8 @@ impl Config {
     fn guards_a_surface(&self) -> bool {
         self.facade.enabled
             || self.operator.enabled
-            || (self.operations.enabled && self.mappings.directory.is_some())
+            || (self.operations.enabled
+                && (self.mappings.directory.is_some() || !self.mappings.shipped.is_empty()))
     }
 
     /// Refuses `[identity_source.cache]` without `[auth]` or `[state]`: its
@@ -411,6 +412,8 @@ impl Config {
             secrets: self.secrets.clone(),
             etl: resolve::etl::resolve(self)?,
             mapping_directory: self.mappings.directory.clone(),
+            shipped: resolve::mappings::sets(self)?,
+            store_templates: self.mappings.store_templates,
             omocl_directory: self.mappings.omocl.clone(),
             fhir_omop_directory: self.mappings.fhir_omop.clone(),
             mappings: resolve::mappings::resolve(self)?,
@@ -503,6 +506,9 @@ pub struct Hl7v2Settings {
     /// How long an assigning authority's registry answer is held across
     /// messages (`[hl7v2] authority_max_age`).
     pub authority_max_age: std::time::Duration,
+    /// How long a message waits for a registration of its patient that is on
+    /// its way (`[hl7v2] registration_wait`).
+    pub registration_wait: std::time::Duration,
     /// The TLS the listener serves, requiring a client certificate; `None`
     /// when no TLS listener runs.
     pub tls: Option<hl7v2::Tls>,
@@ -545,6 +551,10 @@ pub struct Settings {
     pub etl: Option<EtlSettings>,
     /// The directory the mapping files are read from, when one is configured.
     pub mapping_directory: Option<PathBuf>,
+    /// The mapping sets of the server itself this deployment runs.
+    pub shipped: Vec<crate::mappings::shipped::Shipped>,
+    /// Whether the server stores a shipped template the CDR lacks.
+    pub store_templates: bool,
     /// The directory the OMOCL mapping files are read from, when one is
     /// configured.
     pub omocl_directory: Option<PathBuf>,

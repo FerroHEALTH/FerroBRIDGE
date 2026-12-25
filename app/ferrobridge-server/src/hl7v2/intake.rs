@@ -16,10 +16,14 @@
     reason = "this module handles JSON documents whose members take any JSON type at its wire"
 )]
 
+use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Message, Segment};
 use fhir_types::codec::{Object, Value};
 
+use crate::hl7v2::times;
 use crate::identity::message::MessageKey;
+use crate::identity::subject::identifiers_of;
+use crate::identity_source::domains::Domains;
 use crate::inbound::event::{Change, DedupeKey, Event};
 use crate::inbound::store::Body;
 use crate::sources::document::Tenant;
@@ -79,22 +83,26 @@ pub fn trigger(message: &Message) -> Option<Trigger> {
     }
 }
 
-/// Returns the patient events of `message`, whose maps wrote `bundle`.
+/// Returns the patient events of `message`, whose maps wrote `bundle`, each
+/// patient named in one of `domains`, its source's own.
 ///
 /// An event is a repeat when `key`, the message's own, and its place in the
-/// message are the same.
+/// message are the same. It is stamped with when it was recorded, where the
+/// message itself says in which zone; the face adds the zone of its sender.
 ///
 /// # Errors
-/// Returns [`Unidentified`] when a patient has no identifier with a system,
-/// or when MRG-1 names an assigning authority other than the PID-3 it is
-/// paired with, so its system is not known.
+/// Returns [`Unidentified`] when a patient has no identifier in `domains`,
+/// when a merge names its patient first in another domain, or when MRG-1
+/// names an assigning authority other than the PID-3 it is paired with, so
+/// its system is not known.
 pub fn events(
     message: &Message,
     bundle: &Value,
-    trigger: Trigger,
+    (trigger, domains): (Trigger, &Domains),
     key: &MessageKey,
 ) -> Result<Vec<PatientEvent>, Unidentified> {
-    let stamp = stamp(message);
+    let zones = Zones::of(message, None);
+    let stamp = times::recorded(message, &zones).map(|at| at.to_string());
     let patients = patients(bundle);
     let event = |index: usize, tenant: String, entity: String, body: &Value| PatientEvent {
         event: Event {
@@ -115,9 +123,9 @@ pub fn events(
     match trigger {
         Trigger::Upsert => {
             let patient = patients.first().ok_or(PID_3)?;
-            let (system, value) = identifier(patient).ok_or(PID_3)?;
+            let (system, value) = chosen(patient, domains).ok_or(PID_3)?;
             let tenant = tenant_of(&system);
-            let kept = crate::inbound::apply::minimised(patient, &tenant, &value);
+            let kept = crate::inbound::apply::minimised(&own(patient, domains), &tenant, &value);
             Ok(vec![event(0, system, value, &kept)])
         }
         Trigger::Merge => {
@@ -130,7 +138,11 @@ pub fn events(
                 .enumerate()
                 .map(|(index, mrg)| {
                     let patient = patients.get(index).ok_or(PID_3)?;
-                    let (system, survivor) = identifier(patient).ok_or(PID_3)?;
+                    // NOTE: our own design; MRG-1 is paired with the first PID-3, so that one has to be
+                    // in the source's domains, whatever the other repetitions name.
+                    let (system, survivor) = identifier(patient)
+                        .filter(|(system, _)| domains.holds(system))
+                        .ok_or(PID_3)?;
                     let prior = mrg.field(1).and_then(|field| field.repetitions().first());
                     let value = prior
                         .and_then(|cx| cx.component(1))
@@ -187,6 +199,36 @@ fn patients(bundle: &Value) -> Vec<&Value> {
         .filter_map(|entry| entry.get("resource"))
         .filter(|resource| resource.get("resourceType").and_then(Value::as_str) == Some("Patient"))
         .collect()
+}
+
+/// Returns `patient` with its identifiers in `domains` alone, so a sender
+/// tells the identity source nothing about the numbers of another.
+fn own(patient: &Value, domains: &Domains) -> Value {
+    let mut patient = patient.clone();
+    if let Value::Object(object) = &mut patient
+        && let Some(Value::Array(mut identifiers)) = object.remove("identifier")
+    {
+        identifiers.retain(|identifier| {
+            identifier
+                .get("system")
+                .and_then(Value::as_str)
+                .is_some_and(|system| domains.holds(system))
+        });
+        object.insert(String::from("identifier"), Value::Array(identifiers));
+    }
+    patient
+}
+
+/// Returns the system and value of the identifier of `patient` in the first
+/// of `domains` it carries one in.
+fn chosen(patient: &Value, domains: &Domains) -> Option<(String, String)> {
+    let identifiers = identifiers_of(patient);
+    domains.accepted().iter().find_map(|domain| {
+        identifiers
+            .iter()
+            .find(|(system, value)| *system == Some(domain.as_str()) && !value.is_empty())
+            .map(|(_, value)| (domain.clone(), (*value).to_owned()))
+    })
 }
 
 /// Returns the system and value of the first identifier of `patient` that
@@ -254,20 +296,4 @@ fn merge_statement(system: &str, prior: &str, survivor: &str) -> Value {
 )]
 fn body_of(patient: &Value) -> Body {
     Body::new(serde_json::to_vec(patient).expect("a codec Value should write as JSON"))
-}
-
-/// Returns the instant EVN-2, or MSH-7 without it, records, in RFC 3339 UTC;
-/// `None` when neither reads as a `DTM` with a time and an offset.
-fn stamp(message: &Message) -> Option<String> {
-    let evn = message
-        .segments()
-        .iter()
-        .find(|segment| segment.id() == "EVN")
-        .and_then(|evn| evn.text(2));
-    let msh = message.header().and_then(|header| header.text(7));
-    let text = evn.filter(|text| !text.is_empty()).or(msh)?;
-    // NOTE: our own design; a DTM without a time or an offset names no instant, so the event carries no stamp to order by.
-    let converted = ferrobridge_hl7v2::map::convert::primitive("dateTime", text).ok()?;
-    let instant: jiff::Timestamp = converted.as_str()?.parse().ok()?;
-    Some(instant.to_string())
 }

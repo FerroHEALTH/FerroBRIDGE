@@ -183,7 +183,8 @@ and a status the operation does not document are never retried.
 DEVELOPMENT: the reads, creates, updates and deletes of `PERSON`,
 `ORGANISATION` and `ROLE`, and the facade serves every party context's
 resource type from it ([Party resources](../integrate/fhir-facade.md#party-resources)).
-A party context with the key off is a boot refusal. A Release
+With the key off, a party context of your own is a boot refusal, and a
+shipped set runs without its party contexts. A Release
 1.1.0 `PARTY` may carry `reverse_relationships`, which the development line
 removed; the bridge drops the member before it reads the party and counts the
 entries it dropped. Each entry restates a relationship the demographic
@@ -384,7 +385,8 @@ The FHIR terminology lane. The facade, the `$tofhir` and `$toopenehr`
 operations and the HL7 v2 face translate every `conceptmap` code through it.
 Going into openEHR, they also resolve the display of a coding that carries
 none through `CodeSystem/$lookup`, because a `DV_CODED_TEXT` needs a value.
-Absent, the bridge holds no terminology client, and the engines fail closed on
+The HL7 v2 face does not start without this section. For the other lanes it
+may be absent: the bridge then holds no terminology client, and the engines fail closed on
 anything that would need one: a `conceptmap` mapping refuses, and a coding
 with no display keeps its code as the value.
 
@@ -573,6 +575,23 @@ id = "2026-05"
 key_file = "/run/secrets/state_seal_2026_05"
 ```
 
+### `[state.numbers]`
+
+The keys the patient numbers are sealed under. The bridge keeps under which
+number each composition came in, so that a result can be found again when two
+persons were merged by mistake
+([The patient numbers FerroBRIDGE keeps](patient-numbers.md)). The FHIR facade
+and the HL7 v2 face refuse to start without them.
+
+The keys are written and rotated as those of `[state.seal]`, and are apart from
+them. Use keys of their own.
+
+```toml
+[[state.numbers.keys]]
+id = "2026-12"
+key_file = "/run/secrets/state_numbers_2026_12"
+```
+
 ### `[secrets]`
 
 The directory the secrets an inbound source names are read from: one file
@@ -626,13 +645,85 @@ by EHR and source, each visit spanning the earliest start to the latest end.
 ### `[mappings]`
 
 The mapping sets this deployment runs. The facade, the two FHIRconnect
-operations and the mapping subcommands read the FHIRconnect set in
-`directory`; `etl run` reads the OMOCL set in `omocl`. The FHIRconnect set
+operations and the mapping subcommands run the sets `shipped` names and the
+FHIRconnect set in `directory`; `etl run` reads the OMOCL set in `omocl`. The FHIRconnect set
 and its templates are read once at boot, and a mapping that does not compile
 refuses the start rather than the first request that touches it. The OMOCL
 set is read once when `etl run` starts and compiled against each template
 the first time a composition of it arrives, because an OMOCL file names an
 archetype and no template.
+
+`shipped` names mapping sets that come with FerroBRIDGE. The server holds
+their files and their templates itself, so a set needs no path:
+
+| Set | What it maps |
+|---|---|
+| `annex-x` | single FHIR resources, with their searches: conditions, allergies, medication, procedures, laboratory results, vaccinations, patients and the other groups of draft `EEHRxF` Annex X |
+| `eps` | the HL7 Europe Patient Summary |
+| `euvac` | the MyHealth@EU vaccination history |
+| `hdr` | the HL7 Europe Hospital Discharge Report |
+| `hl7v2-laboratory` | [laboratory results over HL7 v2](../evaluate/hl7v2-laboratory-mapping.md) |
+| `imaging` | the HL7 Europe Imaging Report |
+| `laboratory` | the HL7 Europe Laboratory Report |
+| `mpd` | the HL7 Europe Medication Prescription and Dispense |
+| `test-report` | spirometry and electrocardiogram reports |
+
+```toml
+[mappings]
+shipped = ["annex-x", "laboratory"]
+directory = "/etc/ferrobridge/mappings"
+```
+
+With `[hl7v2]` on and neither `shipped` nor `directory` named, the `hl7v2-` sets run.
+Name `hl7v2-laboratory` yourself when you name anything else.
+
+`annex-x` serves patients, professionals, related persons and organisations
+only with `[cdr] demographic` on. Leave it off when FerroPIX, or another
+identity source, holds your patients: the clinical resources then name a
+patient by the pseudonym of the record.
+
+Each set loads on its own, beside the files of `directory`, so a file of your
+own may carry the name of a shipped one. A context name is one program over
+all of them: two contexts of one name refuse the start.
+
+The CDR has to hold the templates of the named sets, each as FerroBRIDGE ships
+it. When the facade runs, or the operations with no `templates`, the server checks
+that at the start and on every reload. openEHR says how a client stores a
+template and leaves open who does it, so you choose:
+
+- **FerroBRIDGE stores them.** Set `store_templates = true`. A template the
+  CDR lacks is stored with `POST /definition/template/adl1.4` or
+  `/definition/template/adl2` (openEHR ITS-REST 1.1.0 §Definition), and the
+  credentials of `[cdr]` must allow it.
+- **The administrator of the CDR loads them.** This is the default. Write the
+  templates to files, review them and load each one:
+
+  ```sh
+  ferrobridge mapping templates --directory templates annex-x laboratory
+  curl -fsS -H 'Content-Type: application/xml' --data-binary @templates/KDS_Laborbericht.opt https://cdr.example.org/openehr/v1/definition/template/adl1.4
+  curl -fsS -H 'Content-Type: text/plain' --data-binary @templates/openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0.opt2 https://cdr.example.org/openehr/v1/definition/template/adl2
+  ```
+
+An `.opt` file goes to the first route and an `.opt2` file to the second. An
+`.opt2` file is an operational template, so the CDR needs none of its
+archetypes.
+
+A template the CDR already holds is never replaced. While one is missing,
+differs from the shipped one or is refused by the CDR, the mappings that need it
+wait and everything else runs:
+
+- A FHIR request that needs it gets `503`, and an HL7 v2 message the answer `AR`,
+  so the sender sends it again. Nothing of it is stored.
+- `/health/readiness` still answers `200` and names `shipped_templates` as
+  degraded.
+- The log names the template and what to do. The operator API's
+  `GET /operator/templates` and the console show it too, with the reason and
+  since when.
+- The server looks again every 15 seconds. Once the CDR serves the template, the
+  mappings run without a restart.
+
+`annex-x` maps patients, practitioners and organisations as well, so it needs
+`[cdr] demographic`.
 
 The three directories are walked the same way. Every real subdirectory is
 read, a symlink to a file is followed, and a symlink to a directory is not.
@@ -641,8 +732,8 @@ mounted as a whole directory is read once: its files sit in a hidden
 `..<timestamp>` directory behind a `..data` symlink, and each key appears at
 the top level as a file symlink.
 
-The facade always takes its templates from the CDR and needs `directory`
-alone. The two FHIRconnect operations take theirs from one of two sources:
+The facade always takes its templates from the CDR and needs `shipped` or
+`directory`. The two FHIRconnect operations take theirs from one of two sources:
 
 - With `templates` set, the templates of that directory are read. An `.opt`
   file is an operational template in OPT 1.4 XML. An `.adl` file is an
@@ -711,6 +802,16 @@ repeated domain is a boot error naming the key. The order of
 `source_domains` decides because ITI-83 takes one source identifier and the
 order of `Patient.identifier` means nothing.
 
+`source_domains` holds for the callers of the FHIR facade alone. An inbound
+source names the domains of its own patients in its document, which an
+operator changes without a restart, and it reads nothing from this list:
+
+| Who names the patient | Where its accepted domains stand |
+|---|---|
+| A caller of the FHIR facade | `source_domains` |
+| An MLLP source | [`patient_domains`](hl7v2-face.md#the-senders) of the source |
+| A tenant of a webhook or a FHIR Subscription source | `identifier_system` of the tenant |
+
 ```toml
 [identity_source]
 endpoint.url = "https://pix.example.org/fhir"
@@ -752,7 +853,7 @@ feed_clients = ["ferropix"]
 
 The FHIR R4 facade. It is off until `enabled` is true, and a disabled facade
 mounts no route, so a request to `/fhir` answers `404` rather than `403`. An
-enabled facade needs `[cdr]`, `[mappings] directory` and
+enabled facade needs `[cdr]`, `[mappings] shipped` or `directory`, and
 [`[identity_source]`](#identity_source): it compiles the
 mapping set at boot against the templates the CDR holds, so a mapping that does
 not compile refuses the start rather than the first request that touches it.
@@ -762,7 +863,9 @@ This lane reaches identifiable data, and the server says so once at start-up.
 writes, `Composition/$document`, the documents the MHD Document Responder
 describes, and `Patient/$summary`: the healthcare provider that holds the
 records behind the CDR, the health data holder of Regulation (EU) 2025/327,
-never the bridge. FHIR R4 `Composition.custodian` is the organisation
+never the bridge. A FHIR write that states no healthcare provider is recorded
+as this one's ([Healthcare provider](../integrate/fhir-facade.md#healthcare-provider)).
+FHIR R4 `Composition.custodian` is the organisation
 "responsible for ongoing maintenance of and access to the
 composition/document information", and HL7 Europe EU Health Data API
 `EehrxfMhdDocumentReference` requires `DocumentReference.custodian`. An
@@ -794,8 +897,8 @@ A subject named by `identifier`, and a `Patient` resource, is asked for by
 its identifier in the first domain of `source_domains` it carries. One with no
 identifier in an accepted domain, or an identifier with no `system`, answers
 `422` naming the list. A failed question is never an EHR under another
-subject: `422` when the identity source knows no such patient or holds no
-single pseudonym for it, `503` when it timed out, could not be reached or
+subject: `422` when the identity source knows no such patient, does not know
+the domain, or holds no single pseudonym for the patient, `503` when it timed out, could not be reached or
 answered `429` or `5xx`, and `502` for any other answer, each naming the
 status it answered.
 
@@ -956,13 +1059,15 @@ Each key is settable as `FERROBRIDGE__FACADE__MHD__<KEY>`.
 
 ### `[facade.summary]`
 
-The patient summary, `GET /fhir/Patient/{id}/$summary` (HL7 IPS 2.0.1,
+The patient summary, `GET /fhir/Patient/$summary?identifier=[system]|[value]`
+and `GET /fhir/Patient/{id}/$summary` (HL7 IPS 2.0.1,
 `OperationDefinition/summary`; the Integrate page,
 [Patient summary](../integrate/facade-documents.md#patientsummary-writes-the-patient-summary)).
-On, the server needs `[cdr] demographic` and a loaded `Patient` party
-context and `[facade] packages`, and fetches the `eehrxf` patient summary
-template from the CDR at boot; a template the CDR does not hold refuses the
-start.
+On, the server needs `[facade] packages`. It takes the `eehrxf` patient
+summary template from the shipped sets `annex-x` and `eps`, or else from the
+CDR at boot, where a missing template refuses the start. The form with an id
+needs `[cdr] demographic` and a loaded `Patient` party context as well, and so
+does `[shl]`.
 
 Each key is settable as `FERROBRIDGE__FACADE__SUMMARY__<KEY>`.
 
@@ -1267,8 +1372,8 @@ shl = "substantial"
 
 The HL7 v2 face's listeners: MLLP whose messages are written into the CDR
 through the facade's ingest service. It is off until `enabled` is true, and
-an enabled face needs `[facade] enabled`, [`[state]`](#state) and at least
-one listener. This lane reaches identifiable data. The senders are MLLP
+an enabled face needs `[facade] enabled`, [`[state]`](#state),
+[`[terminology]`](#terminology) and at least one listener. This lane reaches identifiable data. The senders are MLLP
 sources the operator API writes ([inbound sources](operator-api.md#inbound-sources)),
 each with its routes by MSH-3 and MSH-4 and how its messages are read and
 committed, so adding a device needs no restart and no new port. The
@@ -1423,7 +1528,7 @@ and the register refuses an email address.
 
 The `$tofhir` and `$toopenehr` lane. Both operations are pure transformations
 and reach no CDR on a request, so they are served whenever `[mappings]
-directory` is set and its templates load, from `[mappings] templates` or from
+directory` or `shipped` is set and the templates load, from `[mappings] templates` or from
 the CDR at boot. Without a mapping directory the two routes answer `503`.
 
 The FHIRconnect engine chapter puts the composer and the context start time on
@@ -1549,6 +1654,10 @@ lookup_key_file = "/run/secrets/state-lookup-key"
 [[state.seal.keys]]
 id = "2026-11"
 key_file = "/run/secrets/state-seal-2026-11"
+
+[[state.numbers.keys]]
+id = "2026-12"
+key_file = "/run/secrets/state-numbers-2026-12"
 
 [auth.issuer.clinic]
 issuer = "https://auth.example.org/realms/clinic"

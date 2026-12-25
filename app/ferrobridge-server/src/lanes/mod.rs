@@ -6,25 +6,22 @@
 //! summary they report.
 //!
 //! [`crate::boot`] repeats [`start`] while the CDR is not ready, and serves
-//! the started lanes through [`serve_with_face`] when the HL7 v2 face runs.
+//! the started lanes through [`face::serve_with_face`] when the HL7 v2 face runs.
 
 use std::future::Future;
 use std::sync::Arc;
 
-use axum::Router;
-use tokio::net::TcpListener;
-
+pub(crate) mod face;
 pub(crate) mod feeds;
 mod inbound;
 mod subjects;
 
 use crate::config::{self, Settings};
-use crate::serve_until;
+use crate::mappings::shipped::provision::Keeper;
+use crate::mappings::shipped::{self, Library};
 use crate::state::AppState;
 use crate::terminology::Translator;
-use crate::{cdr, check, facade, hl7v2, operator, smart, startup};
-use ferrohealth_health::lifecycle::Lifecycle;
-use ferrohealth_server::section::ServerSection;
+use crate::{cdr, check, facade, operator, smart, startup};
 use std::collections::BTreeMap;
 
 /// Every lane of one start, built and ready to serve.
@@ -34,7 +31,7 @@ pub(crate) struct Started {
     /// The lanes the boot summary reports.
     pub(crate) lanes: Vec<startup::Lane>,
     /// The HL7 v2 face, when it runs.
-    pub(crate) face: Option<StartedFace>,
+    pub(crate) face: Option<face::StartedFace>,
     /// The change-feed consumers that run.
     pub(crate) feeds: Vec<feeds::StartedFeed>,
     /// The inbound workers, when the intake and the facade run.
@@ -72,7 +69,7 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
         let open = guarded_surfaces(
             settings.facade.is_some(),
             settings.operator.is_some(),
-            settings.operations.enabled && settings.mapping_directory.is_some(),
+            settings.operations.enabled && settings.maps_fhir(),
         );
         if !open.is_empty() {
             tracing::warn!(
@@ -112,7 +109,7 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
     if settings.operator.is_some() {
         let operator = build_operator(
             settings,
-            state.cdr(),
+            (state.cdr(), state.shipped()),
             state.store(),
             state.facade().cloned(),
             state.operations_handle().cloned(),
@@ -129,23 +126,10 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
     }
     let mut face = None;
     if let Some(lane) = settings.hl7v2.as_ref() {
-        let started = start_hl7v2(settings, lane, &state)
+        let started = face::start(settings, lane, &state)
             .await
             .context("starting the HL7 v2 face")?;
-        state = state
-            .with_concept_maps(Arc::clone(started.face.directory()))
-            .with_hl7v2_face(Arc::clone(&started.face));
-        if let Some((_, listening)) = started.tls.as_ref() {
-            state = state.with_hl7v2(listening.clone(), &lane.listen.to_string());
-        }
-        if let Some(plain) = started.plain.as_ref() {
-            state = state.with_hl7v2_plain(
-                plain.listening.clone(),
-                &lane
-                    .plain
-                    .map_or_else(String::new, |listen| listen.to_string()),
-            );
-        }
+        state = face::reported(state, lane, &started);
         face = Some(started);
     }
     let (state, feeds) = Box::pin(feeds::follow_change_feed(settings, state)).await?;
@@ -157,148 +141,6 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
         feeds,
         workers,
     })
-}
-
-/// The HL7 v2 face, bound and ready to serve.
-pub(crate) struct StartedFace {
-    /// The bound TLS socket and whether it accepts, for the readiness probe,
-    /// when a sender sends over TLS.
-    tls: Option<(TcpListener, hl7v2::Listening)>,
-    /// The face its frames are answered by.
-    face: Arc<hl7v2::Face>,
-    /// How the listeners run.
-    listener: hl7v2::Listener,
-    /// The plain listener for the devices that cannot speak TLS, when one is
-    /// configured.
-    plain: Option<hl7v2::plain::StartedPlain>,
-}
-
-/// Binds the HL7 v2 face's listeners: the TLS one when a sender sends over
-/// TLS, and the plain one when it is configured.
-///
-/// A port that cannot be bound refuses the start.
-async fn start_hl7v2(
-    settings: &Settings,
-    lane: &config::Hl7v2Settings,
-    state: &AppState,
-) -> anyhow::Result<StartedFace> {
-    use anyhow::Context;
-
-    let facade = state
-        .facade()
-        .cloned()
-        .context("the HL7 v2 face writes through the facade, and the facade is off")?;
-    let maps = ferrobridge_hl7v2::map::maps::Maps::corrected()
-        .maps()
-        .count();
-    let terminology = state.terminology().cloned().map(|client| {
-        ferrobridge_hl7v2::map::terminology::Terminology::new(client)
-            .with_max_age(lane.authority_max_age)
-    });
-    let tls = match lane.tls.as_ref() {
-        Some(_) => {
-            let socket = TcpListener::bind(lane.listen)
-                .await
-                .with_context(|| format!("binding {}", lane.listen))?;
-            tracing::info!(
-                lane = "hl7v2",
-                listen = %lane.listen,
-                concept_maps = maps,
-                "the HL7 v2 face listens for MLLP over TLS"
-            );
-            Some((socket, hl7v2::Listening::default()))
-        }
-        None => None,
-    };
-    let routes: Arc<dyn crate::sources::Routes> = state.sources().cloned().context(
-        "the HL7 v2 face routes its senders from the state store, and [state] is not set",
-    )?;
-    let face = hl7v2::Face::new(facade, terminology, routes)
-        .with_usage(Arc::clone(state.usage_window()))
-        .with_traffic(Arc::clone(state.traffic()))
-        .with_messages(Arc::clone(state.hl7v2_messages()))
-        .with_failures(
-            state
-                .store()
-                .map(|store| Arc::new(crate::failures::queue::Queue::new(store.pool().clone()))),
-        )
-        .with_access_log(state.access_log().cloned(), lane.listen)
-        .with_switches(
-            state
-                .registers()
-                .map(|registers| crate::settings::general::Switches::new(Arc::clone(registers))),
-        )
-        .with_inbox(settings.inbound.and(state.store()).map(|store| {
-            crate::inbound::store::InboxStore::new(store.pool().clone())
-                .with_seal(store.seal().cloned())
-        }));
-    let plain = match lane.plain {
-        Some(bind) => Some(hl7v2::plain::bind(bind, &face).await?),
-        None => None,
-    };
-    Ok(StartedFace {
-        tls,
-        face: Arc::new(face),
-        listener: hl7v2::Listener::of(lane, settings.server.shutdown_timeout.get()),
-        plain,
-    })
-}
-
-/// Serves HTTP and the HL7 v2 face, with its plain listener when one is
-/// configured, until `stop` reads `true`, each draining within the same bound.
-///
-/// The one signal stops them all, and a listener that fails stops the others, so
-/// the process never keeps half its surface.
-pub(crate) async fn serve_with_face(
-    listener: TcpListener,
-    app: Router,
-    server: &ServerSection,
-    lifecycle: Lifecycle,
-    face: StartedFace,
-    stop: &tokio::sync::watch::Sender<bool>,
-) -> anyhow::Result<()> {
-    use anyhow::Context;
-
-    let http = async {
-        let ended = serve_until(listener, app, server, lifecycle, stopped(stop)).await;
-        stop.send_replace(true);
-        ended
-    };
-    let StartedFace {
-        tls,
-        face,
-        listener: mllp_listener,
-        plain,
-    } = face;
-    let plain_listener = mllp_listener.clone();
-    let mllp = async {
-        let Some((socket, listening)) = tls else {
-            return Ok(());
-        };
-        let ended = hl7v2::serve_until(socket, face, mllp_listener, listening, stopped(stop)).await;
-        stop.send_replace(true);
-        ended
-    };
-    let plain = async {
-        let Some(plain) = plain else {
-            return Ok(());
-        };
-        let ended = hl7v2::serve_until(
-            plain.socket,
-            plain.face,
-            plain_listener,
-            plain.listening,
-            stopped(stop),
-        )
-        .await;
-        stop.send_replace(true);
-        ended
-    };
-    let (http, mllp, plain) = tokio::join!(http, mllp, plain);
-    http.context("serving HTTP")?;
-    mllp.context("serving MLLP")?;
-    plain.context("serving plain MLLP")?;
-    Ok(())
 }
 
 /// Completes once `stop` reads `true`.
@@ -382,7 +224,7 @@ async fn start_audit(
 /// runs (no specification governs the operator surface: our own design).
 async fn build_operator(
     settings: &Settings,
-    cdr: Option<&cdr::CdrClient>,
+    (cdr, shipped): (Option<&cdr::CdrClient>, Option<&Arc<Keeper>>),
     store: Option<&crate::store::Store>,
     facade: Option<Arc<facade::Facade>>,
     operations: Option<Arc<crate::operations::lane::OperationsLane>>,
@@ -390,8 +232,7 @@ async fn build_operator(
 ) -> anyhow::Result<operator::Operator> {
     use anyhow::Context;
 
-    let needs_cdr =
-        settings.mappings.is_none() && (settings.mapping_directory.is_some() || store.is_some());
+    let needs_cdr = settings.mappings.is_none() && (settings.maps_fhir() || store.is_some());
     let cdr = cdr.filter(|_| needs_cdr).cloned();
     let mut roots = Vec::new();
     if let Some(directory) = settings.mapping_directory.as_ref() {
@@ -413,6 +254,8 @@ async fn build_operator(
     let built = if let Some(store) = store {
         let reloader = operator::reload::Reloader {
             fhirconnect: settings.mapping_directory.clone(),
+            shipped: settings.shipped.clone(),
+            keeper: shipped.cloned(),
             templates: settings
                 .mappings
                 .as_ref()
@@ -456,6 +299,10 @@ async fn build_operator(
         Some(configuration) => built.with_configuration(configuration),
         None => built,
     };
+    let built = match shipped {
+        Some(keeper) => built.with_holds(Arc::clone(keeper.holds())),
+        None => built,
+    };
     tracing::info!(
         lane = "operator",
         roots = built.roots().len(),
@@ -485,16 +332,20 @@ async fn build_facade(
         .cdr()
         .cloned()
         .context("the facade needs a [cdr] section: it maps every request onto CDR operations")?;
-    let directory = settings
-        .mapping_directory
-        .as_ref()
-        .context("the facade needs [mappings] directory: it runs the mappings it finds there")?;
-    let set = facade::programs::read_set(directory).context("reading the mapping set")?;
-    let templates = facade::programs::fetch_templates(&set, &client)
+    if !settings.maps_fhir() {
+        anyhow::bail!("the facade needs [mappings] shipped or directory: it runs those mappings");
+    }
+    let directory = settings.mapping_directory.as_deref();
+    let sets = facade::programs::read_sets(&settings.shipped, directory)
+        .context("reading the mapping sets")?;
+    shipped::say_left_out(&settings.shipped);
+    let library = app.shipped().map(|keeper| keeper.library());
+    let templates = facade::programs::fetch_templates(&sets, &client, library)
         .await
         .context("fetching the templates the mappings name")?;
-    let programs =
-        facade::programs::compile_set(&set, &templates).context("compiling the mapping set")?;
+    let programs = facade::programs::compile_sets(&sets, &templates)
+        .context("compiling the mapping set")?
+        .kept_by(app.shipped());
     facade::programs::check_parties(&programs, client.demographic().is_some())
         .context("checking the party contexts against [cdr] demographic")?;
     facade::programs::check_party_search(&programs, lane.party_search.as_ref())
@@ -522,11 +373,12 @@ async fn build_facade(
         "the FHIR facade serves these resource types"
     );
     let counts = startup::MappingCounts {
-        contexts: set.contexts().count(),
+        contexts: sets.iter().map(|set| set.contexts().count()).sum(),
         programs: programs.len(),
         templates: templates.len(),
     };
-    let search = facade::search::load(directory, &programs).context("reading the searches")?;
+    let search = facade::search::load_sets(&settings.shipped, directory, &programs)
+        .context("reading the searches")?;
     let state = app.store().context(
         "the facade needs a [state] section: every replica resolves its identities in the state store",
     )?;
@@ -539,7 +391,7 @@ async fn build_facade(
     let launch_tasks = owned(lane.launch_task);
     let summary = match (lane.summary.as_ref(), app.packages()) {
         (Some(summary), Some(packages)) => Some(
-            build_summary(summary, Arc::clone(packages), &programs, &client)
+            build_summary(summary, Arc::clone(packages), (&client, library))
                 .await
                 .context("building the patient summary of [facade.summary]")?,
         ),
@@ -593,22 +445,21 @@ async fn packages(
 }
 
 /// Builds the patient summary `summary` configures: the EPS project compiled
-/// against the patient summary template the CDR serves, over `packages`, so
-/// a template that cannot serve refuses the start.
+/// against the patient summary template, over `packages`. The template is the
+/// one `library` ships, or the one the CDR serves, and one that cannot serve
+/// refuses the start.
 async fn build_summary(
     summary: &config::SummarySettings,
     packages: Arc<ferrobridge_validator::set::PackageSet>,
-    programs: &facade::programs::Programs,
-    client: &cdr::CdrClient,
+    (client, library): (&cdr::CdrClient, Option<&Library>),
 ) -> anyhow::Result<facade::summary::Summary> {
     use anyhow::Context;
 
-    if programs.party(facade::summary::PATIENT).is_none() {
-        anyhow::bail!(
-            "the patient summary reads its patient through a Patient party context, and the mapping set loads none"
-        );
-    }
     let id = facade::summary::Summary::template_id();
+    if let Some(shipped) = library.and_then(|library| library.get(id)) {
+        return facade::summary::Summary::new(shipped.source(), packages, summary.operator.clone())
+            .with_context(|| format!("compiling the patient summary project against {id}"));
+    }
     let template_id =
         cdr::ids::template_id(id).with_context(|| format!("reading {id} as a template id"))?;
     let template = match client
@@ -639,6 +490,11 @@ fn start_links(settings: &Settings, state: AppState) -> anyhow::Result<AppState>
     let (Some(shl), Some(mounted)) = (settings.shl.as_ref(), state.facade()) else {
         return Ok(state);
     };
+    if mounted.programs().party(facade::summary::PATIENT).is_none() {
+        anyhow::bail!(
+            "[shl] shares the summary of the patient a token names by its Patient id, which needs [cdr] demographic and a Patient party context, and none is loaded"
+        );
+    }
     let store = state.store().context(
         "the links need a [state] section: every replica serves them from the state store",
     )?;

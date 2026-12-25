@@ -115,6 +115,7 @@ async fn library_check(tree: &Tree) -> Result<check::Report, Box<dyn std::error:
     let (mappings, templates, omocl) = tree.inputs();
     Ok(check::check(Inputs {
         fhirconnect: Some(&mappings),
+        shipped: &[],
         templates: Some(Templates::Directory(&templates)),
         omocl: Some(&omocl),
     })
@@ -280,6 +281,7 @@ async fn the_templates_come_from_the_cdr_without_a_template_directory()
     let fixtures = Path::new(FIXTURES);
     let report = check::check(Inputs {
         fhirconnect: Some(fixtures),
+        shipped: &[],
         templates: Some(Templates::Cdr(&client)),
         omocl: None,
     })
@@ -296,6 +298,7 @@ async fn a_template_the_cdr_does_not_hold_is_a_diagnostic_naming_the_status()
     let client = client(&cdr)?;
     let report = check::check(Inputs {
         fhirconnect: Some(Path::new(FIXTURES)),
+        shipped: &[],
         templates: Some(Templates::Cdr(&client)),
         omocl: None,
     })
@@ -321,6 +324,7 @@ async fn a_cdr_that_fails_the_fetch_is_an_error_carrying_the_upstream_failure()
     let client = client(&cdr)?;
     let error = check::check(Inputs {
         fhirconnect: Some(Path::new(FIXTURES)),
+        shipped: &[],
         templates: Some(Templates::Cdr(&client)),
         omocl: None,
     })

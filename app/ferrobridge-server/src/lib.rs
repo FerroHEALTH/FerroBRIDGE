@@ -130,6 +130,9 @@ async fn dispatch(cli: Cli) -> ExitCode {
     {
         return jobs::logical_model_command(openapi, schema, url);
     }
+    if let Job::MappingTemplates { directory, names } = &job {
+        return jobs::mapping_templates_command(directory, names);
+    }
     let loaded = match Config::load(cli.config.config.as_deref(), &cli.config.sets) {
         Ok(loaded) => loaded,
         Err(error) => {
@@ -319,6 +322,12 @@ impl Job {
                 schema: schema.clone(),
                 url: url.clone(),
             },
+            cli::Command::Mapping {
+                command: cli::Mapping::Templates { directory, names },
+            } => Job::MappingTemplates {
+                directory: directory.clone(),
+                names: names.clone(),
+            },
         }
     }
 
@@ -335,6 +344,9 @@ impl Job {
                 schema,
                 url,
             } => jobs::logical_model_command(&openapi, &schema, &url),
+            Job::MappingTemplates { directory, names } => {
+                jobs::mapping_templates_command(&directory, &names)
+            }
             Job::Serve => match Box::pin(serve_command(settings)).await {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
@@ -467,6 +479,13 @@ enum Job {
         /// Whether the OMOCL literals are checked against the vocabulary.
         vocabulary: bool,
     },
+    /// `mapping templates`, which reads no configuration.
+    MappingTemplates {
+        /// The directory the templates are written into.
+        directory: std::path::PathBuf,
+        /// The names of the sets.
+        names: Vec<String>,
+    },
     /// `mapping logical-model`, which reads no configuration.
     LogicalModel {
         /// The `OpenAPI` document.
@@ -538,7 +557,11 @@ pub fn router(state: Arc<AppState>, server: &ServerSection) -> Router {
             routes = routes.merge(shl::routes(Arc::clone(links), smart));
         }
         if let Some(running) = state.pseudonyms() {
-            routes = routes.merge(identity_source::feed::routes(running, smart));
+            routes = routes.merge(identity_source::feed::routes(
+                running,
+                smart,
+                state.facade().map(|mounted| mounted.store_handle()),
+            ));
         }
         if let Some(operator) = state.operator() {
             routes = routes.merge(operator::mounted(&state, operator, smart));

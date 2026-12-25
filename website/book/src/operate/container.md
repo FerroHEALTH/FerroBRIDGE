@@ -91,8 +91,69 @@ upload directory, and every secret is read once at boot. It keeps the
 [usage report](usage-report.md)'s instance id on the named volume
 `ferrobridge-state`, mounted at `/home/nonroot`, the image's home directory,
 which its runtime user owns. The FHIR facade keeps its identity map in the
-state store, a PostgreSQL database, and the facade is off in the quickstart;
-[the state store](#the-state-store) says what it needs when you turn it on.
+state store, a PostgreSQL database, and the facade is off until you turn it on.
+
+### The FHIR facade
+
+The facade stands between FHIR clients and four servers you name: the openEHR
+CDR, the patient index, the authorization server and the terminology server.
+Its state store comes with the compose file. The header of `compose.yaml` shows
+a complete configuration; save it as `config/ferrobridge.toml`, put your
+servers in it, and start:
+
+```sh
+FERROBRIDGE_CONFIG=/etc/ferrobridge/ferrobridge.toml \
+  docker compose --profile facade up --wait
+```
+
+- **The state store** gets its certificate, its password and its three keys on the
+  first start. They stay on the volumes `state-ca`, `state-tls` and
+  `state-keys`. Back up `state-keys` with the database: without the keys the
+  store cannot be opened.
+- **The mappings** are the shipped set `annex-x`, and `store_templates = true`
+  lets the bridge put its templates into the CDR. Leave it out when the
+  administrator of the CDR loads them
+  ([`[mappings]`](configuration.md#mappings)).
+- **The patients** stay in the patient index. The CDR knows each by a pseudonym,
+  so it needs no names. When your CDR holds the patients itself, set
+  `[cdr] demographic = true`, and the set serves them as `Patient` too.
+
+The patient summary is checked against the published HL7 packages before it is
+served. They keep their publishers' licences and are no part of the image, so
+the `summary` profile fetches each one and holds it to its sha256. Add this to
+the configuration and start with both profiles:
+
+```toml
+[facade]
+packages = [
+  "/var/lib/ferrobridge/packages/hl7.fhir.eu.base-2.0.0.tgz",
+  "/var/lib/ferrobridge/packages/hl7.fhir.eu.eps-1.0.0-ballot.tgz",
+  "/var/lib/ferrobridge/packages/hl7.fhir.eu.extensions.r4-1.3.0.tgz",
+  "/var/lib/ferrobridge/packages/hl7.fhir.r4.core-4.0.1.tgz",
+  "/var/lib/ferrobridge/packages/hl7.fhir.uv.extensions.r4-5.2.0.tgz",
+  "/var/lib/ferrobridge/packages/hl7.fhir.uv.extensions.r4-5.3.0.tgz",
+  "/var/lib/ferrobridge/packages/hl7.fhir.uv.ipa-1.1.0.tgz",
+  "/var/lib/ferrobridge/packages/hl7.fhir.uv.ips-2.0.0.tgz",
+  "/var/lib/ferrobridge/packages/hl7.fhir.uv.ips-2.0.1.tgz",
+  "/var/lib/ferrobridge/packages/hl7.fhir.uv.smart-app-launch-2.0.0.tgz",
+  "/var/lib/ferrobridge/packages/hl7.fhir.uv.xver-r5.r4-0.1.0.tgz",
+  "/var/lib/ferrobridge/packages/hl7.terminology.r4-6.2.0.tgz",
+  "/var/lib/ferrobridge/packages/hl7.terminology.r4-6.3.0.tgz",
+  "/var/lib/ferrobridge/packages/hl7.terminology.r4-6.5.0.tgz",
+  "/var/lib/ferrobridge/packages/hl7.terminology.r4-7.1.0.tgz",
+  "/var/lib/ferrobridge/packages/hl7.terminology.r4-7.2.0.tgz",
+  "/var/lib/ferrobridge/packages/ihe.pharm.mpd.r4-1.0.0-comment-2.tgz",
+]
+summary.enabled = true
+summary.operator = "Example clinic"
+```
+
+```sh
+FERROBRIDGE_CONFIG=/etc/ferrobridge/ferrobridge.toml \
+  docker compose --profile facade --profile summary up --wait
+```
+
+[The state store](#the-state-store) says what it needs outside compose.
 
 ## The state store
 
@@ -102,8 +163,8 @@ The facade, and every other lane that keeps state, needs the state store
 replica shares; [The state store and high availability](high-availability.md)
 says what it holds. In the container:
 
-- **What it needs:** the `[state]` URL and the `[state.seal]` keys, each
-  through its `_file` sibling from a mounted secret. The container writes no
+- **What it needs:** the `[state]` URL, the `[state.seal]` keys and the
+  [`[state.numbers]`](configuration.md#statenumbers) keys, each through its `_file` sibling from a mounted secret. The container writes no
   file for the store, so a read-only root filesystem needs no volume for it.
 - **The lookup key never changes:** every stored digest depends on it, so
   the server pins its fingerprint in the store and refuses to start under
@@ -135,8 +196,8 @@ volumes:
       secretName: ferrobridge
 ```
 
-The sealing keys are a list (`[[state.seal.keys]]`), so name them in the
-configuration file, each with its `key_file`.
+The sealing keys are lists (`[[state.seal.keys]]` and `[[state.numbers.keys]]`),
+so name them in the configuration file, each with its `key_file`.
 
 ## The environment variables
 

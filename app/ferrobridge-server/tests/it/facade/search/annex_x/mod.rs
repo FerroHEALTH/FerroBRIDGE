@@ -234,8 +234,8 @@ async fn annex_x_over(
     let set = programs::read_set(directory)?;
     let base = format!("{}/", cdr.uri()).parse()?;
     let client = CdrClient::new(&CdrConfig::new(base).with_demographic(true))?;
-    let templates = programs::fetch_templates(&set, &client).await?;
-    let compiled = programs::compile_set(&set, &templates)?;
+    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
+    let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     let store = Arc::new(MemoryStore::default());
     programs::check_parties(&compiled, true)?;
     let built = Facade::new(compiled, handle(&store), client, served(&cdr).await);
@@ -304,6 +304,7 @@ mod endpoint;
 mod groups;
 mod party;
 mod queries;
+mod written;
 
 use endpoint::serve_endpoint;
 use groups::groups;

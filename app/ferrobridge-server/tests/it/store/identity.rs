@@ -15,13 +15,15 @@ use ferrobridge_server::identity::record::{
     CompositionBinding, Identifier, IdentifierQuery, SourceVersion, SystemMatch,
 };
 use ferrobridge_server::identity::state::StateStore;
-use ferrobridge_server::identity::store::{EntryWrite, Store as _, StoreError};
+use ferrobridge_server::identity::store::{EntryWrite, NumbersOf, Store as _, StoreError};
 use ferrobridge_server::identity::visit::{
     Holds, Issuer, Mark, Standing, TimeSource, VisitField, VisitKey, VisitRecord, Visits as _,
 };
 use ferrobridge_server::identity::{ExternalResourceId, FhirResourceId, PersonId};
 use ferrobridge_server::store::listen::SESSION_NAME;
 use ferrobridge_testkit::containers;
+use ihe_iti::pixm::identifier::SourceIdentifier;
+use secrecy::ExposeSecret as _;
 
 /// A person identifier shaped like a BSN, synthetic.
 const BSN: &str = "999999990";
@@ -64,6 +66,32 @@ async fn two_replicas_recording_one_binding_agree_on_one_winner() -> Result<(), 
         first.binding_of("Condition", &id).await?
     );
     assert_eq!(Some(left), second.binding_of("Condition", &id).await?);
+    Ok(())
+}
+
+/// After a merge in the patient index two Patient parties are one person. The
+/// map keeps the person recorded for the party it knew first.
+#[tokio::test]
+async fn a_person_recorded_for_one_party_is_refused_for_another() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let map = StateStore::open(&super::open_sealed(postgres.url(), super::KEY_B).await?).await?;
+    let survivor = PersonId::new("http://example.org/fhir", "pseudonym-a")?;
+    let merged = PersonId::new("http://example.org/fhir", "pseudonym-b")?;
+    map.record_party("party-a", &survivor).await?;
+    map.record_party("party-b", &merged).await?;
+    let refused = map.record_party("party-b", &survivor).await;
+    assert!(
+        matches!(&refused, Err(StoreError::Taken { key }) if key == "party-b"),
+        "{refused:?}"
+    );
+    assert_eq!(Some(merged), map.person_of_party("party-b").await?);
+    assert_eq!(
+        Some(String::from("party-a")),
+        map.party_of(&survivor).await?
+    );
     Ok(())
 }
 
@@ -230,6 +258,7 @@ async fn one_entry_is_recorded_whole_and_its_first_record_stands() -> Result<(),
         Some(String::from("1")),
     );
     let first = binding("uid-1");
+    let number = SourceIdentifier::new("urn:oid:2.999.1.1", "synthetic-number-1".into())?;
     let (id, stood) = map
         .record_entry(&EntryWrite {
             resource_type: "Condition",
@@ -238,6 +267,7 @@ async fn one_entry_is_recorded_whole_and_its_first_record_stands() -> Result<(),
             binding: &first,
             identifiers: std::slice::from_ref(&identifier),
             source: Some(&source),
+            number: Some(&number),
         })
         .await?;
     assert_eq!((derived.clone(), first.clone()), (id.clone(), stood));
@@ -254,6 +284,8 @@ async fn one_entry_is_recorded_whole_and_its_first_record_stands() -> Result<(),
         .ok_or("the source is consumed")?;
     assert_eq!(id.as_str(), consumed.internal_id);
     assert_eq!(first.versioned_object_uid, consumed.versioned_object_uid);
+    let numbers = map.numbers_of(&first.versioned_object_uid).await?;
+    assert_eq!(vec!["synthetic-number-1"], values(&numbers));
 
     let again = map
         .record_entry(&EntryWrite {
@@ -263,6 +295,7 @@ async fn one_entry_is_recorded_whole_and_its_first_record_stands() -> Result<(),
             binding: &binding("uid-2"),
             identifiers: &[],
             source: None,
+            number: None,
         })
         .await?;
     assert_eq!((id, first), again, "the first record stands");
@@ -320,5 +353,170 @@ async fn the_copy_serves_found_rows_while_listening_and_drops_them_on_a_loss()
         map.binding_of("Condition", &id).await?,
         "a lost session drops the copy"
     );
+    Ok(())
+}
+
+/// The values of `numbers`, in their order.
+fn values(numbers: &[SourceIdentifier]) -> Vec<&str> {
+    numbers
+        .iter()
+        .map(|number| number.value().expose_secret())
+        .collect()
+}
+
+/// Whether `patient_number` or `composition_number` holds `text` in clear.
+async fn in_clear(
+    store: &ferrobridge_server::store::Store,
+    text: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ( \
+           SELECT number_sealed AS bytes, system || key_id AS text FROM patient_number \
+           UNION ALL SELECT number_hmac, versioned_object_uid || system || ehr_id \
+           FROM composition_number) AS stored \
+         WHERE position(convert_to($1, 'UTF8') IN bytes) > 0 OR text LIKE '%' || $1 || '%')",
+    )
+    .bind(text)
+    .fetch_one(store.pool())
+    .await
+}
+
+#[tokio::test]
+async fn a_number_is_kept_once_and_sealed_for_every_composition_it_came_with()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = super::open_sealed(postgres.url(), super::KEY_B).await?;
+    let map = StateStore::open(&store).await?;
+    let one = SourceIdentifier::new("urn:oid:2.999.1.1", "synthetic-number-1".into())?;
+    let two = SourceIdentifier::new("urn:oid:2.999.1.2", "synthetic-number-2".into())?;
+    map.record_number(&binding("uid-1"), &one).await?;
+    map.record_number(&binding("uid-1"), &one).await?;
+    map.record_number(&binding("uid-1"), &two).await?;
+    map.record_number(&binding("uid-2"), &one).await?;
+    assert_eq!(
+        vec!["synthetic-number-1", "synthetic-number-2"],
+        values(&map.numbers_of("uid-1").await?),
+        "a later version under another number adds its own row"
+    );
+    assert_eq!(
+        vec!["synthetic-number-1"],
+        values(&map.numbers_of("uid-2").await?)
+    );
+    assert!(
+        map.numbers_of("uid-unknown").await?.is_empty(),
+        "a composition with no row names no number"
+    );
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM patient_number")
+        .fetch_one(store.pool())
+        .await?;
+    assert_eq!(2, kept, "each number stands once");
+    assert!(!in_clear(&store, "synthetic-number").await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_number_goes_with_the_last_composition_it_came_with() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = super::open_sealed(postgres.url(), super::KEY_B).await?;
+    let map = StateStore::open(&store).await?;
+    let number = SourceIdentifier::new("urn:oid:2.999.1.1", "synthetic-number-1".into())?;
+    let kept = async || {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM patient_number")
+            .fetch_one(store.pool())
+            .await
+    };
+    map.record_number(&binding("uid-1"), &number).await?;
+    map.record_number(&binding("uid-2"), &number).await?;
+    map.forget_numbers(NumbersOf::Composition("uid-1")).await?;
+    assert!(map.numbers_of("uid-1").await?.is_empty());
+    assert_eq!(1, kept().await?, "another composition still names it");
+    map.forget_numbers(NumbersOf::Ehr(&binding("uid-2").ehr_id))
+        .await?;
+    assert!(map.numbers_of("uid-2").await?.is_empty());
+    assert_eq!(0, kept().await?, "no composition names it any more");
+    map.record_number(&binding("uid-3"), &number).await?;
+    map.forget_numbers(NumbersOf::Number(&number)).await?;
+    assert!(map.numbers_of("uid-3").await?.is_empty());
+    assert_eq!(0, kept().await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_number_forgotten_while_it_is_recorded_again_stands_anew() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = super::open_sealed(postgres.url(), super::KEY_B).await?;
+    let map = StateStore::open(&store).await?;
+    let number = SourceIdentifier::new("urn:oid:2.999.1.1", "synthetic-number-1".into())?;
+    map.record_number(&binding("uid-1"), &number).await?;
+    let mut forgetting = store.pool().begin().await?;
+    sqlx::query("DELETE FROM composition_number")
+        .execute(&mut *forgetting)
+        .await?;
+    sqlx::query("SELECT 1 FROM patient_number FOR UPDATE")
+        .execute(&mut *forgetting)
+        .await?;
+    let again = binding("uid-2");
+    let forgotten = async {
+        while !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted)",
+        )
+        .fetch_one(store.pool())
+        .await?
+        {
+            tokio::task::yield_now().await;
+        }
+        sqlx::query("DELETE FROM patient_number")
+            .execute(&mut *forgetting)
+            .await?;
+        forgetting.commit().await
+    };
+    let (recorded, forgotten) = tokio::join!(map.record_number(&again, &number), forgotten);
+    forgotten?;
+    recorded?;
+    assert_eq!(
+        vec!["synthetic-number-1"],
+        values(&map.numbers_of("uid-2").await?)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_number_sealed_under_an_older_key_still_opens() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let number = SourceIdentifier::new("urn:oid:2.999.1.1", "synthetic-number-1".into())?;
+    let first = StateStore::open(&super::open_sealed(postgres.url(), super::KEY_B).await?).await?;
+    first.record_number(&binding("uid-1"), &number).await?;
+    let rotated =
+        StateStore::open(&super::open_rotated(postgres.url(), super::KEY_B).await?).await?;
+    assert_eq!(
+        vec!["synthetic-number-1"],
+        values(&rotated.numbers_of("uid-1").await?)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_map_without_the_keys_of_the_numbers_refuses_start() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = super::open_unnumbered(postgres.url(), super::KEY_B).await?;
+    assert!(matches!(
+        StateStore::open(&store).await,
+        Err(StoreError::Unnumbered)
+    ));
     Ok(())
 }

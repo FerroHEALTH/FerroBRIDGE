@@ -1117,7 +1117,8 @@ expression is a load error: the reference CDR's connector let `where()` and
 - **`Patient/$summary` answers the patient summary, validated before it is
   served.** `GET [base]/Patient/[id]/$summary` (HL7 IPS 2.0.1,
   `OperationDefinition/summary`) reads the patient through the `Patient`
-  party context and every current composition of the patient's EHR that can
+  party context, and `GET [base]/Patient/$summary?identifier=` from the
+  identity source over ITI-78, and every current composition of the patient's EHR that can
   hold an entry of the summary, whatever its template (`eehrxf::record`),
   as the caller (the onward exchange carries a patient's token to the CDR),
   maps them through the `eehrxf` EPS project, translates each code in no
@@ -2888,7 +2889,7 @@ moves its watermark, so with idempotent `PUT` and `DELETE` entries
 (<https://hl7.org/fhir/R4/http.html#transaction>) and one leader per lane
 each effect lands once at the endpoint. The inbound sources (`0008`)
 are versioned rows: one write validates the kind's document, appends the
-version with its committer, derives the tenants and MLLP routes and
+version with its committer and the reason (`0017`), derives the tenants and MLLP routes and
 notifies `ferrobridge_sources`, and each replica reloads the named source
 into a snapshot behind one pointer swap; a source names its secrets, which
 resolve through the `[secrets]` directory of `ferrohealth-secret`. The
@@ -3024,7 +3025,7 @@ sender sends the message again. The trigger set and the storage rule are
 our own design.
 A laboratory report of an HL7 v2 sender is mapped by the project
 `hl7v2-laboratory` onto `ferrobridge_laboratory_report.v1.0.0`, one composition
-for each report. `tools/laboratory-template` writes the template from six
+for each report. `tools/hl7v2-templates` writes the template from six
 published CKM archetypes, unchanged, with the OPT 1.4 writer of `openehr-its`,
 and it requires nothing a device beside the patient leaves out. The mapping
 holds no list of codes: a code is stored as sent, with its published system, and
@@ -3306,8 +3307,8 @@ callers. No specification governs the split: our own design.
   inbound workers `inbound::worker`; the ETL `etl`; batch jobs `jobs`;
   backoff and the retry or park verdict `retry`.
 - **Configuration:** the typed tree `config`; checked AQL `aql`; the mapping
-  load path `mappings::compile`; the directory walk `walk`; the mapping
-  checker `check`.
+  load path `mappings::compile`; the sets the server ships and their upload
+  into the CDR `mappings::shipped`; the directory walk `walk`; the checker `check`.
 - **Audit and reporting:** the access record `audit`; the usage report
   `usage_report`; the startup summary `startup`; the boot banner `banner`.
 
@@ -3352,6 +3353,12 @@ callers. No specification governs the split: our own design.
   older one set. A stated admit time (PV1-44) stands over one read from EVN-6
   or EVN-2, and the composition names the field a time was read from (no
   specification governs a late message: our own design, #3086).
+- `hl7v2::wait` to the inbound intake: a message whose patient the identity
+  source does not know asks the intake for a registration of the same
+  identifier (`inbound_work`, by `inbound_work_entity`, `0019`), waits for it no
+  longer than `registration_wait` with nothing held, and is then taken again or
+  answered `AR` (no specification governs a registration that is applied later:
+  our own design, #3111).
 
 Identifiers cross every seam as distinct types: an `EhrId`, a version
 container `HierObjectId`, an `ObjectVersionId`, a `FhirResourceId`, a
@@ -3416,6 +3423,19 @@ draft upstream change.
   parent, and the map wins from then on. A source `id` a store bound to two
   compositions answers `409`, and the refusal names each composition's
   resource id, whose update revises it.
+
+  **The patient's number.** Beside the binding, the same statement records under
+  which patient number a composition came in (`0020_patient_numbers.sql`,
+  #3128): the identifier the identity source was asked with, once for each
+  number, sealed under a `[state.numbers]` key and found by its HMAC. It is
+  there for one purpose, an undone merge (#3091): the compositions that came in
+  meanwhile can be told apart by nothing else, and the identity source has to be
+  asked about the number again, which a digest cannot do. Every lane that
+  commits for a patient goes through `Ingest::write_entry`, the one place that
+  writes it. A number goes with the last composition it came with: on a
+  withdrawal, on an erasure tombstone of the change feed
+  (`identity::forget`), and when the identity source deletes the patient. A
+  composition recorded before has none and is reported so (our own design).
 
   Each occurrence of the archetype a context's start model mapping names is a
   resource of its own (#530, #1276), wherever the template places it: a
@@ -3498,12 +3518,16 @@ draft upstream change.
   of ITI-83 by its identifier in an accepted domain. ITI-83 takes one
   `sourceIdentifier` (PIXm 3.1.0 §2:3.83.4.1.2.1) and the order of
   `Patient.identifier` carries no meaning, so the bridge asks by the first
-  domain of the ordered `source_domains` list the `Patient` carries one in,
+  domain of the caller's ordered list the `Patient` carries one in,
   and an identifier without a system, or none in an accepted domain, is a
-  `422` naming the list (our own design). A failed query is a typed refusal
+  `422` naming the list (our own design). Each caller has one list and no
+  list adds to another: a caller of the facade `source_domains`, an MLLP
+  source the `patient_domains` of its own document, a tenant its
+  `identifier_system`, so one sender never names a patient by the numbers of
+  another (our own design). A failed query is a typed refusal
   naming the upstream status, and never an EHR under another subject: `422`
-  when the identity source knows no such patient or holds no single
-  pseudonym, `503` on a timeout, a transport failure, a `429` or a `5xx`, and
+  when the identity source knows no such patient, does not know the domain
+  (PIXm 3.1.0 §2:3.83.4.2.2.3), or holds no single pseudonym, `503` on a timeout, a transport failure, a `429` or a `5xx`, and
   `502` otherwise (R4 http.html leaves an upstream failure to the server: our
   own design). A patient-scoped token's launch patient and every search
   subject resolve the same way, the identity map first and on a miss the

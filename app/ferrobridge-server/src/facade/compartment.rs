@@ -23,6 +23,7 @@ use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
+use crate::facade::patients::Patients;
 use crate::facade::reply;
 use crate::facade::reply::Refusal;
 use crate::facade::request::Inbound;
@@ -31,13 +32,16 @@ use crate::identity::PersonId;
 /// Checks that `access` lets `permission` on `resource_type` reach the data
 /// of `person`, the subject the facade resolved, `None` when it resolved none.
 ///
+/// The patient the token was launched for is resolved through `patients`, which
+/// reads the party as the caller, so the CDR judges whether they may see it.
+///
 /// # Errors
 ///
 /// Returns the `403` refusal when the token grants no such permission, or
 /// grants it for another patient's compartment only, and a `500` when the
 /// identity map cannot be read.
 pub async fn admit_person(
-    facade: &Facade,
+    patients: &Patients<'_>,
     access: &Access,
     permission: Permission,
     resource_type: &str,
@@ -48,10 +52,7 @@ pub async fn admit_person(
         Some(Compartment::Patient(patient)) => {
             // NOTE: no specification governs this: our own design, a launch patient that
             // names no person admits nothing.
-            let launched = facade
-                .patients(facade.client(), access)
-                .known_person(&patient)
-                .await?;
+            let launched = patients.known_person(&patient).await?;
             let admitted = person.is_some_and(|person| launched.as_ref() == Some(person));
             if admitted {
                 Ok(())
@@ -72,7 +73,7 @@ pub async fn admit_person(
 /// subject that cannot be resolved.
 pub async fn admit_inbound(
     (facade, access): (&Facade, &Access),
-    patients: &crate::facade::patients::Patients<'_>,
+    patients: &Patients<'_>,
     permission: Permission,
     inbound: &Inbound,
 ) -> Result<(), Refusal> {
@@ -89,7 +90,7 @@ pub async fn admit_inbound(
         None => None,
     };
     admit_person(
-        facade,
+        patients,
         access,
         permission,
         inbound.resource_type(),
@@ -106,8 +107,8 @@ pub async fn admit_inbound(
 /// Returns the `403` refusal of [`admit_person`], and a `500` when the
 /// identity map cannot be read.
 pub async fn admit_ehr(
-    facade: &Facade,
-    access: &Access,
+    (facade, access): (&Facade, &Access),
+    patients: &Patients<'_>,
     permission: Permission,
     resource_type: &str,
     ehr: &EhrId,
@@ -127,5 +128,5 @@ pub async fn admit_ehr(
             )),
         )
     })?;
-    admit_person(facade, access, permission, resource_type, person.as_ref()).await
+    admit_person(patients, access, permission, resource_type, person.as_ref()).await
 }

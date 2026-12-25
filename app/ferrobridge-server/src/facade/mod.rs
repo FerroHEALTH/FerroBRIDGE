@@ -491,6 +491,7 @@ impl Facade {
             client,
             renders: self.renders(),
             on_behalf: patients::on_behalf(access),
+            asked: std::sync::Mutex::default(),
         }
     }
 
@@ -721,6 +722,39 @@ impl Facade {
     }
 }
 
+/// Returns the routes of the FHIR operations of the facade.
+fn operations() -> Router<Arc<Facade>> {
+    Router::new()
+        .route(
+            &format!("{BASE_PATH}/{{resource_type}}/$validate"),
+            post(handlers::validate_route),
+        )
+        .route(
+            &format!("{BASE_PATH}/{{resource_type}}/$document"),
+            get(handlers::document_type_route),
+        )
+        .route(
+            &format!("{BASE_PATH}/{{resource_type}}/$summary"),
+            get(summary::type_route),
+        )
+        .route(
+            &format!("{BASE_PATH}/{{resource_type}}/$bppc"),
+            post(handlers::exchange_import_route).get(handlers::exchange_export_route),
+        )
+        .route(
+            &format!("{BASE_PATH}/{{resource_type}}/$appc"),
+            post(handlers::exchange_import_route).get(handlers::exchange_export_route),
+        )
+        .route(
+            &format!("{BASE_PATH}/{{resource_type}}/{{id}}/$document"),
+            get(handlers::document_route),
+        )
+        .route(
+            &format!("{BASE_PATH}/{{resource_type}}/{{id}}/$summary"),
+            get(summary::route),
+        )
+}
+
 /// Returns the facade's routes, mounted under [`BASE_PATH`].
 ///
 /// Only what is implemented is mounted: the conformance statement, a
@@ -734,7 +768,7 @@ impl Facade {
 /// which the conformance statement declares only then, and `operator` is the
 /// operator scope `$validate` admits. With App State on, `Basic` is mounted as its endpoint
 /// ([`app_state`]) ahead of the generic routes, and with launch `Task`s on,
-/// `Task` ([`launch_task`]). `Patient/[id]/$summary` answers only with the
+/// `Task` ([`launch_task`]). `$summary` answers only with the
 /// patient summary on ([`summary`]).
 pub fn routes(
     facade: Arc<Facade>,
@@ -765,30 +799,7 @@ pub fn routes(
             &format!("{BASE_PATH}/{{resource_type}}/_search"),
             post(handlers::search_form_route),
         )
-        .route(
-            &format!("{BASE_PATH}/{{resource_type}}/$validate"),
-            post(handlers::validate_route),
-        )
-        .route(
-            &format!("{BASE_PATH}/{{resource_type}}/$document"),
-            get(handlers::document_type_route),
-        )
-        .route(
-            &format!("{BASE_PATH}/{{resource_type}}/$bppc"),
-            post(handlers::exchange_import_route).get(handlers::exchange_export_route),
-        )
-        .route(
-            &format!("{BASE_PATH}/{{resource_type}}/$appc"),
-            post(handlers::exchange_import_route).get(handlers::exchange_export_route),
-        )
-        .route(
-            &format!("{BASE_PATH}/{{resource_type}}/{{id}}/$document"),
-            get(handlers::document_route),
-        )
-        .route(
-            &format!("{BASE_PATH}/{{resource_type}}/{{id}}/$summary"),
-            get(summary::route),
-        )
+        .merge(operations())
         .route(
             &format!("{BASE_PATH}/{{resource_type}}/{{id}}/_history/{{vid}}"),
             get(handlers::vread_route),

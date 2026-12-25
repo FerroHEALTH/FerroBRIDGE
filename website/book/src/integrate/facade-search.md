@@ -134,10 +134,10 @@ key that is unique per composition.
 
 | Parameter | What it does |
 |---|---|
-| a declared `token` | `[code]`, `[system]\|[code]`, `\|[code]` and `[system]\|`; `systems` translates a FHIR system URI into the openEHR terminology id, and an unlisted system compares as written |
+| a declared `token` | `[code]`, `[system]\|[code]`, `\|[code]` and `[system]\|`; a code matches under the system URI, as the facade stores it, and under the openEHR terminology id `systems` gives for that URI. A coding a plain text keeps in its `mappings` matches as well as a `defining_code`, its code and its system on one mapping |
 | a declared `string` | starts-with by default, `:contains` and `:exact` |
 | a declared `date` | the range of the value's precision, with the prefixes `eq`, `ne`, `gt`, `lt`, `ge`, `le`, `sa` and `eb` |
-| `patient`, `subject` (as declared) | `[id]`, `Patient/[id]`, an absolute URL on this server, or the `:Patient` modifier, resolved through the identity map to the EHR |
+| `patient`, `subject` (as declared) | `[id]`, `Patient/[id]`, an absolute URL on this server, or the `:Patient` modifier, resolved to the EHR through the identity map and, on a miss, the CDR |
 | `patient:identifier`, `subject:identifier` | `[system]\|[value]`, the identifier a resource's subject reference carries: the identity map's subject keyed by that system and value, which the facade renders with that `identifier`; a subject rendered as a literal reference carries none and matches nothing, `\|[value]` matches nothing, and `[value]` alone or `[system]\|` is a `400` |
 | `patient.identifier`, `subject.identifier`, `subject:Patient.identifier` | with [`[facade.identifier_search]`](../operate/configuration.md#facadeidentifier_search) on: `[value]`, or `[system]\|[value]` where a system query is configured; the identifier is resolved to every demographic party that carries it and each party's EHR, so a bare value two patients carry matches the resources of both (R4 search §3.1.1.4.10) |
 | `_id` | a logical id, resolved through the identity map to its composition |
@@ -148,11 +148,22 @@ key that is unique per composition.
 | `_include` | `[type]:[parameter]` or `[type]:[parameter]:[target type]` for a declared include; `:iterate` and any other include are a `400`, or ignored under `Prefer: handling=lenient` |
 
 A comma inside a value is an OR and a repeated parameter an AND. An empty
-parameter is ignored. A subject or an id resolves to its person through the
-identity map and, on a miss, the party read and ITI-83. One that names no
-person matches nothing, so the answer is an empty `searchset`, never a `404`,
-and no query reaches the CDR. A subject is read from the map and never echoed
-from the request.
+parameter is ignored. A subject resolves to its person through the party read
+and ITI-83 on every request, so after a merge in the patient index the
+address of the merged `Patient` stands for the survivor, and after the merge is
+undone for its own person again. Where no `Patient` party context is loaded,
+`[id]` is the pseudonym itself, which the patient index does not translate, so a
+merge changes nothing for it. The person's EHR comes from the identity map and,
+on a miss, from the CDR by subject (`GET /ehr?subject_id=`), so a record the
+bridge never met is found. A search creates no EHR.
+
+A subject that names no person, or a person the CDR holds no EHR for, matches
+nothing: the answer is an empty `searchset`, never a `404`, and no clinical
+query reaches the CDR. A patient index or a CDR that does not answer is that
+failure, never an empty `searchset`. An EHR the CDR refuses to the
+person whose token was exchanged for it (`[cdr.endpoint.credentials.onward]`) is
+answered as none, so the search does not say that it exists. A subject is read
+from the map and never echoed from the request.
 
 A parameter the type does not declare is a `400` with `not-supported` naming
 it. Send `Prefer: handling=lenient` and the facade ignores it instead, leaves it

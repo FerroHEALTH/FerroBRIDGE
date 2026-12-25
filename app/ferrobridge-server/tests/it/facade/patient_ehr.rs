@@ -11,6 +11,7 @@
 
 use std::error::Error;
 
+use axum::body::Body;
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::Settings;
@@ -18,6 +19,7 @@ use ferrobridge_server::identity::PersonId;
 use ferrobridge_server::identity::ehr;
 use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::store::MemoryStore;
+use http::Request;
 use http::StatusCode;
 use wiremock::Mock;
 use wiremock::MockServer;
@@ -386,7 +388,10 @@ async fn the_per_identifier_stub_answers_each_identifier_with_its_own_pseudonym(
         (crate::support::SOURCE_DOMAIN, "synthetic-b"),
         (crate::support::PATIENT_SYSTEM, "synthetic-a"),
     ] {
-        let source = link.identity().source(Some(system), value)?;
+        let source = link
+            .identity()
+            .source_domains()
+            .source(Some(system), value)?;
         let person = link
             .identity()
             .pseudonym(&source, &ihe_atna::user::OnBehalfOf::System)
@@ -423,7 +428,9 @@ async fn an_audited_identity_source_records_each_iti_83_exchange_as_its_consumer
         .identity()
         .clone()
         .audited(std::sync::Arc::<Kept>::clone(&kept));
-    let source = identity.source(Some(crate::support::SOURCE_DOMAIN), "synthetic-a")?;
+    let source = identity
+        .source_domains()
+        .source(Some(crate::support::SOURCE_DOMAIN), "synthetic-a")?;
     identity
         .pseudonym(&source, &ihe_atna::user::OnBehalfOf::System)
         .await?;
@@ -434,5 +441,97 @@ async fn an_audited_identity_source_records_each_iti_83_exchange_as_its_consumer
         kept[0].kind.profile
     );
     assert_eq!(ihe_atna::balp::Outcome::Success, kept[0].outcome);
+    Ok(())
+}
+
+/// After a merge in the patient index the address of the merged `Patient`
+/// stands for the survivor, and after the merge is undone for its own person:
+/// the identity source decides, never what the identity map recorded.
+#[tokio::test]
+async fn a_merge_and_its_undo_in_the_patient_index_reach_the_patients_address()
+-> Result<(), Box<dyn Error>> {
+    const SURVIVOR: &str = "synthetic-pseudonym-survivor";
+    let term = MockServer::start().await;
+    let Some(harness) = super::summary::harness(&term).await? else {
+        return Ok(());
+    };
+    super::summary::mount_terminology(&term).await;
+    super::summary::mount_record(&harness.cdr, &[]).await;
+    let namespace = super::summary::NAMESPACE;
+    let uid = super::summary::UID;
+    let own = PersonId::new(namespace, PSEUDONYM)?;
+    let store = harness.facade.store();
+    store
+        .record_party(
+            "a1b2c3d4-0000-4000-8000-0000000020aa",
+            &PersonId::new(namespace, SURVIVOR)?,
+        )
+        .await?;
+    let summary = || Request::get(format!("/fhir/Patient/{uid}/$summary")).body(Body::empty());
+    let lookups = async || -> Vec<String> {
+        ehr_calls(&harness.cdr)
+            .await
+            .into_iter()
+            .map(|(_, query, _)| query)
+            .collect()
+    };
+    let (status, body) = call(app_over(&harness.facade), summary()?).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(Some(own.clone()), store.person_of_party(uid).await?);
+    assert_eq!(1, lookups().await.len());
+
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path(crate::support::PIX_PATH))
+        .respond_with(crate::support::pseudonym_answer(namespace, SURVIVOR))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&harness.cdr)
+        .await;
+    let (status, body) = call(app_over(&harness.facade), summary()?).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let asked = lookups().await;
+    assert!(
+        asked.last().is_some_and(|query| query.contains(SURVIVOR)),
+        "the survivor's record is read: {asked:?}"
+    );
+
+    let (status, body) = call(app_over(&harness.facade), summary()?).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(Some(own), store.person_of_party(uid).await?);
+    assert_eq!(
+        asked.len(),
+        lookups().await.len(),
+        "its own record is in the identity map again"
+    );
+    Ok(())
+}
+
+/// Under a `Patient` party context the identity source is asked with the
+/// party's own identifier, which is the number a write by that address came
+/// in under.
+#[tokio::test]
+async fn a_patients_address_names_the_number_its_party_was_asked_with() -> Result<(), Box<dyn Error>>
+{
+    use ferrobridge_server::identity::subject::Subject;
+
+    let term = MockServer::start().await;
+    let Some(harness) = super::summary::harness(&term).await? else {
+        return Ok(());
+    };
+    super::summary::mount_terminology(&term).await;
+    super::summary::mount_record(&harness.cdr, &[]).await;
+    let client = harness.facade.client().clone();
+    let patients = harness
+        .facade
+        .patients(&client, &ferrohealth_smart::resource::Access::Open);
+    let named = patients
+        .named(Subject::Patient(super::summary::UID.to_owned()))
+        .await
+        .map_err(|refused| format!("the patient was refused: {refused:?}"))?;
+    assert_eq!(PSEUDONYM, named.person.id());
+    assert!(
+        named.number.is_some(),
+        "the number the identity source was asked with"
+    );
     Ok(())
 }

@@ -16,11 +16,13 @@
 //! through the replica's copy ([`crate::identity::cache`]). No specification
 //! governs the storage: our own design.
 
+mod numbers;
 mod rows;
 mod visits;
 
 use std::sync::Arc;
 
+use ihe_iti::pixm::identifier::SourceIdentifier;
 use sqlx::Row as _;
 use sqlx::postgres::PgPool;
 
@@ -39,6 +41,7 @@ use crate::identity::record::IdentifierQuery;
 use crate::identity::record::SourceVersion;
 use crate::identity::record::SystemMatch;
 use crate::identity::store::EntryWrite;
+use crate::identity::store::NumbersOf;
 use crate::identity::store::Store;
 use crate::identity::store::StoreError;
 use crate::identity::store::identified_id;
@@ -59,6 +62,8 @@ pub struct StateStore {
     pool: PgPool,
     /// The keys persons are sealed and identifiers digested under.
     keys: SealKeys,
+    /// The keys the patient numbers are sealed under.
+    numbers: SealKeys,
     /// The replica's copy of the record-once rows, when it keeps one.
     copy: Option<IdentityCopy>,
 }
@@ -70,11 +75,13 @@ impl StateStore {
     /// # Errors
     ///
     /// Returns [`StoreError::Unsealed`] when `[state.seal]` is absent,
+    /// [`StoreError::Unnumbered`] when `[state.numbers]` is,
     /// [`StoreError::Derivation`] or [`StoreError::LookupKey`] when the store
     /// was written by another derivation or under another lookup key, and
     /// [`StoreError::Database`] when a statement fails.
     pub async fn open(store: &crate::store::Store) -> Result<Self, StoreError> {
         let keys = store.seal().cloned().ok_or(StoreError::Unsealed)?;
+        let numbers = store.numbers().cloned().ok_or(StoreError::Unnumbered)?;
         let pool = store.pool().clone();
         let fingerprint = keys.lookup().fingerprint();
         let expected = i32::try_from(DERIVATION).map_err(|_overflow| StoreError::Derivation {
@@ -106,6 +113,7 @@ impl StateStore {
         Ok(Self {
             pool,
             keys,
+            numbers,
             copy: None,
         })
     }
@@ -205,6 +213,27 @@ impl Store for StateStore {
 
     fn listened(&self) -> Option<Arc<Listened>> {
         self.copy.as_ref().map(IdentityCopy::listened)
+    }
+
+    async fn numbers_of(
+        &self,
+        versioned_object_uid: &str,
+    ) -> Result<Vec<SourceIdentifier>, StoreError> {
+        numbers::of(&self.pool, &self.numbers, versioned_object_uid).await
+    }
+
+    async fn record_number(
+        &self,
+        binding: &CompositionBinding,
+        number: &SourceIdentifier,
+    ) -> Result<(), StoreError> {
+        let sealed = numbers::Sealed::new(&self.numbers, number)?;
+        let mut connection = self.pool.acquire().await?;
+        numbers::record(&mut connection, binding, &sealed).await
+    }
+
+    async fn forget_numbers(&self, of: NumbersOf<'_>) -> Result<(), StoreError> {
+        numbers::forget(&self.pool, &self.numbers, of).await
     }
 
     async fn ehr_of(&self, patient: &PersonId) -> Result<Option<EhrId>, StoreError> {
@@ -343,7 +372,20 @@ impl Store for StateStore {
         .bind(key_id.as_str())
         .bind(&sealed)
         .execute(&self.pool)
-        .await?;
+        .await
+        .map_err(|error| {
+            let taken = error
+                .as_database_error()
+                .and_then(|database| database.constraint())
+                == Some("party_person_person");
+            if taken {
+                StoreError::Taken {
+                    key: party.to_owned(),
+                }
+            } else {
+                StoreError::from(error)
+            }
+        })?;
         Ok(())
     }
 
@@ -552,6 +594,7 @@ impl Store for StateStore {
         if let (Some(id), Some(stood)) = (&copied_id, &copied_binding)
             && write.identifiers.is_empty()
             && write.source.is_none()
+            && write.number.is_none()
         {
             return Ok((id.clone(), stood.clone()));
         }
@@ -565,11 +608,24 @@ impl Store for StateStore {
             .iter()
             .map(|identifier| self.keys.lookup().digest(IDENTIFIER, identifier.value()))
             .collect();
+        let number = write
+            .number
+            .map(|number| numbers::Sealed::new(&self.numbers, number))
+            .transpose()?;
         let mut connection = self.pool.acquire().await?;
-        let recorded = rows::record_entry(&mut connection, write, (&systems, &digests)).await?;
+        let recorded = rows::record_entry(
+            &mut connection,
+            write,
+            (&systems, &digests),
+            number.as_ref(),
+        )
+        .await?;
         let (id, stood) = match recorded {
             Some(recorded) => recorded,
-            None => rows::record_entry_stepwise(&mut connection, write, &digests).await?,
+            None => {
+                rows::record_entry_stepwise(&mut connection, write, &digests, number.as_ref())
+                    .await?
+            }
         };
         if let Some(rows) = self.serving() {
             rows.internals.put(internal_key, id.clone());
@@ -591,9 +647,10 @@ mod tests {
         CommittedSource, CompositionBinding, ConsumedSource, Identifier, IdentifierQuery,
         SourceVersion, SystemMatch,
     };
-    use crate::identity::store::{Store as _, StoreError};
+    use crate::identity::store::{NumbersOf, Store as _, StoreError};
     use crate::identity::{ExternalResourceId, FhirResourceId, PersonId};
     use crate::store::seal::{KeyId, LookupKey, SealKeys, SealingKey};
+    use ihe_iti::pixm::identifier::SourceIdentifier;
 
     /// The base64 of 32 bytes of `A`, made for the tests.
     const KEY: &str = "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=";
@@ -608,6 +665,11 @@ mod tests {
                 .expect("a lazy pool"),
             keys: SealKeys::new(
                 (KeyId::new("k").expect("an id"), key.clone()),
+                Vec::new(),
+                LookupKey::new(&key),
+            ),
+            numbers: SealKeys::new(
+                (KeyId::new("n").expect("an id"), key.clone()),
                 Vec::new(),
                 LookupKey::new(&key),
             ),
@@ -663,6 +725,16 @@ mod tests {
         assert!(refused(&map.consumed_versions(&source).await));
         assert!(refused(&map.record_consumed(&source, &consumed).await));
         assert!(refused(&map.committed(&source).await));
+        let number = SourceIdentifier::new("urn:oid:2.999.1", "n-1".into()).expect("a number");
+        assert!(refused(&map.numbers_of("u").await));
+        assert!(refused(&map.record_number(&binding, &number).await));
+        for of in [
+            NumbersOf::Composition("u"),
+            NumbersOf::Ehr("e"),
+            NumbersOf::Number(&number),
+        ] {
+            assert!(refused(&map.forget_numbers(of).await));
+        }
         assert!(refused(&map.record_committed(&source, &committed).await));
         for system in [
             SystemMatch::Any,

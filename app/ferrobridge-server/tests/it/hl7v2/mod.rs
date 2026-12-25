@@ -158,9 +158,10 @@ fn segments<'a>(ack: &'a str, id: &str) -> Vec<&'a str> {
         .collect()
 }
 
-/// A terminology server loaded with the one table value the Observation
-/// needs: OBX-11 `F` through `table-hl70085-to-observation-status`, alone or
-/// in a `batch`. Every other translation states no match.
+/// A terminology server loaded with the two table values a result needs: `F` in
+/// OBX-11 through `table-hl70085-to-observation-status`, and in OBR-25 through
+/// `table-hl70123-queries-to-diagnostic-report-status`, alone or in a `batch`. Every
+/// other translation states no match.
 #[derive(Debug, Clone, Copy)]
 struct Tables;
 
@@ -184,14 +185,20 @@ impl Respond for Tables {
             };
             let url = parameter("url", "valueUri");
             let code = parameter("code", "valueCode");
-            let found = url.ends_with("/table-hl70085-to-observation-status") && code == "F";
-            let parameters = if found {
-                terminology::translate_body(&[(
-                    "equivalent",
+            let status = [
+                (
+                    "/table-hl70085-to-observation-status",
                     "http://hl7.org/fhir/observation-status",
-                    "final",
-                    "Final",
-                )])
+                ),
+                (
+                    "/table-hl70123-queries-to-diagnostic-report-status",
+                    "http://hl7.org/fhir/diagnostic-report-status",
+                ),
+            ]
+            .into_iter()
+            .find(|(table, _)| code == "F" && url.ends_with(table));
+            let parameters = if let Some((_, system)) = status {
+                terminology::translate_body(&[("equivalent", system, "final", "Final")])
             } else {
                 vec![
                     serde_json::json!({"name": "result", "valueBoolean": false}),
@@ -206,15 +213,19 @@ impl Respond for Tables {
 /// The assigning authority the stub's identifier registry holds.
 pub(crate) const REGISTERED: &str = "NORTHHOSP";
 
-/// Returns a terminology client over a started stub, whose identifier
-/// registry holds [`REGISTERED`] under the testkit's patient system.
-async fn terminology_stub() -> (MockServer, ferrobridge_term::client::Client) {
-    let server = MockServer::start().await;
+/// Has `server` translate, hold `maps` of each table map and register
+/// [`REGISTERED`] under the testkit's patient system.
+async fn mount_terminology(server: &MockServer, maps: u32) {
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/r4/ConceptMap"))
+        .respond_with(terminology::search_count(maps))
+        .mount(server)
+        .await;
     for route in ["/r4/ConceptMap/$translate", "/r4"] {
         Mock::given(matchers::method("POST"))
             .and(matchers::path(route))
             .respond_with(Tables)
-            .mount(&server)
+            .mount(server)
             .await;
     }
     Mock::given(matchers::method("GET"))
@@ -225,14 +236,21 @@ async fn terminology_stub() -> (MockServer, ferrobridge_term::client::Client) {
             crate::support::PATIENT_SYSTEM,
         )]))
         .with_priority(1)
-        .mount(&server)
+        .mount(server)
         .await;
     Mock::given(matchers::method("GET"))
         .and(matchers::path("/r4/NamingSystem"))
         .respond_with(terminology::naming_systems(&[]))
         .with_priority(2)
-        .mount(&server)
+        .mount(server)
         .await;
+}
+
+/// Returns a terminology client over a started stub that holds every table
+/// map ([`mount_terminology`]).
+async fn terminology_stub() -> (MockServer, ferrobridge_term::client::Client) {
+    let server = MockServer::start().await;
+    mount_terminology(&server, 1).await;
     let base = format!("{}/r4", server.uri()).parse().expect("a base url");
     let config =
         ferrobridge_term::config::Config::new(base, ferrobridge_term::config::WireVersion::R4)
@@ -264,6 +282,9 @@ pub(crate) async fn connect(
     let connector = PKI.connector(Some(&NORTHLAB), Peer::Hybrid)?;
     Ok(ferrobridge_testkit::mllp_tls::connect(address, &connector).await?)
 }
+
+/// The identifier system the messages number their patient in (PID-3).
+pub(crate) const PATIENTS: &str = "urn:oid:2.999.1";
 
 /// The face's listeners and the documents of its MLLP sources, one source
 /// each.
@@ -340,6 +361,7 @@ pub(crate) fn listeners() -> Hl7v2Settings {
         frame_limit: 1024 * 1024,
         max_connections: core::num::NonZeroUsize::new(16).expect("a positive limit"),
         authority_max_age: Duration::from_secs(600),
+        registration_wait: Duration::from_secs(5),
         tls: Some(Tls {
             acceptor: ferrobridge_hl7v2::mllp::tls::acceptor(
                 PKI.server_certificate().as_bytes(),
@@ -377,6 +399,7 @@ pub(crate) fn face_settings(claim: bool) -> Lane {
                 route("ADT", "NORTHLAB", Some(NORTHLAB_SUBJECT), &[]),
             ],
             "profiles": profiles,
+            "patient_domains": [PATIENTS],
             "log_outcomes": true,
         })],
         inbox: None,
@@ -396,7 +419,7 @@ pub(crate) type Wiring = (
 /// A face serving on an ephemeral port, with its terminology stub.
 struct Serving {
     /// The stub terminology server, held so it keeps answering.
-    _terminology: MockServer,
+    terminology: MockServer,
     /// Where the listener accepts.
     address: SocketAddr,
     /// Whether the listener reads up.
@@ -451,6 +474,7 @@ impl Serving {
         let messages = Arc::new(ferrobridge_server::hl7v2::messages::Messages::new(
             jiff::tz::TimeZone::UTC,
         ));
+        let tables = ferrobridge_server::hl7v2::tables::Tables::new(terminology.clone());
         let face = Face::new(
             facade,
             Some(ferrobridge_hl7v2::map::terminology::Terminology::new(
@@ -458,11 +482,13 @@ impl Serving {
             )),
             routes,
         )
+        .with_tables(tables)
         .with_usage(Arc::clone(&usage))
         .with_traffic(Arc::clone(&traffic))
         .with_messages(Arc::clone(&messages))
         .with_access_log(log, listeners.listen)
         .with_inbox(inbox)
+        .with_registration_wait(listeners.registration_wait)
         .with_failures(failures);
         // A configured plain listener is the one the case drives.
         let face = Arc::new(match listeners.plain {
@@ -485,7 +511,7 @@ impl Serving {
             },
         ));
         Ok(Self {
-            _terminology: terminology_server,
+            terminology: terminology_server,
             address,
             listening,
             usage,
@@ -631,11 +657,28 @@ impl Running {
         log: Option<Arc<AccessLog>>,
         opt: &str,
     ) -> Result<Self, Box<dyn Error>> {
+        let set = (
+            std::path::Path::new(FIXTURES),
+            "ferrobridge.diagnose.v1",
+            opt,
+        );
+        Box::pin(Self::start_set(wiring, lookup, log, set)).await
+    }
+
+    /// Starts the face wired by `wiring` over the mappings in `directory`, over a
+    /// CDR whose EHR lookup answers `lookup` and whose template `template` is
+    /// `opt`.
+    async fn start_set(
+        wiring: Wiring,
+        lookup: ResponseTemplate,
+        log: Option<Arc<AccessLog>>,
+        (directory, template, opt): (&std::path::Path, &str, &str),
+    ) -> Result<Self, Box<dyn Error>> {
         let cdr = MockServer::start().await;
         Mock::given(matchers::method("GET"))
-            .and(matchers::path(
-                "/definition/template/adl1.4/ferrobridge.diagnose.v1",
-            ))
+            .and(matchers::path(format!(
+                "/definition/template/adl1.4/{template}"
+            )))
             .respond_with(
                 ResponseTemplate::new(200)
                     .insert_header("Content-Type", "application/xml")
@@ -649,9 +692,10 @@ impl Running {
             .mount(&cdr)
             .await;
         mount_echo(&cdr, CONTAINERS, Echo::Sent).await;
-        let set = programs::read_set(std::path::Path::new(FIXTURES))?;
-        let templates = programs::fetch_templates(&set, &client(&cdr)).await?;
-        let compiled = programs::compile_set(&set, &templates)?;
+        let set = programs::read_set(directory)?;
+        let templates =
+            programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None).await?;
+        let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
         let store = Arc::new(MemoryStore::default());
         let facade_settings = crate::support::served_identity(&cdr, settings()).await;
         let facade = Arc::new(Facade::new(
@@ -747,10 +791,12 @@ fn assert_counted(counts: &Counts, (aa, ae, ar): (u64, u64, u64), mapping_failur
 mod answers;
 mod certificate;
 mod clinician;
+mod domains;
 mod dry_run;
 mod facility;
 mod feeder_audit;
 mod intake;
+mod laboratory;
 mod lost;
 mod number;
 mod plain;
@@ -759,6 +805,10 @@ mod proofs;
 mod registry;
 mod relay;
 mod repeats;
+mod reports;
 mod routes;
+mod tables;
+mod times;
 mod visit;
 mod visit_encounter;
+mod waiting;

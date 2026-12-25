@@ -2070,7 +2070,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-term"
-version = "0.39.0"
+version = "0.39.1"
 dependencies = [
  "async-trait",
  "backon",
@@ -2123,7 +2123,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-validator"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "ferrobridge-fhirpath",
  "ferrobridge-term",
@@ -2891,8 +2891,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hl7v2-templates"
+version = "0.0.43"
+dependencies = [
+ "anyhow",
+ "indexmap 2.14.2",
+ "openehr-base",
+ "openehr-its",
+]
+
+[[package]]
 name = "hl7v2-types"
-version = "0.1.130"
+version = "0.1.131"
 
 [[package]]
 name = "hmac"
@@ -3768,16 +3778,6 @@ dependencies = [
  "serde_json",
  "signature",
  "zeroize",
-]
-
-[[package]]
-name = "laboratory-template"
-version = "0.0.43"
-dependencies = [
- "anyhow",
- "indexmap 2.14.2",
- "openehr-base",
- "openehr-its",
 ]
 
 [[package]]

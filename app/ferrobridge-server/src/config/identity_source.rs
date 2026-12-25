@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The resolution of `[identity_source]` into the `PIXm` Consumer every EHR
-//! subject is asked through.
+//! subject is asked through, and the `PDQm` Consumer of a patient's demographics.
 
 use super::error::Error;
 use super::section::identity_source::IdentitySource as Section;
@@ -12,6 +12,7 @@ use crate::identity_source::subscription::Subscription;
 use crate::identity_source::{CacheSettings, IdentitySource};
 use ferrohealth_smart::client::outbound::OutboundClient;
 use ferrohealth_smart::config::ServerTls;
+use ihe_iti::pdqm::PdqmClient;
 use ihe_iti::pixm::PixmClient;
 use ihe_iti::pixm::identifier::TargetSystem;
 use ihe_iti::pixm::source::PixmSourceClient;
@@ -74,15 +75,22 @@ pub fn resolve(section: &Section) -> Result<IdentitySource, Error> {
     };
     let feed = PixmSourceClient::new(client.clone()).map_err(not_a_base)?;
     let pixm = PixmClient::new(client.clone()).map_err(not_a_base)?;
+    let pdqm = PdqmClient::new(client.clone()).map_err(|_invalid| Error::FetchBase {
+        key: String::from("identity_source.endpoint.url"),
+        value: client.url().to_string(),
+    })?;
     let cache = section
         .cache
         .as_ref()
         .map(|cache| resolve_cache(cache, &client, section.endpoint.timeout.into()))
         .transpose()?;
     Ok(IdentitySource::new(
-        (pixm, feed),
+        (pixm, feed, pdqm),
         pseudonym_domain,
-        section.source_domains.clone(),
+        crate::identity_source::domains::Domains::new(
+            section.source_domains.clone(),
+            "identity_source.source_domains",
+        ),
         section.endpoint.timeout.into(),
     )
     .with_cache_settings(cache))

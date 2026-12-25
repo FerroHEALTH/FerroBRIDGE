@@ -106,6 +106,11 @@ pub enum Template {
         /// The template id.
         id: String,
     },
+    /// Shipped with the server, for a mapping set it ships.
+    Shipped {
+        /// The template id.
+        id: String,
+    },
 }
 
 /// The OMOCL files of the load.

@@ -10,7 +10,7 @@
 //! [`client::Client::expand`] lists the codes of a value set, and
 //! [`client::Client::subsumes`] tests how two codes relate in their code system.
 //! [`client::Client::code_system_count`] asks whether the server serves a code
-//! system at all, and [`client::Client::value_sets`] lists its value sets a page
+//! system at all, [`client::Client::concept_map_count`] whether it holds a map, and [`client::Client::value_sets`] lists its value sets a page
 //! at a time.
 //! [`client::Client::batch`] sends several of them as one `batch` `Bundle` and answers
 //! them by position. [`client::Client::send`] sends any [`request::Request`],
@@ -93,9 +93,17 @@ pub const SUBSUMES: &str = "CodeSystem/$subsumes";
 /// matches (<https://hl7.org/fhir/R4/search.html#summary>).
 pub const CODE_SYSTEM_SEARCH: &str = "CodeSystem?_summary=count";
 
+/// The `ConceptMap` search by canonical URL that asks only for the count of
+/// matches (<https://hl7.org/fhir/R4/search.html#summary>).
+pub const CONCEPT_MAP_SEARCH: &str = "ConceptMap?_summary=count";
+
 /// The `NamingSystem` search for the identifier systems registered under a
 /// unique id (<https://hl7.org/fhir/R4/namingsystem.html#search>).
 pub const NAMING_SYSTEM_SEARCH: &str = "NamingSystem?kind=identifier";
+
+/// The `NamingSystem` search for the code systems registered under a unique id
+/// (<https://hl7.org/fhir/R4/namingsystem.html#search>).
+pub const CODE_SYSTEM_NAME_SEARCH: &str = "NamingSystem?kind=codesystem";
 
 /// The `ValueSet` search that lists a server's value sets a page at a time
 /// (<https://hl7.org/fhir/R4/valueset.html#search>).

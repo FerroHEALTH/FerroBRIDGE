@@ -29,7 +29,7 @@ async fn reviewed(bytes: &[u8]) -> Mapped {
 /// Maps `bytes` through `corpus` with the stubbed tables and the answers of
 /// the report status, order status and specimen type tables the fixtures
 /// here reach, read from those table maps of the guide.
-async fn translated(bytes: &[u8], corpus: &Maps) -> Mapped {
+pub(crate) async fn translated(bytes: &[u8], corpus: &Maps) -> Mapped {
     let tables = tables()
         .answer(
             "table-hl70123-queries-to-diagnostic-report-status",
@@ -124,7 +124,11 @@ async fn cwe_one_is_the_code_of_the_coding_the_codeableconcept_map_writes() {
             Some(&text("Glucose")),
             "{resource_type}"
         );
-        assert_eq!(coding.get("system"), Some(&text("LN")), "{resource_type}");
+        assert_eq!(
+            coding.get("system"),
+            Some(&text("http://loinc.org")),
+            "{resource_type}"
+        );
     }
     assert!(
         shipped.outcomes().iter().all(|outcome| !matches!(
@@ -190,7 +194,11 @@ async fn obx_six_gives_the_units_of_the_quantity() {
     for value in found {
         assert_eq!(value.get("code"), Some(&text("mmol/L")), "{value:?}");
         assert_eq!(value.get("unit"), Some(&text("mmol/L")), "{value:?}");
-        assert_eq!(value.get("system"), Some(&text("UCUM")), "{value:?}");
+        assert_eq!(
+            value.get("system"),
+            Some(&text("http://unitsofmeasure.org")),
+            "{value:?}"
+        );
     }
     assert!(
         shipped.outcomes().iter().all(|outcome| !matches!(

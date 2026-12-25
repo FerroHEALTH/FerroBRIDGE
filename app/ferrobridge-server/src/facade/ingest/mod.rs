@@ -25,6 +25,7 @@ mod pairing;
 mod plan;
 mod reconcile;
 pub(crate) mod refusal;
+mod results;
 pub(crate) mod single;
 mod transaction;
 pub mod withdrawal;
@@ -38,7 +39,7 @@ use fhirconnect::engine::origin::ItemId;
 use fhirconnect::engine::origin::Party;
 use fhirconnect::engine::origin::SourceItem;
 use fhirconnect::engine::outcome::Warning;
-use fhirconnect::engine::seam::NoReferences;
+use fhirconnect::engine::seam::NoReferenceSource;
 use fhirconnect::engine::seam::ReferenceSource;
 use fhirconnect::resolve::program::binding::TemplateId;
 use http::StatusCode;
@@ -140,6 +141,8 @@ pub enum Cause {
     NumberReused,
     /// The identity source knows no patient by the identifier.
     PatientUnknown,
+    /// The identity source does not know the domain of the identifier.
+    DomainUnknown,
     /// No loaded mapping takes any entry of the Bundle.
     NothingMapped,
 }
@@ -571,7 +574,7 @@ impl<'a> Ingest<'a> {
             client,
             settings,
             translator: &NO_TRANSLATOR,
-            references: &NoReferences,
+            references: &NoReferenceSource,
             usage: None,
             traffic: None,
             failures: None,
@@ -622,11 +625,11 @@ impl<'a> Ingest<'a> {
     }
 
     /// Returns the person `subject` is, its pseudonym asked of the identity
-    /// source.
+    /// source, with the number it was asked with.
     pub(super) async fn person_of(
         &self,
         subject: crate::identity::subject::Subject,
-    ) -> Result<crate::identity::PersonId, Refused> {
+    ) -> Result<crate::facade::patients::Named, Refused> {
         crate::facade::patients::Patients {
             link: &self.settings.subject,
             store: self.store,
@@ -634,8 +637,9 @@ impl<'a> Ingest<'a> {
             client: &self.client,
             renders: (self.translator, self.demographics),
             on_behalf: self.on_behalf.clone(),
+            asked: std::sync::Mutex::default(),
         }
-        .person(subject)
+        .named(subject)
         .await
     }
 
@@ -743,7 +747,8 @@ impl<'a> Ingest<'a> {
 ///
 /// Returns a `422` [`Refused`] located at `Resource.meta.profile` when no
 /// program, or more than one, answers; an ambiguous choice lists the
-/// candidates the `templateId` pin can name. A program that only reads
+/// candidates the `templateId` pin can name. A program whose template is held
+/// answers `503` ([`Programs::ready`]), and one that only reads
 /// ([`Loaded::read_only`]) answers `405`.
 pub fn select<'p>(
     programs: &'p Programs,
@@ -766,6 +771,7 @@ pub fn select<'p>(
             issue.at("Resource.meta.profile"),
         )
     })?;
+    programs.ready(selected)?;
     if selected.read_only() {
         return Err(Refused::new(
             StatusCode::METHOD_NOT_ALLOWED,

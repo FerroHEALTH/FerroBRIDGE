@@ -15,22 +15,28 @@
 //! subscription ([`subscription`]).
 
 pub mod cache;
+pub mod demographics;
+pub mod domains;
 pub mod feed;
 pub mod subscription;
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use fhir_types::r4::patient::Patient;
 use http::StatusCode;
 use ihe_atna::user::OnBehalfOf;
+use ihe_iti::pdqm::PdqmClient;
 use ihe_iti::pixm::PixmClient;
 use ihe_iti::pixm::error::{InvalidInput, PixmError};
 use ihe_iti::pixm::identifier::{CrossReference, SourceIdentifier, TargetSystem};
 use ihe_iti::pixm::source::PixmSourceClient;
 use ihe_iti::pixm::source::error::SourceError as FeedError;
-use secrecy::{ExposeSecret, SecretString};
+use secrecy::ExposeSecret;
 
 use crate::identity::PersonId;
 use cache::PseudonymCache;
+use domains::Domains;
 
 /// The identity source, resolved from `[identity_source]`.
 #[derive(Clone)]
@@ -39,11 +45,12 @@ pub struct IdentitySource {
     pixm: PixmClient,
     /// The Patient Identity Source bound to the identity source.
     feed: PixmSourceClient,
+    /// The Patient Demographics Consumer bound to the identity source.
+    pdqm: PdqmClient,
     /// The domain the pseudonym is asked in.
     pseudonym_domain: TargetSystem,
-    /// The identifier systems a source identifier may be in, in the order a
-    /// Patient's identifiers are chosen by.
-    source_domains: Vec<String>,
+    /// The domains a caller of the FHIR facade may name a patient in.
+    source_domains: Arc<Domains>,
     /// How long one exchange may take.
     timeout: Duration,
     /// The cache of the answers, once the lanes start it.
@@ -67,7 +74,7 @@ pub struct CacheSettings {
     /// from.
     pub registry: url::Url,
     /// What records each received ITI-93 message under `[audit]`.
-    pub recorder: Option<std::sync::Arc<dyn ihe_atna::balp::AuditRecorder>>,
+    pub recorder: Option<Arc<dyn ihe_atna::balp::AuditRecorder>>,
 }
 
 /// The started cache: what the lanes run and the router mounts.
@@ -135,6 +142,7 @@ impl std::fmt::Debug for IdentitySource {
         f.debug_struct("IdentitySource")
             .field("endpoint", &self.pixm.endpoint().as_str())
             .field("feed", &self.feed.endpoint().as_str())
+            .field("demographics", &self.pdqm.endpoint().as_str())
             .field("pseudonym_domain", &self.pseudonym_domain.as_str())
             .field("source_domains", &self.source_domains)
             .field("timeout", &self.timeout)
@@ -153,16 +161,26 @@ pub enum SourceError {
     NoSystem,
     /// No identifier is in an accepted domain.
     #[error(
-        "the patient carries no identifier in an accepted domain; identity_source.source_domains accepts {}",
-        accepted.join(", ")
+        "the patient carries no identifier in an accepted domain; {setting} accepts {}",
+        listed(accepted)
     )]
     NotAccepted {
+        /// The setting that names the accepted domains.
+        setting: &'static str,
         /// The accepted domains, in order.
         accepted: Vec<String>,
     },
     /// The identifier cannot be a source identifier.
     #[error("the identifier cannot be a PIXm source identifier")]
     Invalid(#[source] InvalidInput),
+}
+
+/// Returns `accepted` as a refusal names it.
+fn listed(accepted: &[String]) -> String {
+    if accepted.is_empty() {
+        return String::from("none");
+    }
+    accepted.join(", ")
 }
 
 /// Why no pseudonym was had.
@@ -173,6 +191,13 @@ pub enum PseudonymError {
     /// (§2:3.83.4.2.2.2).
     #[error("the identity source knows no patient by the identifier in {system}")]
     NotFound {
+        /// The source identifier's domain.
+        system: String,
+    },
+    /// The identity source does not know the domain the patient is named in
+    /// (§2:3.83.4.2.2.3).
+    #[error("the identity source does not know the domain {system}")]
+    DomainUnknown {
         /// The source identifier's domain.
         system: String,
     },
@@ -206,7 +231,10 @@ impl PseudonymError {
                 }
                 _ => false,
             },
-            Self::NotFound { .. } | Self::NotOne { .. } | Self::Subject(_) => false,
+            Self::NotFound { .. }
+            | Self::DomainUnknown { .. }
+            | Self::NotOne { .. }
+            | Self::Subject(_) => false,
         }
     }
 
@@ -225,21 +253,22 @@ impl PseudonymError {
 }
 
 impl IdentitySource {
-    /// Returns the identity source `pixm` and `feed` reach, asked by `POST`
-    /// for the pseudonym in `pseudonym_domain` and fed, each within
-    /// `timeout`.
+    /// Returns the identity source `pixm`, `feed` and `pdqm` reach, asked by
+    /// `POST` for the pseudonym in `pseudonym_domain`, fed, and asked for a
+    /// patient's demographics, each within `timeout`.
     #[must_use]
     pub fn new(
-        (pixm, feed): (PixmClient, PixmSourceClient),
+        (pixm, feed, pdqm): (PixmClient, PixmSourceClient, PdqmClient),
         pseudonym_domain: TargetSystem,
-        source_domains: Vec<String>,
+        source_domains: Domains,
         timeout: Duration,
     ) -> Self {
         Self {
             pixm: pixm.invoked_by(ihe_iti::pixm::Invocation::Post),
             feed,
+            pdqm,
             pseudonym_domain,
-            source_domains,
+            source_domains: Arc::new(source_domains),
             timeout,
             cache: None,
             cache_settings: None,
@@ -274,26 +303,28 @@ impl IdentitySource {
     /// Returns this identity source recording every ITI-83 exchange through
     /// `recorder` as the `PIXm` Query Consumer audit profile fixes it, every
     /// ITI-104 exchange as the Feed Source profile does (`PIXm` 3.1.0
-    /// §2:3.83.5.1.1, §2:3.104.5.1.1), every ITI-94 exchange of the
+    /// §2:3.83.5.1.1, §2:3.104.5.1.1), every ITI-78 search as the Patient
+    /// Demographics Consumer's does (`PDQm` 3.2.0 §2:3.78.5.1), every ITI-94 exchange of the
     /// cache's subscription as the Subscriber's profiles do (PMIR 1.6.0
     /// §2:3.94.5.1), and every ITI-93 message the cache's receiver takes as
     /// the Consumer's feed profile does (§2:3.93.5.1).
     #[must_use]
-    pub fn audited(self, recorder: std::sync::Arc<dyn ihe_atna::balp::AuditRecorder>) -> Self {
+    pub fn audited(self, recorder: Arc<dyn ihe_atna::balp::AuditRecorder>) -> Self {
         let cache_settings = self.cache_settings.map(|settings| CacheSettings {
             subscription: subscription::Subscription {
                 subscriber: settings
                     .subscription
                     .subscriber
-                    .audited(std::sync::Arc::clone(&recorder)),
+                    .audited(Arc::clone(&recorder)),
                 ..settings.subscription
             },
-            recorder: Some(std::sync::Arc::clone(&recorder)),
+            recorder: Some(Arc::clone(&recorder)),
             ..settings
         });
         Self {
-            pixm: self.pixm.audited(std::sync::Arc::clone(&recorder)),
-            feed: self.feed.audited(recorder),
+            pixm: self.pixm.audited(Arc::clone(&recorder)),
+            feed: self.feed.audited(Arc::clone(&recorder)),
+            pdqm: self.pdqm.audited(recorder),
             cache_settings,
             ..self
         }
@@ -304,11 +335,7 @@ impl IdentitySource {
     ///
     /// # Errors
     /// Returns the [`FeedError`] of a message not admitted or not applied.
-    pub async fn feed(
-        &self,
-        local: &SourceIdentifier,
-        patient: &fhir_types::r4::patient::Patient,
-    ) -> Result<(), FeedError> {
+    pub async fn feed(&self, local: &SourceIdentifier, patient: &Patient) -> Result<(), FeedError> {
         self.feed
             .feed(local, patient, &OnBehalfOf::System, self.timeout)
             .await
@@ -324,7 +351,7 @@ impl IdentitySource {
     pub async fn merge(
         &self,
         (subsumed, survivor): (&SourceIdentifier, &SourceIdentifier),
-        patient: &fhir_types::r4::patient::Patient,
+        patient: &Patient,
     ) -> Result<(), FeedError> {
         self.feed
             .resolve_duplicate(
@@ -353,69 +380,10 @@ impl IdentitySource {
         self.pseudonym_domain.as_str()
     }
 
-    /// Returns the accepted source domains, in order.
+    /// Returns the domains a caller of the FHIR facade may name a patient in.
     #[must_use]
-    pub fn source_domains(&self) -> &[String] {
+    pub const fn source_domains(&self) -> &Arc<Domains> {
         &self.source_domains
-    }
-
-    /// Returns the source identifier `system` and `value` name, when `system`
-    /// is an accepted domain.
-    ///
-    /// # Errors
-    /// Returns [`SourceError::NoSystem`] without a system,
-    /// [`SourceError::NotAccepted`] for a system the deployment does not
-    /// accept, and [`SourceError::Invalid`] for an empty value.
-    pub fn source(
-        &self,
-        system: Option<&str>,
-        value: &str,
-    ) -> Result<SourceIdentifier, SourceError> {
-        let system = system.ok_or(SourceError::NoSystem)?;
-        if !self
-            .source_domains
-            .iter()
-            .any(|accepted| accepted == system)
-        {
-            return Err(self.not_accepted());
-        }
-        SourceIdentifier::new(system, SecretString::from(value)).map_err(SourceError::Invalid)
-    }
-
-    /// Returns the source identifier among a Patient's `identifiers`, each
-    /// its system and value: the identifier in the first accepted domain the
-    /// Patient carries one in, in the order of `identity_source.source_domains`.
-    ///
-    /// # Errors
-    /// Returns [`SourceError::NoSystem`] when an identifier carries no
-    /// system, and [`SourceError::NotAccepted`] when none is in an accepted
-    /// domain.
-    // NOTE: PIXm 3.1.0 §2:3.83.4.1.2.1 takes one sourceIdentifier; the order of
-    // Patient.identifier carries no meaning, so the deployment's order chooses (our own design).
-    pub fn source_of(
-        &self,
-        identifiers: &[(Option<&str>, &str)],
-    ) -> Result<SourceIdentifier, SourceError> {
-        if identifiers.iter().any(|(system, _)| system.is_none()) {
-            return Err(SourceError::NoSystem);
-        }
-        for domain in &self.source_domains {
-            if let Some((_, value)) = identifiers
-                .iter()
-                .find(|(system, _)| *system == Some(domain.as_str()))
-            {
-                return SourceIdentifier::new(domain.as_str(), SecretString::from(*value))
-                    .map_err(SourceError::Invalid);
-            }
-        }
-        Err(self.not_accepted())
-    }
-
-    /// Returns the refusal that names the accepted domains.
-    fn not_accepted(&self) -> SourceError {
-        SourceError::NotAccepted {
-            accepted: self.source_domains.clone(),
-        }
     }
 
     /// Asks the identity source for the pseudonym of the patient `source`
@@ -423,7 +391,8 @@ impl IdentitySource {
     ///
     /// # Errors
     /// Returns [`PseudonymError::NotFound`] when the identity source knows no
-    /// such patient, [`PseudonymError::NotOne`] when it holds no single
+    /// such patient, [`PseudonymError::DomainUnknown`] when it does not know
+    /// the domain, [`PseudonymError::NotOne`] when it holds no single
     /// pseudonym, [`PseudonymError::Upstream`] when the exchange failed, and
     /// [`PseudonymError::Subject`] when the pseudonym cannot be a subject.
     pub async fn pseudonym(
@@ -457,7 +426,12 @@ impl IdentitySource {
                 self.timeout,
             )
             .await
-            .map_err(|error| PseudonymError::Upstream(Box::new(error)))?;
+            .map_err(|error| match error {
+                PixmError::SourceDomainNotRecognized => PseudonymError::DomainUnknown {
+                    system: source.system().to_owned(),
+                },
+                error => PseudonymError::Upstream(Box::new(error)),
+            })?;
         let CrossReference::Matched(found) = answer else {
             return Err(PseudonymError::NotFound {
                 system: source.system().to_owned(),

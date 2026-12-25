@@ -42,6 +42,7 @@ use crate::facade::search::declaration::Include;
 use crate::facade::search::declaration::Parameter;
 use crate::facade::search::declaration::ParameterType;
 use crate::facade::search::template::Placement;
+use crate::mappings::tree::Tree;
 use openehr_query::ast::IdentifiedPath;
 use openehr_query::lexer::CompOp;
 
@@ -221,6 +222,33 @@ impl Catalog {
     }
 }
 
+/// Reads the declarations of each of `shipped` and every one under
+/// `directory`, and binds each to its program.
+///
+/// # Errors
+///
+/// Returns what [`load`] returns.
+pub fn load_sets(
+    shipped: &[crate::mappings::shipped::Shipped],
+    directory: Option<&Path>,
+    programs: &Programs,
+) -> Result<Catalog, DeclarationError> {
+    let mut tree = directory.map_or_else(|| Ok(Tree::default()), declarations)?;
+    for set in shipped {
+        tree.append(set.searches());
+    }
+    load_tree(&tree, programs)
+}
+
+/// Returns the search declarations under `directory`.
+fn declarations(directory: &Path) -> Result<Tree, DeclarationError> {
+    crate::walk::files(directory, crate::walk::is_declaration)
+        .and_then(Tree::read)
+        .map_err(
+            |crate::walk::Error { path, source }| DeclarationError::Read { file: path, source },
+        )
+}
+
 /// Reads every declaration under `directory` and binds each to its program.
 ///
 /// # Errors
@@ -231,12 +259,7 @@ impl Catalog {
 /// type and template another declaration answers, or states another parameter
 /// set than its type's first declaration.
 pub fn load(directory: &Path, programs: &Programs) -> Result<Catalog, DeclarationError> {
-    let tree = crate::walk::files(directory, crate::walk::is_declaration)
-        .and_then(crate::mappings::tree::Tree::read)
-        .map_err(
-            |crate::walk::Error { path, source }| DeclarationError::Read { file: path, source },
-        )?;
-    load_tree(&tree, programs)
+    load_tree(&declarations(directory)?, programs)
 }
 
 /// Parses the declarations of `tree`, in path order, and binds each to its
@@ -246,10 +269,7 @@ pub fn load(directory: &Path, programs: &Programs) -> Result<Catalog, Declaratio
 ///
 /// Returns what [`load`] returns, a file that is not UTF-8 as
 /// [`DeclarationError::Read`].
-pub fn load_tree(
-    tree: &crate::mappings::tree::Tree,
-    programs: &Programs,
-) -> Result<Catalog, DeclarationError> {
+pub fn load_tree(tree: &Tree, programs: &Programs) -> Result<Catalog, DeclarationError> {
     let mut catalog = Catalog::default();
     for (file, bytes) in tree.iter() {
         let text = std::str::from_utf8(bytes).map_err(|error| DeclarationError::Read {
@@ -387,6 +407,10 @@ fn check_paths(declared: &Declared) -> Result<(), DeclarationError> {
             let bound = conditions.bind("probe");
             conditions.push(aql::compare(path.clone(), CompOp::Eq, &bound));
             conditions.push(aql::not(aql::exists(path)));
+        }
+        let terminology = conditions.bind("probe");
+        if let Some(path) = parameter.mapped_code(&alias, Some(&terminology)) {
+            conditions.push(aql::compare(path, CompOp::Eq, &terminology));
         }
         if parameter.sortable()
             && let Some(path) = parameter.value_path("c")

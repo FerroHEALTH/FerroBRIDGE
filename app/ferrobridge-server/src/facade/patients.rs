@@ -5,11 +5,16 @@
 //!
 //! It runs over the subject link of [`crate::identity::subject`]: the
 //! `Patient` party context the programs load, the identity source's
-//! pseudonym, and the `OperationOutcome` refusal of each failure.
+//! pseudonym, and the `OperationOutcome` refusal of each failure. A person's
+//! records in the CDR are found here too ([`Patients::ehrs`]), so every read
+//! that is held to a patient reaches the same ones.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::Mutex;
 
 use fhir_types::codec::Value;
+use fhir_types::r4::patient::Patient;
 use fhirconnect::engine::demographics::Demographics;
 use http::StatusCode;
 use ihe_atna::user::OnBehalfOf;
@@ -17,14 +22,29 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
 use crate::cdr::CdrClient;
+use crate::cdr::ids::EhrId;
 use crate::facade::ingest::{Cause, Refused};
 use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::programs::Programs;
 use crate::identity::PersonId;
+use crate::identity::ehr;
 use crate::identity::store::Store;
+use crate::identity::store::StoreError;
 use crate::identity::subject::{PATIENT, Subject, SubjectLink};
 use crate::identity_source::PseudonymError;
+use crate::identity_source::demographics::DemographicsError;
 use crate::terminology::Translator;
+
+/// A subject resolved to its person, with the number it was asked under.
+#[derive(Debug, Clone)]
+pub struct Named {
+    /// The person.
+    pub person: PersonId,
+    /// The identifier the identity source was asked with, `None` for a
+    /// subject named by its pseudonym and for a party the CDR no longer
+    /// holds.
+    pub number: Option<SourceIdentifier>,
+}
 
 /// What resolving a subject to its person reaches: the identity source, the
 /// identity map, and the `Patient` party context with the CDR it reads.
@@ -42,6 +62,8 @@ pub struct Patients<'a> {
     pub(crate) renders: (&'a Translator, &'a dyn Demographics),
     /// Whom the identity source is asked for on behalf of.
     pub(crate) on_behalf: OnBehalfOf,
+    /// What each `Patient` party this request asked about is.
+    pub(crate) asked: Mutex<BTreeMap<String, Named>>,
 }
 
 impl Patients<'_> {
@@ -52,17 +74,34 @@ impl Patients<'_> {
     /// Returns the refusals of [`Patients::person_of_patient`] and of a
     /// failed pseudonym query.
     pub async fn person(&self, subject: Subject) -> Result<PersonId, Refused> {
+        self.named(subject).await.map(|named| named.person)
+    }
+
+    /// Returns the person `subject` is, with the number the identity source
+    /// was asked with.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`Patients::person`].
+    pub async fn named(&self, subject: Subject) -> Result<Named, Refused> {
         match subject {
-            Subject::Identified(source) => self.pseudonym(&source).await,
-            Subject::Patient(id) => self.person_of_patient(&id).await,
+            Subject::Identified(source) => Ok(Named {
+                person: self.pseudonym(&source).await?,
+                number: Some(source),
+            }),
+            Subject::Patient(id) => self.named_patient(&id).await,
         }
     }
 
     /// Returns the person the `Patient` with logical id `id` is.
     ///
-    /// Under a `Patient` party context the identity map answers, and on a
-    /// miss the party is read, its identifier in the first accepted domain
-    /// asked of the identity source, and the answer recorded.
+    /// Under a `Patient` party context the party is read, its identifier in
+    /// the first accepted domain asked of the identity source, and the answer
+    /// recorded in the identity map, once in a request. The identity source
+    /// decides, never what the map recorded before: after a merge there the
+    /// merged patient's id stands for the survivor, and after the merge is
+    /// undone for its own person again (no specification governs this: our own
+    /// design). The map answers alone for a party the CDR no longer holds.
     ///
     /// # Errors
     ///
@@ -70,12 +109,22 @@ impl Patients<'_> {
     /// holds, the refusals of the party read and of a failed pseudonym
     /// query, and a `500` when the identity map cannot be used.
     pub async fn person_of_patient(&self, id: &str) -> Result<PersonId, Refused> {
+        self.named_patient(id).await.map(|named| named.person)
+    }
+
+    /// Returns what the `Patient` with logical id `id` is, as
+    /// [`Patients::person_of_patient`] resolves it.
+    async fn named_patient(&self, id: &str) -> Result<Named, Refused> {
         if self.programs.party(PATIENT).is_none() {
-            return self.link.person_of_pseudonym(id).map_err(|error| {
+            let person = self.link.person_of_pseudonym(id).map_err(|error| {
                 unprocessable(IssueType::Value, ferrohealth_server::run::chain(&error))
+            })?;
+            return Ok(Named {
+                person,
+                number: None,
             });
         }
-        self.known_person(id).await?.ok_or_else(|| {
+        self.known(id).await?.ok_or_else(|| {
             unprocessable(
                 IssueType::NotFound,
                 format!("{PATIENT}/{id} names no {PATIENT} party the CDR holds"),
@@ -93,17 +142,22 @@ impl Patients<'_> {
     /// query, a `422` for a party with no identifier in an accepted domain,
     /// and a `500` when the identity map cannot be used.
     pub async fn known_person(&self, id: &str) -> Result<Option<PersonId>, Refused> {
+        Ok(self.known(id).await?.map(|named| named.person))
+    }
+
+    /// Returns what the `Patient` with logical id `id` is, as
+    /// [`Patients::known_person`] resolves it.
+    async fn known(&self, id: &str) -> Result<Option<Named>, Refused> {
+        let unasked = |person| Named {
+            person,
+            number: None,
+        };
         let Some(loaded) = self.programs.party(PATIENT) else {
             // NOTE: an id that cannot be a pseudonym legitimately names no person.
-            return Ok(self.link.person_of_pseudonym(id).ok());
+            return Ok(self.link.person_of_pseudonym(id).ok().map(unasked));
         };
-        if let Some(person) = self
-            .store
-            .person_of_party(id)
-            .await
-            .map_err(|error| crate::facade::ingest::refusal::store_refusal(&error))?
-        {
-            return Ok(Some(person));
+        if let Some(named) = self.already(id) {
+            return Ok(Some(named));
         }
         // NOTE: an id that cannot be a party uid legitimately names no party.
         let Ok(uid) = HierObjectId::new(id) else {
@@ -125,7 +179,12 @@ impl Patients<'_> {
         )
         .await?
         else {
-            return Ok(None);
+            return self
+                .store
+                .person_of_party(id)
+                .await
+                .map(|held| held.map(unasked))
+                .map_err(|error| crate::facade::ingest::refusal::store_refusal(&error));
         };
         let accepted = crate::facade::party::accept(loaded, PATIENT, id, &held)?;
         let resource =
@@ -145,11 +204,103 @@ impl Patients<'_> {
             return Ok(None);
         };
         let person = self.pseudonym(&source).await?;
-        self.store
-            .record_party(id, &person)
+        self.record(id, &person).await?;
+        let named = Named {
+            person,
+            number: Some(source),
+        };
+        if let Ok(mut asked) = self.asked.lock() {
+            asked.insert(id.to_owned(), named.clone());
+        }
+        Ok(Some(named))
+    }
+
+    /// Asks the identity source for the demographics of the patient `source`
+    /// names, with the identifiers of the accepted domains alone.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `422` when the identity source answers no single active
+    /// patient, a `503` when a repeat may succeed, and a `502` for any other
+    /// failed query.
+    pub async fn demographics(&self, source: &SourceIdentifier) -> Result<Patient, Refused> {
+        self.link
+            .identity()
+            .demographics(source, &self.on_behalf)
             .await
-            .map_err(|error| crate::facade::ingest::refusal::store_refusal(&error))?;
-        Ok(Some(person))
+            .map_err(|error| {
+                let (status, kind) = match &error {
+                    DemographicsError::Upstream(_) if error.transient() => {
+                        (StatusCode::SERVICE_UNAVAILABLE, IssueType::Transient)
+                    }
+                    DemographicsError::Upstream(_) => {
+                        (StatusCode::BAD_GATEWAY, IssueType::Exception)
+                    }
+                    _ => (StatusCode::UNPROCESSABLE_ENTITY, IssueType::Processing),
+                };
+                Refused::new(
+                    status,
+                    Issue::error(kind).diagnosing(ferrohealth_server::run::chain(&error)),
+                )
+            })
+    }
+
+    /// Records `person` as the person of the party `id`, unless the map holds
+    /// it so already.
+    async fn record(&self, id: &str, person: &PersonId) -> Result<(), Refused> {
+        let refused = |error| crate::facade::ingest::refusal::store_refusal(&error);
+        if self
+            .store
+            .person_of_party(id)
+            .await
+            .map_err(refused)?
+            .as_ref()
+            == Some(person)
+        {
+            return Ok(());
+        }
+        match self.store.record_party(id, person).await {
+            // NOTE: no specification governs this: our own design; after a merge two parties are one
+            // person, whom the map keeps recorded for the survivor's party.
+            Ok(()) | Err(StoreError::Taken { .. }) => Ok(()),
+            Err(error) => Err(refused(error)),
+        }
+    }
+
+    /// Returns what this request already found the party `id` to be.
+    fn already(&self, id: &str) -> Option<Named> {
+        // NOTE: a poisoned lock legitimately means the person is asked for again.
+        self.asked.lock().ok()?.get(id).cloned()
+    }
+
+    /// Returns the EHRs the CDR holds for `person`, none when it holds none.
+    ///
+    /// The identity map answers first and the CDR on a miss, by subject
+    /// (`ehr-codegen.openapi.yaml`, `ehr_get_by_subject`), so a record the
+    /// bridge never met is found. No EHR is ever created. An EHR the CDR
+    /// refuses to the person whose token it was asked with is answered as
+    /// none, so the answer does not say that it exists; a refusal of the
+    /// bridge's own credential is a failure of the deployment and stays one
+    /// (no specification governs this: our own design).
+    // TODO(#3090): the records of the persons merged into this one, once the identity source answers them.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a CDR that did not answer and of an identity
+    /// map that cannot be used, so a failure never reads as no record.
+    pub async fn ehrs(&self, person: &PersonId) -> Result<Vec<EhrId>, Refused> {
+        match ehr::resolve(self.client, self.store, person, ehr::Policy::Existing).await {
+            Ok(found) => Ok(vec![found.id]),
+            // NOTE: an id that cannot travel in the lookup legitimately names no EHR subject.
+            Err(ehr::EhrError::Absent { .. } | ehr::EhrError::Subject { .. }) => Ok(Vec::new()),
+            Err(ehr::EhrError::Client { ref source })
+                if self.client.on_behalf().is_some()
+                    && source.upstream_status() == Some(StatusCode::FORBIDDEN) =>
+            {
+                Ok(Vec::new())
+            }
+            Err(error) => Err(crate::facade::ingest::refusal::ehr_refusal(&error)),
+        }
     }
 
     /// Asks the identity source for the pseudonym of `source`.
@@ -230,6 +381,7 @@ pub fn refused(error: &PseudonymError) -> Refused {
     let refused = Refused::new(status, Issue::error(kind).diagnosing(text));
     match error {
         PseudonymError::NotFound { .. } => refused.with_cause(Cause::PatientUnknown),
+        PseudonymError::DomainUnknown { .. } => refused.with_cause(Cause::DomainUnknown),
         _ => refused,
     }
 }

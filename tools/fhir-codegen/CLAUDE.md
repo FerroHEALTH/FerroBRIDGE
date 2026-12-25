@@ -76,7 +76,8 @@ resources are the authority for what it emits (`.claude/rules/codegen.md`).
   `legacy::lower::LegacyDefect::tolerated_in` lists them.
 - The `v2maps` root set (`src/v2maps/`, #1775) reads the v2-to-FHIR guide
   `vendor/hl7.fhir.uv.v2mappings/`, FerroBRIDGE's structure corrections under
-  `overrides/hl7.fhir.uv.v2mappings/` and its value package under the
+  `overrides/hl7.fhir.uv.v2mappings/`, the table maps it corrected under
+  `overrides/tables/` and its value package under the
   repository's `terminology/hl7v2-values/`, and emits
   `crates/ferrobridge-hl7v2/src/map/generated/`: every row of every message,
   segment and data type map as a static (`v2maps::read` keeps the

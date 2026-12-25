@@ -100,6 +100,9 @@ pub(crate) fn spawn_followers(
             &stop.subscribe(),
         ));
     }
+    if let Some(shipped) = state.shipped() {
+        followers.push(Arc::clone(shipped).spawn(&stop.subscribe()));
+    }
     if let Some(links) = state.links() {
         followers.push(links.spawn_sweeper(&stop.subscribe()));
     }
@@ -240,6 +243,14 @@ async fn start_change_feed(
         traffic: Arc::clone(state.traffic()),
     };
     let mut report = change_feed::report::Report::new(feed_settings.source.clone(), dead_letters);
+    let map: Option<Arc<dyn crate::identity::store::Store>> = if store.numbers().is_some() {
+        let map = crate::identity::state::StateStore::open(&store)
+            .await
+            .context("opening the identity map an erasure reaches")?;
+        Some(Arc::new(map))
+    } else {
+        None
+    };
     let mut started = Vec::new();
     for consumer in FeedConsumer::all(settings) {
         let (name, reader, section) = consumer.named();
@@ -257,6 +268,13 @@ async fn start_change_feed(
         let started_consumer = consumer
             .start(settings, state, &client, following.clone())
             .await?;
+        let started_consumer: Arc<dyn change_feed::follow::Consumer> = match &map {
+            Some(map) => Arc::new(crate::identity::forget::Forgetting::new(
+                started_consumer,
+                Arc::clone(map),
+            )),
+            None => started_consumer,
+        };
         report = report.with_follower(change_feed::report::Follower {
             name,
             reader: reader.clone(),
