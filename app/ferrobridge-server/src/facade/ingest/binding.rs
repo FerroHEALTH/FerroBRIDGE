@@ -307,8 +307,13 @@ impl Ingest<'_> {
         })?;
         let consumed = built.consumed().to_vec();
         let subject = built.subject().to_vec();
-        let losses = built.warnings().to_vec();
         let arrived = built.arrived().to_vec();
+        let mut losses = built.warnings().to_vec();
+        losses.extend(super::meaning::kept(
+            provenance,
+            (program, inbound),
+            &arrived,
+        )?);
         Ok(Engined {
             composition: built.into_value(),
             instant: now,
