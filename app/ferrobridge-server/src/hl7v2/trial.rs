@@ -26,8 +26,9 @@ use ferrobridge_operator_api::trial::{
 use ihe_atna::user::OnBehalfOf;
 use serde_json::value::RawValue;
 
-use crate::facade::ingest::{Cause, SkipReason, Skipped, trial};
+use crate::facade::ingest::{Cause, Refused, SkipReason, Skipped, trial};
 use crate::hl7v2::answer::{self, Settled, Tally};
+use crate::hl7v2::correction;
 use crate::hl7v2::dry_run::{DryRunError, refused};
 use crate::hl7v2::exchange::{Run, alone, answered, charset_of, registered, routed_by};
 use crate::hl7v2::stamped::Stamped;
@@ -82,6 +83,13 @@ impl Face {
                             step: Step::Resource,
                             at: String::from("SPM[1]"),
                             what: why.to_owned(),
+                        });
+                    }
+                    if let Some(what) = tally.left_out.clone() {
+                        tried.losses.push(Loss {
+                            step: Step::Resource,
+                            at: String::from("OBR[1]"),
+                            what,
                         });
                     }
                     match settled {
@@ -159,23 +167,23 @@ impl Face {
             Some(serde_json::value::to_raw_value(&ready.bundle).map_err(DryRunError::Bundle)?);
         let references = ready.references();
         let message = inbound.parsed().message();
-        let ingest = ready
-            .ingest(
-                (&self.facade, client),
-                &references,
-                (message, visit.as_ref()),
-            )
-            .uncounted()
-            .with_on_behalf(on_behalf.clone());
+        let made = || {
+            let of_message = (message, visit.as_ref());
+            ready
+                .ingest((&self.facade, client.clone()), &references, of_message)
+                .uncounted()
+                .with_on_behalf(on_behalf.clone())
+        };
         let results = match self
-            .results(&ingest, (message, &ready), (&routed, Run::Trial))
+            .results(&made, (message, &ready), (&routed, Run::Trial))
             .await
         {
             Ok(results) => results,
             Err(settled) => return Ok(Some(settled)),
         };
         tally.specimen_unkept = results.unkept();
-        let ingest = results.apply_to(ingest);
+        tally.left_out = correction::answer::left_out(results.left_out());
+        let ingest = results.apply_to(made());
         let run = || {
             ingest.try_bundle(
                 &ready.bundle,
@@ -185,8 +193,10 @@ impl Face {
         };
         let mut found = run().await;
         // A person waits for the answer, so a registration on its way is looked for once.
+        let refused = found.refused.as_ref();
+        let unknown = refused.and_then(Refused::cause) == Some(Cause::PatientUnknown);
         let registered_since = self
-            .since_registered(&ready.bundle, found.refused.as_ref(), Duration::ZERO)
+            .since_registered(&ready.bundle, unknown, Duration::ZERO)
             .await;
         if matches!(registered_since, Ok(true)) {
             found = run().await;

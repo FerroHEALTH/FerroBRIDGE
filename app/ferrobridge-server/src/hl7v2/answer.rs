@@ -220,6 +220,9 @@ pub struct Tally {
     pub visit_unkept: Option<&'static str>,
     /// Why something the message says of a specimen is not kept, when it is not.
     pub specimen_unkept: Option<&'static str>,
+    /// What the message says of a report that stands and the record does not
+    /// take in, as its sender is told it.
+    pub left_out: Option<String>,
 }
 
 impl Tally {

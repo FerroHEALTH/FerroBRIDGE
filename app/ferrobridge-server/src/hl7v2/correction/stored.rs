@@ -18,12 +18,16 @@ use ferrobridge_hl7v2::parse::Message;
 use fhir_types::codec::Value;
 
 use super::bundle::{Entry, aligned, frame, of_kind, report_of};
-use super::plan::{self, Plan, Status, decide};
+use super::changes::{Taken, alters, left_out, planned, restates, taken};
+use super::matching::{holding, of_another_device};
+use super::plan::{Plan, Status};
 use super::read::{Order, STATUS_ALONE, Unit, codes, orders};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
-use crate::facade::ingest::nodes::{Change, Correction, Part};
-use crate::facade::ingest::{Committed, Ingest, Ingested, Refused, Update};
+use crate::facade::ingest::nodes::Correction;
+use crate::facade::ingest::{
+    Committed, Ingest, Ingested, Provenance, Refused, UnmappedEntries, Update,
+};
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::origin;
 use crate::identity::FhirResourceId;
@@ -44,6 +48,11 @@ pub enum Why {
     /// A final result is sent again with another value, and does not say that
     /// it corrects the first.
     AlreadyFinal,
+    /// A final result is sent again with another comment, reference range, flag
+    /// or method, and does not say that it corrects the first.
+    ReadsOtherwise,
+    /// Another device gives another value for a final result.
+    OtherDevice,
     /// A correction is dated before the message that set the result, and says
     /// something else.
     OlderCorrection,
@@ -135,25 +144,39 @@ pub struct Settling<'f> {
     set: Vec<Set>,
     /// The rows.
     rows: Vec<Row>,
-    /// Whether the record holds every result of the message already.
-    whole: bool,
+    /// The changes that only add to a report, by the entry of the report. One
+    /// that turns out to add nothing is passed over.
+    additions: BTreeMap<usize, Addition>,
+    /// The entries of the results of the message.
+    results: BTreeSet<usize>,
+    /// What the message says that the record does not take in, each by its name.
+    left_out: BTreeSet<String>,
     /// Whether the message tells more of a specimen than the record takes in.
     unkept: bool,
     /// The claim on the numbers, so no other message changes them meanwhile.
     claim: Option<Claim<'f>>,
 }
 
+/// What a message adds to a report that stands.
+#[derive(Debug)]
+struct Addition {
+    /// The entries of its results.
+    entries: Vec<usize>,
+    /// The name of each result that is to be stored anew.
+    names: Vec<String>,
+}
+
 /// A result of an order with its entries.
-struct Sent<'b> {
+pub(super) struct Sent<'b> {
     /// What the message says of it.
-    unit: Unit,
+    pub(super) unit: Unit,
     /// Its entries.
     entries: Vec<Entry<'b>>,
 }
 
 impl Sent<'_> {
     /// Returns the `fullUrl` of each entry.
-    fn urls(&self) -> Vec<String> {
+    pub(super) fn urls(&self) -> Vec<String> {
         self.entries
             .iter()
             .map(|(_, url, _)| (*url).to_owned())
@@ -161,16 +184,26 @@ impl Sent<'_> {
     }
 
     /// Returns the refusal `why` of this result, shown by its status.
-    fn refused(&self, why: Why) -> Unsettled {
-        let sequence = self.unit.segments.first().copied().unwrap_or(1);
+    pub(super) fn refused(&self, why: Why) -> Unsettled {
+        let sequence = self.sequence();
         Unsettled::Refused(Refusal {
             why,
             at: ("OBX", sequence, 11),
         })
     }
 
+    /// Returns the place of its first segment among the OBX segments.
+    fn sequence(&self) -> usize {
+        self.unit.segments.first().copied().unwrap_or(1)
+    }
+
+    /// Returns the name the sender knows it by.
+    pub(super) fn name(&self) -> String {
+        format!("OBX {}", self.sequence())
+    }
+
     /// Whether it corrects one sent before.
-    fn corrects(&self) -> bool {
+    pub(super) fn corrects(&self) -> bool {
         self.unit.said.status == Status::Corrects
     }
 }
@@ -232,10 +265,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
             .apply(facade, (ingest, bundle, &mut patient), (row, &order), sent)
             .await?;
     }
-    settling.whole = !results.is_empty()
-        && results
-            .iter()
-            .all(|(place, _, _)| settling.passed.contains(place));
+    settling.results = results.iter().map(|(place, _, _)| *place).collect();
     Ok(settling)
 }
 
@@ -444,7 +474,6 @@ impl<'f> Settling<'f> {
             (tests.collect(), true)
         };
         let correction = sent.iter().find(|one| one.corrects());
-        let refuse = |why| Err(correction.unwrap_or(first).refused(why));
         let id = FhirResourceId::new(&report.id).map_err(|_illegal| first.refused(Why::Gone))?;
         let Some(binding) = facade.store().binding_of(&report.kind, &id).await? else {
             // What is not known to stand is stored anew, and never as a correction of it.
@@ -460,8 +489,10 @@ impl<'f> Settling<'f> {
             stored.finality != Finality::Open
                 || sent.iter().all(|one| one.unit.said.what != stored.what)
         });
-        if !takes && correction.is_none() && settled {
-            // The same test on another specimen or at another time is a result of its own.
+        let apart = takes && correction.is_none() && of_another_device(report, (said, sent))?;
+        if (!takes || apart) && correction.is_none() && settled {
+            // The same test on another specimen, at another time or by another device is a result
+            // of its own.
             return Ok(all());
         }
         let place = if report.kind == REPORT {
@@ -474,49 +505,36 @@ impl<'f> Settling<'f> {
             }
         };
         let Some(place) = place else {
-            return refuse(Why::Unpaired);
+            return Err(correction.unwrap_or(first).refused(Why::Unpaired));
         };
         let planned = planned(report, sent)?;
-        if planned
+        self.left_out.extend(left_out(&planned));
+        let entries: Vec<usize> = sent
             .iter()
-            .all(|(_, _, plan)| matches!(plan, Some(Plan::Same | Plan::Older)))
-        {
-            self.unkept |= adds;
-            self.passed.insert(place);
-            for (one, _, _) in &planned {
-                self.passed
-                    .extend(one.entries.iter().map(|(place, _, _)| place));
+            .flat_map(|one| &one.entries)
+            .map(|(place, _, _)| *place)
+            .collect();
+        self.unkept |= takes && adds;
+        let done = taken((report, said), takes, &planned)
+            .map_err(|why| correction.unwrap_or(first).refused(why))?;
+        let (part, recorded) = match done {
+            Taken::Nothing => {
+                self.passed.insert(place);
+                self.passed.extend(entries);
+                return Ok((Vec::new(), false));
             }
-            return Ok((Vec::new(), false));
-        }
-        let covered = report
-            .results
-            .iter()
-            .all(|stored| sent.iter().any(|one| one.unit.said.what == stored.what));
-        let older = planned
-            .iter()
-            .any(|(_, _, plan)| *plan == Some(Plan::Older));
-        let (part, recorded) = if covered && !older && report.frame.is_told_by(said) {
-            (None, all())
-        } else {
-            if !takes {
-                return refuse(Why::OtherCollection);
-            }
-            self.unkept |= adds;
-            if report.results.iter().any(|stored| stored.nodes.is_empty()) {
-                // A result that is new to the report can stand in a composition of its own.
-                return if planned.iter().all(|(_, _, plan)| plan.is_none()) {
-                    Ok(all())
-                } else {
-                    refuse(Why::InPart)
-                };
-            }
-            let (part, recorded) = part_of(report, &planned);
-            (Some(part), (recorded, false))
+            Taken::Apart => return Ok(all()),
+            Taken::Whole => (None, all()),
+            Taken::Part(part, recorded) => (Some(part), (recorded, false)),
         };
         let corrects = planned
             .iter()
             .any(|(_, _, plan)| *plan == Some(Plan::Replace { corrects: true }));
+        if !planned.iter().any(restates) {
+            let altered = planned.iter().filter(|one| alters(one));
+            let names = altered.map(|(one, _, _)| one.name()).collect();
+            self.additions.insert(place, Addition { entries, names });
+        }
         self.corrected.insert(
             place,
             (Update { id, binding }, Correction { corrects, part }),
@@ -536,8 +554,57 @@ impl<'f> Settling<'f> {
 
     /// Whether the record holds every result of the message already.
     #[must_use]
-    pub const fn whole(&self) -> bool {
-        self.whole
+    pub fn whole(&self) -> bool {
+        !self.results.is_empty() && self.results.is_subset(&self.passed)
+    }
+
+    /// Whether the message is about a result the bridge stored before.
+    #[must_use]
+    pub fn meets(&self) -> bool {
+        !(self.passed.is_empty() && self.corrected.is_empty())
+    }
+
+    /// Lets go of the claim on the numbers, for a message that waits: another
+    /// one about the same order is not held up by it, and what this one does is
+    /// settled again after the wait.
+    pub fn release(&mut self) {
+        self.claim = None;
+    }
+
+    /// Holds what the message changes against what stands, asking `ingest`,
+    /// which applies this ([`Settling::apply_to`]): a change that only adds to a
+    /// report and adds nothing is passed over, and what the record would not
+    /// hold of the message is noted.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a composition that cannot be read or does not
+    /// hold a result where it was stored.
+    pub async fn compare(
+        &mut self,
+        ingest: &Ingest<'_>,
+        (bundle, unmapped, provenance): (&Value, UnmappedEntries, &Provenance),
+    ) -> Result<(), Refused> {
+        for (place, found) in ingest.compare(bundle, unmapped, provenance).await? {
+            self.left_out.extend(found.unkept);
+            if found.changes {
+                continue;
+            }
+            if let Some(addition) = self.additions.remove(&place) {
+                self.corrected.remove(&place);
+                self.passed.insert(place);
+                self.passed.extend(addition.entries);
+                self.left_out.extend(addition.names);
+            }
+        }
+        Ok(())
+    }
+
+    /// Returns the name of each thing the message says that the record does not
+    /// take in: a segment of the message, or what it is in the record.
+    #[must_use]
+    pub const fn left_out(&self) -> &BTreeSet<String> {
+        &self.left_out
     }
 
     /// Returns what of the message is not kept, when a specimen of a report the
@@ -581,7 +648,9 @@ impl<'f> Settling<'f> {
                     what: set.unit.said.what,
                     value: set.unit.said.value,
                     content: set.unit.said.content,
+                    mark: set.unit.said.mark,
                     finality: set.unit.said.status.finality(),
+                    corrected: set.unit.said.status == Status::Corrects,
                     at: set.unit.said.at,
                     nodes,
                 },
@@ -595,105 +664,6 @@ impl<'f> Settling<'f> {
             }
         }
         Ok(true)
-    }
-}
-
-/// A result of a message, the one it is about as it stands, and what it does to
-/// it; a result that is new to its report has neither.
-type Planned<'p, 'b> = (&'p Sent<'b>, Option<&'p Stored>, Option<Plan>);
-
-/// Returns what each of `sent` does to the results of `report`.
-///
-/// # Errors
-///
-/// Returns the refusal of a result a person has to look at.
-fn planned<'p, 'b>(
-    report: &'p Report,
-    sent: &'p [Sent<'b>],
-) -> Result<Vec<Planned<'p, 'b>>, Unsettled> {
-    sent.iter()
-        .map(|one| {
-            let stood = report
-                .results
-                .iter()
-                .find(|stored| stored.what == one.unit.said.what);
-            let plan = stood
-                .map(|stored| decide(stored, &one.unit.said))
-                .transpose()
-                .map_err(|refusal| {
-                    one.refused(match refusal {
-                        plan::Refusal::AlreadyFinal => Why::AlreadyFinal,
-                        plan::Refusal::OlderCorrection => Why::OlderCorrection,
-                    })
-                })?;
-            Ok((one, stood, plan))
-        })
-        .collect()
-}
-
-/// Returns the part of `report` that `planned` changes, and the test of each
-/// result that is changed or new.
-fn part_of(report: &Report, planned: &[Planned<'_, '_>]) -> (Part, Vec<Digest>) {
-    let altered = || {
-        planned
-            .iter()
-            .filter(|(_, _, plan)| !matches!(plan, Some(Plan::Same | Plan::Older)))
-    };
-    let part = Part {
-        nodes: report
-            .results
-            .iter()
-            .flat_map(|stored| stored.nodes.iter().cloned())
-            .collect(),
-        changes: altered()
-            .map(|(one, stood, _)| Change {
-                standing: stood.map_or_default(|stored| stored.nodes.clone()),
-                sent: one.urls(),
-            })
-            .collect(),
-    };
-    let recorded = altered()
-        .map(|(one, _, _)| one.unit.said.what.clone())
-        .collect();
-    (part, recorded)
-}
-
-/// Returns the place of the report among `known` that holds the result `sent`
-/// of the ordered `test`, `None` when none does. Of several, it is the one that
-/// takes what the message `said` of its report.
-///
-/// # Errors
-///
-/// Returns the refusal of a correction several reports hold the result of.
-fn holding(
-    known: &[Report],
-    (test, said): (&Digest, &Frame),
-    sent: &Sent<'_>,
-) -> Result<Option<usize>, Unsettled> {
-    let found: Vec<usize> = known
-        .iter()
-        .enumerate()
-        .filter(|(_, report)| {
-            report.test == *test
-                && report
-                    .results
-                    .iter()
-                    .any(|stored| stored.what == sent.unit.said.what)
-        })
-        .map(|(place, _)| place)
-        .collect();
-    if let [] | [_] = found.as_slice() {
-        return Ok(found.first().copied());
-    }
-    let mut taking = found.into_iter().filter(|place| {
-        known
-            .get(*place)
-            .is_some_and(|report| report.frame.takes(said))
-    });
-    match (taking.next(), taking.next()) {
-        (Some(one), None) => Ok(Some(one)),
-        _ if sent.corrects() => Err(sent.refused(Why::Ambiguous)),
-        _ => Ok(None),
     }
 }
 

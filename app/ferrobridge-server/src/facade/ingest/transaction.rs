@@ -65,6 +65,7 @@ use super::refusal::store_refusal;
 use super::refusal::stored_identifier;
 use super::single::splice;
 use super::single::writing_under;
+use super::standing::compared;
 use super::withdrawal::aggregate;
 
 /// Returns the change the version of `entry` that follows `preceding` makes: a
@@ -486,7 +487,12 @@ impl Ingest<'_> {
     /// Refuses the message `key` names when its sender used the number for a
     /// message the map consumed. The caller read none of this message's own
     /// entries there, so the one that stands is another.
-    async fn unused_number(&self, key: &MessageKey) -> Result<(), Refused> {
+    ///
+    /// # Errors
+    ///
+    /// Returns that refusal, a `409` with [`Cause::NumberReused`], and the one
+    /// of a map that cannot be read.
+    pub async fn unused_number(&self, key: &MessageKey) -> Result<(), Refused> {
         let held = self
             .store
             .consumed_versions(&key.entry(0))
@@ -579,7 +585,18 @@ impl Ingest<'_> {
                 }
                 None => splice(&entry.program, &entry.built, &revision)?,
             };
-            *entry.composition = strict_read(&spliced)?;
+            let changed = strict_read(&spliced)?;
+            if correction.is_some() {
+                let written = |composition| canonical_of(composition, &entry.built);
+                let (before, after) = (written(&standing)?, written(&changed)?);
+                let said = written(&entry.composition)?;
+                entry.compared = Some(compared(
+                    (before.value(), after.value()),
+                    said.value(),
+                    &entry.instant,
+                ));
+            }
+            *entry.composition = changed;
             entry.built = spliced;
             preceding.push(Some(latest));
         }

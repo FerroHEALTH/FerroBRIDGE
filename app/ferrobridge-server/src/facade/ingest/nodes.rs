@@ -24,6 +24,7 @@ use serde_json::Value;
 
 use super::binding::strict_read;
 use super::plan::Mapped;
+use super::standing::additions;
 use super::{Cause, Provenance, Refused};
 use crate::facade::outcome::{Issue, IssueType};
 use crate::identity::message::MessageKey;
@@ -52,6 +53,9 @@ pub struct Part {
     pub nodes: Vec<String>,
     /// The results of the message that change it.
     pub changes: Vec<Change>,
+    /// Whether what the message says of the report itself takes the place of
+    /// what stands, as a correction does. It only adds to it otherwise.
+    pub restates: bool,
 }
 
 /// One result of a message and the one it takes the place of.
@@ -217,6 +221,9 @@ pub(super) fn corrected(
             }
         }
     }
+    if !part.restates {
+        said = additions(standing.value(), &said);
+    }
     let mut merged = overlaid(standing.value(), &said);
     let places = edits.replaced.len();
     if edits.apply(&mut merged) != places || !edits.added.is_empty() {
@@ -224,7 +231,7 @@ pub(super) fn corrected(
     }
     if let Some(members) = merged.as_object_mut() {
         members.remove("uid");
-        if let Some(audit) = said.get("feeder_audit") {
+        if let Some(audit) = mapped.built.value().get("feeder_audit") {
             members.insert(String::from("feeder_audit"), audit.clone());
         }
     }
@@ -358,7 +365,7 @@ fn overlaid(standing: &Value, said: &Value) -> Value {
 }
 
 /// Returns the archetype node id of `value`, when it is a node.
-fn node_id(value: &Value) -> Option<&str> {
+pub(super) fn node_id(value: &Value) -> Option<&str> {
     value.get("archetype_node_id")?.as_str()
 }
 

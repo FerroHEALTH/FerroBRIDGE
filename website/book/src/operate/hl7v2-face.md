@@ -854,9 +854,12 @@ components, such a message is refused and nothing of it is stored.
 ### Corrected and withdrawn results
 
 HL7 v2 corrects a result by sending it again (HL7 v2.5.1 §7.4.2.11, OBX-11). The
-bridge finds the result it stored by three things of the message: the filler order
-number (OBR-3) with who gave it, the test that was ordered (OBR-4), and the result's
-own test and sub-ID (OBX-3, OBX-4). It keeps digests of them, never the number or a
+bridge finds the result it stored by four things of the message: the filler order
+number (OBR-3) with who gave it, the test that was ordered (OBR-4), the result's own
+test and sub-ID (OBX-3, OBX-4), and the device that measured it when it names one
+(OBX-18). A number without an assigning authority is the sender's own (MSH-3 and
+MSH-4). It changes nothing in the record of another patient than the message names.
+It keeps digests of all of these, never the number or a
 value. No specification says how a receiver finds a result again: this is our own
 design.
 
@@ -865,10 +868,13 @@ design.
 | `C` or `A`: a correction | The result takes the place of the one it corrects, in a new version of the report with the change type amendment |
 | `F` after a result that was not final (`P`, `R`, `S`, `I`) or could not be obtained (`X`) | The result takes its place, in a new version |
 | A result that says what the record holds already, or less | Nothing is stored, and the message is answered `AA`. A comment that stands stays |
-| `F` after `F` with the same value and something new beside it, such as a comment | It is taken in, in a new version |
+| `F` after `F` with the same value and something new beside it, such as a first comment or another time of analysis | It is taken in, in a new version |
+| `F` after `F` with the same value and another comment, reference range, flag or method | `AE`: these change what a reader makes of the value, so they take a correction |
+| `F` from a second device (OBX-18) with the same value | A report of its own: two devices that agree are two results |
+| `F` from a second device with another value | `AE`, unless nobody names a specimen and the two were measured at two times (OBX-14): those are two results |
 | A new result of an order the record holds a report of | It joins that report, in a new version. On another specimen (SPM-2), at another time (OBR-7) or with another conclusion it becomes a report of its own |
 | `F` after a final result, with another value | `AE`: the message does not say that it corrects the first |
-| A message older (MSH-7) than the one that set the result | Nothing is stored for that result: the newer one holds. An older correction that says something else is refused with `AE` |
+| A message older (MSH-7) than the one that set the result | Nothing is stored for that result: the newer one holds, and the `AA` names the result. An older correction that says something else is refused with `AE`, and so is an older final result with another value when nobody corrected the one that stands |
 | `U`: a status that changes, without the result | `AE` |
 
 The other results of the report stay as they are, with their specimen and their time,
@@ -878,12 +884,19 @@ else of the same specimen, such as another body site, counts as another specimen
 that adds something to it is stored without that, and the `AA` carries an `ERR` that
 says so.
 
+A report that comes again is compared with the one that stands, composition with
+composition. What is new is added in a new version. What says something else, such as
+another ward (PV1-3), does not replace what stands: the `AA` then carries an `ERR` of
+severity `W` that names each thing that was not stored. Three things belong to the
+message alone and are not compared: its own number (MSH-10), the identifiers the
+bridge gives its nodes, and a time the bridge filled in because the message gives none.
+
 **A correction that is not made is refused with `AE`,** and the failures queue lists
 it. The old value then still stands in the record, so act on each of these:
 
 | Reason | What to do |
 |---|---|
-| `result-already-final` | Ask the laboratory which value holds, and let it send a correction (OBX-11 `C`) |
+| `result-already-final` | Ask the laboratory which result holds, and let it send a correction (OBX-11 `C`), or a second measurement under a number of its own |
 | `correction-older` | The correction is dated before the message that set the result. Ask the laboratory which value holds, and look at the clock and the time zone of the sender |
 | `result-status-alone` | Let the laboratory send the result itself, with its final status |
 | `correction-unnumbered` | The order has no filler number. Correct the record by hand, and ask the laboratory to fill OBR-3 |

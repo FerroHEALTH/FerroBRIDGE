@@ -6,6 +6,7 @@
 
 use super::binding::canonical_of;
 use super::entries::nothing_mapped;
+use super::standing::Compared;
 use super::{Consumed, Delivery, Refused, Skipped, Written};
 use crate::cdr::ids::EhrId;
 use crate::facade::commit;
@@ -63,6 +64,8 @@ pub(super) struct Mapped {
     pub(super) nodes: Vec<(String, String)>,
     /// Whether the entry corrects a result that was final.
     pub(super) corrects: bool,
+    /// What the entry does to the composition it changes a part of.
+    pub(super) compared: Option<Compared>,
     /// The elements of the resource that do not come back from the
     /// composition ([`super::meaning`]).
     pub(super) missing: Vec<Missing>,

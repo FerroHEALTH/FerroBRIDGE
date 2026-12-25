@@ -3,6 +3,8 @@
 
 //! What the sender and the failures queue are told of results that are refused.
 
+use std::collections::BTreeSet;
+
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 
@@ -18,6 +20,14 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
         Why::AlreadyFinal => (
             "result-already-final",
             "this change was not made; the old value still stands: a final result came again with another value and does not say that it corrects the first (OBX-11 C): ask the laboratory which value holds, and let it send a correction",
+        ),
+        Why::ReadsOtherwise => (
+            "result-already-final",
+            "this change was not made; the old result still stands: a final result came again with another comment, reference range, flag or method and does not say that it corrects the first (OBX-11 C): let the laboratory send it as a correction",
+        ),
+        Why::OtherDevice => (
+            "result-already-final",
+            "this result was not stored; the old value still stands: a second device gives another value for this result: send it as a correction (OBX-11 C), or under a number of its own",
         ),
         Why::OlderCorrection => (
             "correction-older",
@@ -84,4 +94,17 @@ pub(in crate::hl7v2) fn of_results(refusal: &Refusal) -> (Code, Vec<Error>) {
         text: String::from(text),
     };
     (code, vec![error])
+}
+
+/// Returns what the sender is told of `names`, the things its message says of a
+/// report that stands and the record does not take in; `None` for none.
+pub(in crate::hl7v2) fn left_out(names: &BTreeSet<String>) -> Option<String> {
+    if names.is_empty() {
+        return None;
+    }
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    Some(format!(
+        "the record holds this report from another message and keeps it as it is; not stored from this one: {}",
+        names.join(", ")
+    ))
 }

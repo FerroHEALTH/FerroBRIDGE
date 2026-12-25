@@ -17,6 +17,7 @@ use jiff::Timestamp;
 use super::plan::{Said, Status};
 use crate::hl7v2::times;
 use crate::identity::placed::{Digest, Issuer};
+use crate::identity::result::Mark;
 use crate::identity::store::Store;
 
 /// What the digest of an ordered test is taken for.
@@ -28,12 +29,22 @@ const WHAT: &str = "placed.result.what";
 /// What the digest of a value is taken for.
 const VALUE: &str = "placed.result.value";
 
+/// What the digest of a field that tells one result from another is taken for.
+const MARK: &str = "placed.result.mark";
+
 /// What the digest of all a message says of a result is taken for.
 const CONTENT: &str = "placed.result.content";
 
 /// The fields of an OBX that are its value: the type (OBX-2), the value
 /// (OBX-5), the unit (OBX-6) and the time (OBX-14).
 const OF_THE_VALUE: [usize; 4] = [2, 5, 6, 14];
+
+/// The fields of an OBX that are its value without its time.
+const OF_THE_MEASURE: [usize; 3] = [2, 5, 6];
+
+/// The fields of an OBX a reader judges the value by: the reference range
+/// (OBX-7), the flags (OBX-8) and the method (OBX-17).
+const READ: [usize; 3] = [7, 8, 17];
 
 /// The fields of an OBX that say nothing of the result: the counter (OBX-1)
 /// and the status (OBX-11), which is read on its own.
@@ -141,12 +152,31 @@ fn add<'a>(
             OF_THE_VALUE.map(|field| written(segment, field)),
         )
     });
-    let content = |part: usize| -> BTreeSet<Digest> {
-        said(segment, &BESIDE)
-            .chain(comments.flat_map(|comment| said(comment, &[1])))
+    let comments: Vec<String> = comments
+        .flat_map(|comment| named(comment).filter(|(position, _)| *position != 1))
+        .map(|(_, text)| text)
+        .collect();
+    let taken = |part: usize, wanted: &dyn Fn(usize) -> bool| -> BTreeSet<Digest> {
+        named(segment)
+            .filter(|(position, _)| wanted(*position))
+            .map(|(_, text)| text)
+            .chain(comments.iter().cloned())
             .map(|text| digest(store, CONTENT, [part.to_string(), text]))
             .collect()
     };
+    let content = |part| taken(part, &|position| !BESIDE.contains(&position));
+    let read = |part| taken(part, &|position| READ.contains(&position));
+    let told = |field: usize| {
+        let text = written(segment, field);
+        (!text.is_empty()).then(|| digest(store, MARK, [field.to_string().as_str(), text]))
+    };
+    let measure = valued.then(|| {
+        digest(
+            store,
+            VALUE,
+            OF_THE_MEASURE.map(|field| written(segment, field)),
+        )
+    });
     let status = Status::of(segment.text(11));
     let Some(unit) = order.units.iter_mut().find(|unit| unit.said.what == what) else {
         order.units.push(Unit {
@@ -157,19 +187,26 @@ fn add<'a>(
                 what,
                 value,
                 content: content(0),
+                mark: Mark {
+                    measure,
+                    time: told(14),
+                    device: told(18),
+                    read: read(0),
+                },
                 at,
             },
         });
         return;
     };
-    unit.said.content.extend(content(unit.segments.len()));
+    let part = unit.segments.len();
     unit.segments.push(sequence);
-    unit.said.value = match (unit.said.value.take(), value) {
-        (Some(first), Some(next)) => {
-            Some(digest(store, VALUE, [first.to_string(), next.to_string()]))
-        }
-        (one, other) => one.or(other),
-    };
+    unit.said.content.extend(content(part));
+    let mark = &mut unit.said.mark;
+    mark.read.extend(read(part));
+    mark.time = mark.time.take().or_else(|| told(14));
+    mark.device = mark.device.take().or_else(|| told(18));
+    mark.measure = both(store, mark.measure.take(), measure);
+    unit.said.value = both(store, unit.said.value.take(), value);
     // One part that corrects makes the unit a correction, and one that is open keeps it open.
     unit.said.status = match (unit.said.status, status) {
         (Status::Corrects, _) | (_, Status::Corrects) => Status::Corrects,
@@ -177,6 +214,16 @@ fn add<'a>(
         (Status::Absent, Status::Absent) => Status::Absent,
         (Status::Final | Status::Absent, Status::Final | Status::Absent) => Status::Final,
     };
+}
+
+/// Returns the digest of a value in two parts, or of the one part there is.
+fn both(store: &dyn Store, first: Option<Digest>, next: Option<Digest>) -> Option<Digest> {
+    match (first, next) {
+        (Some(first), Some(next)) => {
+            Some(digest(store, VALUE, [first.to_string(), next.to_string()]))
+        }
+        (one, other) => one.or(other),
+    }
 }
 
 /// Returns what the message wrote in the field of `segment` at `position`.
@@ -227,16 +274,19 @@ fn component(segment: &Segment, field: usize, position: usize) -> Option<&str> {
         .subcomponent(1)
 }
 
-/// Returns the name and the written text of each field of `segment` that holds
-/// something, leaving out those `beside` names.
+/// Returns the position of each field of `segment` that holds something, with
+/// its name and its written text.
 ///
 /// An empty field is left out, since a sender may write the separators of the
 /// fields it does not value or leave them away.
-fn said<'a>(segment: &'a Segment, beside: &'a [usize]) -> impl Iterator<Item = String> + 'a {
+fn named(segment: &Segment) -> impl Iterator<Item = (usize, String)> + '_ {
     (1_usize..)
         .zip(segment.fields())
-        .filter(|(position, field)| !beside.contains(position) && !field.written().is_empty())
-        .map(|(position, field)| format!("{}-{position}={}", segment.id(), field.written()))
+        .filter(|(_, field)| !field.written().is_empty())
+        .map(|(position, field)| {
+            let text = format!("{}-{position}={}", segment.id(), field.written());
+            (position, text)
+        })
 }
 
 /// Returns the digest of `parts`, each framed by its length.

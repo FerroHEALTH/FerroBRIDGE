@@ -228,6 +228,45 @@ async fn a_message_that_waits_holds_up_no_other_connection() -> Result<(), Box<d
     started.running.stop().await
 }
 
+#[tokio::test]
+async fn an_order_that_changed_during_the_wait_is_judged_as_it_stands_then()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let started = Registering::start(Duration::from_secs(60)).await?;
+    let registered = started.running.unknown_patient().await;
+    let waiting = result_of(NUMBER)?;
+    let text = String::from_utf8(waiting.clone())?;
+    let other = text
+        .replace(CONTROL_ID, "MSG-V2-MEANWHILE")
+        .replace("||5.4|", "||6.1|");
+    let (first, second) = tokio::join!(started.running.send(&waiting), async {
+        started.asked().await?;
+        registered.store(true, Ordering::SeqCst);
+        let ack = started.running.send(other.as_bytes()).await?;
+        started.settle(Returned::Done).await?;
+        Ok::<String, Box<dyn Error>>(ack)
+    });
+    let (first, second) = (first?, second?);
+    assert_eq!(
+        vec!["MSA|AA|MSG-V2-MEANWHILE"],
+        segments(&second, "MSA"),
+        "the order is not held by a message that waits: {second}"
+    );
+    assert_eq!(
+        vec![format!("MSA|AE|{CONTROL_ID}")],
+        segments(&first, "MSA"),
+        "{first}"
+    );
+    assert!(
+        first.contains("a final result came again with another value"),
+        "the order holds a result by now: {first}"
+    );
+    assert_eq!(1, started.running.contributions().await);
+    started.running.stop().await
+}
+
 /// How many patient events the intake holds.
 async fn events(started: &Registering) -> Result<i64, Box<dyn Error>> {
     Ok(sqlx::query_scalar("SELECT count(*) FROM inbound_event")

@@ -413,6 +413,7 @@ impl Ingest<'_> {
                 reached,
                 nodes: Vec::new(),
                 corrects: false,
+                compared: None,
                 missing,
             }),
             subject,

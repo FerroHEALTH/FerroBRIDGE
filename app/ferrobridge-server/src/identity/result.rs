@@ -31,6 +31,30 @@ pub enum Finality {
     Final,
 }
 
+/// What a message says of one result that tells it from another, and what a
+/// reader judges its value by.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mark {
+    /// The value with its unit, without its time.
+    pub measure: Option<Digest>,
+    /// When it was measured (OBX-14).
+    pub time: Option<Digest>,
+    /// The device that measured it (OBX-18).
+    pub device: Option<Digest>,
+    /// The reference range (OBX-7), the flags (OBX-8), the method (OBX-17) and
+    /// the comments (NTE), each as [`Stored::content`] holds it.
+    pub read: BTreeSet<Digest>,
+}
+
+impl Mark {
+    /// Whether `other` names another device. One that names none is no other.
+    #[must_use]
+    pub fn is_of_another_device(&self, other: &Self) -> bool {
+        self.device.is_some() && other.device.is_some() && self.device != other.device
+    }
+}
+
 /// One result of a report: the OBX segments of one observation identifier and
 /// sub-ID, which HL7 v2.5.1 §7.4.2.11 replaces "as a unit".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,8 +67,12 @@ pub struct Stored {
     /// Each thing the message said of it but its status, so that a later one is
     /// seen to say less.
     pub content: BTreeSet<Digest>,
+    /// What tells it from another, and what a reader judges it by.
+    pub mark: Mark,
     /// Whether it is final.
     pub finality: Finality,
+    /// Whether the message that last set it corrected it.
+    pub corrected: bool,
     /// When the message that last set it was made (MSH-7), when it says.
     pub at: Option<Timestamp>,
     /// The `uid` of each node of the composition that holds it; empty for a

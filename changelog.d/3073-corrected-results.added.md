@@ -4,7 +4,9 @@
   version before stays readable. The bridge finds the result by the filler order number
   (OBR-3) with the test, and keeps only digests of them. A preliminary result is followed by
   its final one in the same way, a result that comes later joins the report of its order,
-  and a result that says what the record holds already is not stored again. A correction the
+  and a result that says what the record holds already is not stored again. Two devices
+  (OBX-18) that agree are two results. What a repeated report says beside its results and
+  the record does not take in is named in the `ERR` of its `AA`. A correction the
   bridge cannot make for certain is refused, and the reason says that the old value still
   stands. **For a sender:** a final result sent again with another value and without `C` is
   now refused with `AE`, where it was stored beside the first. **At the upgrade:** when your

@@ -221,6 +221,7 @@ impl Ingest<'_> {
             reached: Vec::new(),
             nodes: Vec::new(),
             corrects: false,
+            compared: None,
             missing: Vec::new(),
         }];
         let found = self

@@ -79,56 +79,31 @@ async fn a_late_result_of_another_time_leaves_the_time_of_the_others() -> Result
 }
 
 #[tokio::test]
-async fn a_late_result_that_names_no_time_joins_at_the_time_that_stands()
--> Result<(), Box<dyn Error>> {
+async fn a_message_without_a_time_is_refused_and_changes_nothing() -> Result<(), Box<dyn Error>> {
     let Some(laboratory) = Laboratory::open().await? else {
         return Ok(());
     };
-    laboratory.accepted(ON_A).await?;
-    let before = laboratory.frames().await?;
-    let (_, time, _) = before.first().ok_or("the panel")?;
-    laboratory
-        .accepted(Oru {
-            collected: "",
-            specimens: &[],
-            ..LATE
-        })
-        .await?;
-    let tests = [POTASSIUM, SODIUM, CHLORIDE].map(str::to_owned).to_vec();
-    assert_eq!(
-        vec![(tests, time.clone(), vec!["SPC-A"])],
-        laboratory.frames().await?
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn two_messages_that_state_no_time_are_about_one_report() -> Result<(), Box<dyn Error>> {
-    let Some(laboratory) = Laboratory::open().await? else {
-        return Ok(());
+    let untimed = |oru| Oru {
+        collected: "",
+        specimens: &[],
+        ..oru
     };
+    let refusal = "event.eventTime produced no value";
+    laboratory.refused(untimed(ON_A), refusal).await?;
+    assert_eq!(0, laboratory.reports().await?.len(), "nothing is stored");
     laboratory
         .accepted(Oru {
-            collected: "",
-            ..PANEL
+            control: "ORU-0",
+            ..ON_A
         })
         .await?;
-    laboratory
-        .accepted(Oru {
-            collected: "",
-            ..CORRECTED
-        })
-        .await?;
+    let before = (laboratory.report().await?, laboratory.frames().await?);
+    for oru in [LATE, CORRECTED] {
+        laboratory.refused(untimed(oru), refusal).await?;
+    }
     assert_eq!(
-        (
-            String::from("2"),
-            vec![
-                analyte(POTASSIUM, 4.5, "Corrected"),
-                analyte(SODIUM, 140.0, "Final"),
-            ]
-        ),
-        laboratory.report().await?,
-        "the time they came in makes no difference"
+        before,
+        (laboratory.report().await?, laboratory.frames().await?)
     );
     Ok(())
 }
