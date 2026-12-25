@@ -14,6 +14,7 @@ mod outcome;
 mod package;
 mod registry;
 mod single;
+mod zone;
 
 use ferrobridge_hl7v2::map::encapsulated::MediaTypes;
 use ferrobridge_hl7v2::map::{Mapped, Outcome, map};

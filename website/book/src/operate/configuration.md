@@ -799,6 +799,15 @@ identifier never sits in a URL (PIXm 3.1.0 §2:3.83.4.1.2.2), and each EHR's
 `EHR_STATUS.subject.external_ref` names that pseudonym. An enabled facade
 refuses to start without this table.
 
+A write names `pseudonym_domain` in its question (`targetSystem`), and FerroPIX then
+gives a patient without a pseudonym one. A read, such as a search, a `$summary`, a
+consent or a dry run, names no domain. FerroPIX answers it with the pseudonyms that
+exist and makes none, so looking a patient up leaves nothing behind, and a patient
+without a pseudonym reads as one without a record. The answer to a read also carries
+the patient's identifiers in the other domains. The bridge keeps and logs none of
+them. That a question without a domain makes no pseudonym is how FerroPIX answers.
+PIXm does not say it, so another identity source can differ.
+
 Each domain is an absolute URI and is named once; a missing, relative or
 repeated domain is a boot error naming the key. The order of
 `source_domains` decides because ITI-83 takes one source identifier and the
