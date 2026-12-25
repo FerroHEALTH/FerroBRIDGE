@@ -309,7 +309,7 @@ async fn a_trial_refuses_a_lost_result_in_the_words_of_the_delivery() -> Result<
     let (cdr, facade) = laboratory().await?;
     let entries = BundleReferences::new(entries_of(&bundle), &NoReferenceSource);
     let trial = facade
-        .ingest(client(&cdr))
+        .ingest(facade.client().clone())
         .with_references(&entries)
         .try_bundle(&bundle, UnmappedEntries::SkipAndCount, &message())
         .await;
