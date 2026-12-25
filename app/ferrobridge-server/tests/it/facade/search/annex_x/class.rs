@@ -109,7 +109,11 @@ async fn a_setting_says_a_class_only_where_the_two_mean_the_same() -> Result<(),
         let group = group_named("EHDSEncounter")?;
         let harness = annex_x().await?;
         let mut composition = composition_of(&harness, &group);
-        composition["content"] = Vec::<String>::new().into();
+        // NOTE: openEHR RM EHR IM, COMPOSITION.content is absent or not empty.
+        composition
+            .as_object_mut()
+            .ok_or("the composition is an object")?
+            .remove("content");
         composition["context"]["setting"]["defining_code"]["code_string"] = setting.into();
         mount_rows(&harness.cdr, &[entry_row(&composition, group.archetype)?]).await;
         mount_read(&harness.cdr, VERSION_ONE, &composition).await;
