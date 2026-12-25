@@ -16,6 +16,8 @@ use fhir_types::codec::Value;
 use fhirconnect::engine::context::CallContext;
 use fhirconnect::engine::demographics::Demographics;
 use fhirconnect::engine::library::Library;
+use fhirconnect::engine::library::request::Following;
+use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::origin::ItemId;
 use fhirconnect::engine::origin::Origin;
 use fhirconnect::engine::origin::Party;
@@ -198,6 +200,8 @@ pub fn inbound_from(
 ///
 /// Every resource the run creates beside the one it maps (a `hierarchy.split`
 /// occurrence or a `reference`) takes the id `identities` assigns.
+/// A mapping that writes a status from what became of its order reads
+/// `standing`.
 ///
 /// # Errors
 ///
@@ -208,7 +212,7 @@ pub fn outbound(
     program: &Program,
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
-    identities: &dyn IdentitySink,
+    (identities, standing): (&dyn IdentitySink, &Standing),
     terminology: &dyn Terminology,
     demographics: &dyn Demographics,
 ) -> Result<Outcome<Value>, EngineError> {
@@ -218,7 +222,7 @@ pub fn outbound(
         index,
         composition,
         &Seams::default()
-            .with_functions(&Library)
+            .with_functions(&Following(standing))
             .with_identities(identities)
             .with_terminology(terminology)
             .with_demographics(demographics),

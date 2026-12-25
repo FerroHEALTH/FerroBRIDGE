@@ -22,8 +22,10 @@ use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
 use crate::facade::context::Context;
 use crate::facade::engine::Composer;
+use crate::facade::engine::entry::entry_of;
 use ferrohealth_smart::resource::Access;
 use ferrohealth_smart::scope::Permission;
+use fhirconnect::engine::library::request::Standing;
 use fhirconnect::operations::issues;
 use fhirconnect::resolve::program::binding::TemplateId;
 use http::HeaderMap;
@@ -48,6 +50,7 @@ use crate::facade::ingest::Refused;
 use crate::facade::ingest::Revision;
 use crate::facade::ingest::Written;
 use crate::facade::media;
+use crate::facade::orders;
 use crate::facade::outcome;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
@@ -339,6 +342,22 @@ async fn answer(
         }
         media::Prefer::Representation => {
             let subject = render::subject_of(facade, &written.ehr_id).await?;
+            let entry = entry_of(program.program(), program.index(), &written.composition)
+                .map_err(|error| Refusal::from(Refused::from(error)))?;
+            let order = match entry {
+                Some(entry) => {
+                    orders::standing_of(
+                        facade,
+                        facade.client(),
+                        program.program(),
+                        (&written.ehr_id, &written.version),
+                        &written.composition,
+                        &entry,
+                    )
+                    .await
+                }
+                None => Standing::default(),
+            };
             let rendered = render::render(
                 program.program(),
                 program.index(),
@@ -350,6 +369,7 @@ async fn answer(
                     &source,
                     subject.as_ref(),
                 )
+                .ordered(&order)
                 .answering_write(),
                 &facade.translator().session(),
             )

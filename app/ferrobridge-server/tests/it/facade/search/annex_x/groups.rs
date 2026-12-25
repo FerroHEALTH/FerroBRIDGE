@@ -483,6 +483,8 @@ pub(super) fn group_care_plan() -> Group {
             "intent": "plan",
             "title": "Rehabilitation after knee surgery",
             "description": "Physiotherapy twice a week",
+            "addresses": [{ "display": "Stiff knee after surgery" }],
+            "note": [{ "text": "Starts when the wound has healed" }],
             "period": { "start": "2026-07-01T00:00:00Z" },
             "subject": subject()
         }),

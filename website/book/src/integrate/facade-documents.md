@@ -323,6 +323,25 @@ and travel observations carry the category `social-history` and their LOINC
 codes, `82810-3`, `11636-8` (live births) and `94651-7`, as `fixed` tokens
 too.
 
+The record holds no status for a care plan: what became of it stands in the
+`ACTION`s recorded later, each of which may name the plan it carries out
+(`instruction_details`). A read asks the CDR for them in one query, and so does
+each page of a search, whatever it holds. The latest step gives the status:
+
+| The latest step led to | `CarePlan.status` |
+|---|---|
+| initial, planned, scheduled or active | `active` |
+| postponed or suspended | `on-hold` |
+| completed | `completed` |
+| cancelled, aborted or expired | `revoked` |
+| no step, and the plan was written through this bridge | `active` |
+| no step, and another application wrote the plan | `unknown` |
+
+A plan of another application may have ended without a step that says so, so
+FerroBRIDGE does not call it active. The status is `unknown` as well when the CDR
+does not answer the query, and when more than 1000 steps name the plans of one
+answer and none of the newest is of this plan.
+
 The CKM publishes no alert archetype, so the precaution
 (`EVALUATION.precaution.v1`), a warning to heed in the care of the patient,
 carries EHDSAlert: FerroBRIDGE's own choice. The facade serves the access

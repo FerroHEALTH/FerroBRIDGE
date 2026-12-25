@@ -57,6 +57,7 @@ use crate::facade::handlers::search::total::total_of;
 use crate::facade::handlers::write;
 use crate::facade::ingest::Refused;
 use crate::facade::media;
+use crate::facade::orders::Orders;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
@@ -539,6 +540,7 @@ async fn page(
             let fetch = i64::try_from(tally.room.saturating_add(1)).unwrap_or(i64::MAX);
             let request = aql::rows_request(conditions, &plan.order, offset, fetch);
             let rows = rows_of(client, &request, status::of_query_refusal).await?;
+            let orders = orders_of(facade, client, plan, &rows).await;
             for (position, row) in rows.iter().enumerate() {
                 let at = offset.saturating_add(i64::try_from(position).unwrap_or(i64::MAX));
                 let read = read_row(facade, plan, row, position)?;
@@ -547,7 +549,7 @@ async fn page(
                     if !held.insert((current.version.clone(), entry.ordinal())) {
                         continue;
                     }
-                    for unit in render_entry(facade, client, plan, &read, &entry).await? {
+                    for unit in render_entry(facade, client, plan, &read, &entry, &orders).await? {
                         if !tally.take(unit, &mut current) {
                             return Ok((
                                 tally.matches,
@@ -692,13 +694,8 @@ struct Row {
     composition: CanonicalComposition,
 }
 
-/// Reads one row, or answers the `502` of a row the bridge cannot read.
-fn read_row(
-    facade: &Facade,
-    plan: &Plan<'_>,
-    row: &ResultSetRow,
-    position: usize,
-) -> Result<Row, Refusal> {
+/// Returns the EHR and the composition version `row` names.
+fn named_by(row: &ResultSetRow, position: usize) -> Result<(EhrId, ObjectVersionId), Refusal> {
     let text = |column: usize| row.get(column).and_then(serde_json::Value::as_str);
     let ehr_id = text(aql::column::EHR_ID)
         .and_then(|value| EhrId::new(value).ok())
@@ -706,6 +703,35 @@ fn read_row(
     let version = text(aql::column::VERSION_UID)
         .and_then(|value| ObjectVersionId::new(value).ok())
         .ok_or_else(|| malformed_row(position, "version_uid"))?;
+    Ok((ehr_id, version))
+}
+
+/// Asks the record, in one query, what became of the orders `rows` hold.
+async fn orders_of<'a>(
+    facade: &'a Facade,
+    client: &CdrClient,
+    plan: &Plan<'_>,
+    rows: &[ResultSetRow],
+) -> Orders<'a> {
+    // NOTE: a row that names no version is refused when it is read, so here it only asks nothing.
+    let held: Vec<(EhrId, ObjectVersionId)> = rows
+        .iter()
+        .filter_map(|row| named_by(row, 0).ok())
+        .collect();
+    let held: Vec<(&EhrId, &ObjectVersionId)> =
+        held.iter().map(|(ehr, version)| (ehr, version)).collect();
+    let program = plan.program.program();
+    Orders::of(&facade.settings().system_id, client, program, &held).await
+}
+
+/// Reads one row, or answers the `502` of a row the bridge cannot read.
+fn read_row(
+    facade: &Facade,
+    plan: &Plan<'_>,
+    row: &ResultSetRow,
+    position: usize,
+) -> Result<Row, Refusal> {
+    let (ehr_id, version) = named_by(row, position)?;
     let composition = row
         .get(aql::column::COMPOSITION)
         .and_then(|value| serde_json::to_string(value).ok())

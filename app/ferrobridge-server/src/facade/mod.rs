@@ -37,6 +37,7 @@ pub mod ingest;
 pub mod launch_task;
 pub mod media;
 pub mod mhd;
+pub(crate) mod orders;
 pub mod outcome;
 pub mod owned;
 pub mod party;

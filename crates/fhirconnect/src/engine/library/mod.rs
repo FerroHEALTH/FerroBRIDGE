@@ -23,6 +23,7 @@ pub mod duration;
 pub mod ehr_status;
 pub mod range;
 pub mod ratio;
+pub mod request;
 pub mod timing;
 
 use fhir_types::codec::Json;
@@ -74,6 +75,9 @@ struct Function {
     /// The direction into openEHR of a function that writes the subject
     /// reference of the EHR, `None` for one that writes template nodes.
     subject: Option<ToSubject>,
+    /// The direction out of openEHR of a function that reads what became of the
+    /// order, `None` for one the composition alone answers.
+    standing: Option<request::WithStanding>,
 }
 
 /// Every function the library registers, by name.
@@ -85,6 +89,7 @@ const FUNCTIONS: &[Function] = &[
         to_fhir: dosage::administration_duration_to_fhir,
         to_openehr: dosage::administration_duration_to_openehr,
         subject: None,
+        standing: None,
     },
     Function {
         code: timing::NON_DAILY,
@@ -93,6 +98,7 @@ const FUNCTIONS: &[Function] = &[
         to_fhir: timing::non_daily_to_fhir,
         to_openehr: timing::non_daily_to_openehr,
         subject: None,
+        standing: None,
     },
     Function {
         code: daily::DAILY,
@@ -101,6 +107,7 @@ const FUNCTIONS: &[Function] = &[
         to_fhir: daily::to_fhir,
         to_openehr: daily::to_openehr,
         subject: None,
+        standing: None,
     },
     Function {
         code: range::DOSE_RANGE,
@@ -109,6 +116,7 @@ const FUNCTIONS: &[Function] = &[
         to_fhir: range::dose_range_to_fhir,
         to_openehr: range::dose_range_to_openehr,
         subject: None,
+        standing: None,
     },
     Function {
         code: range::RANGE_TEXT,
@@ -117,6 +125,7 @@ const FUNCTIONS: &[Function] = &[
         to_fhir: range::range_text_to_fhir,
         to_openehr: range::range_text_to_openehr,
         subject: None,
+        standing: None,
     },
     Function {
         code: ratio::DOSAGE_RATE,
@@ -125,6 +134,7 @@ const FUNCTIONS: &[Function] = &[
         to_fhir: |ports| ratio::to_fhir(ratio::DOSAGE_RATE, ports),
         to_openehr: |element| ratio::to_openehr(ratio::DOSAGE_RATE, element),
         subject: None,
+        standing: None,
     },
     Function {
         code: ratio::ACTION_RATE,
@@ -133,6 +143,7 @@ const FUNCTIONS: &[Function] = &[
         to_fhir: |ports| ratio::to_fhir(ratio::ACTION_RATE, ports),
         to_openehr: |element| ratio::to_openehr(ratio::ACTION_RATE, element),
         subject: None,
+        standing: None,
     },
     Function {
         code: ehr_status::EXTERNAL_REF,
@@ -141,6 +152,16 @@ const FUNCTIONS: &[Function] = &[
         to_fhir: ehr_status::to_fhir,
         to_openehr: ehr_status::to_openehr,
         subject: Some(ehr_status::to_subject),
+        standing: None,
+    },
+    Function {
+        code: request::CARE_PLAN_STATUS,
+        ports: &[],
+        repeating: &[],
+        to_fhir: |ports| request::care_plan_to_fhir(ports, &request::Standing::default()),
+        to_openehr: request::care_plan_to_openehr,
+        subject: None,
+        standing: Some(request::care_plan_to_fhir),
     },
 ];
 

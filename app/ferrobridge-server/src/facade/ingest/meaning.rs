@@ -17,6 +17,7 @@ use fhirconnect::engine::kept::Weight;
 use fhirconnect::engine::kept::missing;
 use fhirconnect::engine::kept::settled::may_come_back;
 use fhirconnect::engine::kept::settled::settled;
+use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Outcome;
@@ -25,6 +26,7 @@ use fhirconnect::engine::seam::identity::DerivedIdentity;
 use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
 use openehr_mapping_core::composition::CanonicalComposition;
+use openehr_mapping_core::steps::Later;
 
 use crate::facade::engine;
 use crate::facade::ingest::Refused;
@@ -57,13 +59,18 @@ pub(crate) async fn not_kept(
     if !may_come_back(program.program(), document, &missing) {
         return Ok(missing);
     }
+    // What this write stores was ordered a moment ago, here, so no step can name it yet.
+    let written = Standing {
+        own: true,
+        later: vec![Later::NoneFound],
+    };
     let back = translator
         .run(Direction::ToFhir, |terminology| {
             engine::outbound(
                 program.program(),
                 program.index(),
                 built.value(),
-                &DerivedIdentity,
+                (&DerivedIdentity, &written),
                 terminology,
                 demographics,
             )
