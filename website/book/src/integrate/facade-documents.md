@@ -342,7 +342,8 @@ extension still shows the narrative (`text`), which holds each of them under
 its label. A status that is no code stands first in it. A directive the record calls absent or unknown is never given out.
 Its review due date, its witness and its slots for further details are not
 carried, and when the record holds one the narrative says that it holds more. A write whose `category` or `provision` the
-record cannot hold answers `422`, and so does one whose status is only words.
+record cannot hold answers `422`, and so does one whose status is only words, or
+only a reason why it is not known.
 
 The CKM publishes no alert archetype, so the precaution
 (`EVALUATION.precaution.v1`), a warning to heed in the care of the patient,

@@ -21,6 +21,7 @@ pub mod settled;
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
 use fhir_types::r4::schema::SCHEMAS;
+use fhir_types::schema::FieldSchema;
 use fhir_types::schema::Kind;
 use fhir_types::schema::Member;
 
@@ -285,7 +286,7 @@ impl Walk<'_> {
             if member.sibling {
                 if member.field.is_modifier
                     && members.get(member.field.name).is_none()
-                    && says_more(value)
+                    && says_more(value, member.field)
                 {
                     self.modifier_beside(below, found);
                 }
@@ -396,15 +397,21 @@ fn as_missing(owner: &str, member: &Member, value: &Value) -> bool {
     })
 }
 
-/// Whether the extensions of the primitive `sibling` say more than that its
-/// value is missing.
-fn says_more(sibling: &Value) -> bool {
+/// Whether the extensions of `sibling`, the primitive `field` without its
+/// value, say more than leaving it out does.
+///
+/// A reason why the value is absent says no more of an optional element. R4
+/// has a required one stated, so its sender says that nobody knows it.
+fn says_more(sibling: &Value, field: &FieldSchema) -> bool {
     sibling
         .get("extension")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .any(|extension| extension.get("url").and_then(Value::as_str) != Some(DATA_ABSENT_REASON))
+        .any(|extension| {
+            field.min > 0
+                || extension.get("url").and_then(Value::as_str) != Some(DATA_ABSENT_REASON)
+        })
 }
 
 /// Whether the loss of the element `member` at `path` changes what the
@@ -611,25 +618,35 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_status_said_only_in_words_is_not_a_missing_one() {
-        let sent = |extension: &str| {
-            format!(r#"{{"resourceType":"Consent","_status":{{"extension":[{extension}]}}}}"#)
+    fn a_modifier_that_says_why_it_has_no_value_is_not_left_out() {
+        let sent = |resource: &str, element: &str, extension: &str| {
+            format!(r#"{{"resourceType":"{resource}","_{element}":{{"extension":[{extension}]}}}}"#)
         };
         let absent = r#"{"url":"http://hl7.org/fhir/StructureDefinition/data-absent-reason",
             "valueCode":"unknown"}"#;
         let words = r#"{"url":"https://example.org/words","valueString":"Revoked"}"#;
+        for extensions in [words, absent, &format!("{absent},{words}")] {
+            assert_eq!(
+                vec![(Weight::Meaning, "Consent.status")],
+                paths(&found(&sent("Consent", "status", extensions), &[])),
+                "R4 requires the status: {extensions}"
+            );
+        }
         assert_eq!(
-            vec![(Weight::Meaning, "Consent.status")],
-            paths(&found(&sent(&format!("{absent},{words}")), &[]))
+            vec![(Weight::Meaning, "Patient.active")],
+            paths(&found(&sent("Patient", "active", words), &[]))
         );
         assert_eq!(
             Vec::<(Weight, &str)>::new(),
-            paths(&found(&sent(absent), &[])),
-            "no reason says a value"
+            paths(&found(&sent("Patient", "active", absent), &[])),
+            "an optional value that is absent for a reason is absent"
         );
         assert_eq!(
             Vec::<(Weight, &str)>::new(),
-            paths(&found(&sent(words), &["Consent.status.extension"])),
+            paths(&found(
+                &sent("Consent", "status", words),
+                &["Consent.status.extension"]
+            )),
             "what is stored is not lost"
         );
     }

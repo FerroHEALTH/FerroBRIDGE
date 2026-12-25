@@ -208,7 +208,7 @@ async fn do_not_resuscitate_goes_out_without_a_status_or_a_document() -> Result<
     let said = extension(&consent, &format!("{OWN}advance-directive-description"));
     assert_eq!(
         Some(&json!("Do not resuscitate")),
-        said.map(|said| &said["valueCodeableConcept"]["text"]),
+        said.map(|said| &said["valueString"]),
         "{consent}"
     );
     assert!(
@@ -272,7 +272,7 @@ async fn a_status_in_words_is_given_in_its_words_and_as_no_code() -> Result<(), 
     let said = extension(&consent["_status"], &format!("{OWN}recorded-value"));
     assert_eq!(
         Some(&json!("Revoked")),
-        said.map(|said| &said["valueString"]),
+        said.map(|said| &said["valueCodeableConcept"]["text"]),
         "{consent}"
     );
     assert!(
@@ -429,6 +429,11 @@ async fn a_write_that_would_lose_its_kind_or_a_rule_is_refused() -> Result<(), B
         "url": format!("{OWN}recorded-value"),
         "valueCodeableConcept": { "text": "Revoked" }
     }] });
+    let mut unknown = worded.clone();
+    unknown["_status"] = json!({ "extension": [{
+        "url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+        "valueCode": "unknown"
+    }] });
     let mut ruled = sent;
     ruled["provision"]["actor"] = json!([{
         "role": { "text": "Decides for the patient" },
@@ -437,6 +442,7 @@ async fn a_write_that_would_lose_its_kind_or_a_rule_is_refused() -> Result<(), B
     for (resource, lost) in [
         (kinds, "Consent.category"),
         (worded, "Consent.status"),
+        (unknown, "Consent.status"),
         (ruled, "Consent.provision.actor[0]"),
     ] {
         let (status, body) = call(
