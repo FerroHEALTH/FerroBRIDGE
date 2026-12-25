@@ -397,11 +397,11 @@ impl Ingest<'_> {
     /// the entry it names is the one `inbound` maps to.
     ///
     /// R4 update replaces the resource named
-    /// (<https://hl7.org/fhir/R4/http.html#update>), and every other entry of
-    /// the program's archetype is a resource of its own, so the new version is
-    /// the standing one with that entry's item replaced and every other item
-    /// and field as it stood. A composition whose only entry is the updated
-    /// one is the composition the resource maps to, built whole. The
+    /// (<https://hl7.org/fhir/R4/http.html#update>), and a composition can hold
+    /// what another application stored beside it, so the new version is the
+    /// standing one with that entry replaced and every other entry and field as
+    /// it stood. One this bridge wrote that holds nothing else is the
+    /// composition the resource maps to. The
     /// resource is mapped under the root of the template that holds the entry
     /// ([`fhirconnect::resolve::program::Program::writing_at`]), so an entry keeps its node. No specification
     /// governs how one entry is spliced into a composition: our own design.
