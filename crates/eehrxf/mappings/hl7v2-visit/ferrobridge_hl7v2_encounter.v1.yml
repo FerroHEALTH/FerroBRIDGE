@@ -1,0 +1,169 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# An Encounter of the HL7 v2 face as one visit (#3086): its period, place and
+# clinicians in the event context, its class, type and reason in one entry. It
+# runs both ways, since a later message changes the visit as it stands. Our own
+# design over the published archetypes.
+grammar: FHIRConnect/v1.0.0
+type: model
+metadata:
+  name: COMPOSITION.encounter.v1
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+  openEhrConfig:
+    archetype: openEHR-EHR-COMPOSITION.encounter.v1
+    revision: 1.0.12
+  fhirConfig:
+    structureDefinition: http://hl7.org/fhir/StructureDefinition/Encounter
+
+mappings:
+  # FHIR requires a status, which openEHR says by whether the visit has an end.
+  - name: "open"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+    openehrCondition:
+      targetRoot: "$composition"
+      targetAttribute: "context/end_time"
+      operator: "empty"
+    manual:
+      - name: "in-progress"
+        fhir:
+          - path: "status"
+            value: "in-progress"
+
+  - name: "ended"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+    openehrCondition:
+      targetRoot: "$composition"
+      targetAttribute: "context/end_time"
+      operator: "not empty"
+    manual:
+      - name: "finished"
+        fhir:
+          - path: "status"
+            value: "finished"
+
+  - name: "start"
+    with:
+      fhir: "$resource.period.start"
+      openehr: "$composition/context/start_time"
+
+  - name: "end"
+    with:
+      fhir: "$resource.period.end"
+      openehr: "$composition/context/end_time"
+
+  # NOTE: openEHR RM EHR IM, EVENT_CONTEXT.location is a String, "a reasonably specific identifiable
+  # location", so the face writes the point of care, room and bed of PV1-3 as one text.
+  - name: "place"
+    with:
+      fhir: "$resource.location.location.display"
+      openehr: "$composition/context/location"
+
+  - name: "facility"
+    with:
+      fhir: "$resource.serviceProvider"
+      openehr: "$composition/context/health_care_facility"
+
+  - name: "attending"
+    with:
+      fhir: "$resource.participant"
+      openehr: "$composition/context"
+      type: "NONE"
+    fhirCondition:
+      targetRoot: "$resource.participant"
+      targetAttribute: "type.coding.code"
+      operator: "one of"
+      criteria: "ATND"
+    followedBy:
+      mappings:
+        - name: "attendingDoctor"
+          with:
+            fhir: "individual"
+            openehr: "participations"
+          participationsFunction: "attender"
+
+  - name: "referring"
+    with:
+      fhir: "$resource.participant"
+      openehr: "$composition/context"
+      type: "NONE"
+    fhirCondition:
+      targetRoot: "$resource.participant"
+      targetAttribute: "type.coding.code"
+      operator: "one of"
+      criteria: "REF"
+    followedBy:
+      mappings:
+        - name: "referringDoctor"
+          with:
+            fhir: "individual"
+            openehr: "participations"
+          participationsFunction: "referrer"
+
+  - name: "consulting"
+    with:
+      fhir: "$resource.participant"
+      openehr: "$composition/context"
+      type: "NONE"
+    fhirCondition:
+      targetRoot: "$resource.participant"
+      targetAttribute: "type.coding.code"
+      operator: "one of"
+      criteria: "CON"
+    followedBy:
+      mappings:
+        - name: "consultingDoctor"
+          with:
+            fhir: "individual"
+            openehr: "participations"
+          participationsFunction: "consultant"
+
+  # The archetype has "Contact type" for "the administrative category of care provision", with
+  # emergency care and elective admission as its examples, as often as there are kinds.
+  # A code stands in the mappings of the text (FHIRconnect DV_TEXT.adoc, Coding), and its system
+  # tells the two apart on the way back.
+  - name: "class"
+    with:
+      fhir: "$resource.class"
+      openehr: "$composition/content[openEHR-EHR-EVALUATION.reason_for_encounter.v1]/data[at0001]/items[at0002]"
+    openehrCondition:
+      targetRoot: "$composition/content[openEHR-EHR-EVALUATION.reason_for_encounter.v1]/data[at0001]/items[at0002]"
+      targetAttribute: "mappings/target/terminology_id/value"
+      operator: "one of"
+      criterias:
+        - "http://terminology.hl7.org/CodeSystem/v3-ActCode"
+        - "http://terminology.hl7.org/CodeSystem/v2-0004"
+
+  - name: "admissionType"
+    with:
+      fhir: "$resource.type"
+      openehr: "$composition/content[openEHR-EHR-EVALUATION.reason_for_encounter.v1]/data[at0001]/items[at0002]"
+    openehrCondition:
+      targetRoot: "$composition/content[openEHR-EHR-EVALUATION.reason_for_encounter.v1]/data[at0001]/items[at0002]"
+      targetAttribute: "mappings/target/terminology_id/value"
+      operator: "one of"
+      criteria: "http://terminology.hl7.org/CodeSystem/v2-0007"
+
+  - name: "reason"
+    with:
+      fhir: "$resource.reasonCode"
+      openehr: "$composition/content[openEHR-EHR-EVALUATION.reason_for_encounter.v1]/data[at0001]/items[at0004]"
+
+  # FHIR has the death on the Patient, whom the composition does not hold, so the face writes it in an
+  # extension of the visit. A death whose time the sender did not give has the reason in its place.
+  - name: "death"
+    with:
+      fhir: "$resource.extension('https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-visit-death').value.as(DateTime)"
+      openehr: "$composition/content[openEHR-EHR-EVALUATION.death_summary.v1]/data[at0001]/items[at0092]"
+
+  # NOTE: FHIRconnect NULL_FLAVOUR.adoc: a data-absent-reason code is the null flavour of an ELEMENT.
+  - name: "deathWithoutTime"
+    with:
+      fhir: "$resource.extension('https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-visit-death').value.as(Code)"
+      openehr: "$composition/content[openEHR-EHR-EVALUATION.death_summary.v1]/data[at0001]/items[at0092]/null_flavour"

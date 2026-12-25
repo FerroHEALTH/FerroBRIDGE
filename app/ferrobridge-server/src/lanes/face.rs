@@ -131,6 +131,13 @@ pub(super) async fn start(
                 .with_seal(store.seal().cloned())
         }))
         .with_registration_wait(lane.registration_wait);
+    if settings.inbound.is_some() {
+        tracing::warn!(
+            lane = "hl7v2",
+            gap = "https://github.com/FerroHEALTH/FerroBRIDGE/issues/3145",
+            "the patients of HL7 v2 senders reach the identity source as a whole (ITI-104): a message that leaves the birth date, the sex or the death out removes it there; a sender that always fills PID-7, PID-8, PID-29 and PID-30 is not affected"
+        );
+    }
     let plain = match lane.plain {
         Some(bind) => Some(hl7v2::plain::bind(bind, &face).await?),
         None => None,

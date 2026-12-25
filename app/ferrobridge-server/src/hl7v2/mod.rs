@@ -37,14 +37,17 @@ mod envelope;
 mod exchange;
 mod failed;
 pub mod intake;
+mod kept;
 pub mod messages;
 pub mod number;
 pub mod origin;
 pub mod plain;
 mod repeat;
+mod results;
 mod stamped;
 pub mod tables;
 pub mod times;
+pub mod trial;
 pub mod visit;
 pub mod wait;
 

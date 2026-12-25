@@ -2292,14 +2292,13 @@ The shape:
   vocabulary, and records the defect in an `upstream-report` issue. The
   maps pass a bare `code`; the engine takes its system from the `Coding` or
   `Quantity` it was read from (R4 datatypes) and reads the system URI as an
-  OHDSI `vocabulary_id` through a table of the code systems HL7 publishes a
-  URI for and OHDSI loads a vocabulary from: SNOMED CT, LOINC, RxNorm, CVX,
-  UCUM, ICD-10 of the WHO, ICD-10-CM, ICD-10-PCS, ICD-9-CM, ICD-O-3, CPT,
-  HCPCS, CDT, ATC, NDC, MedDRA and MeSH. A code of no system, or of a system
-  the table does not name, has no key and writes concept 0; the run report
-  counts those codes by system, and names a system only when HL7 lists it. The
-  national editions of ICD-10 have either no URI HL7 publishes or no
-  vocabulary of their own at OHDSI, so they are counted there. The run records each
+  OHDSI `vocabulary_id`. No publication connects the two and the bridge holds
+  no list: the site states them (`[etl.code_systems]`), and a system it does
+  not state is settled by the guide's own ConceptMaps where the loaded
+  `CONCEPT` table holds the concept they name under the same code. A code of no
+  system, or of a system neither settles, has no key and writes concept 0; the
+  run report counts those codes by system, and names a system only when the
+  site, the guide or the terminology server knows it. The run records each
   `translate` as a question and leaves its column empty; the route resolves
   the keys on the row's record date and writes the concept ids. The record
   date is the row's first `date` or `datetime` column, as section 5.2
@@ -2644,9 +2643,10 @@ server does not know, and `Terminology::display_fallback` carries the
 deployment setting (`[terminology] display_fallback`, default `false`). Going
 into openEHR, a `DV_CODED_TEXT` whose value the cell filled from the code of
 a coding with no display asks for the display; archetype-local codes
-(`local`, `openehr`) are never asked. With no server configured the code
-stands, because the page offers it "if a term server is not an option". The
-server's `Translator` answers lookups from the same prepared rounds as
+(`local`, `openehr`) are never asked. A `DV_TEXT` whose rubric fell back to the
+code of a `Coding` or a `CodeableConcept` asks in the same way. With no server
+configured the code stands, because the page offers it "if a term server is not
+an option". The server's `Translator` answers lookups from the same prepared rounds as
 translations.
 
 **The `conceptmap` seam, as built.** The FHIRconnect engine makes no call of
@@ -3019,7 +3019,8 @@ cleared in the transaction that marks the item done, when an operator
 discards its park, and once it has been parked past
 `[inbound] parked_body_retention` (GDPR Art 5(1)(c) and (e)); an event
 carrying a body whose stamp is older than the one its patient applied or
-waits on is stored as superseded, with no body, and moves no item. The face
+waits on is stored as superseded, with no body, and moves no item.
+An A03 enters the intake when PID-29 or PID-30 says anything of a death. The face
 answers `AA` only after the store commits and `AE` when it cannot, so the
 sender sends the message again. The trigger set and the storage rule are
 our own design.
@@ -3033,6 +3034,13 @@ a translation is the terminology server's. The status alone becomes an at-code,
 since the archetypes fix it, by the definitions of FHIR R4 `observation-status`
 and `diagnostic-report-status`. The device stands with its result, as OBX-18
 names it there. No specification governs the set: our own design (#3079).
+A visit (ADT) is mapped by `hl7v2-visit` onto `ferrobridge_visit.v1.0.0`:
+`COMPOSITION.encounter.v1` with its times, place and clinicians in the event
+context, and its class, admission type and reason in one
+`EVALUATION.reason_for_encounter.v1`, and a death in one
+`EVALUATION.death_summary.v1`. The hospital service and the discharge
+disposition have no published archetype and are declared as losses. Our own design
+(#3086).
 Recovery is the receiver's job for a webhook source that retries nothing on
 its own: a source declares a `redeliver` call, made when a replica first
 leads the source and after a run of `503` answers, and `reconcile` polls
@@ -3348,7 +3356,7 @@ callers. No specification governs the split: our own design.
 - `hl7v2::visit` to the ingest: a plan per ADT message, from what the message
   states (`read`) and what the earlier ones left (`plan`), reaching neither the
   store nor the CDR. The visit is found by the digest of PV1-19 and its issuer
-  in `placed_visit` (`0018`), whose record names the `Encounter` and which
+  in `placed` (`0018`), whose record names the `Encounter` and which
   message, by EVN-2, last set each part, so a late message changes only what an
   older one set. A stated admit time (PV1-44) stands over one read from EVN-6
   or EVN-2, and the composition names the field a time was read from (no

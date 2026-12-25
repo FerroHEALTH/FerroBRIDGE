@@ -143,8 +143,9 @@ fn filler(composition: &Value) -> Option<&str> {
     }
 }
 
-#[tokio::test]
-async fn two_orders_become_two_reports_each_with_its_own_results() -> Result<(), Box<dyn Error>> {
+/// The compositions the CDR receives of an ORU^R01 of `orders`, which the face
+/// answers `AA` over the shipped set.
+async fn stored(orders: &[String]) -> Result<Vec<Value>, Box<dyn Error>> {
     let mut lane = face_settings(true);
     lane.source()["profiles"] = serde_json::json!({ "DiagnosticReport": PROFILE });
     let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
@@ -156,23 +157,16 @@ async fn two_orders_become_two_reports_each_with_its_own_results() -> Result<(),
         (std::path::Path::new(PROJECT), TEMPLATE_ID, TEMPLATE),
     ))
     .await?;
-    let message = [
+    let mut message = vec![
         format!(
             "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||ORU^R01^ORU_R01|{CONTROL_ID}|P|2.5.1"
         ),
         String::from(
             "PID|1||synthetic-subject-0001^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M",
         ),
-        order("FILLED-1"),
-        result("1111-1", "5.4", "mmol/L", "3.5-5.6"),
-        result("2222-2", "13.1", "g/dL", "12-16"),
-        order("FILLED-2"),
-        result("3333-3", "140", "mmol/L", "135-145"),
-        result("4444-4", "71", "mL/min", ">60"),
-        result("5555-5", "0.2", "mg/L", "see report"),
-    ]
-    .join("\r")
-        + "\r";
+    ];
+    message.extend_from_slice(orders);
+    let message = message.join("\r") + "\r";
     let ack = running.send(message.as_bytes()).await?;
     assert_eq!(
         vec![format!("MSA|AA|{CONTROL_ID}")],
@@ -180,6 +174,22 @@ async fn two_orders_become_two_reports_each_with_its_own_results() -> Result<(),
         "{ack}"
     );
     let reports = compositions(&running).await?;
+    running.stop().await?;
+    Ok(reports)
+}
+
+#[tokio::test]
+async fn two_orders_become_two_reports_each_with_its_own_results() -> Result<(), Box<dyn Error>> {
+    let reports = stored(&[
+        order("FILLED-1"),
+        result("1111-1", "5.4", "mmol/L", "3.5-5.6"),
+        result("2222-2", "13.1", "g/dL", "12-16"),
+        order("FILLED-2"),
+        result("3333-3", "140", "mmol/L", "135-145"),
+        result("4444-4", "71", "mL/min", ">60"),
+        result("5555-5", "0.2", "mg/L", "see report"),
+    ])
+    .await?;
     let read = reports
         .iter()
         .map(|report| Ok((filler(report), analytes(report)?)))
@@ -211,5 +221,39 @@ async fn two_orders_become_two_reports_each_with_its_own_results() -> Result<(),
         read,
         "each report the CDR received holds the results of its own order"
     );
-    running.stop().await
+    Ok(())
+}
+
+// NOTE: HL7 v2.5.1 §7.3.1: the SPECIMEN group stands in the group of its order.
+#[tokio::test]
+async fn a_report_holds_the_specimen_of_its_own_order() -> Result<(), Box<dyn Error>> {
+    let reports = stored(&[
+        order("FILLED-1"),
+        result("1111-1", "5.4", "mmol/L", "3.5-5.6"),
+        String::from("SPM|1|SPC-1||BLD^Whole blood^HL70487|||||||P"),
+        order("FILLED-2"),
+        result("3333-3", "140", "mmol/L", "135-145"),
+    ])
+    .await?;
+    let kinds: Vec<(Option<&str>, Vec<bool>)> = reports
+        .iter()
+        .map(|report| {
+            let mut specimens = Vec::new();
+            nodes(report, "openEHR-EHR-CLUSTER.specimen.v1", &mut specimens);
+            let blood = specimens
+                .iter()
+                .map(|specimen| specimen.to_string().contains("Whole blood"))
+                .collect();
+            (filler(report), blood)
+        })
+        .collect();
+    assert_eq!(
+        vec![
+            (Some("FILLED-1"), vec![true]),
+            (Some("FILLED-2"), Vec::new()),
+        ],
+        kinds,
+        "the first report names the blood it was measured in, the second names none: {reports:?}"
+    );
+    Ok(())
 }
