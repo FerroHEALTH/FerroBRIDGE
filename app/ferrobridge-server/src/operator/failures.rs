@@ -362,7 +362,7 @@ const fn stopped(error: &CarryError) -> (Kind, &'static str) {
         ),
         CarryError::Draft => (
             Kind::NotMovable,
-            "a draft of this composition is open: ask again when its author has finished or deleted the draft",
+            "a draft of this composition is open: finish it, or store the last finished version again as complete, and ask again",
         ),
         CarryError::Check(CheckError::Queue(_) | CheckError::Map(_)) | CarryError::Map(_) => (
             Kind::FailuresUnavailable,

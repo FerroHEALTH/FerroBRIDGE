@@ -345,8 +345,21 @@ A composition whose author is still writing its first version goes out like this
 finished versions, so a change would finish the draft in its author's place. An
 update, a transaction with one and a withdrawal answer `409`. An HL7 v2 message
 that changes or cancels a stored composition is answered `AE`, and it stands under
-Failures with the reason `draft-open`. A composition in the wrong record is moved
-when its draft is finished or deleted.
+Failures with the reason `draft-open`. A composition in the wrong record is not
+moved while its draft is open.
+
+To let changes through again, do one of these in the application that wrote the
+draft:
+
+- Finish the draft: store it as a `complete` version.
+- Store the content of the last finished version again as a `complete` version. An
+  `abandoned` draft needs a step in between, because openEHR has no way from
+  `abandoned` to `complete`: store that content as `incomplete` first, and then as
+  `complete`.
+
+Do not delete the draft to get past it. openEHR cannot delete one version: a
+deletion takes the whole composition out of the record, the finished version with
+it, and no reader gets that version any more.
 
 A read asks the CDR once: the version carries its state and its commit time. A
 search asks one more query for each search declaration of the type, which names

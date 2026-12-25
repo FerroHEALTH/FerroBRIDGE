@@ -85,7 +85,7 @@ pub(crate) fn unfinished(named: &str) -> Refused {
 }
 
 /// What a change of a composition with a draft on top is refused with.
-pub(crate) const BEING_WRITTEN: &str = "a draft of this composition is open: its author has not finished the latest version, and this change would complete it. Finish or delete the draft first";
+pub(crate) const BEING_WRITTEN: &str = "a draft of this composition is open: its author has not finished the latest version, and this change would complete it. Finish the draft, or store the last finished version again as complete; deleting it takes the whole composition away";
 
 /// Returns the refusal of a change over a draft: it would commit as finished
 /// what its author has not finished.

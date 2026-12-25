@@ -503,7 +503,7 @@ const AWAITS_DECISION: &str = "two patients were separated again and this result
 
 /// What a person has to do about a change of a composition somebody is still
 /// writing.
-const DRAFT_OPEN: &str = "somebody has a draft of this composition open in the record, and the message would store it as finished: finish or delete the draft, then send the message again";
+const DRAFT_OPEN: &str = "somebody has a draft of this composition open in the record, and the message would store it as finished: finish the draft, or store the last finished version again as complete, then send the message again. Deleting the draft takes the whole composition away";
 
 /// What a person has to do about a withdrawn result.
 const WITHDRAWN: &str = "the sender withdraws a result it sent before as deleted or wrong, and the record still holds it: correct the record by hand";

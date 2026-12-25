@@ -68,7 +68,7 @@ pub enum CarryError {
     Diverged,
     /// Somebody has a draft of the composition open.
     #[error(
-        "a draft of this composition is open: it can be moved when its author has finished or deleted the draft"
+        "a draft of this composition is open: it can be moved when the draft is finished, or the last finished version is stored again as complete"
     )]
     Draft,
     /// The identity source, the map or the queue did not answer.
