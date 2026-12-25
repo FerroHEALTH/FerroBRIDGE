@@ -16,6 +16,7 @@ use fhirconnect::tree::write::write;
 
 use crate::map::constraint;
 use crate::map::run::dangling::{Unlinked, unlink};
+use crate::map::run::dose;
 use crate::map::run::lost::{Landed, landed};
 use crate::map::run::patient;
 use crate::map::run::resource::document_of;
@@ -118,6 +119,7 @@ impl Run<'_> {
             documents.push((resource, document));
         }
         patient::refer(&mut documents);
+        dose::settle(&mut documents);
         let mut entries: Vec<(&Resource, Value)> = Vec::new();
         let mut envelope = None;
         for (resource, mut document) in documents {

@@ -14,6 +14,7 @@ mod alternative;
 mod dangling;
 mod datatype;
 mod datum;
+mod dose;
 mod endpoint;
 mod finish;
 mod grouping;
