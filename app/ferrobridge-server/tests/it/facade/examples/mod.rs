@@ -81,14 +81,69 @@ const TEMPLATES: [(&str, &str); 3] = [
 
 /// The expected refusals: each passes when its create answers `422` with a
 /// diagnostic naming what is refused, and fails on any other answer.
-const REFUSALS: [Refusal; 1] = [
+const REFUSALS: [Refusal; 7] = [
     // NOTE: FHIRconnect v1.0.0 DV_CODED_TEXT.adoc §CodeableConcept, the code is
     // KDS_Diagnose's DV_CODED_TEXT, whose defining_code is 1..1 from coding.
     Refusal {
         id: "kds_diagnose/Condition-example2.json",
         names: "defining_code",
     },
+    // NOTE: R4 StructureDefinition-Condition maps `abatement[x]` to `FiveWs.done[x]`; these state it
+    // in words, and EVALUATION.problem_diagnosis.v1 at0030 holds a date (#3157).
+    Refusal {
+        id: "ferrobridge_facade/Condition-f201.json",
+        names: "Condition.abatement",
+    },
+    Refusal {
+        id: "ferrobridge_facade/Condition-f202.json",
+        names: "Condition.abatement",
+    },
+    Refusal {
+        id: "ferrobridge_facade/Condition-f204.json",
+        names: "Condition.abatement",
+    },
+    Refusal {
+        id: "kds_diagnose/Condition-f201.json",
+        names: "Condition.abatement",
+    },
+    Refusal {
+        id: "kds_diagnose/Condition-f202.json",
+        names: "Condition.abatement",
+    },
+    Refusal {
+        id: "kds_diagnose/Condition-f204.json",
+        names: "Condition.abatement",
+    },
 ];
+
+/// The rows that give the two statuses of a `Condition` a place in the suite's
+/// own mapping, which the examples state and the other cases do not.
+const STATUS_ROWS: &str = r#"
+  - name: "clinicalStatus"
+    with:
+      fhir: "$resource.clinicalStatus"
+      openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]"
+      type: "CODEABLECONCEPT"
+
+  - name: "verificationStatus"
+    with:
+      fhir: "$resource.verificationStatus"
+      openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]"
+      type: "CODEABLECONCEPT"
+"#;
+
+/// Writes the suite's own mapping into `directory`, with [`STATUS_ROWS`].
+fn write_suite(directory: &Path) -> Result<(), Box<dyn Error>> {
+    for entry in std::fs::read_dir(super::FIXTURES)? {
+        let entry = entry?;
+        let mut text = std::fs::read_to_string(entry.path())?;
+        if entry.file_name() == "ferrobridge_facade.yml" {
+            text.push_str(STATUS_ROWS);
+        }
+        std::fs::write(directory.join(entry.file_name()), text)?;
+    }
+    Ok(())
+}
 
 /// Why a round trip stopped.
 #[derive(Debug)]
@@ -206,14 +261,11 @@ async fn compile(context: Context) -> Result<Compiled, Box<dyn Error>> {
             .await;
     }
     let directory = tempfile::tempdir()?;
-    let mappings = match context {
-        Context::Suite => Path::new(super::FIXTURES).to_path_buf(),
-        Context::Kds => {
-            crate::kds::write_mappings(directory.path())?;
-            directory.path().to_path_buf()
-        }
-    };
-    let set = programs::read_set(&mappings)?;
+    match context {
+        Context::Suite => write_suite(directory.path())?,
+        Context::Kds => crate::kds::write_mappings(directory.path())?,
+    }
+    let set = programs::read_set(directory.path())?;
     let templates =
         programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None).await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;

@@ -12,7 +12,11 @@
 //! what was observed or done, when, and the value. Which of them these are
 //! comes from the definitions: `isModifier`, and the `FiveWs` mapping `what` and
 //! `done` (`fivews.html`). The check asks what arrived and never why something
-//! did not. No specification governs it: our own design.
+//! did not. A mapping may still give such an element back,
+//! which [`settled::settled`] tells. No specification governs it: our own
+//! design.
+
+pub mod settled;
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
@@ -21,14 +25,9 @@ use fhir_types::schema::Kind;
 use fhir_types::schema::Member;
 
 use crate::engine::arrival::Arrival;
-use crate::model::ast::keyword::ConditionOperator;
 use crate::resolve::program::Program;
-use crate::resolve::program::manual::ManualValue;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::mapping::Method;
-use crate::resolve::program::target::Target;
-use crate::tree::Occurrence;
-use crate::tree::locate::locate;
 
 /// The elements each resource type maps to the `FiveWs` `what` or `done`, by
 /// the definitions of R4 4.0.1 (`mapping` of identity `w5`).
@@ -61,6 +60,24 @@ const ABOUT: [(&str, &[&str]); 16] = [
     ("Procedure", &["code", "performed[x]"]),
     ("ServiceRequest", &["code"]),
     ("Specimen", &["type", "receivedTime"]),
+];
+
+/// The values of a modifier whose loss leaves the meaning a missing one has, by
+/// the type that holds it.
+///
+/// Three definitions state that meaning (`meaningWhenMissing`): a patient is
+/// active, a request is a positive one and a dose is potent. `use` is a
+/// modifier "because applications should not mistake a temporary or old name
+/// etc. for a current/permanent one", so a current one is told from no `use`
+/// by its label alone.
+const AS_MISSING: [(&str, &str, &[&str]); 7] = [
+    ("Patient", "active", &["true"]),
+    ("ServiceRequest", "doNotPerform", &["false"]),
+    ("Immunization", "isSubpotent", &["false"]),
+    ("HumanName", "use", &["usual", "official"]),
+    ("Identifier", "use", &["usual", "official", "secondary"]),
+    ("Address", "use", &["home", "work", "billing"]),
+    ("ContactPoint", "use", &["home", "work", "mobile"]),
 ];
 
 /// The members of a resource that say nothing about the patient: what it is,
@@ -115,16 +132,15 @@ impl Missing {
     }
 }
 
-/// Returns each element of `document` that the composition `program` built of
-/// it does not hold, `arrived` naming those it does.
+/// Returns each element of `document` that no value of the composition
+/// `program` built of it came from, `arrived` naming those one did.
 ///
-/// An element with the one value the program writes back for every resource,
-/// with no condition, counts as held: `final` where the archetype has no
-/// status is what every reader gets.
+/// A mapping may still give such an element back, as `final` where the
+/// archetype has no status, which [`settled::settled`] tells from a run back out.
 #[must_use]
 pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<Missing> {
-    let mut fixed = Constants::default();
-    constants(program.mappings(), false, false, &mut fixed);
+    let mut entered = Vec::new();
+    enters(program.mappings(), &mut entered);
     let mut found = Vec::new();
     if let Value::Object(resource) = document {
         let held = |reference: Option<&str>| {
@@ -134,34 +150,25 @@ pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<
                 .filter_map(|arrival| arrival.location().fhir())
                 .collect::<Vec<&str>>()
         };
+        let reached: Vec<&str> = arrived.iter().filter_map(Arrival::reference).collect();
         Walk {
             held: held(None),
-            fixed: &fixed.own,
+            reached: &reached,
         }
         .resource(resource, None, &mut found);
-        for (index, contained) in resource
-            .get("contained")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .enumerate()
-        {
-            let Value::Object(inner) = contained else {
+        for (index, inner) in contained(document).iter().enumerate() {
+            let Value::Object(members) = inner else {
                 continue;
             };
-            let reference = inner
-                .get("id")
-                .and_then(Value::as_str)
-                .map(|id| format!("#{id}"));
-            let held = held(reference.as_deref());
+            let held = held(local(inner).as_deref());
             let shown = format!("{}.contained[{index}]", program.resource().as_str());
-            let entered = inner
+            let known = members
                 .get("resourceType")
                 .and_then(Value::as_str)
-                .is_some_and(|name| fixed.entered.contains(&name));
+                .is_some_and(|name| entered.contains(&name));
             // A resource no mapping enters is left out whole, so nothing of it is stored under
             // another meaning.
-            if held.is_empty() && !entered {
+            if held.is_empty() && !known {
                 found.push(Missing {
                     weight: Weight::Detail,
                     path: shown,
@@ -171,118 +178,41 @@ pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<
             }
             Walk {
                 held,
-                fixed: &fixed.entries,
+                reached: &reached,
             }
-            .resource(inner, Some(&shown), &mut found);
+            .resource(members, Some(&shown), &mut found);
         }
-        followed(resource, arrived, &mut found);
     }
     found.sort_unstable();
     found.dedup();
     found
 }
 
-/// Takes each reference out of `found` whose resource the run reached: what
-/// it points at is in the composition.
-fn followed(resource: &Object, arrived: &[Arrival], found: &mut Vec<Missing>) {
-    let mut literals = Vec::new();
-    references(
-        &Value::Object(resource.clone()),
-        resource
-            .get("resourceType")
-            .and_then(Value::as_str)
-            .unwrap_or_default(),
-        &mut literals,
-    );
-    found.retain(|missing| {
-        !literals.iter().any(|(path, literal)| {
-            missing.path.starts_with(path.as_str())
-                && arrived
-                    .iter()
-                    .any(|arrival| arrival.reference() == Some(literal.as_str()))
-        })
-    });
+/// Returns the resources `document` contains.
+fn contained(document: &Value) -> &[Value] {
+    document
+        .get("contained")
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
 }
 
-/// Collects the path and the literal of every reference below `value`.
-fn references(value: &Value, path: &str, found: &mut Vec<(String, String)>) {
-    match value {
-        Value::Object(members) => {
-            if let Some(literal) = members.get("reference").and_then(Value::as_str) {
-                found.push((path.to_owned(), literal.to_owned()));
-            }
-            for (name, member) in members.iter().filter(|(name, _)| *name != "contained") {
-                references(member, &format!("{path}.{name}"), found);
-            }
-        }
-        Value::Array(items) => {
-            for (index, item) in items.iter().enumerate() {
-                references(item, &format!("{path}[{index}]"), found);
-            }
-        }
-        _ => {}
-    }
+/// Returns the literal reference to the contained resource `resource`.
+fn local(resource: &Value) -> Option<String> {
+    Some(format!("#{}", resource.get("id")?.as_str()?))
 }
 
-/// The literals a program writes into FHIR whatever the composition holds,
-/// each with its path.
-#[derive(Debug, Default)]
-struct Constants<'a> {
-    /// Those of the resource the program is of.
-    own: Vec<(String, String)>,
-    /// Those of the resources a `reference` mapping enters.
-    entries: Vec<(String, String)>,
-    /// The types of the resources a `reference` mapping enters.
-    entered: Vec<&'a str>,
-}
-
-/// Collects the [`Constants`] of `mappings`; `inside` says whether a
-/// `reference` mapping encloses them, and `conditional` whether a mapping
-/// above them has a condition.
-fn constants<'a>(
-    mappings: &'a [Mapping],
-    inside: bool,
-    conditional: bool,
-    found: &mut Constants<'a>,
-) {
+/// Collects the types of the resources a `reference` mapping of `mappings`
+/// enters.
+fn enters<'a>(mappings: &'a [Mapping], found: &mut Vec<&'a str>) {
     for mapping in mappings {
-        // NOTE: no specification governs this: our own design; a literal written where the record holds
-        // nothing is what a resource reads back with when its own value did not arrive.
-        let conditional = conditional
-            || mapping
-                .openehr_condition()
-                .is_some_and(|condition| condition.operator() != ConditionOperator::Empty);
-        if !conditional {
-            for entry in mapping
-                .manual()
-                .iter()
-                .filter(|entry| entry.openehr_condition().is_none())
-            {
-                for written in entry.fhir() {
-                    if let (Target::Fhir(target), ManualValue::Literal(value)) =
-                        (written.target(), written.value())
-                    {
-                        let place = if inside {
-                            &mut found.entries
-                        } else {
-                            &mut found.own
-                        };
-                        place.push((
-                            locate(&Value::Null, target.resolved(), &Occurrence::default()),
-                            value.clone(),
-                        ));
-                    }
-                }
-            }
-        }
-        constants(mapping.followed_by(), inside, conditional, found);
+        enters(mapping.followed_by(), found);
         match mapping.method() {
             Method::Slot { mappings, .. } | Method::SlotContext { mappings, .. } => {
-                constants(mappings, inside, conditional, found);
+                enters(mappings, found);
             }
             Method::Reference { resource, mappings } => {
-                found.entered.push(resource.as_str());
-                constants(mappings, true, conditional, found);
+                found.push(resource.as_str());
+                enters(mappings, found);
             }
             Method::Value
             | Method::Link { .. }
@@ -290,21 +220,6 @@ fn constants<'a>(
             | Method::Participation { .. } => {}
         }
     }
-}
-
-/// `path` with no index.
-fn unindexed(path: &str) -> String {
-    let mut plain = String::with_capacity(path.len());
-    let mut inside = false;
-    for character in path.chars() {
-        match character {
-            '[' => inside = true,
-            ']' => inside = false,
-            other if !inside => plain.push(other),
-            _ => {}
-        }
-    }
-    plain
 }
 
 /// Whether `outer` is `path` or an element above it.
@@ -317,8 +232,8 @@ fn covers(outer: &str, path: &str) -> bool {
 struct Walk<'a> {
     /// The paths of the elements it holds.
     held: Vec<&'a str>,
-    /// The literals every resource reads back with.
-    fixed: &'a [(String, String)],
+    /// The literal references whose resources it holds something of.
+    reached: &'a [&'a str],
 }
 
 impl Walk<'_> {
@@ -363,25 +278,37 @@ impl Walk<'_> {
                 other => vec![(other, below)],
             };
             for (item, at) in items {
-                self.element(item, &member, &at, found);
+                self.element(item, (name, &member), &at, found);
             }
         }
     }
 
-    /// Collects what is missing of one element.
-    fn element(&self, value: &Value, member: &Member, path: &str, found: &mut Vec<Missing>) {
-        if self.held.iter().any(|held| covers(held, path)) {
+    /// Collects what is missing of one element `member` of the type `owner`.
+    fn element(
+        &self,
+        value: &Value,
+        (owner, member): (&str, &Member),
+        path: &str,
+        found: &mut Vec<Missing>,
+    ) {
+        let arrived = |path: &str| self.held.iter().any(|held| covers(held, path));
+        let followed = value
+            .get("reference")
+            .and_then(Value::as_str)
+            .is_some_and(|literal| self.reached.contains(&literal));
+        if arrived(path) || followed {
             return;
         }
-        let lost = self.leaves(value, member, path);
-        if lost.is_empty() {
+        let mut leaves = Vec::new();
+        primitives(value, member.kind, path, &mut leaves);
+        if leaves.iter().all(|leaf| arrived(leaf)) {
             return;
         }
         let reached = self.held.iter().any(|held| covers(path, held));
-        let about = weighs(member, path);
-        // An element that reached nothing, and one that reads back with another fixed value, both
-        // leave the composition saying something the resource does not.
-        if about && (!reached && !self.is_fixed(path) || self.differs(value, member, path)) {
+        if weighs(member, path)
+            && !as_missing(owner, member, value)
+            && (!reached || half_a_quantity(value, member.kind, path, &arrived))
+        {
             found.push(Missing {
                 weight: Weight::Meaning,
                 path: path.to_owned(),
@@ -389,8 +316,8 @@ impl Walk<'_> {
             });
             return;
         }
-        if matches!(member.kind, Kind::Complex(_)) {
-            if let (Value::Object(members), Kind::Complex(name)) = (value, member.kind) {
+        if let Kind::Complex(name) = member.kind {
+            if let Value::Object(members) = value {
                 self.members(members, name, path, found);
             }
             return;
@@ -401,47 +328,31 @@ impl Walk<'_> {
             code: None,
         });
     }
+}
 
-    /// Returns the path of each primitive below `value` that is not held.
-    fn leaves(&self, value: &Value, member: &Member, path: &str) -> Vec<String> {
-        let mut leaves = Vec::new();
-        primitives(value, member.kind, path, &mut leaves);
-        leaves
-            .into_iter()
-            .filter(|(leaf, text)| {
-                !self.held.iter().any(|held| covers(held, leaf))
-                    && self.constant(leaf) != Some(text.as_str())
-            })
-            .map(|(leaf, _)| leaf)
-            .collect()
+/// Whether a quantity at `path` lost its number, or both its unit and the code
+/// of it: the number alone is another value.
+fn half_a_quantity(value: &Value, kind: Kind, path: &str, arrived: &dyn Fn(&str) -> bool) -> bool {
+    if !matches!(kind, Kind::Complex("Quantity")) {
+        return false;
     }
+    let lost = |name: &str| value.get(name).is_some() && !arrived(&format!("{path}.{name}"));
+    let unit = ["unit", "code"].map(|name| value.get(name).is_some());
+    let units = ["unit", "code"].map(lost);
+    lost("value") || lost("comparator") || (unit.contains(&true) && units == unit)
+}
 
-    /// Returns the literal every resource reads back with at `path`.
-    fn constant(&self, path: &str) -> Option<&str> {
-        let plain = unindexed(path);
-        self.fixed
-            .iter()
-            .find(|(at, _)| *at == plain)
-            .map(|(_, value)| value.as_str())
-    }
-
-    /// Whether the program writes a literal at `path` or below it.
-    fn is_fixed(&self, path: &str) -> bool {
-        let plain = unindexed(path);
-        self.fixed.iter().any(|(at, _)| covers(&plain, at))
-    }
-
-    /// Whether a primitive below `value` reads back as another literal.
-    fn differs(&self, value: &Value, member: &Member, path: &str) -> bool {
-        let mut leaves = Vec::new();
-        primitives(value, member.kind, path, &mut leaves);
-        leaves.iter().any(|(leaf, text)| {
-            !matches!(leaf.rsplit('.').next(), Some("display" | "text"))
-                && self
-                    .constant(leaf)
-                    .is_some_and(|constant| constant != text.as_str())
-        })
-    }
+/// Whether `value` of the element `member` of the type `owner` says what a
+/// missing one says.
+fn as_missing(owner: &str, member: &Member, value: &Value) -> bool {
+    let text = match value {
+        Value::String(text) => text.clone(),
+        Value::Bool(truth) => truth.to_string(),
+        _ => return false,
+    };
+    AS_MISSING.iter().any(|(kind, element, values)| {
+        *kind == owner && *element == member.field.name && values.contains(&text.as_str())
+    })
 }
 
 /// Whether the loss of the element `member` at `path` changes what the
@@ -487,9 +398,9 @@ fn code_of(value: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Collects the path and the text of each primitive of `value`, an element of
-/// the kind `kind`; the text of a number and a Boolean is its JSON form.
-fn primitives(value: &Value, kind: Kind, path: &str, found: &mut Vec<(String, String)>) {
+/// Collects the path of each primitive of `value`, an element of the kind
+/// `kind`.
+fn primitives(value: &Value, kind: Kind, path: &str, found: &mut Vec<String>) {
     match (value, kind) {
         (Value::Object(members), Kind::Complex(name)) => {
             let Some(schema) = SCHEMAS.type_named(name) else {
@@ -513,39 +424,38 @@ fn primitives(value: &Value, kind: Kind, path: &str, found: &mut Vec<(String, St
             }
         }
         (Value::Null | Value::Object(_), _) => {}
-        (Value::String(text), _) => found.push((path.to_owned(), text.clone())),
-        (Value::Bool(truth), _) => found.push((path.to_owned(), truth.to_string())),
-        (Value::Number(number), _) => found.push((path.to_owned(), number.to_string())),
+        _ => found.push(path.to_owned()),
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use fhir_types::codec::Value;
 
-    use super::{Missing, Walk, Weight, covers, unindexed};
+    use super::{AS_MISSING, Missing, Walk, Weight, covers};
 
-    /// What `resource` misses when `held` arrived and `fixed` reads back.
-    fn found(resource: &str, held: &[&str], fixed: &[(&str, &str)]) -> Vec<Missing> {
-        let document: Value = serde_json::from_str(resource).expect("the resource parses");
-        let Value::Object(members) = document else {
+    /// Reads one JSON document.
+    pub(super) fn read(text: &str) -> Value {
+        serde_json::from_str(text).expect("the document parses")
+    }
+
+    /// What `resource` misses when `held` arrived.
+    pub(super) fn found(resource: &str, held: &[&str]) -> Vec<Missing> {
+        let Value::Object(members) = read(resource) else {
             panic!("the resource is an object");
         };
-        let fixed: Vec<(String, String)> = fixed
-            .iter()
-            .map(|(path, value)| ((*path).to_owned(), (*value).to_owned()))
-            .collect();
         let mut found = Vec::new();
         Walk {
             held: held.to_vec(),
-            fixed: &fixed,
+            reached: &["#medicine"],
         }
         .resource(&members, None, &mut found);
+        found.sort_unstable();
         found
     }
 
     /// The weight and the path of each of `found`.
-    fn paths(found: &[Missing]) -> Vec<(Weight, &str)> {
+    pub(super) fn paths(found: &[Missing]) -> Vec<(Weight, &str)> {
         found
             .iter()
             .map(|missing| (missing.weight(), missing.path()))
@@ -559,7 +469,6 @@ mod tests {
                 "code":{"text":"Asthma"},
                 "verificationStatus":{"coding":[{"code":"refuted"}]}}"#,
             &["Condition.code"],
-            &[],
         );
         assert_eq!(
             vec![(Weight::Meaning, "Condition.verificationStatus")],
@@ -569,22 +478,31 @@ mod tests {
     }
 
     #[test]
-    fn the_status_every_resource_reads_back_with_is_held_and_another_is_not() {
-        let weight = |status: &str| {
-            format!(
-                r#"{{"resourceType":"Observation","status":"{status}",
-                    "valueQuantity":{{"value":72.5,"unit":"kg"}}}}"#
-            )
-        };
-        let held = ["Observation.value"];
-        let fixed = [("Observation.status", "final")];
+    fn a_value_without_its_unit_is_another_value() {
+        let sent = r#"{"resourceType":"Observation",
+            "valueQuantity":{"value":72.5,"unit":"kg","code":"kg"}}"#;
         assert_eq!(
-            Vec::<Missing>::new(),
-            found(&weight("final"), &held, &fixed)
+            vec![(Weight::Meaning, "Observation.value")],
+            paths(&found(sent, &["Observation.value.value"]))
         );
         assert_eq!(
-            vec![(Weight::Meaning, "Observation.status")],
-            paths(&found(&weight("entered-in-error"), &held, &fixed))
+            vec![(Weight::Detail, "Observation.value.unit")],
+            paths(&found(
+                sent,
+                &["Observation.value.value", "Observation.value.code"]
+            ))
+        );
+    }
+
+    #[test]
+    fn a_reference_whose_resource_was_reached_is_kept() {
+        assert_eq!(
+            Vec::<Missing>::new(),
+            found(
+                r##"{"resourceType":"MedicationStatement",
+                    "medicationReference":{"reference":"#medicine"}}"##,
+                &[],
+            )
         );
     }
 
@@ -595,26 +513,70 @@ mod tests {
                 "note":[{"text":"seen at home"}],
                 "modifierExtension":[{"url":"http://example.org/m","valueBoolean":true}]}"#,
             &["Condition.code"],
-            &[],
         );
         assert_eq!(
             vec![
-                (Weight::Detail, "Condition.note[0].text"),
                 (Weight::Meaning, "Condition.modifierExtension[0]"),
+                (Weight::Detail, "Condition.note[0].text"),
             ],
             paths(&found)
         );
     }
 
     #[test]
+    fn what_a_missing_modifier_means_is_what_the_pinned_definitions_say() {
+        for (kind, element, values) in AS_MISSING {
+            let definition = definition(kind);
+            let found = elements(&definition)
+                .into_iter()
+                .find(|found| {
+                    found.get("path").and_then(Value::as_str)
+                        == Some(format!("{kind}.{element}").as_str())
+                })
+                .expect("the element is defined");
+            assert_eq!(Some(&Value::Bool(true)), found.get("isModifier"), "{kind}");
+            if element == "use" {
+                let reason = found.get("isModifierReason").and_then(Value::as_str);
+                assert!(
+                    reason.is_some_and(|reason| reason.contains("should not mistake a temporary")),
+                    "{kind}: {reason:?}"
+                );
+                assert!(
+                    !values.contains(&"old") && !values.contains(&"temp"),
+                    "{kind}"
+                );
+            } else {
+                assert!(
+                    found.get("meaningWhenMissing").is_some(),
+                    "{kind}.{element}"
+                );
+            }
+        }
+    }
+
+    /// Reads the pinned definition of the type `name`.
+    fn definition(name: &str) -> Value {
+        let path = format!(
+            "{}/../../tools/fhir-codegen/vendor/hl7.fhir.r4.core/package/StructureDefinition-{name}.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        read(&std::fs::read_to_string(&path).expect("the pinned definition is there"))
+    }
+
+    /// Returns the elements of the snapshot of `definition`.
+    fn elements(definition: &Value) -> Vec<&Value> {
+        definition
+            .get("snapshot")
+            .and_then(|snapshot| snapshot.get("element")?.as_array())
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    #[test]
     fn what_a_resource_is_about_is_what_the_pinned_definitions_say() {
         for (resource, elements) in super::ABOUT {
-            let path = format!(
-                "{}/../../tools/fhir-codegen/vendor/hl7.fhir.r4.core/package/StructureDefinition-{resource}.json",
-                env!("CARGO_MANIFEST_DIR")
-            );
-            let text = std::fs::read_to_string(&path).expect("the pinned definition is there");
-            let definition: Value = serde_json::from_str(&text).expect("the definition parses");
+            let definition = definition(resource);
             let told = |element: &Value| {
                 element
                     .get("mapping")
@@ -629,11 +591,8 @@ mod tests {
                         })
                     })
             };
-            let mut stated: Vec<&str> = definition
-                .get("snapshot")
-                .and_then(|snapshot| snapshot.get("element")?.as_array())
+            let mut stated: Vec<&str> = elements(&definition)
                 .into_iter()
-                .flatten()
                 .filter(|element| told(element))
                 .filter_map(|element| {
                     let (root, name) = element.get("path")?.as_str()?.split_once('.')?;
@@ -651,6 +610,5 @@ mod tests {
     fn a_path_covers_what_is_below_it_and_no_longer_name() {
         assert!(covers("Condition.code", "Condition.code.coding[0].code"));
         assert!(!covers("Condition.code", "Condition.codeable"));
-        assert_eq!("A.b.c", unindexed("A.b[1].c[0]"));
     }
 }

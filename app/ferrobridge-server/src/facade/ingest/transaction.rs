@@ -311,7 +311,7 @@ impl Ingest<'_> {
             return Err(nothing_mapped(&partition));
         };
         super::results::kept(provenance, entries, &partition.mapped)?;
-        super::meaning::all_kept(provenance, &partition.mapped)?;
+        super::meaning::all_kept(&partition.mapped)?;
         let sources = sources_of(&partition.mapped, provenance);
         distinct(&partition.mapped, &sources)?;
         let _claim = self

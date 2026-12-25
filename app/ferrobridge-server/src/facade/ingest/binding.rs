@@ -10,6 +10,7 @@
 )]
 
 use fhirconnect::engine::arrival::Arrival;
+use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::library::Library;
 use fhirconnect::engine::linked::LinkedCompositions;
 use fhirconnect::engine::outcome::Warning;
@@ -187,6 +188,9 @@ pub(super) struct Engined {
     /// The elements of the source that the composition holds
     /// (`fhirconnect::engine::outcome::Outcome::arrived`).
     pub(super) arrived: Vec<Arrival>,
+    /// The elements of the source that do not come back from the composition
+    /// ([`super::meaning`]); none for a message.
+    pub(super) missing: Vec<Missing>,
 }
 
 impl Ingest<'_> {
@@ -203,7 +207,7 @@ impl Ingest<'_> {
             .run_linking(program, inbound, provenance, None)
             .await
             .map_err(|error| engine_refusal(&error))?;
-        super::meaning::kept(provenance, (program, inbound), &engined.arrived)?;
+        super::meaning::kept(&engined.missing)?;
         Ok(engined)
     }
 
@@ -308,15 +312,22 @@ impl Ingest<'_> {
                 crate::usage_report::record_mapping_failure(usage);
             }
         })?;
+        let missing = if matches!(*provenance, Provenance::Message { .. }) {
+            Vec::new()
+        } else {
+            super::meaning::not_kept(
+                (self.translator, self.demographics),
+                program,
+                inbound.document(),
+                &built,
+            )
+            .await?
+        };
         let consumed = built.consumed().to_vec();
         let subject = built.subject().to_vec();
         let arrived = built.arrived().to_vec();
         let mut losses = built.warnings().to_vec();
-        losses.extend(super::meaning::left_out(
-            provenance,
-            (program, inbound),
-            &arrived,
-        ));
+        losses.extend(super::meaning::details(&missing));
         Ok(Engined {
             composition: built.into_value(),
             instant: now,
@@ -324,6 +335,7 @@ impl Ingest<'_> {
             subject,
             losses,
             arrived,
+            missing,
         })
     }
 

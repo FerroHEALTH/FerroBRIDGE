@@ -1,0 +1,273 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Which elements that reached no value of a composition read back all the
+//! same.
+//!
+//! A mapping may write one value for every record, as `final` where the
+//! archetype has no status, or take a value from another place. What a reader
+//! gets decides, so the composition is mapped back out and held against what
+//! was sent. No specification governs it: our own design.
+
+use fhir_types::codec::Value;
+
+use super::Missing;
+use super::contained;
+use super::local;
+
+/// Returns those of `missing` that do not come back: `back` is what the
+/// composition reads as, and `created` the resources that run made beside it.
+///
+/// An element comes back when each of its values stands at its place again. A
+/// contained resource is held against the one the same reference names there.
+#[must_use]
+pub fn settled(
+    missing: Vec<Missing>,
+    document: &Value,
+    back: &Value,
+    created: &[Value],
+) -> Vec<Missing> {
+    missing
+        .into_iter()
+        .filter(|missing| {
+            let steps: Vec<(&str, Option<usize>)> =
+                missing.path.split('.').skip(1).map(step).collect();
+            let returned = match steps.split_first() {
+                Some((&("contained", Some(index)), rest)) => contained(document)
+                    .get(index)
+                    .and_then(|sent| Some((sent, partner(sent, document, back, created)?)))
+                    .is_some_and(|(sent, other)| comes_back(sent, other, rest)),
+                _ => comes_back(document, back, &steps),
+            };
+            !returned
+        })
+        .collect()
+}
+
+/// Returns the resource of `created` that stands in `back` where `document`
+/// references the contained resource `sent`.
+fn partner<'a>(
+    sent: &Value,
+    document: &Value,
+    back: &Value,
+    created: &'a [Value],
+) -> Option<&'a Value> {
+    let named = beside(document, back, &local(sent)?)?;
+    created.iter().find(|resource| {
+        let part = |name: &str| resource.get(name).and_then(Value::as_str);
+        part("resourceType")
+            .zip(part("id"))
+            .is_some_and(|(kind, id)| named.strip_prefix(kind) == Some(format!("/{id}").as_str()))
+    })
+}
+
+/// Returns the reference that stands in `back` where `sent` holds `literal`.
+fn beside<'a>(sent: &Value, back: &'a Value, literal: &str) -> Option<&'a str> {
+    match (sent, back) {
+        (Value::Object(members), Value::Object(others)) => {
+            if members.get("reference").and_then(Value::as_str) == Some(literal) {
+                return others.get("reference")?.as_str();
+            }
+            members
+                .iter()
+                .filter(|(name, _)| *name != "contained")
+                .find_map(|(name, member)| beside(member, others.get(name)?, literal))
+        }
+        (Value::Array(items), Value::Array(others)) => items
+            .iter()
+            .zip(others)
+            .find_map(|(item, other)| beside(item, other, literal)),
+        _ => None,
+    }
+}
+
+/// Splits `name[index]` into its name and its index.
+fn step(segment: &str) -> (&str, Option<usize>) {
+    segment
+        .strip_suffix(']')
+        .and_then(|open| open.split_once('['))
+        .map_or((segment, None), |(name, index)| (name, index.parse().ok()))
+}
+
+/// Whether what stands in `sent` at `steps` stands in `back` as well.
+///
+/// An item of a list may come back at another place, so it is held against
+/// the one that shares the most values with it.
+fn comes_back(sent: &Value, back: &Value, steps: &[(&str, Option<usize>)]) -> bool {
+    let Some((&(name, index), rest)) = steps.split_first() else {
+        return within(sent, back);
+    };
+    let Value::Object(members) = sent else {
+        return false;
+    };
+    // The path names a choice without the type its key ends in.
+    let Some((key, value)) = members.iter().find(|(key, _)| *key == name).or_else(|| {
+        members.iter().find(|(key, _)| {
+            key.strip_prefix(name)
+                .is_some_and(|kind| kind.starts_with(|first: char| first.is_ascii_uppercase()))
+        })
+    }) else {
+        return false;
+    };
+    let Some(other) = back.get(key) else {
+        return false;
+    };
+    let Some(index) = index else {
+        return comes_back(value, other, rest);
+    };
+    let (Some(item), Some(others)) = (
+        value.as_array().and_then(|items| items.get(index)),
+        other.as_array(),
+    ) else {
+        return false;
+    };
+    others
+        .iter()
+        .max_by_key(|candidate| shared(item, candidate))
+        .is_some_and(|nearest| comes_back(item, nearest, rest))
+}
+
+/// Returns how many primitives of `sent` stand in `back` at the same place.
+fn shared(sent: &Value, back: &Value) -> usize {
+    match (sent, back) {
+        (Value::Object(members), Value::Object(others)) => members
+            .iter()
+            .filter_map(|(name, member)| Some(shared(member, others.get(name)?)))
+            .sum(),
+        (Value::Array(items), Value::Array(others)) => items
+            .iter()
+            .filter_map(|item| others.iter().map(|other| shared(item, other)).max())
+            .sum(),
+        _ => usize::from(same(sent, back)),
+    }
+}
+
+/// Whether each value of `sent` stands in `back`, its labels apart: a
+/// `display`, and the `text` beside a coding.
+fn within(sent: &Value, back: &Value) -> bool {
+    match (sent, back) {
+        (Value::Object(members), Value::Object(others)) => {
+            let coded = members.get("coding").is_some();
+            members
+                .iter()
+                .filter(|(name, _)| *name != "display" && !(coded && *name == "text"))
+                .all(|(name, member)| others.get(name).is_some_and(|other| within(member, other)))
+        }
+        (Value::Array(items), Value::Array(others)) => items
+            .iter()
+            .all(|item| others.iter().any(|other| within(item, other))),
+        _ => same(sent, back),
+    }
+}
+
+/// Whether two primitives state one value; a number may be written otherwise.
+fn same(sent: &Value, back: &Value) -> bool {
+    match (sent, back) {
+        (Value::Number(sent), Value::Number(back)) => {
+            let read = |text: String| text.parse::<f64>().ok();
+            sent.to_string() == back.to_string()
+                || read(sent.to_string())
+                    .zip(read(back.to_string()))
+                    .is_some_and(|(sent, back)| sent.total_cmp(&back).is_eq())
+        }
+        (Value::Object(_) | Value::Array(_), _) => false,
+        _ => sent == back,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::engine::kept::Missing;
+    use crate::engine::kept::Weight;
+    use crate::engine::kept::settled::settled;
+    use crate::engine::kept::tests::found;
+    use crate::engine::kept::tests::paths;
+    use crate::engine::kept::tests::read;
+
+    #[test]
+    fn the_status_a_record_reads_back_with_is_kept_and_another_is_not() {
+        let weight = |status: &str| {
+            format!(
+                r#"{{"resourceType":"Observation","status":"{status}",
+                    "valueQuantity":{{"value":72.5,"unit":"kg"}}}}"#
+            )
+        };
+        let back = read(&weight("final"));
+        for (sent, kept) in [("final", true), ("entered-in-error", false)] {
+            let missing = found(&weight(sent), &["Observation.value"]);
+            assert_eq!(
+                vec![(Weight::Meaning, "Observation.status")],
+                paths(&missing)
+            );
+            let left = settled(missing, &read(&weight(sent)), &back, &[]);
+            assert_eq!(kept, left.is_empty(), "{sent}: {left:?}");
+        }
+    }
+
+    #[test]
+    fn an_item_that_reads_back_at_another_place_is_kept_with_its_own_values() {
+        let sent = r#"{"resourceType":"Patient","name":[
+            {"use":"official","family":"One"},{"use":"maiden","family":"Two"}]}"#;
+        let missing = found(sent, &["Patient.name[0].family", "Patient.name[1].family"]);
+        assert_eq!(
+            vec![
+                (Weight::Meaning, "Patient.name[1].use"),
+                (Weight::Detail, "Patient.name[0].use"),
+            ],
+            paths(&missing)
+        );
+        let turned = read(
+            r#"{"resourceType":"Patient","name":[
+            {"use":"maiden","family":"Two"},{"use":"official","family":"One"}]}"#,
+        );
+        assert_eq!(
+            Vec::<Missing>::new(),
+            settled(missing.clone(), &read(sent), &turned, &[])
+        );
+        let swapped = read(
+            r#"{"resourceType":"Patient","name":[
+            {"use":"official","family":"Two"},{"use":"maiden","family":"One"}]}"#,
+        );
+        assert_eq!(
+            2,
+            settled(missing, &read(sent), &swapped, &[]).len(),
+            "a use on the other name is no use kept"
+        );
+    }
+
+    #[test]
+    fn a_contained_resource_is_held_against_the_one_referenced_in_its_place() {
+        let sent = read(
+            r##"{"resourceType":"DiagnosticReport","result":[{"reference":"#r"}],
+                "contained":[{"resourceType":"Observation","id":"r",
+                    "effectiveDateTime":"2026-03-01"}]}"##,
+        );
+        let missing = || {
+            vec![Missing {
+                weight: Weight::Meaning,
+                path: String::from("DiagnosticReport.contained[0].effective"),
+                code: None,
+            }]
+        };
+        let back = read(
+            r#"{"resourceType":"DiagnosticReport",
+                "result":[{"reference":"Observation/x"}]}"#,
+        );
+        let created = |id: &str, time: &str| {
+            [read(&format!(
+                r#"{{"resourceType":"Observation","id":"{id}","effectiveDateTime":"{time}"}}"#
+            ))]
+        };
+        for (id, time, left) in [
+            ("x", "2026-03-01", 0),
+            ("x", "2026-03-02", 1),
+            ("y", "2026-03-01", 1),
+        ] {
+            assert_eq!(
+                left,
+                settled(missing(), &sent, &back, &created(id, time)).len(),
+                "{id} at {time}"
+            );
+        }
+    }
+}

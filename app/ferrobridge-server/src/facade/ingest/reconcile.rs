@@ -214,6 +214,7 @@ impl Ingest<'_> {
             offered: Vec::new(),
             losses: Vec::new(),
             arrived: Vec::new(),
+            missing: Vec::new(),
         }];
         let found = self
             .committed_versions(

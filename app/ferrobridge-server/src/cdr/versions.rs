@@ -55,8 +55,9 @@ impl CdrClient {
     ///
     /// The CDR is asked for the ids that start with the major version
     /// (ITS-REST 1.1.0 `definition_template_adl2_list`, `template_id`), so a
-    /// version stored a moment ago counts. An id with no such version is
-    /// answered alone, with no call.
+    /// version stored a moment ago counts. Without `version` it lists the
+    /// latest of each template alone (`filter_version.yaml`). An id with no
+    /// such version is answered alone, with no call.
     ///
     /// # Errors
     ///
@@ -72,7 +73,7 @@ impl CdrClient {
             accept: None,
             template_id: Some(format!("{major}*")),
             concept: None,
-            version: None,
+            version: Some(String::from("*")),
             offset: None,
             fetch: None,
         };

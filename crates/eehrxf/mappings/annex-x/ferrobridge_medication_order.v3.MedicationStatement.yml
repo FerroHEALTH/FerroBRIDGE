@@ -39,12 +39,6 @@ mappings:
           - path: "status"
             value: "unknown"
 
-  - name: "status"
-    with:
-      fhir: "$resource"
-      openehr: "$archetype/activities[at0001]/description[at0002]/items[at0113]/items[openEHR-EHR-CLUSTER.medication_order_summary.v0]"
-    slotArchetype: "CLUSTER.medication_order_summary.v0.MedicationStatement"
-
   # NOTE: FHIR R4 extension-data-absent-reason.html: MedicationStatement-eu-eps requires
   # effective[x], so an order whose details state no start writes the period `unknown`.
   - name: "effectiveUnknown"
@@ -77,6 +71,12 @@ mappings:
       openehr: "$archetype/activities[at0001]"
     followedBy:
       mappings:
+        - name: "status"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "description[at0002]/items[at0113]/items[openEHR-EHR-CLUSTER.medication_order_summary.v0]"
+          slotArchetype: "CLUSTER.medication_order_summary.v0.MedicationStatement"
+
         # NOTE: draft EEHRxF Annex X Table 22 makes the medication a data group of
         # its own, so the statement references a Medication the run creates.
         - name: "medication"

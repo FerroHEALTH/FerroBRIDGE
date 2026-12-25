@@ -24,6 +24,7 @@ use ferrohealth_smart::scope::Permission;
 use fhir_types::r4::operation_outcome::OperationOutcome;
 use fhirconnect::engine::library::Library;
 use fhirconnect::engine::origin::SourceItem;
+use fhirconnect::engine::outcome::Warning;
 use fhirconnect::operations::issues::of_warning;
 use http::StatusCode;
 use openehr_rm::v1_2::composition::composition::Composition;
@@ -33,6 +34,7 @@ use crate::facade::compartment;
 use crate::facade::context::Context;
 use crate::facade::engine;
 use crate::facade::handlers::write;
+use crate::facade::ingest::meaning;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::reply;
@@ -119,8 +121,15 @@ pub(crate) async fn validate(
         }
         Err(error) => return Ok(invalid(&ferrohealth_server::run::chain(&error))),
     };
-    let changed =
-        crate::facade::ingest::meaning::changed(program, inbound.document(), built.arrived());
+    let missing = meaning::not_kept(
+        (facade.translator(), facade.demographics()),
+        program,
+        inbound.document(),
+        &built,
+    )
+    .await
+    .map_err(|error| crate::facade::ingest::refusal::engine_refusal(&error))?;
+    let changed: Vec<Issue> = meaning::changed(&missing).collect();
     if !changed.is_empty() {
         return Ok(reply::issues(StatusCode::OK, &changed, &[]));
     }
@@ -146,8 +155,7 @@ pub(crate) async fn validate(
             .diagnosing(disposition(facade, &person).await?)
             .detailing(VALIDATOR),
     ];
-    let left_out =
-        crate::facade::ingest::meaning::details(program, inbound.document(), built.arrived());
+    let left_out: Vec<Warning> = meaning::details(&missing).collect();
     // NOTE: `engine/rest-api.adoc` §Reporting partial results with `OperationOutcome`;
     // each declared loss renders as the operations lane renders it, located by its
     // FHIRPath in `expression` and its openEHR path in a `details.coding`.

@@ -120,10 +120,10 @@ openEHR path in `details`.
 ### What a write must keep
 
 A `201` says that the resource is in the record. So before the CDR is asked, the
-facade holds each element of the resource against what reached the composition,
-whatever the reason one did not:
+facade maps the composition back out and holds each element of the resource
+against it, whatever the reason one did not come back:
 
-| Element | When it does not reach the record |
+| Element | When it does not come back |
 |---|---|
 | one FHIR R4 marks as a modifier (`status`, `verificationStatus`, `doNotPerform`), and any `modifierExtension` | the write is refused with `422` and nothing is stored |
 | what the resource is about, when it happened, and the value of an `Observation` | the same |
@@ -136,6 +136,9 @@ setting turns this off. A value the mapping gives every resource back counts as
 kept: a body weight is `final` for every reader, so `final` is accepted and
 `entered-in-error` is refused.
 
+A lost value that says what a missing one says is only named: `active` of a
+`Patient` that is `true`, and a `use` that marks the current name, number or
+address, as `official` does. A lost `old`, `temp` or `maiden` refuses the write.
 A mapping of your own has to say where a status goes, `active` and `final`
 included. Map it to a node of the template, or write its one value back with a
 `manual` entry that has no condition, as
