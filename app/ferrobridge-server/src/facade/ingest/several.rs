@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! An entry that answers as more than one resource, which no update of one of
-//! them may replace.
+//! An entry that answers as more than one resource, which no change to one of
+//! them may replace or withdraw.
 //!
 //! A `hierarchy.split` makes each occurrence of a path in one entry a resource
 //! of its own (FHIRconnect v1.0.0
@@ -22,8 +22,8 @@ use crate::facade::programs::Loaded;
 
 use super::Refused;
 
-/// Refuses the replacement of `entry` in `standing` when it answers as more
-/// than one resource of `program`.
+/// Refuses the change of `entry` in `standing` for one resource when it answers
+/// as more than one resource of `program`.
 ///
 /// # Errors
 ///
@@ -47,7 +47,7 @@ pub(super) fn refuse(
     Err(Refused::new(
         StatusCode::UNPROCESSABLE_ENTITY,
         Issue::error(IssueType::NotSupported).diagnosing(format!(
-            "one entry of the record holds {held} {} resources, and replacing it with this one would take the others out of the record, so nothing is changed",
+            "one entry of the record holds {held} {} resources, and changing or withdrawing this one would take the others with it, so nothing is changed",
             program.program().resource().as_str()
         )),
     ))
