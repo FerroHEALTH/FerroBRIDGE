@@ -20,8 +20,9 @@ use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::{Facade, Settings, programs};
 use ferrobridge_server::identity::ehr::Policy;
+use ferrobridge_server::identity::placed::{self, Issuer, Key};
 use ferrobridge_server::identity::store::MemoryStore;
-use ferrobridge_server::identity::visit::{Issuer, VisitKey};
+use ferrobridge_server::identity::visit::VisitRecord;
 use ferrobridge_server::inbound::store::InboxStore;
 use ferrobridge_server::sources::Routes;
 use ferrobridge_server::terminology::Translator;
@@ -289,9 +290,8 @@ impl Hospital {
             application: "ADT",
             facility: "NORTHLAB",
         };
-        let visit = store
-            .visit_of(&VisitKey::of(store, sender, "VISIT-1"))
-            .await?;
+        let key = Key::of::<VisitRecord>(store, sender, "VISIT-1");
+        let visit = placed::read::<VisitRecord>(store, &key).await?;
         let id = visit
             .and_then(|visit| visit.record.encounter)
             .ok_or("a stored visit")?;
