@@ -128,6 +128,32 @@ mappings:
           - path: "careflow_step/value"
             value: "Dose administration aborted"
 
+  # NOTE: R4 immunization-subpotent-reason `partial`: "the full volume of the dose was not
+  # administered to the patient"; event-status has no code for a dose given in part.
+  - name: "stepInPartOut"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0158"
+    manual:
+      - name: "partialDose"
+        fhir:
+          - path: "status"
+            value: "completed"
+          - path: "isSubpotent"
+            value: "true"
+          - path: "subpotentReason.coding.system"
+            value: "http://terminology.hl7.org/CodeSystem/immunization-subpotent-reason"
+          - path: "subpotentReason.coding.code"
+            value: "partial"
+          - path: "subpotentReason.coding.display"
+            value: "Partial Dose"
+
   - name: "occurrence"
     with:
       fhir: "$resource.occurrence.as(DateTime)"
@@ -198,6 +224,7 @@ mappings:
   # NOTE: HL7 v2.5.1 §4.14.7.9: RXA-9 holds notes from the provider; the archetype's Comment is
   # "additional narrative about the activity", so a history record says so there, with its code.
   - name: "source"
+    unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.reportOrigin"
       openehr: "$archetype/description[at0017]/items[at0024]"
@@ -210,6 +237,42 @@ mappings:
     fhirCondition:
       targetRoot: "$resource"
       targetAttribute: "reportOrigin"
+      operator: "empty"
+
+  # The way in stores a source with its code and a note as a text, so the code tells them apart.
+  - name: "sourceOut"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.reportOrigin"
+      openehr: "$archetype/description[at0017]/items[at0024]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "description[at0017]/items[at0024]/value/defining_code/code_string"
+      operator: "not empty"
+
+  - name: "toldFromHistory"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "description[at0017]/items[at0024]/value/defining_code/code_string"
+      operator: "not empty"
+    manual:
+      - name: "notThePrimarySource"
+        fhir:
+          - path: "primarySource"
+            value: "false"
+
+  - name: "noteOut"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.note.text"
+      openehr: "$archetype/description[at0017]/items[at0024]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "description[at0017]/items[at0024]/value/defining_code/code_string"
       operator: "empty"
 
   - name: "performer"

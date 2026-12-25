@@ -122,7 +122,9 @@ impl Run<'_> {
             documents.push((resource, document));
         }
         patient::refer(&mut documents);
-        dose::settle(&mut documents);
+        for full_url in dose::settle(&mut documents) {
+            self.outcomes.push(Outcome::AmountNotKnown { full_url });
+        }
         let mut entries: Vec<(&Resource, Value)> = Vec::new();
         let mut envelope = None;
         for (resource, mut document) in documents {

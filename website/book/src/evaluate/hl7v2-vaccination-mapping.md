@@ -26,6 +26,7 @@ published archetypes of the openEHR Clinical Knowledge Manager.
 | In the message | The step of the action |
 |---|---|
 | Given (RXA-20 `CP`, or empty) | Dose administered |
+| No vaccine (the vaccine code 998 of HL7 table 0292) | Dose administration omitted |
 | Given in part (`PA`) | Dose administration aborted: "started but was subsequently aborted" |
 | Refused (`RE`), not given (`NA`), or any reason in RXA-18 | Dose administration omitted: "withheld and not given" |
 
@@ -38,13 +39,13 @@ patient, and never as one that was.
 |---|---|
 | When (RXA-3) | The time of the action |
 | The vaccine (RXA-5) | Medication item |
-| The dose (RXA-6, RXA-7) | Dose; an amount without a unit is the Dose description, in the words of the message |
+| The dose (RXA-6, RXA-7) | Dose; an amount without a unit is the Dose description, in the words of the message. 999 without a unit means that the amount is not known, so no dose is stored |
 | The batch, its expiry and the maker (RXA-15, RXA-16, RXA-17) | Batch ID, Expiry and Manufacturer |
 | The route and the place on the body (RXR-1, RXR-2) | Route and Body site |
 | Who gave it (RXA-10) | A participation of the action, as `performer` |
 | Why it was not given (RXA-18) | Reason |
 | What it was given for (RXA-19) | Clinical indication |
-| A vaccination told from history, or a note (RXA-9) | Comment |
+| A vaccination told from history, or a note (RXA-9) | Comment: a source with its code, a note as a text. A note that stands beside a source is kept as text, with the whole RXA, in `feeder_audit/original_content` |
 | The order numbers (ORC-2, ORC-3) | The composition's `FEEDER_AUDIT` |
 
 A comment with a code of the CDC table `NIP001` says that the vaccination was

@@ -201,13 +201,54 @@ async fn an_observation_beside_a_vaccination_is_kept_word_for_word() -> Result<(
 #[tokio::test]
 async fn an_amount_without_a_unit_is_the_words_of_the_dose() -> Result<(), Box<dyn Error>> {
     let composition =
-        stored(&["RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|999"])
+        stored(&["RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|0.5"])
             .await?;
     let action = element(&composition, "openEHR-EHR-ACTION.medication.v1")?;
-    assert_eq!("999", text(action, "at0178", "/value/value")?);
+    assert_eq!("0.5", text(action, "at0178", "/value/value")?);
     assert!(
         element(action, "at0144").is_err(),
         "a number without a unit is no quantity: {action}"
+    );
+    Ok(())
+}
+
+/// The CDC guide for this message writes 999 for an amount that is not known.
+#[tokio::test]
+async fn an_amount_that_is_not_known_is_no_dose() -> Result<(), Box<dyn Error>> {
+    let composition =
+        stored(&["RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|999"])
+            .await?;
+    let action = element(&composition, "openEHR-EHR-ACTION.medication.v1")?;
+    for dose in ["at0144", "at0178"] {
+        assert!(element(action, dose).is_err(), "{dose}: {action}");
+    }
+    Ok(())
+}
+
+/// The action has one comment, and the source stands there, since it says that the dose was not
+/// given here.
+#[tokio::test]
+async fn a_note_beside_the_source_of_a_vaccination_is_kept_word_for_word()
+-> Result<(), Box<dyn Error>> {
+    let rxa = "RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|0.5|mL^mL^UCUM||01^Historical information^NIP001~^Left arm sore";
+    let (composition, ack) = answered(&[rxa]).await?;
+    let action = element(&composition, "openEHR-EHR-ACTION.medication.v1")?;
+    assert_eq!(
+        "01",
+        text(action, "at0024", "/value/defining_code/code_string")?
+    );
+    assert_eq!(
+        Some(rxa),
+        composition["feeder_audit"]["original_content"]["value"].as_str(),
+        "{composition}"
+    );
+    let told = segments(&ack, "ERR");
+    let [information] = told.as_slice() else {
+        return Err(format!("{} ERR: {ack}", told.len()).into());
+    };
+    assert!(
+        information.contains("RXA^1^9") && information.contains("|I|"),
+        "{information}"
     );
     Ok(())
 }
