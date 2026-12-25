@@ -103,7 +103,7 @@ fn composition_under(
         .expect("the fixture context compiled");
     let document: fhir_types::codec::Value =
         serde_json::from_value(resource.clone()).expect("the Condition reads as a document");
-    let composition = ferrobridge_server::facade::engine::inbound(
+    ferrobridge_server::facade::engine::inbound(
         loaded.program(),
         loaded.index(),
         &document,
@@ -115,9 +115,7 @@ fn composition_under(
     )
     .expect("the Condition maps")
     .into_value()
-    .into_value();
-    crate::conform::held(&composition);
-    composition
+    .into_value()
 }
 
 /// Creates `resource` over the stub CDR serving `composition`, and returns

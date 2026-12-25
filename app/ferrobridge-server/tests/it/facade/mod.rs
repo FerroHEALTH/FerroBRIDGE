@@ -177,6 +177,8 @@ impl Harness {
             "at0002",
             &serde_json::json!({ "_type": "DV_QUANTITY", "magnitude": 1.0, "units": REFUSED_UNITS }),
         );
+        // The case needs a stored value that the read refuses, and a template that admits it has none.
+        crate::conform::broken(&composition);
         composition
     }
 
@@ -214,9 +216,7 @@ impl Harness {
                 .expect("the test base issues identities"),
         )
         .expect("the synthetic Condition maps");
-        let composition = built.into_value().into_value();
-        crate::conform::held(&composition);
-        composition
+        built.into_value().into_value()
     }
 
     /// Returns the body of the last request the CDR received on `path`.

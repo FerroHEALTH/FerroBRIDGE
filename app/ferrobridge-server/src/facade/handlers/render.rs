@@ -566,6 +566,7 @@ pub(crate) const fn loss_kind(loss: &Loss) -> &'static str {
         Loss::UnmappedOccurrences { .. } => "unmapped-occurrences",
         Loss::InapplicableOccurrences { .. } => "inapplicable-occurrences",
         Loss::Absent { .. } => "absent",
+        Loss::AnotherSubject { .. } => "another-subject",
         Loss::Unread { .. } => "unread",
         Loss::NotStored => "not-stored",
         Loss::DisplayWarned { .. } => "display-warned",
@@ -584,25 +585,26 @@ fn located(warning: &Warning) -> String {
     )
 }
 
-/// Returns the ITS-REST URL of one composition version.
+/// Returns the ITS-REST URL of one composition version, below `base` whether
+/// or not it ends with a `/`.
 pub(crate) fn composition_url(
     base: &Url,
     ehr_id: &EhrId,
     version: &ObjectVersionId,
 ) -> Result<Url, Refused> {
-    base.join(&format!(
-        "ehr/{}/composition/{}",
-        ehr_id.as_str(),
-        version.value()
-    ))
-    .map_err(|error| {
-        Refused::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Issue::error(IssueType::Exception).diagnosing(format!(
-                "the composition URL could not be built from the configured CDR base: {error}"
-            )),
-        )
-    })
+    let mut url = base.clone();
+    url.path_segments_mut()
+        .map_err(|()| {
+            Refused::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Issue::error(IssueType::Exception).diagnosing(
+                    "the composition URL could not be built: the configured CDR base takes no path",
+                ),
+            )
+        })?
+        .pop_if_empty()
+        .extend(["ehr", ehr_id.as_str(), "composition", version.value()]);
+    Ok(url)
 }
 
 #[cfg(test)]
@@ -761,10 +763,15 @@ mod tests {
         let ehr = EhrId::new("bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f11").expect("a legal ehr_id");
         let version = ObjectVersionId::new("8849182c-82ad-4088-a07f-48ead4180515::ferroehr::2")
             .expect("a legal version id");
-        let built = composition_url(&base, &ehr, &version).expect("the URL builds");
-        assert_eq!(
-            "http://cdr.invalid/openehr/v1/ehr/bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f11/composition/8849182c-82ad-4088-a07f-48ead4180515::ferroehr::2",
-            built.as_str()
-        );
+        let slashless: url::Url = "http://cdr.invalid/openehr/v1"
+            .parse()
+            .expect("a legal base");
+        for base in [base, slashless] {
+            let built = composition_url(&base, &ehr, &version).expect("the URL builds");
+            assert_eq!(
+                "http://cdr.invalid/openehr/v1/ehr/bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f11/composition/8849182c-82ad-4088-a07f-48ead4180515::ferroehr::2",
+                built.as_str()
+            );
+        }
     }
 }

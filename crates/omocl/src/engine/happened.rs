@@ -21,6 +21,10 @@ use jiff::Timestamp;
 use jiff::ZonedDateTime;
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
+use openehr_mapping_core::subject;
+use openehr_mapping_core::subject::NoSubject;
+use openehr_mapping_core::subject::Subject;
+use openehr_rm::v1_2::model;
 use serde_json::Value;
 
 /// The identifier of the openEHR terminology.
@@ -35,7 +39,7 @@ pub(crate) fn left_out<'a>(
     nodes
         .filter_map(|node| Some((node.get("_type")?.as_str()?, node)))
         .find_map(|(class, node)| {
-            another(node).or_else(|| match class {
+            another(class, node).or_else(|| match class {
                 "ACTION" => unperformed(node),
                 "INTERVAL_EVENT" => summary(node, zone),
                 _ => None,
@@ -43,17 +47,16 @@ pub(crate) fn left_out<'a>(
         })
 }
 
-/// Returns the reason an entry about someone else writes no row.
-fn another(entry: &Value) -> Option<&'static str> {
-    let subject = entry.get("subject")?;
-    // NOTE: openEHR RM 1.1.0 ehr, ENTRY.subject: the class says whose entry it is, never an
-    // `external_ref`; a PARTY_RELATED of the relationship 0 (self) names the patient too.
-    let own = match subject.get("_type")?.as_str()? {
-        "PARTY_SELF" => true,
-        "PARTY_RELATED" => code(subject.get("relationship")) == Some("0"),
-        _ => false,
-    };
-    (!own).then_some("the entry is about someone other than the patient")
+/// Returns the reason an entry that is not about the patient writes no row.
+fn another(class: &str, entry: &Value) -> Option<&'static str> {
+    if !model::is_a(class, subject::ENTRY) {
+        return None;
+    }
+    match subject::of_entry(entry) {
+        Ok(Subject::Patient) => None,
+        Ok(Subject::Another) => Some("the entry is about someone other than the patient"),
+        Err(NoSubject) => Some("the entry does not say whom it is about"),
+    }
 }
 
 /// Returns the reason an `ACTION` in its state writes no row.

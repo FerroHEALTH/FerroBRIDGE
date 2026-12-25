@@ -326,12 +326,14 @@ struct Group {
     searches: &'static [&'static str],
 }
 
+mod another;
 mod consent;
 mod dose;
 mod endpoint;
 mod groups;
 mod party;
 mod queries;
+mod two_entries;
 mod versions;
 mod written;
 

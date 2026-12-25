@@ -227,7 +227,7 @@ fn composition_of(harness: &Harness, resource: &serde_json::Value) -> serde_json
         .expect("the reference context compiled");
     let document: fhir_types::codec::Value =
         serde_json::from_value(resource.clone()).expect("the Condition reads as a document");
-    let composition = ferrobridge_server::facade::engine::inbound(
+    ferrobridge_server::facade::engine::inbound(
         loaded.program(),
         loaded.index(),
         &document,
@@ -239,9 +239,7 @@ fn composition_of(harness: &Harness, resource: &serde_json::Value) -> serde_json
     )
     .expect("the Condition maps")
     .into_value()
-    .into_value();
-    crate::conform::held(&composition);
-    composition
+    .into_value()
 }
 
 /// Posts `resource` as a create over a CDR that answers with `stored`, and

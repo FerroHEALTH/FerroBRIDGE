@@ -9,9 +9,9 @@
 //! validator of `openehr-sdt`, which `FerroEHR` runs too. ITS-REST 1.1.0 answers
 //! content that fails it with `422` (`responses/422.yaml`).
 //!
-//! A case that builds a composition itself and mounts it as what the CDR holds
-//! never commits it, so [`held`] makes the same check there: a record no CDR can
-//! hold proves nothing about reading one.
+//! The engine makes that check too when it builds a composition. A record a case
+//! writes by hand and mounts as what the CDR holds passes neither, so [`held`]
+//! makes it there: a record no CDR can hold proves nothing about reading one.
 //!
 //! The templates are the ones the mapping set under test was compiled against, so
 //! nothing is compiled twice.
@@ -23,7 +23,7 @@
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ferrobridge_server::facade::programs::Programs;
 use openehr_mapping_core::index::WebTemplateIndex;
@@ -54,13 +54,7 @@ pub(crate) async fn checked(cdr: &MockServer, programs: &Programs) {
         .iter()
         .map(|loaded| Arc::clone(loaded.index()))
         .collect();
-    KNOWN
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .extend(templates.iter().map(|index| {
-            let id = index.web_template().template_id.clone();
-            (id, Arc::clone(index))
-        }));
+    templates.iter().cloned().for_each(knows);
     for (method, path) in [
         ("POST", "/ehr/[^/]+/composition$"),
         ("PUT", "/ehr/[^/]+/composition/[^/]+$"),
@@ -87,28 +81,57 @@ pub(crate) async fn checked(cdr: &MockServer, programs: &Programs) {
     }
 }
 
-/// The template of every mapping set a case of this process compiled, by its id.
-static KNOWN: Mutex<BTreeMap<String, Arc<WebTemplateIndex>>> = Mutex::new(BTreeMap::new());
+/// What a case of this process says of the records it mounts.
+struct Said {
+    /// The templates it knows, by their id.
+    templates: BTreeMap<String, Arc<WebTemplateIndex>>,
+    /// The templates of another system, which no file of this repository holds.
+    foreign: Vec<&'static str>,
+    /// The compositions that are broken on purpose.
+    broken: Vec<Value>,
+}
+
+/// What the case of this process said so far.
+static SAID: Mutex<Said> = Mutex::new(Said {
+    templates: BTreeMap::new(),
+    foreign: Vec::new(),
+    broken: Vec::new(),
+});
+
+/// Locks [`SAID`].
+fn said() -> MutexGuard<'static, Said> {
+    SAID.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Has [`held`] judge a composition of the template of `index`.
+pub(crate) fn knows(index: Arc<WebTemplateIndex>) {
+    let id = index.web_template().template_id.clone();
+    said().templates.insert(id, index);
+}
+
+/// Has [`held`] judge a composition of `template`, which another system made, by
+/// the reference model and the openEHR terminology alone.
+pub(crate) fn foreign(template: &'static str) {
+    said().foreign.push(template);
+}
+
+/// Has [`held`] pass over `composition`, which the case breaks on purpose to see
+/// its read refused.
+pub(crate) fn broken(composition: &Value) {
+    said().broken.push(composition.clone());
+}
 
 /// Fails the case unless a CDR can hold each composition in `value`, at any depth.
 ///
 /// # Panics
 ///
 /// Panics for a composition its template refuses, naming each path and reason,
-/// and for one of a template no mapping set of the case was compiled against.
+/// and for one of a template the case does not know.
 #[track_caller]
 pub(crate) fn held(value: &Value) {
     match value {
         Value::Object(_) if is_composition(value) => {
-            let index = known(named(value));
-            assert!(
-                index.is_some(),
-                "the stub CDR does not know the template {}",
-                named(value)
-            );
-            let refused = index
-                .map(|index| violations(value, index.web_template(), false))
-                .unwrap_or_default();
+            let refused = refusal(value);
             assert!(
                 refused.is_empty(),
                 "no CDR holds this composition: {refused:#?}"
@@ -120,13 +143,26 @@ pub(crate) fn held(value: &Value) {
     }
 }
 
-/// Returns the template `id` of a mapping set the case compiled.
-fn known(id: &str) -> Option<Arc<WebTemplateIndex>> {
-    KNOWN
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(id)
-        .cloned()
+/// Returns what a CDR refuses in `composition`, nothing for one that is broken on
+/// purpose.
+fn refusal(composition: &Value) -> Vec<(String, String)> {
+    let said = said();
+    let id = named(composition);
+    if said.broken.contains(composition) {
+        Vec::new()
+    } else if said.foreign.contains(&id) {
+        rm_instance::validate_rm_and_terminology(composition, "COMPOSITION")
+            .into_iter()
+            .map(|found| (found.path, found.message))
+            .collect()
+    } else if let Some(index) = said.templates.get(id) {
+        violations(composition, index.web_template(), false)
+    } else {
+        vec![(
+            id.to_owned(),
+            String::from("the case does not know this template"),
+        )]
+    }
 }
 
 /// Whether `value` is a composition; the root of a body may leave its class out.

@@ -50,6 +50,7 @@ const ALLERGY: &str = "openEHR-EHR-EVALUATION.adverse_reaction_risk.v2";
 /// A composition of another template, named "Consultation", holding
 /// `entries` under no section.
 fn consultation(entries: &[serde_json::Value]) -> Result<serde_json::Value, Box<dyn Error>> {
+    crate::conform::foreign("synthetic_consultation.v1");
     let mut whole = composition()?;
     whole["name"]["value"] = "Consultation".into();
     whole["archetype_node_id"] = "openEHR-EHR-COMPOSITION.encounter.v1".into();

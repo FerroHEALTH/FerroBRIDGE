@@ -49,6 +49,7 @@ use openehr_adl::artefact::ArchetypeRepository;
 use openehr_adl::assemble::parse_artefact;
 use openehr_adl::opt::create_opt;
 use openehr_adl::parse::Dialect;
+use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::template::TemplateSource;
 use wiremock::Mock;
 use wiremock::MockServer;
@@ -225,8 +226,10 @@ pub(crate) async fn summary_facade(
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
     crate::conform::checked(cdr, &compiled).await;
     programs::check_parties(&compiled, true)?;
+    let template = summary_template()?;
+    crate::conform::knows(Arc::new(WebTemplateIndex::build(&template)?));
     let summary = Summary::new(
-        &summary_template()?,
+        &template,
         Arc::new(packages),
         String::from("Synthetic operator"),
     )?;
