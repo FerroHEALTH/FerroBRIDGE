@@ -26,6 +26,7 @@ use crate::facade::outcome::Issue;
 use crate::hl7v2::document;
 use crate::hl7v2::number::{self, Why};
 use crate::hl7v2::origin::OtherSpecimen;
+use crate::hl7v2::times;
 
 /// How one parsed message settled.
 #[derive(Debug)]
@@ -94,6 +95,8 @@ pub enum Settled {
     /// The patient number of the message is missing, or is one its source does
     /// not take.
     PatientNumber(number::Refusal),
+    /// A time of the message names no zone, or a result is from after it.
+    Time(times::Fault),
     /// The patient is unknown and their registration is still on its way, so
     /// the message may be sent again.
     Registering,
@@ -201,12 +204,7 @@ pub struct Tally {
 pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
     match settled {
         Settled::Ingested(_) | Settled::Registered { .. } => (Code::Accept, Vec::new()),
-        Settled::NoIntake => one(
-            Code::Error,
-            None,
-            ErrorCode::Application,
-            String::from(NO_INTAKE),
-        ),
+        Settled::NoIntake => without_intake(None, NO_INTAKE),
         Settled::Refused(refused) => of_refusal(refused),
         Settled::Unmapped(error) => of_map_error(error),
         Settled::Facility(facility) => of_facility(facility),
@@ -253,6 +251,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::DocumentEvent(event) => other_event(event),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
         Settled::PatientNumber(refusal) => refused_number(refusal),
+        Settled::Time(fault) => of_times(fault),
         Settled::Registering => of_registration(None),
         Settled::RegistrationParked(reason) => of_registration(Some(reason)),
         Settled::Unidentified(unidentified) => one(
@@ -366,6 +365,8 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             },
             of_number(refusal.why).1,
         )),
+        Settled::Time(times::Fault::NoZone(_)) => Some(("time-zone-missing", NO_TIME_ZONE)),
+        Settled::Time(times::Fault::Ahead(_)) => Some(("result-time-after-message", RESULT_AHEAD)),
         Settled::NoIntake => Some(("patient-not-registered", NO_INTAKE)),
         Settled::Registering => Some(("patient-being-registered", REGISTERING)),
         Settled::RegistrationParked(_) => Some(("registration-parked", PARKED)),
@@ -425,8 +426,36 @@ const fn of_number(why: Why) -> (ErrorCode, &'static str) {
     }
 }
 
+/// What a person has to do about a time without a zone.
+const NO_TIME_ZONE: &str = "a time of the message names no time zone, and the source of this sender names none either: set its time_zone, such as Europe/Amsterdam, then send the message again";
+
+/// What a person has to do about a result from after its own message.
+const RESULT_AHEAD: &str = "a result is dated after the message that brings it: correct the clock of the device or the time_zone of the source, then send the message again";
+
+/// Returns the answer to a message whose times refuse it.
+// NOTE: HL7 v2.5.1 §2.9.2.2: without a zone the setting is missing and not the message's
+// content, so AR, and the sender keeps the message and sends it again.
+fn of_times(fault: &times::Fault) -> (Code, Vec<Error>) {
+    let (code, at, text) = match fault {
+        times::Fault::NoZone(at) => (Code::Reject, at, NO_TIME_ZONE),
+        times::Fault::Ahead(at) => (Code::Error, at, RESULT_AHEAD),
+    };
+    let error = Error {
+        location: Some(at.clone()),
+        code: ErrorCode::Application,
+        text: String::from(text),
+    };
+    (code, vec![error])
+}
+
 /// What a person has to do about a patient event nothing takes.
 const NO_INTAKE: &str = "the message registers a patient, and this receiver registers none: turn its inbound intake on ([inbound])";
+
+/// Returns the answer to a message that needs the inbound intake a face lacks,
+/// `at` naming the field it is about.
+fn without_intake(at: Option<(&str, usize)>, text: &str) -> (Code, Vec<Error>) {
+    one(Code::Error, at, ErrorCode::Application, String::from(text))
+}
 
 /// What a person has to do about a patient nobody knows.
 const UNKNOWN: &str = "the identity source knows no patient by this number: correct the number at the sender or register the patient, then send the message again";

@@ -4,6 +4,7 @@
 //! A value written through a row: the target steps, the assignment, the
 //! primitive, the complex element and the table translation.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
@@ -317,7 +318,13 @@ impl<'a> Run<'a> {
             self.code_system(text, leaf, at, reference);
             return Ok(());
         }
-        match convert::primitive(&target_type, text) {
+        let zoned = temporal && source_type != "TM" && target_type != "date";
+        let text = if zoned {
+            self.in_its_zone(text, at)
+        } else {
+            Cow::Borrowed(text)
+        };
+        match convert::primitive(&target_type, &text) {
             Ok(value) => self.write(leaf, Pending::Ready(value), at, reference, false),
             Err(error) => self.outcomes.push(Outcome::Unconvertible {
                 at: at.clone(),
@@ -326,6 +333,38 @@ impl<'a> Run<'a> {
             }),
         }
         Ok(())
+    }
+
+    /// Returns `text`, the v2 time stamp at `at`, with the offset it is read in,
+    /// recording a local time the clock was changed over.
+    fn in_its_zone<'t>(&mut self, text: &'t str, at: &Location) -> Cow<'t, str> {
+        let (completed, occurrence) = self.zones.complete(text);
+        let change = crate::map::ClockChange {
+            at: at.clone(),
+            occurrence,
+        };
+        if occurrence != crate::map::zone::Occurrence::Once && !self.clock_changes.contains(&change)
+        {
+            self.clock_changes.push(change);
+        }
+        completed
+    }
+
+    /// Returns the `dateTime` of `text`, the v2 time stamp at `at` which `row`
+    /// reads, counting one that is none.
+    pub(super) fn date_time(&mut self, text: &str, at: &Location, row: &RowRef) -> Option<Value> {
+        let text = self.in_its_zone(text, at);
+        match convert::primitive("dateTime", &text) {
+            Ok(time) => Some(time),
+            Err(error) => {
+                self.outcomes.push(Outcome::Unconvertible {
+                    at: at.clone(),
+                    row: row.clone(),
+                    error,
+                });
+                None
+            }
+        }
     }
 
     /// Writes `datum` into the complex element `leaf` through the data type

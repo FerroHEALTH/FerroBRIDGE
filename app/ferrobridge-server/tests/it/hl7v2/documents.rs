@@ -309,3 +309,15 @@ async fn a_letter_in_the_record_has_its_whole_text_its_file_its_author_and_its_t
     );
     running.stop().await
 }
+
+#[tokio::test]
+async fn a_letter_whose_times_name_no_zone_is_refused_and_not_stored_without_them()
+-> Result<(), Box<dyn Error>> {
+    let running = start(&[]).await?;
+    let message = String::from_utf8(mdm("|", &["OBX|1|TX|1^Findings^L||Seen today.||||||F"]))?
+        .replace("+0200", "");
+    let ack = running.send(message.as_bytes()).await?;
+    assert!(ack.contains("time_zone"), "the setting is named: {ack}");
+    assert_eq!(0, running.contributions().await);
+    running.stop().await
+}

@@ -25,7 +25,6 @@ use std::sync::Arc;
 
 use fhir_types::codec::Value;
 
-use crate::map::convert::primitive;
 use crate::map::encapsulated::{Encapsulated, plain};
 use crate::map::run::{Base, Kept, Pending, Run, Slot};
 use crate::map::{Outcome, RowRef};
@@ -87,18 +86,12 @@ const SENT: &str = "http://hl7.org/fhir/StructureDefinition/alternate-codes";
 /// One value to write: where it comes from, its row, its path and itself.
 type Write = (Location, &'static RowRef, Vec<&'static str>, Value);
 
-/// Returns when the document was written (TXA-6, at `at`).
+/// Returns the writes of `time`, when the document was written (TXA-6, at `at`).
 ///
 /// FHIR R4 `DocumentReference.date` is an instant. A day without a time stands in
 /// the extension the guide names for it, FHIR R6's own element, and never as an
 /// instant the message does not give.
-fn created(header: &Segment, at: &Location) -> Vec<Write> {
-    let Some(time) = header
-        .text(6)
-        .and_then(|text| primitive("dateTime", text).ok())
-    else {
-        return Vec::new();
-    };
+fn created(time: Value, at: &Location) -> Vec<Write> {
     if time.as_str().is_some_and(|time| time.contains('T')) {
         return vec![(at.clone(), &CREATED, vec!["date"], time)];
     }
@@ -280,14 +273,19 @@ impl Run<'_> {
             ));
         }
         writes.extend(self.kind(resource, header, &at(2)));
-        writes.extend(created(header, &at(6)));
+        let written = header
+            .text(6)
+            .and_then(|text| self.date_time(text, &at(6), &CREATED));
+        if let Some(time) = &written {
+            writes.extend(created(time.clone(), &at(6)));
+        }
         // NOTE: HL7 v2.5.1 §9.6.1.4: TXA-4 is when the documented activity was performed; a
         // document without one has the time it was created, TXA-6.
-        let performed = [4, 6].into_iter().find_map(|field| {
-            let time = primitive("dateTime", header.text(field)?).ok()?;
-            Some((at(field), time))
-        });
-        if let Some((at, time)) = performed {
+        let performed = header
+            .text(4)
+            .and_then(|text| self.date_time(text, &at(4), &TIME))
+            .map(|time| (at(4), time));
+        if let Some((at, time)) = performed.or_else(|| written.map(|time| (at(6), time))) {
             writes.push((at, &TIME, vec!["context", "period", "start"], time));
         }
         for (at, row, path, value) in writes {

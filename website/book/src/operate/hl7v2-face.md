@@ -91,6 +91,7 @@ read and committed. Its document:
 | `media_types` | `{}` | The media type of a file whose sender writes none, by what it writes in ED.2 and ED.3 joined by `^`: `{"AP^PDF": "application/pdf", "IM^JPEG": "image/jpeg"}`. A file with neither is refused |
 | `facility_identifier_issuer` | none | The `DV_IDENTIFIER.issuer` a facility's namespace id (HD.1) is written under, the issuer the CDR client's declared facilities name it by; unset, the identifier names no issuer, and a CDR that checks facilities refuses the commit |
 | `patient_number_system` | none | The identifier system of a patient number that names no assigning authority, one more domain of this source alone ([patient numbers without an authority](#patient-numbers-without-an-authority)); unset, a message with one is refused |
+| `time_zone` | none | The time zone of the senders, a name of the IANA database such as `Europe/Amsterdam`, never an offset ([times without a time zone](#times-without-a-time-zone)); unset, a message with a time that names no zone is refused and can be sent again |
 | `control_marks` | `[]` | The places this sender marks a quality control in, beside the standard's: each a `segment`, a `field`, a `component` (the first unless named) and the `value` that marks a control ([production messages alone](#production-messages-alone)) |
 | `log_outcomes` | `false` | Whether an `AE` or `AR` also logs the counted outcomes of the run, by kind, at debug level |
 
@@ -223,6 +224,36 @@ again from the device.
 **The bridge does not judge a number, so a mistyped number that belongs to
 somebody else puts the result in that person's record.** The check belongs at the
 device: scan the bar code of the wristband or the label.
+
+## Times without a time zone
+
+HL7 v2 lets a sender leave the time zone out of a time, and a stored time needs
+one. The bridge reads each time in the first of these that is there:
+
+1. the offset of the time itself, such as `20260925143000+0200`;
+2. the offset of MSH-7, which HL7 makes the default of the whole message (v2.4
+   §2.16.9.7);
+3. the `time_zone` of the source. Name a zone and not an offset, so that summer
+   and winter are both right.
+
+A date without a time needs no zone.
+
+**When the clock changes,** one hour of the night occurs twice or not at all. A
+time in the hour that occurs twice is read as the first of the two. A time in the
+hour that does not occur takes the offset from before the change. That is the rule
+of RFC 5545 §3.3.5, and the stored time shows the offset that was taken. The run
+counts each such time as `clock-change`.
+
+| A time of the message | Answer | In the failures queue |
+|---|---|---|
+| It names no zone, and neither does MSH-7 or the source | `AR` at that field, so the sender keeps the message. Set `time_zone` and let it send again | `time-zone-missing` |
+| OBX-14 or OBX-19 lies after MSH-7 | `AE` at that field. The clock of the device or the `time_zone` is wrong | `result-time-after-message` |
+
+A result is compared with MSH-7 to the coarser precision of the two, so one of the
+same minute passes when MSH-7 has no seconds.
+
+**The time of a result** is OBX-14, or the order's OBR-7. An analyser often leaves
+both empty. The result then takes the time of its analysis (OBX-19).
 
 ## Patient triggers and the inbound intake
 
@@ -509,7 +540,7 @@ The structure corrections built into the bridge:
 | `segment-msh-to-messageheader` | override | With both MSH-3 and MSH-24 valued, MSH-3 names the source and MSH-24 gives its endpoint; with one of them empty, the other runs as the guide writes it (#311) |
 | `segment-orc-to-diagnosticreport` | override | Writes ORC-2 into `basedOn.identifier` (R4 `Reference.identifier`), where the guide writes `basedOn(ServiceRequest)` with no map to fill it (#336) |
 | `segment-obr-to-diagnosticreport` | override | Runs the rows of OBR-2 and OBR-3 when the ORC of the same order does not value the number (HL7 v2.5.1 §4.5.3.3). The guide gates them on a narrative condition, which no machine evaluates, so a report without an ORC had no order number (#3052) |
-| `segment-obx-to-observation`, `segment-obx-component-to-observation` | override | Run the row of an OBX-5 of type `ST`, `FT` or `TX` into `valueString`. The guide puts a remark on markup beside its condition as a narrative condition, which no machine evaluates, so a result sent as text had no value (#3050) |
+| `segment-obx-to-observation`, `segment-obx-component-to-observation` | override | Run the row of an OBX-5 of type `ST`, `FT` or `TX` into `valueString`. The guide puts a remark on markup beside its condition as a narrative condition, which no machine evaluates, so a result sent as text had no value (#3050). Write OBX-19 into `effectiveDateTime` when neither OBX-14 nor OBR-7 is valued, so that a result of an analyser has a time (#3054) |
 | `segment-sch-to-appointment` | override | Writes SCH-26 and SCH-27 into `basedOn[1].identifier` and `basedOn[2].identifier` for the same reason (#336) |
 | `segment-pid-to-appointment` | override | Writes PID-2, PID-3 and PID-4 into the identifier of the Appointment's patient references, so the message keeps one Patient where the guide's `(Patient)` rows would create one per row (#336) |
 | `message-adt-a05-to-bundle`, `message-adt-a09-to-bundle` | override | Names the PD1 row `ADT_A05.PD1` and `ADT_A09.PD1`, where the guide names it `ADT_A01.PD1`, which leaves ADT_A05 and ADT_A09 with no message map (#332) |
