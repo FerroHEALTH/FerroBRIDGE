@@ -15,7 +15,9 @@
 use std::error::Error;
 use std::sync::Arc;
 
+use ferrobridge_operator_api::hl7v2::Acknowledgment;
 use ferrobridge_operator_api::sources::{Kind, Write};
+use ferrobridge_operator_api::trial::{Tried, Visit};
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::{Facade, Settings, programs};
@@ -25,7 +27,7 @@ use ferrobridge_server::identity::placed::{self, Issuer, Key};
 use ferrobridge_server::identity::store::MemoryStore;
 use ferrobridge_server::identity::visit::VisitRecord;
 use ferrobridge_server::inbound::store::InboxStore;
-use ferrobridge_server::sources::Routes;
+use ferrobridge_server::sources::{Routes, Source};
 use ferrobridge_server::terminology::Translator;
 use ferrobridge_testkit::containers;
 use serde_json::{Value, json};
@@ -54,6 +56,8 @@ struct Hospital {
     serving: Serving,
     /// The facade over the CDR, which reads a visit back as FHIR.
     facade: Arc<Facade>,
+    /// The source its messages come from.
+    source: Arc<Source>,
 }
 
 /// One ADT message about the visit `VISIT-1`, its times on 25 September 2026.
@@ -73,6 +77,47 @@ struct Adt<'a> {
     patient: &'a str,
     /// PID-29 and PID-30, the death.
     died: &'a str,
+}
+
+impl Adt<'_> {
+    /// Returns the message.
+    fn written(self) -> String {
+        let Adt {
+            event,
+            control,
+            recorded,
+            place,
+            admitted,
+            patient,
+            died,
+        } = self;
+        let died = if died.is_empty() {
+            String::new()
+        } else {
+            format!("{}{died}", "|".repeat(21))
+        };
+        let structure = match event {
+            "A03" => "ADT_A03",
+            "A02" => "ADT_A02",
+            "A11" | "A12" => "ADT_A09",
+            _ => "ADT_A01",
+        };
+        let numbered = format!("{}VISIT-1", "|".repeat(16));
+        let start = if admitted.is_empty() {
+            String::new()
+        } else {
+            format!("{}{admitted}", "|".repeat(25))
+        };
+        [
+            format!(
+                "MSH|^~\\&|ADT|NORTHLAB|EHR|SOUTHCLINIC|20260925{recorded}+0200||ADT^{event}^{structure}|{control}|P|2.5.1"
+            ),
+            format!("EVN||20260925{recorded}+0200"),
+            format!("PID|1||{patient}^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M{died}"),
+            format!("PV1|1|I|{place}{numbered}{start}"),
+        ]
+        .join("\r")
+    }
 }
 
 /// The admission every case starts from.
@@ -122,6 +167,12 @@ impl Hospital {
         let mut document = lane.source().clone();
         document["profiles"] =
             json!({"Encounter": ferrobridge_server::hl7v2::visit::stored::PROFILE});
+        let source = Source::fixed(&Write {
+            name: String::from("northlab-adt"),
+            kind: Kind::Mllp,
+            enabled: true,
+            document: document.clone(),
+        })?;
         let secrets = tempfile::tempdir()?;
         let sources = Arc::new(crate::inbound::store::sources(&store, secrets.path())?);
         crate::inbound::store::create(
@@ -144,47 +195,24 @@ impl Hospital {
             _answering: (pix, names),
             serving,
             facade,
+            source: Arc::new(source),
         }))
     }
 
     /// Sends `adt` and returns the code it is answered with and the answer.
     async fn send(&self, adt: Adt<'_>) -> Result<(String, String), Box<dyn Error>> {
-        let Adt {
-            event,
-            control,
-            recorded,
-            place,
-            admitted,
-            patient,
-            died,
-        } = adt;
-        let died = if died.is_empty() {
-            String::new()
-        } else {
-            format!("{}{died}", "|".repeat(21))
-        };
-        let structure = match event {
-            "A03" => "ADT_A03",
-            "A02" => "ADT_A02",
-            "A11" | "A12" => "ADT_A09",
-            _ => "ADT_A01",
-        };
-        let numbered = format!("{}VISIT-1", "|".repeat(16));
-        let start = if admitted.is_empty() {
-            String::new()
-        } else {
-            format!("{}{admitted}", "|".repeat(25))
-        };
-        let message = [
-            format!(
-                "MSH|^~\\&|ADT|NORTHLAB|EHR|SOUTHCLINIC|20260925{recorded}+0200||ADT^{event}^{structure}|{control}|P|2.5.1"
-            ),
-            format!("EVN||20260925{recorded}+0200"),
-            format!("PID|1||{patient}^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M{died}"),
-            format!("PV1|1|I|{place}{numbered}{start}"),
-        ]
-        .join("\r");
-        self.answered(message.as_bytes(), control).await
+        self.answered(adt.written().as_bytes(), adt.control).await
+    }
+
+    /// Tries `adt` as a message of its source.
+    async fn tried(&self, adt: Adt<'_>) -> Result<Tried, Box<dyn Error>> {
+        let message = adt.written();
+        let on_behalf = ihe_atna::user::OnBehalfOf::System;
+        Ok(self
+            .serving
+            .face
+            .try_message(&self.source, message.as_bytes(), &on_behalf)
+            .await?)
     }
 
     /// Sends `message` and returns its code and the whole answer.
@@ -572,6 +600,14 @@ async fn a_message_sent_again_moves_no_time_of_the_visit() -> Result<(), Box<dyn
     ] {
         accepted(&hospital.send(adt).await?);
     }
+    let trial = hospital.tried(told("A01", "ADT-5", "1700")).await?;
+    assert!(
+        trial
+            .losses
+            .iter()
+            .any(|loss| loss.what.starts_with("the visit has ended and stays so")),
+        "a trial says so too: {trial:?}"
+    );
     let again = hospital.send(told("A01", "ADT-5", "1700")).await?;
     accepted(&again);
     assert!(
@@ -598,5 +634,62 @@ async fn a_message_sent_again_moves_no_time_of_the_visit() -> Result<(), Box<dyn
     };
     let (code, ack) = hospital.send(back).await?;
     assert_eq!("AE", code, "{ack}");
+    hospital.serving.stop().await
+}
+
+#[tokio::test]
+async fn a_trial_says_what_a_message_would_do_to_its_visit_and_does_none_of_it()
+-> Result<(), Box<dyn Error>> {
+    let Some(hospital) = Hospital::open().await? else {
+        return Ok(());
+    };
+    let opened = hospital.tried(ADMITTED).await?;
+    assert!(opened.refused.is_none(), "{opened:?}");
+    assert_eq!(Some(Visit::Opened), opened.visit);
+    assert_eq!(1, opened.compositions.len(), "{opened:?}");
+    assert_eq!(0, hospital.compositions().await?.len());
+    accepted(&hospital.send(ADMITTED).await?);
+
+    let moved = Adt {
+        event: "A02",
+        control: "ADT-2",
+        recorded: "0915",
+        place: "WARD-2^ROOM-2^BED-2",
+        admitted: "",
+        ..ADMITTED
+    };
+    let changed = hospital.tried(moved).await?;
+    assert!(changed.refused.is_none(), "{changed:?}");
+    assert_eq!(Some(Visit::Changed), changed.visit);
+    let whole = changed.compositions.first().ok_or("the visit")?;
+    assert!(
+        whole.composition.get().contains("WARD-2"),
+        "the composition is the whole visit as it would stand"
+    );
+
+    let cancel = Adt {
+        event: "A11",
+        control: "ADT-3",
+        recorded: "0930",
+        ..ADMITTED
+    };
+    let another = Adt {
+        control: "ADT-9",
+        patient: "synthetic-subject-0002",
+        ..cancel
+    };
+    let refused = hospital.tried(another).await?.refused.ok_or("a refusal")?;
+    assert_eq!(Acknowledgment::Error, refused.code);
+    let (code, ack) = hospital.send(another).await?;
+    assert_eq!("AE", code, "{ack}");
+    let error = refused.errors.first().ok_or("an error")?;
+    assert!(ack.contains(&error.text), "{}: {ack}", error.text);
+
+    let withdrawn = hospital.tried(cancel).await?;
+    assert!(withdrawn.refused.is_none(), "{withdrawn:?}");
+    assert_eq!(Some(Visit::Withdrawn), withdrawn.visit);
+    assert!(withdrawn.compositions.is_empty(), "{withdrawn:?}");
+    assert_eq!("1", hospital.visit().await?.0, "the visit stands as it was");
+    accepted(&hospital.send(cancel).await?);
     hospital.serving.stop().await
 }
