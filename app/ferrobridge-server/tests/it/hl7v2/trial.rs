@@ -23,7 +23,7 @@ use crate::facade::ehr_body;
 use crate::support::PIX_PATH;
 
 /// Returns the first source of `lane`, served when `enabled` holds.
-fn source(lane: &Lane, enabled: bool) -> Result<Arc<Source>, Box<dyn Error>> {
+pub(super) fn source(lane: &Lane, enabled: bool) -> Result<Arc<Source>, Box<dyn Error>> {
     let document = lane.sources.first().ok_or("a source")?.clone();
     Ok(Arc::new(Source::fixed(&Write {
         name: String::from("northlab"),
@@ -288,5 +288,103 @@ async fn no_value_of_a_tried_message_reaches_a_log_line_or_a_debug_output()
     ] {
         assert!(!text.contains(value), "nothing carries {value}");
     }
+    running.stop().await
+}
+
+/// Returns `ack` with the escapes of its ERR texts undone (HL7 v2.5.1 §2.7.1).
+fn unescaped(ack: &str) -> String {
+    [
+        ("\\F\\", "|"),
+        ("\\S\\", "^"),
+        ("\\T\\", "&"),
+        ("\\R\\", "~"),
+        ("\\E\\", "\\"),
+    ]
+    .iter()
+    .fold(ack.to_owned(), |text, (escape, sign)| {
+        text.replace(escape, sign)
+    })
+}
+
+/// Tries `message` on `running`, then delivers it, and holds the two refusals
+/// to one code, one count of errors and the same words.
+pub(super) async fn refused_alike(
+    running: &Running,
+    source: &Arc<Source>,
+    message: &[u8],
+) -> Result<Tried, Box<dyn Error>> {
+    let found = tried(running, source, message).await?;
+    untouched(running).await;
+    let refused = found.refused.as_ref().ok_or("the trial refuses it")?;
+    let ack = running.send(message).await?;
+    let code = match refused.code {
+        Acknowledgment::Error => "MSA|AE|",
+        Acknowledgment::Reject => "MSA|AR|",
+    };
+    assert!(
+        segments(&ack, "MSA")
+            .iter()
+            .all(|msa| msa.starts_with(code)),
+        "{ack}"
+    );
+    assert_eq!(refused.errors.len(), segments(&ack, "ERR").len(), "{ack}");
+    let said = unescaped(&ack);
+    for error in &refused.errors {
+        assert!(
+            said.contains(&error.text),
+            "the delivery says {}: {ack}",
+            error.text
+        );
+    }
+    assert_eq!(0, running.contributions().await, "neither stores anything");
+    Ok(found)
+}
+
+#[tokio::test]
+async fn a_message_refused_on_delivery_is_refused_in_the_trial_in_the_same_words()
+-> Result<(), Box<dyn Error>> {
+    let original = String::from_utf8(oru_r01(CONTROL_ID))?;
+    let edited = |from: &str, to: &str| {
+        assert!(original.contains(from), "the fixture has {from}");
+        original.replacen(from, to, 1).into_bytes()
+    };
+    let lost = "OBX|2|NM|2345-7^Glucose^LN||6.1|mmol/L|||||R|||20260925130000+0200\r";
+    for (claim, message) in [
+        (true, edited("|P|2.5.1", "|T|2.5.1")),
+        (true, edited("&2.999.1&ISO", "&2.999.88&ISO")),
+        (true, edited("&2.999.1&ISO", "SOUTHHOSP")),
+        (true, format!("{original}{lost}").into_bytes()),
+        (false, original.clone().into_bytes()),
+    ] {
+        let lane = face_settings(claim);
+        let northlab = source(&lane, true)?;
+        let running = start(lane).await?;
+        refused_alike(&running, &northlab, &message).await?;
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_template_the_cdr_holds_in_another_form_refuses_a_trial_and_a_delivery_alike()
+-> Result<(), Box<dyn Error>> {
+    let lane = face_settings(true);
+    let northlab = source(&lane, true)?;
+    let running = start(lane).await?;
+    running.hold_templates().await?;
+    let found = refused_alike(&running, &northlab, &oru_r01(CONTROL_ID)).await?;
+    let refused = found.refused.as_ref().ok_or("a refusal")?;
+    assert_eq!(
+        Acknowledgment::Reject,
+        refused.code,
+        "AR, so the sender keeps the message until the CDR serves the template"
+    );
+    assert!(
+        refused
+            .errors
+            .iter()
+            .any(|error| error.text.contains("ferrobridge.diagnose.v1")),
+        "the template is named: {refused:?}"
+    );
     running.stop().await
 }

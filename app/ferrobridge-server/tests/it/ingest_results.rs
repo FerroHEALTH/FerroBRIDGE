@@ -298,3 +298,27 @@ async fn a_message_refused_for_a_lost_result_leaves_no_patient_number() -> Resul
     assert_eq!(1, facade.store().numbers_of(CONTAINER).await?.len());
     Ok(())
 }
+
+#[tokio::test]
+async fn a_trial_refuses_a_lost_result_in_the_words_of_the_delivery() -> Result<(), Box<dyn Error>>
+{
+    // The report refers to the first result alone, so the second reaches no composition.
+    let bundle = bundle(&[2], &[result(5.4, &json!({})), result(6.1, &json!({}))]);
+    let delivered = refused(&bundle, true).await?;
+
+    let (cdr, facade) = laboratory().await?;
+    let entries = BundleReferences::new(entries_of(&bundle), &NoReferenceSource);
+    let trial = facade
+        .ingest(client(&cdr))
+        .with_references(&entries)
+        .try_bundle(&bundle, UnmappedEntries::SkipAndCount, &message())
+        .await;
+    let tried = trial.refused.ok_or("the trial refuses it too")?;
+    assert_eq!(
+        (delivered.status(), format!("{:?}", delivered.issues())),
+        (tried.status(), format!("{:?}", tried.issues()))
+    );
+    assert_eq!(1, trial.entries.len(), "what did map is still shown");
+    assert_eq!(0, contributions(&cdr).await, "nothing is stored");
+    Ok(())
+}
