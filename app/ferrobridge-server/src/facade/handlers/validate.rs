@@ -37,8 +37,11 @@ use crate::facade::handlers::write;
 use crate::facade::ingest::meaning;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
+use crate::facade::party;
+use crate::facade::programs::Loaded;
 use crate::facade::reply;
 use crate::facade::reply::Refusal;
+use crate::facade::request::Inbound;
 use crate::identity::PersonId;
 use crate::identity::ehr::Policy;
 use crate::terminology::Direction;
@@ -62,6 +65,12 @@ pub(crate) async fn validate(
         headers,
         uri,
     } = cx;
+    if let Some(loaded) = facade.programs().party(resource_type) {
+        facade.programs().ready(loaded).map_err(Refusal::from)?;
+        crate::facade::handlers::guard(headers, uri, crate::facade::handlers::Body::Present)?;
+        let inbound = crate::facade::handlers::read::parse(body, resource_type)?;
+        return party_of(cx, operator, loaded, &inbound).await;
+    }
     let inbound = crate::facade::handlers::inbound(facade, resource_type, (headers, uri), body)?;
     let program = &write::select_program(facade, &inbound, headers)?;
     let link = &facade.settings().subject;
@@ -158,6 +167,42 @@ pub(crate) async fn validate(
             .chain(built.warnings().iter().map(of_warning))
             .chain(meaning::details(&missing).map(|warning| of_warning(&warning)))
             .chain(resolved.skipped().iter().map(unresolved))
+            .collect(),
+        ..OperationOutcome::default()
+    };
+    Ok(reply::built(StatusCode::OK, &outcome, &[]))
+}
+
+/// Answers `$validate` of a party resource: the party the create builds, and
+/// the elements it has no place for, which refuse the create.
+async fn party_of(
+    cx: Context<'_>,
+    operator: Option<&str>,
+    loaded: &Loaded,
+    inbound: &Inbound,
+) -> Result<axum::response::Response, Refusal> {
+    let resource_type = loaded.program().resource().as_str();
+    if operator.is_none_or(|scope| !cx.access.has_scope(scope)) {
+        party::admit(cx.access, Permission::Create, resource_type, None)?;
+    }
+    let document = inbound.document();
+    let built = party::write::build(cx.facade, loaded, document).await?;
+    let missing = party::write::missing(cx.facade, loaded, document, &built).await?;
+    let changed: Vec<Issue> = meaning::changed(&missing).collect();
+    if !changed.is_empty() {
+        return Ok(reply::issues(StatusCode::OK, &changed, &[]));
+    }
+    let template_id = loaded.program().template().id();
+    let would = Issue::information(IssueType::Informational)
+        .diagnosing(format!(
+            "the resource maps to a party of {} that this server would commit",
+            template_id.as_str()
+        ))
+        .detailing(VALIDATOR);
+    let outcome = OperationOutcome {
+        issue: std::iter::once(would.build())
+            .chain(built.warnings().iter().map(of_warning))
+            .chain(meaning::details(&missing).map(|warning| of_warning(&warning)))
             .collect(),
         ..OperationOutcome::default()
     };

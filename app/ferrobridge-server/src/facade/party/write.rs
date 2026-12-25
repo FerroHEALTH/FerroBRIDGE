@@ -16,7 +16,9 @@
 //! missing-`If-Match` rule: our own design.
 
 use ferrohealth_smart::scope::Permission;
+use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::lens::party_ref::NAMESPACE;
+use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::traverse::error::EngineError;
 use http::HeaderMap;
 use http::StatusCode;
@@ -39,6 +41,7 @@ use crate::facade::handlers::Body;
 use crate::facade::handlers::read::parse;
 use crate::facade::handlers::write::same_id;
 use crate::facade::ingest::Refused;
+use crate::facade::ingest::meaning;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::party;
@@ -198,7 +201,8 @@ async fn delete_version(
 }
 
 /// Reads `body` as a `resource_type`, the id `id` names for an update, and
-/// builds the party it describes, refused while it names a bound party,
+/// builds the party it describes, refused while it names a bound party and when
+/// an element that changes what it says has no place in it ([`meaning`]),
 /// with the pseudonym of a `Patient` asked through `client`.
 async fn prepared(
     call: Call<'_>,
@@ -211,6 +215,9 @@ async fn prepared(
         same_id(&inbound, id)?;
     }
     let built = build(call.cx.facade, call.loaded, inbound.document()).await?;
+    let missing = missing(call.cx.facade, call.loaded, inbound.document(), &built).await?;
+    meaning::kept(&missing)?;
+    let built = built.into_value();
     party::unbound(call.cx.facade, resource_type, built.value())?;
     let person = party::provision::pseudonym(
         call.cx.facade,
@@ -223,11 +230,11 @@ async fn prepared(
 }
 
 /// Maps one inbound resource to its party.
-async fn build(
+pub(crate) async fn build(
     facade: &Facade,
     loaded: &Loaded,
     document: &fhir_types::codec::Value,
-) -> Result<CanonicalParty, Refusal> {
+) -> Result<Outcome<CanonicalParty>, Refusal> {
     party::ehds::typed_identifiers(loaded, document)?;
     facade
         .translator()
@@ -241,7 +248,19 @@ async fn build(
             )
         })
         .await
-        .map(fhirconnect::engine::outcome::Outcome::into_value)
+        .map_err(|error| Refusal::from(crate::facade::ingest::refusal::engine_refusal(&error)))
+}
+
+/// Returns each element of `document` that `built` does not hold.
+pub(crate) async fn missing(
+    facade: &Facade,
+    loaded: &Loaded,
+    document: &fhir_types::codec::Value,
+    built: &Outcome<CanonicalParty>,
+) -> Result<Vec<Missing>, Refusal> {
+    let lookups = (facade.translator(), facade.demographics());
+    meaning::not_kept_of_party(lookups, loaded, document, built)
+        .await
         .map_err(|error| Refusal::from(crate::facade::ingest::refusal::engine_refusal(&error)))
 }
 

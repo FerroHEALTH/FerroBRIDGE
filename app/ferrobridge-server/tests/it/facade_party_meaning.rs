@@ -1,0 +1,206 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A party resource that says something its party has no place for (#3250).
+//!
+//! FHIR R4 calls an element a modifier when "it cannot be safely ignored" and
+//! lets an application reject "instances that contain values outside those they
+//! support" (`conformance-rules.html` §2.1.0.4). A create and an update answer
+//! `422` with the element's name and write nothing, and `$validate` says the
+//! same. The set is the shipped `annex-x`, the CDR a stub that is never written
+//! to; every person is invented.
+
+use std::error::Error;
+use std::sync::Arc;
+
+use ferrobridge_server::cdr::CdrClient;
+use ferrobridge_server::cdr::config::CdrConfig;
+use ferrobridge_server::facade::Facade;
+use ferrobridge_server::facade::Settings;
+use ferrobridge_server::facade::programs;
+use ferrobridge_server::identity::ehr::Policy;
+use ferrobridge_server::identity::store::MemoryStore;
+use ferrobridge_server::identity::store::Store;
+use ferrobridge_server::mappings::shipped::Library;
+use ferrobridge_server::mappings::shipped::Shipped;
+use http::Method;
+use http::StatusCode;
+use serde_json::json;
+use wiremock::MockServer;
+
+use crate::facade_demographic_e2e::with_body;
+use crate::facade_e2e::app;
+use crate::facade_e2e::call;
+
+/// The id of a party an update names.
+const PARTY: &str = "8849182c-82ad-4088-a07f-48ead4180515";
+
+/// The facade over `annex-x` with its parties, and the CDR it would write to.
+async fn facade() -> Result<(Arc<Facade>, MockServer), Box<dyn Error>> {
+    let cdr = MockServer::start().await;
+    let client = CdrClient::new(&CdrConfig::new(cdr.uri().parse()?).with_demographic(true))?;
+    let set = Shipped::named("annex-x").ok_or("the set ships")?;
+    let sets = programs::read_sets(&[set], None)?;
+    let indexes = Library::of(&sets)?
+        .iter()
+        .map(|template| (template.id().to_owned(), Arc::clone(template.index())))
+        .collect();
+    let compiled = programs::compile_sets(&sets, &indexes)?;
+    programs::check_parties(&compiled, true)?;
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let (_pix, subject) = crate::support::per_identifier(&[]).await;
+    let settings = Settings {
+        base_url: String::from("http://ferrobridge.invalid/fhir"),
+        ehr_policy: Policy::Existing,
+        subject,
+        system_id: String::from("ferrobridge.test"),
+        language: String::from("en"),
+        territory: String::from("GB"),
+        ehr_status_system: None,
+        custodian: crate::facade::custodian(),
+    };
+    Ok((
+        Arc::new(Facade::new(compiled, store, client, settings)),
+        cdr,
+    ))
+}
+
+/// The body of a `resource_type` with a name, and `more` beside it.
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+fn party(resource_type: &str, more: &serde_json::Value) -> serde_json::Value {
+    let mut body = json!({
+        "resourceType": resource_type,
+        "identifier": [{"system": "urn:oid:2.999.1.1", "value": "SYN-0001"}],
+    });
+    body["name"] = match resource_type {
+        "Organization" => json!("Synthetic Hospital"),
+        _ => json!([{"use": "official", "family": "Wolderink", "given": ["Sanne"]}]),
+    };
+    if let (Some(body), Some(more)) = (body.as_object_mut(), more.as_object()) {
+        for (key, value) in more {
+            body.insert(key.clone(), value.clone());
+        }
+    }
+    body
+}
+
+/// The FHIRPath each error of `outcome` names.
+#[expect(clippy::disallowed_types, reason = "the wire assertions are JSON")]
+fn named(outcome: &serde_json::Value) -> Vec<String> {
+    outcome["issue"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|issue| issue["severity"] == "error")
+        .filter_map(|issue| issue["expression"][0].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_modifier_a_party_has_no_place_for_refuses_the_write_by_name()
+-> Result<(), Box<dyn Error>> {
+    let (facade, cdr) = facade().await?;
+    let cases = [
+        (
+            "Patient",
+            json!({"deceasedBoolean": true}),
+            "Patient.deceased",
+        ),
+        (
+            "Patient",
+            json!({"deceasedDateTime": "2026-12-01T10:30:00+01:00"}),
+            "Patient.deceased",
+        ),
+        ("Patient", json!({"active": false}), "Patient.active"),
+        (
+            "Patient",
+            json!({"link": [{"other": {"reference": "Patient/1"}, "type": "replaced-by"}]}),
+            "Patient.link[0]",
+        ),
+        (
+            "Patient",
+            json!({"name": [{"use": "maiden", "family": "Wolderink"}]}),
+            "Patient.name[0].use",
+        ),
+        (
+            "Patient",
+            json!({"address": [{"use": "old", "city": "Wisselstede"}]}),
+            "Patient.address[0].use",
+        ),
+        (
+            "Patient",
+            json!({"telecom": [{"use": "old", "system": "phone", "value": "555-0100"}]}),
+            "Patient.telecom[0].use",
+        ),
+        (
+            "Organization",
+            json!({"active": false}),
+            "Organization.active",
+        ),
+        (
+            "Practitioner",
+            json!({"name": [{"use": "old", "family": "Wolderink"}]}),
+            "Practitioner.name[0].use",
+        ),
+    ];
+    for (resource_type, more, path) in cases {
+        let body = party(resource_type, &more);
+        let created = with_body(Method::POST, &format!("/fhir/{resource_type}"), &body, None)?;
+        let created = call(app(&facade), created).await?;
+        assert_eq!(
+            (StatusCode::UNPROCESSABLE_ENTITY, vec![path.to_owned()]),
+            (created.0, named(&created.1)),
+            "{more}: {}",
+            created.1
+        );
+        let mut body = body;
+        body["id"] = json!(PARTY);
+        let at = format!("/fhir/{resource_type}/{PARTY}");
+        let updated = call(app(&facade), with_body(Method::PUT, &at, &body, None)?).await?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, updated.0, "{more}");
+        assert_eq!(vec![path.to_owned()], named(&updated.1), "{more}");
+        let at = format!("/fhir/{resource_type}/$validate");
+        let judged = call(app(&facade), with_body(Method::POST, &at, &body, None)?).await?;
+        assert_eq!(StatusCode::OK, judged.0, "{more}: {}", judged.1);
+        assert_eq!(
+            vec![path.to_owned()],
+            named(&judged.1),
+            "{more}: the dry run says what the write says"
+        );
+    }
+    let asked = cdr.received_requests().await.unwrap_or_default();
+    assert!(
+        asked.iter().all(|request| request.method == Method::GET),
+        "nothing is written: {asked:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn what_every_client_sends_refuses_nothing() -> Result<(), Box<dyn Error>> {
+    let (facade, _cdr) = facade().await?;
+    for (resource_type, more) in [
+        ("Patient", json!({"active": true, "deceasedBoolean": false})),
+        (
+            "Patient",
+            json!({
+                "telecom": [{"use": "mobile", "system": "phone", "value": "555-0100"}],
+                "address": [{"use": "home", "city": "Wisselstede"}],
+            }),
+        ),
+        ("Organization", json!({"active": true})),
+        ("Practitioner", json!({"active": true})),
+    ] {
+        let body = party(resource_type, &more);
+        let at = format!("/fhir/{resource_type}/$validate");
+        let judged = call(app(&facade), with_body(Method::POST, &at, &body, None)?).await?;
+        assert_eq!(StatusCode::OK, judged.0, "{more}: {}", judged.1);
+        assert_eq!(
+            Vec::<String>::new(),
+            named(&judged.1),
+            "{more}: {}",
+            judged.1
+        );
+    }
+    Ok(())
+}

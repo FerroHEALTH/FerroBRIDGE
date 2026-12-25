@@ -32,6 +32,7 @@ mod facade;
 mod facade_bound_e2e;
 mod facade_demographic_e2e;
 mod facade_e2e;
+mod facade_party_meaning;
 mod facade_party_search_e2e;
 mod facade_person_e2e;
 mod facade_professional_e2e;
