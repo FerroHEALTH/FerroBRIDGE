@@ -19,7 +19,7 @@ use super::{
 };
 
 /// An electrocardiogram result holding `items`.
-fn electrocardiogram_of(items: &[String]) -> String {
+pub(super) fn electrocardiogram_of(items: &[String]) -> String {
     composition(&observation(
         "openEHR-EHR-OBSERVATION.ecg_result.v1",
         "ECG result",
@@ -29,7 +29,7 @@ fn electrocardiogram_of(items: &[String]) -> String {
 }
 
 /// A quantity element `node` named `name`.
-fn quantity(node: &str, name: &str, magnitude: &str, units: &str) -> String {
+pub(super) fn quantity(node: &str, name: &str, magnitude: &str, units: &str) -> String {
     format!(
         r#"{{ "_type": "ELEMENT", "name": {{ "_type": "DV_TEXT", "value": "{name}" }}, "archetype_node_id": "{node}", "value": {{ "_type": "DV_QUANTITY", "magnitude": {magnitude}, "units": "{units}" }} }}"#
     )
@@ -62,7 +62,7 @@ fn an_ecg_that_only_a_device_has_read_is_no_final_report() -> Result<(), Box<dyn
                 "Device interpretation",
                 "Synthetic possible infarction.",
             ),
-            quantity("at0008", "QTc interval global", "520", "ms"),
+            text("at0090", "Comment", "Synthetic leads reversed, repeat."),
         ]),
         "urn:uuid:5b0c3f7e-0000-4000-8000-00000000f004",
     )?;
@@ -105,7 +105,7 @@ fn an_ecg_that_only_a_device_has_read_is_no_final_report() -> Result<(), Box<dyn
         report["text"]["div"]
             .as_str()
             .is_some_and(|text| text.contains("that this report does not show")),
-        "the reader is told of the QTc interval: {report}"
+        "the reader is told of the comment: {report}"
     );
     emit("eehrxf-test-report-ecg-device", &bundle.to_string())?;
     Ok(())
@@ -144,7 +144,7 @@ fn an_ecg_or_a_spirometry_nobody_has_judged_has_an_unknown_status() -> Result<()
     for (context, composition, identifier) in [
         (
             ECG_CONTEXT,
-            electrocardiogram_of(&[quantity("at0008", "QTc interval global", "520", "ms")]),
+            electrocardiogram_of(&[text("at0090", "Comment", "Synthetic comment.")]),
             "urn:uuid:5b0c3f7e-0000-4000-8000-00000000f006",
         ),
         (
@@ -236,7 +236,7 @@ fn a_record_of_two_events_is_refused() -> Result<(), Box<dyn Error>> {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn received_as(
+pub(super) fn received_as(
     context: &str,
     composition: &str,
     identifier: &str,
@@ -379,10 +379,10 @@ fn another_result_of_a_received_report_is_no_device_interpretation() -> Result<(
 fn what_a_report_only_tells_of_is_still_named_as_left_out() -> Result<(), Box<dyn Error>> {
     let named = left_out_of(
         ECG_CONTEXT,
-        &electrocardiogram_of(&[quantity("at0008", "QTc interval global", "520", "ms")]),
+        &electrocardiogram_of(&[text("at0090", "Comment", "Synthetic comment.")]),
     )?;
     assert!(
-        named.iter().any(|path| path.contains("at0008")),
+        named.iter().any(|path| path.contains("at0090")),
         "{named:#?}"
     );
     Ok(())

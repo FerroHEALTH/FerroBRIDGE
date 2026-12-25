@@ -4,7 +4,8 @@
 # as vendored in crates/eehrxf/templates/ckm/test-report) to an R4 DiagnosticReport: LOINC
 # 11524-6 as the report's code, the event's time as its effective time, the
 # conclusion as its conclusion, each ECG diagnosis as a conclusion code and
-# each device interpretation as an Observation among its results. The
+# each device interpretation, global value and finding as an Observation
+# among its results. The
 # archetype holds no status, so the report's follows from who has judged the
 # ECG. No specification governs these choices: our own design.
 grammar: FHIRConnect/v1.0.0
@@ -114,18 +115,7 @@ mappings:
           openehrCondition:
             targetRoot: "$archetype"
             targetAttributes:
-              - "data[at0001]/events[at0002]/data[at0005]/items[at0094]"
-              - "data[at0001]/events[at0002]/data[at0005]/items[at0013]"
-              - "data[at0001]/events[at0002]/data[at0005]/items[at0007]"
-              - "data[at0001]/events[at0002]/data[at0005]/items[at0008]"
-              - "data[at0001]/events[at0002]/data[at0005]/items[at0012]"
-              - "data[at0001]/events[at0002]/data[at0005]/items[at0014]"
-              - "data[at0001]/events[at0002]/data[at0005]/items[at0105]"
-              - "data[at0001]/events[at0002]/data[at0005]/items[at0020]"
-              - "data[at0001]/events[at0002]/data[at0005]/items[at0021]"
-              - "data[at0001]/events[at0002]/data[at0005]/items[at0022]"
               - "data[at0001]/events[at0002]/data[at0005]/items[at0027]"
-              - "data[at0001]/events[at0002]/data[at0005]/items[at0101]"
               - "data[at0001]/events[at0002]/data[at0005]/items[at0090]"
               - "data[at0001]/events[at0002]/data[at0005]/items[at0096]"
               - "data[at0001]/events[at0002]/state[at0077]/items[at0079]"
@@ -139,7 +129,28 @@ mappings:
                 - path: "status"
                   value: "additional"
                 - path: "div"
-                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The record holds more about this ECG, such as measurements, findings or remarks, that this report does not show.</p></div>"
+                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The record holds more about this ECG, such as values per lead, an axis in words or a remark, that this report does not show.</p></div>"
+
+        # An axis the record holds in words has no quantity to send.
+        - name: "axisInWords"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "$resource.text"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttributes:
+              - "data[at0001]/events[at0002]/data[at0005]/items[at0020]"
+              - "data[at0001]/events[at0002]/data[at0005]/items[at0021]"
+              - "data[at0001]/events[at0002]/data[at0005]/items[at0022]"
+            operator: "type"
+            criteria: "DV_TEXT"
+          manual:
+            - name: "more"
+              fhir:
+                - path: "status"
+                  value: "additional"
+                - path: "div"
+                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The record holds more about this ECG, such as values per lead, an axis in words or a remark, that this report does not show.</p></div>"
 
         - name: "conclusion"
           with:
@@ -249,3 +260,777 @@ mappings:
                         targetAttribute: "code.text"
                         operator: "one of"
                         criteria: "Device interpretation"
+
+        # NOTE: DICOM PS3.16 TID 3713 "ECG Global Measurements" and CID 3229 "ECG Axis Measurement" name these
+        # items with their MDC codes (ISO/IEEE 11073), 2:15876 for "QTc interval global"; R4 (mdc.html) writes a
+        # code as the partition times 65536 plus the term code. The archetype binds none.
+        - name: "atrialHeartRate"
+          with:
+            fhir: "result"
+            openehr: "data[at0005]/items[at0094]"
+          followedBy:
+            mappings:
+              - name: "observation"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Observation"
+                  mappings:
+                    - name: "standing"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "judged"
+                          fhir:
+                            - path: "status"
+                              value: "final"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "not empty"
+                        - name: "unjudged"
+                          fhir:
+                            - path: "status"
+                              value: "preliminary"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "empty"
+                    - name: "what"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "item"
+                          fhir:
+                            - path: "code.coding.system"
+                              value: "urn:iso:std:iso:11073:10101"
+                            - path: "code.coding.code"
+                              value: "147092"
+                            - path: "code.text"
+                              value: "Atrial heart rate"
+
+                    - name: "recorded"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "effective.as(DateTime)"
+                        openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                    - name: "value"
+                      with:
+                        fhir: "value.as(Quantity)"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "147092"
+
+        - name: "ventricularHeartRate"
+          with:
+            fhir: "result"
+            openehr: "data[at0005]/items[at0013]"
+          followedBy:
+            mappings:
+              - name: "observation"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Observation"
+                  mappings:
+                    - name: "standing"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "judged"
+                          fhir:
+                            - path: "status"
+                              value: "final"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "not empty"
+                        - name: "unjudged"
+                          fhir:
+                            - path: "status"
+                              value: "preliminary"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "empty"
+                    - name: "what"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "item"
+                          fhir:
+                            - path: "code.coding.system"
+                              value: "urn:iso:std:iso:11073:10101"
+                            - path: "code.coding.code"
+                              value: "147088"
+                            - path: "code.text"
+                              value: "Ventricular heart rate"
+
+                    - name: "recorded"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "effective.as(DateTime)"
+                        openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                    - name: "value"
+                      with:
+                        fhir: "value.as(Quantity)"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "147088"
+
+        - name: "prInterval"
+          with:
+            fhir: "result"
+            openehr: "data[at0005]/items[at0012]"
+          followedBy:
+            mappings:
+              - name: "observation"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Observation"
+                  mappings:
+                    - name: "standing"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "judged"
+                          fhir:
+                            - path: "status"
+                              value: "final"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "not empty"
+                        - name: "unjudged"
+                          fhir:
+                            - path: "status"
+                              value: "preliminary"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "empty"
+                    - name: "what"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "item"
+                          fhir:
+                            - path: "code.coding.system"
+                              value: "urn:iso:std:iso:11073:10101"
+                            - path: "code.coding.code"
+                              value: "146944"
+                            - path: "code.text"
+                              value: "PR interval global"
+
+                    - name: "recorded"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "effective.as(DateTime)"
+                        openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                    - name: "value"
+                      with:
+                        fhir: "value.as(Quantity)"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "146944"
+
+        - name: "qrsDuration"
+          with:
+            fhir: "result"
+            openehr: "data[at0005]/items[at0014]"
+          followedBy:
+            mappings:
+              - name: "observation"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Observation"
+                  mappings:
+                    - name: "standing"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "judged"
+                          fhir:
+                            - path: "status"
+                              value: "final"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "not empty"
+                        - name: "unjudged"
+                          fhir:
+                            - path: "status"
+                              value: "preliminary"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "empty"
+                    - name: "what"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "item"
+                          fhir:
+                            - path: "code.coding.system"
+                              value: "urn:iso:std:iso:11073:10101"
+                            - path: "code.coding.code"
+                              value: "147228"
+                            - path: "code.text"
+                              value: "QRS duration global"
+
+                    - name: "recorded"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "effective.as(DateTime)"
+                        openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                    - name: "value"
+                      with:
+                        fhir: "value.as(Quantity)"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "147228"
+
+        - name: "qtInterval"
+          with:
+            fhir: "result"
+            openehr: "data[at0005]/items[at0007]"
+          followedBy:
+            mappings:
+              - name: "observation"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Observation"
+                  mappings:
+                    - name: "standing"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "judged"
+                          fhir:
+                            - path: "status"
+                              value: "final"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "not empty"
+                        - name: "unjudged"
+                          fhir:
+                            - path: "status"
+                              value: "preliminary"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "empty"
+                    - name: "what"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "item"
+                          fhir:
+                            - path: "code.coding.system"
+                              value: "urn:iso:std:iso:11073:10101"
+                            - path: "code.coding.code"
+                              value: "147232"
+                            - path: "code.text"
+                              value: "QT interval global"
+
+                    - name: "recorded"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "effective.as(DateTime)"
+                        openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                    - name: "value"
+                      with:
+                        fhir: "value.as(Quantity)"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "147232"
+
+        - name: "qtcInterval"
+          with:
+            fhir: "result"
+            openehr: "data[at0005]/items[at0008]"
+          followedBy:
+            mappings:
+              - name: "observation"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Observation"
+                  mappings:
+                    - name: "standing"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "judged"
+                          fhir:
+                            - path: "status"
+                              value: "final"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "not empty"
+                        - name: "unjudged"
+                          fhir:
+                            - path: "status"
+                              value: "preliminary"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "empty"
+                    - name: "what"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "item"
+                          fhir:
+                            - path: "code.coding.system"
+                              value: "urn:iso:std:iso:11073:10101"
+                            - path: "code.coding.code"
+                              value: "146948"
+                            - path: "code.text"
+                              value: "QTc interval global"
+
+                    - name: "recorded"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "effective.as(DateTime)"
+                        openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                    - name: "value"
+                      with:
+                        fhir: "value.as(Quantity)"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "146948"
+
+                    - name: "algorithm"
+                      with:
+                        fhir: "method"
+                        openehr: "$archetype/protocol[at0003]/items[at0025]"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "146948"
+
+        - name: "rrInterval"
+          with:
+            fhir: "result"
+            openehr: "data[at0005]/items[at0105]"
+          followedBy:
+            mappings:
+              - name: "observation"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Observation"
+                  mappings:
+                    - name: "standing"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "judged"
+                          fhir:
+                            - path: "status"
+                              value: "final"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "not empty"
+                        - name: "unjudged"
+                          fhir:
+                            - path: "status"
+                              value: "preliminary"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "empty"
+                    - name: "what"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "item"
+                          fhir:
+                            - path: "code.coding.system"
+                              value: "urn:iso:std:iso:11073:10101"
+                            - path: "code.coding.code"
+                              value: "147240"
+                            - path: "code.text"
+                              value: "RR interval global"
+
+                    - name: "recorded"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "effective.as(DateTime)"
+                        openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                    - name: "value"
+                      with:
+                        fhir: "value.as(Quantity)"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "147240"
+
+        - name: "pAxis"
+          with:
+            fhir: "result"
+            openehr: "data[at0005]/items[at0020]"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "data[at0001]/events[at0002]/data[at0005]/items[at0020]"
+            operator: "type"
+            criteria: "DV_QUANTITY"
+          followedBy:
+            mappings:
+              - name: "observation"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Observation"
+                  mappings:
+                    - name: "standing"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "judged"
+                          fhir:
+                            - path: "status"
+                              value: "final"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "not empty"
+                        - name: "unjudged"
+                          fhir:
+                            - path: "status"
+                              value: "preliminary"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "empty"
+                    - name: "what"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "item"
+                          fhir:
+                            - path: "code.coding.system"
+                              value: "urn:iso:std:iso:11073:10101"
+                            - path: "code.coding.code"
+                              value: "147200"
+                            - path: "code.text"
+                              value: "P axis"
+
+                    - name: "recorded"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "effective.as(DateTime)"
+                        openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                    - name: "value"
+                      with:
+                        fhir: "value.as(Quantity)"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "147200"
+
+        - name: "qrsAxis"
+          with:
+            fhir: "result"
+            openehr: "data[at0005]/items[at0021]"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "data[at0001]/events[at0002]/data[at0005]/items[at0021]"
+            operator: "type"
+            criteria: "DV_QUANTITY"
+          followedBy:
+            mappings:
+              - name: "observation"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Observation"
+                  mappings:
+                    - name: "standing"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "judged"
+                          fhir:
+                            - path: "status"
+                              value: "final"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "not empty"
+                        - name: "unjudged"
+                          fhir:
+                            - path: "status"
+                              value: "preliminary"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "empty"
+                    - name: "what"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "item"
+                          fhir:
+                            - path: "code.coding.system"
+                              value: "urn:iso:std:iso:11073:10101"
+                            - path: "code.coding.code"
+                              value: "147204"
+                            - path: "code.text"
+                              value: "QRS axis"
+
+                    - name: "recorded"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "effective.as(DateTime)"
+                        openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                    - name: "value"
+                      with:
+                        fhir: "value.as(Quantity)"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "147204"
+
+        - name: "tAxis"
+          with:
+            fhir: "result"
+            openehr: "data[at0005]/items[at0022]"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "data[at0001]/events[at0002]/data[at0005]/items[at0022]"
+            operator: "type"
+            criteria: "DV_QUANTITY"
+          followedBy:
+            mappings:
+              - name: "observation"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Observation"
+                  mappings:
+                    - name: "standing"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "judged"
+                          fhir:
+                            - path: "status"
+                              value: "final"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "not empty"
+                        - name: "unjudged"
+                          fhir:
+                            - path: "status"
+                              value: "preliminary"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "empty"
+                    - name: "what"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "item"
+                          fhir:
+                            - path: "code.coding.system"
+                              value: "urn:iso:std:iso:11073:10101"
+                            - path: "code.coding.code"
+                              value: "147208"
+                            - path: "code.text"
+                              value: "T axis"
+
+                    - name: "recorded"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "effective.as(DateTime)"
+                        openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                    - name: "value"
+                      with:
+                        fhir: "value.as(Quantity)"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "one of"
+                        criteria: "147208"
+
+        # The archetype on at0101: "a significant finding in the ECG result"; the device has an element of its
+        # own, so a finding stands as the report does.
+        - name: "finding"
+          with:
+            fhir: "result"
+            openehr: "data[at0005]/items[at0101]"
+          followedBy:
+            mappings:
+              - name: "observation"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$reference"
+                reference:
+                  resourceType: "Observation"
+                  mappings:
+                    - name: "standing"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "judged"
+                          fhir:
+                            - path: "status"
+                              value: "final"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "not empty"
+                        - name: "unjudged"
+                          fhir:
+                            - path: "status"
+                              value: "preliminary"
+                          openehrCondition:
+                            targetRoot: "$archetype"
+                            targetAttributes:
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0089]"
+                              - "data[at0001]/events[at0002]/data[at0005]/items[at0081]"
+                            operator: "empty"
+                    - name: "what"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "item"
+                          fhir:
+                            - path: "code.text"
+                              value: "Finding"
+
+                    - name: "recorded"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "effective.as(DateTime)"
+                        openehr: "$archetype/data[at0001]/events[at0002]/time"
+
+                    - name: "value"
+                      with:
+                        fhir: "value.as(CodeableConcept)"
+                        openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.text"
+                        operator: "one of"
+                        criteria: "Finding"

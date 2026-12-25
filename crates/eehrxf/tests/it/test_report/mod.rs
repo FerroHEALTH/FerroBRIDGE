@@ -61,6 +61,7 @@ use serde_json::Value;
 use super::support::emit;
 
 mod judged;
+mod measured;
 
 /// The base the documents name their entries under, in the `example.org`
 /// domain RFC 6761 §6.5 reserves.
