@@ -13,7 +13,7 @@ mod display;
 mod dose_steps;
 pub(crate) mod hl7v2_document;
 pub(crate) mod hl7v2_laboratory;
-mod hl7v2_laboratory_out;
+pub(crate) mod hl7v2_laboratory_out;
 mod hl7v2_vaccination;
 mod hl7v2_visit;
 mod laboratory;
