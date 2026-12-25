@@ -208,6 +208,18 @@ expression: pretty(mapped.bundle())
         ],
         "referenceRange": [
           {
+            "high": {
+              "code": "mmol/L",
+              "system": "http://unitsofmeasure.org",
+              "unit": "mmol/L",
+              "value": 5.8
+            },
+            "low": {
+              "code": "mmol/L",
+              "system": "http://unitsofmeasure.org",
+              "unit": "mmol/L",
+              "value": 3.9
+            },
             "text": "3.9-5.8"
           }
         ],

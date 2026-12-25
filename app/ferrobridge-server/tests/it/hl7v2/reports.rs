@@ -70,10 +70,18 @@ async fn compositions(running: &Running) -> Result<Vec<Value>, Box<dyn Error>> {
         .collect())
 }
 
-/// What a report says of one test: its code, value, unit and range, which stands
-/// as the sender's text in the comment.
-// TODO(#3169): the two ends of a numeric range are the bounds of the value.
-type Analyte = (String, f64, String, String);
+/// What a report says of one test.
+#[derive(Debug, PartialEq)]
+struct Analyte {
+    /// Its code.
+    code: String,
+    /// Its value and unit.
+    value: (f64, String),
+    /// The two ends of its normal range.
+    range: (Option<f64>, Option<f64>),
+    /// Its comment.
+    comment: Option<String>,
+}
 
 /// Collects the objects below `node` whose archetype node id is `id`.
 fn nodes<'a>(node: &'a Value, id: &str, found: &mut Vec<&'a Value>) {
@@ -89,8 +97,7 @@ fn nodes<'a>(node: &'a Value, id: &str, found: &mut Vec<&'a Value>) {
     }
 }
 
-/// Every analyte of `composition`, refusing one without its code, value, unit
-/// or range.
+/// Every analyte of `composition`, refusing one without its code, value or unit.
 fn analytes(composition: &Value) -> Result<Vec<Analyte>, Box<dyn Error>> {
     let mut found = Vec::new();
     nodes(
@@ -101,28 +108,27 @@ fn analytes(composition: &Value) -> Result<Vec<Analyte>, Box<dyn Error>> {
     found
         .into_iter()
         .map(|analyte| {
-            let (mut names, mut values, mut ranges) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut names, mut values, mut comments) = (Vec::new(), Vec::new(), Vec::new());
             nodes(analyte, "at0024", &mut names);
             nodes(analyte, "at0001", &mut values);
-            nodes(analyte, "at0003", &mut ranges);
-            let ([name], [value], [range]) =
-                (names.as_slice(), values.as_slice(), ranges.as_slice())
-            else {
-                return Err(format!(
-                    "an analyte has one name, one result and one range: {analyte}"
-                )
-                .into());
+            nodes(analyte, "at0003", &mut comments);
+            let ([name], [value]) = (names.as_slice(), values.as_slice()) else {
+                return Err(format!("an analyte has one name and one result: {analyte}").into());
             };
             let word = |node: &Value, at: &str| node.pointer(at)?.as_str().map(String::from);
             let number = |at: &str| value.pointer(at).and_then(Value::as_f64);
-            Some((
-                word(name, "/value/defining_code/code_string"),
-                number("/value/magnitude"),
-                word(value, "/value/units"),
-                word(range, "/value/value"),
-            ))
-            .and_then(|(code, magnitude, units, range)| Some((code?, magnitude?, units?, range?)))
-            .ok_or_else(|| format!("an analyte lost a part: {analyte}").into())
+            word(name, "/value/defining_code/code_string")
+                .zip(number("/value/magnitude").zip(word(value, "/value/units")))
+                .map(|(code, value)| Analyte {
+                    code,
+                    value,
+                    range: (
+                        number("/value/normal_range/lower/magnitude"),
+                        number("/value/normal_range/upper/magnitude"),
+                    ),
+                    comment: comments.first().and_then(|node| word(node, "/value/value")),
+                })
+                .ok_or_else(|| format!("an analyte lost a part: {analyte}").into())
         })
         .collect()
 }
@@ -180,32 +186,36 @@ async fn two_orders_become_two_reports_each_with_its_own_results() -> Result<(),
         result("2222-2", "13.1", "g/dL", "12-16"),
         order("FILLED-2"),
         result("3333-3", "140", "mmol/L", "135-145"),
+        result("4444-4", "71", "mL/min", ">60"),
+        result("5555-5", "0.2", "mg/L", "see report"),
     ])
     .await?;
     let read = reports
         .iter()
         .map(|report| Ok((filler(report), analytes(report)?)))
         .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
-    let analyte = |code: &str, value, unit: &str, range: &str| {
-        (
-            String::from(code),
-            value,
-            String::from(unit),
-            String::from(range),
-        )
+    let analyte = |code: &str, value, unit: &str, range, comment: Option<&str>| Analyte {
+        code: String::from(code),
+        value: (value, String::from(unit)),
+        range,
+        comment: comment.map(String::from),
     };
     assert_eq!(
         vec![
             (
                 Some("FILLED-1"),
                 vec![
-                    analyte("1111-1", 5.4, "mmol/L", "3.5-5.6"),
-                    analyte("2222-2", 13.1, "g/dL", "12-16"),
+                    analyte("1111-1", 5.4, "mmol/L", (Some(3.5), Some(5.6)), None),
+                    analyte("2222-2", 13.1, "g/dL", (Some(12.0), Some(16.0)), None),
                 ]
             ),
             (
                 Some("FILLED-2"),
-                vec![analyte("3333-3", 140.0, "mmol/L", "135-145")]
+                vec![
+                    analyte("3333-3", 140.0, "mmol/L", (Some(135.0), Some(145.0)), None),
+                    analyte("4444-4", 71.0, "mL/min", (Some(60.0), None), Some(">60")),
+                    analyte("5555-5", 0.2, "mg/L", (None, None), Some("see report")),
+                ]
             ),
         ],
         read,
