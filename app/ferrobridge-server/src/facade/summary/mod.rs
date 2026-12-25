@@ -498,7 +498,7 @@ fn subject_of(
     match (id, identifier) {
         (Some(id), None) => Ok(Subject::Patient(id)),
         (Some(_), Some(_)) => Err(bad_request(
-            IssueType::Invalid,
+            IssueType::NotSupported,
             String::from("the path names the patient, so $summary takes no identifier beside it"),
         )),
         (None, None) => Err(bad_request(
