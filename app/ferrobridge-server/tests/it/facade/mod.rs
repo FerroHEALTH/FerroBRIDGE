@@ -214,7 +214,9 @@ impl Harness {
                 .expect("the test base issues identities"),
         )
         .expect("the synthetic Condition maps");
-        built.into_value().into_value()
+        let composition = built.into_value().into_value();
+        crate::conform::held(&composition);
+        composition
     }
 
     /// Returns the body of the last request the CDR received on `path`.

@@ -77,7 +77,7 @@ fn two_sites(harness: &Harness) -> serde_json::Value {
         .expect("the split context compiled");
     let document: fhir_types::codec::Value =
         serde_json::from_value(resource).expect("the Condition reads as a document");
-    ferrobridge_server::facade::engine::inbound(
+    let composition = ferrobridge_server::facade::engine::inbound(
         loaded.program(),
         loaded.index(),
         &document,
@@ -89,7 +89,9 @@ fn two_sites(harness: &Harness) -> serde_json::Value {
     )
     .expect("the Condition maps")
     .into_value()
-    .into_value()
+    .into_value();
+    crate::conform::held(&composition);
+    composition
 }
 
 /// Returns the first `bodySite.text` of each matched resource, in order.

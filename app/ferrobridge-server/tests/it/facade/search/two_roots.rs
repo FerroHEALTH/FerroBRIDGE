@@ -103,7 +103,7 @@ fn written(harness: &Harness, place: usize, code: &str) -> serde_json::Value {
         .expect("the fixture context compiled with two roots");
     let document: fhir_types::codec::Value =
         serde_json::from_value(coded(code)).expect("the synthetic Condition reads");
-    ferrobridge_server::facade::engine::inbound(
+    let composition = ferrobridge_server::facade::engine::inbound(
         loaded.program(),
         loaded.index(),
         &document,
@@ -115,7 +115,9 @@ fn written(harness: &Harness, place: usize, code: &str) -> serde_json::Value {
     )
     .expect("the synthetic Condition maps")
     .into_value()
-    .into_value()
+    .into_value();
+    crate::conform::held(&composition);
+    composition
 }
 
 /// Returns the section of `composition` whose archetype is `archetype`.

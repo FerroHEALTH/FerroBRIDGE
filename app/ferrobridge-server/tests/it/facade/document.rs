@@ -75,7 +75,7 @@ fn canonical(harness: &Harness) -> serde_json::Value {
         .expect("the fixture context compiled");
     let document: fhir_types::codec::Value =
         serde_json::from_value(composition()).expect("the Composition reads as a document");
-    ferrobridge_server::facade::engine::inbound(
+    let composition = ferrobridge_server::facade::engine::inbound(
         loaded.program(),
         loaded.index(),
         &document,
@@ -87,7 +87,9 @@ fn canonical(harness: &Harness) -> serde_json::Value {
     )
     .expect("the Composition maps")
     .into_value()
-    .into_value()
+    .into_value();
+    crate::conform::held(&composition);
+    composition
 }
 
 /// Creates the synthetic Composition over the stub CDR and returns its id.
