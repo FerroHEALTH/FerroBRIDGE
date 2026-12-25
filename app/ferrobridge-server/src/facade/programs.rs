@@ -328,7 +328,7 @@ impl Programs {
     }
 
     /// Whether a program maps `resource_type` and every program that maps it
-    /// only reads ([`Loaded::read_only`]).
+    /// only reads ([`fhirconnect::resolve::program::Program::read_only`]).
     #[must_use]
     pub fn read_only(&self, resource_type: &str) -> bool {
         let mut mapping = self

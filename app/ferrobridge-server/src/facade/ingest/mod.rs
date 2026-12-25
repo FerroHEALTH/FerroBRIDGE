@@ -763,7 +763,7 @@ impl<'a> Ingest<'a> {
 /// program, or more than one, answers; an ambiguous choice lists the
 /// candidates the `templateId` pin can name. A program whose template is held
 /// answers `503` ([`Programs::ready`]), and one that only reads
-/// ([`Loaded::read_only`]) answers `405`.
+/// ([`fhirconnect::resolve::program::Program::read_only`]) answers `405`.
 pub fn select<'p>(
     programs: &'p Programs,
     inbound: &Inbound,
