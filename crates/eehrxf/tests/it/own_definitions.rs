@@ -23,13 +23,10 @@ use fhir_types::r4::structure_definition::StructureDefinition;
 /// Where FerroBRIDGE's own definitions are served.
 const BASE: &str = "https://ferrobridge.eu/fhir/StructureDefinition/";
 
-/// Returns the text of each file one directory below `parent` whose name
-/// `wanted` accepts, by that name.
-fn files(
-    parent: &str,
-    wanted: impl Fn(&str) -> bool,
-) -> Result<BTreeMap<String, String>, Box<dyn Error>> {
-    let mut found = BTreeMap::new();
+/// Returns the stem and the text of each file with the extension `extension`
+/// one directory below `parent`.
+fn files(parent: &str, extension: &str) -> Result<Vec<(String, String)>, Box<dyn Error>> {
+    let mut found = Vec::new();
     for entry in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join(parent))? {
         let directory = entry?.path();
         if !directory.is_dir() {
@@ -37,37 +34,32 @@ fn files(
         }
         for file in std::fs::read_dir(&directory)? {
             let path = file?.path();
-            let name = path
-                .file_name()
-                .ok_or("a file name")?
-                .to_string_lossy()
-                .into_owned();
-            if wanted(&name) {
-                let text = std::fs::read_to_string(&path)?;
-                assert_eq!(
-                    None,
-                    found.insert(name.clone(), text),
-                    "{name} is there once"
-                );
+            if path.extension().is_some_and(|held| held == extension) {
+                let stem = path.file_stem().ok_or("a file name")?;
+                found.push((
+                    stem.to_string_lossy().into_owned(),
+                    std::fs::read_to_string(&path)?,
+                ));
             }
         }
     }
     Ok(found)
 }
 
-/// Returns the definitions the crate holds, by their id.
+/// Returns the definitions the crate holds, by their id, each there once.
 fn definitions() -> Result<BTreeMap<String, Value>, Box<dyn Error>> {
-    let named = |name: &str| name.starts_with("StructureDefinition-") && name.ends_with(".json");
-    let mut held = files("mappings", named)?;
-    held.extend(files("src", named)?);
-    held.into_iter()
-        .map(|(name, text)| {
-            let id = name
-                .trim_start_matches("StructureDefinition-")
-                .trim_end_matches(".json");
-            Ok((id.to_owned(), serde_json::from_str(&text)?))
-        })
-        .collect()
+    let mut held = BTreeMap::new();
+    for (stem, text) in files("mappings", "json")?
+        .into_iter()
+        .chain(files("src", "json")?)
+    {
+        let Some(id) = stem.strip_prefix("StructureDefinition-") else {
+            continue;
+        };
+        let before = held.insert(id.to_owned(), serde_json::from_str(&text)?);
+        assert_eq!(None, before, "{id} is served from one file");
+    }
+    Ok(held)
 }
 
 /// Returns the string member `name` of `value`.
@@ -78,7 +70,7 @@ fn text<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
 #[test]
 fn every_definition_a_shipped_mapping_names_is_in_the_crate() -> Result<(), Box<dyn Error>> {
     let mut named = BTreeSet::new();
-    for text in files("mappings", |name| name.ends_with(".yml"))?.values() {
+    for (_, text) in files("mappings", "yml")? {
         for rest in text.split(BASE).skip(1) {
             let id: String = rest
                 .chars()
