@@ -6,6 +6,7 @@
 //!
 //! Every message, person and code here is invented.
 
+use ferrobridge_hl7v2::map::encapsulated::MediaTypes;
 use ferrobridge_hl7v2::map::{MapError, Mapped, Outcome, map};
 use fhir_types::codec::Value;
 
@@ -29,6 +30,7 @@ async fn mapped(event: &str, segments: &[&str]) -> Result<Mapped, MapError> {
         &support::parsed(&fixtures::message(&bytes)),
         support::shipped(),
         Some(&client),
+        &MediaTypes::default(),
     )
     .await
 }
