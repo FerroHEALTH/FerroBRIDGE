@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
 [package]
-name = "laboratory-template"
-description = "Writes the operational template of a laboratory report over HL7 v2 from the vendored CKM archetypes"
+name = "hl7v2-templates"
+description = "Writes the operational templates of what comes in over HL7 v2 from the vendored CKM archetypes"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
