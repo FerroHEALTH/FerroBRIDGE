@@ -91,6 +91,8 @@ pub enum IssueType {
     MultipleMatches,
     /// The operation ran and a note is worth recording.
     Informational,
+    /// Information is held back under a rule of the server.
+    Suppressed,
 }
 
 impl IssueType {
@@ -117,6 +119,7 @@ impl IssueType {
             Self::Processing => "processing",
             Self::MultipleMatches => "multiple-matches",
             Self::Informational => "informational",
+            Self::Suppressed => "suppressed",
         }
     }
 }
