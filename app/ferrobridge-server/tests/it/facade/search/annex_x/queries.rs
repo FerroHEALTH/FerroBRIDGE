@@ -364,3 +364,44 @@ async fn a_search_reads_every_minor_version_of_the_template_the_cdr_holds()
     assert!(!bound.contains("v2.0.0"), "{bound}");
     Ok(())
 }
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_body_structure_is_only_read_and_no_write_of_it_is_offered() -> Result<(), Box<dyn Error>>
+{
+    let harness = annex_x().await?;
+    let group = groups()
+        .into_iter()
+        .find(|group| group.name == "EHDSBodyStructure")
+        .ok_or("the body structure group")?;
+    let mut resource = group.resource.clone();
+    resource["meta"] = serde_json::json!({ "profile": [group.profile] });
+    let (status, body) = super::super::super::call(
+        harness.app(),
+        http::Request::post("/fhir/BodyStructure")
+            .header(http::header::CONTENT_TYPE, "application/fhir+json")
+            .body(axum::body::Body::from(resource.to_string()))?,
+    )
+    .await?;
+    assert_eq!(StatusCode::METHOD_NOT_ALLOWED, status, "{body}");
+    assert_eq!(0, harness.received("POST", "/ehr").await, "nothing is sent");
+
+    let (status, statement) = get(&harness, "metadata").await?;
+    assert_eq!(StatusCode::OK, status, "{statement}");
+    let offered: Vec<&str> = statement["rest"][0]["resource"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|resource| resource["type"] == "BodyStructure")
+        .flat_map(|resource| resource["interaction"].as_array().into_iter().flatten())
+        .filter_map(|interaction| interaction["code"].as_str())
+        .collect();
+    assert!(offered.contains(&"read"), "{offered:?}");
+    for write in ["create", "update"] {
+        assert!(!offered.contains(&write), "{offered:?}");
+    }
+    Ok(())
+}

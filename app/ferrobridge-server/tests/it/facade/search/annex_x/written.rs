@@ -196,12 +196,14 @@ async fn written(facade: &Arc<Facade>, group: &Group) -> Result<Vec<String>, Box
         app_over(facade),
         Request::post(format!("/fhir/{posted}"))
             .header(header::CONTENT_TYPE, "application/fhir+json")
+            .header("Prefer", "return=OperationOutcome")
             .body(Body::from(resource.to_string()))?,
     )
     .await?;
     ensure(status == StatusCode::CREATED, || {
         format!("the create answered {status}: {created}")
     })?;
+    all_named(group, &created)?;
     let patient = format!(
         "Patient/{}",
         crate::support::pseudonym_of(PATIENT_SYSTEM, &number)
@@ -254,32 +256,53 @@ async fn written(facade: &Arc<Facade>, group: &Group) -> Result<Vec<String>, Box
             .find(|contained| contained["resourceType"] == group.resource_type)
             .ok_or("the fixture contains the type")?
     };
-    Comparison {
+    let lost = Comparison {
         facade,
         sent: &resource,
     }
     .lost(sent, &read, group.resource_type)
-    .await
+    .await?;
+    without_named(group, lost)
 }
 
-/// What the set does not keep yet, each with the issue that repairs it and
-/// the start of what the comparison says. The repair takes its line out.
-const NOT_KEPT: [(&str, &str); 4] = [
-    // TODO(#3163): a body structure on its own is stored or refused.
-    ("#3163", "EHDSBodyStructure: the create answered 422"),
-    // TODO(#3164): the identifiers come back whole.
-    (
-        "#3164",
-        "DiagnosticReport: DiagnosticReport.identifier[0].system ",
-    ),
-    (
-        "#3164",
-        "EHDSServiceRequest: ServiceRequest.specimen[0]->probe.collection.collector.identifier.system ",
-    ),
-    (
-        "#3164",
-        "EHDSServiceRequest: ServiceRequest.specimen[0]->probe.collection.collector.identifier.value ",
-    ),
+/// Checks that `outcome`, the answer to the create, names each element of `group`
+/// in [`NAMED`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn all_named(group: &Group, outcome: &serde_json::Value) -> Result<(), Box<dyn Error>> {
+    for (_, path) in NAMED.iter().filter(|(name, _)| *name == group.name) {
+        let named = outcome["issue"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|issue| issue["expression"][0].as_str() == Some(path));
+        ensure(named, || {
+            format!("the create does not name {path}: {outcome}")
+        })?;
+    }
+    Ok(())
+}
+
+/// Returns `lost` without what [`NAMED`] lists for `group`, each line of which has
+/// to be a loss.
+fn without_named(group: &Group, mut lost: Vec<String>) -> Result<Vec<String>, Box<dyn Error>> {
+    for (_, path) in NAMED.iter().filter(|(name, _)| *name == group.name) {
+        let before = lost.len();
+        lost.retain(|found| !found.starts_with(&format!("{path} ")));
+        ensure(lost.len() < before, || {
+            format!("{path} is kept now, so its line goes")
+        })?;
+    }
+    Ok(lost)
+}
+
+/// What the record has no place for, by group and element: the resource is
+/// stored without it, and the answer names it.
+const NAMED: [(&str, &str); 1] = [
+    // KDS_Laborbericht holds the number of a report as text, with no issuer (other_context at0002).
+    ("DiagnosticReport", "DiagnosticReport.identifier[0].system"),
 ];
 
 /// Returns a facade over `cdr` that runs the shipped set with no party
@@ -324,12 +347,13 @@ async fn every_clinical_type_is_written_found_and_read_in_a_real_cdr() -> Result
     let cdr = containers::cdr().await?;
     let (_pix, facade) = shipped_facade(&cdr).await?;
     let mut failed = Vec::new();
-    let doses = doses().into_iter().map(|(group, _, _)| group);
-    for group in groups()
+    // A body structure is only read, so there is no write of it to compare.
+    let written_groups = groups()
         .into_iter()
+        .filter(|group| group.name != "EHDSBodyStructure")
         .chain([diagnostic_report()])
-        .chain(doses)
-    {
+        .chain(doses().into_iter().map(|(group, _, _)| group));
+    for group in written_groups {
         match written(&facade, &group).await {
             Ok(lost) => failed.extend(
                 lost.into_iter()
@@ -338,16 +362,6 @@ async fn every_clinical_type_is_written_found_and_read_in_a_real_cdr() -> Result
             Err(error) => failed.push(format!("{}: {error}", group.name)),
         }
     }
-    let new: Vec<&String> = failed
-        .iter()
-        .filter(|found| !NOT_KEPT.iter().any(|(_, known)| found.starts_with(known)))
-        .collect();
-    assert!(new.is_empty(), "{new:#?}");
-    for (issue, known) in NOT_KEPT {
-        assert!(
-            failed.iter().any(|found| found.starts_with(known)),
-            "{known} is kept now, so its line for {issue} goes"
-        );
-    }
+    assert!(failed.is_empty(), "{failed:#?}");
     Ok(())
 }

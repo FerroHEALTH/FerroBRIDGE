@@ -19,8 +19,12 @@ spec:
   fhirConfig:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/BodyStructure
 
+# No specification governs this: our own design. An anatomical location is a CLUSTER, which stands
+# in an entry, and the one entry the EHDS record template gives it is a diagnosis, whose name R4
+# BodyStructure does not state. So it is only read, and a write is refused before the CDR is asked.
 mappings:
   - name: "includedStructure"
+    unidirectional: "openEHR->fhir"
     with:
       fhir: "$resource.extension"
       openehr: "$archetype/items[at0001]"
@@ -66,6 +70,7 @@ mappings:
                         value: "structure"
 
   - name: "description"
+    unidirectional: "openEHR->fhir"
     with:
       fhir: "$resource.description"
       openehr: "$archetype/items[at0023]"

@@ -1,0 +1,1 @@
+- A `BodyStructure` of `annex-x` is only read: a write answers `405` before the CDR is asked, and the CapabilityStatement offers none. It was offered, and the CDR refused it with `422`, since a body site is recorded inside a diagnosis.
