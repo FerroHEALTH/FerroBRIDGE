@@ -72,7 +72,7 @@ pub const ARCHETYPE_LOCAL: &str = "https://ferrobridge.eu/fhir/CodeSystem/archet
 ///   (<https://hl7.org/fhir/R4/terminologies-systems.html>, and
 ///   <https://hl7.org/fhir/R4/icd.html> for ICD-10).
 ///
-/// Any other name stays as the record has it and is reported.
+/// Any other name stays as the record has it.
 pub const OPENEHR_NAMES: [(&str, &str); 3] = [
     ("SNOMED-CT", ehn::SNOMED_CT),
     ("LOINC", ehn::LOINC),
