@@ -415,10 +415,16 @@ mappings:
           operator: "one of"
           criteria: "biologic"
 
+  # R4 lastOccurrence is a dateTime, so an age, an interval or a text at at0117 has no element.
   - name: "lastOccurrence"
     with:
       fhir: "$resource.lastOccurrence"
       openehr: "$archetype/data[at0001]/items[at0117]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0117]"
+      operator: "type"
+      criteria: "DV_DATE_TIME"
 
   - name: "onsetDateTime"
     with:

@@ -347,3 +347,44 @@ async fn a_reaction_the_exposure_did_not_cause_stays_out() -> Result<(), Box<dyn
     assert_eq!(Some(1), back["reaction"].as_array().map(Vec::len), "{back}");
     Ok(())
 }
+
+#[tokio::test]
+async fn a_last_reaction_recorded_as_no_date_is_left_out_and_the_allergy_read()
+-> Result<(), Box<dyn Error>> {
+    // CKM adverse_reaction_risk.v2 at0117 takes a date, an age, an interval of either or a
+    // text, and R4 AllergyIntolerance.lastOccurrence a date alone.
+    let harness = annex_x().await?;
+    let sent = allergy(json!({ "lastOccurrence": "2024-05-04T09:30:00Z" }));
+    let stored = harness.composition_under(CONTEXT, &sent);
+    let dated = read_back(&harness, stored.clone())?;
+    assert_eq!(sent["lastOccurrence"], dated["lastOccurrence"], "{dated}");
+    let at = |value: &str| json!({ "_type": "DV_DATE_TIME", "value": value });
+    let after = |value: &str| json!({ "_type": "DV_DURATION", "value": value });
+    let between = |lower: serde_json::Value, upper: serde_json::Value| {
+        json!({
+            "_type": "DV_INTERVAL", "lower": lower, "upper": upper,
+            "lower_included": true, "upper_included": true,
+            "lower_unbounded": false, "upper_unbounded": false
+        })
+    };
+    for value in [
+        after("P12Y"),
+        between(at("2024-05-01T00:00:00Z"), at("2024-05-09T00:00:00Z")),
+        between(after("P12Y"), after("P14Y")),
+        json!({ "_type": "DV_TEXT", "value": "A synthetic time in words" }),
+    ] {
+        let mut stored = stored.clone();
+        let element = stored
+            .pointer_mut("/content/0/items/0/data/items")
+            .and_then(serde_json::Value::as_array_mut)
+            .ok_or("the risk's items")?
+            .iter_mut()
+            .find(|item| item["archetype_node_id"] == "at0117")
+            .ok_or("the last reaction")?;
+        element["value"] = value.clone();
+        let back = read_back(&harness, stored).map_err(|error| format!("{value}: {error}"))?;
+        assert_eq!(sent["code"], back["code"], "{value}: {back}");
+        assert!(back["lastOccurrence"].is_null(), "{value}: {back}");
+    }
+    Ok(())
+}
