@@ -423,3 +423,53 @@ mod tests {
         assert!(whole(kind, &vaccination, &held));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use fhir_types::codec::Value;
+
+    use super::Held;
+    use super::whole;
+
+    /// Whether a result with a value and two components that have one is whole
+    /// when `paths` reached the record.
+    fn kept(paths: &[&str], values: bool) -> bool {
+        let result = r#"{"resourceType":"Observation","valueString":"a",
+            "component":[{"valueString":"b"},{"code":{}},{"valueString":"c"}]}"#;
+        let held = Held {
+            paths: paths.to_vec(),
+            values,
+        };
+        whole(&serde_json::from_str::<Value>(result).expect("JSON"), &held)
+    }
+
+    #[test]
+    fn a_result_is_whole_when_its_value_and_each_component_s_reached_the_record() {
+        let all = [
+            "Observation.value",
+            "Observation.component[0].value",
+            "Observation.component[2].value.coding[0].code",
+        ];
+        assert!(kept(&all, true), "every value is held");
+        for missing in 0..all.len() {
+            let mut paths = all.to_vec();
+            let left_out = paths.remove(missing);
+            assert!(!kept(&paths, true), "{left_out} is missing");
+        }
+    }
+
+    #[test]
+    fn a_unit_with_no_number_is_no_value() {
+        let paths = [
+            "Observation.value.unit",
+            "Observation.component[0].value",
+            "Observation.component[2].value",
+        ];
+        assert!(!kept(&paths, true), "the number is missing");
+    }
+
+    #[test]
+    fn a_mapping_that_names_no_value_leaves_them_out_by_choice() {
+        assert!(kept(&["Observation.code.text"], false), "nothing is asked");
+    }
+}
