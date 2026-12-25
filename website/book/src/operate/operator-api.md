@@ -67,8 +67,8 @@ What the running load compiled, as one JSON document:
   set](configuration.md#mappings) reads `shipped/<set>/<file>`, so this says
   which sets are in use;
 - `templates`: each template the contexts compiled against, with `source`
-  (`directory` and its `file`, `cdr`, or `shipped` for one the CDR does not
-  serve yet);
+  (`directory` and its `file`, `cdr`, or `shipped` for one that comes with
+  FerroBRIDGE);
 - `omocl`: the OMOCL files and whether they `valid`ate; `serve` loads and
   validates them and does not run them;
 - `counts` and `diagnostics`: what `ferrobridge mapping check` reports for
