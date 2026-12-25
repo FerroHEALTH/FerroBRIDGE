@@ -24,6 +24,7 @@ use openehr_its::rest::generated::ehr::client::VersionedCompositionRevisionHisto
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_rm::v1_2::common::generic::audit_details::AuditDetails;
 use openehr_rm::v1_2::common::generic::revision_history::RevisionHistory;
+use openehr_term::codes::VersionLifecycleState;
 
 use crate::cdr::CdrClient;
 use crate::cdr::drafts::is_draft;
@@ -132,6 +133,7 @@ pub(crate) async fn assembled(
     }
     let placed = Placed::of(facade, &binding, &internal)?;
     let read = placed.fetch(facade, client, &binding).await?;
+    read.goes_out(COMPOSITION, &internal)?;
     let bundle = assemble(
         facade,
         access,
@@ -143,14 +145,14 @@ pub(crate) async fn assembled(
             binding: &binding,
             version: &read.version,
             composition: &read.composition,
-            draft: read.draft,
+            draft: is_draft(read.state),
         },
     )
     .await?;
     Ok(Assembled {
         bundle,
         composition: read.composition,
-        draft: read.draft,
+        draft: is_draft(read.state),
     })
 }
 
@@ -311,10 +313,24 @@ struct Read {
     version: ObjectVersionId,
     /// Its commit audit.
     audit: AuditDetails,
-    /// Whether it is a draft.
-    draft: bool,
+    /// Its lifecycle state.
+    state: VersionLifecycleState,
     /// Its content, canonical.
     composition: CanonicalComposition,
+}
+
+impl Read {
+    /// Refuses the resource `resource_type/id` of a draft that does not go out
+    /// as that type ([`draft`]).
+    fn goes_out(&self, resource_type: &str, id: &FhirResourceId) -> Result<(), Refused> {
+        if draft::goes_out(resource_type, self.state) {
+            return Ok(());
+        }
+        Err(draft::unfinished(&format!(
+            "{resource_type}/{}",
+            id.as_str()
+        )))
+    }
 }
 
 /// Where the identity map places one bound resource: the program that maps
@@ -372,7 +388,7 @@ impl Placed {
             )?,
             version: held.uid,
             audit: held.audit,
-            draft: is_draft(held.state),
+            state: held.state,
         })
     }
 
@@ -389,10 +405,7 @@ impl Placed {
         bound: (&str, &FhirResourceId, &CompositionBinding),
     ) -> Result<render::Rendered, Refusal> {
         let (resource_type, id, binding) = bound;
-        if read.draft && !draft::has_code(resource_type) {
-            let named = format!("{resource_type}/{}", id.as_str());
-            return Err(draft::unfinished(&named).into());
-        }
+        read.goes_out(resource_type, id)?;
         let version = &read.version;
         let composition = entry_view(&self.program, &read.composition, binding, id)?;
         let source = render::composition_url(client.base_url(), &self.ehr_id, version)?;
@@ -403,7 +416,7 @@ impl Placed {
             &composition,
             bound,
             render::Origin::new(facade, id, version, &source, subject.as_ref())
-                .of_draft(read.draft),
+                .of_draft(is_draft(read.state)),
         )
         .await
     }

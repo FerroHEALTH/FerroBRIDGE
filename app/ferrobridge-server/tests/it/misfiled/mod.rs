@@ -91,6 +91,8 @@ struct World {
     refuses_deletions: u32,
     /// Whether the CDR takes the next contribution and loses the answer.
     loses_an_answer: bool,
+    /// The versions that are drafts.
+    drafts: BTreeSet<String>,
 }
 
 /// The stub, which shares the world with its case.
@@ -191,6 +193,37 @@ impl Stub {
             Some((_, None)) if held == ehr => ResponseTemplate::new(204),
             _ => refused(404, "the synthetic CDR holds no such composition"),
         }
+    }
+
+    /// Answers the read of the latest version of the composition `container`
+    /// of `ehr` as a `VERSION`.
+    fn version(&self, ehr: &str, container: &str) -> ResponseTemplate {
+        let world = self.world();
+        let Some((version, data)) = world
+            .compositions
+            .get(container)
+            .filter(|(held, _)| held == ehr)
+            .and_then(|(_, versions)| versions.last())
+        else {
+            return refused(404, "the synthetic CDR holds no such composition");
+        };
+        let state = match data {
+            None => "523",
+            Some(_) if world.drafts.contains(version) => "553",
+            Some(_) => "532",
+        };
+        let mut data = data.clone();
+        if let Some(data) = &mut data {
+            data["uid"] = json!({"_type": "OBJECT_VERSION_ID", "value": version});
+        }
+        ferrobridge_testkit::stubs::its_rest::retrieved(
+            &ferrobridge_testkit::stubs::its_rest::version_body(
+                version,
+                state,
+                "2026-12-25T09:00:00Z",
+                data.as_ref(),
+            ),
+        )
     }
 
     /// Answers the read of the contribution `uid` of `ehr`.
@@ -299,6 +332,9 @@ impl wiremock::Respond for Stub {
             ("POST", ["ehr", ehr, "contribution"]) => self.take(ehr, &body),
             ("GET", ["ehr", ehr, "contribution", uid]) => self.contribution(ehr, uid),
             ("GET", ["ehr", ehr, "composition", uid]) => self.composition(ehr, uid),
+            ("GET", ["ehr", ehr, "versioned_composition", uid, "version"]) => {
+                self.version(ehr, uid)
+            }
             ("GET", ["ehr", _, "versioned_composition", uid, "revision_history"]) => {
                 self.history(uid)
             }
@@ -763,6 +799,38 @@ async fn what_a_person_wrote_in_the_cdr_is_named_and_never_moved() -> Result<(),
         Err(CarryError::NotMovable)
     ));
     assert!(case.stub.standing(A.1).contains(&written));
+    Ok(())
+}
+
+/// A copy is committed as finished, and it would leave the finished version
+/// below the draft behind (#3248).
+#[tokio::test]
+async fn a_composition_somebody_is_writing_waits_to_be_moved() -> Result<(), Box<dyn Error>> {
+    let Some(case) = Case::start().await? else {
+        return Ok(());
+    };
+    let misfiled = case.undone().await?;
+    let (_, key) = case.entry(MISFILED).await?;
+    let half = case.stub.world().compositions[&misfiled].1[0]
+        .1
+        .clone()
+        .ok_or("the first version holds data")?;
+    case.stub.written_by_another(A.1, Some(&misfiled), half);
+    let draft = format!("{misfiled}::cdr.test::2");
+    case.stub.world().drafts.insert(draft.clone());
+    assert!(matches!(
+        case.misfiled.carry(&key, DECIDED).await,
+        Err(CarryError::Draft)
+    ));
+    assert!(case.stub.standing(A.1).contains(&misfiled));
+    assert!(case.stub.standing(B.1).is_empty(), "nothing is copied");
+
+    case.stub.world().drafts.remove(&draft);
+    let moved = case.misfiled.carry(&key, DECIDED).await?;
+    assert_eq!(
+        draft, moved.from,
+        "it moves once its author has finished it"
+    );
     Ok(())
 }
 

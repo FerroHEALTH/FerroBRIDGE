@@ -20,13 +20,11 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
-use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
 use openehr_its::rest::generated::common::UpdateVersion;
 use openehr_its::rest::generated::ehr::NewContribution;
 use openehr_its::rest::generated::ehr::Versionable;
 use openehr_its::rest::generated::ehr::client::{
-    CompositionGetOutcome, ContributionCreateOutcome, ContributionGetOutcome,
-    VersionedCompositionRevisionHistoryOutcome,
+    ContributionCreateOutcome, ContributionGetOutcome, VersionedCompositionRevisionHistoryOutcome,
 };
 use openehr_rm::v1_2::common::generic::audit_details::AuditDetails;
 use openehr_rm::v1_2::common::generic::revision_history_item::RevisionHistoryItem;
@@ -37,7 +35,9 @@ use openehr_term::codes::VersionLifecycleState;
 use super::judge::Verdict;
 use super::{CheckError, Misfiled, found_at};
 use crate::cdr::Prefer;
+use crate::cdr::drafts::is_draft;
 use crate::cdr::error::CdrError;
+use crate::cdr::held::Held;
 use crate::cdr::ids::{ContributionUid, EhrId};
 use crate::facade::commit::{self, Change, Committer};
 use crate::identity::PersonId;
@@ -66,6 +66,11 @@ pub enum CarryError {
         "the composition and its copy were both changed in the CDR before the move was finished: compare them and delete the one in the wrong record by hand"
     )]
     Diverged,
+    /// Somebody has a draft of the composition open.
+    #[error(
+        "a draft of this composition is open: it can be moved when its author has finished or deleted the draft"
+    )]
+    Draft,
     /// The identity source, the map or the queue did not answer.
     #[error("the composition could not be checked again")]
     Check(#[from] CheckError),
@@ -478,30 +483,31 @@ impl Misfiled {
 
     /// Returns the latest version of `container` in `ehr` with what it holds,
     /// `None` for a deleted composition and for one the CDR does not know.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CarryError::Draft`] for a draft: a copy would be committed as
+    /// finished, and the finished version below it would stay behind.
     async fn latest(
         &self,
         ehr: &EhrId,
         container: &HierObjectId,
     ) -> Result<Option<(ObjectVersionId, Composition)>, CarryError> {
-        let answered = self
+        match self
             .facade
             .client()
-            .composition(ehr, &UidBasedId::HierObjectId(container.clone()), None)
+            .composition_version(ehr, container, None)
             .await
-            .map_err(unanswered(READ))?;
-        match answered.outcome {
-            CompositionGetOutcome::Ok { mut body, headers } => {
-                let version = crate::cdr::version_from_etag(
-                    "composition_get",
-                    StatusCode::OK,
-                    headers.etag.as_deref(),
-                )
-                .map_err(unanswered(READ))?;
+            .map_err(unanswered(READ))?
+        {
+            Held::Extant(stored) if is_draft(stored.state) => Err(CarryError::Draft),
+            Held::Extant(stored) => {
+                let mut composition = stored.composition;
                 // NOTE: the uid names the version it was read at; the CDR gives the copy its own.
-                body.uid = None;
-                Ok(Some((version, body)))
+                composition.uid = None;
+                Ok(Some((stored.uid, composition)))
             }
-            CompositionGetOutcome::NoContent | CompositionGetOutcome::NotFound { .. } => Ok(None),
+            Held::Deleted | Held::Unknown(_) => Ok(None),
         }
     }
 

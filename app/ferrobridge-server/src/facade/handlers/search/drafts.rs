@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+use openehr_term::codes::VersionLifecycleState;
 
 use crate::cdr::CdrClient;
 use crate::cdr::drafts::finished_below;
@@ -40,8 +41,11 @@ const MOST: usize = 500;
 pub(super) struct Met {
     /// The drafts over a finished version, which is given.
     over: BTreeSet<String>,
-    /// The drafts with no finished version below them.
-    alone: BTreeSet<String>,
+    /// The drafts with no finished version below them that are given as
+    /// `preliminary`.
+    preliminary: BTreeSet<String>,
+    /// The others with none.
+    held_back: BTreeSet<String>,
     /// Whether a declaration met more than [`MOST`].
     more: bool,
 }
@@ -57,17 +61,17 @@ impl Met {
                 self.over.len()
             )));
         }
-        if !self.alone.is_empty() {
-            let count = self.alone.len();
-            issues.push(if draft::has_code(resource_type) {
-                Issue::information(IssueType::Informational).diagnosing(format!(
-                    "{count} compositions this search reads are drafts with no finished version: what matches in them is given with the status preliminary"
-                ))
-            } else {
-                Issue::information(IssueType::Suppressed).diagnosing(format!(
-                    "{count} compositions this search reads are drafts with no finished version: nothing in them is given as {resource_type}"
-                ))
-            });
+        if !self.preliminary.is_empty() {
+            issues.push(Issue::information(IssueType::Informational).diagnosing(format!(
+                "{} compositions this search reads are drafts with no finished version: what matches in them is given with the status preliminary",
+                self.preliminary.len()
+            )));
+        }
+        if !self.held_back.is_empty() {
+            issues.push(Issue::information(IssueType::Suppressed).diagnosing(format!(
+                "{} compositions this search reads are drafts with no finished version: nothing in them is given as {resource_type}",
+                self.held_back.len()
+            )));
         }
         if self.more {
             issues.push(Issue::warning(IssueType::TooLong).diagnosing(format!(
@@ -98,7 +102,7 @@ pub(super) async fn beside_drafts<'a>(
     let every: BTreeMap<String, ObjectVersionId> = listed
         .iter()
         .flat_map(|(drafts, _)| drafts)
-        .map(|draft| (draft.value().to_owned(), draft.clone()))
+        .map(|(draft, _)| (draft.value().to_owned(), draft.clone()))
         .collect();
     let every: Vec<ObjectVersionId> = every.into_values().collect();
     let below = finished_below(client, &every)
@@ -109,17 +113,17 @@ pub(super) async fn beside_drafts<'a>(
         met.more |= *more;
         let mut versions = Vec::new();
         let mut unfinished = BTreeSet::new();
-        for one in drafts {
+        for (one, state) in drafts {
             let uid = one.value().to_owned();
             if let Some(finished) = below.get(&uid) {
                 versions.push(finished.value().to_owned());
                 met.over.insert(uid);
+            } else if draft::goes_out(plan.declared.resource_type(), *state) {
+                versions.push(uid.clone());
+                unfinished.insert(uid.clone());
+                met.preliminary.insert(uid);
             } else {
-                if draft::has_code(plan.declared.resource_type()) {
-                    versions.push(uid.clone());
-                    unfinished.insert(uid.clone());
-                }
-                met.alone.insert(uid);
+                met.held_back.insert(uid);
             }
         }
         named.push(Plan {
@@ -143,12 +147,11 @@ pub(super) async fn beside_drafts<'a>(
     Ok((every, met))
 }
 
-/// Returns the drafts within `scope`, at most [`MOST`], and whether there are
-/// more.
-async fn drafts_of(
-    client: &CdrClient,
-    scope: Option<&Conditions>,
-) -> Result<(Vec<ObjectVersionId>, bool), Refusal> {
+/// Some drafts, each with its state, and whether there are more.
+type Drafts = (Vec<(ObjectVersionId, VersionLifecycleState)>, bool);
+
+/// Returns the drafts within `scope`, at most [`MOST`].
+async fn drafts_of(client: &CdrClient, scope: Option<&Conditions>) -> Result<Drafts, Refusal> {
     let Some(scope) = scope else {
         return Ok((Vec::new(), false));
     };
@@ -165,11 +168,12 @@ async fn drafts_of(
         .take(MOST)
         .enumerate()
         .map(|(position, row)| {
-            row.first()
-                .and_then(serde_json::Value::as_str)
+            let text = |column: usize| row.get(column).and_then(serde_json::Value::as_str);
+            text(0)
                 .and_then(|uid| ObjectVersionId::new(uid).ok())
+                .zip(text(1).and_then(VersionLifecycleState::from_code))
                 .ok_or_else(|| malformed_row(position, "draft"))
         })
-        .collect::<Result<Vec<ObjectVersionId>, Refusal>>()?;
+        .collect::<Result<Vec<_>, Refusal>>()?;
     Ok((drafts, more))
 }

@@ -134,7 +134,7 @@ pub(crate) async fn latest(
         ..
     } = stored(client, ehr_id, container, None).await?;
     if is_draft(state) {
-        return Err(draft::being_written());
+        return Err(draft::being_written().into());
     }
     Ok((uid, composition))
 }
@@ -184,7 +184,7 @@ pub(crate) async fn followed_version(
         .await
         .map_err(|error| write::refuse(&status::of_client_error(&error)))?
     {
-        Held::Extant(stored) if is_draft(stored.state) => Err(draft::being_written()),
+        Held::Extant(stored) if is_draft(stored.state) => Err(draft::being_written().into()),
         Held::Extant(stored) => Ok(stored.composition),
         Held::Deleted => Err(reported_deleted()),
         Held::Unknown(body) => Err(write::refuse(&status::Answer::new(

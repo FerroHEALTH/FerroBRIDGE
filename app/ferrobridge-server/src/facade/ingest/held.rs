@@ -8,15 +8,24 @@ use fhir_types::codec::Value;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
-use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
+use openehr_its::rest::client::ErrorBody;
 use openehr_rm::v1_2::composition::composition::Composition;
 
 use super::Ingest;
 use super::Refused;
+use super::refusal::cdr_refusal;
 use super::refusal::store_refusal;
+use super::refusal::upstream_refusal;
+use crate::cdr::drafts::DraftError;
+use crate::cdr::drafts::Given;
+use crate::cdr::drafts::is_draft;
+use crate::cdr::held::Held;
+use crate::cdr::held::Stored;
 use crate::cdr::ids::EhrId;
+use crate::facade::draft;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
+use crate::facade::status;
 
 impl Ingest<'_> {
     /// Returns the EHR `patient`, a FHIR `Patient`, has, `None` when the
@@ -43,26 +52,92 @@ impl Ingest<'_> {
     }
 
     /// Returns the latest version of the composition `container` names in the
-    /// EHR `ehr_id`.
+    /// EHR `ehr_id`, which a change follows.
+    ///
+    /// Every change of a stored composition reads what it follows here, so
+    /// none commits as finished what an author has not finished
+    /// ([`crate::cdr::drafts`]).
     ///
     /// # Errors
     ///
-    /// Returns a `410` for a deleted composition, a `404` for one the EHR does
-    /// not hold, and the CDR's refusal of the read.
+    /// Returns a `409` for a draft, a `410` for a deleted composition, a `404`
+    /// for one the EHR does not hold, and the CDR's refusal of the read.
     pub async fn latest(
         &self,
         ehr_id: &EhrId,
         container: &HierObjectId,
     ) -> Result<(ObjectVersionId, Composition), Refused> {
-        let uid = UidBasedId::HierObjectId(container.clone());
-        let (version, composition) = self.read(ehr_id, &uid).await?;
-        let version = version.ok_or_else(|| {
-            Refused::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Issue::error(IssueType::Exception)
-                    .diagnosing("the CDR answered a composition with no ETag"),
-            )
-        })?;
-        Ok((version, composition))
+        let stored = self
+            .finished(ehr_id, container)
+            .await?
+            .ok_or_else(deleted)?;
+        Ok((stored.uid, stored.composition))
     }
+
+    /// Returns the latest version of the composition `container`, `None` for a
+    /// deleted one.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `409` for a draft, a `404` for a composition the EHR does not
+    /// hold, and the CDR's refusal of the read.
+    pub(super) async fn finished(
+        &self,
+        ehr_id: &EhrId,
+        container: &HierObjectId,
+    ) -> Result<Option<Stored>, Refused> {
+        match self
+            .client
+            .composition_version(ehr_id, container, None)
+            .await
+            .map_err(|error| cdr_refusal(&error))?
+        {
+            Held::Extant(stored) if is_draft(stored.state) => Err(draft::being_written()),
+            Held::Extant(stored) => Ok(Some(*stored)),
+            Held::Deleted => Ok(None),
+            Held::Unknown(body) => Err(absent(&body)),
+        }
+    }
+
+    /// Returns the version of the composition `container` a reader gets: its
+    /// latest, or the finished one below a draft.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `410` for a deleted composition, a `404` for one the EHR does
+    /// not hold, and the CDR's refusal of the read.
+    pub(super) async fn given(
+        &self,
+        ehr_id: &EhrId,
+        container: &HierObjectId,
+    ) -> Result<Stored, Refused> {
+        match self
+            .client
+            .given_version(ehr_id, container)
+            .await
+            .map_err(|error| match error {
+                DraftError::Cdr(ref error) => cdr_refusal(error),
+                unreadable => Refused::of_answer(&status::Answer::new(
+                    status::UPSTREAM,
+                    ferrohealth_server::run::chain(&unreadable),
+                )),
+            })? {
+            Given::Version { stored, .. } => Ok(*stored),
+            Given::Deleted => Err(deleted()),
+            Given::Unknown(body) => Err(absent(&body)),
+        }
+    }
+}
+
+/// Returns the `410` of a composition the CDR reports deleted.
+pub(super) fn deleted() -> Refused {
+    Refused::of_answer(&status::Answer::new(
+        status::GONE,
+        String::from("the CDR reports this composition deleted"),
+    ))
+}
+
+/// Returns the `404` of a composition the CDR does not know.
+fn absent(body: &ErrorBody) -> Refused {
+    upstream_refusal(status::NOT_FOUND, StatusCode::NOT_FOUND, body)
 }

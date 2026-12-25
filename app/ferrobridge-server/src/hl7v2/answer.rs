@@ -395,17 +395,24 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             "value-lost",
             "the message holds a value or a code this receiver cannot store, so nothing of it is stored",
         )),
-        Settled::Refused(refused) => match refused.cause()? {
-            Cause::NumberReused => Some((
-                "message-number-reused",
-                "the sender used the MSH-10 of a committed message for another one, which is not stored",
-            )),
-            Cause::PatientUnknown => Some(("patient-unknown", UNKNOWN)),
-            Cause::DomainUnknown => Some(("patient-domain-unknown", DOMAIN_UNKNOWN)),
-            Cause::AwaitsDecision => Some(("awaits-a-decision", AWAITS_DECISION)),
-            Cause::NothingMapped => None,
-        },
+        Settled::Refused(refused) => reason_of_refusal(refused),
         _ => None,
+    }
+}
+
+/// Returns the reason a person reads for the ingest's refusal `refused`, `None`
+/// for one that has no cause of its own.
+fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> {
+    match refused.cause()? {
+        Cause::NumberReused => Some((
+            "message-number-reused",
+            "the sender used the MSH-10 of a committed message for another one, which is not stored",
+        )),
+        Cause::PatientUnknown => Some(("patient-unknown", UNKNOWN)),
+        Cause::DomainUnknown => Some(("patient-domain-unknown", DOMAIN_UNKNOWN)),
+        Cause::AwaitsDecision => Some(("awaits-a-decision", AWAITS_DECISION)),
+        Cause::BeingWritten => Some(("draft-open", DRAFT_OPEN)),
+        Cause::NothingMapped => None,
     }
 }
 
@@ -493,6 +500,10 @@ const DOMAIN_UNKNOWN: &str = "the identity source does not know the domain of th
 /// What has to happen before a composition that stands in the record of another
 /// person changes.
 const AWAITS_DECISION: &str = "two patients were separated again and this result stands in the record of the other one: a person decides about it in the failures queue of the bridge, then send the message again";
+
+/// What a person has to do about a change of a composition somebody is still
+/// writing.
+const DRAFT_OPEN: &str = "somebody has a draft of this composition open in the record, and the message would store it as finished: finish or delete the draft, then send the message again";
 
 /// What a person has to do about a withdrawn result.
 const WITHDRAWN: &str = "the sender withdraws a result it sent before as deleted or wrong, and the record still holds it: correct the record by hand";
@@ -760,7 +771,8 @@ fn reason_of_visit(fault: &stored::Fault) -> Option<(&'static str, &'static str)
             "visit-of-another-patient",
             "the visit of this number is stored for another patient: check the patient at the sender",
         )),
-        stored::Fault::Contended | stored::Fault::State(_) | stored::Fault::Record(_) => None,
+        stored::Fault::Record(refused) => reason_of_refusal(refused),
+        stored::Fault::Contended | stored::Fault::State(_) => None,
     }
 }
 

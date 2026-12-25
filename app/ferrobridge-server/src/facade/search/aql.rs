@@ -595,7 +595,7 @@ pub fn rows_request(
 }
 
 /// Returns the request of the drafts among the latest versions `scope`
-/// describes, at most `fetch`, each by its version uid.
+/// describes, at most `fetch`, each by its version uid and its state.
 #[must_use]
 pub fn drafts_request(scope: &Conditions, fetch: i64) -> AdhocQueryExecute {
     let uid = attribute_path("v", &["uid", "value"]);
@@ -605,7 +605,13 @@ pub fn drafts_request(scope: &Conditions, fetch: i64) -> AdhocQueryExecute {
         select: SelectClause {
             distinct: false,
             top: None,
-            columns: vec![column(ColumnExpr::Path(uid.clone()), DRAFT_COLUMN)],
+            columns: vec![
+                column(ColumnExpr::Path(uid.clone()), "draft_uid"),
+                column(
+                    ColumnExpr::Path(attribute_path("v", &STATE_PATH)),
+                    "lifecycle_state",
+                ),
+            ],
         },
         from: scope.from(),
         where_: all(clauses),
@@ -623,9 +629,6 @@ pub fn drafts_request(scope: &Conditions, fetch: i64) -> AdhocQueryExecute {
         additional_properties: std::collections::BTreeMap::new(),
     }
 }
-
-/// The alias of the one column [`drafts_request`] selects.
-const DRAFT_COLUMN: &str = "draft_uid";
 
 /// Checks that `text` parses as AQL.
 ///

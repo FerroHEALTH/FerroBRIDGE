@@ -3,26 +3,28 @@
 
 //! How a draft leaves the facade when no finished version stands below it.
 //!
-//! [`crate::cdr::drafts`] says which version is given. A draft with nothing
-//! finished below it goes out only as a type whose R4 `status` has the code
+//! [`crate::cdr::drafts`] says which version is given. An `incomplete` draft
+//! with nothing finished below it goes out only as a type whose R4 `status` has the code
 //! `preliminary`, and with that code: "the content may be incomplete or
 //! unverified" (<https://hl7.org/fhir/R4/valueset-composition-status.html>,
 //! <https://hl7.org/fhir/R4/valueset-diagnostic-report-status.html>,
 //! <https://hl7.org/fhir/R4/valueset-observation-status.html>). Any other type
-//! has no word for it, so the resource is held back and named. No
+//! has no word for it, so the resource is held back and named, and so is
+//! every resource of an `abandoned` draft. No
 //! specification maps the openEHR lifecycle state: our own design.
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
 use http::StatusCode;
+use openehr_term::codes::VersionLifecycleState;
 
 use crate::cdr::drafts::DraftError;
 use crate::facade::handlers::search::keyset_refusal;
 use crate::facade::handlers::write;
+use crate::facade::ingest::Cause;
 use crate::facade::ingest::Refused;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
-use crate::facade::reply;
 use crate::facade::reply::Refusal;
 use crate::facade::status;
 
@@ -38,6 +40,18 @@ const FINISHED: [&str; 4] = ["final", "amended", "corrected", "appended"];
 /// Whether a draft can go out as a `resource_type`.
 pub(crate) fn has_code(resource_type: &str) -> bool {
     TYPES.contains(&resource_type)
+}
+
+/// Whether a version in `state` goes out as a `resource_type`: a finished one
+/// does, and a draft its author is still writing when the type
+/// [`has_code`]. An `abandoned` one was given up, so nobody will finish it and
+/// `preliminary` would promise that somebody does.
+pub(crate) fn goes_out(resource_type: &str, state: VersionLifecycleState) -> bool {
+    match state {
+        VersionLifecycleState::Abandoned => false,
+        VersionLifecycleState::Incomplete => has_code(resource_type),
+        _ => true,
+    }
 }
 
 /// Writes `preliminary` over a `status` of `body` that calls it finished.
@@ -70,15 +84,17 @@ pub(crate) fn unfinished(named: &str) -> Refused {
     )
 }
 
-/// Returns the refusal of a write over a draft: it would commit as finished
+/// What a change of a composition with a draft on top is refused with.
+pub(crate) const BEING_WRITTEN: &str = "a draft of this composition is open: its author has not finished the latest version, and this change would complete it. Finish or delete the draft first";
+
+/// Returns the refusal of a change over a draft: it would commit as finished
 /// what its author has not finished.
-pub(crate) fn being_written() -> Refusal {
-    reply::refusal(
+pub(crate) fn being_written() -> Refused {
+    Refused::new(
         StatusCode::CONFLICT,
-        Issue::error(IssueType::Conflict).diagnosing(
-            "the latest version of this composition is a draft its author has not finished, and an update would complete it; finish or delete the draft first",
-        ),
+        Issue::error(IssueType::Conflict).diagnosing(BEING_WRITTEN),
     )
+    .with_cause(Cause::BeingWritten)
 }
 
 /// Returns the refusal a version that could not be read renders as.
@@ -95,8 +111,9 @@ pub(crate) fn refusal(error: DraftError) -> Refusal {
 
 #[cfg(test)]
 mod tests {
-    use super::{has_code, mark};
+    use super::{goes_out, has_code, mark};
     use fhir_types::codec::{Object, Value};
+    use openehr_term::codes::VersionLifecycleState;
 
     fn marked(resource_type: &str, status: Option<&str>) -> Option<String> {
         let mut body: Object = status
@@ -133,6 +150,19 @@ mod tests {
         for status in ["registered", "cancelled", "entered-in-error", "unknown"] {
             assert_eq!(Some(status), marked("Observation", Some(status)).as_deref());
         }
+    }
+
+    #[test]
+    fn a_draft_that_was_given_up_goes_out_as_nothing() {
+        // openEHR RM Common, the version lifecycle: `abandoned` is a draft that
+        // "may lose relevance before it is ever completed".
+        for resource_type in ["Composition", "DiagnosticReport", "Observation"] {
+            assert!(goes_out(resource_type, VersionLifecycleState::Incomplete));
+            assert!(!goes_out(resource_type, VersionLifecycleState::Abandoned));
+            assert!(goes_out(resource_type, VersionLifecycleState::Inactive));
+        }
+        assert!(!goes_out("Condition", VersionLifecycleState::Incomplete));
+        assert!(goes_out("Condition", VersionLifecycleState::Complete));
     }
 
     #[test]

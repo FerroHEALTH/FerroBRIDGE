@@ -325,7 +325,10 @@ was given up. No draft leaves the bridge as a finished document.
 way out gives the finished version below. If that version was deleted before the
 draft began, nothing from before the deletion comes back.
 
-A composition that has only ever been a draft goes out like this:
+**An `abandoned` draft with no finished version goes out as nothing.** Nobody will
+finish it, so a read answers `404` with the reason.
+
+A composition whose author is still writing its first version goes out like this:
 
 | Way out | What you get |
 |---|---|
@@ -338,9 +341,12 @@ A composition that has only ever been a draft goes out like this:
 | the OMOP load | nothing is loaded, and the report counts the draft under `left_out` |
 | an outgoing event | nothing is sent until the author finishes the version |
 
-An update of a resource whose composition has a draft on top answers `409`. The
-bridge commits finished versions, so the update would finish the draft in its
-author's place.
+**Nothing changes a composition while a draft is on top.** The bridge commits
+finished versions, so a change would finish the draft in its author's place. An
+update, a transaction with one and a withdrawal answer `409`. An HL7 v2 message
+that changes or cancels a stored composition is answered `AE`, and it stands under
+Failures with the reason `draft-open`. A composition in the wrong record is moved
+when its draft is finished or deleted.
 
 A read asks the CDR once: the version carries its state and its commit time. A
 search asks one more query for each search declaration of the type, which names

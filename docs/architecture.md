@@ -1099,9 +1099,12 @@ expression is a load error: the reference CDR's connector let `where()` and
   way to the nearest version below it that is neither, on every way out
   (`cdr::drafts`); a gap in the trunk's numbers is a deletion and ends the
   search. A draft alone goes out as a type whose R4 `status` has `preliminary`
-  (`facade::draft`), and is held back and named otherwise. The state comes with
+  (`facade::draft`), and is held back and named otherwise; an abandoned one is
+  held back always. The state comes with
   the version read; a search adds one query per declaration that names the
-  drafts in its scope, and an update over a draft is a `409`. No specification
+  drafts in its scope. Every change of a stored composition reads the version
+  it follows in one place (`Ingest::latest`), which refuses a draft with a
+  `409`, and so does the move of a misfiled composition. No specification
   says which version such an answer takes: our own design.
 - **The facade is the IHE MHD 4.2.3 Document Responder behind `[facade.mhd]`.**
   ITI-66, ITI-67 and ITI-68 are each Required (ITI TF-1: Table 33.1-1). A

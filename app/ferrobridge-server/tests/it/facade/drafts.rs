@@ -163,6 +163,23 @@ async fn a_read_of_a_draft_alone_gives_nothing_and_says_why() -> Result<(), Box<
 }
 
 #[tokio::test]
+async fn a_draft_that_was_given_up_is_given_as_nothing() -> Result<(), Box<dyn Error>> {
+    let harness = harness().await;
+    let id = create_one(&harness).await?;
+    mount_draft(&harness, VERSION_ONE, ABANDONED, &harness.composition()).await;
+    mount_history(&harness.cdr, &[VERSION_ONE], COMMITTED).await;
+    for path in [
+        format!("/fhir/Condition/{id}"),
+        format!("/fhir/Condition/{id}/_history/1"),
+    ] {
+        let (status, body) = get(&harness, &path).await?;
+        assert_eq!(StatusCode::NOT_FOUND, status, "{path}: {body}");
+        assert_eq!(Some("suppressed"), first_issue(&body)["code"].as_str());
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn nothing_from_before_a_deletion_is_given() -> Result<(), Box<dyn Error>> {
     // RM Common, the version lifecycle: a deleted version may be reverted to
     // `incomplete`. The deletion holds no COMPOSITION, so it answers no row.

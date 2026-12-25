@@ -149,6 +149,8 @@ pub enum Cause {
     NothingMapped,
     /// A person has to decide first in whose record the composition belongs.
     AwaitsDecision,
+    /// The author of the composition is still writing its latest version.
+    BeingWritten,
 }
 
 impl Refused {

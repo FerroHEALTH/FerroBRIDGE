@@ -247,6 +247,19 @@ async fn the_document_of_a_draft_says_that_it_is_preliminary() -> Result<(), Box
     let (status, body) = get(&harness, &format!("/fhir/Composition/{id}")).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
     assert_eq!(Some("preliminary"), body["status"].as_str(), "{body}");
+    // A draft that was given up will never be finished, so it is no document.
+    harness.cdr.reset().await;
+    super::drafts::mount_draft(&harness, VERSION_ONE, "801", &stored).await;
+    for path in [
+        format!("/fhir/Composition/{id}"),
+        format!("/fhir/Composition/{id}/$document"),
+    ] {
+        let (status, body) = get(&harness, &path).await?;
+        assert_eq!(StatusCode::NOT_FOUND, status, "{path}: {body}");
+        assert_eq!("suppressed", body["issue"][0]["code"], "{path}: {body}");
+    }
+    harness.cdr.reset().await;
+    super::drafts::mount_draft(&harness, VERSION_ONE, super::stub::INCOMPLETE, &stored).await;
     // The Condition the same draft holds has no word for it.
     let condition = bundle["entry"][1]["resource"]["id"]
         .as_str()
