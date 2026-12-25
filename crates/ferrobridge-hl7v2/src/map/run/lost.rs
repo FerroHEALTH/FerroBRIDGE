@@ -12,6 +12,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use fhir_types::codec::Value;
 
 use crate::map::Outcome;
@@ -52,7 +54,13 @@ impl Run<'_> {
             .filter(|(resource, document)| {
                 resource.type_name != "Observation" || holds_value(document)
             })
-            .map(|(resource, document)| (resource.full_url.as_str(), text_of(document)))
+            .map(|(resource, document)| {
+                let text = match resource.type_name.as_str() {
+                    "DocumentReference" => text_of_parts(document),
+                    _ => text_of(document),
+                };
+                (resource.full_url.as_str(), text)
+            })
             .collect();
         for (index, segment) in self.parsed.message().segments().iter().enumerate() {
             let Some(field) = segment.field(VALUE_FIELD).filter(|_| segment.id() == "OBX") else {
@@ -93,6 +101,21 @@ fn text_of(observation: &Value) -> Option<String> {
     (!texts.is_empty()).then(|| texts.join("\n"))
 }
 
+/// Returns the plain text the parts of a `DocumentReference` hold, `None` for
+/// one that holds files alone.
+fn text_of_parts(document: &Value) -> Option<String> {
+    let parts = document.get("content").and_then(Value::as_array);
+    let texts: Vec<String> = parts
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|part| part.get("attachment"))
+        .filter(|part| part.get("contentType").and_then(Value::as_str) == Some("text/plain"))
+        .filter_map(|part| STANDARD.decode(part.get("data")?.as_str()?).ok())
+        .map(|text| String::from_utf8_lossy(&text).into_owned())
+        .collect();
+    (!texts.is_empty()).then(|| texts.join("\n"))
+}
+
 /// Whether an `Observation` holds a value, its own or a component's.
 ///
 /// The guide writes a document of an OBX-5 (`ED`, `RP`) into an extension of
@@ -115,10 +138,24 @@ fn holds_value(observation: &Value) -> bool {
 mod tests {
     use fhir_types::codec::Value;
 
-    use super::holds_value;
+    use super::{holds_value, text_of_parts};
 
     fn observation(text: &str) -> Value {
         serde_json::from_str(text).expect("a JSON document")
+    }
+
+    #[test]
+    fn a_document_holds_the_text_of_its_plain_parts() {
+        // "Seen today." and `%PDF`, in base64.
+        let text = r#"{"attachment":{"contentType":"text/plain","data":"U2VlbiB0b2RheS4="}}"#;
+        let file = r#"{"attachment":{"contentType":"application/pdf","data":"JVBERg=="}}"#;
+        for (parts, held) in [
+            (format!("{file},{text}"), Some("Seen today.")),
+            (file.to_owned(), None),
+        ] {
+            let document = observation(&format!(r#"{{"content":[{parts}]}}"#));
+            assert_eq!(held, text_of_parts(&document).as_deref());
+        }
     }
 
     #[test]

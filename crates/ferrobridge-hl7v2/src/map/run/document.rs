@@ -405,7 +405,7 @@ impl Run<'_> {
                 if let Some(lines) = parts.last_mut().and_then(|part| part.under(&under)) {
                     lines.push(line);
                     self.joined
-                        .push((full_url.clone(), at.sequence, repetition));
+                        .push((full_url.clone(), at.sequence, Some(repetition)));
                 } else {
                     parts.push(Part {
                         at,
