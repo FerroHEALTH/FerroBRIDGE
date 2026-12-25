@@ -6,7 +6,7 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use ferrobridge_hl7v2::ack::{self, Code, Header, Severity};
 use ferrobridge_hl7v2::decode::Charset;
@@ -19,12 +19,12 @@ use ferrobridge_hl7v2::mllp::listener::{Connection, Handler};
 use ferrobridge_hl7v2::parse::structure::structure_for;
 use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
-use fhirconnect::engine::origin::{MessageControlId, MessageType, SourceItem};
+use fhirconnect::engine::origin::{ItemId, MessageControlId, MessageType, SourceItem};
 use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
 use tracing::Instrument;
 
 use crate::config::hl7v2::Sender;
-use crate::facade::ingest::{Cause, Ingested, Provenance, Refused};
+use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
 use crate::hl7v2::kept::{attributed, sender_of};
@@ -56,16 +56,71 @@ fn span_of(header: Option<&Header>) -> tracing::Span {
 
 /// What became of the patient event of a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Registration {
+pub(super) enum Registration {
     /// The message is no patient trigger.
     None,
     /// The message is a patient trigger, and the face has no intake.
     NoIntake,
-    /// The intake stored the event.
+    /// The intake stored the event, or would store it in a trial.
     Stored,
     /// The intake stored the death a discharge states. The visit it ends has no
     /// place yet, so the discharge itself is still to be taken.
     Death,
+}
+
+/// Whether the face takes a message in, or only tries it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Run {
+    /// The message is delivered, and what it brings is stored.
+    Delivery,
+    /// The message is tried, and nothing of it is stored.
+    Trial,
+}
+
+/// A mapped message ready for the ingest service, under the settings of its
+/// source.
+pub(super) struct Ready {
+    /// The message Bundle, edited as its source says.
+    pub(super) bundle: Value,
+    /// What every composition names as its origin.
+    pub(super) provenance: Provenance,
+    /// What became of the message's patient event.
+    pub(super) event: Registration,
+    /// The facade's settings under those of the source.
+    settings: crate::facade::Settings,
+    /// Who is responsible for its compositions.
+    responsible: origin::Responsible,
+    /// The identifier of the message in the bridge.
+    control: ItemId,
+}
+
+impl Ready {
+    /// Returns whether the intake stores a patient event of the message.
+    pub(super) fn stores_patient(&self) -> bool {
+        matches!(self.event, Registration::Stored | Registration::Death)
+    }
+
+    /// Returns the resources the message's own references name. Whatever a
+    /// message refers to is in the message, so nothing lies beyond its entries.
+    pub(super) fn references(&self) -> BundleReferences<'static> {
+        BundleReferences::new(entries_of(&self.bundle), &NoReferenceSource)
+    }
+
+    /// Returns the ingest service of `facade` for this message, calling the
+    /// CDR through `client`, resolving through its `references`, and naming
+    /// what `message` says of its compositions and what it does to its `visit`.
+    pub(super) fn ingest<'a>(
+        &'a self,
+        (facade, client): (&'a crate::facade::Facade, crate::cdr::CdrClient),
+        references: &'a BundleReferences<'a>,
+        (message, visit): (&Message, Option<&stored::Due>),
+    ) -> Ingest<'a> {
+        let ingest = facade
+            .ingest_under(client, &self.settings)
+            .with_references(references);
+        let responsible = self.responsible.clone();
+        attributed(ingest, message, responsible, (self.control.clone(), visit))
+    }
 }
 
 /// What the face answers one message.
@@ -215,19 +270,9 @@ impl Face {
                 return Err(());
             }
         };
-        let Some(source) = source.filter(|source| source.enabled) else {
-            return Ok(None);
-        };
-        let Document::Mllp(mllp) = &source.parsed else {
-            return Ok(None);
-        };
-        let route = mllp.routes.iter().find(|route| {
-            route.sending_application == application && route.sending_facility == facility
-        });
-        Ok(route.cloned().map(|route| Routed {
-            source: Arc::clone(&source),
-            route,
-        }))
+        Ok(source
+            .filter(|source| source.enabled)
+            .and_then(|source| routed_by(&source, &application, &facility)))
     }
 
     /// Maps and ingests one parsed message and returns its acknowledgment.
@@ -256,7 +301,7 @@ impl Face {
 
     /// Returns whether the terminology server holds the table maps a message
     /// is read through, asking it until it has answered once.
-    async fn translates(&self) -> bool {
+    pub(super) async fn translates(&self) -> bool {
         let Some(tables) = self.tables.as_ref() else {
             return true;
         };
@@ -278,25 +323,7 @@ impl Face {
         stamped: &Stamped,
         log_outcomes: bool,
     ) -> Option<Answered> {
-        let (code, mut errors) = answer::acknowledgment(settled);
-        if let Some(why) = tally.visit_unkept {
-            let visit = answer::left_aside(Location::segment("PV1", 1).with_field(19), why);
-            match settled {
-                _ if code == Code::Accept => errors.push(visit),
-                Settled::Refused(refused) if refused.cause() == Some(Cause::NothingMapped) => {
-                    let severity = Severity::Error;
-                    errors.insert(0, ack::Error { severity, ..visit });
-                }
-                _ => {}
-            }
-        }
-        if let Some(why) = tally.specimen_unkept.filter(|_| code == Code::Accept) {
-            errors.push(answer::left_aside(Location::segment("SPM", 1), why));
-        }
-        if tally.untimed && code == Code::Accept {
-            let at = Location::segment("OBR", 1).with_field(7);
-            errors.push(answer::left_aside(at, answer::UNTIMED));
-        }
+        let (code, mut errors) = answered(settled, tally);
         for error in &mut errors {
             error.text = printable(&error.text);
         }
@@ -396,7 +423,7 @@ impl Face {
         {
             return Err(Settled::Specimen(specimen));
         }
-        if let Some(sequence) = origin::withdrawal(message) {
+        if let Some(sequence) = origin::with_status(message, &origin::WITHDRAWN) {
             return Err(Settled::Withdrawn(sequence));
         }
         let control = message
@@ -456,64 +483,26 @@ impl Face {
         let mllp = routed.mllp();
         let mut tally = Tally::default();
         let message = inbound.parsed().message();
-        let (control, mapped) = match self.guided(inbound, mllp).await {
+        let guided = match self.guided(inbound, mllp).await {
             Ok(guided) => guided,
             Err(settled) => return (settled, tally),
         };
-        self.directory.served(mapped.applied());
-        let Checked {
-            message_type,
-            mut bundle,
-            lost,
-        } = match checked(inbound, mapped, mllp, &mut tally) {
-            Ok(checked) => checked,
-            Err(settled) => return (settled, tally),
-        };
-        let (key, event) = match self
-            .admitted(message, (&message_type, &control), &bundle, routed)
-            .await
-        {
-            Ok(admitted) => admitted,
-            Err(settled) => return (settled, tally),
-        };
-        let responsible = match self.edited((&mut bundle, lost), message, mllp) {
-            Ok(found) => found,
-            Err(settled) => return (settled, tally),
-        };
+        self.directory.served(guided.1.applied());
         let client = self.client(stamped);
-        let visit = match self.visit(&client, message, routed, &mut bundle).await {
-            Ok(visit) => visit,
-            Err(fault) => return (Settled::Visit(fault), tally),
-        };
-        tally.visit_unkept = match visit {
-            Some(_) => None,
-            None => stored::unkept(message, sender_of(routed)),
-        };
-        let sending = origin::sending_system(message);
-        let control_item =
-            origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
-        let provenance = Provenance::Message {
-            item: SourceItem::message(control, message_type),
-            key: key.clone(),
+        let run = (routed, Run::Delivery, &client);
+        let (ready, visit) = match self.ready(inbound, guided, run, &mut tally).await {
+            Ok(ready) => ready,
+            Err(settled) => return (settled, tally),
         };
         let place = match self.place().await {
             Ok(place) => place,
             Err(settled) => return (settled, tally),
         };
-        let mut settings = self.facade.settings().clone();
-        if let Some(policy) = mllp.policy() {
-            settings.ehr_policy = policy;
-        }
-        // Whatever a message refers to is in the message, so nothing lies beyond its entries.
-        let entries = BundleReferences::new(entries_of(&bundle), &NoReferenceSource);
-        settings.subject = settings.subject.accepting(mllp.domains());
-        let ingest = self
-            .facade
-            .ingest_under(client, &settings)
-            .with_references(&entries);
-        let ingest = attributed(ingest, message, responsible, (control_item, visit.as_ref()));
+        let references = ready.references();
+        let of_message = (message, visit.as_ref());
+        let ingest = ready.ingest((&self.facade, client), &references, of_message);
         let results = match self
-            .results(&ingest, (message, &bundle, &key), routed)
+            .results(&ingest, (message, &ready), (routed, Run::Delivery))
             .await
         {
             Ok(results) => results,
@@ -521,12 +510,26 @@ impl Face {
         };
         tally.specimen_unkept = results.unkept();
         let ingest = results.apply_to(ingest);
-        let run = || ingest.ingest_bundle(&bundle, mllp.unmapped_entries.into(), &provenance);
-        let outcome = match self.once_registered(&bundle, run().await).await {
-            Ok(Some(outcome)) => outcome,
-            Ok(None) => run().await,
-            Err(settled) => return (settled, tally),
+        let run = || {
+            ingest.ingest_bundle(
+                &ready.bundle,
+                mllp.unmapped_entries.into(),
+                &ready.provenance,
+            )
         };
+        let mut outcome = run().await;
+        match self
+            .since_registered(
+                &ready.bundle,
+                outcome.as_ref().err(),
+                self.registration_wait,
+            )
+            .await
+        {
+            Ok(true) => outcome = run().await,
+            Ok(false) => {}
+            Err(settled) => return (settled, tally),
+        }
         match outcome {
             Ok(ingested) => {
                 tally.stored(&ingested);
@@ -541,10 +544,11 @@ impl Face {
             Err(refused) => {
                 let settled = match visit.filter(|_| alone(&refused, message)) {
                     Some(visit) => {
-                        self.visited(visit, (&ingest, &bundle), (place, message, peer), &refused)
+                        let stored = (&ingest, &ready.bundle);
+                        self.visited(visit, stored, (place, message, peer), &refused)
                             .await
                     }
-                    None => registered(refused, message, event),
+                    None => registered(refused, message, ready.event),
                 };
                 if let Settled::Registered { untaken } = settled {
                     tally.skipped = untaken;
@@ -562,34 +566,33 @@ impl Face {
         }
     }
 
-    /// Returns `outcome` for the message of `bundle`, or nothing when its
-    /// patient was unknown and is registered now, so the message is to be
-    /// taken again.
+    /// Returns whether the patient of `bundle`, whom `refused` calls unknown,
+    /// is registered now, so the message is to be taken again. A registration
+    /// on its way is waited for, `bound` at most.
     ///
     /// # Errors
     ///
     /// Returns [`Settled::Registering`] when the registration did not arrive in
     /// time or the intake could not be read, and
     /// [`Settled::RegistrationParked`] when it failed for good.
-    async fn once_registered(
+    pub(super) async fn since_registered(
         &self,
         bundle: &Value,
-        outcome: Result<Ingested, Refused>,
-    ) -> Result<Option<Result<Ingested, Refused>>, Settled> {
-        let unknown = outcome
-            .as_ref()
-            .is_err_and(|refused| refused.cause() == Some(Cause::PatientUnknown));
+        refused: Option<&Refused>,
+        bound: Duration,
+    ) -> Result<bool, Settled> {
+        let unknown = refused.and_then(Refused::cause) == Some(Cause::PatientUnknown);
         let Some(inbox) = self.inbox.as_ref().filter(|_| unknown) else {
-            return Ok(Some(outcome));
+            return Ok(false);
         };
         let patient = wait::identifiers(bundle);
         let started = Instant::now();
-        let arrival = wait::arrival(self.registration_wait, || inbox.standing(&patient)).await;
+        let arrival = wait::arrival(bound, || inbox.standing(&patient)).await;
         let waited = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         tracing::Span::current().record("waited_ms", waited);
         match arrival {
-            Ok(Arrival::Nobody) => Ok(Some(outcome)),
-            Ok(Arrival::Arrived) => Ok(None),
+            Ok(Arrival::Nobody) => Ok(false),
+            Ok(Arrival::Arrived) => Ok(true),
             Ok(Arrival::Late) => Err(Settled::Registering),
             Ok(Arrival::Parked(reason)) => Err(Settled::RegistrationParked(reason)),
             Err(error) => {
@@ -599,6 +602,62 @@ impl Face {
         }
     }
 
+    /// Makes the mapped message ready for the ingest service, as `routed`'s
+    /// source says, its patient events stored in a [`Run::Delivery`], and
+    /// reads through `client` what it does to its visit.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`checked`], of the patient events, of
+    /// `Face::edited` and of `Face::visit`.
+    pub(super) async fn ready(
+        &self,
+        inbound: &Inbound,
+        (control, mapped): (MessageControlId, Mapped),
+        (routed, run, client): (&Routed, Run, &crate::cdr::CdrClient),
+        tally: &mut Tally,
+    ) -> Result<(Ready, Option<stored::Due>), Settled> {
+        let mllp = routed.mllp();
+        let message = inbound.parsed().message();
+        let Checked {
+            message_type,
+            mut bundle,
+            lost,
+        } = checked(inbound, mapped, mllp, tally)?;
+        let (key, event) = self
+            .admitted(message, (&message_type, &control), &bundle, (routed, run))
+            .await?;
+        let responsible = self.edited((&mut bundle, lost), message, mllp)?;
+        let visit = self
+            .visit(client, message, routed, &mut bundle)
+            .await
+            .map_err(Settled::Visit)?;
+        tally.visit_unkept = match visit {
+            Some(_) => None,
+            None => stored::unkept(message, sender_of(routed)),
+        };
+        let sending = origin::sending_system(message);
+        let control_item =
+            origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
+        let mut settings = self.facade.settings().clone();
+        if let Some(policy) = mllp.policy() {
+            settings.ehr_policy = policy;
+        }
+        settings.subject = settings.subject.accepting(mllp.domains());
+        let ready = Ready {
+            bundle,
+            provenance: Provenance::Message {
+                item: SourceItem::message(control, message_type),
+                key,
+            },
+            event,
+            settings,
+            responsible,
+            control: control_item,
+        };
+        Ok((ready, visit))
+    }
+
     /// Returns the key `message` is recognised by when it is sent again, once
     /// its patient events are stored, with what became of them.
     async fn admitted(
@@ -606,25 +665,28 @@ impl Face {
         message: &Message,
         (message_type, control): (&MessageType, &MessageControlId),
         bundle: &Value,
-        routed: &Routed,
+        (routed, run): (&Routed, Run),
     ) -> Result<(MessageKey, Registration), Settled> {
         let named = (message_type.as_str(), control.as_str());
         // NOTE: no specification governs this: our own design; a control character is the
         // one thing a part of the key refuses, so the message has no usable number.
         let key = repeat::key_of(message, named, &routed.route, self.facade.store())
             .map_err(|_control_character| Settled::Unkeyed)?;
-        let event = self.store_patient(message, bundle, routed, &key).await?;
+        let event = self
+            .store_patient(message, bundle, (routed, run), &key)
+            .await?;
         Ok((key, event))
     }
 
     /// Stores the patient events of `message`, an ADT patient trigger whose
     /// maps wrote `bundle`, in the inbound intake before the message is
-    /// answered; any other message, or a face with no intake, stores none.
+    /// answered; any other message, a face with no intake, or a
+    /// [`Run::Trial`], stores none.
     async fn store_patient(
         &self,
         message: &Message,
         bundle: &Value,
-        routed: &Routed,
+        (routed, run): (&Routed, Run),
         key: &MessageKey,
     ) -> Result<Registration, Settled> {
         let Some(trigger) = intake::trigger(message) else {
@@ -638,6 +700,13 @@ impl Face {
         };
         let mut events = intake::events(message, bundle, (trigger, &routed.mllp().domains()), key)
             .map_err(Settled::Unidentified)?;
+        let stored = match trigger {
+            intake::Trigger::Death => Registration::Death,
+            intake::Trigger::Upsert | intake::Trigger::Merge => Registration::Stored,
+        };
+        if run == Run::Trial {
+            return Ok(stored);
+        }
         let zone = routed.mllp().zone();
         let zones = Zones::of(message, local(zone.as_ref()));
         let recorded = times::recorded(message, &zones).map(|at| at.to_string());
@@ -658,10 +727,7 @@ impl Face {
                 return Err(Settled::Unstored);
             }
         }
-        Ok(match trigger {
-            intake::Trigger::Death => Registration::Death,
-            intake::Trigger::Upsert | intake::Trigger::Merge => Registration::Stored,
-        })
+        Ok(stored)
     }
 }
 
@@ -778,6 +844,25 @@ pub(super) fn checked(
     })
 }
 
+/// Returns the route of `source` that takes the sender `application` at
+/// `facility`, `None` when it routes no such sender.
+pub(super) fn routed_by(
+    source: &Arc<crate::sources::Source>,
+    application: &str,
+    facility: &str,
+) -> Option<Routed> {
+    let Document::Mllp(mllp) = &source.parsed else {
+        return None;
+    };
+    let route = mllp.routes.iter().find(|route| {
+        route.sending_application == application && route.sending_facility == facility
+    })?;
+    Some(Routed {
+        source: Arc::clone(source),
+        route: route.clone(),
+    })
+}
+
 /// Returns `text` with every character outside printable ASCII replaced by
 /// `?`, so an `ERR-8` encodes in every character set a message can declare.
 pub(super) fn printable(text: &str) -> String {
@@ -792,9 +877,36 @@ pub(super) fn printable(text: &str) -> String {
         .collect()
 }
 
+/// Returns the acknowledgment code and the errors `settled` owes, with the
+/// reasons `tally` holds why the message's visit or a specimen is not kept: a
+/// warning beside an `AA`, as for a time nobody states, and for a visit the first error of a message nothing
+/// takes.
+pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Error>) {
+    let (code, mut errors) = answer::acknowledgment(settled);
+    if let Some(why) = tally.visit_unkept {
+        let visit = answer::left_aside(Location::segment("PV1", 1).with_field(19), why);
+        match settled {
+            _ if code == Code::Accept => errors.push(visit),
+            Settled::Refused(refused) if refused.cause() == Some(Cause::NothingMapped) => {
+                let severity = Severity::Error;
+                errors.insert(0, ack::Error { severity, ..visit });
+            }
+            _ => {}
+        }
+    }
+    if let Some(why) = tally.specimen_unkept.filter(|_| code == Code::Accept) {
+        errors.push(answer::left_aside(Location::segment("SPM", 1), why));
+    }
+    if tally.untimed && code == Code::Accept {
+        let at = Location::segment("OBR", 1).with_field(7);
+        errors.push(answer::left_aside(at, answer::UNTIMED));
+    }
+    (code, errors)
+}
+
 /// Whether nothing of `message` was taken and it lost no result, so what it
 /// does to its visit is all it does.
-fn alone(refused: &Refused, message: &Message) -> bool {
+pub(super) fn alone(refused: &Refused, message: &Message) -> bool {
     refused.cause() == Some(Cause::NothingMapped) && !origin::carries_results(message)
 }
 
@@ -806,7 +918,7 @@ fn alone(refused: &Refused, message: &Message) -> bool {
 /// message, and HL7 v2.5.1 §2.9.2.2 keeps `AE` for one. A result that nothing
 /// takes stays refused, since an `AA` would lose it. No specification governs
 /// what a receiver leaves out: our own design.
-fn registered(refused: Refused, message: &Message, event: Registration) -> Settled {
+pub(super) fn registered(refused: Refused, message: &Message, event: Registration) -> Settled {
     if !alone(&refused, message) {
         return Settled::Refused(refused);
     }

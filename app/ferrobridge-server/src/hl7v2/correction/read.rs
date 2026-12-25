@@ -223,20 +223,10 @@ fn identifier(result: &Segment) -> String {
     }
 }
 
-/// Returns the place of the first OBX of `message`, from one, whose status
-/// says that an earlier result changes and that is all.
+/// The status that says that an earlier result changes, and that is all.
 // NOTE: HL7 table 0085, `U`: "Results status change to final without retransmitting results
 // already sent as 'preliminary'."
-pub(super) fn status_alone(message: &Message) -> Option<usize> {
-    let results = message
-        .segments()
-        .iter()
-        .filter(|segment| segment.id() == "OBX");
-    (1_usize..)
-        .zip(results)
-        .find(|(_, result)| result.text(11) == Some("U"))
-        .map(|(sequence, _)| sequence)
-}
+pub(super) const STATUS_ALONE: &str = "U";
 
 /// Returns the code of the test of each OBX of `message`, in message order.
 pub(in crate::hl7v2) fn codes(message: &Message) -> Vec<&str> {

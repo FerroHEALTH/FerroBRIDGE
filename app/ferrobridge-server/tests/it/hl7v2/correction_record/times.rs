@@ -300,3 +300,37 @@ async fn one_result_of_several_does_not_move_to_another_time() -> Result<(), Box
     assert_eq!(before, laboratory.timed().await?);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_trial_says_that_no_time_is_stated_and_shows_no_other() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let found = laboratory
+        .tried(Oru {
+            collected: "",
+            ..PANEL
+        })
+        .await?;
+    assert!(found.refused.is_none(), "{found:?}");
+    assert!(
+        found.losses.iter().any(|loss| loss.at == "OBR[1]-7"),
+        "{:?}",
+        found.losses
+    );
+    assert!(
+        found.results.iter().all(|result| result.at.is_none()),
+        "{:?}",
+        found.results
+    );
+    let [composed] = found.compositions.as_slice() else {
+        return Err(format!("{} compositions, not one", found.compositions.len()).into());
+    };
+    assert!(
+        composed
+            .composition
+            .get()
+            .contains("Time of measurement not stated")
+    );
+    Ok(())
+}

@@ -44,7 +44,7 @@ first message:
 |---|---|
 | does not answer | answers every message `AR`, so the sender sends it again, and asks anew at the next message. The readiness indicator `hl7v2-table-maps` is `degraded` and says why. The FHIR side does not wait for it |
 | holds none of the maps | the same, and the reason names the package to load |
-| lacks some of them | reads messages, names the maps in the log and in the same indicator, and asks for them again at each check. A code of such a table stays as the sender wrote it and is counted |
+| lacks some of them | reads messages, names the maps in the log and in the same indicator, and asks for them again at each check. A code of such a table is [a code without a translation](#a-code-without-a-translation) |
 | lacks the maps of tables 0165, 0276, 0443 or 0488 | reads messages and logs it once. Those maps list SNOMED CT codes, so your site loads them under its own licence |
 
 ```toml
@@ -223,6 +223,22 @@ again from the device.
 **The bridge does not judge a number, so a mistyped number that belongs to
 somebody else puts the result in that person's record.** The check belongs at the
 device: scan the bar code of the wristband or the label.
+
+## Try a message before a sender goes live
+
+`POST /operator/sources/{id}/try` takes one message through every step of a
+delivery with the settings of a source and stores nothing. Create the source
+with `"enabled": false`, try a message of each kind the sender sends, and enable
+the source when the compositions and the losses are as you want them:
+
+```sh
+curl https://bridge.example.org/operator/sources/<id>/try \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/octet-stream' \
+  --data-binary @message.hl7
+```
+
+The [operator API](operator-api.md#post-operatorsourcesidtry) lists what the
+answer holds.
 
 ## Times without a time zone
 

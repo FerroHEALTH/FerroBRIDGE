@@ -116,8 +116,11 @@ pub const UNIT_VOCABULARY: &str = "UCUM";
 /// `TERMINOLOGY_ID` and an OHDSI `vocabulary_id` name the same code system
 /// differently (`SNOMED-CT` against `SNOMED`), so the engine reads the id
 /// through this table, and an id it does not list is taken as the
-/// `vocabulary_id` itself. The defaults are `LOINC` to `LOINC` and
-/// `SNOMED-CT` to `SNOMED`; a deployment adds its own, which the FerroBRIDGE
+/// `vocabulary_id` itself, as `LOINC` is. The one default is `SNOMED-CT`, the
+/// name the openEHR Support IM gives SNOMED CT (RM Release 1.1.0, Terminology
+/// Identifiers), to `SNOMED`, the id OHDSI's `VOCABULARY` gives "Systematic
+/// Nomenclature of Medicine - Clinical Terms": two published names of one
+/// code system, and no map of codes. A deployment adds its own, which the FerroBRIDGE
 /// server reads from its `[etl.vocabulary_aliases]` configuration table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VocabularyAliases(BTreeMap<String, String>);
@@ -145,8 +148,6 @@ impl VocabularyAliases {
 
 impl Default for VocabularyAliases {
     fn default() -> Self {
-        Self::empty()
-            .with("LOINC", "LOINC")
-            .with("SNOMED-CT", "SNOMED")
+        Self::empty().with("SNOMED-CT", "SNOMED")
     }
 }

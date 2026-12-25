@@ -1,0 +1,287 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! One message tried to the end, for the operator API's
+//! `POST /operator/sources/{id}/try`.
+//!
+//! The message takes the steps of a delivery with the settings of the named
+//! source, also a paused one, up to the first write: `Face::guided`,
+//! `Face::ready` and the ingest service's own steps
+//! ([`crate::facade::ingest::trial`]). Nothing is stored, committed, counted
+//! or acknowledged, and no byte of the message reaches a log line. The checks
+//! that belong to a connection (the client certificate, the peer's network)
+//! and the face's switch are left out. No specification governs a trial of a
+//! message: our own design.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use ferrobridge_hl7v2::ack::{Code, Header};
+use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
+use ferrobridge_hl7v2::map::Outcome;
+use ferrobridge_hl7v2::parse::structure::structure_for;
+use ferrobridge_operator_api::trial::{
+    Composed, Failure, Loss, Patient, Record, Step, Tried, Visit,
+};
+use ihe_atna::user::OnBehalfOf;
+use serde_json::value::RawValue;
+
+use crate::facade::ingest::{Cause, SkipReason, Skipped, trial};
+use crate::hl7v2::answer::{self, Settled, Tally};
+use crate::hl7v2::dry_run::{DryRunError, refused};
+use crate::hl7v2::exchange::{Run, alone, answered, charset_of, registered, routed_by};
+use crate::hl7v2::stamped::Stamped;
+use crate::hl7v2::visit::stored;
+use crate::hl7v2::{Face, Routed, failed, results, route_of};
+use crate::sources::Source;
+
+impl Face {
+    /// Tries `message`, one HL7 v2 message without its MLLP envelope, as a
+    /// message of `source`, asking the identity source on behalf of
+    /// `on_behalf`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DryRunError::Unanswerable`] for a message with no readable
+    /// MSH segment, and [`DryRunError::Bundle`] for a document that cannot be
+    /// written as JSON.
+    pub async fn try_message(
+        &self,
+        source: &Arc<Source>,
+        message: &[u8],
+        on_behalf: &OnBehalfOf,
+    ) -> Result<Tried, DryRunError> {
+        let header = Header::from_bytes(message).ok_or(DryRunError::Unanswerable)?;
+        let mut tried = Tried {
+            message_type: header.type_code(),
+            paused: !source.enabled,
+            ..Tried::default()
+        };
+        let routed: Result<Option<Routed>, ()> = Ok(route_of(message)
+            .and_then(|(application, facility)| routed_by(source, &application, &facility)));
+        let stamped = Stamped::now();
+        let (code, errors, reason) =
+            match inbound::receive(message, charset_of(&routed), structure_for, stamped.stamp()) {
+                Received::Parsed(inbound) => {
+                    let parsed = inbound.parsed();
+                    tried.structure = Some(parsed.structure_name().to_owned());
+                    tried.version = parsed.message().version().map(str::to_owned);
+                    let routed = routed.ok().flatten();
+                    let mut tally = Tally::default();
+                    let found = (&mut tried, &mut tally);
+                    let settled = self.tried(&inbound, routed, on_behalf, found).await?;
+                    if let Some(why) = tally.visit_unkept {
+                        tried.losses.push(Loss {
+                            step: Step::Resource,
+                            at: String::from("PV1[1]-19"),
+                            what: why.to_owned(),
+                        });
+                    }
+                    if tally.untimed {
+                        tried.losses.push(Loss {
+                            step: Step::Resource,
+                            at: String::from("OBR[1]-7"),
+                            what: answer::UNTIMED.to_owned(),
+                        });
+                    }
+                    if let Some(why) = tally.specimen_unkept {
+                        tried.losses.push(Loss {
+                            step: Step::Resource,
+                            at: String::from("SPM[1]"),
+                            what: why.to_owned(),
+                        });
+                    }
+                    match settled {
+                        None => (Code::Accept, Vec::new(), None),
+                        Some(settled) => {
+                            let (code, errors) = answered(&settled, &tally);
+                            (code, errors, answer::reason(&settled))
+                        }
+                    }
+                }
+                Received::Answered { code, errors, .. } => (code, errors, None),
+                Received::Unanswerable => return Err(DryRunError::Unanswerable),
+            };
+        tried.refused = refused(code, &errors);
+        if tried.refused.is_some() {
+            let (reason_code, reason) = failed::named(code, reason);
+            tried.failure = Some(Failure {
+                reason_code: reason_code.to_owned(),
+                reason: reason.to_owned(),
+            });
+        }
+        tracing::info!(
+            source = %source.id,
+            message_type = tried.message_type.as_deref(),
+            refused = tried.refused.is_some(),
+            "an HL7 v2 message was tried"
+        );
+        Ok(tried)
+    }
+
+    /// Takes the parsed `inbound` through the steps of a delivery, noting in
+    /// `tried` what each one found, and returns how a refused message settles.
+    async fn tried(
+        &self,
+        inbound: &Inbound,
+        routed: Option<Routed>,
+        on_behalf: &OnBehalfOf,
+        (tried, tally): (&mut Tried, &mut Tally),
+    ) -> Result<Option<Settled>, DryRunError> {
+        let Some(routed) = routed else {
+            return Ok(Some(Settled::Sender));
+        };
+        if routed.source.undomained() {
+            return Ok(Some(Settled::Undomained));
+        }
+        if !self.translates().await {
+            return Ok(Some(Settled::TableMaps));
+        }
+        let guided = match self.guided(inbound, routed.mllp()).await {
+            Ok(guided) => guided,
+            Err(settled) => return Ok(Some(settled)),
+        };
+        tried.results = results::rows(guided.1.bundle());
+        tried.losses = guided
+            .1
+            .outcomes()
+            .iter()
+            .filter(|outcome| outcome.is_loss())
+            .map(of_guide)
+            .collect();
+        let client = self.facade.client().clone();
+        let run = (&routed, Run::Trial, &client);
+        let (ready, visit) = match self.ready(inbound, guided, run, tally).await {
+            Ok(ready) => ready,
+            Err(settled) => return Ok(Some(settled)),
+        };
+        tried.visit = visit.as_ref().map(|visit| match visit.change() {
+            stored::Change::Opened => Visit::Opened,
+            stored::Change::Changed => Visit::Changed,
+            stored::Change::Withdrawn => Visit::Withdrawn,
+            stored::Change::Unchanged => Visit::Unchanged,
+        });
+        // The maps write the time of an analysis where a result states none.
+        tried.results = results::rows(&ready.bundle);
+        tried.patient_event = ready.stores_patient();
+        tried.bundle =
+            Some(serde_json::value::to_raw_value(&ready.bundle).map_err(DryRunError::Bundle)?);
+        let references = ready.references();
+        let message = inbound.parsed().message();
+        let ingest = ready
+            .ingest(
+                (&self.facade, client),
+                &references,
+                (message, visit.as_ref()),
+            )
+            .uncounted()
+            .with_on_behalf(on_behalf.clone());
+        let results = match self
+            .results(&ingest, (message, &ready), (&routed, Run::Trial))
+            .await
+        {
+            Ok(results) => results,
+            Err(settled) => return Ok(Some(settled)),
+        };
+        tally.specimen_unkept = results.unkept();
+        let ingest = results.apply_to(ingest);
+        let run = || {
+            ingest.try_bundle(
+                &ready.bundle,
+                routed.mllp().unmapped_entries.into(),
+                &ready.provenance,
+            )
+        };
+        let mut found = run().await;
+        // A person waits for the answer, so a registration on its way is looked for once.
+        let registered_since = self
+            .since_registered(&ready.bundle, found.refused.as_ref(), Duration::ZERO)
+            .await;
+        if matches!(registered_since, Ok(true)) {
+            found = run().await;
+        }
+        note(tried, &found)?;
+        if let Err(settled) = registered_since {
+            return Ok(Some(settled));
+        }
+        if found
+            .entries
+            .iter()
+            .any(|entry| entry.resource_type == "Encounter")
+        {
+            tally.visit_unkept = None;
+        }
+        let Some(refused) = found.refused else {
+            return Ok(None);
+        };
+        if results.whole() && refused.cause() == Some(Cause::NothingMapped) {
+            tried.repeated = true;
+            return Ok(None);
+        }
+        if let Some(visit) = visit.filter(|_| alone(&refused, message)) {
+            let fault = visit.try_alone(&ingest, &ready.bundle).await.err();
+            return Ok(fault.map(Settled::Visit));
+        }
+        let settled = registered(refused, message, ready.event);
+        Ok(Some(settled).filter(|settled| !matches!(settled, Settled::Registered { .. })))
+    }
+}
+
+/// Notes in `tried` what the ingest service `found`.
+fn note(tried: &mut Tried, found: &trial::Trial) -> Result<(), DryRunError> {
+    tried.patient = found.patient.map(|patient| match patient {
+        trial::Patient::Known => Patient::Known,
+        trial::Patient::Unknown => Patient::Unknown,
+    });
+    tried.record = found.record.map(|record| match record {
+        trial::Record::Held => Record::Held,
+        trial::Record::Absent => Record::Absent,
+        trial::Record::Unasked => Record::NotAsked,
+    });
+    tried.repeated = found.repeated;
+    for skipped in &found.skipped {
+        tried.losses.push(untaken(skipped));
+    }
+    for entry in &found.entries {
+        tried.losses.extend(entry.losses.iter().map(|loss| Loss {
+            step: Step::Composition,
+            at: entry.resource_type.clone(),
+            what: loss.to_string(),
+        }));
+        tried.compositions.push(Composed {
+            resource_type: entry.resource_type.clone(),
+            template_id: entry.template_id.clone(),
+            composition: RawValue::from_string(entry.composition.clone())
+                .map_err(DryRunError::Bundle)?,
+        });
+    }
+    Ok(())
+}
+
+/// Returns the loss a guide `outcome` names.
+fn of_guide(outcome: &Outcome) -> Loss {
+    Loss {
+        step: Step::Message,
+        at: outcome.place(),
+        what: outcome.kind().to_owned(),
+    }
+}
+
+/// Returns the loss of a resource no mapping takes.
+fn untaken(skipped: &Skipped) -> Loss {
+    Loss {
+        step: Step::Resource,
+        at: skipped.resource_type.clone(),
+        what: match &skipped.reason {
+            SkipReason::NoProgramForType => {
+                format!("no mapping takes {}", skipped.resource_type)
+            }
+            SkipReason::NoProgramForProfiles { profiles } if profiles.is_empty() => {
+                String::from("the resource claims no profile a mapping takes")
+            }
+            SkipReason::NoProgramForProfiles { profiles } => {
+                format!("no mapping takes the profile {}", profiles.join(", "))
+            }
+        },
+    }
+}
