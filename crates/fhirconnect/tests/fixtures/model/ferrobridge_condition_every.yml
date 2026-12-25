@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # A FerroBRIDGE-authored model mapping that maps an amount only when one of the
 # lots of the protocol is a certain one: an openehrCondition whose target repeats
-# and is no element of the mapping (basics/Conditions.adoc, targetRoot).
+# and is no element of the mapping (basics/Conditions.adoc, targetRoot). A fixed
+# text stands for the same lot.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -59,3 +60,19 @@ mappings:
         fhir:
           - path: "code.text"
             value: "Synthetic reading"
+
+  - name: "lot"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource"
+    manual:
+      - name: "ofLotB"
+        fhir:
+          - path: "method.text"
+            value: "Synthetic lot B"
+        openehrCondition:
+          targetRoot: "$archetype/protocol[at0005]/items[at0009]"
+          targetAttributes:
+            - "items[at0010]"
+          operator: "one of"
+          criteria: "Synthetic lot B"

@@ -17,6 +17,7 @@ use core::error::Error;
 use fhir_types::codec::Value;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::context::CallContext;
+use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::traverse::to_fhir;
 use fhirconnect::model::semantic::StaticMappingCodes;
@@ -191,18 +192,20 @@ fn a_condition_asks_every_occurrence_it_points_at() -> Result<(), Box<dyn Error>
     let program = compiled_models(EVERY, &[EVERY], &index, &StaticMappingCodes::default())?;
     let lots = |lots: &[&str]| reading(&index, 1, lots);
     let second = &["Synthetic lot A", "Synthetic lot B"];
-    for (case, built, mapped) in [
-        ("the one lot", lots(&["Synthetic lot B"])?, true),
-        ("the second lot", lots(second)?, true),
+    for (case, built, mapped, unread) in [
+        ("the one lot", lots(&["Synthetic lot B"])?, true, 0),
+        ("the second lot", lots(second)?, true, 1),
         (
             "the second lot behind one that is not known",
             first_lot_unknown(lots(second)?).ok_or("a first lot")?,
             true,
+            0,
         ),
         (
             "no such lot",
             lots(&["Synthetic lot A", "Synthetic lot C"])?,
             false,
+            2,
         ),
     ] {
         let outbound = to_fhir(
@@ -219,6 +222,13 @@ fn a_condition_asks_every_occurrence_it_points_at() -> Result<(), Box<dyn Error>
             "{case}: {:?}",
             outbound.value()
         );
+        // The fixed text stands for the lot the condition matched, and for no other.
+        let named = outbound
+            .warnings()
+            .iter()
+            .filter(|warning| matches!(warning.loss(), Loss::Unread { node } if node == "at0010"))
+            .count();
+        assert_eq!(unread, named, "{case}: {:?}", outbound.warnings());
     }
     Ok(())
 }

@@ -209,7 +209,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
     }
 
     /// Evaluates an `openehrCondition` at one instance, answering the
-    /// verdict and the node instances it read.
+    /// verdict and the node instances it holds for, less the ones whose value is
+    /// none a list of criteria asks for.
     pub(super) fn openehr_condition(
         &self,
         name: &str,
@@ -248,14 +249,14 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 } else {
                     at_tail
                 };
-                read_at.push(unread::instance_of(target.node().flat_id(), &positions));
-                found.present = found.present.saturating_add(1);
-                found
-                    .types
-                    .push(held_class(at_tail, target.node().rm_type()));
-                if let Some(text) = scalar(at_tail) {
-                    found.values.push(text);
+                let class = held_class(at_tail, target.node().rm_type());
+                let text = scalar(at_tail);
+                if condition::matched(gate, text.as_deref(), &class) {
+                    read_at.push(unread::instance_of(target.node().flat_id(), &positions));
                 }
+                found.present = found.present.saturating_add(1);
+                found.types.push(class);
+                found.values.extend(text);
             }
         }
         Ok((condition::decide(gate, &found), read_at))
