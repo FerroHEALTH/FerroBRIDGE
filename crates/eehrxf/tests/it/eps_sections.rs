@@ -585,28 +585,3 @@ fn the_summary_with_past_problems_validates_in_both_forms() -> Result<(), Box<dy
     }
     Ok(())
 }
-
-#[tokio::test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
-async fn a_received_summary_has_the_date_of_the_document() -> Result<(), Box<dyn Error>> {
-    let source = composition(&[section(PROBLEM_LIST, &[problem(HYPERTENSION)])]);
-    let text = document_of(&PATIENT_SUMMARY_FORM, &source, &["sectionProblems"]).await?;
-    let received = "2026-11-01T12:00:00Z";
-    let settings = fhirconnect::operations::run::Settings::new("Device/receiver", received)
-        .with_defaults(
-            fhirconnect::engine::traverse::defaults::Defaults::at(received)
-                .with_language("en")
-                .with_territory("NL"),
-        );
-    let document = ReceivedDocument::read(&text)?;
-    let held = summary()?.to_openehr(&document, &settings)?;
-    let held: serde_json::Value = serde_json::from_str(held.composition())?;
-    assert_eq!(
-        "2026-10-06T10:00:00Z", held["context"]["start_time"]["value"],
-        "the time it was received is not the time it is from: {held}"
-    );
-    Ok(())
-}

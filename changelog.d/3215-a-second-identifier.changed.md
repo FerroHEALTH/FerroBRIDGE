@@ -1,3 +1,2 @@
 - Of several identifiers of a report, a request or an organisation the first one in use is stored, not `old` or `temp`, and the answer names the others. The last one was stored. The Study Instance UID of an imaging study is taken by its DICOM system or type, so an accession number never stands in its place.
 - An allergy with several categories is stored with none, and the answer names them: the archetype holds one, and "food" alone would be wrong for an allergy that is also to a medicine.
-- A received patient summary has the date of the document. It had the time it was received, or the date one of its statements was made.
