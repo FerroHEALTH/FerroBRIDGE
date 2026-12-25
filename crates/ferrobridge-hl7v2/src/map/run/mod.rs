@@ -23,6 +23,7 @@ mod report;
 mod resource;
 mod segment;
 mod sibling;
+mod table;
 mod value;
 mod walk;
 mod write;
@@ -235,6 +236,22 @@ enum Part {
     Display,
 }
 
+/// Where a code without a translation is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kept {
+    /// In the `CodeableConcept` itself.
+    Concept,
+    /// In the `Coding` itself.
+    Coding,
+    /// Beside an element whose codes are FHIR's own.
+    Beside,
+    /// Nowhere, and the run names it: the content means something else without
+    /// the code.
+    Named,
+    /// Nowhere: R4 has no such resource without the code.
+    Nowhere,
+}
+
 /// The value a write carries.
 #[derive(Debug, Clone)]
 enum Pending {
@@ -318,6 +335,12 @@ struct Resource {
 #[derive(Debug, Clone)]
 struct Request {
     code: String,
+    /// What the message wrote.
+    sent: table::Sent,
+    /// Where the code is kept when nothing translates it.
+    kept: Kept,
+    /// The element the code goes to.
+    leaf: Base,
     url: String,
     groups: Vec<TableGroup>,
     at: Location,
