@@ -9,6 +9,8 @@
 //! no place, so a status the client sends refuses the write on every route.
 
 use axum::body::Body;
+use ferrobridge_server::facade::ingest::Provenance;
+use ferrobridge_server::facade::ingest::UnmappedEntries;
 use http::Request;
 use http::StatusCode;
 use http::header;
@@ -214,5 +216,32 @@ async fn a_time_in_words_does_not_keep_the_diagnosis_out() -> Result<(), Box<dyn
     let (status, body) = call(harness.app(), post_condition(&ended)).await?;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
     assert!(naming(&body, "Condition.abatement").is_some(), "{body}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_trial_refuses_such_an_entry_in_the_words_of_the_write() -> Result<(), Box<dyn Error>> {
+    let harness = harness().await;
+    mount_ehr(&harness.cdr).await;
+    let bundle = fhir_types::codec::Value::from_serde_json(transaction_of(&[(
+        "urn:uuid:0000-refuted",
+        refuted(),
+    )]));
+    let ingest = harness.facade.ingest(harness.facade.client().clone());
+    let trial = ingest
+        .try_bundle(&bundle, UnmappedEntries::Refuse, &Provenance::EachResource)
+        .await;
+    let tried = trial.refused.ok_or("the trial refuses it")?;
+    let written = ingest
+        .ingest_bundle(&bundle, UnmappedEntries::Refuse, &Provenance::EachResource)
+        .await
+        .err()
+        .ok_or("the write is refused")?;
+    assert_eq!(
+        (written.status(), format!("{:?}", written.issues())),
+        (tried.status(), format!("{:?}", tried.issues()))
+    );
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, tried.status());
+    assert_nothing_written(&harness).await;
     Ok(())
 }

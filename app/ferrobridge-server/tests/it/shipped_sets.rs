@@ -59,7 +59,7 @@ const SITE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/fixtures");
 const MEDICATION: &str = "openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.0.0";
 
 /// The template of the `hdr` set, whose context holds a comment.
-const DISCHARGE: &str = "openEHR-EHR-COMPOSITION.ferrobridge_discharge_report.v1.1.0";
+const DISCHARGE: &str = "openEHR-EHR-COMPOSITION.ferrobridge_discharge_report.v1.2.0";
 
 /// The template of the `laboratory` set, an OPT 1.4.
 const LABORATORY: &str = "ferrobridge_laborbericht.v1.0.0";
@@ -336,7 +336,10 @@ fn an_upload_names_the_parent_its_source_names_and_none_when_it_names_none()
 #[tokio::test]
 async fn the_shipped_sets_compile_together_beside_the_files_of_the_site()
 -> Result<(), Box<dyn Error>> {
-    let sets: Vec<Shipped> = Shipped::all().collect();
+    // `laboratory` answers the profile `annex-x` does, so a site runs one of the two.
+    let sets: Vec<Shipped> = Shipped::all()
+        .filter(|set| set.name() != "laboratory")
+        .collect();
     let templates = tempfile::tempdir()?;
     std::fs::write(
         templates.path().join("diagnose.opt"),
@@ -359,7 +362,7 @@ async fn the_shipped_sets_compile_together_beside_the_files_of_the_site()
         "ferrobridge_ehds_condition.context",
         "ferrobridge_eu_eps.context",
         "ferrobridge_eu_hdr.context",
-        "ferrobridge_eu_laboratory.context",
+        "ferrobridge_spirometry_report.context",
     ] {
         assert!(contexts.contains(&context), "{context}: {contexts:?}");
     }
