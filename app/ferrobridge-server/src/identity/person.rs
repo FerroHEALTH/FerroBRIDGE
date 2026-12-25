@@ -22,6 +22,8 @@ pub struct Person {
     /// The pseudonyms of the persons merged into this one, in order, each
     /// once.
     merged: Vec<PersonId>,
+    /// Whether the identity source knows them.
+    known: bool,
 }
 
 impl Person {
@@ -35,7 +37,27 @@ impl Person {
             .collect();
         merged.sort_unstable();
         merged.dedup();
-        Self { current, merged }
+        Self {
+            current,
+            merged,
+            known: true,
+        }
+    }
+
+    /// Returns the person of `pseudonym`, whom the identity source knows nobody
+    /// by, so whether they are recorded under another one cannot be said.
+    #[must_use]
+    pub fn unknown(pseudonym: PersonId) -> Self {
+        Self {
+            known: false,
+            ..Self::from(pseudonym)
+        }
+    }
+
+    /// Whether the identity source knows the person.
+    #[must_use]
+    pub const fn is_known(&self) -> bool {
+        self.known
     }
 
     /// Returns the survivor of a merge who has no pseudonym yet, recorded under
@@ -85,6 +107,7 @@ impl From<PersonId> for Person {
         Self {
             current,
             merged: Vec::new(),
+            known: true,
         }
     }
 }

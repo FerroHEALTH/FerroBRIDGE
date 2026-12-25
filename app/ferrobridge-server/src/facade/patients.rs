@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use fhir_types::codec::Value;
 use fhir_types::r4::patient::Patient;
@@ -86,6 +87,8 @@ pub struct Patients<'a> {
     pub(crate) on_behalf: OnBehalfOf,
     /// What each `Patient` party this request asked about is.
     pub(crate) asked: Mutex<BTreeMap<String, Named>>,
+    /// Whether a record was read of a person the identity source does not know.
+    pub(crate) unknown: AtomicBool,
 }
 
 impl Patients<'_> {
@@ -197,11 +200,8 @@ impl Patients<'_> {
             if ask == Ask::Write {
                 return Ok(unasked(Some(pseudonym)));
             }
-            let Some(person) = self.of_pseudonym(&pseudonym).await? else {
-                return Ok(Found::Unrecorded);
-            };
             let named = Named {
-                person,
+                person: self.of_pseudonym(&pseudonym).await?,
                 number: None,
             };
             self.remember(id, &named);
@@ -312,35 +312,30 @@ impl Patients<'_> {
     }
 
     /// Returns the person the pseudonym `held` names, with every other
-    /// pseudonym of theirs, `None` when nobody has it and the CDR holds no
-    /// record under it.
-    ///
-    /// A record under a pseudonym the identity source knows nobody by is
-    /// refused: whether the person has another one cannot be said, and one of
-    /// two records is never answered as the whole (no specification governs
-    /// this: our own design).
+    /// pseudonym of theirs.
     ///
     /// # Errors
     ///
     /// Returns a `502` or a `503` when the identity source refuses the question
-    /// or does not answer, a `502` for such a record, and the refusals of
-    /// [`Patients::ehrs`].
-    pub async fn of_pseudonym(&self, held: &PersonId) -> Result<Option<Person>, Refused> {
-        let found = self
-            .link
+    /// or does not answer: one of two records is never answered as the whole.
+    pub async fn of_pseudonym(&self, held: &PersonId) -> Result<Person, Refused> {
+        self.link
             .identity()
             .person_of(held, &self.on_behalf)
             .await
-            .map_err(|error| refused(&error))?;
-        if found.is_none() && self.ehr_of(held).await?.is_some() {
-            return Err(Refused::new(
-                StatusCode::BAD_GATEWAY,
-                Issue::error(IssueType::Exception).diagnosing(
-                    "the identity source knows nobody by the pseudonym the CDR holds this record under, so whether the person has another record cannot be said",
-                ),
-            ));
-        }
-        Ok(found)
+            .map_err(|error| refused(&error))
+    }
+
+    /// Returns what a reader has to know of the records read so far: that the
+    /// identity source knows nobody by a pseudonym one of them is kept under.
+    ///
+    /// The record is answered all the same, since it is in the CDR (no
+    /// specification governs this: our own design).
+    #[must_use]
+    pub fn caveat(&self) -> Option<&'static str> {
+        self.unknown.load(Ordering::Relaxed).then_some(
+            "the patient index does not know the pseudonym this patient's record is kept under, so whether the patient has another record cannot be said",
+        )
     }
 
     /// Keeps `named` as who `id` is for the rest of this request.
@@ -381,6 +376,9 @@ impl Patients<'_> {
             {
                 ehrs.push(ehr);
             }
+        }
+        if !person.is_known() && !ehrs.is_empty() {
+            self.unknown.store(true, Ordering::Relaxed);
         }
         Ok(ehrs)
     }

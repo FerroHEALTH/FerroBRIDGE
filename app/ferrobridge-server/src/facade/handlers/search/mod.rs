@@ -225,7 +225,14 @@ pub(crate) async fn search(
                 Some(&cursor::encode(position, &fingerprint)),
             )
         }),
-        outcome: ignored_issues(&criteria.ignored),
+        outcome: ignored_issues(&criteria.ignored)
+            .into_iter()
+            .chain(
+                patients
+                    .caveat()
+                    .map(|caveat| Issue::warning(IssueType::Incomplete).diagnosing(caveat)),
+            )
+            .collect(),
     };
     tracing::info!(
         resource_type,
@@ -463,10 +470,9 @@ async fn resolve(
                     // NOTE: no specification governs this: our own design, the CDR is asked for a
                     // pseudonym alone, so no other identifier reaches the address of a lookup.
                     if person.namespace() == facade.settings().subject.namespace() {
-                        match patients.of_pseudonym(&person).await? {
-                            Some(person) => patients.ehrs(&person).await?,
-                            None => Vec::new(),
-                        }
+                        patients
+                            .ehrs(&patients.of_pseudonym(&person).await?)
+                            .await?
                     } else {
                         facade
                             .store()

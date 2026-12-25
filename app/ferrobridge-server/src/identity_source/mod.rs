@@ -492,29 +492,34 @@ impl IdentitySource {
     }
 
     /// Asks the identity source which other pseudonyms the person of
-    /// `pseudonym` has, `None` when it knows nobody by it.
+    /// `pseudonym` has.
     ///
-    /// The question stays in the pseudonym domain, so it leads to no number and
-    /// no other domain. The answer never repeats the identifier it was asked
-    /// with (`PIXm` 3.1.0 §2:3.83.4.2.2.1), so `pseudonym` is the current one
-    /// when no other in it is; how that is told is our own design.
+    /// It is an ITI-83 query with the pseudonym as `sourceIdentifier` and its
+    /// own domain as `targetSystem`, so it leads to no number and no other
+    /// domain. The answer never repeats the identifier it was asked with
+    /// (`PIXm` 3.1.0 §2:3.83.4.2.2.1), and holds no other for a person of whom
+    /// it knows no merge. One it states as current, alone among the others not
+    /// `old`, is taken for it, and `pseudonym` otherwise (our own design): a
+    /// read covers all of them either way. A `targetId` is not read.
+    ///
+    /// An identity source that knows nobody by the pseudonym (§2:3.83.4.2.2.2,
+    /// §2:3.83.4.2.2.5) answers a person who is [`Person::unknown`].
     ///
     /// # Errors
     /// Returns [`PseudonymError::Unaskable`] for a pseudonym that cannot be
     /// asked about, [`PseudonymError::Upstream`] when the identity source refuses
-    /// the question or does not answer, [`PseudonymError::Undecided`] when it
-    /// states two others as current, and [`PseudonymError::Subject`] when one
+    /// the question or does not answer, and [`PseudonymError::Subject`] when one
     /// cannot be a subject.
     pub async fn person_of(
         &self,
         pseudonym: &PersonId,
         on_behalf: &OnBehalfOf,
-    ) -> Result<Option<Person>, PseudonymError> {
+    ) -> Result<Person, PseudonymError> {
         let domain = self.pseudonym_domain.as_str();
         let source = SourceIdentifier::new(domain, SecretString::from(pseudonym.id()))
             .map_err(PseudonymError::Unaskable)?;
         if let Some(found) = self.cache.as_ref().and_then(|cache| cache.get(&source)) {
-            return Ok(Some(found));
+            return Ok(found);
         }
         let changes = self.cache.as_ref().map(PseudonymCache::changes);
         let targets = std::slice::from_ref(&self.pseudonym_domain);
@@ -524,17 +529,12 @@ impl IdentitySource {
             .await
             .map_err(|error| PseudonymError::Upstream(Box::new(error)))?;
         let CrossReference::Matched(found) = answer else {
-            return Ok(None);
+            return Ok(Person::unknown(pseudonym.clone()));
         };
         let current = match found.current_in(domain) {
             Ok(Some(other)) => named(domain, other)?,
-            Ok(None) | Err(Undecided::OnlyOld { .. }) => pseudonym.clone(),
-            Err(source) => {
-                return Err(PseudonymError::Undecided {
-                    domain: domain.to_owned(),
-                    source,
-                });
-            }
+            // NOTE: a read needs no current one, so an answer that leaves it open is no failure.
+            Ok(None) | Err(_) => pseudonym.clone(),
         };
         let others = found
             .in_domain(domain)
@@ -545,7 +545,31 @@ impl IdentitySource {
         if let (Some(cache), Some(changes)) = (&self.cache, changes) {
             cache.put(changes, &source, &person);
         }
-        Ok(Some(person))
+        Ok(person)
+    }
+
+    /// Whether the identity source answers a question about a pseudonym in its
+    /// own domain, asked with one that is made up for it: an answer that nobody
+    /// has it is one.
+    ///
+    /// # Errors
+    /// Returns the [`PseudonymError::Upstream`] of an identity source that did
+    /// not answer, which says nothing of it.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the pseudonym is made up at random so that it names nobody, and is no key"
+    )]
+    pub async fn answers_about_pseudonyms(&self) -> Result<bool, PseudonymError> {
+        let made_up = PersonId::new(
+            self.pseudonym_domain.as_str(),
+            &uuid::Uuid::new_v4().to_string(),
+        )
+        .map_err(PseudonymError::Subject)?;
+        match self.person_of(&made_up, &OnBehalfOf::System).await {
+            Ok(_answered) => Ok(true),
+            Err(error) if error.transient() => Err(error),
+            Err(_refused) => Ok(false),
+        }
     }
 
     /// Asks the identity source over ITI-83 for the identifiers `source` has

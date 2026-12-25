@@ -19,6 +19,7 @@ mod record;
 mod reference_identifier;
 mod sectioned;
 mod two_roots;
+mod unknown_pseudonym;
 mod wire;
 
 use axum::body::Body;

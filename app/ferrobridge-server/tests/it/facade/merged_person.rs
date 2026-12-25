@@ -130,24 +130,24 @@ fn person() -> Result<Person, Box<dyn Error>> {
     ))
 }
 
-/// Returns the EHRs a read of `Patient/<pseudonym>` covers, `None` when nobody
-/// has it, or the status of the refusal.
-async fn read_by(harness: &Harness, pseudonym: &str) -> Result<Option<Vec<String>>, StatusCode> {
+/// Returns the EHRs a read of `Patient/<pseudonym>` covers and whether the
+/// reader is told that another cannot be ruled out, or the status of the
+/// refusal.
+async fn read_by(harness: &Harness, pseudonym: &str) -> Result<(Vec<String>, bool), StatusCode> {
     let client = harness.facade.client().clone();
     let patients = harness.facade.patients(&client, &Access::Open);
-    let Some(person) = patients
+    let person = patients
         .known_person(pseudonym)
         .await
         .map_err(|refused| refused.status())?
-    else {
-        return Ok(None);
-    };
+        .ok_or(StatusCode::NOT_FOUND)?;
     let ehrs = patients
         .ehrs(&person)
         .await
         .map_err(|refused| refused.status())?;
-    Ok(Some(
+    Ok((
         ehrs.iter().map(|ehr| ehr.as_str().to_owned()).collect(),
+        patients.caveat().is_some(),
     ))
 }
 
@@ -205,8 +205,8 @@ async fn either_pseudonym_finds_both_records() -> Result<(), Box<dyn Error>> {
     mount_ehr_of(&harness.cdr, CURRENT, held(CURRENT_EHR)).await;
     mount_ehr_of(&harness.cdr, PSEUDONYM, held(EHR_ID)).await;
     for asked in [CURRENT, PSEUDONYM] {
-        let both = Some(vec![CURRENT_EHR.to_owned(), EHR_ID.to_owned()]);
-        assert_eq!(Ok(both), read_by(&harness, asked).await, "{asked}");
+        let both = vec![CURRENT_EHR.to_owned(), EHR_ID.to_owned()];
+        assert_eq!(Ok((both, false)), read_by(&harness, asked).await, "{asked}");
     }
     Ok(())
 }
@@ -219,19 +219,69 @@ async fn a_pseudonym_of_a_person_with_no_other_finds_their_own_record() -> Resul
     mount_ehr_of(&harness.cdr, CURRENT, held(CURRENT_EHR)).await;
     mount_ehr_of(&harness.cdr, PSEUDONYM, held(EHR_ID)).await;
     for (asked, own) in [(CURRENT, CURRENT_EHR), (PSEUDONYM, EHR_ID)] {
-        let own = Some(vec![own.to_owned()]);
-        assert_eq!(Ok(own), read_by(&harness, asked).await, "{asked}");
+        assert_eq!(
+            Ok((vec![own.to_owned()], false)),
+            read_by(&harness, asked).await,
+            "{asked}"
+        );
     }
     Ok(())
 }
 
+/// An answer of `$ihe-pix` with the output `parameters`.
+fn parameters(parameters: &serde_json::Value) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_raw(
+        serde_json::json!({ "resourceType": "Parameters", "parameter": parameters }).to_string(),
+        "application/fhir+json",
+    )
+}
+
+// NOTE: PIXm 3.1.0 §2:3.83.4.2.2.1: a Manager states each identifier and each Patient resource, and
+// nothing in it says which identifier is current, so another index may mark none as old.
 #[tokio::test]
-async fn one_record_is_never_answered_when_the_other_cannot_be_ruled_out()
--> Result<(), Box<dyn Error>> {
+async fn an_index_that_marks_no_pseudonym_as_old_is_read_in_full() -> Result<(), Box<dyn Error>> {
+    let harness = harness().await;
+    let identifier = |value: &str| {
+        serde_json::json!({
+            "name": "targetIdentifier",
+            "valueIdentifier": { "system": NAMESPACE, "value": value }
+        })
+    };
+    let answer = parameters(&serde_json::json!([
+        { "name": "targetId", "valueReference": { "reference": "Patient/synthetic-registry-1" } },
+        identifier(CURRENT),
+        identifier("synthetic-pseudonym-third")
+    ]));
+    mount_asked(&harness.cdr, PSEUDONYM, answer).await;
+    mount_ehr_of(&harness.cdr, CURRENT, held(CURRENT_EHR)).await;
+    mount_ehr_of(&harness.cdr, PSEUDONYM, held(EHR_ID)).await;
+    mount_ehr_of(
+        &harness.cdr,
+        "synthetic-pseudonym-third",
+        ResponseTemplate::new(404),
+    )
+    .await;
+    let (mut ehrs, warned) = read_by(&harness, PSEUDONYM)
+        .await
+        .map_err(|status| format!("the read was refused with {status}"))?;
+    ehrs.sort_unstable();
+    assert_eq!(vec![EHR_ID, CURRENT_EHR], ehrs);
+    assert!(!warned);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_index_that_refuses_or_does_not_answer_fails_the_read() -> Result<(), Box<dyn Error>> {
     for (answer, status) in [
+        // §2:3.83.4.2.2.3 and §2:3.83.4.2.2.4: the domain is not recognised.
         (refusal(400, "code-invalid"), StatusCode::BAD_GATEWAY),
-        (refusal(404, "not-found"), StatusCode::BAD_GATEWAY),
+        (refusal(403, "code-invalid"), StatusCode::BAD_GATEWAY),
+        (refusal(403, "forbidden"), StatusCode::BAD_GATEWAY),
         (refusal(503, "transient"), StatusCode::SERVICE_UNAVAILABLE),
+        (
+            ResponseTemplate::new(200).set_body_raw("{}", "application/fhir+json"),
+            StatusCode::BAD_GATEWAY,
+        ),
     ] {
         let harness = harness().await;
         mount_asked(&harness.cdr, CURRENT, answer).await;
@@ -242,12 +292,41 @@ async fn one_record_is_never_answered_when_the_other_cannot_be_ruled_out()
 }
 
 #[tokio::test]
-async fn a_pseudonym_nobody_has_and_no_record_is_under_names_nobody() -> Result<(), Box<dyn Error>>
-{
+async fn a_record_of_a_pseudonym_nobody_has_is_read_with_a_warning() -> Result<(), Box<dyn Error>> {
+    let harness = harness().await;
+    mount_asked(&harness.cdr, CURRENT, refusal(404, "not-found")).await;
+    mount_ehr_of(&harness.cdr, CURRENT, held(CURRENT_EHR)).await;
+    let own = vec![CURRENT_EHR.to_owned()];
+    assert_eq!(Ok((own, true)), read_by(&harness, CURRENT).await);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_pseudonym_nobody_has_with_no_record_finds_nothing() -> Result<(), Box<dyn Error>> {
     let harness = harness().await;
     mount_asked(&harness.cdr, CURRENT, refusal(404, "not-found")).await;
     mount_ehr_of(&harness.cdr, CURRENT, ResponseTemplate::new(404)).await;
-    assert_eq!(Ok(None), read_by(&harness, CURRENT).await);
+    assert_eq!(Ok((Vec::new(), false)), read_by(&harness, CURRENT).await);
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_start_question_tells_a_refusal_from_an_answer() -> Result<(), Box<dyn Error>> {
+    for (answer, answers) in [
+        (refusal(404, "not-found"), Some(true)),
+        (refusal(400, "code-invalid"), Some(false)),
+        (refusal(503, "transient"), None),
+    ] {
+        let harness = harness().await;
+        Mock::given(matchers::method("POST"))
+            .and(matchers::path(PIX_PATH))
+            .respond_with(answer)
+            .with_priority(1)
+            .mount(&harness.cdr)
+            .await;
+        let identity = harness.facade.settings().subject.identity();
+        assert_eq!(answers, identity.answers_about_pseudonyms().await.ok());
+    }
     Ok(())
 }
 

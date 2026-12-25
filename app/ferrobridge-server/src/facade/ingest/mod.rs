@@ -643,6 +643,7 @@ impl<'a> Ingest<'a> {
             renders: (self.translator, self.demographics),
             on_behalf: self.on_behalf.clone(),
             asked: std::sync::Mutex::default(),
+            unknown: std::sync::atomic::AtomicBool::default(),
         }
         .named(subject)
         .await
