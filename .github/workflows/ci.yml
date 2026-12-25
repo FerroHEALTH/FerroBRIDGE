@@ -681,6 +681,7 @@ jobs:
       codegen: ${{ steps.affected.outputs.codegen }}
       omop-codegen: ${{ steps.affected.outputs.omop_codegen }}
       sqlx: ${{ steps.affected.outputs.sqlx }}
+      mappings: ${{ steps.affected.outputs.mappings }}
       conformance: ${{ steps.affected.outputs.conformance }}
       e2e: ${{ steps.affected.outputs.e2e }}
       e2e-packages: ${{ steps.affected.outputs.e2e_packages }}
@@ -874,6 +875,35 @@ jobs:
       - env:
           VERSION: ${{ matrix.version }}
         run: cargo clippy --locked -p fhir-types --all-targets --no-default-features --features "$VERSION-resources" -- -D warnings
+
+  # Every shipped mapping set loads against the shipped templates. A file the
+  # loader refuses stops the bridge at its start, which each lane below that
+  # starts it would find after its own build, so those lanes need this job. It
+  # builds the tests of eehrxf alone and names every diagnostic of every set.
+  # It runs in a merge group too: a mapping and a template that each load on
+  # their own pull request can refuse each other together.
+  mappings:
+    name: mappings
+    needs: detect
+    if: needs.detect.outputs.cargo == 'true' && needs.detect.outputs.mappings == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-shared-key: dev
+          cache-save-if: "false"
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-nextest
+      - run: >-
+          cargo nextest run -p eehrxf --all-features --test it --locked
+          -E 'test(=shipped_sets::every_shipped_set_loads_against_the_shipped_templates)'
 
   # The reached packages in shards, as the clippy lane runs them.
   test:
@@ -1268,8 +1298,8 @@ jobs:
   # cache keys of the test and profile-packages lanes.
   conformance:
     name: conformance
-    needs: [detect, profile-packages]
-    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.conformance == 'true'
+    needs: [detect, profile-packages, mappings]
+    if: ${{ !cancelled() && needs.detect.result == 'success' && (needs.mappings.result == 'success' || needs.mappings.result == 'skipped') && needs.profile-packages.result == 'success' && github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.conformance == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -1344,8 +1374,8 @@ jobs:
   # (#2893).
   e2e:
     name: e2e (containers ${{ matrix.shard }}/3)
-    needs: [detect, profile-packages]
-    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.e2e == 'true'
+    needs: [detect, profile-packages, mappings]
+    if: ${{ !cancelled() && needs.detect.result == 'success' && (needs.mappings.result == 'success' || needs.mappings.result == 'skipped') && needs.profile-packages.result == 'success' && github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.e2e == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -1605,8 +1635,8 @@ jobs:
   # calls the same workflow with the image it is about to tag.
   family:
     name: family demo
-    needs: detect
-    if: github.event_name == 'pull_request' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.family == 'true'
+    needs: [detect, mappings]
+    if: ${{ !cancelled() && needs.detect.result == 'success' && (needs.mappings.result == 'success' || needs.mappings.result == 'skipped') && github.event_name == 'pull_request' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.family == 'true' }}
     permissions:
       contents: read
       packages: read
@@ -1620,8 +1650,8 @@ jobs:
   # that fails skips the gate, and conclusion fails on it.
   perf:
     name: perf
-    needs: [detect, perf-base]
-    if: ${{ !cancelled() && needs.perf-base.result != 'failure' && github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.perf == 'true' }}
+    needs: [detect, perf-base, mappings]
+    if: ${{ !cancelled() && needs.detect.result == 'success' && (needs.mappings.result == 'success' || needs.mappings.result == 'skipped') && needs.perf-base.result != 'failure' && github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.perf == 'true' }}
     permissions:
       contents: read
     uses: ./.github/workflows/perf.yml
@@ -2204,6 +2234,7 @@ jobs:
       - fmt
       - clippy
       - clippy-fhir-types
+      - mappings
       - test
       - fhir-validator
       - conformance
@@ -2236,9 +2267,13 @@ jobs:
       - name: Every required job passed or was skipped
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          MAPPINGS: ${{ needs.mappings.result }}
         run: |
           set -euo pipefail
           echo "needed job results: ${RESULTS}"
+          if [ "$MAPPINGS" = failure ]; then
+            echo "::error::a shipped mapping set or template does not load, so e2e, the family demo, conformance and perf did not run; the mappings job names every diagnostic"
+          fi
           case " ${RESULTS} " in
             *" failure "* | *" cancelled "*)
               echo "a required job failed or was cancelled"

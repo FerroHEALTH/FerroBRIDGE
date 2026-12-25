@@ -1,0 +1,1 @@
+- When a mapping set does not load, the server's start names every diagnostic, each with its file, line and code. Before, the facade named the first one and how many there were (#3285).

@@ -492,7 +492,8 @@ pub fn structuremap(file: &Path, code: &str, message: String) -> Diagnostic {
     Diagnostic::error(file, language(code), message)
 }
 
-/// Renders the error diagnostics of `diagnostics` as one line.
+/// Renders the error diagnostics of `diagnostics` as one line, each with its
+/// file, its position and its code.
 #[must_use]
 pub fn render(diagnostics: &[Diagnostic]) -> String {
     diagnostics
@@ -500,14 +501,7 @@ pub fn render(diagnostics: &[Diagnostic]) -> String {
         .filter(|diagnostic| {
             diagnostic.severity() == openehr_mapping_core::diagnostic::Severity::Error
         })
-        .map(|diagnostic| {
-            format!(
-                "{} {}: {}",
-                diagnostic.file().display(),
-                diagnostic.code(),
-                diagnostic.message()
-            )
-        })
+        .map(ToString::to_string)
         .collect::<Vec<String>>()
         .join("; ")
 }
