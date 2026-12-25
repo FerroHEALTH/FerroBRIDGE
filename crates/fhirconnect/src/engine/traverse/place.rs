@@ -411,8 +411,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 0
             } else {
                 fresh = true;
-                let prefix = indices.clone();
-                self.next_index(level, axis, &prefix)
+                self.next_index(level, axis, &indices)
             };
             indices.push(index);
         }

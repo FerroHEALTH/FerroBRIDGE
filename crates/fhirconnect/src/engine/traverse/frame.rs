@@ -258,7 +258,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// Returns the FHIR document a condition's `targetRoot` is rooted in.
     pub(super) fn condition_document(
         &self,
-        gate: &crate::resolve::program::condition::Condition,
+        gate: &Condition,
     ) -> &Value {
         match *gate.target() {
             crate::resolve::program::target::Target::Fhir(ref target) => self.document_for(target),

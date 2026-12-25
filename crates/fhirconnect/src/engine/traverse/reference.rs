@@ -22,7 +22,6 @@ use crate::model::ast::keyword::Direction;
 use crate::resolve::program::binding::ResourceType;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::mapping::Method;
-use crate::resolve::program::target::FhirTarget;
 use crate::tree::Occurrence;
 
 use crate::tree::element::Table;
