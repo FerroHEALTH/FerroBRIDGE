@@ -425,7 +425,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     ///
     /// An instance that holds no value, such as an `ELEMENT` with a null flavour,
     /// is one of them, so a condition asks the ones behind it and a mapping reads
-    /// them too.
+    /// them too. One in an entry about somebody else is none.
     fn asked_instances(
         &self,
         name: &str,
@@ -476,6 +476,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             }
             found = deeper;
         }
+        found.retain(|positions| !self.others.holds(target.node().flat_id(), positions));
         Ok(found)
     }
 
@@ -515,6 +516,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
     /// Reads one instance of a target's node, or of the `ELEMENT` the node is
     /// the value of when the target's tail names the element's attributes.
+    ///
+    /// What an entry about somebody else holds reads as absent.
     fn read_target(
         &self,
         composition: &dyn CanonicalDocument,
@@ -522,6 +525,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
         positions: &[RmPosition],
     ) -> Result<Option<serde_json::Value>, PathError> {
         let positions = at_node(target, positions);
+        if self.others.holds(target.node().flat_id(), positions) {
+            return Ok(None);
+        }
         if target.on_element() {
             self.index
                 .read_element(composition, target.node(), positions)
@@ -530,10 +536,23 @@ impl<T: Table + ?Sized> Run<'_, T> {
         }
     }
 
+    /// Returns whether one instance of the target's node is an input of the run:
+    /// the composition holds it, in no entry about somebody else.
+    pub(super) fn node_held(
+        &self,
+        name: &str,
+        input: &OpenehrTarget,
+        positions: &[RmPosition],
+    ) -> Result<bool, EngineError> {
+        let at = at_node(input, positions);
+        Ok(!self.others.holds(input.node().flat_id(), at)
+            && self.node_present(name, input, positions)?)
+    }
+
     /// Returns whether the composition holds one instance of the target's
     /// node, counting a value of another alternative of a polymorphic
     /// `ELEMENT` ([`openehr_mapping_core::index::WebTemplateIndex::holds`]).
-    pub(super) fn node_held(
+    fn node_present(
         &self,
         name: &str,
         input: &OpenehrTarget,

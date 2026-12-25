@@ -31,6 +31,7 @@ use crate::resolve::program::Program;
 use crate::resolve::program::root::Root;
 
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::others::Others;
 
 /// The attributes of an entry that hold recorded content with no archetype
 /// node identifier of their own: `ACTIVITY.timing`, "Timing of the activity
@@ -62,19 +63,20 @@ pub(super) fn instance_of(flat_id: &FlatId, positions: &[RmPosition]) -> Instanc
 /// (openEHR AOM 1.4 §Node identifiers, an `at` code) or one of the
 /// [`CONTENT_ATTRIBUTES`], whose class is a data value, so the attributes the
 /// reference model gives every entry, its `language`, `encoding` and
-/// `subject`, are never declared.
+/// `subject`, are never declared. Nothing of an entry in `others` is declared
+/// either: the entry is named as a whole.
 ///
 /// # Errors
 ///
 /// [`EngineError::Template`] when the template cannot flatten the
 /// composition or name a node it holds.
 pub(super) fn unread(
-    program: &Program,
-    root: &Root,
+    (program, root): (&Program, &Root),
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
     instance: &[RmPosition],
     read: &BTreeSet<Instance>,
+    others: &Others,
 ) -> Result<Vec<Warning>, EngineError> {
     let refuse = |node: &str| {
         let node = String::from(node);
@@ -114,6 +116,9 @@ pub(super) fn unread(
                     source,
                 })?,
             );
+        }
+        if others.holds(node.flat_id(), &at) {
+            continue;
         }
         let mut path = index
             .entry_path(composition, node, &at)
