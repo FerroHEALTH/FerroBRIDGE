@@ -32,7 +32,7 @@ const ADVANCE_DIRECTIVE: &str = "adr";
 const ANY_DIRECTIVE: &str = "42348-3";
 
 /// The extension a status that has no code of R4 stands in.
-const STATUS: &str = "https://ferrobridge.eu/fhir/StructureDefinition/advance-directive-status";
+const STATUS: &str = "https://ferrobridge.eu/fhir/StructureDefinition/recorded-status";
 
 /// The archetype of an advance directive, any minor version of it.
 const ARCHETYPE: &str = "openEHR-EHR-EVALUATION.advance_care_directive.";

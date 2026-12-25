@@ -268,7 +268,7 @@ async fn a_status_in_words_is_given_in_its_words_and_as_no_code() -> Result<(), 
         consent["_status"]["extension"],
         "{consent}"
     );
-    let said = extension(&consent, &format!("{OWN}advance-directive-status"));
+    let said = extension(&consent, &format!("{OWN}recorded-status"));
     assert_eq!(
         Some(&json!("Revoked")),
         said.map(|said| &said["valueString"]),
@@ -294,7 +294,7 @@ async fn a_status_coded_elsewhere_is_given_as_it_is_and_as_no_code() -> Result<(
         "unknown", consent["_status"]["extension"][0]["valueCode"],
         "{consent}"
     );
-    let said = extension(&consent, &format!("{OWN}advance-directive-status"));
+    let said = extension(&consent, &format!("{OWN}recorded-status"));
     assert_eq!(
         Some("SYNTHETIC-9"),
         said.and_then(|said| said["valueCodeableConcept"]["coding"][0]["code"].as_str()),

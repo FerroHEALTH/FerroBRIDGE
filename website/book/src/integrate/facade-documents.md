@@ -334,7 +334,7 @@ An advance directive says what it decides in these places:
 | Location | the extension `…/advance-directive-location`, a string or a URI |
 | Mandate | the `display` of a `policyRule.coding` for each, or `policy.uri` for an address; without one `policyRule` has the data-absent-reason `unknown` |
 | Status Present, or none | `status` `active` |
-| Status in words, or in a code of another terminology | no `status` code but a data-absent-reason, with what the record says in the extension `…/advance-directive-status` |
+| Status in words, or in a code of another terminology | no `status` code but a data-absent-reason, with what the record says in the extension `…/recorded-status` |
 
 R4 has no element for the description, the location and the words of a status,
 so those three extensions are FerroBRIDGE's own. A reader that does not know an
