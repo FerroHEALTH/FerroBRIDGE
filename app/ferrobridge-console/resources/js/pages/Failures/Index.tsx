@@ -24,8 +24,8 @@ import type { FailureState, FailureSummary, FailuresPage, Lane, Tab } from '@/ty
 
 type Filters = FailuresPage['filters'];
 
-const lanes: readonly Lane[] = ['omop-etl', 'fhir-facade', 'hl7v2', 'change-feed', 'inbound'];
-const openStates: readonly FailureState[] = ['needs-mapping-change', 'waiting-to-retry', 'parked'];
+const lanes: readonly Lane[] = ['omop-etl', 'fhir-facade', 'hl7v2', 'change-feed', 'inbound', 'patient-record'];
+const openStates: readonly FailureState[] = ['needs-mapping-change', 'waiting-to-retry', 'parked', 'needs-decision'];
 
 /** The address of `tab` with `filters`. */
 function address(tab: Tab, filters: Filters): [string, Record<string, string>] {

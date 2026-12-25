@@ -12,10 +12,12 @@
 //! is stored in clear (GDPR Art 5(1)(c) and Art 32,
 //! <https://eur-lex.europa.eu/eli/reg/2016/679/oj>). The `identity_meta` row
 //! pins the derivation and the lookup key, so a build of another derivation
-//! or a changed key refuses the start. The rows no write changes are read
-//! through the replica's copy ([`crate::identity::cache`]). No specification
-//! governs the storage: our own design.
+//! or a changed key refuses the start. The rows no write but a move
+//! ([`misfiled`]) changes are read through the replica's copy
+//! ([`crate::identity::cache`]). No specification governs the storage: our own
+//! design.
 
+pub mod misfiled;
 mod numbers;
 mod rows;
 mod visits;
@@ -236,6 +238,10 @@ impl Store for StateStore {
         numbers::forget(&self.pool, &self.numbers, of).await
     }
 
+    async fn awaits_decision(&self, versioned_object_uid: &str) -> Result<bool, StoreError> {
+        self.undecided(versioned_object_uid).await
+    }
+
     async fn ehr_of(&self, patient: &PersonId) -> Result<Option<EhrId>, StoreError> {
         let key = self.person_key(patient);
         if let Some(found) = self.serving().and_then(|rows| rows.ehrs.get(&key)) {
@@ -434,10 +440,11 @@ impl Store for StateStore {
         if let Some(found) = self.serving().and_then(|rows| rows.bindings.get(&key)) {
             return Ok(Some(found));
         }
+        let drops = self.serving().map(Rows::drops);
         let mut connection = self.pool.acquire().await?;
         let found = rows::binding(&mut connection, resource_type, internal).await?;
-        if let (Some(rows), Some(binding)) = (self.serving(), &found) {
-            rows.bindings.put(key, binding.clone());
+        if let (Some(rows), Some(drops), Some(binding)) = (self.serving(), drops, &found) {
+            rows.put_binding(drops, key, binding.clone());
         }
         Ok(found)
     }
@@ -452,10 +459,11 @@ impl Store for StateStore {
         if let Some(found) = self.serving().and_then(|rows| rows.bindings.get(&key)) {
             return Ok(found);
         }
+        let drops = self.serving().map(Rows::drops);
         let mut connection = self.pool.acquire().await?;
         let stood = rows::record_binding(&mut connection, resource_type, internal, binding).await?;
-        if let Some(rows) = self.serving() {
-            rows.bindings.put(key, stood.clone());
+        if let (Some(rows), Some(drops)) = (self.serving(), drops) {
+            rows.put_binding(drops, key, stood.clone());
         }
         Ok(stood)
     }
@@ -612,6 +620,7 @@ impl Store for StateStore {
             .number
             .map(|number| numbers::Sealed::new(&self.numbers, number))
             .transpose()?;
+        let drops = self.serving().map(Rows::drops);
         let mut connection = self.pool.acquire().await?;
         let recorded = rows::record_entry(
             &mut connection,
@@ -627,10 +636,10 @@ impl Store for StateStore {
                     .await?
             }
         };
-        if let Some(rows) = self.serving() {
+        if let (Some(rows), Some(drops)) = (self.serving(), drops) {
             rows.internals.put(internal_key, id.clone());
-            rows.bindings
-                .put(typed(write.resource_type, id.as_str()), stood.clone());
+            let key = typed(write.resource_type, id.as_str());
+            rows.put_binding(drops, key, stood.clone());
         }
         Ok((id, stood))
     }

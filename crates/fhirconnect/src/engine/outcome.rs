@@ -468,6 +468,9 @@ pub enum Loss {
         /// The node identifier of the element in its archetype (`at0009`).
         node: String,
     },
+    /// An element of the resource that the composition does not hold, going
+    /// into openEHR ([`crate::engine::kept`]).
+    NotStored,
     /// A display the terminology server answered with a `warning` going into
     /// openEHR.
     ///
@@ -525,6 +528,9 @@ impl fmt::Display for Loss {
                 f,
                 "the composition holds the element {node}, which no mapping carries into the resource"
             ),
+            Self::NotStored => {
+                f.write_str("the record does not hold this element, and it is stored without it")
+            }
             Self::DisplayWarned {
                 ref mapping,
                 ref system,

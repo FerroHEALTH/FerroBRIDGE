@@ -4,7 +4,7 @@
 //! Composing messages by the encoding rules of HL7 v2.9 chapter 2, checked
 //! against the generated structures and parsed back.
 
-use ferrobridge_hl7v2::ack::{Code, Error, Header, Stamp};
+use ferrobridge_hl7v2::ack::{Code, Error, Header, Severity, Stamp};
 use ferrobridge_hl7v2::decode::{Charset, DecodeError, decode};
 use ferrobridge_hl7v2::parse::lex::lex;
 use ferrobridge_hl7v2::parse::profile::IHE_ITI_21;
@@ -186,6 +186,7 @@ fn a_character_outside_the_default_set_is_refused_when_encoded() {
         ),
         header.msa(Code::Error),
         Segment::from(&Error {
+            severity: Severity::Error,
             location: None,
             code: ErrorCode::Application,
             text: String::from("M\u{FC}ller"),
@@ -480,6 +481,7 @@ fn an_err_segment_carries_its_location_as_erl_components() {
     let mut location = Location::segment("QPD", 1).with_field(4);
     location.repetition = Some(2);
     let error = Error {
+        severity: Severity::Error,
         location: Some(location),
         code: ErrorCode::UnknownKeyIdentifier,
         text: String::from("a | b"),
@@ -487,6 +489,21 @@ fn an_err_segment_carries_its_location_as_erl_components() {
     assert_eq!(
         writer.segment(&Segment::from(&error)),
         "ERR||QPD^1^4^2|204^Unknown key identifier^HL70357|E||||a \\F\\ b"
+    );
+}
+
+// NOTE: HL7 v2.5.1 §2.15.5.4 and table 0516: `W` stands beside a message that was taken.
+#[test]
+fn an_err_segment_of_a_warning_says_so() {
+    let warning = Error {
+        severity: Severity::Warning,
+        location: Some(Location::segment("AL1", 1)),
+        code: ErrorCode::Application,
+        text: String::from("left aside"),
+    };
+    assert_eq!(
+        Writer::new(SUGGESTED).segment(&Segment::from(&warning)),
+        "ERR||AL1^1|207^Application internal error^HL70357|W||||left aside"
     );
 }
 

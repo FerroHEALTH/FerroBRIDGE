@@ -323,7 +323,7 @@ fn read_subject() -> serde_json::Value {
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 pub(crate) fn post_condition() -> Result<Request<Body>, Box<dyn Error>> {
-    let mut resource: serde_json::Value = serde_json::from_str(fixtures::R4_CONDITION)?;
+    let mut resource: serde_json::Value = serde_json::from_str(fixtures::R4_CONDITION_PLAIN)?;
     resource["meta"] = serde_json::json!({ "profile": [PROFILE] });
     resource["subject"] = serde_json::json!({
         "identifier": { "system": SUBJECT_NAMESPACE, "value": SUBJECT_ID }
@@ -564,7 +564,7 @@ fn strip_facade_owned(document: &mut serde_json::Value) {
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 pub(crate) fn condition_coded(id: &str, code: &str) -> Result<serde_json::Value, Box<dyn Error>> {
-    let mut resource: serde_json::Value = serde_json::from_str(fixtures::R4_CONDITION)?;
+    let mut resource: serde_json::Value = serde_json::from_str(fixtures::R4_CONDITION_PLAIN)?;
     resource["id"] = serde_json::json!(id);
     resource["meta"] = serde_json::json!({ "profile": [PROFILE] });
     resource["subject"] = serde_json::json!({

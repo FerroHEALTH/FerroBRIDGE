@@ -135,6 +135,9 @@ pub struct AppState {
     intake: Option<Arc<crate::inbound::intake::Intake>>,
     /// The identity source's pseudonym cache, when it runs.
     pseudonyms: Option<Arc<crate::identity_source::Running>>,
+    /// What finds and moves the compositions an undone merge left in the record
+    /// of another person, when the facade runs over a state store.
+    misfiled: Option<Arc<crate::misfiled::Misfiled>>,
     /// The templates of the shipped mapping sets in the CDR, when the facade
     /// runs any.
     shipped: Option<Arc<Keeper>>,
@@ -174,6 +177,7 @@ impl AppState {
             access_log: None,
             links: None,
             pseudonyms: None,
+            misfiled: None,
             shipped: None,
             store: None,
             registers: None,
@@ -206,6 +210,21 @@ impl AppState {
     #[must_use]
     pub fn pseudonyms(&self) -> Option<&Arc<crate::identity_source::Running>> {
         self.pseudonyms.as_ref()
+    }
+
+    /// Returns this state finding and moving what an undone merge left in the
+    /// record of another person through `misfiled`.
+    #[must_use]
+    pub fn with_misfiled(mut self, misfiled: Arc<crate::misfiled::Misfiled>) -> Self {
+        self.misfiled = Some(misfiled);
+        self
+    }
+
+    /// Returns what finds and moves what an undone merge left in the record of
+    /// another person.
+    #[must_use]
+    pub const fn misfiled(&self) -> Option<&Arc<crate::misfiled::Misfiled>> {
+        self.misfiled.as_ref()
     }
 
     /// Returns the state store, when `[state]` is configured.

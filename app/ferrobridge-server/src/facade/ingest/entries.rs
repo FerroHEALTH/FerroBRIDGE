@@ -9,6 +9,7 @@ use fhir_types::codec::Value;
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::resolve::select::SelectError;
 use http::StatusCode;
+use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::facade::outcome::Issue;
@@ -341,24 +342,12 @@ impl Ingest<'_> {
             subject: offered,
             losses,
             arrived,
+            missing,
         } = self
             .run_linking(program, &inbound, provenance, Some(&InBundle))
             .await
             .map_err(|error| entry_refusal(&error, full_url))?;
-        let text = serde_json::to_string(composition.value()).map_err(|error| {
-            Issue::error(IssueType::Exception)
-                .diagnosing(format!(
-                    "the built composition could not be written: {error}"
-                ))
-                .at(String::from(full_url))
-        })?;
-        let rm = openehr_its::json::from_canonical_json::<Composition>(&text).map_err(|error| {
-            Issue::error(IssueType::Processing)
-                .diagnosing(format!(
-                    "the built composition is no valid openEHR COMPOSITION: {error}"
-                ))
-                .at(String::from(full_url))
-        })?;
+        let rm = composition_of(&composition).map_err(|issue| issue.at(String::from(full_url)))?;
         Ok(Mapping::Mapped(
             Box::new(Mapped {
                 full_url: String::from(full_url),
@@ -374,10 +363,26 @@ impl Ingest<'_> {
                 offered,
                 losses,
                 arrived,
+                missing,
             }),
             subject,
         ))
     }
+}
+
+/// Returns `built` as the strict reader reads it, or the issue that says why it
+/// is no composition.
+fn composition_of(built: &CanonicalComposition) -> Result<Composition, Issue> {
+    let text = serde_json::to_string(built.value()).map_err(|error| {
+        Issue::error(IssueType::Exception).diagnosing(format!(
+            "the built composition could not be written: {error}"
+        ))
+    })?;
+    openehr_its::json::from_canonical_json::<Composition>(&text).map_err(|error| {
+        Issue::error(IssueType::Processing).diagnosing(format!(
+            "the built composition is no valid openEHR COMPOSITION: {error}"
+        ))
+    })
 }
 
 impl Ingest<'_> {
@@ -406,6 +411,7 @@ impl Ingest<'_> {
             subject,
             losses,
             arrived,
+            missing,
         } = self
             .run_linking(&rooted, &entry.inbound, provenance, Some(&InBundle))
             .await
@@ -426,6 +432,7 @@ impl Ingest<'_> {
         entry.offered = subject;
         entry.losses = losses;
         entry.arrived = arrived;
+        entry.missing = missing;
         Ok(())
     }
 }

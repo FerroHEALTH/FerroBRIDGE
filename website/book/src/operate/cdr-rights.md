@@ -18,12 +18,15 @@ write a record or query every record.
 
 | Lane | Scopes of the token | Grants in FerroEHR |
 |---|---|---|
+| Every lane, to check that the CDR holds its templates | `system/template-*.r` | none |
+| Every lane, when the bridge stores its templates itself (`[mappings] store_templates`) | `system/template-*.cr` | none |
 | Patients over HL7 v2: find a record, open one | `system/template-*.r system/composition-*.cr` | `commit_composition` |
 | Results, documents and vaccinations over HL7 v2 | the same | `commit_composition` |
 | FHIR in, with `[mappings] store_templates` on | `system/template-*.cr system/composition-*.cr` | `commit_composition` |
-| A visit, which later messages change or cancel | `system/template-*.r system/composition-*.crud system/aql-*.s` | `commit_composition`, `query_system_wide` |
+| A visit, which later messages change or cancel | `system/template-*.r system/composition-*.crud` | `commit_composition` |
 | FHIR out: read and search | `system/template-*.r system/composition-*.r system/aql-*.s` | `query_system_wide` |
 | The patient summary | `system/template-*.r system/composition-*.r system/aql-*.s` | `query_system_wide`; by a `Patient` id also `access_demographic` |
+| Moving a composition [after an undone merge](undone-merge.md) | `system/template-*.r system/composition-*.crd system/aql-*.s` | `commit_composition`, `query_system_wide` |
 
 - **Patients.** In SMART on openEHR an EHR has no scope of its own. FerroEHR
   counts it under `composition-*`, and opening one is a write.
