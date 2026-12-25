@@ -23,7 +23,6 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
-use std::collections::BTreeSet;
 use std::collections::VecDeque;
 
 use eehrxf::crosswalk::patient_summary::PATIENT_SUMMARY;

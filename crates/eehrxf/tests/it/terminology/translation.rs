@@ -577,7 +577,7 @@ async fn a_name_the_server_registers_becomes_its_address_with_a_version_of_its_f
     assert_eq!(codes(&translated), [pair(LOCAL, "L-1")]);
     let json = serde_json::to_value(&translated)?;
     assert_eq!(json["code"]["coding"][0]["version"], "2026");
-    assert_eq!(translator.unregistered(), [] as [&str; 0]);
+    assert_eq!(translator.unregistered(), Vec::<String>::new());
     Ok(())
 }
 
