@@ -4,7 +4,7 @@
 //! An update of a person whose record holds more than FHIR shows of it (#3267).
 //!
 //! A client reads a `Patient`, changes it and sends it back. It cannot know that
-//! the `PERSON` also names the health record it is about, a care relationship or
+//! the `PERSON` also names the health record it is about, a contact person or
 //! what an address is for, so the version it leads to keeps them. No
 //! specification governs this: our own design. The set is the shipped `annex-x`
 //! and every person is invented.
@@ -81,11 +81,10 @@ fn number(kind: &serde_json::Value, usage: &serde_json::Value, value: &str) -> s
     node("ADDRESS", "id19", json!({"name": kind, "details": details}))
 }
 
-/// Every kind of relationship the definition holds, and FHIR shows none of them: a
-/// contact person, a payer, a provider, a care relationship of `cared` and a
-/// representation.
+/// Every kind of relationship the present definition holds, and FHIR shows none of
+/// them: a contact person, a payer and a provider.
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
-fn relationships(cared: serde_json::Value) -> serde_json::Value {
+fn relationships() -> serde_json::Value {
     let party = |kind: &str, id: &str| {
         json!({
             "_type": "PARTY_REF",
@@ -109,26 +108,10 @@ fn relationships(cared: serde_json::Value) -> serde_json::Value {
         let value = json!({"_type": "DV_IDENTIFIER", "issuer": "urn:oid:2.999.40", "id": "n-1"});
         json!({"items": [node("ELEMENT", id, json!({"value": value}))]})
     };
-    let represents = "openEHR-DEMOGRAPHIC-PARTY_RELATIONSHIP.representation.v1";
-    let mut representation = node(
-        "PARTY_RELATIONSHIP",
-        represents,
-        json!({
-            "source": party("PERSON", PARTY),
-            "target": party("PERSON", "5d1f7c0a-2b7e-4f0e-8a55-9f2f4f0f9d22")
-        }),
-    );
-    representation["archetype_details"] = json!({
-        "_type": "ARCHETYPED",
-        "archetype_id": {"_type": "ARCHETYPE_ID", "value": represents},
-        "rm_version": "1.1.0"
-    });
     json!([
         to("id23", "id24", json!({"items": [text("id25", "daughter")]})),
         to("id26", "id27", number("id28")),
         to("id29", "id30", number("id31")),
-        to("id32", "id33", cared),
-        representation,
     ])
 }
 
@@ -136,6 +119,12 @@ fn relationships(cared: serde_json::Value) -> serde_json::Value {
 /// beside them what it does not.
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
 fn standing() -> serde_json::Value {
+    standing_under(ferrobridge_testkit::fixtures::FERROEHR_PATIENT_PERSON_ID)
+}
+
+/// [`standing`] under the definition `archetype`.
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+fn standing_under(archetype: &str) -> serde_json::Value {
     let identifier = |id: &str, issuer: &str, value: &str| {
         let value = json!({"_type": "DV_IDENTIFIER", "issuer": issuer, "id": value});
         node("ELEMENT", id, json!({"value": value}))
@@ -166,20 +155,6 @@ fn standing() -> serde_json::Value {
         &coded("at51", "Business"),
         "555-0111",
     );
-    let cared = json!({"items": [node(
-        "ELEMENT",
-        "id34",
-        json!({"value": {
-            "_type": "DV_CODED_TEXT",
-            "value": "in care of",
-            "defining_code": {
-                "_type": "CODE_PHRASE",
-                "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr_access"},
-                "code_string": "care"
-            }
-        }}),
-    )]});
-    let archetype = "openEHR-DEMOGRAPHIC-PERSON.patient.v1.0.0";
     node(
         "PERSON",
         archetype,
@@ -204,7 +179,7 @@ fn standing() -> serde_json::Value {
                 node("CONTACT", "id11", json!({"addresses": [phone]})),
                 node("CONTACT", "id11", json!({"addresses": [mobile]}))
             ],
-            "relationships": relationships(cared)
+            "relationships": relationships()
         }),
     )
 }
@@ -535,8 +510,8 @@ async fn a_related_person_keeps_the_relationship_as_it_stands() -> Result<(), Bo
 
 /// Against the reference CDR, behind the `FERROBRIDGE_E2E` gate: a person who
 /// names their health record gets a new number over FHIR, and the record the CDR
-/// then holds names it still. The CDR refuses a care relationship or a
-/// representation inside a person, so this one holds none.
+/// then holds names it still. It holds no relationship, whose source
+/// would have to be the uid the CDR gives it.
 #[tokio::test]
 #[expect(clippy::disallowed_types, reason = "the wire assertions are JSON")]
 async fn the_reference_cdr_keeps_the_record_subject_over_an_update() -> Result<(), Box<dyn Error>> {
@@ -586,5 +561,70 @@ async fn the_reference_cdr_keeps_the_record_subject_over_an_update() -> Result<(
         "the record subject stands"
     );
     assert_eq!(person["identities"], held["identities"], "{held}");
+    Ok(())
+}
+
+/// The definition FerroBRIDGE wrote a patient under up to v0.0.43.
+const FIRST: &str = ferrobridge_testkit::fixtures::FERROEHR_FIRST_PATIENT_PERSON_ID;
+
+/// A patient under the first definition is read as it always was, and an update
+/// writes them under the present one, with all the record holds.
+#[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+async fn an_update_brings_a_patient_under_the_present_definition() -> Result<(), Box<dyn Error>> {
+    let (status, answer, sent) = updated(&standing_under(FIRST), |resource| {
+        telecom(resource, "555-0111")?["value"] = json!("555-0199");
+        Some(())
+    })
+    .await?;
+    assert_eq!(StatusCode::OK, status, "{answer}");
+    let mut expected = kept();
+    let items = &mut expected["contacts"][1]["addresses"][0]["details"]["items"];
+    items[1]["value"]["value"] = json!("555-0199");
+    assert_eq!(
+        Some(expected),
+        sent,
+        "every node under the present definition"
+    );
+    Ok(())
+}
+
+/// The first definition held a care relationship inside the person, and the
+/// present one does not. An update that would drop it is refused by its path.
+#[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+async fn an_update_that_would_drop_a_care_relationship_is_refused() -> Result<(), Box<dyn Error>> {
+    let mut person = standing_under(FIRST);
+    let relationships = person["relationships"]
+        .as_array_mut()
+        .ok_or("the person has relationships")?;
+    let mut care = relationships.first().ok_or("a relationship")?.clone();
+    care["archetype_node_id"] = json!("id32");
+    care["details"] = node(
+        "ITEM_TREE",
+        "id33",
+        json!({"items": [node(
+            "ELEMENT",
+            "id34",
+            json!({"value": {
+                "_type": "DV_CODED_TEXT",
+                "value": "in care of",
+                "defining_code": {
+                    "_type": "CODE_PHRASE",
+                    "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr_access"},
+                    "code_string": "care"
+                }
+            }}),
+        )]}),
+    );
+    relationships.push(care);
+    let (status, answer, sent) = updated(&person, |resource| {
+        telecom(resource, "555-0111")?["value"] = json!("555-0199");
+        Some(())
+    })
+    .await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{answer}");
+    assert!(answer.to_string().contains("id32"), "{answer}");
+    assert_eq!(None, sent, "nothing is written");
     Ok(())
 }
