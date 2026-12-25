@@ -25,8 +25,19 @@
     reason = "the merge reads and writes openEHR canonical JSON, the value seam of this crate"
 )]
 
+mod alike;
+
 use serde_json::Map;
 use serde_json::Value;
+
+use self::alike::at_node;
+use self::alike::class;
+use self::alike::holds;
+use self::alike::is_structure;
+use self::alike::nodes;
+use self::alike::paired;
+use self::alike::placed;
+use self::alike::same;
 
 /// The members a run writes by itself, which no reader changed: the standing
 /// ones stay, and a caller that needs others sets them.
@@ -36,10 +47,10 @@ const OWN: [&str; 4] = ["uid", "archetype_details", "links", "feeder_audit"];
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum Unclear {
-    /// Several nodes of one kind changed, and one of them holds more than its
-    /// reader was shown.
+    /// A node that was sent may be one that stands, corrected, or another one,
+    /// and the one that stands holds more than its reader was shown.
     #[error(
-        "several nodes at {path} changed at once, and one of them holds more than was shown, so it is not known which one that belongs to"
+        "what was sent for {path} may be a node that stands there or a new one, and one that stands there holds more than was shown; take that one out in one update and add the new one in the next"
     )]
     Several {
         /// The path of the nodes, by attribute and node id.
@@ -79,14 +90,25 @@ fn value((standing, base, built): (&Value, &Value, &Value), path: &str) -> Resul
     }
     match (standing, base, built) {
         (Value::Object(stands), Value::Object(shown), Value::Object(sent))
-            if class(base) == class(built) && !is_data_value(built) =>
+            if is_structure(standing) && is_structure(base) && is_structure(built) =>
         {
-            members((stands, shown, sent), path).map(Value::Object)
+            if class(base) == class(built) && class(standing) == class(built) {
+                return members((stands, shown, sent), path).map(Value::Object);
+            }
+            if holds(base, standing, true) {
+                return Ok(built.clone());
+            }
+            Err(Unclear::Occupied {
+                path: path.to_owned(),
+            })
         }
         (Value::Array(stands), Value::Array(shown), Value::Array(sent))
             if [stands, shown, sent].iter().all(|items| nodes(items)) =>
         {
             list((stands, shown, sent), path).map(Value::Array)
+        }
+        (Value::Array(stands), Value::Array(shown), Value::Array(sent)) => {
+            values((stands, shown, sent), path).map(Value::Array)
         }
         _ => Ok(built.clone()),
     }
@@ -142,9 +164,36 @@ fn added(standing: &Value, sent: &Value, path: String) -> Result<Value, Unclear>
         (Value::Array(stands), Value::Array(new)) if nodes(stands) && nodes(new) => {
             Ok(Value::Array(stands.iter().chain(new).cloned().collect()))
         }
+        (Value::Array(stands), Value::Array(sent)) => values((stands, &[], sent), &path),
         _ if same(standing, sent) => Ok(standing.clone()),
         _ => Err(Unclear::Occupied { path }),
     }
+}
+
+/// Merges a list at `path` whose items are values and no nodes, such as the
+/// participations of an event context: an item that was taken out goes, a new one
+/// is added, and every other stands where it stood.
+fn values(
+    (standing, base, built): (&[Value], &[Value], &[Value]),
+    path: &str,
+) -> Result<Vec<Value>, Unclear> {
+    let stands_as = placed(standing, base).map_err(|_shown| Unclear::Unfound {
+        path: path.to_owned(),
+    })?;
+    let mut new: Vec<&Value> = built.iter().collect();
+    let mut merged = Vec::with_capacity(standing.len());
+    for (stands, shown) in standing.iter().zip(stands_as) {
+        let Some(shown) = shown.and_then(|at| base.get(at)) else {
+            merged.push(stands.clone());
+            continue;
+        };
+        if let Some(at) = new.iter().position(|sent| same(shown, sent)) {
+            new.remove(at);
+            merged.push(stands.clone());
+        }
+    }
+    merged.extend(new.into_iter().cloned());
+    Ok(merged)
 }
 
 /// Merges the nodes of one list at `path`, in the order they stand, the new
@@ -188,88 +237,6 @@ fn lined_up(
         .map(|(at, _)| at)
         .collect();
     Ok((stay, new))
-}
-
-/// Returns for each node of `standing` the node of `base` a reader was shown of
-/// it, `None` for one it was not shown.
-///
-/// # Errors
-///
-/// Returns the node of `base` that no standing one holds.
-fn placed<'b>(standing: &[Value], base: &'b [Value]) -> Result<Vec<Option<usize>>, &'b Value> {
-    let mut stands_as: Vec<Option<usize>> = vec![None; standing.len()];
-    for (at, shown) in base.iter().enumerate() {
-        let place = |named: bool| {
-            standing.iter().zip(&stands_as).position(|(stands, taken)| {
-                taken.is_none()
-                    && class(stands) == class(shown)
-                    && node_id(stands) == node_id(shown)
-                    && holds(stands, shown, named)
-            })
-        };
-        let place = place(true).or_else(|| place(false)).ok_or(shown)?;
-        if let Some(place) = stands_as.get_mut(place) {
-            *place = Some(at);
-        }
-    }
-    Ok(stands_as)
-}
-
-/// Returns for each node of `built` the node of `base` it is, `None` for a new
-/// one: an equal one first, in any order, then the one left over on both sides.
-///
-/// An update is what a reader made of what it read, so one node that differs on
-/// both sides is that node, corrected.
-fn paired(
-    (standing, base, built): (&[Value], &[Value], &[Value]),
-    stands_as: &[Option<usize>],
-    path: &str,
-) -> Result<Vec<Option<usize>>, Unclear> {
-    let mut pairs: Vec<Option<usize>> = Vec::with_capacity(built.len());
-    for sent in built {
-        let equal = base
-            .iter()
-            .enumerate()
-            .position(|(at, shown)| !pairs.contains(&Some(at)) && same(shown, sent));
-        pairs.push(equal);
-    }
-    let hides = |at: usize| {
-        let stands = stands_as.iter().position(|shown| *shown == Some(at));
-        let stands = stands.and_then(|place| standing.get(place));
-        stands
-            .zip(base.get(at))
-            .is_none_or(|(stands, shown)| !holds(shown, stands, true))
-    };
-    for sent in built {
-        let shown: Vec<usize> = base
-            .iter()
-            .enumerate()
-            .filter(|(at, shown)| !pairs.contains(&Some(*at)) && kind(shown) == kind(sent))
-            .map(|(at, _)| at)
-            .collect();
-        let new: Vec<usize> = built
-            .iter()
-            .enumerate()
-            .zip(&pairs)
-            .filter(|((_, new), pair)| pair.is_none() && kind(new) == kind(sent))
-            .map(|((at, _), _)| at)
-            .collect();
-        match (shown.as_slice(), new.as_slice()) {
-            ([], _) | (_, []) => {}
-            ([shown], [new]) => {
-                if let Some(pair) = pairs.get_mut(*new) {
-                    *pair = Some(*shown);
-                }
-            }
-            (several, _) if several.iter().any(|at| hides(*at)) => {
-                return Err(Unclear::Several {
-                    path: at_node(path, sent),
-                });
-            }
-            _ => {}
-        }
-    }
-    Ok(pairs)
 }
 
 /// Merges the member `contacts` at `path`, a version that has none holding no
@@ -390,11 +357,15 @@ fn without(standing: &Value, base: &Value, path: &str) -> Result<Option<Value>, 
             let rest = list((stands, shown, &[]), path)?;
             Ok((!rest.is_empty()).then_some(Value::Array(rest)))
         }
-        (Value::Object(stands), Value::Object(shown)) if !is_data_value(standing) => {
+        (Value::Array(stands), Value::Array(shown)) => {
+            let rest = values((stands, shown, &[]), path)?;
+            Ok((!rest.is_empty()).then_some(Value::Array(rest)))
+        }
+        (Value::Object(stands), Value::Object(shown)) if is_structure(standing) => {
             let mut rest = stands.clone();
             let mut left = false;
             for (key, stands) in stands {
-                if !stands.is_array() && node_id(stands).is_none() || OWN.contains(&key.as_str()) {
+                if !stands.is_array() && !is_structure(stands) || OWN.contains(&key.as_str()) {
                     continue;
                 }
                 let kept = match shown.get(key) {
@@ -414,80 +385,6 @@ fn without(standing: &Value, base: &Value, path: &str) -> Result<Option<Value>, 
     }
 }
 
-/// Whether `outer` holds all `inner` does, `named` telling whether the names of
-/// their nodes count: a run names a node by its template, and an application may
-/// name it by what it is used for.
-fn holds(outer: &Value, inner: &Value, named: bool) -> bool {
-    match (outer, inner) {
-        (Value::Object(outer), Value::Object(inner)) => inner.iter().all(|(key, inner)| {
-            OWN.contains(&key.as_str())
-                || (!named && key == "name")
-                || outer
-                    .get(key)
-                    .is_some_and(|outer| holds(outer, inner, named))
-        }),
-        (Value::Array(outer), Value::Array(inner)) => {
-            let mut rest = outer.iter();
-            inner
-                .iter()
-                .all(|inner| rest.any(|outer| holds(outer, inner, named)))
-        }
-        _ => outer == inner,
-    }
-}
-
-/// Whether `one` and `other` say the same, but for what a run writes by itself.
-fn same(one: &Value, other: &Value) -> bool {
-    match (one, other) {
-        (Value::Object(one), Value::Object(other)) => {
-            let within = |a: &Map<String, Value>, b: &Map<String, Value>| {
-                a.iter().all(|(key, a)| {
-                    OWN.contains(&key.as_str()) || b.get(key).is_some_and(|b| same(a, b))
-                })
-            };
-            within(one, other) && within(other, one)
-        }
-        (Value::Array(one), Value::Array(other)) => {
-            one.len() == other.len() && one.iter().zip(other).all(|(a, b)| same(a, b))
-        }
-        _ => one == other,
-    }
-}
-
-/// What makes two nodes of one kind: the class, the node id and the name.
-fn kind(node: &Value) -> (&str, Option<&str>, Option<&Value>) {
-    (class(node), node_id(node), node.get("name"))
-}
-
-/// The class `value` states, empty for one that states none.
-fn class(value: &Value) -> &str {
-    value
-        .get("_type")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-}
-
-/// The archetype node id of `node`.
-fn node_id(node: &Value) -> Option<&str> {
-    node.get("archetype_node_id").and_then(Value::as_str)
-}
-
-/// Whether each of `items` is an archetyped node.
-fn nodes(items: &[Value]) -> bool {
-    items.iter().all(|item| node_id(item).is_some())
-}
-
-/// Whether `value` is a data value, which is changed as a whole.
-fn is_data_value(value: &Value) -> bool {
-    let class = class(value);
-    class.starts_with("DV_") || matches!(class, "CODE_PHRASE" | "PARTY_REF" | "OBJECT_REF")
-}
-
-/// The path of `node` in the list at `path`.
-fn at_node(path: &str, node: &Value) -> String {
-    format!("{path}[{}]", node_id(node).unwrap_or_default())
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -503,7 +400,7 @@ mod tests {
 
     /// An address of `line`, with the usage `usage` when one stands.
     fn address(line: &str, usage: Option<&str>) -> Value {
-        let mut items = vec![element("id14", line)];
+        let mut items = vec![element("id14", line), element("id16", "Wisselstede")];
         items.extend(usage.map(|usage| element("id21", usage)));
         json!({"_type": "ADDRESS", "archetype_node_id": "id12",
                "name": {"_type": "DV_TEXT", "value": "Address"},
@@ -578,7 +475,7 @@ mod tests {
         let standing = person(&[], &[address("A 1", None), address("B 2", Some("work"))]);
         assert!(matches!(
             merged(&standing, &base, &built),
-            Err(Unclear::Several { path }) if path == "/contacts[id11]/addresses[id12]"
+            Err(Unclear::Several { path }) if path == "/contacts/addresses[id12]"
         ));
         assert_eq!(Ok(built.clone()), merged(&base, &base, &built));
     }
@@ -635,6 +532,82 @@ mod tests {
         assert_eq!(Ok(standing.clone()), merged(&standing, &base, &base));
         let built = person(&[coded("b", false)], &[]);
         assert_eq!(Ok(built.clone()), merged(&standing, &base, &built));
+    }
+
+    /// A reaction to `substance`, with the severity a reader is not shown.
+    fn reaction(substance: &str, severity: Option<&str>) -> Value {
+        let mut items = vec![element("id31", substance)];
+        items.extend(severity.map(|severity| element("id32", severity)));
+        json!({"_type": "CLUSTER", "archetype_node_id": "id30",
+               "name": {"_type": "DV_TEXT", "value": "Reaction"}, "items": items})
+    }
+
+    #[test]
+    fn another_thing_never_takes_what_the_first_one_held() {
+        let standing = person(&[reaction("latex", Some("severe"))], &[]);
+        let base = person(&[reaction("latex", None)], &[]);
+        let built = person(&[reaction("pollen", None)], &[]);
+        assert!(matches!(
+            merged(&standing, &base, &built),
+            Err(Unclear::Several { .. })
+        ));
+        assert_eq!(Ok(built.clone()), merged(&base, &base, &built));
+    }
+
+    #[test]
+    fn one_of_two_that_look_alike_is_not_guessed() {
+        let (severe, mild) = (
+            reaction("latex", Some("severe")),
+            reaction("latex", Some("mild")),
+        );
+        let shown = reaction("latex", None);
+        let standing = person(&[severe, mild], &[]);
+        let base = person(&[shown.clone(), shown.clone()], &[]);
+        assert!(matches!(
+            merged(&standing, &base, &person(&[shown], &[])),
+            Err(Unclear::Several { .. })
+        ));
+        assert_eq!(Ok(standing.clone()), merged(&standing, &base, &base));
+    }
+
+    #[test]
+    fn a_list_of_values_keeps_those_that_were_not_shown() {
+        let with = |names: &[&str]| {
+            let items: Vec<Value> = names
+                .iter()
+                .map(|name| json!({"_type": "PARTICIPATION", "performer": {"name": name}}))
+                .collect();
+            json!({"_type": "EVENT_CONTEXT", "participations": items})
+        };
+        assert_eq!(
+            Ok(with(&["hidden", "kept", "new"])),
+            merged(
+                &with(&["gone", "hidden", "kept"]),
+                &with(&["gone", "kept"]),
+                &with(&["kept", "new"])
+            )
+        );
+    }
+
+    #[test]
+    fn a_time_a_run_filled_in_is_no_change() {
+        let event = |time: &str, text: &str| {
+            json!({"_type": "POINT_EVENT", "archetype_node_id": "id5",
+                   "name": {"_type": "DV_TEXT", "value": "Event"},
+                   "time": {"_type": "DV_DATE_TIME", "value": time},
+                   "data": {"_type": "ITEM_TREE", "archetype_node_id": "id6",
+                            "name": {"_type": "DV_TEXT", "value": "Data"},
+                            "items": [element("id7", text)]}})
+        };
+        let of = |event: Value| json!({"_type": "HISTORY", "archetype_node_id": "id4", "events": [event]});
+        assert_eq!(
+            Ok(of(event("2026-01-02T08:00:00Z", "new"))),
+            merged(
+                &of(event("2026-01-02T08:00:00Z", "old")),
+                &of(event("2026-12-25T12:00:00Z", "old")),
+                &of(event("2026-12-25T12:00:00Z", "new"))
+            )
+        );
     }
 
     #[test]
