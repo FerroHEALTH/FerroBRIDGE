@@ -280,3 +280,25 @@ async fn a_vaccination_is_stored_with_the_place_it_was_given_at() -> Result<(), 
     }
     Ok(())
 }
+
+/// The unit says nothing about an amount that is not known, so nobody reads 999 mL.
+#[tokio::test]
+async fn an_amount_that_is_not_known_is_no_dose_with_a_unit_either() -> Result<(), Box<dyn Error>> {
+    let (composition, ack) = answered(&[
+        "RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|999|mL^mL^UCUM",
+    ])
+    .await?;
+    let action = element(&composition, "openEHR-EHR-ACTION.medication.v1")?;
+    for dose in ["at0144", "at0178"] {
+        assert!(element(action, dose).is_err(), "{dose}: {action}");
+    }
+    let told = segments(&ack, "ERR");
+    let [warning] = told.as_slice() else {
+        return Err(format!("{} ERR: {ack}", told.len()).into());
+    };
+    assert!(
+        warning.contains("RXA^1^7") && warning.contains("|W|"),
+        "{warning}"
+    );
+    Ok(())
+}

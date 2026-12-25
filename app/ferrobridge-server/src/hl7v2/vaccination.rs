@@ -11,11 +11,18 @@
 
 use std::collections::BTreeMap;
 
-use ferrobridge_hl7v2::parse::{Field, Message};
+use ferrobridge_hl7v2::map::amount::is_not_known;
+use ferrobridge_hl7v2::parse::{Field, Location, Message};
 use fhir_types::codec::Value;
 
 /// The segment of one administration.
 const RXA: &str = "RXA";
+
+/// The field of the amount that was given.
+const AMOUNT: usize = 6;
+
+/// The field of its unit.
+const UNIT: usize = 7;
 
 /// The field of its action code.
 const ACTION_CODE: usize = 21;
@@ -50,6 +57,23 @@ impl Changed {
     pub const fn at(self) -> (&'static str, usize, usize) {
         (RXA, self.sequence, ACTION_CODE)
     }
+}
+
+/// Returns the place of each unit (RXA-7) that stands beside an amount that is
+/// not known (RXA-6), which the vaccination does not keep.
+#[must_use]
+pub fn units_of_no_amount(message: &Message) -> Vec<Location> {
+    let administrations = message
+        .segments()
+        .iter()
+        .filter(|segment| segment.id() == RXA);
+    (1_usize..)
+        .zip(administrations)
+        .filter(|(_, segment)| {
+            segment.text(AMOUNT).is_some_and(is_not_known) && segment.text(UNIT).is_some()
+        })
+        .map(|(sequence, _)| Location::segment(RXA, sequence).with_field(UNIT))
+        .collect()
 }
 
 /// Gives each vaccination of `bundle` the place it was given at, from RXA-11.

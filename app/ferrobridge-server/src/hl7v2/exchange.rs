@@ -635,6 +635,7 @@ impl Face {
             .await?;
         let (responsible, beside) = self.edited((&mut bundle, lost), message, mllp)?;
         tally.beside = beside.told();
+        tally.units = vaccination::units_of_no_amount(message);
         let visit = self
             .visit(client, message, routed, &mut bundle)
             .await
@@ -886,6 +887,10 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
     let (code, mut errors) = answer::acknowledgment(settled);
     if code == Code::Accept {
         errors.extend(answer::kept_as_text(&tally.beside));
+        errors.extend(tally.units.iter().map(|at| {
+            let why = "the amount 999 says that it is not known, so its unit is not kept";
+            answer::left_aside(at.clone(), why)
+        }));
     }
     if let Some(why) = tally.visit_unkept {
         let visit = answer::left_aside(Location::segment("PV1", 1).with_field(19), why);
