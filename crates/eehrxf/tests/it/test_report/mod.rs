@@ -60,6 +60,7 @@ use serde_json::Value;
 
 use super::support::emit;
 
+mod blown;
 mod judged;
 mod measured;
 

@@ -47,7 +47,7 @@ fn uninterpreted_spirometry() -> String {
         "openEHR-EHR-OBSERVATION.spirometry_result.v2",
         "Spirometry result",
         "at0003",
-        &volume,
+        &[volume, text("at0101", "Comment", "Synthetic poor effort.")].join(","),
     ))
 }
 

@@ -43,7 +43,7 @@ fn values() -> Vec<String> {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn result<'a>(bundle: &'a Value, name: &str) -> Result<&'a Value, Box<dyn Error>> {
+pub(super) fn result<'a>(bundle: &'a Value, name: &str) -> Result<&'a Value, Box<dyn Error>> {
     let found: Vec<&Value> = bundle["entry"]
         .as_array()
         .ok_or("the entries")?
