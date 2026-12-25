@@ -1,0 +1,58 @@
+{
+  "resourceType": "StructureDefinition",
+  "id": "hl7v2-visit",
+  "url": "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-visit",
+  "version": "1.0.0",
+  "name": "Hl7v2Visit",
+  "title": "Visit of an HL7 v2 message",
+  "status": "active",
+  "experimental": false,
+  "date": "2026-12-25",
+  "publisher": "Cadasto B.V.",
+  "description": "The Encounter FerroBRIDGE builds of the visit that ADT messages tell of, and reads back from an openEHR encounter composition. The classes and the numbers are the sender's own, so none of them is constrained here.",
+  "copyright": "Cadasto B.V., under the MIT License or the Apache License 2.0.",
+  "fhirVersion": "4.0.1",
+  "kind": "resource",
+  "abstract": false,
+  "type": "Encounter",
+  "baseDefinition": "http://hl7.org/fhir/StructureDefinition/Encounter",
+  "derivation": "constraint",
+  "differential": {
+    "element": [
+      {
+        "id": "Encounter",
+        "path": "Encounter",
+        "short": "A visit that came in over HL7 v2"
+      },
+      {
+        "id": "Encounter.extension",
+        "path": "Encounter.extension",
+        "slicing": {
+          "discriminator": [
+            {
+              "type": "value",
+              "path": "url"
+            }
+          ],
+          "rules": "open"
+        }
+      },
+      {
+        "id": "Encounter.extension:death",
+        "path": "Encounter.extension",
+        "sliceName": "death",
+        "short": "When the patient died, when the visit says so",
+        "min": 0,
+        "max": "1",
+        "type": [
+          {
+            "code": "Extension",
+            "profile": [
+              "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-visit-death"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
