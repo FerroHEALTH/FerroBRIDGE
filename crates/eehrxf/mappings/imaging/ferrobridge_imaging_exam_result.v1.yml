@@ -4,7 +4,9 @@
 # (revision as vendored in crates/eehrxf/templates/ckm/imaging) to a FHIR R4
 # DiagnosticReport: the event's time, the study name as the report's code,
 # the overall impression as its conclusion, each imaging diagnosis as a
-# conclusion code, the overall result status over
+# conclusion code, each narrative the archetype holds (the findings, the
+# comparison, the recommendation, the comment and the rest) as a note that
+# says what it is, the target body site, the overall result status over
 # the archetype's local codes, which are the R4 diagnostic-report-status
 # codes but entered-in-error, and the report identifier. The study the
 # result reports is the ImagingStudy the report references, mapped below
@@ -26,7 +28,6 @@ spec:
     archetype: openEHR-EHR-OBSERVATION.imaging_exam_result.v1
   fhirConfig:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/DiagnosticReport
-
 
 mappings:
   # The event repeats (0..*), so one mapping holds it and every element of
@@ -54,11 +55,435 @@ mappings:
             openehr: "data[at0003]/items[at0021]"
 
         # NOTE: R4 DiagnosticReport.conclusionCode: "One or more codes that represent the summary
-        # conclusion"; each imaging diagnosis is one, every other finding element is declared.
+        # conclusion"; each imaging diagnosis is one, and a differential diagnosis is a note, never one.
         - name: "diagnosis"
           with:
             fhir: "conclusionCode"
             openehr: "data[at0003]/items[at0020]"
+
+        # NOTE: HL7 Europe Imaging Report 1.0.0-ballot DiagnosticReportEuImaging.extension:note: a narrative of
+        # the report is a note whose annotationType says what it is, by valueset-diagnosticreport-notes
+        # (preferred) where that holds a code for it and by the archetype's own name where it holds none.
+        - name: "clinicalSummary"
+          with:
+            fhir: "$resource.extension"
+            openehr: "data[at0003]/items[at0014]"
+          fhirCondition:
+            targetRoot: "$resource.extension"
+            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).coding.code"
+            operator: "one of"
+            criteria: "11329-0"
+          followedBy:
+            mappings:
+              - name: "noteUrl"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "note"
+                    fhir:
+                      - path: "url"
+                        value: "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note"
+                      - path: "value.as(Annotation).extension.url"
+                        value: "http://hl7.org/fhir/StructureDefinition/annotationType"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).coding.system"
+                        value: "http://loinc.org"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).coding.code"
+                        value: "11329-0"
+              - name: "noteText"
+                with:
+                  fhir: "value.as(Annotation).text"
+                  openehr: "$openehrRoot"
+
+        - name: "findings"
+          with:
+            fhir: "$resource.extension"
+            openehr: "data[at0003]/items[at0008]"
+          fhirCondition:
+            targetRoot: "$resource.extension"
+            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).coding.code"
+            operator: "one of"
+            criteria: "59776-5"
+          followedBy:
+            mappings:
+              - name: "noteUrl"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "note"
+                    fhir:
+                      - path: "url"
+                        value: "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note"
+                      - path: "value.as(Annotation).extension.url"
+                        value: "http://hl7.org/fhir/StructureDefinition/annotationType"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).coding.system"
+                        value: "http://loinc.org"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).coding.code"
+                        value: "59776-5"
+              - name: "noteText"
+                with:
+                  fhir: "value.as(Annotation).text"
+                  openehr: "$openehrRoot"
+
+        - name: "comparisonFindings"
+          with:
+            fhir: "$resource.extension"
+            openehr: "data[at0003]/items[at0056]"
+          fhirCondition:
+            targetRoot: "$resource.extension"
+            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).coding.code"
+            operator: "one of"
+            criteria: "18834-2"
+          followedBy:
+            mappings:
+              - name: "noteUrl"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "note"
+                    fhir:
+                      - path: "url"
+                        value: "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note"
+                      - path: "value.as(Annotation).extension.url"
+                        value: "http://hl7.org/fhir/StructureDefinition/annotationType"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).coding.system"
+                        value: "http://loinc.org"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).coding.code"
+                        value: "18834-2"
+              - name: "noteText"
+                with:
+                  fhir: "value.as(Annotation).text"
+                  openehr: "$openehrRoot"
+
+        - name: "recommendation"
+          with:
+            fhir: "$resource.extension"
+            openehr: "data[at0003]/items[at0059]"
+          fhirCondition:
+            targetRoot: "$resource.extension"
+            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).coding.code"
+            operator: "one of"
+            criteria: "18783-1"
+          followedBy:
+            mappings:
+              - name: "noteUrl"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "note"
+                    fhir:
+                      - path: "url"
+                        value: "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note"
+                      - path: "value.as(Annotation).extension.url"
+                        value: "http://hl7.org/fhir/StructureDefinition/annotationType"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).coding.system"
+                        value: "http://loinc.org"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).coding.code"
+                        value: "18783-1"
+              - name: "noteText"
+                with:
+                  fhir: "value.as(Annotation).text"
+                  openehr: "$openehrRoot"
+
+        - name: "clinicalIndication"
+          with:
+            fhir: "$resource.extension"
+            openehr: "data[at0003]/items[at0061]"
+          fhirCondition:
+            targetRoot: "$resource.extension"
+            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).text"
+            operator: "one of"
+            criteria: "Clinical indication"
+          followedBy:
+            mappings:
+              - name: "noteUrl"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "note"
+                    fhir:
+                      - path: "url"
+                        value: "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note"
+                      - path: "value.as(Annotation).extension.url"
+                        value: "http://hl7.org/fhir/StructureDefinition/annotationType"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).text"
+                        value: "Clinical indication"
+              - name: "noteText"
+                with:
+                  fhir: "value.as(Annotation).text"
+                  openehr: "$openehrRoot"
+
+        - name: "differentialDiagnosis"
+          with:
+            fhir: "$resource.extension"
+            openehr: "data[at0003]/items[at0058]"
+          fhirCondition:
+            targetRoot: "$resource.extension"
+            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).text"
+            operator: "one of"
+            criteria: "Imaging differential diagnosis"
+          followedBy:
+            mappings:
+              - name: "noteUrl"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "note"
+                    fhir:
+                      - path: "url"
+                        value: "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note"
+                      - path: "value.as(Annotation).extension.url"
+                        value: "http://hl7.org/fhir/StructureDefinition/annotationType"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).text"
+                        value: "Imaging differential diagnosis"
+              - name: "noteText"
+                with:
+                  fhir: "value.as(Annotation).text"
+                  openehr: "$openehrRoot"
+
+        - name: "comment"
+          with:
+            fhir: "$resource.extension"
+            openehr: "data[at0003]/items[at0023]"
+          fhirCondition:
+            targetRoot: "$resource.extension"
+            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).text"
+            operator: "one of"
+            criteria: "Comment"
+          followedBy:
+            mappings:
+              - name: "noteUrl"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "note"
+                    fhir:
+                      - path: "url"
+                        value: "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note"
+                      - path: "value.as(Annotation).extension.url"
+                        value: "http://hl7.org/fhir/StructureDefinition/annotationType"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).text"
+                        value: "Comment"
+              - name: "noteText"
+                with:
+                  fhir: "value.as(Annotation).text"
+                  openehr: "$openehrRoot"
+
+        - name: "imagingQuality"
+          with:
+            fhir: "$resource.extension"
+            openehr: "data[at0003]/items[at0063]"
+          fhirCondition:
+            targetRoot: "$resource.extension"
+            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).text"
+            operator: "one of"
+            criteria: "Imaging quality"
+          followedBy:
+            mappings:
+              - name: "noteUrl"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "note"
+                    fhir:
+                      - path: "url"
+                        value: "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note"
+                      - path: "value.as(Annotation).extension.url"
+                        value: "http://hl7.org/fhir/StructureDefinition/annotationType"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).text"
+                        value: "Imaging quality"
+              - name: "noteText"
+                with:
+                  fhir: "value.as(Annotation).text"
+                  openehr: "$openehrRoot"
+
+        - name: "imagingQualityDescription"
+          with:
+            fhir: "$resource.extension"
+            openehr: "data[at0003]/items[at0057]"
+          fhirCondition:
+            targetRoot: "$resource.extension"
+            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).text"
+            operator: "one of"
+            criteria: "Imaging quality description"
+          followedBy:
+            mappings:
+              - name: "noteUrl"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "note"
+                    fhir:
+                      - path: "url"
+                        value: "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note"
+                      - path: "value.as(Annotation).extension.url"
+                        value: "http://hl7.org/fhir/StructureDefinition/annotationType"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).text"
+                        value: "Imaging quality description"
+              - name: "noteText"
+                with:
+                  fhir: "value.as(Annotation).text"
+                  openehr: "$openehrRoot"
+
+        - name: "confoundingFactors"
+          with:
+            fhir: "$resource.extension"
+            openehr: "state[at0047]/items[at0048]"
+          fhirCondition:
+            targetRoot: "$resource.extension"
+            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).text"
+            operator: "one of"
+            criteria: "Confounding factors"
+          followedBy:
+            mappings:
+              - name: "noteUrl"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "note"
+                    fhir:
+                      - path: "url"
+                        value: "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note"
+                      - path: "value.as(Annotation).extension.url"
+                        value: "http://hl7.org/fhir/StructureDefinition/annotationType"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).text"
+                        value: "Confounding factors"
+              - name: "noteText"
+                with:
+                  fhir: "value.as(Annotation).text"
+                  openehr: "$openehrRoot"
+
+        - name: "position"
+          with:
+            fhir: "$resource.extension"
+            openehr: "state[at0047]/items[at0108]"
+          fhirCondition:
+            targetRoot: "$resource.extension"
+            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).text"
+            operator: "one of"
+            criteria: "Position"
+          followedBy:
+            mappings:
+              - name: "noteUrl"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "note"
+                    fhir:
+                      - path: "url"
+                        value: "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note"
+                      - path: "value.as(Annotation).extension.url"
+                        value: "http://hl7.org/fhir/StructureDefinition/annotationType"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).text"
+                        value: "Position"
+              - name: "noteText"
+                with:
+                  fhir: "value.as(Annotation).text"
+                  openehr: "$openehrRoot"
+
+        - name: "procedureSummary"
+          with:
+            fhir: "$resource.extension"
+            openehr: "$archetype/protocol[at0025]/items[at0062]"
+          fhirCondition:
+            targetRoot: "$resource.extension"
+            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).coding.code"
+            operator: "one of"
+            criteria: "55111-9"
+          followedBy:
+            mappings:
+              - name: "noteUrl"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "note"
+                    fhir:
+                      - path: "url"
+                        value: "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note"
+                      - path: "value.as(Annotation).extension.url"
+                        value: "http://hl7.org/fhir/StructureDefinition/annotationType"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).coding.system"
+                        value: "http://loinc.org"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).coding.code"
+                        value: "55111-9"
+              - name: "noteText"
+                with:
+                  fhir: "value.as(Annotation).text"
+                  openehr: "$openehrRoot"
+
+        - name: "techniqueSummary"
+          with:
+            fhir: "$resource.extension"
+            openehr: "$archetype/protocol[at0025]/items[at0049]"
+          fhirCondition:
+            targetRoot: "$resource.extension"
+            targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).text"
+            operator: "one of"
+            criteria: "Technique summary"
+          followedBy:
+            mappings:
+              - name: "noteUrl"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "note"
+                    fhir:
+                      - path: "url"
+                        value: "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note"
+                      - path: "value.as(Annotation).extension.url"
+                        value: "http://hl7.org/fhir/StructureDefinition/annotationType"
+                      - path: "value.as(Annotation).extension.value.as(CodeableConcept).text"
+                        value: "Technique summary"
+              - name: "noteText"
+                with:
+                  fhir: "value.as(Annotation).text"
+                  openehr: "$openehrRoot"
+
+        - name: "targetBodySite"
+          with:
+            fhir: "$resource.extension"
+            openehr: "data[at0003]/items[at0055]"
+          fhirCondition:
+            targetRoot: "$resource.extension"
+            targetAttribute: "url"
+            operator: "one of"
+            criteria: "http://hl7.eu/fhir/imaging/StructureDefinition/AnatomicalRegionExtension"
+          followedBy:
+            mappings:
+              - name: "regionUrl"
+                with:
+                  fhir: "$fhirRoot"
+                manual:
+                  - name: "url"
+                    fhir:
+                      - path: "url"
+                        value: "http://hl7.eu/fhir/imaging/StructureDefinition/AnatomicalRegionExtension"
+              - name: "region"
+                with:
+                  fhir: "value.as(CodeableConcept)"
+                  openehr: "$openehrRoot"
+
+        # NOTE: R4 narrative-status: an `additional` text "may contain additional information not found in
+        # the structured data"; what the report has no element for is said to its reader.
+        - name: "notShown"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "$resource.text"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttributes:
+              - "protocol[at0025]/items[at0087]"
+              - "protocol[at0025]/items[at0088]"
+              - "protocol[at0025]/items[at0093]"
+              - "protocol[at0025]/items[at0098]"
+              - "protocol[at0025]/items[at0106]"
+            operator: "not empty"
+          manual:
+            - name: "more"
+              fhir:
+                - path: "status"
+                  value: "additional"
+                - path: "div"
+                  value: "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The record holds more about this examination, such as how it was done, the study it was compared with or a link to the images, that this report does not show.</p></div>"
 
         # NOTE: DV_CODED_TEXT.adoc, a FHIR `code` cannot convert to a DV_CODED_TEXT, so the
         # status maps through a `manual` table over the archetype's local codes.

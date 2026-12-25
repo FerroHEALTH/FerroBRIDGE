@@ -1,0 +1,226 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The narratives of an imaging examination result in the report itself: each
+//! a note that says what it is, out of openEHR and received back, and what no
+//! note holds told to the report's reader.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
+use std::error::Error;
+
+use fhirconnect::engine::context::CallContext;
+use fhirconnect::engine::outcome::Loss;
+use serde_json::Value;
+
+use super::{
+    add_findings, composition_of, mapping, only, received_text_of, reference, report, settings,
+};
+
+/// The canonical URL of a report's note in R4.
+const NOTE: &str = "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note";
+
+/// The text element `at` named `name`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn element(at: &str, name: &str, text: &str) -> Value {
+    serde_json::json!({
+        "_type": "ELEMENT",
+        "name": {"_type": "DV_TEXT", "value": name},
+        "archetype_node_id": at,
+        "value": {"_type": "DV_TEXT", "value": text}
+    })
+}
+
+/// A composition of the received report with neither conclusion nor
+/// diagnosis, and `items` in its result data.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn with_only(items: &[Value]) -> Result<Value, Box<dyn Error>> {
+    let mut bare = report();
+    let members = bare.as_object_mut().ok_or("the report")?;
+    members.remove("conclusion");
+    members.remove("conclusionCode");
+    let mut canonical: Value = serde_json::from_str(&composition_of(&bare)?)?;
+    assert!(
+        add_findings(&mut canonical, items),
+        "the composition holds the result data"
+    );
+    Ok(canonical)
+}
+
+/// The report served of `canonical`, with the node ids the run left unread.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn served(canonical: &Value) -> Result<(Value, Vec<String>), Box<dyn Error>> {
+    let (run, warnings) = mapping()?.to_fhir_with_warnings(
+        &canonical.to_string(),
+        &settings(),
+        CallContext::new().with_patient(reference("Patient/synthetic-patient")),
+    )?;
+    let mut unread: Vec<String> = warnings
+        .iter()
+        .filter_map(|warning| match *warning.loss() {
+            Loss::Unread { ref node } => Some(node.clone()),
+            _ => None,
+        })
+        .collect();
+    unread.sort();
+    let bundle = serde_json::to_value(run.bundle())?;
+    Ok((only(&bundle, "DiagnosticReport")?.clone(), unread))
+}
+
+/// Each note of `report`: what it is, a LOINC code or a text, and its words.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn notes(report: &Value) -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = report["extension"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|extension| extension["url"] == NOTE)
+        .map(|extension| {
+            let note = &extension["valueAnnotation"];
+            let kind = &note["extension"][0]["valueCodeableConcept"];
+            let kind = kind["coding"][0]["code"].as_str().or(kind["text"].as_str());
+            (
+                kind.unwrap_or_default().to_owned(),
+                note["text"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// The narratives a report has a note for, each with what the note is called.
+const NARRATIVES: &[(&str, &str, &str)] = &[
+    ("at0014", "Clinical summary", "11329-0"),
+    ("at0008", "Imaging findings", "59776-5"),
+    ("at0056", "Comparison findings", "18834-2"),
+    ("at0059", "Recommendation", "18783-1"),
+    ("at0061", "Clinical indication", "Clinical indication"),
+    (
+        "at0058",
+        "Imaging differential diagnosis",
+        "Imaging differential diagnosis",
+    ),
+    ("at0023", "Comment", "Comment"),
+    ("at0063", "Imaging quality", "Imaging quality"),
+    (
+        "at0057",
+        "Imaging quality description",
+        "Imaging quality description",
+    ),
+];
+
+/// One element of each of [`NARRATIVES`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn narrated() -> Vec<Value> {
+    NARRATIVES
+        .iter()
+        .map(|(at, name, _)| element(at, name, &format!("Synthetic {name}.")))
+        .collect()
+}
+
+/// The notes [`narrated`] is served as.
+fn expected() -> Vec<(String, String)> {
+    let mut expected: Vec<(String, String)> = NARRATIVES
+        .iter()
+        .map(|(_, name, kind)| ((*kind).to_owned(), format!("Synthetic {name}.")))
+        .collect();
+    expected.sort();
+    expected
+}
+
+// NOTE: HL7 Europe Imaging Report 1.0.0-ballot, valueset-diagnosticreport-notes: 59776-5 Findings,
+// 18783-1 Recommendation.
+#[test]
+fn a_report_of_findings_and_a_recommendation_alone_says_both() -> Result<(), Box<dyn Error>> {
+    let canonical = with_only(&[
+        element("at0008", "Imaging findings", "Synthetic nodule of 7 mm."),
+        element("at0059", "Recommendation", "Synthetic CT in three months."),
+        element("at0059", "Recommendation", "Synthetic referral."),
+    ])?;
+    let (report, _) = served(&canonical)?;
+    assert!(report.get("conclusion").is_none(), "{report}");
+    assert_eq!(
+        notes(&report),
+        [
+            (
+                String::from("18783-1"),
+                String::from("Synthetic CT in three months.")
+            ),
+            (String::from("18783-1"), String::from("Synthetic referral.")),
+            (
+                String::from("59776-5"),
+                String::from("Synthetic nodule of 7 mm.")
+            ),
+        ],
+        "{report}"
+    );
+    Ok(())
+}
+
+#[test]
+fn every_narrative_of_the_result_is_a_note_that_says_what_it_is() -> Result<(), Box<dyn Error>> {
+    let (report, unread) = served(&with_only(&narrated())?)?;
+    assert_eq!(notes(&report), expected(), "{report}");
+    assert_eq!(
+        unread,
+        ["at0007"],
+        "the composition's comment on what the received report lost alone is left out"
+    );
+    assert!(
+        report.get("conclusionCode").is_none(),
+        "a differential diagnosis is no conclusion: {report}"
+    );
+    Ok(())
+}
+
+#[test]
+fn each_note_is_received_back_as_the_element_it_was() -> Result<(), Box<dyn Error>> {
+    let (sent, _) = served(&with_only(&narrated())?)?;
+    let mut received = report();
+    received["extension"] = sent["extension"].clone();
+    let kept: Value = serde_json::from_str(&composition_of(&received)?)?;
+    let (again, _) = served(&kept)?;
+    assert_eq!(notes(&again), expected(), "{again}");
+    Ok(())
+}
+
+#[test]
+fn a_note_the_template_holds_is_not_declared_lost() -> Result<(), Box<dyn Error>> {
+    let (sent, _) = served(&with_only(&narrated())?)?;
+    let mut received = report();
+    received["extension"] = sent["extension"].clone();
+    let lost = super::expressions_by(&mapping()?, &received_text_of(&received)?, |issue| {
+        issue["details"]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("no structured element"))
+    })?;
+    let extensions: Vec<&String> = lost
+        .iter()
+        .filter(|path| path.starts_with("DiagnosticReport.extension"))
+        .collect();
+    assert_eq!(
+        extensions.len(),
+        1,
+        "the report's link to its composition alone: {extensions:?}"
+    );
+    Ok(())
+}
