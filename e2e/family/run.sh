@@ -175,6 +175,7 @@ make_keys() {
   printf "%s" "postgres://ferropix@127.0.0.1:5403/ferropix?sslmode=disable" >"$WORK/pix/db-url"
   openssl rand -base64 32 | tr -d '\n' >"$WORK/bridge/lookup-key"
   openssl rand -base64 32 | tr -d '\n' >"$WORK/bridge/seal-key"
+  openssl rand -base64 32 | tr -d '\n' >"$WORK/bridge/numbers-key"
 
   # The bridge's own key at FerroSMART, P-384: the last 96 octets of its
   # public key are the point's x and y.

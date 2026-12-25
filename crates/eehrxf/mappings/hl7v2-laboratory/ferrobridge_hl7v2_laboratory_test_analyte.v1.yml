@@ -123,6 +123,18 @@ mappings:
       targetAttribute: "value"
       operator: "empty"
 
+  # NOTE: the v2-to-FHIR guide writes each value of a repeated OBX-5 as a component with the name of
+  # the result itself, and the archetype takes the result element any number of times.
+  - name: "furtherValue"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.component.value"
+      openehr: "$archetype/items[at0001]"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "value"
+      operator: "empty"
+
   # NOTE: FHIRconnect DV_PROPORTION.adoc pairs the two numbers of a Ratio and leaves `type` to a
   # manual; RM data_types PROPORTION_KIND: 0 is pk_ratio, "numerator and denominator may be any
   # value".

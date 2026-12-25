@@ -57,6 +57,7 @@ pub(crate) async fn state() -> Result<Option<(containers::Postgres, Store)>, Box
         acquire_timeout: Duration::from_secs(30),
         identity_copy_entries: 0,
         seal: None,
+        numbers: None,
     })
     .await?;
     Ok(Some((postgres, store)))

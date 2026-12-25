@@ -210,6 +210,8 @@ message says, and the setting leaves it alone.
 |---|---|---|
 | A number the identity source knows | The result is stored in that patient's record | |
 | A number it does not know | `AE` at PID-3 | `patient-unknown` |
+| A number it does not know yet, whose registration is on its way through the [inbound intake](#patient-triggers-and-the-inbound-intake) | The message waits for it, `registration_wait` at most (5 seconds unless set), and goes on; after that `AR` at PID-3 | `patient-being-registered` |
+| A number whose registration failed for good | `AE` at PID-3, with the reason | `registration-parked` |
 | No number, on a message with a result | `AE` at PID-3 | `patient-number-missing` |
 | A bare number, and the source names no system | `AE` at PID-3 | `patient-number-without-domain` |
 
@@ -253,6 +255,13 @@ the patient with the identity source and ensure its one EHR
   result. The patient is registered in both cases.
 - With `[inbound]` off, a registration that carries nothing a mapping takes is
   answered `AE` and listed as `patient-not-registered`, since it did nothing.
+
+A registration is answered once the intake holds it, and applied a moment later.
+A result or a visit that arrives in between finds a patient nobody knows yet. The
+face then looks for a registration of the same identifier in the intake,
+whichever source sent it, and waits for it. The wait holds up the later messages
+of that one connection and no other connection, so they stay in order. Set
+`[hl7v2] registration_wait` under the time your senders wait for an answer.
 
 ## Devices without TLS
 
@@ -415,6 +424,22 @@ that is FerroBRIDGE's own design, and it works as follows.
 - The run counts each correction it uses once per message, as `supplemented`
   naming the map, so an outcome list shows which values a correction wrote.
 
+### A code without a translation
+
+The terminology server translates the codes of a message, and the bridge holds no list
+of its own. When the server has no translation for a code, the bridge keeps what the
+sender wrote:
+
+| Where the code goes | What is kept |
+|---|---|
+| A coded element, such as a route, a body site or an abnormal flag | The code and its text as sent, and its system by the URI the terminology server registers for the name the sender gives. A name it does not register stays as sent. A code whose system the message does not name is kept as text alone, since a code means nothing without one |
+| An element with codes of FHIR's own, such as a patient's sex or a priority | The sender's code beside the element, in HL7's extension [`alternate-codes`](http://hl7.org/fhir/StructureDefinition/alternate-codes) |
+| The status of a report or a vaccination, and the yes or no of PID-24 and PID-30 | Nothing: the message is answered `AE` at that field, since the content means something else without it. A result (OBX) without its status is answered `AE` at its value |
+
+The run counts each as `untranslated`. A server that does not answer is another matter:
+the message is answered `AR`, and the sender sends it again. No specification governs a
+code without a translation: this is FerroBRIDGE's own design.
+
 ### Loading the value maps
 
 The terminology server needs HL7's version 2 tables, the guide's table maps and
@@ -561,6 +586,8 @@ ERR-3 and the text in ERR-8.
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
 | A specimen has a role other than `P`, or a place of `control_marks` says it is a control | `AE` | `207` at the field that says so |
 | The identity source knows no patient by the number | `AE` | `204` at PID-3 |
+| The registration of the patient is on its way and did not arrive within `registration_wait` | `AR` | `204` at PID-3 |
+| The registration of the patient failed and is parked in the inbound intake | `AE` | `204` at PID-3 |
 | No header can be read at all | none | the connection closes unanswered |
 | Delimiters that do not declare themselves, a byte outside the declared character set, a version outside 2.x | `AR` | `207` or `203` |
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
@@ -576,6 +603,7 @@ ERR-3 and the text in ERR-8.
 | A health care facility no listed sender names | `AE` | `207` at its field |
 | A condition of the guide that stops the mapper, a Bundle with no `MessageHeader` | `AE` | `101` or `207` |
 | No program maps any entry, an entry that does not map, a second subject, a conflict with the identity map | `AE` | `207`, one per refused entry, naming its `fullUrl` |
+| The status of a report or a vaccination, or the yes or no of PID-24 or PID-30, that the terminology server has no translation for | `AE` | `103` at its field |
 | The terminology server refused or did not answer a translation | `AR` | `207` |
 | The terminology server holds none of HL7's table maps, or has not said so yet | `AR` | `207` |
 | The CDR failed, was unreachable, timed out, or refused the bridge's credentials (`5xx`, `401`, `403`, `407`, `408`, `429`) | `AR` | `207` |
