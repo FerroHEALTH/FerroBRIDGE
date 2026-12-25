@@ -257,3 +257,35 @@ async fn a_dose_is_a_quantity_only_with_its_unit_and_never_of_what_was_not_given
     assert!(dose.get("value").is_some(), "{dose:?}");
     assert_eq!(None, dose.get("extension"), "{dose:?}");
 }
+
+/// The guide sends RXR-1 and RXR-2 through tables 0162 and 0550, and a site's own codes are in
+/// neither (#3167).
+#[tokio::test]
+async fn a_route_and_a_body_site_of_the_sender_s_own_are_kept_as_sent() {
+    let parsed = support::parsed(&fixtures::message(&[
+        b"MSH|^~\\&|VAX|EAST|EHR|NORTH|20261204090000+0100||VXU^V04^VXU_V04|V-1|P|2.5.1",
+        b"PID|1||PAT-1^^^EAST^MR||Doe^Ann^^^^^L||19800229|F",
+        b"ORC|RE||VAX-1^VAX",
+        rxa(&[(20, "CP")]).as_bytes(),
+        b"RXR|ZZR^By patch^L|ZZS^Left shoulder blade^L",
+    ]));
+    let (_server, client) = support::terminology().await;
+    let mapped = map(&parsed, support::shipped(), Some(&client))
+        .await
+        .expect("the message maps");
+    let vaccinations = resources(mapped.bundle(), "Immunization");
+    let vaccination = vaccinations.first().expect("a vaccination");
+    for (element, code, words) in [
+        ("route", "ZZR", "By patch"),
+        ("site", "ZZS", "Left shoulder blade"),
+    ] {
+        let of = |path: &[&str]| {
+            let path: Vec<&str> = [element].iter().chain(path).copied().collect();
+            text(vaccination, &path)
+        };
+        assert_eq!(Some(words), of(&["text"]), "{element}");
+        assert_eq!(Some(code), of(&["coding", "0", "code"]), "{element}");
+        assert_eq!(Some("L"), of(&["coding", "0", "system"]), "{element}");
+        assert_eq!(Some(words), of(&["coding", "0", "display"]), "{element}");
+    }
+}
