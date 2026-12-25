@@ -53,6 +53,9 @@ pub enum Settled {
     Unkeyed,
     /// The face is switched off in the `general` register.
     SwitchedOff,
+    /// The terminology server has not said which HL7 table maps it holds, or
+    /// holds none.
+    TableMaps,
     /// The sender's source names no `patient_domains`, so no patient of it
     /// can be taken.
     Undomained,
@@ -245,18 +248,15 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         ),
         // NOTE: HL7 v2.5.1 §2.9.2.2: a face switched off fails the message for a reason
         // unrelated to its content, so AR, and the sender resends it once it is on.
-        Settled::SwitchedOff => one(
-            Code::Reject,
-            None,
-            ErrorCode::Application,
-            String::from("the receiver is switched off; send the message again later"),
-        ),
-        Settled::Unrecorded => one(
-            Code::Reject,
-            None,
-            ErrorCode::Application,
-            String::from("the message could not be recorded in the audit trail"),
-        ),
+        Settled::SwitchedOff => {
+            rejected("the receiver is switched off; send the message again later")
+        }
+        // NOTE: HL7 v2.5.1 §2.9.2.2: no message can be read without the maps, a reason
+        // unrelated to its content, so AR, and the sender resends it once they are there.
+        Settled::TableMaps => {
+            rejected("the receiver cannot translate codes yet; send the message again later")
+        }
+        Settled::Unrecorded => rejected("the message could not be recorded in the audit trail"),
         Settled::Unregistered(unsettled) => (
             Code::Error,
             unsettled.iter().map(Unsettled::error).collect(),
@@ -438,6 +438,12 @@ fn of_specimen(specimen: &OtherSpecimen) -> (Code, Vec<Error>) {
             ),
         }],
     )
+}
+
+/// Returns the `AR` of a message refused for the reason `text`, which is
+/// unrelated to its content.
+fn rejected(text: &str) -> (Code, Vec<Error>) {
+    one(Code::Reject, None, ErrorCode::Application, text.to_owned())
 }
 
 /// Returns the acknowledgment `code` with one `ERR` of `error` and `text`, at
@@ -714,6 +720,13 @@ mod tests {
     #[test]
     fn a_face_switched_off_is_ar_so_the_sender_resends() {
         let (code, errors) = acknowledgment(&Settled::SwitchedOff);
+        assert_eq!(Code::Reject, code);
+        assert_eq!(1, errors.len());
+    }
+
+    #[test]
+    fn a_face_without_the_table_maps_is_ar_so_the_sender_resends() {
+        let (code, errors) = acknowledgment(&Settled::TableMaps);
         assert_eq!(Code::Reject, code);
         assert_eq!(1, errors.len());
     }

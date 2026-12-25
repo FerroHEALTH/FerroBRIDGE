@@ -281,7 +281,7 @@ where
             .context("serving HTTP")?;
         }
         Some(face) => {
-            crate::lanes::serve_with_face(
+            crate::lanes::face::serve_with_face(
                 listener,
                 app,
                 &settings.server,
