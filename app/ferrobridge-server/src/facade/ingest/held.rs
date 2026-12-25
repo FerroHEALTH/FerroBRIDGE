@@ -8,7 +8,6 @@ use fhir_types::codec::Value;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
-use openehr_its::rest::client::ErrorBody;
 use openehr_rm::v1_2::composition::composition::Composition;
 
 use super::Ingest;
@@ -104,7 +103,11 @@ impl Ingest<'_> {
             Held::Extant(stored) if is_draft(stored.state) => Err(draft::being_written()),
             Held::Extant(stored) => Ok(Some(*stored)),
             Held::Deleted => Ok(None),
-            Held::Unknown(body) => Err(absent(&body)),
+            Held::Unknown(body) => Err(upstream_refusal(
+                status::NOT_FOUND,
+                StatusCode::NOT_FOUND,
+                &body,
+            )),
         }
     }
 
@@ -133,7 +136,11 @@ impl Ingest<'_> {
             })? {
             Given::Version { stored, .. } => Ok(*stored),
             Given::Deleted => Err(deleted()),
-            Given::Unknown(body) => Err(absent(&body)),
+            Given::Unknown(body) => Err(upstream_refusal(
+                status::NOT_FOUND,
+                StatusCode::NOT_FOUND,
+                &body,
+            )),
         }
     }
 }
@@ -144,9 +151,4 @@ pub(super) fn deleted() -> Refused {
         status::GONE,
         String::from("the CDR reports this composition deleted"),
     ))
-}
-
-/// Returns the `404` of a composition the CDR does not know.
-fn absent(body: &ErrorBody) -> Refused {
-    upstream_refusal(status::NOT_FOUND, StatusCode::NOT_FOUND, body)
 }
