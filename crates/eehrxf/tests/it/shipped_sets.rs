@@ -9,6 +9,11 @@
 //! known before a lane that starts the bridge begins. No specification governs
 //! the check: our own design.
 
+#![expect(
+    clippy::panic_in_result_fn,
+    reason = "a test asserts, and returns its setup errors"
+)]
+
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
