@@ -71,6 +71,7 @@ mappings:
           with:
             fhir: "$resource.extension"
             openehr: "data[at0003]/items[at0014]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -97,6 +98,7 @@ mappings:
           with:
             fhir: "$resource.extension"
             openehr: "data[at0003]/items[at0008]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -123,6 +125,7 @@ mappings:
           with:
             fhir: "$resource.extension"
             openehr: "data[at0003]/items[at0056]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -148,6 +151,7 @@ mappings:
           with:
             fhir: "$resource.extension"
             openehr: "data[at0003]/items[at0059]"
+            type: "NONE"
           fhirCondition:
             targetRoot: "$resource.extension"
             targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).coding.code"
@@ -179,6 +183,7 @@ mappings:
           with:
             fhir: "$resource.extension"
             openehr: "data[at0003]/items[at0061]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -202,6 +207,7 @@ mappings:
           with:
             fhir: "$resource.extension"
             openehr: "data[at0003]/items[at0058]"
+            type: "NONE"
           fhirCondition:
             targetRoot: "$resource.extension"
             targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).text"
@@ -230,6 +236,7 @@ mappings:
           with:
             fhir: "$resource.extension"
             openehr: "data[at0003]/items[at0023]"
+            type: "NONE"
           fhirCondition:
             targetRoot: "$resource.extension"
             targetAttribute: "value.as(Annotation).extension.value.as(CodeableConcept).text"
@@ -259,6 +266,7 @@ mappings:
           with:
             fhir: "$resource.extension"
             openehr: "data[at0003]/items[at0063]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -283,6 +291,7 @@ mappings:
           with:
             fhir: "$resource.extension"
             openehr: "data[at0003]/items[at0057]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -307,6 +316,7 @@ mappings:
           with:
             fhir: "$resource.extension"
             openehr: "state[at0047]/items[at0048]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -331,6 +341,7 @@ mappings:
           with:
             fhir: "$resource.extension"
             openehr: "state[at0047]/items[at0108]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -355,6 +366,7 @@ mappings:
           with:
             fhir: "$resource.extension"
             openehr: "$archetype/protocol[at0025]/items[at0062]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -379,6 +391,7 @@ mappings:
           with:
             fhir: "$resource.extension"
             openehr: "$archetype/protocol[at0025]/items[at0049]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "noteUrl"
@@ -405,6 +418,7 @@ mappings:
           with:
             fhir: "$resource.extension"
             openehr: "data[at0003]/items[at0055]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "regionUrl"
