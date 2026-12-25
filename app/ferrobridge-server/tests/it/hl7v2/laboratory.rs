@@ -74,6 +74,9 @@ async fn start(origin: &str, profiles: serde_json::Value) -> Result<Running, Box
     let mut lane = face_settings(false);
     lane.source()["profiles"] = profiles;
     lane.source()["origin"] = origin.into();
+    if origin == "device" {
+        lane.source()["device_identifier_issuer"] = "urn:example:devices".into();
+    }
     let routes = lane.routes()?;
     let opt = std::fs::read_to_string(TEMPLATE)?;
     Box::pin(Running::start_set(
