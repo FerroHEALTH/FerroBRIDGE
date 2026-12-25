@@ -21,6 +21,7 @@ mod claim;
 mod ehr_status;
 mod entries;
 pub(crate) mod linked;
+pub(crate) mod meaning;
 mod pairing;
 mod plan;
 mod reconcile;

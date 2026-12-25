@@ -29,3 +29,13 @@ mappings:
       fhir: "$resource.effective.ofType(dateTime)"
       openehr: "$archetype/data[at0001]/items[at0077]"
       type: "DATETIME"
+
+  - name: "status"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource"
+    manual:
+      - name: "final"
+        fhir:
+          - path: "status"
+            value: "final"

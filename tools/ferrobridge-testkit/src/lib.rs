@@ -36,6 +36,7 @@ pub mod net;
 pub mod oidc;
 pub mod post_quantum;
 pub mod problems;
+pub mod report_fixtures;
 pub mod served;
 pub mod stubs;
 pub mod tls;

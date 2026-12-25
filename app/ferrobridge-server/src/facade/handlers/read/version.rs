@@ -12,6 +12,7 @@
 use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
 use crate::cdr::ids::entity_tag;
+use crate::cdr::versions::reads;
 use crate::facade::Facade;
 use crate::facade::handlers::Refusal;
 use crate::facade::handlers::write;
@@ -78,7 +79,7 @@ pub(crate) fn canonical(
         .programs()
         .loaded()
         .iter()
-        .find(|entry| entry.index().template_id() == template_id)
+        .find(|entry| reads(entry.index().template_id(), template_id))
         .map_or(openehr_mapping_core::template::Generation::Adl14, |entry| {
             entry.index().generation()
         });

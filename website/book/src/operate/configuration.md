@@ -701,12 +701,22 @@ template and leaves open who does it, so you choose:
   ```sh
   ferrobridge mapping templates --directory templates annex-x laboratory
   curl -fsS -H 'Content-Type: application/xml' --data-binary @templates/KDS_Laborbericht.opt https://cdr.example.org/openehr/v1/definition/template/adl1.4
-  curl -fsS -H 'Content-Type: text/plain' --data-binary @templates/openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0.opt2 https://cdr.example.org/openehr/v1/definition/template/adl2
+  curl -fsS -H 'Content-Type: text/plain' --data-binary @templates/openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0.opt2 https://cdr.example.org/openehr/v1/definition/template/adl2
   ```
 
 An `.opt` file goes to the first route and an `.opt2` file to the second. An
 `.opt2` file is an operational template, so the CDR needs none of its
 archetypes.
+
+**Versions.** A CDR keeps a template for good once a record names it, so a
+template whose content changes gets a new version. openEHR gives a change that
+only adds nodes or widens a constraint a new minor version, and one that makes
+earlier data invalid a new major version (AM Identification §4.4.2 and §4.4.3).
+So a mapping over `….v1.1.0` writes under that version and reads and finds the
+records under every `….v1`, an earlier one and a later one. What a later
+version adds and the mapping does not know is named in the answer. Before a
+search the bridge asks the CDR which versions it holds. An identifier that does
+not end in such a version, such as `KDS_Laborbericht`, is read as it stands.
 
 A template the CDR already holds is never replaced. While one is missing,
 differs from the shipped one or is refused by the CDR, the mappings that need it

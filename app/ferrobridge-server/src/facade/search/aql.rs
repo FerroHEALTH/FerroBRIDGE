@@ -30,6 +30,7 @@ use openehr_query::ast::ContainsExpr;
 use openehr_query::ast::IdentifiedExpr;
 use openehr_query::ast::IdentifiedPath;
 use openehr_query::ast::LikeOperand;
+use openehr_query::ast::MatchesOperand;
 use openehr_query::ast::NodePredicate;
 use openehr_query::ast::ObjectPath;
 use openehr_query::ast::OrderByExpr;
@@ -40,6 +41,7 @@ use openehr_query::ast::SelectExpr;
 use openehr_query::ast::SelectQuery;
 use openehr_query::ast::SortOrder;
 use openehr_query::ast::Terminal;
+use openehr_query::ast::ValueListItem;
 use openehr_query::ast::VersionPredicate;
 use openehr_query::ast::WhereExpr;
 use openehr_query::lexer::CompOp;
@@ -195,6 +197,33 @@ impl Conditions {
             next: 0,
             nodes: Vec::new(),
         }
+    }
+
+    /// Returns the conditions of a search over the template `template_id` and
+    /// its other `versions`, each a value the CDR compares as it stands.
+    #[must_use]
+    pub fn over(template_id: &str, versions: &[String]) -> Self {
+        let mut conditions = Self::new(template_id);
+        let others: Vec<&String> = versions
+            .iter()
+            .filter(|held| *held != template_id)
+            .collect();
+        if others.is_empty() {
+            return conditions;
+        }
+        let mut values = vec![ValueListItem::Parameter(TEMPLATE_PARAMETER.to_owned())];
+        for (position, version) in others.into_iter().enumerate() {
+            let name = format!("{}_{position}", TEMPLATE_PARAMETER.trim_start_matches('$'));
+            conditions
+                .parameters
+                .insert(name.clone(), serde_json::Value::String(version.clone()));
+            values.push(ValueListItem::Parameter(format!("${name}")));
+        }
+        conditions.clauses = vec![WhereExpr::identified(IdentifiedExpr::Matches {
+            path: attribute_path("c", &["archetype_details", "template_id", "value"]),
+            operand: MatchesOperand::ValueList(values),
+        })];
+        conditions
     }
 
     /// Binds `value` to a fresh parameter and returns its `$name`.

@@ -19,7 +19,7 @@ context:
     url: "http://hl7.eu/fhir/eps/StructureDefinition/deviceUseStatement-eu-eps"
     version: "1.0.0-ballot"
   template:
-    id: "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0"
+    id: "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0"
   archetypes:
     - "EVALUATION.device_summary.v0"
   start: "EVALUATION.device_summary.v0"

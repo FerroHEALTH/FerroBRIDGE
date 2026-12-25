@@ -1,0 +1,131 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# FerroBRIDGE's model mapping of the CKM CLUSTER.medication_order_summary.v0
+# to the status of a FHIR R4 MedicationStatement. INSTRUCTION.medication_order.v3
+# names this slot for "representing a FHIR Medication statement". Each status
+# has the one code whose definition says the same; `intended`, `not-taken`
+# and `entered-in-error` have none, so no row takes them.
+grammar: FHIRConnect/v1.0.0
+type: model
+metadata:
+  name: CLUSTER.medication_order_summary.v0.MedicationStatement
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+  openEhrConfig:
+    archetype: openEHR-EHR-CLUSTER.medication_order_summary.v0
+  fhirConfig:
+    structureDefinition: http://hl7.org/fhir/StructureDefinition/MedicationStatement
+
+mappings:
+  - name: "status"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/items[at0001]"
+    manual:
+      - name: "active"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0021"
+          - path: "value"
+            value: "Active"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "active"
+        fhir:
+          - path: "status"
+            value: "active"
+        openehrCondition:
+          targetRoot: "$archetype"
+          targetAttribute: "items[at0001]/defining_code/code_string"
+          operator: "one of"
+          criteria: "at0021"
+      - name: "stopped"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0022"
+          - path: "value"
+            value: "Stopped"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "stopped"
+        fhir:
+          - path: "status"
+            value: "stopped"
+        openehrCondition:
+          targetRoot: "$archetype"
+          targetAttribute: "items[at0001]/defining_code/code_string"
+          operator: "one of"
+          criteria: "at0022"
+      - name: "completed"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0024"
+          - path: "value"
+            value: "Completed"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "completed"
+        fhir:
+          - path: "status"
+            value: "completed"
+        openehrCondition:
+          targetRoot: "$archetype"
+          targetAttribute: "items[at0001]/defining_code/code_string"
+          operator: "one of"
+          criteria: "at0024"
+      - name: "suspended"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0026"
+          - path: "value"
+            value: "Suspended"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "on-hold"
+        fhir:
+          - path: "status"
+            value: "on-hold"
+        openehrCondition:
+          targetRoot: "$archetype"
+          targetAttribute: "items[at0001]/defining_code/code_string"
+          operator: "one of"
+          criteria: "at0026"
+
+  # An order never active, superseded or not yet signed off has no statement
+  # status of its own.
+  - name: "statusUnknown"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/items[at0001]"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "status"
+            value: "unknown"
+        openehrCondition:
+          targetRoot: "$archetype"
+          targetAttribute: "items[at0001]/defining_code/code_string"
+          operator: "one of"
+          criteria:
+            - "at0023"
+            - "at0025"
+            - "at0027"
