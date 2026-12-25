@@ -175,21 +175,6 @@ pub struct NoEntry;
 /// Why a reference or an identity could not be answered.
 #[derive(Debug, thiserror::Error)]
 pub enum ReferenceError {
-    /// The run was given no source of referenced resources.
-    #[error("the run was given no source to read {reference} from")]
-    NoSource {
-        /// The reference the mapping reads through.
-        reference: String,
-    },
-    /// The reference names an entry by a URN, and the Bundle holds no such entry.
-    ///
-    /// A `urn:uuid` or a `urn:oid` is no address to get a resource from, so it
-    /// names an entry of the same Bundle (<https://hl7.org/fhir/R4/bundle.html#references>).
-    #[error("{reference} names an entry the bundle does not hold")]
-    NoEntry {
-        /// The reference that was resolved.
-        reference: String,
-    },
     /// The source failed while fetching the reference.
     #[error("the resource {reference} could not be fetched")]
     Fetch {
