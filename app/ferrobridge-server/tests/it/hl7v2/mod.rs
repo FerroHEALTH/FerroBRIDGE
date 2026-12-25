@@ -158,10 +158,12 @@ fn segments<'a>(ack: &'a str, id: &str) -> Vec<&'a str> {
         .collect()
 }
 
-/// A terminology server loaded with the two table values a result needs: `F` in
-/// OBX-11 through `table-hl70085-to-observation-status`, and in OBR-25 through
-/// `table-hl70123-queries-to-diagnostic-report-status`, alone or in a `batch`. Every
-/// other translation states no match.
+/// A terminology server loaded with the table values a result and a vaccination
+/// need, alone or in a `batch`.
+///
+/// `F` in OBX-11 goes through `table-hl70085-to-observation-status`, and in OBR-25
+/// through `table-hl70123-queries-to-diagnostic-report-status`; `CP` in RXA-20 goes
+/// through `table-hl70322-to-event-status`. Every other translation states no match.
 #[derive(Debug, Clone, Copy)]
 struct Tables;
 
@@ -187,18 +189,26 @@ impl Respond for Tables {
             let code = parameter("code", "valueCode");
             let status = [
                 (
-                    "/table-hl70085-to-observation-status",
-                    "http://hl7.org/fhir/observation-status",
+                    ("/table-hl70085-to-observation-status", "F"),
+                    ("http://hl7.org/fhir/observation-status", "final", "Final"),
                 ),
                 (
-                    "/table-hl70123-queries-to-diagnostic-report-status",
-                    "http://hl7.org/fhir/diagnostic-report-status",
+                    ("/table-hl70123-queries-to-diagnostic-report-status", "F"),
+                    (
+                        "http://hl7.org/fhir/diagnostic-report-status",
+                        "final",
+                        "Final",
+                    ),
+                ),
+                (
+                    ("/table-hl70322-to-event-status", "CP"),
+                    ("http://hl7.org/fhir/event-status", "completed", "Completed"),
                 ),
             ]
             .into_iter()
-            .find(|(table, _)| code == "F" && url.ends_with(table));
-            let parameters = if let Some((_, system)) = status {
-                terminology::translate_body(&[("equivalent", system, "final", "Final")])
+            .find(|((table, sent), _)| code == *sent && url.ends_with(table));
+            let parameters = if let Some((_, (system, status, display))) = status {
+                terminology::translate_body(&[("equivalent", system, status, display)])
             } else {
                 vec![
                     serde_json::json!({"name": "result", "valueBoolean": false}),
