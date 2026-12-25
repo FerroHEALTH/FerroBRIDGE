@@ -521,6 +521,22 @@ pub(crate) fn unbound(
     }
 }
 
+/// Whether `party` names the health record it is the person of: an element
+/// named by the code `record_subject` of the draft openEHR access terminology
+/// `openehr_access`, in any definition.
+pub(crate) fn names_a_record(party: &serde_json::Value) -> bool {
+    match party {
+        serde_json::Value::Object(members) => {
+            let code = |path: &str| party.pointer(path).and_then(serde_json::Value::as_str);
+            (code("/name/defining_code/code_string") == Some("record_subject")
+                && code("/name/defining_code/terminology_id/value") == Some("openehr_access"))
+                || members.values().any(names_a_record)
+        }
+        serde_json::Value::Array(items) => items.iter().any(names_a_record),
+        _ => false,
+    }
+}
+
 /// Returns the first of `issuers` a `DV_IDENTIFIER` anywhere in `value`
 /// names as its `issuer`.
 fn binding_issuer<'a>(value: &serde_json::Value, issuers: &'a [String]) -> Option<&'a str> {

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! A resource a client sends, held against what its composition holds.
+//! A resource a client sends, held against what its composition or its party
+//! holds.
 //!
 //! A `201` tells a client that its resource is in the record, so an element
 //! that changes what the resource says has to come back with it
@@ -11,6 +12,7 @@
 //! message have a check of their own ([`super::results`]).
 
 use fhir_types::codec::Value;
+use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::demographics::Demographics;
 use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::kept::Weight;
@@ -22,9 +24,11 @@ use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::seam::identity::DerivedIdentity;
+use fhirconnect::engine::terminology::Terminology;
 use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
 use openehr_mapping_core::composition::CanonicalComposition;
+use openehr_mapping_core::party::CanonicalParty;
 
 use crate::facade::engine;
 use crate::facade::ingest::Refused;
@@ -53,12 +57,11 @@ pub(crate) async fn not_kept(
     document: &Value,
     built: &Outcome<CanonicalComposition>,
 ) -> Result<Vec<Missing>, EngineError> {
-    let missing = missing(program.program(), document, built.arrived());
-    if !may_come_back(program.program(), document, &missing) {
-        return Ok(missing);
-    }
-    let back = translator
-        .run(Direction::ToFhir, |terminology| {
+    held(
+        translator,
+        program,
+        (document, built.arrived()),
+        |terminology| {
             engine::outbound(
                 program.program(),
                 program.index(),
@@ -67,12 +70,57 @@ pub(crate) async fn not_kept(
                 terminology,
                 demographics,
             )
-        })
-        .await;
+        },
+    )
+    .await
+}
+
+/// Returns each element of `document` that does not come back from the party
+/// `program` built of it, as [`not_kept`] does for a composition.
+///
+/// # Errors
+///
+/// Returns the errors of [`not_kept`].
+pub(crate) async fn not_kept_of_party(
+    (translator, demographics): (&Translator, &dyn Demographics),
+    program: &Loaded,
+    document: &Value,
+    built: &Outcome<CanonicalParty>,
+) -> Result<Vec<Missing>, EngineError> {
+    held(
+        translator,
+        program,
+        (document, built.arrived()),
+        |terminology| {
+            engine::party_outbound(
+                program.program(),
+                program.index(),
+                built.value(),
+                terminology,
+                demographics,
+            )
+        },
+    )
+    .await
+}
+
+/// Returns what `document` lost, `arrived` naming what reached a value and `back`
+/// mapping the record out again.
+async fn held(
+    translator: &Translator,
+    program: &Loaded,
+    (document, arrived): (&Value, &[Arrival]),
+    back: impl FnMut(&dyn Terminology) -> Result<Outcome<Value>, EngineError>,
+) -> Result<Vec<Missing>, EngineError> {
+    let missing = missing(program.program(), document, arrived);
+    if !may_come_back(program.program(), document, &missing) {
+        return Ok(missing);
+    }
+    let back = translator.run(Direction::ToFhir, back).await;
     match back {
         Ok(back) => Ok(settled(missing, document, back.value(), back.created())),
         Err(error) if crate::terminology::failed_upstream(&error) => Err(error),
-        // NOTE: no specification governs this: our own design; a composition no reader can read
+        // NOTE: no specification governs this: our own design; a record no reader can read
         // back shows none of its values, so each element that reached nothing stays missing.
         Err(_) => Ok(missing),
     }
@@ -96,7 +144,7 @@ pub(crate) fn details(missing: &[Missing]) -> impl Iterator<Item = Warning> + '_
 /// # Errors
 ///
 /// Returns a `422` with an issue for each element that does.
-pub(super) fn kept(missing: &[Missing]) -> Result<(), Refused> {
+pub(crate) fn kept(missing: &[Missing]) -> Result<(), Refused> {
     refused(changed(missing).collect())
 }
 

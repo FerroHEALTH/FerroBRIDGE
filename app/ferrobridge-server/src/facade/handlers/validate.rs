@@ -22,6 +22,7 @@
 
 use ferrohealth_smart::scope::Permission;
 use fhir_types::r4::operation_outcome::OperationOutcome;
+use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::library::Library;
 use fhirconnect::engine::origin::SourceItem;
 use fhirconnect::operations::issues::of_warning;
@@ -37,6 +38,8 @@ use crate::facade::handlers::write;
 use crate::facade::ingest::meaning;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
+use crate::facade::party;
+use crate::facade::programs::Loaded;
 use crate::facade::reply;
 use crate::facade::reply::Refusal;
 use crate::identity::PersonId;
@@ -62,20 +65,20 @@ pub(crate) async fn validate(
         headers,
         uri,
     } = cx;
+    if let Some(loaded) = facade.programs().party(resource_type) {
+        return party_of(cx, operator, loaded, body).await;
+    }
     let inbound = crate::facade::handlers::inbound(facade, resource_type, (headers, uri), body)?;
     let program = &write::select_program(facade, &inbound, headers)?;
     let link = &facade.settings().subject;
     let subject = match inbound.subject(link) {
         Ok(subject) => subject,
         Err(refusal) => {
-            return Ok(reply::issues(
-                StatusCode::OK,
-                &[Issue::error(IssueType::Required)
-                    .diagnosing(ferrohealth_server::run::chain(&refusal))
-                    .detailing(VALIDATOR)
-                    .at(format!("{resource_type}.subject"))],
-                &[],
-            ));
+            let refused = ferrohealth_server::run::chain(&refusal);
+            let issue = Issue::error(IssueType::Required).diagnosing(refused);
+            let at = format!("{resource_type}.subject");
+            let issues = [issue.detailing(VALIDATOR).at(at)];
+            return Ok(reply::issues(StatusCode::OK, &issues, &[]));
         }
     };
     let client = facade.client_for(headers, access).await?;
@@ -135,9 +138,8 @@ pub(crate) async fn validate(
     )
     .await
     .map_err(|error| crate::facade::ingest::refusal::engine_refusal(&error))?;
-    let changed: Vec<Issue> = meaning::changed(&missing).collect();
-    if !changed.is_empty() {
-        return Ok(reply::issues(StatusCode::OK, &changed, &[]));
+    if let Some(refused) = changing(&missing) {
+        return Ok(refused);
     }
     if let Some(refused) = unreadable(built.value())? {
         return Ok(invalid(&refused));
@@ -162,6 +164,51 @@ pub(crate) async fn validate(
         ..OperationOutcome::default()
     };
     Ok(reply::built(StatusCode::OK, &outcome, &[]))
+}
+
+/// Answers `$validate` of a party resource: the party the create builds, and
+/// the elements it has no place for, which refuse the create.
+async fn party_of(
+    cx: Context<'_>,
+    operator: Option<&str>,
+    loaded: &Loaded,
+    body: &[u8],
+) -> Result<axum::response::Response, Refusal> {
+    cx.facade.programs().ready(loaded).map_err(Refusal::from)?;
+    crate::facade::handlers::guard(cx.headers, cx.uri, crate::facade::handlers::Body::Present)?;
+    let resource_type = loaded.program().resource().as_str();
+    let inbound = crate::facade::handlers::read::parse(body, resource_type)?;
+    if operator.is_none_or(|scope| !cx.access.has_scope(scope)) {
+        party::admit(cx.access, Permission::Create, resource_type, None)?;
+    }
+    let document = inbound.document();
+    let built = party::write::build(cx.facade, loaded, document).await?;
+    let missing = party::write::missing(cx.facade, loaded, document, &built).await?;
+    if let Some(refused) = changing(&missing) {
+        return Ok(refused);
+    }
+    let template_id = loaded.program().template().id();
+    let would = Issue::information(IssueType::Informational)
+        .diagnosing(format!(
+            "the resource maps to a party of {} that this server would commit",
+            template_id.as_str()
+        ))
+        .detailing(VALIDATOR);
+    let outcome = OperationOutcome {
+        issue: std::iter::once(would.build())
+            .chain(built.warnings().iter().map(of_warning))
+            .chain(meaning::details(&missing).map(|warning| of_warning(&warning)))
+            .collect(),
+        ..OperationOutcome::default()
+    };
+    Ok(reply::built(StatusCode::OK, &outcome, &[]))
+}
+
+/// Returns the answer for a resource whose record would say something else than it
+/// does, which a write refuses; `None` when `missing` names no such element.
+fn changing(missing: &[Missing]) -> Option<axum::response::Response> {
+    let changed: Vec<Issue> = meaning::changed(missing).collect();
+    (!changed.is_empty()).then(|| reply::issues(StatusCode::OK, &changed, &[]))
 }
 
 /// Returns why the strict reader refuses `built`, if it does.

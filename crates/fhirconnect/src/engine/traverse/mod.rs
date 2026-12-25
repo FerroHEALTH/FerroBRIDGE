@@ -314,16 +314,7 @@ pub fn to_openehr<T: Table + ?Sized>(
         })?;
     let built = run.amend_intervals(built)?;
     run.carried_whole(&built, &routed)?;
-    let arrived = run.arrivals.held(
-        run.written
-            .iter()
-            .flat_map(|written| written.from.iter().copied()),
-    );
-    Ok(Outcome::new(built, run.warnings)
-        .with_consumed(run.consumed)
-        .with_subject(run.subject)
-        .with_reads(run.reads)
-        .with_arrived(arrived))
+    Ok(run.finished(built))
 }
 
 /// Runs `program` over a composition, producing a FHIR resource.

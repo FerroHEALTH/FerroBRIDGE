@@ -31,7 +31,7 @@ use crate::identity::ehr::Policy;
 use ferrohealth_server::run::chain;
 
 /// The party resource type that is the subject of an EHR.
-const PATIENT: &str = "Patient";
+pub(crate) const PATIENT: &str = "Patient";
 
 /// Returns the pseudonym of the `Patient` party `document`, asked of the
 /// identity source before the party is committed; `None` for another party

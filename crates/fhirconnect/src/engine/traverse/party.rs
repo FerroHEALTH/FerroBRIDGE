@@ -60,7 +60,7 @@ pub fn to_party<T: Table + ?Sized>(
         .map_err(|source| EngineError::PartyBuild {
             source: Box::new(source),
         })?;
-    Ok(Outcome::new(built, run.warnings).with_consumed(run.consumed))
+    Ok(run.finished(built))
 }
 
 /// Runs a party program over a party, producing a FHIR resource.

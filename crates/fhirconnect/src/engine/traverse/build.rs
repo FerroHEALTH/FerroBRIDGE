@@ -26,6 +26,7 @@ use openehr_rm::v1_2::support::terminology::openehr_terminology_group_identifier
 use crate::engine::family;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
+use crate::engine::outcome::Outcome;
 use crate::engine::outcome::Warning;
 use crate::engine::rm;
 use crate::engine::rm::RmError;
@@ -328,6 +329,20 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
                 source: Box::new(source),
             }),
         }
+    }
+
+    /// Returns the outcome of the run that built `built`: its losses, what it read
+    /// and which elements reached a value that was written.
+    pub(super) fn finished<B>(self, built: B) -> Outcome<B> {
+        let written = self.written.iter();
+        let arrived = self
+            .arrivals
+            .held(written.flat_map(|written| written.from.iter().copied()));
+        Outcome::new(built, self.warnings)
+            .with_consumed(self.consumed)
+            .with_subject(self.subject)
+            .with_reads(self.reads)
+            .with_arrived(arrived)
     }
 
     /// Returns the values the run produced, as the composition builder wants
