@@ -37,6 +37,32 @@ fn report() -> Result<Vec<u8>, Box<dyn Error>> {
     Ok(numbered.into_bytes())
 }
 
+/// An OUL^R22, the result an analyser sends by specimen: the patient of [`report`],
+/// one specimen and one final order with two results of a named device.
+fn by_specimen() -> Result<Vec<u8>, Box<dyn Error>> {
+    let message = String::from_utf8(oru_r01(CONTROL_ID))?;
+    let mut segments: Vec<String> = message
+        .split('\r')
+        .filter(|segment| segment.starts_with("MSH") || segment.starts_with("PID"))
+        .map(|segment| segment.replace("ORU^R01^ORU_R01", "OUL^R22^OUL_R22"))
+        .collect();
+    assert_eq!(
+        2,
+        segments.len(),
+        "the message has its header and its patient"
+    );
+    segments.extend(
+        [
+            "SPM|1|SPC-42||BLD^Whole blood^HL70487",
+            "OBR|1|PLC-42|FIL-42|2345-7^Glucose^LN|||20260925120000+0200||||||||||||||||||F",
+            "OBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L^mmol/L^UCUM|3.9-5.8|N|||F|||20260925120000+0200||||DEV-7^Synthetic",
+            "OBX|2|NM|4548-4^HbA1c^LN||41|mmol/mol^mmol/mol^UCUM|||||F|||20260925120000+0200||||DEV-7^Synthetic",
+        ]
+        .map(String::from),
+    );
+    Ok(format!("{}\r", segments.join("\r")).into_bytes())
+}
+
 /// Starts the face over the shipped laboratory set, for a sender that claims
 /// `profiles`.
 #[expect(
@@ -109,5 +135,52 @@ async fn a_sender_that_names_its_own_mapping_does_not_go_to_the_shipped_set()
         "{ack}"
     );
     assert_eq!(0, running.contributions().await);
+    running.stop().await
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn the_results_an_analyser_sends_by_specimen_are_one_report() -> Result<(), Box<dyn Error>> {
+    let running = start(serde_json::json!({})).await?;
+    let message = by_specimen()?;
+    assert!(
+        String::from_utf8_lossy(&message).contains("OUL^R22^OUL_R22"),
+        "the message is an OUL^R22"
+    );
+    let ack = running.send(&message).await?;
+    assert_eq!(
+        vec![format!("MSA|AA|{CONTROL_ID}")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    let bodies = running
+        .requests("POST", &format!("/ehr/{EHR_ID}/contribution"))
+        .await;
+    let [body] = bodies.as_slice() else {
+        return Err(format!("{} contributions, not one", bodies.len()).into());
+    };
+    let stored = std::str::from_utf8(body)?;
+    assert_eq!(
+        1,
+        stored
+            .matches("\"value\":\"ferrobridge_laboratory_report.v1.0.0\"")
+            .count(),
+        "one order is one report: {stored}"
+    );
+    for wanted in [
+        "2345-7",
+        "\"magnitude\":5.4",
+        "4548-4",
+        "\"magnitude\":41",
+        "\"mmol/mol\"",
+        "DEV-7",
+        "PLC-42",
+        "FIL-42",
+    ] {
+        assert!(stored.contains(wanted), "{wanted}: {stored}");
+    }
     running.stop().await
 }
