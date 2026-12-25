@@ -27,14 +27,15 @@
 # hl7.eu.fhir.xshare-yb 0.3.0 and myhealth.eu.fhir.euvac 10.0.0-preview with
 # their dependency closure). This
 # script adds the vendored MyHealth@EU Master Value Sets Catalogue, whose
-# value sets the patient summary profiles bind, and the remaining-dispensations
-# extension eehrxf publishes. Each guide's documents run on their own, so no
+# value sets the patient summary profiles bind, and the definitions eehrxf
+# publishes: the remaining-dispensations extension and the profiles of the
+# shipped mappings. Each guide's documents run on their own, so no
 # closure reads another guide's documents: a discharge report with
 # hl7.fhir.eu.hdr 1.0.0 and the catalogue loaded, an imaging report with
 # hl7.fhir.eu.imaging 1.0.0-ballot loaded, an imaging study manifest with
 # hl7.fhir.eu.imaging-manifest 1.0.0-ballot loaded, a vaccination history with
 # the MyHealth@EU Vaccination guide 10.0.0-preview loaded, and every other document with the
-# other four guides, IPS 2.0.1, the catalogue and the extension loaded. Every
+# other four guides, IPS 2.0.1, the catalogue and those definitions loaded. Every
 # patient summary also runs once more with the xShare Yellow Button guide
 # 0.3.0 and the catalogue loaded, held to the profile the guide's provider
 # CapabilityStatement names for the Patient Summary content, Bundle-uv-ips of
@@ -112,8 +113,10 @@ readonly MVC="docs/specs/ehdsi-mvc/myhealth.eu.fhir.mvc-package-9.1.0.tgz"
 # found no concept of the value set for (FHIR R4 terminologies §4.1.5.3).
 readonly MVC_REVIEWED="conformance/myhealth-eu-mvc/extensible-reviewed.tsv"
 
-# The remaining-dispensations extension a mapped prescription carries.
-readonly REMAINING="crates/eehrxf/src/medication/StructureDefinition-remaining-dispensations.json"
+# The definitions of its own eehrxf publishes: the extension a mapped
+# prescription carries, and the profiles its shipped mappings claim.
+OWN=(crates/eehrxf/{src,mappings}/*/StructureDefinition-*.json)
+readonly OWN
 
 fail=0
 
@@ -441,7 +444,7 @@ run_lane() {
   if [[ "${#general[@]}" -gt 0 ]]; then
     validate "$out" general "${general[@]}" -- \
       'hl7.fhir.uv.ips#2.0.1' "$EPS_IG" 'hl7.fhir.eu.base#2.0.1' \
-      "$LAB_IG" 'hl7.fhir.eu.mpd#1.0.0' "$REMAINING" "$name" \
+      "$LAB_IG" 'hl7.fhir.eu.mpd#1.0.0' "${OWN[@]}" "$name" \
       > "$out/general.bundle.json" || return 1
     parts+=("$out/general.bundle.json")
   fi
@@ -600,7 +603,7 @@ myhealth_eu() {
       measure_document "$doc" "$stem" "$out" "$profiles" "$lab_slices" "$hdr_slices" "$img_slices"
     done
   done < <(lanes "$documents")
-  measure_core myhealth-eu-core "$out" "$out/core" "$core" "$REMAINING" || return 1
+  measure_core myhealth-eu-core "$out" "$out/core" "$core" "${OWN[@]}" || return 1
   measure_guide myhealth-eu-laboratory "$out" "$out/laboratory" "$lab" || return 1
   measure_guide myhealth-eu-hdr "$out" "$out/hdr" "$hdr" || return 1
   measure_guide myhealth-eu-imaging "$out" "$out/imaging" "$img" || return 1

@@ -3,9 +3,10 @@
 # FerroBRIDGE's model mapping of the CKM ACTION.medication.v1 (revision
 # 1.6.0) to a FHIR R4 Immunization, the draft EEHRxF Annex X data group
 # EHDSImmunisation. A dose administered (careflow step at0006) is
-# `completed` and a dose administration aborted (at0158) `not-done`, both
-# ways; every other step records no administration, so no Immunization is
-# written for it (no specification governs the pairing: our own design).
+# `completed`, one begun and aborted (at0158) a `completed` partial dose and
+# one omitted (at0018) `not-done`, both ways; every other step records no
+# administration, so no Immunization is written for it (no specification
+# governs the pairing: our own design).
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -27,15 +28,21 @@ preprocessor:
     operator: "one of"
     criteria:
       - "at0006"
+      - "at0018"
       - "at0158"
 
 mappings:
-  # NOTE: CKM ACTION.medication.v1 puts both steps in the active state, so the
-  # careflow step alone tells a dose administered from one aborted.
+  # NOTE: CKM ACTION.medication.v1 puts the three steps in the active state, so the
+  # careflow step alone tells them apart.
   - name: "status"
     with:
       fhir: "$resource"
       openehr: "$archetype/ism_transition"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "subpotentReason.coding.code"
+      operator: "not of"
+      criteria: "partial"
     manual:
       - name: "completed"
         fhir:
@@ -83,14 +90,76 @@ mappings:
           - path: "careflow_step/defining_code/terminology_id/value"
             value: "local"
           - path: "careflow_step/defining_code/code_string"
-            value: "at0158"
+            value: "at0018"
           - path: "careflow_step/value"
-            value: "Dose administration aborted"
+            value: "Dose administration omitted"
         openehrCondition:
           targetRoot: "$openehrRoot"
           targetAttribute: "careflow_step/defining_code/code_string"
           operator: "one of"
-          criteria: "at0158"
+          criteria: "at0018"
+
+  # NOTE: R4 event-status keeps `not-done` for an event stopped before any of it was done; a dose given
+  # in part is `completed` and subpotent for the reason `partial`, "the full volume of the dose was not
+  # administered to the patient" (immunization-subpotent-reason).
+  - name: "statusPartial"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0158"
+    manual:
+      - name: "partialDose"
+        fhir:
+          - path: "status"
+            value: "completed"
+          - path: "isSubpotent"
+            value: "true"
+          - path: "subpotentReason.coding.system"
+            value: "http://terminology.hl7.org/CodeSystem/immunization-subpotent-reason"
+          - path: "subpotentReason.coding.code"
+            value: "partial"
+          - path: "subpotentReason.coding.display"
+            value: "Partial Dose"
+
+  # The way in names the status alone, so any other reason the sender gives is still told as not kept.
+  - name: "stepAborted"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/ism_transition"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "subpotentReason.coding.code"
+      operator: "one of"
+      criteria: "partial"
+    manual:
+      - name: "partialDose"
+        fhir:
+          - path: "status"
+            value: "completed"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "completed"
+        openehr:
+          - path: "current_state/defining_code/terminology_id/value"
+            value: "openehr"
+          - path: "current_state/defining_code/code_string"
+            value: "245"
+          - path: "current_state/value"
+            value: "active"
+          - path: "careflow_step/defining_code/terminology_id/value"
+            value: "local"
+          - path: "careflow_step/defining_code/code_string"
+            value: "at0158"
+          - path: "careflow_step/value"
+            value: "Dose administration aborted"
 
   - name: "vaccineCode"
     with:

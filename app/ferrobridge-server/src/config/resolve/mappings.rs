@@ -42,16 +42,31 @@ pub(in crate::config) fn resolve(config: &Config) -> Result<Option<MappingSettin
 ///
 /// # Errors
 ///
-/// Returns the refusal of [`shipped`].
+/// Returns the refusal of [`shipped`], and [`Error::ShippedProfile`] for two sets
+/// that map one profile, so `config check` says it before a start does.
 pub(in crate::config) fn sets(config: &Config) -> Result<Vec<Shipped>, Error> {
     let mappings = &config.mappings;
     if config.hl7v2.enabled && mappings.shipped.is_empty() && mappings.directory.is_none() {
         return Ok(crate::mappings::shipped::messages::sets().collect());
     }
-    shipped(
+    let sets = shipped(
         &mappings.shipped,
         config.cdr.as_ref().is_some_and(|cdr| cdr.demographic),
-    )
+    )?;
+    if sets.len() > 1 {
+        let read = crate::mappings::shipped::load(&sets).map_err(|source| Error::ShippedLoad {
+            source: Box::new(source),
+        })?;
+        if let Some(clash) = crate::mappings::claims::shared(&read)
+            .iter()
+            .find(|pair| pair.is_refused())
+        {
+            return Err(Error::ShippedProfile {
+                clash: clash.explain(),
+            });
+        }
+    }
+    Ok(sets)
 }
 
 /// Returns the shipped sets called `names`, in the order written, with their

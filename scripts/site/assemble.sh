@@ -67,13 +67,13 @@ cp -R assets/brand "$OUT/assets/"
 cp llms.txt "$OUT/llms.txt"
 
 # Each FHIR definition the interoperability component publishes, a
-# StructureDefinition-<id>.json beside the code that writes it, is served at
+# StructureDefinition-<id>.json beside the code or the mapping that writes it, is served at
 # its ferrobridge.eu URL, fhir/StructureDefinition/<id>, and beside it as
 # <id>.json, which GitHub Pages serves as application/json (FHIR R4
 # extensibility.html 2.5.1: the definition SHALL be available to every party
 # that exchanges the extension). The archetype-local code systems are
 # described by a page of the landing tree at their base.
-for definition in crates/eehrxf/src/*/StructureDefinition-*.json; do
+for definition in crates/eehrxf/{src,mappings}/*/StructureDefinition-*.json; do
   [[ -e "$definition" ]] || continue
   name="$(basename "$definition" .json)"
   id="${name#StructureDefinition-}"

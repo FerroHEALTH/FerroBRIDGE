@@ -60,6 +60,9 @@ mod draft_corpus;
 mod empty_reason;
 #[cfg(test)]
 #[cfg(all(feature = "openehr", feature = "patient-summary"))]
+mod eps_dose_steps;
+#[cfg(test)]
+#[cfg(all(feature = "openehr", feature = "patient-summary"))]
 mod eps_mapped;
 #[cfg(test)]
 #[cfg(all(feature = "openehr", feature = "patient-summary"))]
@@ -131,6 +134,9 @@ mod myhealtheu_discharge;
 #[cfg(test)]
 #[cfg(all(feature = "openehr", feature = "patient-summary"))]
 mod own;
+#[cfg(test)]
+#[cfg(feature = "fhir-r4")]
+mod own_definitions;
 #[cfg(test)]
 mod profile;
 #[cfg(test)]
