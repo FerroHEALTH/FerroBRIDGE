@@ -228,7 +228,10 @@ mod tests {
             .and_then(|(index, _)| index.parse().ok());
         arrivals.begin(
             writer,
-            (&Occurrence::new(index.into_iter().collect()), &[]),
+            (
+                &Occurrence::new(index.map_or_default(|index| vec![index])),
+                &[],
+            ),
             None,
             Location::default().with_fhir(path),
         );

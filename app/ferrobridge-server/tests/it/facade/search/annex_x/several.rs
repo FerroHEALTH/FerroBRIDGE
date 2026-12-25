@@ -157,10 +157,6 @@ fn flag(code: &str, text: &str) -> serde_json::Value {
 }
 
 #[tokio::test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn every_flag_of_a_result_is_kept_and_the_critical_one_is_its_status()
 -> Result<(), Box<dyn Error>> {
     // R4 Observation.interpretation is 0..*; openEHR normal_statuses has HH.

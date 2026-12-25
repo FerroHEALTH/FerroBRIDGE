@@ -27,10 +27,6 @@ fn flag(code: &str, text: &str) -> serde_json::Value {
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn a_critical_flag_and_a_rising_one_are_both_kept_in_either_order() -> Result<(), Box<dyn Error>> {
     // HL7 v2.5.1 §7.4.2.8: OBX-8 may repeat, as `HH~U`.
     let critical = flag("HH", "Critically high");
@@ -69,10 +65,6 @@ fn a_critical_flag_and_a_rising_one_are_both_kept_in_either_order() -> Result<()
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 fn one_flag_converts_as_the_cell_does() -> Result<(), Box<dyn Error>> {
     let sent = serde_json::json!([flag("HH", "Critically high")]);
     let ports = Library.to_openehr(JOINED, &element(sent.clone()))?;
