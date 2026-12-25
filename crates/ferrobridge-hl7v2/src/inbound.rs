@@ -18,7 +18,7 @@
 
 use hl7v2_types::model::Structure;
 
-use crate::ack::{self, Code, Error, Header, Stamp};
+use crate::ack::{self, Code, Error, Header, Severity, Stamp};
 use crate::decode::{self, Charset, DecodeError};
 use crate::parse::structure::StructureError;
 use crate::parse::{self, ErrorCode, Message, Parsed};
@@ -198,6 +198,7 @@ fn reject_bytes(message: &[u8], detail: &str, stamp: Stamp<'_>) -> Received {
 /// An `ERR` with no location.
 fn error_of(code: ErrorCode, text: &str) -> Error {
     Error {
+        severity: Severity::Error,
         location: None,
         code,
         text: String::from(text),

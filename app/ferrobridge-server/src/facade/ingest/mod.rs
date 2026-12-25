@@ -20,6 +20,7 @@ pub(crate) mod binding;
 mod claim;
 mod ehr_status;
 mod entries;
+mod held;
 pub(crate) mod linked;
 pub(crate) mod meaning;
 mod pairing;

@@ -87,13 +87,13 @@ pub(super) fn bundle(results: &[Value], more: Value, others: &[(&str, Value)]) -
 
 /// The composition the shipped project makes of `bundle`.
 pub(super) fn stored(bundle: &Value) -> Result<Value, Box<dyn Error>> {
-    super::laboratory::map_in(PROJECT, TEMPLATES, bundle)?
+    super::laboratory::map_in(PROJECT, TEMPLATES, (bundle, "DiagnosticReport"))?
         .map(|mapped| mapped.composition)
         .map_err(|error| ferrohealth_server::run::chain(&error).into())
 }
 
 /// Every object below `node` whose archetype node id is `id`.
-fn nodes<'a>(node: &'a Value, id: &str, found: &mut Vec<&'a Value>) {
+pub(crate) fn nodes<'a>(node: &'a Value, id: &str, found: &mut Vec<&'a Value>) {
     match node {
         Value::Object(object) => {
             if object.get("archetype_node_id").and_then(Value::as_str) == Some(id) {
