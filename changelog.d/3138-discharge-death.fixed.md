@@ -1,0 +1,2 @@
+- A death stated in an HL7 v2 discharge (A03 with PID-29 or PID-30) reaches the identity source, and PID-30 `N` takes an earlier death back. Known gap: a later message of the sender that leaves PID-29 and PID-30 empty still removes the death there, and one without PID-7 or PID-8 the birth date or the sex ([#3145](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3145)).
+- An HL7 v2 event dated without a time (EVN-2) is put in order by the time of its message (MSH-7), so an older message that arrives late no longer replaces a newer one.

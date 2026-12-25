@@ -581,6 +581,16 @@ fn names(overlay: &str, archetype: &str) -> bool {
         })
 }
 
+/// Returns the overlays that specialise `archetype` itself, each by its own id
+/// without the minor version and the patch, as a reference names it.
+fn refined(archetype: &str) -> impl Iterator<Item = &'static str> {
+    overlays(archetype).filter_map(|part| {
+        let id = part.lines().map(str::trim).find(|line| !line.is_empty())?;
+        let (minor, _patch) = id.rsplit_once('.')?;
+        Some(minor.rsplit_once('.')?.0)
+    })
+}
+
 #[test]
 fn every_source_names_the_template_section_that_holds_it() -> Result<(), Box<dyn Error>> {
     assert_eq!(
@@ -596,7 +606,10 @@ fn every_source_names_the_template_section_that_holds_it() -> Result<(), Box<dyn
     {
         assert_eq!(*template, PATIENT_SUMMARY_TEMPLATE, "{path}");
         assert!(
-            overlays(section).any(|overlay| names(overlay, archetype)),
+            overlays(section).any(|overlay| {
+                names(overlay, archetype)
+                    || refined(archetype).any(|refined| names(overlay, refined))
+            }),
             "{path}: the template's {section} holds {archetype}"
         );
         let row = PATIENT_SUMMARY

@@ -8,7 +8,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Instant;
 
-use ferrobridge_hl7v2::ack::{self, Code, Header};
+use ferrobridge_hl7v2::ack::{self, Code, Header, Severity};
 use ferrobridge_hl7v2::decode::Charset;
 use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
 use ferrobridge_hl7v2::map::Mapped;
@@ -28,12 +28,14 @@ use crate::facade::ingest::{Cause, Ingested, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
 use crate::hl7v2::beside::Beside;
+use crate::hl7v2::kept::{attributed, sender_of};
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::{self, SenderZone};
+use crate::hl7v2::visit::stored;
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
     Face, Routed, answer, beside, control, document, edit, failed, intake, message_type_of, number,
-    origin, repeat, route_of, sending_facility, vaccination, wait,
+    origin, repeat, route_of, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -62,6 +64,9 @@ enum Registration {
     NoIntake,
     /// The intake stored the event.
     Stored,
+    /// The intake stored the death a discharge states. The visit it ends has no
+    /// place yet, so the discharge itself is still to be taken.
+    Death,
 }
 
 /// What the face answers one message.
@@ -275,6 +280,20 @@ impl Face {
         log_outcomes: bool,
     ) -> Option<Answered> {
         let (code, mut errors) = answer::acknowledgment(settled);
+        if code == Code::Accept {
+            errors.extend(answer::kept_as_text(&tally.beside));
+        }
+        if let Some(why) = tally.visit_unkept {
+            let visit = answer::left_aside(Location::segment("PV1", 1).with_field(19), why);
+            match settled {
+                _ if code == Code::Accept => errors.push(visit),
+                Settled::Refused(refused) if refused.cause() == Some(Cause::NothingMapped) => {
+                    let severity = Severity::Error;
+                    errors.insert(0, ack::Error { severity, ..visit });
+                }
+                _ => {}
+            }
+        }
         for error in &mut errors {
             error.text = printable(&error.text);
         }
@@ -357,9 +376,9 @@ impl Face {
     /// Returns [`Settled::Processing`] for an MSH-11 other than `P`,
     /// [`Settled::Specimen`] for a specimen that is not a patient's,
     /// [`Settled::Withdrawn`] for a result that withdraws an earlier one,
-    /// [`Settled::Vaccination`] for an RXA that changes or deletes one sent before,
     /// [`Settled::DocumentEvent`] for a document message that brings no new
     /// document,
+    /// [`Settled::Vaccination`] for an RXA that changes or deletes one sent before,
     /// [`Settled::Unkeyed`] for an empty MSH-10, which keys the identity map,
     /// and [`Settled::Unmapped`] for a run the guide refused.
     pub(super) async fn guided(
@@ -377,11 +396,11 @@ impl Face {
         {
             return Err(Settled::Specimen(specimen));
         }
-        if let Some(changed) = vaccination::changed(message) {
-            return Err(Settled::Vaccination(changed));
-        }
         if let Some(event) = document::other_event(message) {
             return Err(Settled::DocumentEvent(event.to_owned()));
+        }
+        if let Some(changed) = vaccination::changed(message) {
+            return Err(Settled::Vaccination(changed));
         }
         if let Some(sequence) = origin::withdrawal(message) {
             return Err(Settled::Withdrawn(sequence));
@@ -473,44 +492,35 @@ impl Face {
             Ok(found) => found,
             Err(settled) => return (settled, tally),
         };
-        let origin::Responsible {
-            facility,
-            composer,
-            device_id,
-        } = responsible;
+        let client = self.client(stamped);
+        let visit = match self.visit(&client, message, routed, &mut bundle).await {
+            Ok(visit) => visit,
+            Err(fault) => return (Settled::Visit(fault), tally),
+        };
+        tally.visit_unkept = match visit {
+            Some(_) => None,
+            None => stored::unkept(message, sender_of(routed)),
+        };
         let sending = origin::sending_system(message);
         let control_item =
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
-        let orders = origin::order_numbers(message);
         let provenance = Provenance::Message {
             item: SourceItem::message(control, message_type),
             key,
         };
-        let client = match crate::cdr::ids::RequestId::new(&stamped.control_id) {
-            Ok(id) => self.facade.client().with_request_id(id),
-            Err(_) => self.facade.client().clone(),
-        };
-        let place = match self.reserved().await {
+        let place = match self.place().await {
             Ok(place) => place,
             Err(settled) => return (settled, tally),
         };
         let settings = self.settings_of(mllp);
         // Whatever a message refers to is in the message, so nothing lies beyond its entries.
         let entries = BundleReferences::new(entries_of(&bundle), &NoReferenceSource);
-        let mut ingest = self
+        let ingest = self
             .facade
             .ingest_under(client, &settings)
             .with_references(&entries)
-            .with_originating_system(device_id.or(sending))
-            .with_original_contents(beside.contents())
-            .with_item_ids(orders, vec![control_item])
-            .with_parties(
-                facility.map(|facility| facility.party),
-                origin::performing_organisation(message),
-            );
-        if let Some(composer) = composer {
-            ingest = ingest.with_composer(composer);
-        }
+            .with_original_contents(beside.contents());
+        let ingest = attributed(ingest, message, responsible, (control_item, visit.as_ref()));
         let run = || ingest.ingest_bundle(&bundle, mllp.unmapped_entries.into(), &provenance);
         let outcome = match self.once_registered(&bundle, run().await).await {
             Ok(Some(outcome)) => outcome,
@@ -519,22 +529,19 @@ impl Face {
         };
         match outcome {
             Ok(ingested) => {
-                tally.committed = ingested.committed().count();
-                tally.skipped = ingested.skipped().count();
-                if let Err(error) = self.record(place, message, peer, &ingested).await {
-                    tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a committed message is not acknowledged: its import record could not be stored");
-                    return (Settled::Unrecorded, tally);
-                }
-                (
-                    Settled::Ingested {
-                        ingested: Box::new(ingested),
-                        beside: beside.places,
-                    },
-                    tally,
-                )
+                tally.stored(&ingested);
+                tally.beside = beside.places;
+                let settled = self.kept(ingested, visit, (place, message, peer)).await;
+                (settled, tally)
             }
             Err(refused) => {
-                let settled = registered(refused, message, event);
+                let settled = match visit.filter(|_| alone(&refused, message)) {
+                    Some(visit) => {
+                        self.visited(visit, (&ingest, &bundle), (place, message, peer), &refused)
+                            .await
+                    }
+                    None => registered(refused, message, event),
+                };
                 if let Settled::Registered { untaken } = settled {
                     tally.skipped = untaken;
                 }
@@ -543,20 +550,12 @@ impl Face {
         }
     }
 
-    /// Reserves the place of a message's import record, `None` for a face that
-    /// keeps none.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Settled::Unrecorded`] when no place can be reserved.
-    async fn reserved(&self) -> Result<Option<Box<dyn ihe_atna::balp::Reserved>>, Settled> {
-        let Some((log, _)) = self.access_log.as_ref() else {
-            return Ok(None);
-        };
-        log.recorder().reserve().await.map_err(|error| {
-            tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a message was refused: its import record has no place");
-            Settled::Unrecorded
-        })
+    /// Returns the CDR client whose requests name the acknowledgment `stamped`.
+    fn client(&self, stamped: &Stamped) -> crate::cdr::CdrClient {
+        match crate::cdr::ids::RequestId::new(&stamped.control_id) {
+            Ok(id) => self.facade.client().with_request_id(id),
+            Err(_) => self.facade.client().clone(),
+        }
     }
 
     /// Returns the facade's settings as the source `mllp` has them: its policy
@@ -639,6 +638,9 @@ impl Face {
             return Ok(Registration::None);
         };
         let Some(inbox) = self.inbox.as_ref() else {
+            if trigger == intake::Trigger::Death {
+                return Err(Settled::NoDeath);
+            }
             return Ok(Registration::NoIntake);
         };
         let mut events = intake::events(message, bundle, (trigger, &routed.mllp().domains()), key)
@@ -663,52 +665,10 @@ impl Face {
                 return Err(Settled::Unstored);
             }
         }
-        Ok(Registration::Stored)
-    }
-
-    /// Records the import of `message` from `peer`, which committed
-    /// `ingested`, in `place` or, with no place, through the recorder.
-    ///
-    /// A message whose every source an earlier delivery committed commits
-    /// nothing, so it imports nothing and leaves no record.
-    async fn record(
-        &self,
-        place: Option<Box<dyn ihe_atna::balp::Reserved>>,
-        message: &Message,
-        peer: Option<SocketAddr>,
-        ingested: &Ingested,
-    ) -> Result<(), ihe_atna::balp::AuditError> {
-        let Some((log, listen)) = self.access_log.as_ref() else {
-            return Ok(());
-        };
-        if ingested.contribution().is_none() {
-            return Ok(());
-        }
-        let person = match self.facade.store().person_of(ingested.ehr_id()).await {
-            Ok(person) => person,
-            Err(error) => return Err(ihe_atna::balp::AuditError(Box::new(error))),
-        };
-        let exchange = crate::audit::hl7v2::import(
-            crate::audit::hl7v2::Message {
-                sender: sending_facility(message),
-                peer,
-                listen: *listen,
-            },
-            ingested
-                .committed()
-                .map(|committed| crate::audit::hl7v2::Imported {
-                    version: committed.version.value(),
-                    template_id: &committed.template_id,
-                }),
-            person.as_ref().map(|person| crate::audit::hl7v2::Person {
-                id: person.id(),
-                namespace: person.namespace(),
-            }),
-        );
-        match place {
-            Some(place) => place.record(exchange).await,
-            None => log.recorder().record(exchange).await,
-        }
+        Ok(match trigger {
+            intake::Trigger::Death => Registration::Death,
+            intake::Trigger::Upsert | intake::Trigger::Merge => Registration::Stored,
+        })
     }
 }
 
@@ -759,7 +719,7 @@ pub(super) fn charset_of(routed: &Result<Option<Routed>, ()>) -> Charset {
 }
 
 /// Returns `zone` as the maps take the zone of a sender.
-fn local(zone: Option<&SenderZone>) -> Option<&dyn LocalZone> {
+pub(super) fn local(zone: Option<&SenderZone>) -> Option<&dyn LocalZone> {
     let zone: &dyn LocalZone = zone?;
     Some(zone)
 }
@@ -832,6 +792,12 @@ pub(super) fn printable(text: &str) -> String {
         .collect()
 }
 
+/// Whether nothing of `message` was taken and it lost no result, so what it
+/// does to its visit is all it does.
+fn alone(refused: &Refused, message: &Message) -> bool {
+    refused.cause() == Some(Cause::NothingMapped) && !origin::carries_results(message)
+}
+
 /// Returns how a message settles that the ingest `refused`, given its patient
 /// `event`.
 ///
@@ -841,7 +807,7 @@ pub(super) fn printable(text: &str) -> String {
 /// takes stays refused, since an `AA` would lose it. No specification governs
 /// what a receiver leaves out: our own design.
 fn registered(refused: Refused, message: &Message, event: Registration) -> Settled {
-    if refused.cause() != Some(Cause::NothingMapped) || origin::carries_results(message) {
+    if !alone(&refused, message) {
         return Settled::Refused(refused);
     }
     match event {
@@ -849,7 +815,7 @@ fn registered(refused: Refused, message: &Message, event: Registration) -> Settl
             untaken: refused.issues().len().saturating_sub(1),
         },
         Registration::NoIntake => Settled::NoIntake,
-        Registration::None => Settled::Refused(refused),
+        Registration::Death | Registration::None => Settled::Refused(refused),
     }
 }
 

@@ -102,7 +102,7 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
                 store.pool().clone(),
             )));
         }
-        state = state.with_facade(Arc::new(mounted));
+        state = with_facade(state, Arc::new(mounted)).await?;
         set_counts(&mut lanes, "facade", counts);
     }
     state = start_links(settings, state)?;
@@ -311,6 +311,26 @@ async fn build_operator(
         "the operator API is mounted under /operator"
     );
     Ok(built)
+}
+
+/// Returns `state` serving `mounted`, and finding what an undone merge left in
+/// the record of another person when there is a state store.
+async fn with_facade(state: AppState, mounted: Arc<facade::Facade>) -> anyhow::Result<AppState> {
+    use anyhow::Context;
+
+    let misfiled = match state.store() {
+        Some(store) => Some(
+            crate::misfiled::Misfiled::open(Arc::clone(&mounted), store)
+                .await
+                .context("opening the identity map an undone merge is looked up in")?,
+        ),
+        None => None,
+    };
+    let state = state.with_facade(mounted);
+    Ok(match misfiled {
+        Some(misfiled) => state.with_misfiled(Arc::new(misfiled)),
+        None => state,
+    })
 }
 
 /// Builds the FHIR facade this deployment mounts and returns it with what its

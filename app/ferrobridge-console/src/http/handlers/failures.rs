@@ -16,7 +16,7 @@
 
 use ferrobridge_operator_api::etl::{RunSummary, Runs};
 use ferrobridge_operator_api::failures::{
-    Assign, Failure, Lane, Note, OutcomeKind, Page, Settle, Settled, State,
+    Assign, Failure, Lane, Move, Moved, Note, OutcomeKind, Page, Settle, Settled, State,
 };
 use ferrobridge_operator_api::operator::Listed;
 use ferrobridge_operator_api::operators::Operators;
@@ -96,6 +96,16 @@ pub struct Noting {
     /// The note.
     #[validate(required, max_length(2000))]
     pub text: String,
+}
+
+/// The move of one composition to the record of the person it belongs to.
+#[laravel::input]
+#[derive(Debug)]
+#[validate(anyone)]
+pub struct Moving {
+    /// Why, in one short line.
+    #[validate(required, max_length(200))]
+    pub reason: String,
 }
 
 /// The failure number of the address.
@@ -347,5 +357,47 @@ pub async fn note(
     Ok(Redirect::back()
         .status(303)
         .with(NOTICE, "note-added")
+        .into_response())
+}
+
+/// `POST /failures/{failure}/move`: moves the composition of one failure to
+/// the record of the person it belongs to, or goes on with a move that
+/// stopped.
+///
+/// # Errors
+/// Fails with `404` for a path that is no failure number or a failure the
+/// bridge does not hold, and with the status of any other refusal than one
+/// of the move itself.
+pub async fn carry(
+    bridge: Inject<Bridge>,
+    OperatorToken(token): OperatorToken,
+    moving: ValidRequest<Moving>,
+) -> laravel::Result<Response> {
+    let (moving, request) = moving.into_parts();
+    let id = failure_id(&request)?;
+    let body = Move {
+        reason: moving.reason,
+    };
+    let notice = match bridge
+        .send::<_, Moved>(
+            Method::POST,
+            &token,
+            &["operator", "failures", &id, "move"],
+            &body,
+        )
+        .await
+    {
+        Ok(_moved) => "record-moved",
+        Err(BridgeError::Refused { status, .. }) if status == StatusCode::CONFLICT => {
+            "record-not-moved"
+        }
+        Err(BridgeError::Refused { status, .. }) if status == StatusCode::BAD_GATEWAY => {
+            "record-move-stopped"
+        }
+        Err(error) => return Err(refused(&error)),
+    };
+    Ok(Redirect::back()
+        .status(303)
+        .with(NOTICE, notice)
         .into_response())
 }

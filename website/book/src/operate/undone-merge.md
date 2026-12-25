@@ -1,0 +1,110 @@
+<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+
+# After an undone merge
+
+**Audience:** those who look after the patient records, and those who run
+FerroBRIDGE.
+
+Two patients can be merged in the patient index by mistake. Until somebody
+undoes it, results sent under either number go into one record. This page says
+how FerroBRIDGE finds what then stands with the wrong person, and how you bring
+it to the right one. No specification governs this: it is FerroBRIDGE's own
+design.
+
+**Nothing is moved by itself.** A person decides about each composition, and no
+setting changes that.
+
+<!-- toc -->
+
+## What FerroBRIDGE finds
+
+It knows [under which number each composition came in](patient-numbers.md), and
+asks the patient index who that number is now. A composition is listed only when
+the index names two persons at that moment: the one the record is of, and
+another one the composition belongs to. A merge that still stands therefore puts
+nothing on the list.
+
+It looks:
+
+- when the patient index sends a message about a patient, if you follow its feed
+  ([`[identity_source.cache]`](configuration.md#identity_sourcecache));
+- every hour, and when it starts, so a message it missed does no harm and a
+  deployment without the feed is served too;
+- when you ask for it
+  ([`POST /operator/failures/patient-records/check`](operator-api.md#post-operatorfailurespatient-recordscheck)).
+
+## What you see
+
+The compositions stand in the failures queue of the operator console, in the lane
+**Patient record**, by their id. The queue shows no name and no patient number.
+
+| Reason code | What it is | What you can do |
+|---|---|---|
+| `another-persons-record` | The composition belongs to the other person | Move it, or leave it here |
+| `mixed` | Its versions came in under the numbers of both | Correct both records by hand |
+| `number-not-kept` | Other compositions in the same record have no number: they are from before FerroBRIDGE kept it, or somebody else wrote them in the CDR. The entry counts them, and its history names the newest 20 | Look at them by hand |
+
+*Leave it here* dismisses the entry and changes nothing in the CDR. It comes back
+only when the patient index names yet another person.
+
+## What a move does
+
+1. FerroBRIDGE asks the patient index again. If it no longer names another
+   person, nothing is moved.
+2. It commits the latest version in the record of the person it belongs to. If
+   that person has no record yet, `[facade] ehr_policy` says whether one is made.
+3. It deletes the composition in the other record. In openEHR that is a logical
+   deletion, meant for "the situation where information about a different patient
+   has been incorrectly committed to a record, and has to be removed" (RM Common
+   IM, Logical Deletion): the earlier versions stay readable in its history.
+
+The audit of both versions holds your reason and names the other version, so the
+CDR's own access log and history show the move. A FHIR resource keeps its id. A
+resource that a mapping creates beside it, such as one of a split, gets a new
+one.
+
+**If it stops halfway,** because the CDR refuses or does not answer, the
+composition stands in both records and never in none. The history of the entry
+says where it stopped. Move it again, and it goes on from there.
+
+A link from another composition to the one that was moved still names the old one.
+
+## A correction that arrives before you decide
+
+FerroBRIDGE takes no change to a composition you still have to decide about: it
+would go into the record of the other person. An HL7 v2 message is answered `AR`,
+so its sender keeps it and sends it again, and a FHIR write `409`. Both say that a
+person has to decide first.
+
+## What FerroBRIDGE cannot see
+
+- **Undecided.** When nothing ever came in under the first person's own number, and no
+  message of the index names that person, nothing proves that there are two persons.
+  Such a composition is counted as `undecided` and never listed. You can prove it:
+  look the first person up in the patient index, and give their number to the check.
+  FerroBRIDGE asks the index who that is, and lists what stands wrong. The number is
+  used for the question and not kept.
+
+  ```sh
+  curl -fsS -X POST https://bridge.example.org/operator/failures/patient-records/check \
+    -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+    --data '{"numbers": [{"system": "https://example.org/fhir/sid/patient", "value": "12345"}]}'
+  ```
+
+  When the index does not know that person by any number, FerroBRIDGE cannot decide
+  it. Compare the record by hand.
+- Compositions that others wrote straight into the CDR are named, and never moved.
+
+## Together with FerroEHR
+
+FerroEHR keeps a list of its own after an undone merge, of every document written to
+either record while the merge stood. Decide each document in one place:
+
+- **What FerroBRIDGE brought in, you decide here.** It knows the number, and a later
+  correction has to find the composition again. FerroEHR refuses to move it and says so.
+- **What a person or another system wrote in the CDR, you decide in FerroEHR.**
+
+Neither moves a composition twice. When an administrator moved one of FerroBRIDGE's
+in FerroEHR all the same, use *Move to the right record* here too: FerroBRIDGE finds
+where it went, makes no second copy, and from then on corrects it there.

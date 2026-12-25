@@ -18,6 +18,7 @@ use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
+use crate::cdr::versions::reads;
 use crate::facade::Facade;
 use crate::facade::engine;
 use crate::facade::handlers::complete;
@@ -87,7 +88,7 @@ pub(crate) async fn resources_of(
     for loaded in programs
         .loaded()
         .iter()
-        .filter(|loaded| loaded.index().template_id() == template_id)
+        .filter(|loaded| reads(loaded.index().template_id(), &template_id))
     {
         let program = loaded.program();
         let resource_type = program.resource().as_str();

@@ -16,6 +16,7 @@ Two persons can be merged in the patient index by mistake. While the merge
 stands, results sent under either number go into one record, and that is right.
 When the merge is undone, some of them belong to the other person. Somebody has
 to find out which, and only the number each one was sent under can tell.
+[After an undone merge](undone-merge.md) says how.
 
 The CDR cannot answer that: a composition names no patient number, on purpose.
 The patient index cannot either: it knows no compositions. So the bridge keeps
@@ -50,6 +51,7 @@ A digest cannot be asked.
 | What happens | What goes |
 |---|---|
 | A composition is withdrawn through the bridge | its numbers |
+| A composition is moved to the record of another person | nothing: its numbers go along with it |
 | The CDR erases a composition or a whole EHR, and the bridge follows the [change feed](../integrate/change-feed.md) | the numbers of what was erased |
 | The patient index deletes a patient, and the bridge receives its feed ([`[identity_source.cache]`](configuration.md#identity_sourcecache)) | that patient's numbers |
 

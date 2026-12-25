@@ -23,9 +23,12 @@ use axum::extract::{FromRef, Path, Query, State};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use ferrobridge_operator_api::failures;
-use ferrobridge_operator_api::failures::{Assign, Note, Outcome, OutcomeKind, Settle, Settled};
+use ferrobridge_operator_api::failures::{
+    Assign, Check, Move, Note, Outcome, OutcomeKind, Settle, Settled,
+};
 use ferrohealth_smart::resource::Access;
 use http::StatusCode;
+use ihe_iti::pixm::identifier::SourceIdentifier;
 
 use super::guard::audited;
 use super::lane::{Lane, Optional};
@@ -37,6 +40,8 @@ use crate::etl::launch::Launcher;
 use crate::etl::{Retry, RunOptions};
 use crate::failures::queue::{Filter, Queue, Target};
 use crate::inbound::store::InboxStore;
+use crate::misfiled::carry::CarryError;
+use crate::misfiled::{CheckError, Misfiled, Scope};
 use crate::problem::Kind;
 use crate::retry::{Decided, Decision};
 
@@ -57,6 +62,8 @@ pub struct Failures {
     /// The launcher of an OMOP ETL failure's retry run, when the bridge can
     /// run the ETL.
     pub launcher: Option<Arc<Launcher>>,
+    /// What moves a composition to the record of the person it belongs to.
+    pub misfiled: Option<Arc<Misfiled>>,
 }
 
 impl FromRef<Failures> for Option<Arc<Queue>> {
@@ -71,6 +78,12 @@ impl FromRef<Failures> for Option<Arc<Launcher>> {
     }
 }
 
+impl FromRef<Failures> for Option<Arc<Misfiled>> {
+    fn from_ref(failures: &Failures) -> Self {
+        failures.misfiled.clone()
+    }
+}
+
 /// Returns the failures routes over `failures`.
 pub(super) fn routes(failures: Failures) -> Router {
     Router::new()
@@ -80,6 +93,8 @@ pub(super) fn routes(failures: Failures) -> Router {
         .route("/operator/failures/assign", post(assign))
         .route("/operator/failures/{id}", get(one))
         .route("/operator/failures/{id}/notes", post(note))
+        .route("/operator/failures/{id}/move", post(carry))
+        .route("/operator/failures/patient-records/check", post(check))
         .with_state(failures)
 }
 
@@ -106,6 +121,7 @@ async fn page(Lane(queue): Lane<Queue>, Query(asked): Query<Asked>) -> Result<Re
             failures::State::NeedsMappingChange,
             failures::State::WaitingToRetry,
             failures::State::Parked,
+            failures::State::NeedsDecision,
         ],
         state => vec![crate::failures::state_of(state).ok_or(Refused::Problem(
             Kind::BadFailuresRequest,
@@ -268,6 +284,136 @@ async fn note(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
+/// `POST /operator/failures/{id}/move`: moves the composition of one open
+/// failure of the lane `patient-record` to the record of the person it belongs
+/// to, or goes on with a move that stopped halfway.
+async fn carry(
+    Lane(queue): Lane<Queue>,
+    Lane(misfiled): Lane<Misfiled>,
+    Path(id): Path<String>,
+    access: Access,
+    axum::Json(asked): axum::Json<Move>,
+) -> Result<Response, Refused> {
+    let reason = reasoned(&asked.reason).ok_or(Refused::Problem(
+        Kind::ReasonRequired,
+        "a move names its reason in one short line",
+    ))?;
+    let ids: Vec<u64> = id.parse().into_iter().collect();
+    let targets = queue
+        .targets(&ids)
+        .await
+        .map_err(|error| unavailable(&error))?;
+    let target = targets.first().ok_or(Refused::Problem(
+        Kind::NotFound,
+        "no failure has this number",
+    ))?;
+    if !target.open || target.lane != failures::Lane::PatientRecord {
+        return Err(Refused::Problem(
+            Kind::NotMovable,
+            "only an open failure of the lane patient-record is moved",
+        ));
+    }
+    let by = subject_of(&access);
+    let moved = misfiled.carry(&target.record_key, (by, &reason)).await;
+    let status = match &moved {
+        Ok(_) => StatusCode::OK,
+        Err(error) => stopped(error).0.definition().2,
+    };
+    audited!(
+        by,
+        "failures-move",
+        status,
+        reason = reason.as_str(),
+        failure = id.as_str(),
+        from = moved.as_ref().map_or("-", |moved| moved.from.as_str()),
+        to = moved.as_ref().map_or("-", |moved| moved.to.as_str()),
+    )
+    .await;
+    match moved {
+        Ok(moved) => Ok(axum::Json(moved).into_response()),
+        Err(error) => {
+            tracing::warn!(failure = %id, reason = %crate::indicators::reason(&error), "a composition was not moved to the end");
+            let (kind, detail) = stopped(&error);
+            Err(Refused::Problem(kind, detail))
+        }
+    }
+}
+
+/// Returns how a move that did not finish is answered; the history of the
+/// failure holds what the CDR or the identity source said.
+const fn stopped(error: &CarryError) -> (Kind, &'static str) {
+    match error {
+        CarryError::NotMovable => (
+            Kind::NotMovable,
+            "this entry names no composition the bridge can move: correct the records by hand",
+        ),
+        CarryError::NoLonger => (
+            Kind::NotMovable,
+            "the patient index no longer says that this composition belongs to another person",
+        ),
+        CarryError::Underway => (Kind::NotMovable, "this composition is being moved already"),
+        CarryError::Gone => (
+            Kind::NotMovable,
+            "the CDR holds this composition no longer, so there is nothing to move",
+        ),
+        CarryError::Diverged => (
+            Kind::NotMovable,
+            "the composition and its copy were both changed in the CDR: compare them by hand",
+        ),
+        CarryError::Check(CheckError::Queue(_) | CheckError::Map(_)) | CarryError::Map(_) => (
+            Kind::FailuresUnavailable,
+            "the state store could not be read or written; ask for the move again",
+        ),
+        _ => (
+            Kind::MoveStopped,
+            "the composition stands in at least one record; the history of the failure says where it stopped, and asking again goes on from there",
+        ),
+    }
+}
+
+/// `POST /operator/failures/patient-records/check`: looks now at every record
+/// a merge may have reached, and answers what it found. The body may name
+/// further patient numbers to ask the identity source about.
+async fn check(
+    Lane(misfiled): Lane<Misfiled>,
+    access: Access,
+    asked: Option<axum::Json<Check>>,
+) -> Result<Response, Refused> {
+    let numbers = asked.map_or_default(|axum::Json(asked)| asked.numbers);
+    if numbers.len() > MAX_SELECTION {
+        return Err(Refused::Problem(
+            Kind::BadFailuresRequest,
+            "a check names at most 200 patient numbers",
+        ));
+    }
+    let numbers = numbers
+        .iter()
+        .map(|number| SourceIdentifier::new(number.system.as_str(), number.value.as_str().into()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_invalid| {
+            Refused::Problem(
+                Kind::BadFailuresRequest,
+                "a patient number has a system and a value",
+            )
+        })?;
+    let checked = misfiled.check(Scope::Reached(&numbers)).await.map_err(|error| {
+        tracing::warn!(reason = %crate::indicators::reason(&error), "the records a merge may have reached could not be checked");
+        Refused::Problem(
+            Kind::FailuresUnavailable,
+            "the patient index or the state store did not answer; what was looked at before that is kept",
+        )
+    })?;
+    audited!(
+        subject_of(&access),
+        "patient-records-check",
+        StatusCode::OK,
+        records = checked.records,
+        misfiled = checked.misfiled,
+    )
+    .await;
+    Ok(axum::Json(checked).into_response())
+}
+
 /// Returns the decision `access` takes over the selection `settle`, refusing
 /// an empty selection or an unusable reason.
 fn decided(access: &Access, decision: Decision, settle: &Settle) -> Result<Decided, Refused> {
@@ -385,12 +531,19 @@ async fn lane_settled(
             .settle(key, decided)
             .await
             .map_err(|error| unavailable(&error))?,
+        (failures::Lane::PatientRecord, _, _) if decided.decision == Decision::Retry => {
+            return Ok(OutcomeKind::NeedsDecision);
+        }
         (failures::Lane::FhirFacade | failures::Lane::Hl7v2, _, _)
             if decided.decision == Decision::Retry =>
         {
             return Ok(OutcomeKind::SenderResends);
         }
-        (failures::Lane::FhirFacade | failures::Lane::Hl7v2, _, _) => {
+        (
+            failures::Lane::FhirFacade | failures::Lane::Hl7v2 | failures::Lane::PatientRecord,
+            _,
+            _,
+        ) => {
             let mut tx = queue.begin().await.map_err(|error| unavailable(&error))?;
             crate::failures::decided(&mut tx, (target.lane, &target.record_key), decided)
                 .await

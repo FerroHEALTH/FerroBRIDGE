@@ -514,6 +514,10 @@ pub const EPS: Project = Project {
             "eps",
             "ferrobridge_medication_order.v3.MedicationStatement.yml"
         ),
+        shipped!(
+            "eps",
+            "ferrobridge_medication_order_summary.v0.MedicationStatement.yml"
+        ),
         shipped!("eps", "ferrobridge_medication.v1.MedicationStatement.yml"),
         shipped!("eps", "ferrobridge_eu_eps_immunization.context.yml"),
         shipped!("eps", "ferrobridge_section_immunisation_list.v0.yml"),
@@ -524,6 +528,7 @@ pub const EPS: Project = Project {
         shipped!("eps", "ferrobridge_eu_eps_past_problems.context.yml"),
         shipped!("eps", "ferrobridge_eu_eps_past_problems_section.yml"),
         shipped!("eps", "ferrobridge_problem_diagnosis.v1.Condition.yml"),
+        shipped!("eps", "ferrobridge_problem_qualifier.v2.Condition.yml"),
         shipped!("eps", "ferrobridge_eu_eps_allergies.context.yml"),
         shipped!("eps", "ferrobridge_eu_eps_allergies_section.yml"),
         shipped!(
@@ -785,6 +790,7 @@ pub const ANNEX_X: Project = Project {
         ),
         shipped!("annex-x", "ferrobridge_ehds_condition.context.yml"),
         shipped!("annex-x", "ferrobridge_problem_diagnosis.v1.Condition.yml"),
+        shipped!("annex-x", "ferrobridge_problem_qualifier.v2.Condition.yml"),
         shipped!("annex-x", "ferrobridge_ehds_diagnostic_report.context.yml"),
         shipped!("annex-x", "ferrobridge_laboratory_test_result.v1.yml"),
         shipped!("annex-x", "ferrobridge_laboratory_test_analyte.v1.yml"),
@@ -802,6 +808,10 @@ pub const ANNEX_X: Project = Project {
         shipped!(
             "annex-x",
             "ferrobridge_medication_order.v3.MedicationStatement.yml"
+        ),
+        shipped!(
+            "annex-x",
+            "ferrobridge_medication_order_summary.v0.MedicationStatement.yml"
         ),
         shipped!("annex-x", "ferrobridge_ehds_observation.context.yml"),
         shipped!("annex-x", "ferrobridge_body_weight.v2.Observation.yml"),
@@ -943,6 +953,7 @@ const SHIPPED: &[Project] = &[
     hl7v2::LABORATORY,
     #[cfg(feature = "laboratory")]
     hl7v2::VACCINATION,
+    hl7v2::VISIT,
     #[cfg(feature = "laboratory")]
     TEST_REPORT,
     #[cfg(feature = "patient-summary")]

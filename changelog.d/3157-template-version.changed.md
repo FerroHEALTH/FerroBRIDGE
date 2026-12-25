@@ -1,0 +1,2 @@
+- The patient summary template is `openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0`. **To do for a site that loaded `v1.0.0` by hand:** load `v1.1.0` beside it, with `ferrobridge mapping templates --directory DIR annex-x` and an upload of the file, or turn on `[mappings] store_templates`. Replace nothing: records under `v1.0.0` stay, and are found and read.
+- A mapping reads the records of every version of its template with the same major version.

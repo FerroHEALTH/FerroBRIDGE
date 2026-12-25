@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! Writes the operational templates of what comes in over HL7 v2 (#3079, #3087,
+//! Writes the operational templates of what comes in over HL7 v2 (#3079, #3086, #3087,
 //! #3088).
 //!
 //! Each template is a [`TemplateDefinition`] over the published archetypes of
@@ -20,6 +20,7 @@ mod document;
 mod laboratory;
 mod parts;
 mod vaccination;
+mod visit;
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -57,6 +58,11 @@ const TEMPLATES: &[Template] = &[
         path: "crates/eehrxf/templates/hl7v2-vaccination/ferrobridge_vaccination.opt",
         archetypes: &vaccination::ARCHETYPES,
         definition: vaccination::definition,
+    },
+    Template {
+        path: "crates/eehrxf/templates/hl7v2-visit/ferrobridge_visit.opt",
+        archetypes: &visit::ARCHETYPES,
+        definition: visit::definition,
     },
 ];
 

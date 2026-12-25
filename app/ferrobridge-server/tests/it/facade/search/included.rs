@@ -55,7 +55,7 @@ async fn including() -> Harness {
 )]
 fn with_evidence(harness: &Harness) -> serde_json::Value {
     let mut resource: serde_json::Value =
-        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION)
+        serde_json::from_str(ferrobridge_testkit::fixtures::R4_CONDITION_PLAIN)
             .expect("the synthetic Condition reads");
     resource["meta"] = serde_json::json!({
         "profile": ["http://example.org/fhir/StructureDefinition/ferrobridge-included"]

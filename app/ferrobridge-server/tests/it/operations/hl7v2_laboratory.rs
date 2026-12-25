@@ -16,13 +16,13 @@ use std::error::Error;
 use serde_json::{Value, json};
 
 /// The shipped mappings.
-const PROJECT: &str = concat!(
+pub(super) const PROJECT: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../crates/eehrxf/mappings/hl7v2-laboratory"
 );
 
 /// The shipped template.
-const TEMPLATES: &str = concat!(
+pub(super) const TEMPLATES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../crates/eehrxf/templates/hl7v2-laboratory"
 );
@@ -31,13 +31,13 @@ const TEMPLATES: &str = concat!(
 const PROFILE: &str = "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-report";
 
 /// A UCUM quantity.
-fn quantity(value: f64, unit: &str) -> Value {
+pub(super) fn quantity(value: f64, unit: &str) -> Value {
     json!({"value": value, "unit": unit, "system": "http://unitsofmeasure.org", "code": unit})
 }
 
 /// A result named by the LOINC `code` and `name`, by the name alone when `code`
 /// is empty, with `more` beside it.
-fn result(code: &str, name: &str, more: Value) -> Value {
+pub(super) fn result(code: &str, name: &str, more: Value) -> Value {
     let mut result = json!({
         "resourceType": "Observation", "status": "final",
         "code": {"coding": [{"system": "http://loinc.org", "code": code, "display": name}]},
@@ -53,7 +53,7 @@ fn result(code: &str, name: &str, more: Value) -> Value {
 
 /// The Bundle of one report that lists `results`, with `more` on the report
 /// and `others` as entries of their own.
-fn bundle(results: &[Value], more: Value, others: &[(&str, Value)]) -> Value {
+pub(super) fn bundle(results: &[Value], more: Value, others: &[(&str, Value)]) -> Value {
     let url = |index: usize| format!("urn:uuid:5b0c3f7e-0000-4000-8000-0000000001{index:02}");
     let mut report = json!({
         "resourceType": "DiagnosticReport", "status": "final",
@@ -86,7 +86,7 @@ fn bundle(results: &[Value], more: Value, others: &[(&str, Value)]) -> Value {
 }
 
 /// The composition the shipped project makes of `bundle`.
-fn stored(bundle: &Value) -> Result<Value, Box<dyn Error>> {
+pub(super) fn stored(bundle: &Value) -> Result<Value, Box<dyn Error>> {
     super::laboratory::map_in(PROJECT, TEMPLATES, (bundle, "DiagnosticReport"))?
         .map(|mapped| mapped.composition)
         .map_err(|error| ferrohealth_server::run::chain(&error).into())

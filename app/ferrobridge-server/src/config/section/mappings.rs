@@ -32,7 +32,8 @@ pub struct Mappings {
     pub directory: Option<PathBuf>,
     /// The mapping sets of the server itself this deployment runs, by name:
     /// `annex-x`, `eps`, `euvac`, `hdr`, `hl7v2-document`, `hl7v2-laboratory`,
-    /// `hl7v2-vaccination`, `imaging`, `laboratory`, `mpd` and `test-report`.
+    /// `hl7v2-vaccination`, `hl7v2-visit`, `imaging`, `laboratory`, `mpd` and
+    /// `test-report`.
     ///
     /// Each runs beside the files of `directory`. The start checks that the
     /// `[cdr]` serves the templates of these sets as shipped.

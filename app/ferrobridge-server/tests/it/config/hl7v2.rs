@@ -386,7 +386,12 @@ fn the_face_runs_its_shipped_sets_until_the_site_names_a_mapping()
     for (mappings, sets) in [
         (
             "",
-            &["hl7v2-document", "hl7v2-laboratory", "hl7v2-vaccination"][..],
+            &[
+                "hl7v2-document",
+                "hl7v2-laboratory",
+                "hl7v2-vaccination",
+                "hl7v2-visit",
+            ][..],
         ),
         ("\n[mappings]\nshipped = [\"annex-x\"]\n", &["annex-x"][..]),
         (

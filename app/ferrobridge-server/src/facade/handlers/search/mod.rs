@@ -26,6 +26,7 @@ mod include;
 mod party;
 mod total;
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use axum::response::Response;
@@ -155,15 +156,7 @@ pub(crate) async fn search(
             )),
         ));
     };
-    // NOTE: no specification governs this: our own design; a page that leaves out what one
-    // declaration would find reads as complete, so a held one refuses the search.
-    let programs = facade.programs();
-    for loaded in declarations
-        .iter()
-        .filter_map(|declared| programs.by_context(declared.context()))
-    {
-        programs.ready(loaded)?;
-    }
+    ready(facade, declarations)?;
     let base = facade.settings().base_url.as_str();
     let criteria = criteria::read(
         pairs,
@@ -192,7 +185,14 @@ pub(crate) async fn search(
         resolved.ehrs.push(ehrs);
     }
     let session = facade.translator().session();
-    let plans = plans_of(facade, declarations, &criteria, &resolved, &session)?;
+    let plans = plans_of(
+        (facade, &client),
+        declarations,
+        &criteria,
+        &resolved,
+        &session,
+    )
+    .await?;
     let limits = facade.search_limits();
     let page_size = criteria
         .count
@@ -309,18 +309,44 @@ struct Plan<'a> {
     session: &'a Session<'a>,
 }
 
+/// Checks that no declaration waits for its template.
+///
+/// A page that leaves out what one declaration would find reads as complete, so
+/// a held one refuses the search (no specification governs this: our own
+/// design).
+fn ready(facade: &Facade, declarations: &[Declared]) -> Result<(), Refusal> {
+    let programs = facade.programs();
+    for loaded in declarations
+        .iter()
+        .filter_map(|declared| programs.by_context(declared.context()))
+    {
+        programs.ready(loaded)?;
+    }
+    Ok(())
+}
+
 /// Returns the plan of each declaration of the searched type, under
 /// `criteria`, translating through `session`.
-fn plans_of<'a>(
-    facade: &Facade,
+async fn plans_of<'a>(
+    (facade, client): (&Facade, &CdrClient),
     declarations: &'a [Declared],
     criteria: &'a Criteria,
     resolved: &Resolved,
     session: &'a Session<'a>,
 ) -> Result<Vec<Plan<'a>>, Refusal> {
     let mut plans = Vec::with_capacity(declarations.len());
+    let mut held: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for declared in declarations {
-        let conditions = plan::conditions(declared, criteria, resolved)
+        let mapped = declared.template_id();
+        if !held.contains_key(mapped) {
+            let versions = client
+                .versions(mapped)
+                .await
+                .map_err(|error| write::refuse(&status::of_client_error(&error)))?;
+            held.insert(mapped, versions);
+        }
+        let templates = held.get(mapped).map_or(&[][..], Vec::as_slice);
+        let conditions = plan::conditions((declared, templates), criteria, resolved)
             .map_err(|error| reply::refusal(StatusCode::BAD_REQUEST, error.issue()))?;
         plans.push(Plan {
             declared,

@@ -16,6 +16,7 @@ mod datatype;
 mod datum;
 mod document;
 mod dose;
+mod encounter;
 mod endpoint;
 mod finish;
 mod grouping;
