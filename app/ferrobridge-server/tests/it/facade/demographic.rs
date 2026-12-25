@@ -165,6 +165,7 @@ pub(super) async fn facade_over(
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
     let templates = programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
+    crate::conform::checked(&cdr, &compiled).await;
     programs::check_parties(&compiled, true)?;
     let store = Arc::new(MemoryStore::default());
     Ok((

@@ -77,7 +77,8 @@ fn anchored<'a>(container: Option<&'a str>, entry_path: &'a str) -> Option<Ancho
 /// §`$tofhir`), so each occurrence of a start archetype the composition holds
 /// more than once is its own resource, named as [`traverse::to_fhir_each`]
 /// names it. An occurrence the context's condition does not admit maps no
-/// resource and is counted as [`Loss::InapplicableOccurrences`]; when it
+/// resource and is counted as [`Loss::InapplicableOccurrences`], and one about
+/// somebody else than the patient as [`Loss::AnotherSubject`]; when it
 /// admits none, the run refuses as [`traverse::to_fhir`] does. A composition
 /// that holds no occurrence gives the run nowhere to begin (FHIRconnect 1.0.0
 /// `types-of-mapping-files/context-mappings.adoc` §Start) and no resource to
@@ -113,7 +114,12 @@ pub(super) fn occurrences<T: Table + ?Sized>(
     }
     let mut mapped = Vec::new();
     let mut inapplicable = 0_usize;
+    let mut left_out = 0_usize;
     for one in &named {
+        if !one.is_about_patient() {
+            left_out = left_out.saturating_add(1);
+            continue;
+        }
         let sink = anchored(container.as_deref(), one.path());
         let run = match sink {
             Some(ref sink) => occurrence::to_fhir_at(
@@ -136,8 +142,11 @@ pub(super) fn occurrences<T: Table + ?Sized>(
         }
     }
     if mapped.is_empty() {
-        return Err(refused(EngineError::NotApplicable {
-            context: String::from(program.context().as_str()),
+        let context = String::from(program.context().as_str());
+        return Err(refused(if left_out == named.len() {
+            EngineError::AnotherSubject { context }
+        } else {
+            EngineError::NotApplicable { context }
         }));
     }
     let mut warnings = Vec::new();
@@ -149,6 +158,9 @@ pub(super) fn occurrences<T: Table + ?Sized>(
             },
             Location::default(),
         ));
+    }
+    if left_out > 0 {
+        warnings.push(traverse::left_out_of(program, left_out));
     }
     Ok((mapped, warnings))
 }

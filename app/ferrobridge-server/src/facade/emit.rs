@@ -57,7 +57,9 @@ impl Resource {
 /// Returns every resource the composition `version` of the EHR `ehr_id`
 /// maps to, in program order and, within a program, entry order.
 ///
-/// A composition no loaded program's template names maps to none.
+/// A composition no loaded program's template names maps to none, and an entry
+/// about somebody else than the patient is no resource of the patient, so it
+/// is counted in the log and left out.
 ///
 /// # Errors
 ///
@@ -94,7 +96,19 @@ pub(crate) async fn resources_of(
         let resource_type = program.resource().as_str();
         let entries = engine::entry::entries_of(program, loaded.index(), &canonical)
             .map_err(Refused::from)?;
-        for entry in entries {
+        let every = entries.len();
+        let own: Vec<_> = entries
+            .into_iter()
+            .filter(engine::entry::Entry::is_about_patient)
+            .collect();
+        if own.len() < every {
+            tracing::warn!(
+                resource_type,
+                left_out = every.saturating_sub(own.len()),
+                "entries about somebody else than the patient were left out"
+            );
+        }
+        for entry in own {
             let (id, _binding) = facade
                 .ingest(client.clone())
                 .bind_entry(EntrySite {

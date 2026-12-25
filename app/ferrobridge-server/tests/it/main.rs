@@ -23,6 +23,7 @@ mod change_feed;
 mod cli_reference;
 mod commands;
 mod config;
+mod conform;
 mod consent;
 mod console;
 mod console_routes;

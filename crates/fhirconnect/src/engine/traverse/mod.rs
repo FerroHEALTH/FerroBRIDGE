@@ -38,6 +38,7 @@ pub mod functions;
 pub mod links;
 pub mod manual;
 pub mod occurrence;
+mod others;
 pub mod party;
 pub mod place;
 pub mod programmed;
@@ -82,6 +83,7 @@ use crate::tree::element::Table;
 
 use crate::engine::traverse::defaults::Defaults;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::others::Others;
 
 /// How many instances of one repeating node a read probes for.
 ///
@@ -322,6 +324,8 @@ pub fn to_openehr<T: Table + ?Sized>(
 /// holds it more than once, the further occurrences are
 /// declared as [`crate::engine::outcome::Loss::UnmappedOccurrences`], never
 /// mixed into the resource; [`to_fhir_each`] maps every occurrence on its own.
+/// An occurrence about somebody else than the patient is passed over and
+/// declared as [`crate::engine::outcome::Loss::AnotherSubject`].
 ///
 /// `seams` carries what the run calls out to: the `mappingCode` registry and
 /// the sink that assigns the id of every resource a `reference` mapping or a
@@ -335,6 +339,8 @@ pub fn to_openehr<T: Table + ?Sized>(
 ///
 /// Returns [`EngineError::NotApplicable`] when the program's own
 /// `openehrCondition` does not hold over the composition,
+/// [`EngineError::AnotherSubject`] when every occurrence is about somebody
+/// else, [`EngineError::NoSubject`] for an entry that names no subject,
 /// [`EngineError::Invariant`] when the produced resource or one it created
 /// breaks a constraint [`crate::engine::invariant::check`] holds it to, and
 /// [`EngineError`]
@@ -348,11 +354,23 @@ pub fn to_fhir<T: Table + ?Sized>(
     context: &CallContext,
 ) -> Result<Outcome<Value>, EngineError> {
     composition_program(program)?;
+    let others = Others::of(program.context().as_str(), index, composition)?;
     let mut instances = Vec::new();
+    let mut left_out = 0_usize;
     for (place, root, instance) in occurrence::root_instances(program, index, composition)? {
-        if occurrence::entry_path(program, root, index, composition, &instance)?.is_some() {
+        if occurrence::entry_path(program, root, index, composition, &instance)?.is_none() {
+            continue;
+        }
+        if occurrence::about_another(root, &others, &instance) {
+            left_out = left_out.saturating_add(1);
+        } else {
             instances.push((place, root, instance));
         }
+    }
+    if instances.is_empty() && left_out > 0 {
+        return Err(EngineError::AnotherSubject {
+            context: String::from(program.context().as_str()),
+        });
     }
     let (root, first) = instances.first().map_or(
         (program.first_root(), Vec::new()),
@@ -379,7 +397,22 @@ pub fn to_fhir<T: Table + ?Sized>(
             Location::default(),
         ));
     }
+    if left_out > 0 {
+        outcome.warn(left_out_of(program, left_out));
+    }
     Ok(outcome)
+}
+
+/// Returns the loss of the `count` occurrences of the start archetype that are
+/// about somebody else than the patient.
+pub(crate) fn left_out_of(program: &Program, count: usize) -> Warning {
+    Warning::new(
+        crate::engine::outcome::Loss::AnotherSubject {
+            archetype: start_archetype(program),
+            count,
+        },
+        Location::default(),
+    )
 }
 
 /// One occurrence of a context's start archetype, run on its own by
@@ -398,6 +431,15 @@ pub enum Each {
         path: String,
         /// The resource and what its run declared.
         outcome: Outcome<Value>,
+    },
+    /// The occurrence is about somebody else than the patient, so no resource
+    /// comes of it.
+    AnotherSubject {
+        /// The 1-based instance of each repeating axis down to the start
+        /// archetype.
+        occurrence: Vec<u32>,
+        /// The path that names the occurrence in the composition.
+        path: String,
     },
     /// The context's `openehrCondition` does not hold at the occurrence.
     NotApplicable {
@@ -428,7 +470,8 @@ pub enum Each {
 ///
 /// [`EngineError`] for any element one occurrence cannot map, and the
 /// [`EngineError::Invariant`] of a resource that breaks a constraint; a
-/// condition that does not hold is [`Each::NotApplicable`], never an error.
+/// condition that does not hold is [`Each::NotApplicable`] and an occurrence
+/// about somebody else [`Each::AnotherSubject`], never an error.
 pub fn to_fhir_each<T: Table + ?Sized>(
     program: &Program,
     table: &T,
@@ -444,7 +487,7 @@ pub fn to_fhir_each<T: Table + ?Sized>(
         // NOTE: an instance of the axes that holds no start archetype root is
         // no occurrence of it, a legitimate absence; no specification governs
         // this, our own design.
-        let Some(path) = occurrence::entry_path(program, root, index, composition, &instance)?
+        let Some((path, _)) = occurrence::entry_path(program, root, index, composition, &instance)?
         else {
             continue;
         };
@@ -466,6 +509,9 @@ pub fn to_fhir_each<T: Table + ?Sized>(
             }),
             Err(EngineError::NotApplicable { .. }) => {
                 each.push(Each::NotApplicable { occurrence, path });
+            }
+            Err(EngineError::AnotherSubject { .. }) => {
+                each.push(Each::AnotherSubject { occurrence, path });
             }
             Err(error) => return Err(error),
         }
@@ -518,10 +564,28 @@ fn read_out<T: Table + ?Sized>(
         .cloned()
         .zip(instance.iter().copied())
         .collect();
+    if let Some(composition) = composition {
+        run.others = Others::of(program.context().as_str(), index, composition)?;
+        if occurrence::about_another(root, &run.others, instance) {
+            return Err(EngineError::AnotherSubject {
+                context: String::from(program.context().as_str()),
+            });
+        }
+    }
     run.whole_program()?;
     if let Some(composition) = composition {
+        if let Some(node) = root.node() {
+            run.warnings.extend(run.others.losses(node));
+        }
         let read = run.carried.take();
-        let unread = unread::unread(program, root, index, composition, instance, &read)?;
+        let unread = unread::unread(
+            (program, root),
+            index,
+            composition,
+            instance,
+            &read,
+            &run.others,
+        )?;
         // NOTE: no specification governs this: our own design, an element a warning of the run
         // already names (a mapping it skipped) is declared once.
         let named: std::collections::BTreeSet<String> = run
@@ -612,6 +676,8 @@ struct Run<'a, T: Table + ?Sized> {
     consumed: Vec<String>,
     /// The instance a `hierarchy.split` fixes for each openEHR axis it pins.
     pins: Vec<(FlatId, RmPosition)>,
+    /// The entries about somebody else, which no mapping reads.
+    others: Others,
     /// The FHIR element a split out of FHIR fixes, as its repeating axes and
     /// its occurrence.
     fhir_pin: Option<(Vec<String>, Occurrence)>,
@@ -688,6 +754,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             created: Vec::new(),
             consumed: Vec::new(),
             pins: Vec::new(),
+            others: Others::default(),
             fhir_pin: None,
             translations: BTreeMap::new(),
             subject: Vec::new(),
