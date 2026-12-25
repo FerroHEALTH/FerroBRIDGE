@@ -454,22 +454,23 @@ async fn gathered(
     client: &CdrClient,
     person: &PersonId,
 ) -> Result<Gathered, Refusal> {
-    let compositions =
-        match ehr::resolve(client, facade.store(), person, ehr::Policy::Existing).await {
-            Ok(ensured) => {
-                crate::cdr::reach::opened(&ensured.id);
-                record::compositions(client, &ensured.id).await?
-            }
-            // NOTE: no specification governs this: our own design; a patient with no EHR has an
-            // empty record, which says nothing about what the patient has.
-            Err(ehr::EhrError::Absent { .. }) => Vec::new(),
-            Err(error) => {
-                return Err(Refusal::from(crate::facade::ingest::refusal::ehr_refusal(
-                    &error,
-                )));
-            }
-        };
-    Ok(eehrxf::record::gather(&compositions))
+    let record = match ehr::resolve(client, facade.store(), person, ehr::Policy::Existing).await {
+        Ok(ensured) => {
+            crate::cdr::reach::opened(&ensured.id);
+            record::compositions(client, &ensured.id).await?
+        }
+        // NOTE: no specification governs this: our own design; a patient with no EHR has an
+        // empty record, which says nothing about what the patient has.
+        Err(ehr::EhrError::Absent { .. }) => return Ok(eehrxf::record::gather(&[])),
+        Err(error) => {
+            return Err(Refusal::from(crate::facade::ingest::refusal::ehr_refusal(
+                &error,
+            )));
+        }
+    };
+    let mut gathered = eehrxf::record::gather(&record.compositions);
+    gathered.leave_out(&record.drafts);
+    Ok(gathered)
 }
 
 /// The inputs of one call.

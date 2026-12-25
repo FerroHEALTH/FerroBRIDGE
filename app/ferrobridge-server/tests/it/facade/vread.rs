@@ -8,13 +8,9 @@ use http::Request;
 use http::StatusCode;
 use http::header;
 use std::error::Error;
-use wiremock::Mock;
 use wiremock::MockServer;
-use wiremock::ResponseTemplate;
-use wiremock::matchers;
 
 use super::CONTAINER;
-use super::EHR_ID;
 use super::VERSION_ONE;
 use super::VERSION_TWO;
 use super::call;
@@ -27,12 +23,15 @@ use super::named;
 use super::post_located;
 use super::revised_condition;
 use super::stub::COMMITTED;
+use super::stub::COMPLETE;
 use super::stub::LAST_MODIFIED;
 use super::stub::mount_create;
+use super::stub::mount_deleted;
 use super::stub::mount_ehr;
 use super::stub::mount_history;
 use super::stub::mount_read;
 use super::stub::mount_version_two;
+use super::stub::version_mock;
 
 /// Mounts the read of the composition version `version` that answers `200`
 /// with `body`.
@@ -41,18 +40,27 @@ use super::stub::mount_version_two;
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 async fn mount_version(cdr: &MockServer, version: &str, body: &serde_json::Value) {
-    Mock::given(matchers::method("GET"))
-        .and(matchers::path(format!(
-            "/ehr/{EHR_ID}/composition/{version}"
-        )))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .insert_header("ETag", format!("W/\"{version}\""))
-                .insert_header("Content-Type", "application/json")
-                .set_body_string(body.to_string()),
-        )
-        .mount(cdr)
-        .await;
+    mount_version_at(cdr, version, COMMITTED, body).await;
+}
+
+/// Mounts the read of the version `version` committed at `committed`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn mount_version_at(
+    cdr: &MockServer,
+    version: &str,
+    committed: &str,
+    body: &serde_json::Value,
+) {
+    version_mock(
+        &format!("version/{version}"),
+        (version, COMPLETE, committed),
+        Some(body),
+    )
+    .mount(cdr)
+    .await;
 }
 
 #[tokio::test]
@@ -163,13 +171,7 @@ async fn a_vread_of_a_version_the_cdr_reports_deleted_is_four_hundred_and_ten()
     let harness = harness().await;
     let id = create_one(&harness).await?;
     mount_read(&harness.cdr, VERSION_TWO, &harness.composition()).await;
-    Mock::given(matchers::method("GET"))
-        .and(matchers::path(format!(
-            "/ehr/{EHR_ID}/composition/{VERSION_ONE}"
-        )))
-        .respond_with(ResponseTemplate::new(204))
-        .mount(&harness.cdr)
-        .await;
+    mount_deleted(&harness.cdr, VERSION_ONE).await;
     let (status, body) = call(
         harness.app(),
         Request::get(format!("/fhir/Condition/{id}/_history/1")).body(Body::empty())?,
@@ -228,15 +230,7 @@ async fn an_earlier_version_reads_back_after_the_latest_was_deleted() -> Result<
     // deleted" answers 410 (<https://hl7.org/fhir/R4/http.html#vread>).
     let harness = harness().await;
     let id = create_one(&harness).await?;
-    for deleted in [CONTAINER, VERSION_TWO] {
-        Mock::given(matchers::method("GET"))
-            .and(matchers::path(format!(
-                "/ehr/{EHR_ID}/composition/{deleted}"
-            )))
-            .respond_with(ResponseTemplate::new(204))
-            .mount(&harness.cdr)
-            .await;
-    }
+    mount_deleted(&harness.cdr, VERSION_TWO).await;
     mount_version(&harness.cdr, VERSION_ONE, &harness.composition()).await;
     mount_history(&harness.cdr, &[VERSION_ONE, VERSION_TWO], COMMITTED).await;
     let (status, tag, first) =
@@ -281,8 +275,9 @@ async fn a_commit_time_with_no_offset_answers_no_last_modified() -> Result<(), B
     // An HTTP-date names an instant, and a local ISO 8601 date-time names none.
     let harness = harness().await;
     let id = create_one(&harness).await?;
-    mount_history(&harness.cdr, &[VERSION_ONE], "2026-09-25T09:00:00").await;
-    mount_version(&harness.cdr, VERSION_ONE, &harness.composition()).await;
+    let local = "2026-09-25T09:00:00";
+    mount_history(&harness.cdr, &[VERSION_ONE], local).await;
+    mount_version_at(&harness.cdr, VERSION_ONE, local, &harness.composition()).await;
     let (status, modified, body) =
         get_modified(&harness, &format!("/fhir/Condition/{id}/_history/1")).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
@@ -294,8 +289,9 @@ async fn a_commit_time_with_no_offset_answers_no_last_modified() -> Result<(), B
 async fn a_commit_time_that_is_no_date_time_is_a_bad_gateway() -> Result<(), Box<dyn Error>> {
     let harness = harness().await;
     let id = create_one(&harness).await?;
-    mount_history(&harness.cdr, &[VERSION_ONE], "the day before yesterday").await;
-    mount_version(&harness.cdr, VERSION_ONE, &harness.composition()).await;
+    let none = "the day before yesterday";
+    mount_history(&harness.cdr, &[VERSION_ONE], none).await;
+    mount_version_at(&harness.cdr, VERSION_ONE, none, &harness.composition()).await;
     let (status, body) = call(
         harness.app(),
         Request::get(format!("/fhir/Condition/{id}/_history/1")).body(Body::empty())?,
@@ -330,15 +326,22 @@ async fn a_version_the_outbound_mapping_refuses_is_a_500_naming_no_clinical_valu
 }
 
 #[tokio::test]
-async fn a_read_of_a_version_the_history_does_not_list_is_a_bad_gateway()
--> Result<(), Box<dyn Error>> {
+async fn a_vread_answered_with_another_version_is_a_bad_gateway() -> Result<(), Box<dyn Error>> {
+    // The content and the version it is given as come from one answer, so the
+    // version asked for is the one that can disagree with it.
     let harness = harness().await;
     let id = create_one(&harness).await?;
     mount_history(&harness.cdr, &[VERSION_ONE], COMMITTED).await;
-    mount_read(&harness.cdr, VERSION_TWO, &harness.composition()).await;
+    version_mock(
+        &format!("version/{VERSION_ONE}"),
+        (VERSION_TWO, COMPLETE, COMMITTED),
+        Some(&harness.composition()),
+    )
+    .mount(&harness.cdr)
+    .await;
     let (status, body) = call(
         harness.app(),
-        Request::get(format!("/fhir/Condition/{id}")).body(Body::empty())?,
+        Request::get(format!("/fhir/Condition/{id}/_history/1")).body(Body::empty())?,
     )
     .await?;
     assert_eq!(StatusCode::BAD_GATEWAY, status, "{body}");

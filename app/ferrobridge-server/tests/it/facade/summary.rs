@@ -308,6 +308,7 @@ pub(crate) async fn mount_record(cdr: &MockServer, compositions: &[serde_json::V
         .respond_with(ResponseTemplate::new(200).set_body_string(ehr_body()))
         .mount(cdr)
         .await;
+    super::stub::mount_drafts(cdr, &[], 2).await;
     let mut rows: Vec<serde_json::Value> = Vec::new();
     for composition in compositions {
         let version = composition["uid"]["value"].as_str().unwrap_or_default();

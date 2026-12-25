@@ -41,29 +41,21 @@ pub struct Resolved {
     pub ids: Vec<Vec<CompositionBinding>>,
 }
 
-/// Returns the conditions `declared` runs for `criteria` over `templates`, the
-/// versions of its template ([`crate::cdr::CdrClient::versions`]), or `None` when the
-/// identity map already shows it can match nothing.
-///
-/// # Errors
-///
-/// Returns [`CriteriaError::Unsupported`] for a token value naming a system
-/// on a parameter whose declaration states no system path.
-pub fn conditions(
+/// Returns what `declared` reads over `templates` before any criterion on the
+/// content: its template, the subjects and the ids of `resolved`, or `None`
+/// when the identity map already shows it can match nothing.
+#[must_use]
+pub fn scope(
     (declared, templates): (&Declared, &[String]),
-    criteria: &Criteria,
     resolved: &Resolved,
-) -> Result<Option<Conditions>, CriteriaError> {
+) -> Option<Conditions> {
     let mut conditions = Conditions::over(declared.template_id(), templates);
     for ehrs in &resolved.ehrs {
         let alternatives: Vec<WhereExpr> = ehrs
             .iter()
             .map(|ehr| aql::compare(ehr_path(), CompOp::Eq, &conditions.bind(ehr.as_str())))
             .collect();
-        let Some(clause) = aql::any(alternatives) else {
-            return Ok(None);
-        };
-        conditions.push(clause);
+        conditions.push(aql::any(alternatives)?);
     }
     for bindings in &resolved.ids {
         let alternatives: Vec<WhereExpr> = bindings
@@ -80,11 +72,27 @@ pub fn conditions(
                 ])
             })
             .collect();
-        let Some(clause) = aql::any(alternatives) else {
-            return Ok(None);
-        };
-        conditions.push(clause);
+        conditions.push(aql::any(alternatives)?);
     }
+    Some(conditions)
+}
+
+/// Returns the conditions `declared` runs for `criteria` over `templates`, the
+/// versions of its template ([`crate::cdr::CdrClient::versions`]), or `None` when the
+/// identity map already shows it can match nothing.
+///
+/// # Errors
+///
+/// Returns [`CriteriaError::Unsupported`] for a token value naming a system
+/// on a parameter whose declaration states no system path.
+pub fn conditions(
+    (declared, templates): (&Declared, &[String]),
+    criteria: &Criteria,
+    resolved: &Resolved,
+) -> Result<Option<Conditions>, CriteriaError> {
+    let Some(mut conditions) = scope((declared, templates), resolved) else {
+        return Ok(None);
+    };
     for filter in &criteria.filters {
         let Some(parameter) = declared.parameters().get(&filter.name) else {
             continue;

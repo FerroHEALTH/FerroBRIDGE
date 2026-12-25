@@ -240,6 +240,37 @@ async fn a_document_holds_no_entry_about_somebody_else() -> Result<(), Box<dyn E
 }
 
 #[tokio::test]
+async fn the_document_of_a_draft_says_that_it_is_preliminary() -> Result<(), Box<dyn Error>> {
+    // R4 composition-status: `preliminary`, "The content may be incomplete or
+    // unverified". It speaks for the whole document (#3248).
+    let harness = harness_over(DOCUMENT, settings()).await;
+    let id = created(&harness).await?;
+    let stored = canonical(&harness);
+    assert_eq!("final", composition()["status"]);
+    harness.cdr.reset().await;
+    super::drafts::mount_draft(&harness, VERSION_ONE, super::stub::INCOMPLETE, &stored).await;
+    let (status, bundle) = get(&harness, &format!("/fhir/Composition/{id}/$document")).await?;
+    assert_eq!(StatusCode::OK, status, "{bundle}");
+    assert_document(&bundle, &id);
+    assert_eq!(
+        Some("preliminary"),
+        bundle["entry"][0]["resource"]["status"].as_str(),
+        "{bundle}"
+    );
+    let (status, body) = get(&harness, &format!("/fhir/Composition/{id}")).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(Some("preliminary"), body["status"].as_str(), "{body}");
+    // The Condition the same draft holds has no word for it.
+    let condition = bundle["entry"][1]["resource"]["id"]
+        .as_str()
+        .ok_or("the Condition has an id")?;
+    let (status, body) = get(&harness, &format!("/fhir/Condition/{condition}")).await?;
+    assert_eq!(StatusCode::NOT_FOUND, status, "{body}");
+    assert_eq!("suppressed", body["issue"][0]["code"], "{body}");
+    Ok(())
+}
+
+#[tokio::test]
 async fn the_type_level_form_names_the_composition_by_id() -> Result<(), Box<dyn Error>> {
     let harness = harness_over(DOCUMENT, settings()).await;
     let id = created(&harness).await?;

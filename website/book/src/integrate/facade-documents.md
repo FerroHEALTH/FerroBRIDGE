@@ -71,7 +71,8 @@ sequenceDiagram
 ```
 
 - **The documents** are the compositions of every template a Composition
-  context maps, at their latest version. A `DocumentReference` describes one
+  context maps, at their latest version, or at the finished version below a
+  [draft](fhir-facade.md#drafts). A `DocumentReference` describes one
   of them: its `id` is the Composition's, its content the draft EEHRxF Annex
   III Table 1 description `eehrxf` writes of the document `$document`
   assembles, its document category the Composition's first `category`, and
@@ -87,7 +88,7 @@ sequenceDiagram
   `context.facilityType`, matches no value. `author.given` and
   `author.family` read the name of each author the document holds.
 - **Find Document Lists [ITI-66]** answers one SubmissionSet per CONTRIBUTION
-  that committed the latest version of a document composition: its `id` the
+  that committed the version given of a document composition: its `id` the
   CONTRIBUTION's uid, its `date` the commit time, its `ihe-sourceId` the
   committing system, and an entry per document. No Folder is kept, so
   `code=folder` finds none. Mapping a CONTRIBUTION to a SubmissionSet is

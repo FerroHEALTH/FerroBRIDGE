@@ -51,8 +51,120 @@ pub(super) const COMMITTED: &str = "2026-09-25T09:00:00Z";
 /// [`COMMITTED`] as the HTTP-date a `Last-Modified` carries.
 pub(super) const LAST_MODIFIED: &str = "Fri, 25 Sep 2026 09:00:00 GMT";
 
-/// Mounts the composition read that answers `200` with `body`, and the
-/// revision history that lists every version up to `version`.
+/// Returns the read of a `VERSION` on `route` that answers `version` in the
+/// lifecycle state `state`, committed at `committed`, unmounted.
+///
+/// `route` is `version` for the latest one, and `version/<uid>` for one by its
+/// uid (`ehr-codegen.openapi.yaml`).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(super) fn version_mock(
+    route: &str,
+    (version, state, committed): (&str, &str, &str),
+    body: Option<&serde_json::Value>,
+) -> Mock {
+    let container = version.split("::").next().unwrap_or_default();
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path(format!(
+            "/ehr/{EHR_ID}/versioned_composition/{container}/{route}"
+        )))
+        .respond_with(ferrobridge_testkit::stubs::its_rest::retrieved(
+            &ferrobridge_testkit::stubs::its_rest::version_body(version, state, committed, body),
+        ))
+}
+
+/// The lifecycle state of a finished version (openEHR terminology, group
+/// `version lifecycle state`).
+pub(super) const COMPLETE: &str = "532";
+
+/// The lifecycle state of a draft.
+pub(super) const INCOMPLETE: &str = "553";
+
+/// Mounts the deletion `version` as the latest version of its composition and
+/// by its uid: a `VERSION` with no data, and the `204` of `composition_get`.
+pub(super) async fn mount_deleted(cdr: &MockServer, version: &str) {
+    let container = version.split("::").next().unwrap_or_default();
+    for (route, named) in [
+        (String::from("version"), container),
+        (format!("version/{version}"), version),
+    ] {
+        version_mock(&route, (version, "523", COMMITTED), None)
+            .mount(cdr)
+            .await;
+        Mock::given(matchers::method("GET"))
+            .and(matchers::path(format!("/ehr/{EHR_ID}/composition/{named}")))
+            .respond_with(ResponseTemplate::new(204))
+            .mount(cdr)
+            .await;
+    }
+}
+
+/// Whether a request is a query of the drafts among what a lane reads.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(crate) fn asks_for_drafts(request: &wiremock::Request) -> bool {
+    serde_json::from_slice::<serde_json::Value>(&request.body)
+        .ok()
+        .and_then(|body| {
+            body["q"]
+                .as_str()
+                .map(|text| text.contains("= '553'") || text.contains("MATCHES {'553', '801'}"))
+        })
+        .unwrap_or(false)
+}
+
+/// Mounts the query of the drafts answering `drafts`, version uids, ahead of
+/// every other query.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(crate) async fn mount_drafts(cdr: &MockServer, drafts: &[&str], priority: u8) {
+    let rows: Vec<serde_json::Value> = drafts
+        .iter()
+        .map(|draft| serde_json::json!([draft]))
+        .collect();
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/query/aql"))
+        .and(asks_for_drafts)
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({ "q": "synthetic", "rows": rows })),
+        )
+        .with_priority(priority)
+        .mount(cdr)
+        .await;
+}
+
+/// Mounts the query of the versions below a draft answering each of
+/// `versions` with its lifecycle state.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(super) async fn mount_versions(cdr: &MockServer, versions: &[(&str, &str)]) {
+    let rows: Vec<serde_json::Value> = versions
+        .iter()
+        .map(|(version, state)| serde_json::json!([version, state]))
+        .collect();
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/query/aql"))
+        .and(matchers::body_string_contains("WHERE vo/uid/value MATCHES"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({ "q": "synthetic", "rows": rows })),
+        )
+        .with_priority(1)
+        .mount(cdr)
+        .await;
+}
+
+/// Mounts the reads of the latest version that answer `200` with `body`, and
+/// the revision history that lists every version up to `version`.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
@@ -68,6 +180,9 @@ pub(super) async fn mount_read(cdr: &MockServer, version: &str, body: &serde_jso
                 .insert_header("Content-Type", "application/json")
                 .set_body_string(body.to_string()),
         )
+        .mount(cdr)
+        .await;
+    version_mock("version", (version, COMPLETE, COMMITTED), Some(body))
         .mount(cdr)
         .await;
     let listed = versions_up_to(version);
@@ -109,7 +224,7 @@ pub(super) fn history_mock(versions: &[&str], committed: &str) -> Mock {
         )
 }
 
-/// Mounts the read of the composition version `version` names, answering
+/// Mounts the reads of the composition version `version` names, answering
 /// `200` with `body`.
 #[expect(
     clippy::disallowed_types,
@@ -128,6 +243,68 @@ pub(super) async fn mount_version_read(cdr: &MockServer, version: &str, body: &s
         )
         .mount(cdr)
         .await;
+    version_mock(
+        &format!("version/{version}"),
+        (version, COMPLETE, COMMITTED),
+        Some(body),
+    )
+    .mount(cdr)
+    .await;
+}
+
+/// Returns the version uid the last segment of `request` names among
+/// `committed`, or the latest of the container the path names, with its content.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn named_version<'c>(
+    committed: &'c Committed,
+    wanted: &str,
+) -> Option<&'c (String, serde_json::Value)> {
+    committed
+        .versions
+        .iter()
+        .rev()
+        .find(|(version, _)| version == wanted || version.split("::").next() == Some(wanted))
+}
+
+/// The stub CDR half that answers a committed version as a `VERSION`, by its
+/// uid or the latest of its container.
+struct ReadVersion {
+    /// What was committed.
+    committed: Arc<std::sync::Mutex<Committed>>,
+}
+
+impl wiremock::Respond for ReadVersion {
+    fn respond(&self, request: &wiremock::Request) -> ResponseTemplate {
+        let Ok(committed) = self.committed.lock() else {
+            return ResponseTemplate::new(500);
+        };
+        let path = request.url.path();
+        let wanted = match path.rsplit_once("/version/") {
+            Some((_, version)) => version,
+            None => path
+                .strip_suffix("/version")
+                .and_then(|path| path.rsplit('/').next())
+                .unwrap_or_default(),
+        };
+        match named_version(&committed, wanted) {
+            Some((version, composition)) => {
+                let (state, content) = if composition.is_null() {
+                    ("523", None)
+                } else {
+                    (COMPLETE, Some(composition))
+                };
+                ferrobridge_testkit::stubs::its_rest::retrieved(
+                    &ferrobridge_testkit::stubs::its_rest::version_body(
+                        version, state, COMMITTED, content,
+                    ),
+                )
+            }
+            None => ferrobridge_testkit::stubs::its_rest::not_found("no such version"),
+        }
+    }
 }
 
 /// Mounts the composition update that answers with `response`.
@@ -336,10 +513,7 @@ impl wiremock::Respond for ReadCommitted {
             .path_segments()
             .and_then(Iterator::last)
             .map_or_default(str::to_owned);
-        let found = committed.versions.iter().rev().find(|(version, _)| {
-            *version == wanted || version.split("::").next() == Some(wanted.as_str())
-        });
-        match found {
+        match named_version(&committed, &wanted) {
             // NOTE: ITS-REST 1.1.0 `composition_get`, `204_deleted`: a version with no data is
             // the deletion of its composition.
             Some((_, composition)) if composition.is_null() => ResponseTemplate::new(204),
@@ -402,6 +576,15 @@ pub(super) async fn mount_echo_tracked(
             "^/ehr/{EHR_ID}/composition/.+$"
         )))
         .respond_with(ReadCommitted {
+            committed: Arc::clone(&committed),
+        })
+        .mount(cdr)
+        .await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path_regex(format!(
+            "^/ehr/{EHR_ID}/versioned_composition/[^/]+/version(/.+)?$"
+        )))
+        .respond_with(ReadVersion {
             committed: Arc::clone(&committed),
         })
         .mount(cdr)

@@ -18,18 +18,20 @@
 use std::collections::BTreeMap;
 
 use openehr_query::ast::{
-    ColumnExpr, IdentifiedExpr, MatchesOperand, Span, ValueListItem, WhereExpr,
+    ColumnExpr, IdentifiedExpr, IdentifiedPath, MatchesOperand, SelectQuery, Span, ValueListItem,
+    WhereExpr,
 };
 use openehr_query::parser;
 
 use crate::aql::{AqlError, CheckedQuery, KEYSET_PARAMETER_PREFIX, keyset};
 
-/// A query narrowed to some EHRs, with the parameters that bind them.
+/// A query narrowed to some EHRs or some versions, with the parameters that
+/// bind them.
 #[derive(Debug, Clone)]
 pub struct Narrowed {
     /// The narrowed query.
     pub query: CheckedQuery,
-    /// The EHR ids, by the parameter each binds.
+    /// The ids, by the parameter each binds.
     pub parameters: BTreeMap<String, serde_json::Value>,
 }
 
@@ -50,7 +52,7 @@ impl CheckedQuery {
         if ehr_ids.is_empty() {
             return Ok(None);
         }
-        let mut parsed = parser::parse_str(&self.text).map_err(|source| AqlError::Parse {
+        let parsed = parser::parse_str(&self.text).map_err(|source| AqlError::Parse {
             query: QUERY,
             source,
         })?;
@@ -66,12 +68,25 @@ impl CheckedQuery {
                 query: QUERY,
                 key: String::from("ehr_id"),
             })?;
+        self.within(QUERY, parsed, path, ("ehr", ehr_ids)).map(Some)
+    }
+
+    /// Returns `parsed`, a rewriting of this query named `query` in a refusal,
+    /// held to the rows whose `path` is one of `values`, each bound as the
+    /// parameter `keyset_<name>_<n>`.
+    pub(super) fn within(
+        &self,
+        query: &'static str,
+        mut parsed: SelectQuery,
+        path: IdentifiedPath,
+        (name, values): (&str, &[&str]),
+    ) -> Result<Narrowed, AqlError> {
         let mut parameters = BTreeMap::new();
-        let mut items = Vec::with_capacity(ehr_ids.len());
-        for (position, ehr_id) in ehr_ids.iter().enumerate() {
-            let name = format!("{KEYSET_PARAMETER_PREFIX}ehr_{position}");
+        let mut items = Vec::with_capacity(values.len());
+        for (position, value) in values.iter().enumerate() {
+            let name = format!("{KEYSET_PARAMETER_PREFIX}{name}_{position}");
             items.push(ValueListItem::Parameter(format!("${name}")));
-            parameters.insert(name, serde_json::Value::String((*ehr_id).to_owned()));
+            parameters.insert(name, serde_json::Value::String((*value).to_owned()));
         }
         let within = WhereExpr::Identified(
             IdentifiedExpr::Matches {
@@ -85,10 +100,10 @@ impl CheckedQuery {
             None => within,
         });
         let text = openehr_query::printer::to_aql(&parsed, None);
-        let keyset = keyset::keyset(QUERY, parsed)?;
+        let keyset = keyset::keyset(query, parsed)?;
         let mut names = self.parameters.clone();
         names.extend(parameters.keys().cloned());
-        Ok(Some(Narrowed {
+        Ok(Narrowed {
             query: Self {
                 text,
                 columns: self.columns.clone(),
@@ -96,7 +111,7 @@ impl CheckedQuery {
                 keyset,
             },
             parameters,
-        }))
+        })
     }
 }
 

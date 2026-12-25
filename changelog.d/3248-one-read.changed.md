@@ -1,0 +1,2 @@
+- A read of a resource asks the CDR once where it asked twice, because the version it reads carries its commit time. A search asks one more query for each search declaration of the type, which names the drafts among the patients it searches: without it, a draft from which the searched code was removed would hide the finished entry.
+- The CDR account of the bridge needs read on `GET /ehr/{ehr_id}/versioned_composition/{versioned_object_uid}/version`, a route of ITS-REST 1.1.0 beside the revision history it already read.

@@ -27,6 +27,11 @@ use super::of_kind;
 use super::section;
 use super::summary_app;
 use crate::facade::call;
+use crate::facade::stub::COMPLETE;
+use crate::facade::stub::INCOMPLETE;
+use crate::facade::stub::mount_drafts;
+use crate::facade::stub::mount_version_read;
+use crate::facade::stub::mount_versions;
 
 /// The entry of the archetype `archetype` the synthetic patient summary
 /// holds.
@@ -107,6 +112,44 @@ async fn a_diagnosis_recorded_outside_the_summary_template_is_in_the_summary()
         "{narrative}"
     );
     super::emit("server-summary-ips-elsewhere", &body)?;
+    Ok(())
+}
+
+/// A draft says nothing for its author yet: the summary lists the finished
+/// version below it, and names what only a draft holds (#3248).
+#[tokio::test]
+async fn a_draft_is_named_and_the_finished_version_below_one_is_listed()
+-> Result<(), Box<dyn Error>> {
+    let below = "5a1c3e20-0000-4000-8000-000000003248::ferrobridge.example::1";
+    let over = "5a1c3e20-0000-4000-8000-000000003248::ferrobridge.example::2";
+    let alone = "5a1c3e20-0000-4000-8000-000000003249::ferrobridge.example::1";
+    let term = MockServer::start().await;
+    let Some(harness) = harness(&term).await? else {
+        return Ok(());
+    };
+    mount_terminology(&term).await;
+    mount_record(&harness.cdr, &[]).await;
+    mount_drafts(&harness.cdr, &[over, alone], 1).await;
+    mount_versions(&harness.cdr, &[(below, COMPLETE), (over, INCOMPLETE)]).await;
+    let mut finished = consultation(&[entry(PROBLEM)?])?;
+    finished["uid"]["value"] = below.into();
+    mount_version_read(&harness.cdr, below, &finished).await;
+    let mut draft = consultation(&[entry(ALLERGY)?])?;
+    draft["uid"]["value"] = alone.into();
+    mount_version_read(&harness.cdr, alone, &draft).await;
+    let (status, body) = call(
+        summary_app(&harness.facade),
+        get(&format!("/fhir/Patient/{UID}/$summary"))?,
+    )
+    .await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(1, of_kind(&body, "Condition").len(), "{body}");
+    assert!(of_kind(&body, "AllergyIntolerance").is_empty(), "{body}");
+    let allergies = narrative(&body, "48765-2")?;
+    assert!(
+        allergies.contains("1 entry is in a draft its author has not finished"),
+        "{allergies}"
+    );
     Ok(())
 }
 

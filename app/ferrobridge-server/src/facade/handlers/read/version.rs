@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The composition versions a read takes from the CDR: the latest, the one an
-//! `ETag` or an update names, and the canonical form each is read in.
+//! The composition versions a read takes from the CDR: the one given out, the
+//! one an `ETag` or an update names, and the canonical form each is read in.
 
 #![expect(
     clippy::disallowed_types,
@@ -10,10 +10,15 @@
 )]
 
 use crate::cdr::CdrClient;
+use crate::cdr::drafts::Given;
+use crate::cdr::drafts::is_draft;
+use crate::cdr::held::Held;
+use crate::cdr::held::Stored;
 use crate::cdr::ids::EhrId;
 use crate::cdr::ids::entity_tag;
 use crate::cdr::versions::reads;
 use crate::facade::Facade;
+use crate::facade::draft;
 use crate::facade::handlers::Refusal;
 use crate::facade::handlers::write;
 use crate::facade::ingest::Refused;
@@ -24,9 +29,8 @@ use crate::facade::status;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
-use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
 use openehr_base::v1_3::base_types::identification::version_tree_id::VersionTreeId;
-use openehr_its::rest::generated::ehr::client::CompositionGetOutcome;
+use openehr_its::rest::client::ErrorBody;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_rm::v1_2::composition::composition::Composition;
 
@@ -38,19 +42,44 @@ fn reported_deleted() -> Refusal {
     ))
 }
 
-/// Fetches the latest version of one composition.
-pub(crate) async fn fetch(
-    facade: &Facade,
+/// Returns the `404` of a composition or a version the CDR does not know.
+fn unknown(body: &ErrorBody) -> Refusal {
+    write::refuse(&status::Answer::new(
+        status::NOT_FOUND,
+        crate::cdr::error::diagnostics(StatusCode::NOT_FOUND, body),
+    ))
+}
+
+/// Returns the version of one composition a read gives: its latest, or the
+/// finished one below a draft ([`crate::cdr::drafts`]).
+///
+/// # Errors
+///
+/// A `410` for a composition the CDR reports deleted, a `404` for one it does
+/// not know, and every client failure through the status table.
+pub(super) async fn given(
     client: &CdrClient,
     ehr_id: &EhrId,
     container: &HierObjectId,
-    template_id: &str,
-) -> Result<(ObjectVersionId, CanonicalComposition), Refusal> {
-    let (version, composition) = latest(client, ehr_id, container).await?;
-    Ok((
-        version,
-        canonical(facade, ehr_id, &composition, template_id)?,
-    ))
+) -> Result<Stored, Refusal> {
+    match client
+        .given_version(ehr_id, container)
+        .await
+        .map_err(draft::refusal)?
+    {
+        Given::Version { stored, draft } => {
+            if let Some(over) = draft {
+                tracing::info!(
+                    draft = over.value(),
+                    given = stored.uid.value(),
+                    "a draft stands over the finished version; the finished version is given"
+                );
+            }
+            Ok(*stored)
+        }
+        Given::Deleted => Err(reported_deleted()),
+        Given::Unknown(body) => Err(unknown(&body)),
+    }
 }
 
 /// Returns the canonical form of one composition the CDR served from the EHR
@@ -86,51 +115,51 @@ pub(crate) fn canonical(
     Ok(CanonicalComposition::new(value, template_id, generation))
 }
 
-/// Reads the latest version of the composition `container` holds, with the
-/// version its `ETag` names.
+/// Reads the latest version of the composition `container` holds, which an
+/// update follows.
+///
+/// # Errors
+///
+/// A `409` for a draft, which an update would complete, and what [`stored`]
+/// answers.
 pub(crate) async fn latest(
     client: &CdrClient,
     ehr_id: &EhrId,
     container: &HierObjectId,
 ) -> Result<(ObjectVersionId, Composition), Refusal> {
-    let (version, body) =
-        answered_version(client, ehr_id, &UidBasedId::HierObjectId(container.clone())).await?;
-    let version = version.ok_or_else(|| {
-        reply::refusal(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Issue::error(IssueType::Exception)
-                .diagnosing("the CDR answered a composition with no ETag"),
-        )
-    })?;
-    Ok((version, body))
+    let Stored {
+        uid,
+        state,
+        composition,
+        ..
+    } = stored(client, ehr_id, container, None).await?;
+    if is_draft(state) {
+        return Err(draft::being_written());
+    }
+    Ok((uid, composition))
 }
 
-/// Reads the composition version `uid_based_id` names, with the version its
-/// `ETag` names when the CDR sent one.
+/// Reads the version `version` of the composition `container` holds, or its
+/// latest version when none is named, whatever its state.
 ///
-/// A `204` is the CDR reporting the version deleted, which is `410`
-/// (`ehr-codegen.openapi.yaml`, `composition_get`).
-pub(super) async fn answered_version(
+/// # Errors
+///
+/// A `410` for a version the CDR reports deleted, a `404` for one it does not
+/// know, and every client failure through the status table.
+pub(super) async fn stored(
     client: &CdrClient,
     ehr_id: &EhrId,
-    uid_based_id: &UidBasedId,
-) -> Result<(Option<ObjectVersionId>, Composition), Refusal> {
-    let answered = client
-        .composition(ehr_id, uid_based_id, None)
+    container: &HierObjectId,
+    version: Option<&ObjectVersionId>,
+) -> Result<Stored, Refusal> {
+    match client
+        .composition_version(ehr_id, container, version)
         .await
-        .map_err(|error| write::refuse(&status::of_client_error(&error)))?;
-    match answered.outcome {
-        CompositionGetOutcome::Ok { body, headers } => {
-            let version =
-                crate::cdr::optional_version_from_etag("composition_get", headers.etag.as_deref())
-                    .map_err(|error| write::refuse(&status::of_client_error(&error)))?;
-            Ok((version, body))
-        }
-        CompositionGetOutcome::NoContent => Err(reported_deleted()),
-        CompositionGetOutcome::NotFound { body } => Err(write::refuse(&status::Answer::new(
-            status::NOT_FOUND,
-            crate::cdr::error::diagnostics(StatusCode::NOT_FOUND, &body),
-        ))),
+        .map_err(|error| write::refuse(&status::of_client_error(&error)))?
+    {
+        Held::Extant(stored) => Ok(*stored),
+        Held::Deleted => Err(reported_deleted()),
+        Held::Unknown(body) => Err(unknown(&body)),
     }
 }
 
@@ -143,20 +172,22 @@ pub(super) async fn answered_version(
 /// # Errors
 ///
 /// A `412` for a version the CDR does not hold, a `410` for one it reports
-/// deleted, and every client failure through the status table.
+/// deleted, a `409` for a draft, and every client failure through the status
+/// table.
 pub(crate) async fn followed_version(
     client: &CdrClient,
     ehr_id: &EhrId,
     version: &ObjectVersionId,
 ) -> Result<Composition, Refusal> {
-    let answered = client
-        .composition(ehr_id, &UidBasedId::ObjectVersionId(version.clone()), None)
+    match client
+        .composition_version(ehr_id, &version.versioned_object_id(), Some(version))
         .await
-        .map_err(|error| write::refuse(&status::of_client_error(&error)))?;
-    match answered.outcome {
-        CompositionGetOutcome::Ok { body, .. } => Ok(body),
-        CompositionGetOutcome::NoContent => Err(reported_deleted()),
-        CompositionGetOutcome::NotFound { body } => Err(write::refuse(&status::Answer::new(
+        .map_err(|error| write::refuse(&status::of_client_error(&error)))?
+    {
+        Held::Extant(stored) if is_draft(stored.state) => Err(draft::being_written()),
+        Held::Extant(stored) => Ok(stored.composition),
+        Held::Deleted => Err(reported_deleted()),
+        Held::Unknown(body) => Err(write::refuse(&status::Answer::new(
             status::PRECONDITION_FAILED,
             format!(
                 "If-Match names version {}, which the CDR does not hold: {}",

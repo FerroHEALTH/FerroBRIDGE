@@ -104,6 +104,9 @@ pub(crate) struct Origin<'a> {
     /// The binding of the entry when the run only counts its resources, so
     /// it records no identity; `None` records every created resource.
     pub(crate) standing: Option<&'a CompositionBinding>,
+    /// Whether the version is a draft, so no resource of it is called
+    /// finished.
+    pub(crate) draft: bool,
 }
 
 impl<'a> Origin<'a> {
@@ -128,7 +131,16 @@ impl<'a> Origin<'a> {
             traffic: Some(facade.traffic()),
             demographics: facade.demographics(),
             standing: None,
+            draft: false,
         }
+    }
+
+    /// Returns this origin for a version that is a draft when `draft` says
+    /// so ([`crate::facade::draft`]).
+    #[must_use]
+    pub(crate) const fn of_draft(mut self, draft: bool) -> Self {
+        self.draft = draft;
+        self
     }
 
     /// Returns this origin for a run that only counts its resources: the
@@ -474,6 +486,9 @@ fn decorate(
         );
     }
     body.insert(String::from("meta"), Value::Object(meta));
+    if origin.draft {
+        crate::facade::draft::mark(&mut body, resource_type);
+    }
     let absent = complete::absent_required(&body, resource_type);
     if !absent.is_empty() {
         tracing::error!(

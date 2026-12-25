@@ -22,6 +22,7 @@ mod created;
 mod credentials;
 mod demographic;
 mod document;
+mod drafts;
 mod ehr_status;
 mod examples;
 mod held;
@@ -358,6 +359,8 @@ async fn facade_over(
 ) -> (MockServer, Arc<Facade>) {
     let cdr = MockServer::start().await;
     let facade_settings = support::served_identity(&cdr, facade_settings).await;
+    // No case holds a draft unless it says so, at a higher priority.
+    stub::mount_drafts(&cdr, &[], 2).await;
     Mock::given(matchers::method("GET"))
         .and(matchers::path(
             "/definition/template/adl1.4/ferrobridge.diagnose.v1",

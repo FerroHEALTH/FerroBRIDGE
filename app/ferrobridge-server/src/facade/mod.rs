@@ -27,6 +27,7 @@ pub mod consent;
 pub mod context;
 pub mod cors;
 pub mod document;
+mod draft;
 pub mod edge;
 pub mod emit;
 pub mod endpoint;

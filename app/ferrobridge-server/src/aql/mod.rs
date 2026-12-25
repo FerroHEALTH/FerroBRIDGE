@@ -33,14 +33,18 @@
 //! rule, QUERY AQL §6) and leaves the scope of a query without a `VERSION`
 //! open, while a deleted composition is a version whose data is Void (openEHR
 //! RM Common 1.1.0 §6.2.5); under that scope neither a deleted composition
-//! nor a superseded version reaches a mapping or a visit.
+//! nor a superseded version reaches a mapping or a visit. The runner adds the
+//! lifecycle state of that version to the columns ([`state`]), so it tells a
+//! draft from a finished one.
 
 mod keyset;
 mod scope;
+pub mod state;
 
 use openehr_query::ast::{ClassExprOperand, ContainsExpr, IdentifiedPath, VersionPredicate};
 use openehr_query::lexer::{self, Token};
 use openehr_query::parser::{self, ParseError};
+use openehr_query::printer;
 use std::collections::BTreeMap;
 
 use crate::cdr::query::Keyset;
@@ -212,7 +216,8 @@ impl CheckedQuery {
         projections: &[&'static str],
         optional: &[&'static str],
     ) -> Result<Self, AqlError> {
-        let parsed = parser::parse_str(text).map_err(|source| AqlError::Parse { query, source })?;
+        let mut parsed =
+            parser::parse_str(text).map_err(|source| AqlError::Parse { query, source })?;
         if parsed.order_by.is_empty() {
             return Err(AqlError::Unordered { query });
         }
@@ -251,14 +256,18 @@ impl CheckedQuery {
         let keyed = parsed
             .order_by
             .last()
-            .is_some_and(|last| version_uid(&last.path, &versions));
-        if !keyed {
+            .filter(|last| version_uid(&last.path, &versions))
+            .map(|last| last.path.root.clone());
+        let Some(version) = keyed else {
             return Err(AqlError::Unkeyed { query });
-        }
+        };
         let parameters = parameters(query, text)?;
+        columns.insert(state::STATE_COLUMN, parsed.select.columns.len());
+        state::select_state(&mut parsed, &version);
+        let text = printer::to_aql(&parsed, None);
         let keyset = keyset::keyset(query, parsed)?;
         Ok(Self {
-            text: text.to_owned(),
+            text,
             columns,
             parameters,
             keyset,

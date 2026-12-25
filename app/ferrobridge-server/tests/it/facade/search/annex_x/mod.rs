@@ -327,6 +327,7 @@ struct Group {
 
 mod another;
 mod consent;
+mod drafts;
 mod endpoint;
 mod groups;
 mod party;

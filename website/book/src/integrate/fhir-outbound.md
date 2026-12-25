@@ -36,7 +36,10 @@ base ([R4 http.html, transaction](https://hl7.org/fhir/R4/http.html#transaction)
   `version_tree_id`) and `meta.source` (the CDR URL of the composition
   version). A resource the composition's earlier delivery carried and this
   version no longer maps to is a `DELETE` entry.
-- **A deleted composition** (the CDR answers `204`): a `DELETE` entry for
+- **A [draft](fhir-facade.md#drafts):** the finished version below it. With none,
+  nothing is sent until the author finishes it, and what an earlier release sent
+  of the draft is a `DELETE` entry.
+- **A deleted composition:** a `DELETE` entry for
   every resource its last delivery carried.
 - **An erasure** of a composition or of a whole EHR: a `DELETE` entry for
   every resource the lane delivered for it.

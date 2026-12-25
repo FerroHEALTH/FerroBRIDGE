@@ -34,12 +34,10 @@ use omop_cdm::writer::error::WriteError;
 use omop_cdm::writer::input::RunId;
 use omop_cdm::writer::removal::{Committed, Removal};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
-use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
-use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
-use openehr_its::rest::generated::ehr::client::CompositionGetOutcome;
 
 use crate::cdr::CdrClient;
-use crate::cdr::error::CdrError;
+use crate::cdr::drafts::DraftError;
+use crate::cdr::drafts::Finished;
 use crate::cdr::ids::EhrId;
 use crate::change_feed::Event;
 use crate::change_feed::follow::Consumer;
@@ -69,15 +67,9 @@ const EHR: &str = "EHR";
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum LoadError {
-    /// The CDR did not answer the composition read.
+    /// The version to load could not be read.
     #[error("the CDR did not answer the composition read")]
-    Cdr(#[source] CdrError),
-    /// The composition answer is no canonical JSON.
-    #[error("the CDR's composition answer is no canonical JSON")]
-    Body(#[source] serde_json::Error),
-    /// The composition answer names no version in its `ETag` or its `uid`.
-    #[error("the CDR's composition answer names no version")]
-    NoVersion,
+    Version(#[source] DraftError),
     /// The event or the answer names an identifier that is no openEHR
     /// identifier.
     #[error("the {what} `{value}` is no openEHR identifier")]
@@ -355,26 +347,14 @@ impl Incremental {
         ehr: &EhrId,
         container: &HierObjectId,
     ) -> Result<(), LoadError> {
-        let answered = self
-            .cdr
-            .composition(ehr, &UidBasedId::HierObjectId(container.clone()), None)
-            .await
-            .map_err(LoadError::Cdr)?;
-        let headers = match answered.outcome {
-            CompositionGetOutcome::Ok { headers, .. } => headers,
-            CompositionGetOutcome::NoContent => return self.retract(state, container).await,
-            CompositionGetOutcome::NotFound { .. } => {
-                tracing::debug!(
-                    lane = NAME,
-                    composition = container.value(),
-                    "the CDR knows no such composition; the CDM keeps what it holds"
-                );
-                return Ok(());
-            }
+        let finished = self.cdr.finished_version(NAME, ehr, container).await;
+        let stored = match finished.map_err(LoadError::Version)? {
+            Finished::Version(stored) => stored,
+            Finished::Nothing => return self.retract(state, container).await,
+            Finished::Unknown => return Ok(()),
         };
-        let value: serde_json::Value =
-            serde_json::from_str(&answered.upstream.body()).map_err(LoadError::Body)?;
-        let version = version(headers.etag.as_deref(), &value)?;
+        let value = openehr_its::json::to_canonical_value(&stored.composition);
+        let version = stored.uid;
         let ehr_id = HierObjectId::new(ehr.as_str()).map_err(|_refused| LoadError::Identifier {
             what: "EHR id",
             value: ehr.as_str().to_owned(),
@@ -520,37 +500,14 @@ fn container(vo_id: uuid::Uuid) -> Result<HierObjectId, LoadError> {
     })
 }
 
-/// Returns the version a composition answer names: its `ETag`, or the
-/// composition's own `uid` (openEHR RM Common 1.1.0, `LOCATABLE.uid`).
-fn version(
-    etag: Option<&str>,
-    composition: &serde_json::Value,
-) -> Result<ObjectVersionId, LoadError> {
-    if let Some(version) =
-        crate::cdr::optional_version_from_etag("composition_get", etag).map_err(LoadError::Cdr)?
-    {
-        return Ok(version);
-    }
-    let uid = composition
-        .pointer("/uid/value")
-        .and_then(serde_json::Value::as_str)
-        .ok_or(LoadError::NoVersion)?;
-    ObjectVersionId::new(uid).map_err(|_refused| LoadError::Identifier {
-        what: "composition uid",
-        value: uid.to_owned(),
-    })
-}
-
 /// Returns the consumer failure `error` is: a fault of the event or of what
 /// the CDR holds for it is poisoned, an upstream that did not answer is
 /// transient.
 fn failure(error: LoadError) -> ConsumerError {
     match error {
-        LoadError::Body(_)
-        | LoadError::NoVersion
-        | LoadError::Identifier { .. }
-        | LoadError::Refused { .. } => ConsumerError::poisoned(error),
-        LoadError::Cdr(_) | LoadError::Run(_) | LoadError::Write(_) | LoadError::Connect(_) => {
+        LoadError::Identifier { .. } | LoadError::Refused { .. } => ConsumerError::poisoned(error),
+        LoadError::Version(ref unread) if !unread.is_transient() => ConsumerError::poisoned(error),
+        LoadError::Version(_) | LoadError::Run(_) | LoadError::Write(_) | LoadError::Connect(_) => {
             ConsumerError::transient(error)
         }
     }

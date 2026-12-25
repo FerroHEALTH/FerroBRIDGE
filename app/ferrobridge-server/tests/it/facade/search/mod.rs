@@ -9,6 +9,7 @@ mod another;
 mod chain;
 mod correlation;
 mod created;
+mod drafts;
 mod entries;
 mod entry_update;
 mod included;
@@ -143,7 +144,8 @@ fn is_count(request: &wiremock::Request) -> bool {
         .unwrap_or(false)
 }
 
-/// Answers every row query with `rows`.
+/// Answers every row query with `rows`; the query of the drafts has its own
+/// answer.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
@@ -265,7 +267,7 @@ fn counts(sent: &[serde_json::Value]) -> Vec<&str> {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn queries(harness: &Harness) -> Vec<serde_json::Value> {
+pub(super) async fn queries(harness: &Harness) -> Vec<serde_json::Value> {
     harness
         .cdr
         .received_requests()
@@ -273,6 +275,7 @@ async fn queries(harness: &Harness) -> Vec<serde_json::Value> {
         .unwrap_or_default()
         .iter()
         .filter(|request| request.url.path() == AQL)
+        .filter(|request| !super::stub::asks_for_drafts(request))
         .filter_map(|request| serde_json::from_slice(&request.body).ok())
         .collect()
 }

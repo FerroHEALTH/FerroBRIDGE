@@ -1,0 +1,475 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Which version of a composition is given out when the latest one is a draft.
+//!
+//! openEHR RM 1.1.0 Common, §Version Lifecycle: an `incomplete` version is
+//! "either partial and/or unreviewed", mandatory attributes "may be absent"
+//! in it, and its author "promotes" it "in the `complete` state" after further
+//! work. An `abandoned` one is a draft that was given up. So the last version
+//! that is no draft is the last one its author stood behind, and it is the one
+//! given, on every way out of the bridge. A deletion below the draft ends the
+//! search: nothing from before it is given. No specification says which
+//! version such an answer takes: our own design.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "a query binds its parameters and answers its rows as JSON"
+)]
+
+use std::collections::BTreeMap;
+
+use futures_util::TryStreamExt as _;
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+use openehr_its::rest::client::ErrorBody;
+use openehr_its::rest::generated::query::AdhocQueryExecute;
+use openehr_its::rest::generated::query::ResultSetRow;
+use openehr_term::codes::VersionLifecycleState;
+
+use crate::aql::AqlError;
+use crate::cdr::CdrClient;
+use crate::cdr::error::CdrError;
+use crate::cdr::held::Held;
+use crate::cdr::held::Stored;
+use crate::cdr::ids::EhrId;
+use crate::cdr::query::KeysetError;
+use crate::cdr::query::PageSize;
+use crate::cdr::query::PageSizeError;
+
+/// The states of a draft: content its author has not finished.
+pub const DRAFT: [VersionLifecycleState; 2] = [
+    VersionLifecycleState::Incomplete,
+    VersionLifecycleState::Abandoned,
+];
+
+/// Whether a version in `state` is a draft.
+#[must_use]
+pub fn is_draft(state: VersionLifecycleState) -> bool {
+    DRAFT.contains(&state)
+}
+
+/// Returns whether the version a query row names in the state `code` is a
+/// draft, or `None` for a code openEHR does not define.
+#[must_use]
+pub fn is_draft_code(code: &str) -> Option<bool> {
+    VersionLifecycleState::from_code(code).map(is_draft)
+}
+
+/// The path of the code of a version's lifecycle state, below its variable.
+pub const STATE_PATH: [&str; 3] = ["lifecycle_state", "defining_code", "code_string"];
+
+/// Every version with content of some compositions, up to its `MATCHES` list.
+///
+/// A deletion holds no `COMPOSITION`, so it answers no row and leaves a gap
+/// in the numbers of the trunk.
+const VERSIONS: &str = "SELECT v/uid/value AS version_uid, \
+v/lifecycle_state/defining_code/code_string AS lifecycle_state \
+FROM EHR e CONTAINS VERSIONED_OBJECT vo CONTAINS VERSION v[ALL_VERSIONS] CONTAINS COMPOSITION c \
+WHERE vo/uid/value MATCHES ";
+
+/// How many compositions one query names.
+// NOTE: no specification governs this: our own design; a bound keeps one `MATCHES` list of a size
+// every CDR takes.
+const BATCH: usize = 100;
+
+/// The rows one page asks for.
+const PAGE: u32 = 1000;
+
+/// Why the version to give could not be read.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum DraftError {
+    /// The CDR did not answer the read of a version.
+    #[error("the CDR did not answer the read of a composition version")]
+    Cdr(#[source] CdrError),
+    /// The CDR did not answer the query of the versions below a draft.
+    #[error("the CDR did not answer the query of the versions below a draft")]
+    Query(#[source] Box<KeysetError>),
+    /// The query of the versions below a draft cannot be paged.
+    #[error("the query of the versions below a draft cannot be paged")]
+    Aql(#[source] Box<AqlError>),
+    /// The page size of the query is none.
+    #[error("the query of the versions below a draft has no page size")]
+    PageSize(#[source] PageSizeError),
+    /// A row names no version, or no lifecycle state openEHR defines.
+    #[error("the CDR answered a version below a draft with no readable {column}")]
+    Row {
+        /// The column that cannot be read.
+        column: &'static str,
+    },
+}
+
+impl DraftError {
+    /// Whether the CDR did not answer, so asking again may succeed; any other
+    /// is a fault of what it answered.
+    #[must_use]
+    pub const fn is_transient(&self) -> bool {
+        matches!(self, Self::Cdr(_) | Self::Query(_))
+    }
+}
+
+/// The version of a composition that is given out.
+#[derive(Debug, Clone)]
+pub enum Given {
+    /// A version with content.
+    Version {
+        /// The version. It is a draft only when no finished version stands
+        /// below it.
+        stored: Box<Stored>,
+        /// The draft that stands over it, when the latest version is one.
+        draft: Option<ObjectVersionId>,
+    },
+    /// The latest version is a deletion.
+    Deleted,
+    /// No such EHR or composition, with the body as received.
+    Unknown(ErrorBody),
+}
+
+impl CdrClient {
+    /// Returns the version of the composition `container` that is given out:
+    /// its latest, or the finished one below a draft.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DraftError`] when the CDR does not answer, or answers what is
+    /// no version.
+    pub async fn given_version(
+        &self,
+        ehr_id: &EhrId,
+        container: &HierObjectId,
+    ) -> Result<Given, DraftError> {
+        let latest = match self
+            .composition_version(ehr_id, container, None)
+            .await
+            .map_err(DraftError::Cdr)?
+        {
+            Held::Extant(stored) => stored,
+            Held::Deleted => return Ok(Given::Deleted),
+            Held::Unknown(body) => return Ok(Given::Unknown(body)),
+        };
+        if !is_draft(latest.state) {
+            return Ok(Given::Version {
+                stored: latest,
+                draft: None,
+            });
+        }
+        let below = finished_below(self, std::slice::from_ref(&latest.uid)).await?;
+        if let Some(finished) = below.get(latest.uid.value())
+            && let Held::Extant(stored) = self
+                .composition_version(ehr_id, container, Some(finished))
+                .await
+                .map_err(DraftError::Cdr)?
+        {
+            return Ok(Given::Version {
+                stored,
+                draft: Some(latest.uid),
+            });
+        }
+        Ok(Given::Version {
+            stored: latest,
+            draft: None,
+        })
+    }
+}
+
+/// The drafts among the latest versions of one EHR, up to a condition on the
+/// template.
+const DRAFTS: &str = "SELECT v/uid/value AS version_uid \
+FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
+WHERE e/ehr_id/value = $ehr_id \
+AND v/lifecycle_state/defining_code/code_string MATCHES {'553', '801'}";
+
+/// What a lane that waits for the finished version reads.
+#[derive(Debug, Clone)]
+pub enum Finished {
+    /// The finished version.
+    Version(Box<Stored>),
+    /// There is none: the latest version is a deletion, or a draft with no
+    /// finished version below it.
+    Nothing,
+    /// No such EHR or composition.
+    Unknown,
+}
+
+impl CdrClient {
+    /// Returns the finished version of the composition `container` for the
+    /// lane `lane`, which gives no draft: its events wait for the version the
+    /// author finishes.
+    ///
+    /// # Errors
+    ///
+    /// As [`CdrClient::given_version`].
+    pub async fn finished_version(
+        &self,
+        lane: &str,
+        ehr_id: &EhrId,
+        container: &HierObjectId,
+    ) -> Result<Finished, DraftError> {
+        Ok(match self.given_version(ehr_id, container).await? {
+            Given::Version { stored, .. } if !is_draft(stored.state) => Finished::Version(stored),
+            Given::Version { .. } => {
+                tracing::info!(
+                    lane,
+                    composition = container.value(),
+                    "the composition is a draft; the lane waits until its author finishes it"
+                );
+                Finished::Nothing
+            }
+            Given::Deleted => Finished::Nothing,
+            Given::Unknown(_) => {
+                tracing::debug!(
+                    lane,
+                    composition = container.value(),
+                    "the CDR knows no such composition; the lane keeps what it has"
+                );
+                Finished::Unknown
+            }
+        })
+    }
+}
+
+/// Returns every draft among the latest versions of the EHR `ehr_id`, of the
+/// template `template_id` when one is named.
+///
+/// # Errors
+///
+/// Returns [`DraftError`] when the CDR does not answer, or answers a row that
+/// names no version.
+pub async fn drafts_in(
+    client: &CdrClient,
+    ehr_id: &EhrId,
+    template_id: Option<&str>,
+) -> Result<Vec<ObjectVersionId>, DraftError> {
+    let mut text = String::from(DRAFTS);
+    let mut parameters = BTreeMap::from([(
+        String::from("ehr_id"),
+        serde_json::Value::String(ehr_id.as_str().to_owned()),
+    )]);
+    if let Some(template_id) = template_id {
+        text.push_str(" AND c/archetype_details/template_id/value = $template_id");
+        parameters.insert(
+            String::from("template_id"),
+            serde_json::Value::String(template_id.to_owned()),
+        );
+    }
+    text.push_str(" ORDER BY v/uid/value");
+    every(client, text, parameters)
+        .await?
+        .iter()
+        .map(|row| version_in(row))
+        .collect()
+}
+
+/// Returns, for each of `drafts` with a finished version below it, that
+/// version by the uid of the draft.
+///
+/// The CDR is asked once per [`BATCH`] compositions, and not at all for a
+/// first version.
+///
+/// # Errors
+///
+/// Returns [`DraftError`] when the CDR does not answer, or answers a row that
+/// names no version.
+pub async fn finished_below(
+    client: &CdrClient,
+    drafts: &[ObjectVersionId],
+) -> Result<BTreeMap<String, ObjectVersionId>, DraftError> {
+    let later: Vec<(&ObjectVersionId, u64)> = drafts
+        .iter()
+        .filter_map(|draft| Some((draft, trunk(draft)?)))
+        .filter(|(_, number)| *number > 1)
+        .collect();
+    let mut found = BTreeMap::new();
+    for batch in later.chunks(BATCH) {
+        let containers: Vec<String> = batch
+            .iter()
+            .map(|(draft, _)| draft.object_id_str().to_owned())
+            .collect();
+        let held = versions_of(client, &containers).await?;
+        for (draft, number) in batch {
+            let below = held
+                .get(draft.object_id_str())
+                .and_then(|versions| nearest(versions, *number));
+            if let Some(finished) = below {
+                found.insert(draft.value().to_owned(), finished.clone());
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// The versions with content on the trunk of one composition, by number, each
+/// with whether it is a draft.
+type Trunk = BTreeMap<u64, (ObjectVersionId, bool)>;
+
+/// Returns the nearest version below `number` that is no draft, or `None`
+/// when a gap, which is a deletion, or the start of the trunk comes first.
+fn nearest(versions: &Trunk, number: u64) -> Option<&ObjectVersionId> {
+    let mut below = number.checked_sub(1)?;
+    loop {
+        let (version, draft) = versions.get(&below)?;
+        if !draft {
+            return Some(version);
+        }
+        below = below.checked_sub(1)?;
+    }
+}
+
+/// Returns the number of `version` on the trunk, or `None` for one on a
+/// branch, which is no version of the record's own line (openEHR RM Common,
+/// `VERSION_TREE_ID`).
+fn trunk(version: &ObjectVersionId) -> Option<u64> {
+    let tree = version.version_tree_id();
+    if tree.is_branch() {
+        return None;
+    }
+    // NOTE: openEHR BASE `VERSION_TREE_ID`: a trunk version is a number from 1; one past `u64` is
+    // no version any store holds.
+    tree.trunk_version().parse().ok()
+}
+
+/// Reads the trunk of each of `containers`.
+async fn versions_of(
+    client: &CdrClient,
+    containers: &[String],
+) -> Result<BTreeMap<String, Trunk>, DraftError> {
+    let (list, parameters) = bound("vo", containers);
+    let text = format!("{VERSIONS}{list} ORDER BY v/uid/value");
+    let mut held: BTreeMap<String, Trunk> = BTreeMap::new();
+    for row in &every(client, text, parameters).await? {
+        let version = version_in(row)?;
+        let draft = row
+            .get(1)
+            .and_then(serde_json::Value::as_str)
+            .and_then(is_draft_code)
+            .ok_or(DraftError::Row {
+                column: "lifecycle state",
+            })?;
+        if let Some(number) = trunk(&version) {
+            held.entry(version.object_id_str().to_owned())
+                .or_default()
+                .insert(number, (version, draft));
+        }
+    }
+    Ok(held)
+}
+
+/// Reads every row of the query `text`, whose first column is the version
+/// uid it orders by.
+async fn every(
+    client: &CdrClient,
+    text: String,
+    parameters: BTreeMap<String, serde_json::Value>,
+) -> Result<Vec<ResultSetRow>, DraftError> {
+    let keyset = crate::aql::keyset_of("query of the drafts", &text)
+        .map_err(|error| DraftError::Aql(Box::new(error)))?;
+    let request = AdhocQueryExecute {
+        q: text,
+        offset: None,
+        fetch: None,
+        query_parameters: Some(parameters),
+        additional_properties: BTreeMap::new(),
+    };
+    let page = PageSize::new(PAGE).map_err(DraftError::PageSize)?;
+    client
+        .query_aql_keyset_rows(request, &keyset, page)
+        .try_collect()
+        .await
+        .map_err(|error| DraftError::Query(Box::new(error)))
+}
+
+/// Returns the version the first column of `row` names.
+fn version_in(row: &ResultSetRow) -> Result<ObjectVersionId, DraftError> {
+    row.first()
+        .and_then(serde_json::Value::as_str)
+        .and_then(|uid| ObjectVersionId::new(uid).ok())
+        .ok_or(DraftError::Row {
+            column: "version uid",
+        })
+}
+
+/// Returns the AQL value list that names `values`, each bound as the
+/// parameter `<prefix>_<n>`, with the parameters (QUERY AQL 1.1.0 §3.8.1.2 and
+/// §3.5).
+#[must_use]
+pub fn bound(prefix: &str, values: &[String]) -> (String, BTreeMap<String, serde_json::Value>) {
+    let mut parameters = BTreeMap::new();
+    let mut names = Vec::with_capacity(values.len());
+    for (position, value) in values.iter().enumerate() {
+        let name = format!("{prefix}_{position}");
+        names.push(format!("${name}"));
+        parameters.insert(name, serde_json::Value::String(value.clone()));
+    }
+    (format!("{{{}}}", names.join(", ")), parameters)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DRAFT, DRAFTS, Trunk, is_draft_code, nearest, trunk};
+    use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+
+    const CONTAINER: &str = "8849182c-82ad-4088-a07f-48ead4180515";
+
+    fn version(tree: &str) -> ObjectVersionId {
+        ObjectVersionId::new(format!("{CONTAINER}::synthetic.cdr::{tree}")).expect("a version uid")
+    }
+
+    /// Returns the trunk whose versions with content are `held`, by number and
+    /// state.
+    fn held(held: &[(u64, &str)]) -> Trunk {
+        held.iter()
+            .map(|(number, state)| {
+                let draft = is_draft_code(state).expect("a lifecycle state");
+                (*number, (version(&number.to_string()), draft))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn incomplete_and_abandoned_are_drafts_and_the_other_states_are_none() {
+        // openEHR terminology, group `version lifecycle state`.
+        for (code, draft) in [
+            ("532", Some(false)),
+            ("553", Some(true)),
+            ("523", Some(false)),
+            ("800", Some(false)),
+            ("801", Some(true)),
+            ("999", None),
+        ] {
+            assert_eq!(draft, is_draft_code(code), "{code}");
+        }
+    }
+
+    #[test]
+    fn the_query_of_the_drafts_names_every_state_of_one() {
+        for state in DRAFT {
+            assert!(DRAFTS.contains(&format!("'{}'", state.code())), "{DRAFTS}");
+        }
+    }
+
+    #[test]
+    fn the_nearest_finished_version_stands_below_every_draft() {
+        let versions = held(&[(1, "532"), (2, "532"), (3, "553"), (4, "801"), (5, "553")]);
+        assert_eq!(Some(&version("2")), nearest(&versions, 5));
+    }
+
+    #[test]
+    fn a_draft_alone_has_no_finished_version() {
+        assert_eq!(None, nearest(&held(&[(1, "553")]), 1));
+        assert_eq!(None, nearest(&held(&[(1, "553"), (2, "553")]), 2));
+    }
+
+    #[test]
+    fn nothing_from_before_a_deletion_is_given() {
+        // openEHR RM Common, §Logical Deletion: a reverted deletion may start as a draft.
+        let versions = held(&[(1, "532"), (3, "553")]);
+        assert_eq!(None, nearest(&versions, 3));
+    }
+
+    #[test]
+    fn a_branch_is_not_on_the_trunk() {
+        assert_eq!(Some(3), trunk(&version("3")));
+        assert_eq!(None, trunk(&version("3.1.2")));
+    }
+}

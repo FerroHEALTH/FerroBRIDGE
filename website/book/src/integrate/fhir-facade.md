@@ -306,6 +306,43 @@ WHERE EXISTS x/subject/relationship/value OR EXISTS x/subject/name
 FHIRconnect 1.0.0 does not mention the subject of an entry, so what each way out
 answers is FerroBRIDGE's own design.
 
+## Drafts
+
+A clinician can save a composition before it is finished. openEHR marks such a
+version `incomplete`, and it may lack fields that are mandatory in a finished one
+(RM 1.1.0 Common, Version Lifecycle). A version marked `abandoned` is a draft that
+was given up. No draft leaves the bridge as a finished document.
+
+**The last finished version is what you get.** While a draft stands over it, every
+way out gives the finished version below. If that version was deleted before the
+draft began, nothing from before the deletion comes back.
+
+A composition that has only ever been a draft goes out like this:
+
+| Way out | What you get |
+|---|---|
+| read and vread of a `Composition`, a `DiagnosticReport` or an `Observation` | the resource with the status `preliminary` |
+| read and vread of any other type | `404` with the issue code `suppressed` and the reason |
+| search | the same three types as `preliminary`; the others are left out, and an `OperationOutcome` entry says how many compositions were drafts |
+| `Composition/$document` | the document, its Composition with the status `preliminary` |
+| `Patient/$summary` | the entry is not listed, and its section says how many entries are in a draft |
+| `DocumentReference` and `List` | the document is left out and counted in a warning |
+| the OMOP load | nothing is loaded, and the report counts the draft under `left_out` |
+| an outgoing event | nothing is sent until the author finishes the version |
+
+An update of a resource whose composition has a draft on top answers `409`. The
+bridge commits finished versions, so the update would finish the draft in its
+author's place.
+
+A read asks the CDR once: the version carries its state and its commit time. A
+search asks one more query for each search declaration of the type, which names
+the drafts within the patients it searches. Without it, a draft from which the
+searched code was removed would hide the finished entry. A search that meets more
+than 500 drafts says so; name a patient to have each one looked at.
+
+An `inactive` version was finished once and is no draft, so it goes out as it is.
+Which version each way out gives is FerroBRIDGE's own design.
+
 ## Provenance
 
 Every composition the facade commits carries a `FEEDER_AUDIT`, which is the
