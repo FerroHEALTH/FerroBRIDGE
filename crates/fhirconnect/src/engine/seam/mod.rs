@@ -130,6 +130,14 @@ impl<'source> BundleReferences<'source> {
         self.referrer = Some(full_url.into());
         self
     }
+
+    /// Returns the one entry of the Bundle the literal `reference` names.
+    pub(crate) fn entry(&self, reference: &str) -> Option<Value> {
+        match *resolve(&self.entries, self.referrer.as_deref(), reference).as_slice() {
+            [only] => self.entries.get(only).map(|(_, resource)| resource.clone()),
+            _ => None,
+        }
+    }
 }
 
 impl ReferenceSource for BundleReferences<'_> {

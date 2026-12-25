@@ -26,16 +26,23 @@ use openehr_mapping_core::index::WebTemplateIndex;
 
 use crate::engine::context::CallContext;
 use crate::engine::identity;
+use crate::engine::kept::Weight;
+use crate::engine::kept::bundled::Check;
+use crate::engine::kept::bundled::Lost;
 use crate::engine::origin::Origin;
 use crate::engine::origin::SourceItem;
 use crate::engine::outcome::Location;
+use crate::engine::outcome::Loss;
+use crate::engine::outcome::Outcome;
 use crate::engine::outcome::Warning;
 use crate::engine::seam::BundleReferences;
 use crate::engine::seam::Seams;
 use crate::engine::seam::identity::ResourceRequest;
+use crate::engine::terminology::TerminologyError;
 use crate::engine::traverse;
 use crate::engine::traverse::defaults::Defaults;
 use crate::engine::traverse::defaults::language_code;
+use crate::engine::traverse::error::EngineError;
 use crate::operations::contract::CompositionPayload;
 use crate::operations::contract::Format;
 use crate::operations::contract::ToFhirRequest;
@@ -129,6 +136,7 @@ pub struct Transformed<R> {
     response: R,
     warnings: Vec<Warning>,
     reads: Vec<Location>,
+    lost: Vec<Lost>,
 }
 
 impl<R> Transformed<R> {
@@ -162,6 +170,25 @@ impl<R> Transformed<R> {
     #[must_use]
     pub fn into_parts(self) -> (R, Vec<Warning>) {
         (self.response, self.warnings)
+    }
+}
+
+impl Transformed<ToOpenehrResponse> {
+    /// Returns the answer with each element the composition leaves out named in
+    /// its outcome, beside the losses the run declared.
+    #[must_use]
+    pub fn into_named_response(self) -> ToOpenehrResponse {
+        let left_out = self.lost.iter().map(|lost| {
+            Warning::new(
+                Loss::NotStored,
+                Location::default().with_fhir(lost.missing().path()),
+            )
+        });
+        let warnings: Vec<Warning> = self.warnings.into_iter().chain(left_out).collect();
+        match issues::of_warnings(&warnings) {
+            Some(reported) => self.response.with_outcome(reported),
+            None => self.response,
+        }
     }
 }
 
@@ -275,6 +302,7 @@ pub fn to_fhir_with_warnings<T: Table + ?Sized>(
         }),
         warnings,
         reads: Vec::new(),
+        lost: Vec::new(),
     })
 }
 
@@ -313,7 +341,7 @@ pub fn to_openehr<T: Table + ?Sized>(
     request: &ToOpenehrRequest,
 ) -> Result<ToOpenehrResponse, OperationError> {
     to_openehr_with_warnings(programs, table, seams, settings, request)
-        .map(Transformed::into_response)
+        .map(Transformed::into_named_response)
 }
 
 /// Runs `$toopenehr` and answers the composition with the typed losses of the
@@ -329,6 +357,133 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
     settings: &Settings,
     request: &ToOpenehrRequest,
 ) -> Result<Transformed<ToOpenehrResponse>, OperationError> {
+    let built = build(programs, table, seams, settings, request)?;
+    let back = if built.asks_back() {
+        built.back(table, seams)?
+    } else {
+        None
+    };
+    built.checked(back.as_ref())
+}
+
+/// A composition `$toopenehr` built, before what was sent is held against it.
+///
+/// [`to_openehr`] runs both steps. A caller whose terminology seam answers one
+/// direction only runs [`Built::back`] over the other one.
+#[derive(Debug)]
+pub struct Built<'p> {
+    /// The program the resource ran.
+    program: &'p Program,
+    /// The template of the composition.
+    index: &'p WebTemplateIndex,
+    /// The composition, with what the run declared.
+    outcome: Outcome<CanonicalComposition>,
+    /// The resource against what the run stored of it.
+    check: Check,
+    /// The form the composition is answered in.
+    format: Format,
+}
+
+impl Built<'_> {
+    /// Whether the composition has to be mapped back out before it answers.
+    #[must_use]
+    pub const fn asks_back(&self) -> bool {
+        self.check.asks_back()
+    }
+
+    /// Maps the composition back out, or answers `None` when it does not read
+    /// back, which shows none of its values.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OperationError::Mapping`] when the terminology server did not
+    /// answer, since what comes back is then not known.
+    pub fn back<T: Table + ?Sized>(
+        &self,
+        table: &T,
+        seams: &Seams<'_>,
+    ) -> Result<Option<Outcome<Value>>, OperationError> {
+        match traverse::to_fhir(
+            self.program,
+            table,
+            self.index,
+            self.outcome.value(),
+            seams,
+            &CallContext::new(),
+        ) {
+            Ok(back) => Ok(Some(back)),
+            Err(source) if unanswered(&source) => Err(OperationError::Mapping {
+                source: Box::new(source),
+            }),
+            // NOTE: no specification governs this: our own design; a composition no run reads back
+            // shows none of its values, so each element that reached nothing stays lost.
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// Holds what was sent against the composition and answers it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OperationError::Meaning`] when the composition would say
+    /// something else than what was sent, and
+    /// [`OperationError::Serialization`] when it does not render.
+    pub fn checked(
+        self,
+        back: Option<&Outcome<Value>>,
+    ) -> Result<Transformed<ToOpenehrResponse>, OperationError> {
+        let lost = self
+            .check
+            .lost(back.map(|back| (back.value(), back.created())));
+        let meaning: Vec<Lost> = lost
+            .iter()
+            .filter(|lost| lost.missing().weight() == Weight::Meaning)
+            .cloned()
+            .collect();
+        if !meaning.is_empty() {
+            return Err(OperationError::Meaning { lost: meaning });
+        }
+        let serialized = serialize(self.index, self.outcome.value(), self.format)?;
+        let answer = ToOpenehrResponse::new(serialized);
+        let response = match issues::of_warnings(self.outcome.warnings()) {
+            Some(reported) => answer.with_outcome(reported),
+            None => answer,
+        };
+        Ok(Transformed {
+            response,
+            warnings: self.outcome.warnings().to_vec(),
+            reads: self.outcome.reads().to_vec(),
+            lost,
+        })
+    }
+}
+
+/// Whether `error` is of a terminology server that did not answer.
+fn unanswered(error: &EngineError) -> bool {
+    let mut cause: Option<&(dyn core::error::Error + 'static)> = Some(error);
+    while let Some(current) = cause {
+        if current.is::<TerminologyError>() || current.is::<Box<TerminologyError>>() {
+            return true;
+        }
+        cause = current.source();
+    }
+    false
+}
+
+/// Builds the composition of a `$toopenehr` request, not yet held against what
+/// was sent ([`Built::checked`]).
+///
+/// # Errors
+///
+/// Returns [`OperationError`] where [`to_openehr`] does, but for a composition
+/// that would say something else than what was sent.
+pub fn build<'p, T: Table + ?Sized>(
+    programs: &'p ProgramSet,
+    table: &T,
+    seams: &Seams<'_>,
+    settings: &Settings,
+    request: &ToOpenehrRequest,
+) -> Result<Built<'p>, OperationError> {
     let addressed = bundle_entries(request.bundle())?;
     let entries = entry_objects(request.bundle())?;
     let mapped = if let Some(focus) = request.focus() {
@@ -380,16 +535,15 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
     .map_err(|source| OperationError::Mapping {
         source: Box::new(source),
     })?;
-    let serialized = serialize(index, outcome.value(), request.format())?;
-    let answer = ToOpenehrResponse::new(serialized);
-    let response = match issues::of_warnings(outcome.warnings()) {
-        Some(reported) => answer.with_outcome(reported),
-        None => answer,
-    };
-    Ok(Transformed {
-        response,
-        warnings: outcome.warnings().to_vec(),
-        reads: outcome.reads().to_vec(),
+    let check = Check::new(program, &document, outcome.arrived(), &|literal| {
+        references.entry(literal)
+    });
+    Ok(Built {
+        program,
+        index,
+        outcome,
+        check,
+        format: request.format(),
     })
 }
 

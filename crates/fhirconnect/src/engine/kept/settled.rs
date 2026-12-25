@@ -129,20 +129,29 @@ pub fn settled(
 }
 
 /// Returns the resource of `created` that stands in `back` where `document`
-/// references the contained resource `sent`.
+/// references the contained resource `sent`, or the one of its type that
+/// shares the most with it when none stands there: a section with nothing to
+/// say is not written, so what follows it moves up.
 fn partner<'a>(
     sent: &Value,
     document: &Value,
     back: &Value,
     created: &'a [Value],
 ) -> Option<&'a Value> {
-    let named = reference_beside(document, back, &local(sent)?)?;
-    created.iter().find(|resource| {
-        let part = |name: &str| resource.get(name).and_then(Value::as_str);
-        part("resourceType")
-            .zip(part("id"))
-            .is_some_and(|(kind, id)| named.strip_prefix(kind) == Some(format!("/{id}").as_str()))
-    })
+    let part = |resource: &'a Value, name: &str| resource.get(name).and_then(Value::as_str);
+    let kind = sent.get("resourceType").and_then(Value::as_str);
+    let named = local(sent).and_then(|literal| reference_beside(document, back, &literal));
+    let of_type = || {
+        created
+            .iter()
+            .filter(|resource| part(resource, "resourceType") == kind)
+    };
+    named
+        .and_then(|named| {
+            let id = named.strip_prefix(kind?)?.strip_prefix('/')?;
+            of_type().find(|resource| part(resource, "id") == Some(id))
+        })
+        .or_else(|| of_type().max_by_key(|resource| shared(sent, resource)))
 }
 
 /// Returns the reference that stands in `back` where `sent` holds `literal`.

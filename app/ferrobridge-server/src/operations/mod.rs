@@ -286,6 +286,10 @@ async fn run_to_fhir(
 
 /// Runs `$toopenehr` over `request`, every `conceptmap` code translated
 /// through the lane's terminology server with `reverse` set.
+///
+/// What was sent is held against the composition before it answers, as a FHIR
+/// write is, so a second run may map it back out with the codes translated
+/// forward.
 async fn run_to_openehr(
     lane: &OperationsLane,
     settings: &run::Settings,
@@ -293,9 +297,10 @@ async fn run_to_openehr(
 ) -> Result<fhirconnect::operations::contract::ToOpenehrResponse, OperationError> {
     // One snapshot for every attempt, so a reload mid-request cannot mix sets.
     let programs = lane.programs();
-    lane.translator()
+    let session = lane.translator().session();
+    let built = session
         .run(Direction::ToOpenehr, |terminology| {
-            run::to_openehr(
+            run::build(
                 &programs,
                 &SCHEMAS,
                 &seams(lane, terminology),
@@ -303,16 +308,26 @@ async fn run_to_openehr(
                 request,
             )
         })
-        .await
-        .inspect(|answer| {
-            // NOTE: no specification governs this: our own design; a flat composition names
-            // no template inline, so the template the call pinned classifies it instead.
-            reached(request.template_id().cloned().or_else(|| {
-                CompositionPayload::parse(answer.composition())
-                    .ok()
-                    .and_then(|payload| payload.template_id())
-            }));
-        })
+        .await?;
+    let back = if built.asks_back() {
+        session
+            .run(Direction::ToFhir, |terminology| {
+                built.back(&SCHEMAS, &seams(lane, terminology))
+            })
+            .await?
+    } else {
+        None
+    };
+    let answer = built.checked(back.as_ref())?.into_named_response();
+    // NOTE: no specification governs this: our own design; a flat composition names
+    // no template inline, so the template the call pinned classifies it instead.
+    reached(request.template_id().cloned().or_else(|| {
+        CompositionPayload::parse(answer.composition())
+            .ok()
+            .and_then(|payload| payload.template_id())
+    }));
+
+    Ok(answer)
 }
 
 /// Runs `$tofhir` over an enveloped request.
@@ -479,7 +494,10 @@ fn with_query(request: ToFhirRequest, query: &OperationQuery) -> ToFhirRequest {
 /// A run the engine refused is counted in `usage` as a mapping failure; a
 /// request refused before a program ran is not.
 fn refused(usage: &Window, error: &OperationError) -> Response {
-    if matches!(error, OperationError::Mapping { .. }) {
+    if matches!(
+        error,
+        OperationError::Mapping { .. } | OperationError::Meaning { .. }
+    ) {
         crate::usage_report::record_mapping_failure(usage);
     }
     if crate::terminology::failed_upstream(error) {
@@ -558,6 +576,7 @@ const fn status_of(error: &OperationError) -> StatusCode {
         | OperationError::Language { .. }
         | OperationError::Serialization { .. }
         | OperationError::Mapped { .. }
+        | OperationError::Meaning { .. }
         | OperationError::Encode { .. }
         | OperationError::Unidentified { .. }
         | OperationError::DuplicateId { .. }

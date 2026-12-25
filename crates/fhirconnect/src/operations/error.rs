@@ -12,11 +12,28 @@ use fhir_types::operation::ParametersError;
 use fhir_types::r4::operation_outcome::OperationOutcome;
 use openehr_mapping_core::template::PathError;
 
+use crate::engine::kept::bundled::Lost;
 use crate::engine::seam::ReferenceError;
 use crate::engine::traverse::defaults::UncodedLanguage;
 use crate::engine::traverse::error::EngineError;
 use crate::operations::issues;
 use crate::resolve::select::SelectError;
+
+/// Returns the elements `lost` names, each code with the element that holds
+/// it.
+fn named(lost: &[Lost]) -> String {
+    let each: Vec<String> = lost
+        .iter()
+        .map(|lost| {
+            let path = lost.missing().path();
+            lost.missing().code().map_or_else(
+                || format!("`{path}`"),
+                |code| format!("the value `{code}` of `{path}`"),
+            )
+        })
+        .collect();
+    each.join(", ")
+}
 
 /// Why an operation did not answer.
 #[derive(Debug, thiserror::Error)]
@@ -40,6 +57,16 @@ pub enum OperationError {
         /// Why the strict codec refused it.
         #[source]
         source: Box<DecodeError>,
+    },
+    /// The composition would say something else than what was sent, because an
+    /// element that changes the meaning has no place in it.
+    #[error(
+        "the composition has no place for {}, and without it the composition would say something else than what was sent",
+        named(lost)
+    )]
+    Meaning {
+        /// Each such element, with the entry it is of.
+        lost: Vec<Lost>,
     },
     /// The composition string is not a JSON object.
     #[error("the composition parameter does not hold a JSON object")]
@@ -233,6 +260,9 @@ impl OperationError {
                 SelectError::NoMatch { .. } | SelectError::ProfileVersion { .. } => "not-found",
             },
             Self::SeveralSubjectResources { .. } | Self::SeveralSubjects { .. } => "business-rule",
+            // NOTE: valueset-issue-type.html `not-supported`: "The interaction, operation, resource or
+            // profile is not supported", as the FHIR facade answers the same loss.
+            Self::Meaning { .. } => "not-supported",
             Self::Mapping { .. }
             | Self::Serialization { .. }
             | Self::Unidentified { .. }

@@ -16,6 +16,7 @@
 //! which [`settled::settled`] tells. No specification governs it: our own
 //! design.
 
+pub mod bundled;
 pub mod settled;
 
 use fhir_types::codec::Object;
@@ -85,6 +86,20 @@ const AS_MISSING: [(&str, &str, &[&str]); 7] = [
     ("ContactPoint", "use", &["home", "work", "mobile"]),
 ];
 
+/// The statuses of a thing or a document that say it can be used, by its type.
+///
+/// Such a `status` is a modifier for its other codes, `entered-in-error` among
+/// them, and says nothing about the patient: a medicine that is on the market,
+/// a report that is final. A reader takes the same from a missing one (no
+/// specification governs this: our own design).
+const USABLE: [(&str, &[&str]); 5] = [
+    ("Composition", &["final", "amended"]),
+    ("Device", &["active"]),
+    ("ImagingStudy", &["available"]),
+    ("Medication", &["active"]),
+    ("Specimen", &["available"]),
+];
+
 /// The members of a resource that say nothing about the patient: what it is,
 /// where it came from, its rendering for a reader, and the patient, whom the
 /// caller resolves before a run.
@@ -117,6 +132,11 @@ pub struct Missing {
 }
 
 impl Missing {
+    /// Returns this element named by `path`.
+    pub(super) fn named(self, path: String) -> Self {
+        Self { path, ..self }
+    }
+
     /// Returns what its loss means.
     #[must_use]
     pub const fn weight(&self) -> Weight {
@@ -368,9 +388,14 @@ fn as_missing(owner: &str, member: &Member, value: &Value) -> bool {
         Value::Bool(truth) => truth.to_string(),
         _ => return false,
     };
-    AS_MISSING.iter().any(|(kind, element, values)| {
-        *kind == owner && *element == member.field.name && values.contains(&text.as_str())
-    })
+    let usable = member.field.name == "status"
+        && USABLE
+            .iter()
+            .any(|(kind, values)| *kind == owner && values.contains(&text.as_str()));
+    usable
+        || AS_MISSING.iter().any(|(kind, element, values)| {
+            *kind == owner && *element == member.field.name && values.contains(&text.as_str())
+        })
 }
 
 /// Whether the loss of the element `member` at `path` changes what the
@@ -573,6 +598,24 @@ pub(super) mod tests {
             paths(&missing(r#""allowedBoolean":true"#)),
             "a missing one permits it too"
         );
+    }
+
+    #[test]
+    fn a_medicine_on_the_market_says_no_more_than_one_without_a_status() {
+        for (status, weight) in [
+            ("active", Weight::Detail),
+            ("inactive", Weight::Meaning),
+            ("entered-in-error", Weight::Meaning),
+        ] {
+            let sent = format!(
+                r#"{{"resourceType":"Medication","code":{{"text":"a"}},"status":"{status}"}}"#
+            );
+            assert_eq!(
+                vec![(weight, "Medication.status")],
+                paths(&found(&sent, &["Medication.code"])),
+                "{status}"
+            );
+        }
     }
 
     #[test]
