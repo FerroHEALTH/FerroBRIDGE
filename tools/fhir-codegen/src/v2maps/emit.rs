@@ -181,6 +181,9 @@ fn check(
             "the overrides hold structure maps only"
         })));
     }
+    if table && map.url.starts_with(FERROTERM_BASE) {
+        return published(map, guide).map_err(refused);
+    }
     if !map
         .title
         .as_deref()
@@ -225,11 +228,35 @@ fn check(
     Ok(())
 }
 
+/// The base of the canonical url of a table map FerroTERM publishes.
+const FERROTERM_BASE: &str = "https://ferroterm.eu/fhir/v2mappings/ConceptMap/";
+
+/// Holds a table map of FerroTERM, which is kept as FerroTERM publishes it, to
+/// its url and title; the reason it is refused for otherwise.
+fn published(map: &Map, guide: &BTreeMap<String, Map>) -> Result<(), String> {
+    if guide.contains_key(&map.id) {
+        return Err(String::from(
+            "a value map takes an id of its own: the terminology server holds the guide's",
+        ));
+    }
+    let own = format!("{FERROTERM_BASE}{}", map.id);
+    if map.url != own {
+        return Err(format!("the url is not {own}"));
+    }
+    let titled = map.title.as_deref().unwrap_or_default();
+    if !titled.starts_with("FerroTERM correction: ") {
+        return Err(String::from(
+            "the title does not open with `FerroTERM correction: `",
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{CANONICAL_BASE, check};
+    use super::{CANONICAL_BASE, FERROTERM_BASE, check};
     use crate::v2maps::read::{Kind, Map};
 
     fn map(id: &str, url: &str, kind: Kind, description: &str) -> Map {
@@ -285,6 +312,29 @@ mod tests {
         );
         assert!(check(&refused, &guide(), PACKAGE, true).is_err());
         assert!(check(&refused, &guide(), PACKAGE, false).is_ok());
+    }
+
+    #[test]
+    fn a_table_map_of_ferroterm_keeps_its_own_title_and_url() {
+        let id = "table-hl70085-result-to-observation-status";
+        let titled = |id: &str, url: &str, title: &str| Map {
+            title: Some(title.to_owned()),
+            ..map(id, url, Kind::Table, "A correction by FerroTERM.")
+        };
+        let url = format!("{FERROTERM_BASE}{id}");
+        let title = "FerroTERM correction: a map";
+        assert!(check(&titled(id, &url, title), &guide(), PACKAGE, true).is_ok());
+        assert!(
+            check(&titled(id, &url, "A map"), &guide(), PACKAGE, true).is_err(),
+            "nothing says whose correction it is"
+        );
+        assert!(
+            check(&titled("table-other", &url, title), &guide(), PACKAGE, true).is_err(),
+            "the url names another map"
+        );
+        let guides = "table-hl70202-to-contact-point-system";
+        let taken = titled(guides, &format!("{FERROTERM_BASE}{guides}"), title);
+        assert!(check(&taken, &guide(), PACKAGE, true).is_err());
     }
 
     #[test]
