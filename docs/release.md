@@ -201,8 +201,9 @@ Every name below is prefixed `ferrobridge-vX.Y.Z-<target>`.
 | `.tar.gz.build-sbom.sigstore.json` | the Sigstore bundle of the syft SBOM attestation |
 | `.tar.gz.intoto.jsonl` | the provenance DSSE envelope, one per line |
 
-`compose.yaml` and its Caddy overlay (`compose.caddy.yaml`, `Caddyfile`), each
-with its `.sha256sum`, are attached once, by `github-release`. `finalize-release` checks
+`compose.yaml`, its overlays (`compose.quickstart.yaml`, and `compose.caddy.yaml`
+with its `Caddyfile`) and the two messages of the quickstart, each with its
+`.sha256sum`, are attached once, by `github-release`. `finalize-release` checks
 that whole set for all four targets, matched whole-line, and names every
 missing file rather than publishing a short release.
 

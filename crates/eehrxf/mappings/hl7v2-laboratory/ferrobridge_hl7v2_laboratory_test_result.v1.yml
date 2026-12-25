@@ -18,6 +18,20 @@ spec:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/DiagnosticReport
 
 mappings:
+  # NOTE: HL7 v2.5.1 §4.5.3.24, table 0074: OBR-24 names the diagnostic service, which is a laboratory
+  # for every record of this template, so the category is written back as that one code.
+  - name: "category"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource"
+    manual:
+      - name: "laboratory"
+        fhir:
+          - path: "category.coding.system"
+            value: "http://terminology.hl7.org/CodeSystem/v2-0074"
+          - path: "category.coding.code"
+            value: "LAB"
+
   # The archetype calls at0063 "usually equivalent to the HL7 Filler Order Identifier" and at0062
   # "Equivalent to the HL7 Placer Order Identifier"; HL7 table 0203 names the two FILL and PLAC.
   - name: "orderNumbers"
