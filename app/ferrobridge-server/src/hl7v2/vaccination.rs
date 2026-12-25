@@ -59,25 +59,53 @@ impl Changed {
     }
 }
 
-/// Returns the place of each amount (RXA-6) that says that it is not known, and
-/// of a unit (RXA-7) beside it. The vaccination keeps neither.
+/// Returns the places of the amounts (RXA-6) that are read as not known where a
+/// dose is expected, and of every unit (RXA-7) beside such an amount. The
+/// vaccination keeps neither.
+///
+/// No dose is expected of a vaccination that was not given or that a code of
+/// the CDC's own table tells from history, as the `Immunization` of `bundle`
+/// says. That guide asks for 999 there, so a message that follows it gets no
+/// warning for the amount.
 #[must_use]
-pub fn unknown_amounts(message: &Message) -> Vec<Location> {
-    let administrations = message
+pub fn unknown_amounts(message: &Message, bundle: &Value) -> Vec<Location> {
+    let administrations: Vec<_> = message
         .segments()
         .iter()
-        .filter(|segment| segment.id() == RXA);
+        .filter(|segment| segment.id() == RXA)
+        .collect();
+    let vaccinations: Vec<&Value> = bundle
+        .get("entry")
+        .and_then(Value::as_array)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|entry| entry.get("resource"))
+        .filter(|resource| {
+            resource.get("resourceType").and_then(Value::as_str) == Some("Immunization")
+        })
+        .collect();
+    let paired = vaccinations.len() == administrations.len();
     let mut places = Vec::new();
-    for (sequence, segment) in (1_usize..).zip(administrations) {
+    for (index, segment) in administrations.into_iter().enumerate() {
         if !segment.text(AMOUNT).is_some_and(is_not_known) {
             continue;
         }
-        places.push(Location::segment(RXA, sequence).with_field(AMOUNT));
+        let vaccination = vaccinations.get(index).filter(|_| paired);
+        let at = Location::segment(RXA, index.saturating_add(1));
+        if vaccination.is_none_or(|vaccination| expects_a_dose(vaccination)) {
+            places.push(at.clone().with_field(AMOUNT));
+        }
         if segment.text(UNIT).is_some() {
-            places.push(Location::segment(RXA, sequence).with_field(UNIT));
+            places.push(at.with_field(UNIT));
         }
     }
     places
+}
+
+/// Returns whether `vaccination` was given, and is not told from history.
+fn expects_a_dose(vaccination: &Value) -> bool {
+    vaccination.get("status").and_then(Value::as_str) != Some("not-done")
+        && vaccination.get("primarySource") != Some(&Value::Bool(false))
 }
 
 /// Gives each vaccination of `bundle` the place it was given at, from RXA-11.

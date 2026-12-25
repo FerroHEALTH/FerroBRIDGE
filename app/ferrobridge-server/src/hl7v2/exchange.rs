@@ -635,7 +635,7 @@ impl Face {
             .await?;
         let (responsible, beside) = self.edited((&mut bundle, lost), message, mllp)?;
         tally.beside = beside.told();
-        tally.unknown_amounts = vaccination::unknown_amounts(message);
+        tally.unknown_amounts = vaccination::unknown_amounts(message, &bundle);
         let visit = self
             .visit(client, message, routed, &mut bundle)
             .await
@@ -888,7 +888,7 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
     if code == Code::Accept {
         errors.extend(answer::kept_as_text(&tally.beside));
         errors.extend(tally.unknown_amounts.iter().map(|at| {
-            let why = "an amount of 999 is read as not known, so no dose is stored, nor its unit";
+            let why = "999 is read as an amount that is not known, so neither a dose nor its unit is stored";
             answer::left_aside(at.clone(), why)
         }));
     }

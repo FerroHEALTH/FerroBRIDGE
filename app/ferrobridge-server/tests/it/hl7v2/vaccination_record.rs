@@ -295,3 +295,34 @@ async fn a_vaccination_is_stored_with_the_place_it_was_given_at() -> Result<(), 
     }
     Ok(())
 }
+
+/// The CDC guide asks for 999 where no dose is expected, so a message that follows it is answered
+/// without a warning for it. A unit is named all the same, and so is an amount beside a note that
+/// is of another table.
+#[tokio::test]
+async fn an_amount_of_999_is_named_only_where_a_dose_is_expected() -> Result<(), Box<dyn Error>> {
+    let given = "RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|999";
+    for (rest, places) in [
+        // Told from history, with a code of the CDC's table.
+        ("|||01^Historical information^NIP001", vec![]),
+        // The same, with a unit.
+        (
+            "|mL^mL^UCUM||01^Historical information^NIP001",
+            vec!["RXA^1^7"],
+        ),
+        // Told by a code of another table.
+        ("|||H^From the booklet^L", vec!["RXA^1^6"]),
+        // Refused (RXA-20).
+        ("||||||||||||||RE", vec![]),
+    ] {
+        let (composition, ack) = answered(&[&format!("{given}{rest}")]).await?;
+        let action = element(&composition, "openEHR-EHR-ACTION.medication.v1")?;
+        assert!(element(action, "at0144").is_err(), "{rest}: {action}");
+        let told = segments(&ack, "ERR");
+        assert_eq!(places.len(), told.len(), "{rest}: {ack}");
+        for (warning, place) in told.iter().zip(places) {
+            assert!(warning.contains(place), "{rest}: {warning}");
+        }
+    }
+    Ok(())
+}
