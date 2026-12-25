@@ -89,12 +89,14 @@ mappings:
     with:
       fhir: "$resource.abatement.as(DateTime)"
       openehr: "$archetype/data[at0001]/items[at0030]"
-    # Closed on the way out, where the rows of "certainty" decide: a diagnosis always has a name
-    # (at0002). A `unidirectional` marker would be told as a loss on every read.
+    # Closed on the way out, where the rows of "certainty" decide: at0000 is the code of the entry
+    # and no certainty, so this never holds. A `unidirectional` marker would be told as a loss on
+    # every read.
     openehrCondition:
       targetRoot: "$archetype"
-      targetAttribute: "data[at0001]/items[at0002]"
-      operator: "empty"
+      targetAttribute: "data[at0001]/items[at0073]/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0000"
 
   # NOTE: R4 Condition.verificationStatus binds condition-ver-status as required; a client's
   # confirmed is the archetype's own certainty, and every other status goes into the qualifier.
@@ -102,12 +104,14 @@ mappings:
     with:
       fhir: "$resource.verificationStatus.coding"
       openehr: "$archetype/data[at0001]/items[at0073]"
-    # Closed on the way out, where the rows of "certainty" decide: a diagnosis always has a name
-    # (at0002). A `unidirectional` marker would be told as a loss on every read.
+    # Closed on the way out, where the rows of "certainty" decide: at0000 is the code of the entry
+    # and no certainty, so this never holds. A `unidirectional` marker would be told as a loss on
+    # every read.
     openehrCondition:
       targetRoot: "$archetype"
-      targetAttribute: "data[at0001]/items[at0002]"
-      operator: "empty"
+      targetAttribute: "data[at0001]/items[at0073]/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0000"
     manual:
       - name: "confirmed"
         openehr:
@@ -132,12 +136,14 @@ mappings:
     with:
       fhir: "$resource"
       openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]"
-    # Closed on the way out, where the rows of "certainty" decide: a diagnosis always has a name
-    # (at0002). A `unidirectional` marker would be told as a loss on every read.
+    # Closed on the way out, where the rows of "certainty" decide: at0000 is the code of the entry
+    # and no certainty, so this never holds. A `unidirectional` marker would be told as a loss on
+    # every read.
     openehrCondition:
       targetRoot: "$archetype"
-      targetAttribute: "data[at0001]/items[at0002]"
-      operator: "empty"
+      targetAttribute: "data[at0001]/items[at0073]/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0000"
     slotArchetype: "CLUSTER.problem_qualifier.v2.Condition"
 
   # What a reader is told of the status, by every part of the record that speaks of it. One rule

@@ -18,16 +18,20 @@
 use std::error::Error;
 
 use eehrxf::crosswalk::patient_summary::SOURCES;
+use eehrxf::mapping::Mapping;
+use eehrxf::mappings::ANNEX_X;
 use eehrxf::record::{Gathered, Why, gather, lines};
 use serde_json::{Value, json};
 
-use super::eps_mapped::{administered, call, composition, order, run, section_entries, summary};
+use super::eps_mapped::{
+    administered, call, composition, order, run, section_entries, settings, summary, template,
+};
 use super::eps_sections::{
     ALLERGIES_CODE, APPENDECTOMY, DEVICES_CODE, HYPERTENSION, PACEMAKER, PAST_PROBLEMS_CODE,
     PENICILLIN, PNEUMONIA, PROBLEM_LIST, PROBLEMS_CODE, PROCEDURES_CODE, allergy, device, problem,
     procedure,
 };
-use super::problem_status::{List, cases};
+use super::problem_status::{List, cases, unnamed};
 
 /// A composition of another template, named "Consultation", whose content
 /// is `content`.
@@ -380,5 +384,62 @@ fn a_refuted_problem_of_the_summary_template_is_counted_and_not_listed()
         vec!["1 problem is in the record marked as refuted, and not in this summary."],
         lines(&gathered.unplaced)
     );
+    Ok(())
+}
+
+/// The `Condition`s `mapping` writes of the patient summary composition that
+/// holds `entry` in its problem list.
+fn conditions(mapping: &Mapping, entry: &Value) -> Result<Vec<Value>, Box<dyn Error>> {
+    let (answer, _losses) = mapping.to_fhir_with_warnings(
+        &own(entry)?.to_string(),
+        &settings(),
+        call("Patient/synthetic-subject", "Device/gateway"),
+    )?;
+    let resources = answer
+        .bundle()
+        .entry
+        .iter()
+        .filter_map(|entry| entry.resource.as_ref())
+        .map(serde_json::to_value)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(resources
+        .into_iter()
+        .filter(|resource| resource["resourceType"] == "Condition")
+        .collect())
+}
+
+/// A refuted problem leaves as a single resource alone, so the reader sees
+/// that it was withdrawn; a name that is not known changes nothing of it.
+#[test]
+fn a_single_condition_tells_its_status_with_and_without_a_name() -> Result<(), Box<dyn Error>> {
+    let single = Mapping::compile_project(
+        &template()?,
+        &ANNEX_X.with_context("ferrobridge_ehds_condition.context")?,
+    )?;
+    for case in cases() {
+        let named = case.recorded(parsed(&problem(HYPERTENSION))?)?;
+        for entry in [unnamed(named.clone())?, named] {
+            let found = conditions(&single, &entry)?;
+            let [condition] = found.as_slice() else {
+                return Err(format!("{} conditions: {case:?}", found.len()).into());
+            };
+            case.told(condition);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_problem_of_the_summary_without_a_name_tells_its_status_alike() -> Result<(), Box<dyn Error>> {
+    let summary = summary()?;
+    for case in cases() {
+        let entry = unnamed(case.recorded(parsed(&problem(HYPERTENSION))?)?)?;
+        let found = conditions(&summary, &entry)?;
+        match (case.list, found.as_slice()) {
+            (None, []) => {}
+            (Some(_), [condition]) => case.told(condition),
+            _ => return Err(format!("{} conditions: {case:?}", found.len()).into()),
+        }
+    }
     Ok(())
 }

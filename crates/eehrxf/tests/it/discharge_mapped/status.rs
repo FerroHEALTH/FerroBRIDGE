@@ -17,7 +17,7 @@ use fhirconnect::engine::outcome::Loss;
 use super::{
     composition, diagnosis, mapping, of_type, only, reference, section_entries, sent, settings,
 };
-use crate::problem_status::{Case, cases};
+use crate::problem_status::{Case, cases, unnamed};
 
 /// The synthetic diagnosis with what `case` records.
 fn recorded(case: &Case) -> Result<String, Box<dyn Error>> {
@@ -73,5 +73,25 @@ fn a_report_of_nothing_but_a_refuted_diagnosis_is_written() -> Result<(), Box<dy
         "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d222",
     )?;
     assert!(!text.contains("\"Condition\""), "{text}");
+    Ok(())
+}
+
+#[test]
+fn a_diagnosis_of_the_report_without_a_name_tells_its_status_alike() -> Result<(), Box<dyn Error>> {
+    let mapping = mapping()?;
+    for case in cases() {
+        let entry = unnamed(case.recorded(serde_json::from_str(&diagnosis())?)?)?;
+        let run = mapping.to_fhir_with(
+            &composition(&[entry.to_string()]),
+            &settings(),
+            CallContext::new().with_patient(reference("Patient/synthetic-patient")),
+        )?;
+        let found = of_type(run.bundle(), "Condition")?;
+        match (case.list, found.as_slice()) {
+            (None, []) => {}
+            (Some(_), [condition]) => case.told(condition),
+            _ => return Err(format!("{} conditions: {case:?}", found.len()).into()),
+        }
+    }
     Ok(())
 }

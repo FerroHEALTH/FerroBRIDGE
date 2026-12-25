@@ -394,6 +394,33 @@ impl Case {
     }
 }
 
+/// Returns `problem` with no name but the reason that it is not known (RM
+/// `ELEMENT.null_flavour`).
+pub(crate) fn unnamed(mut problem: Value) -> Result<Value, &'static str> {
+    let name = problem["data"]["items"]
+        .as_array_mut()
+        .and_then(|items| {
+            items
+                .iter_mut()
+                .find(|item| item["archetype_node_id"] == "at0002")
+        })
+        .and_then(Value::as_object_mut)
+        .ok_or("the name")?;
+    name.remove("value");
+    name.insert(
+        String::from("null_flavour"),
+        json!({
+            "_type": "DV_CODED_TEXT", "value": "unknown",
+            "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "openehr" },
+                "code_string": "253"
+            }
+        }),
+    );
+    Ok(problem)
+}
+
 /// The two projects that map a problem to a resource of its own and to a
 /// summary read one text, so a case of the one holds for the other.
 #[test]
