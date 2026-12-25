@@ -475,8 +475,15 @@ mappings:
       fhir: "$resource.note.text"
       openehr: "$archetype/data[at0001]/items[at0006]"
 
+  # NOTE: CKM CLUSTER.adverse_reaction_event.v1 at0027: that the exposure caused this reaction is
+  # "disputed or disproven", which R4 AllergyIntolerance.reaction has no element for.
   - name: "reaction"
     with:
       fhir: "$resource.reaction"
       openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.adverse_reaction_event.v1]"
     slotArchetype: "CLUSTER.adverse_reaction_event.v1.AllergyIntolerance"
+    openehrCondition:
+      targetRoot: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.adverse_reaction_event.v1]"
+      targetAttribute: "items[at0002]/defining_code/code_string"
+      operator: "not of"
+      criteria: "at0027"

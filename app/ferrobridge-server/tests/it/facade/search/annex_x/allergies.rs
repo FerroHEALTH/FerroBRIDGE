@@ -300,3 +300,50 @@ async fn a_code_that_says_there_is_none_is_refused_and_never_an_entry() -> Resul
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn a_reaction_the_exposure_did_not_cause_stays_out() -> Result<(), Box<dyn Error>> {
+    // CKM adverse_reaction_event.v1 at0002 Certainty: at0005 is Confirmed, at0027 Refuted.
+    let harness = annex_x().await?;
+    let sent = allergy(json!({ "reaction": [
+        { "manifestation": [finding("126485001", "Urticaria")], "severity": "mild" },
+        { "manifestation": [finding("39579001", "Anaphylaxis")], "severity": "severe" }
+    ]}));
+    let mut stored = harness.composition_under(CONTEXT, &sent);
+    let items = stored
+        .pointer_mut("/content/0/items/0/data/items")
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or("the risk's items")?;
+    let events = items.iter_mut().filter(|item| {
+        item["archetype_node_id"]
+            .as_str()
+            .is_some_and(|id| id.starts_with(EVENT))
+    });
+    let certainties = [("at0005", "Confirmed"), ("at0027", "Refuted")];
+    let mut stated = 0_usize;
+    for (event, (code, name)) in events.zip(certainties) {
+        event["items"]
+            .as_array_mut()
+            .ok_or("the reaction's items")?
+            .push(json!({
+                "_type": "ELEMENT",
+                "name": { "_type": "DV_TEXT", "value": "Certainty" },
+                "archetype_node_id": "at0002",
+                "value": {
+                    "_type": "DV_CODED_TEXT",
+                    "value": name,
+                    "defining_code": {
+                        "_type": "CODE_PHRASE",
+                        "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "local" },
+                        "code_string": code
+                    }
+                }
+            }));
+        stated += 1;
+    }
+    assert_eq!(2, stated, "both reactions are stored");
+    let back = read_back(&harness, stored)?;
+    assert_eq!(sent["reaction"][0], back["reaction"][0], "{back}");
+    assert_eq!(Some(1), back["reaction"].as_array().map(Vec::len), "{back}");
+    Ok(())
+}
