@@ -226,6 +226,16 @@ healthcare professional `PERSON` definitions, FerroBRIDGE's related person
 and an `ORGANISATION` template; each party resource claims the profile its context names, as an
 entry's resource does.
 
+These values of a status have a place in the record, both ways. Any other is
+refused ([What a write must keep](fhir-facade.md#what-a-write-must-keep)):
+
+| Element | Kept | Refused |
+|---|---|---|
+| `Condition.verificationStatus` | `unconfirmed`, `provisional`, `confirmed`, `refuted` | `differential`, `entered-in-error` |
+| `Condition.clinicalStatus` | `active`, `inactive`, `recurrence`, `relapse`, `remission`, `resolved` | none |
+| `MedicationStatement.status` | `active`, `completed`, `stopped`, `on-hold` | `intended`, `not-taken`, `entered-in-error` |
+| `Observation.status` of a body weight | `final` | every other |
+
 | Annex X group | Resource | Profile | Search (IHE QEDm 3.0.0 PCC-44) |
 |---|---|---|---|
 | EHDSAllergyIntolerance | `AllergyIntolerance` | `allergyIntolerance-eu-core` | `patient` (2:3.44.4.1.2.2) |

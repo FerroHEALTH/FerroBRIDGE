@@ -349,7 +349,7 @@ async fn a_search_reads_every_minor_version_of_the_template_the_cdr_holds()
     let query = sent.first().ok_or("the search queried the CDR")?;
     let text = query["q"].as_str().unwrap_or_default();
     assert!(
-        text.contains("c/archetype_details/template_id/value matches {$template, $template_0}"),
+        text.contains("c/archetype_details/template_id/value MATCHES {$template, $template_0}"),
         "{text}"
     );
     let bound = query["query_parameters"].to_string();

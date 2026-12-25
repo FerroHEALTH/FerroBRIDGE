@@ -117,6 +117,25 @@ an `information` issue, an element it could not carry an `incomplete`
 `warning`, each with the FHIRPath of the element in `expression` and the
 openEHR path in `details`.
 
+### What a write must keep
+
+A `201` says that the resource is in the record. So before the CDR is asked, the
+facade holds each element of the resource against what reached the composition,
+whatever the reason one did not:
+
+| Element | When it does not reach the record |
+|---|---|
+| one FHIR R4 marks as a modifier (`status`, `verificationStatus`, `doNotPerform`), and any `modifierExtension` | the write is refused with `422` and nothing is stored |
+| what the resource is about, when it happened, and the value of an `Observation` | the same |
+| anything else | the write succeeds, and `Prefer: return=OperationOutcome` names it |
+
+The refusal names the element, and for a status its value, and says that the
+record has no place for it. FHIR R4 lets a system reject "instances that contain
+values outside those they support" (`conformance-rules.html` §2.1.0.4), and no
+setting turns this off. A value the mapping gives every resource back counts as
+kept: a body weight is `final` for every reader, so `final` is accepted and
+`entered-in-error` is refused.
+
 Everything the facade authors is an `OperationOutcome` with an `issue.code`
 from the R4 value set. An openEHR error body never reaches the wire as its own
 document: the CDR's `message` and every `validationErrors` entry travel

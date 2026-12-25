@@ -25,6 +25,12 @@ macro_rules! source {
 }
 
 /// The operational templates in OPT 1.4.
+///
+/// A CDR keeps a template for good once a record names it, so from v0.0.44 on,
+/// the first release that stores templates itself, a template whose content
+/// changes gets a new version and never keeps its identifier: a minor one when
+/// every record under the earlier version stays valid, a major one otherwise
+/// (openEHR AM Identification §4.4). The same holds for [`ADL`].
 pub(super) const OPT14: &[Source] = &[
     source!("mappings/laboratory/ferrobridge_laborbericht.opt"),
     source!("templates/hl7v2-laboratory/ferrobridge_laboratory_report.opt"),
