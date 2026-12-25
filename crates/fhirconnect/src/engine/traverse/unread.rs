@@ -38,6 +38,10 @@ use crate::engine::traverse::error::EngineError;
 /// (<https://specifications.openehr.org/releases/RM/Release-1.1.0/ehr.html#_activity_class>).
 const CONTENT_ATTRIBUTES: &[&str] = &["timing", "expiry_time"];
 
+/// The FLAT attribute of an element that has no value and says why
+/// (`ELEMENT.null_flavour`).
+const NOT_KNOWN: &str = "_null_flavour";
+
 /// One instance of a template node: its flat id and the 1-based position of
 /// each repeating node down to it.
 pub(super) type Instance = (FlatId, Vec<u32>);
@@ -138,16 +142,20 @@ pub(super) fn unread(
 }
 
 /// Returns the node instance a FLAT key names, when it lies below `root` at
-/// the `pinned` occurrence.
+/// the `pinned` occurrence. The key of a null flavour names its element, since a
+/// record that says a thing is not known says something.
 fn held_instance(key: &str, root: Option<&str>, pinned: &[u32]) -> Option<Instance> {
     // NOTE: a key that does not parse as a node path is a context or an RM attribute of
     // the FLAT vocabulary, which carries no archetype element, so it is legitimately skipped.
     let parsed = FlatKey::parse(key).ok()?;
-    if parsed.is_ctx() || parsed.segments.iter().any(Segment::is_rm_attribute) {
+    let segments = match parsed.segments.split_last() {
+        Some((last, element)) if last.name == NOT_KNOWN => element,
+        _ => parsed.segments.as_slice(),
+    };
+    if parsed.is_ctx() || segments.iter().any(Segment::is_rm_attribute) {
         return None;
     }
-    let names: Vec<&str> = parsed
-        .segments
+    let names: Vec<&str> = segments
         .iter()
         .map(|segment| segment.name.as_str())
         .collect();
@@ -155,8 +163,7 @@ fn held_instance(key: &str, root: Option<&str>, pinned: &[u32]) -> Option<Instan
     if root.is_some_and(|root| !format!("{}/", flat_id.as_str()).starts_with(root)) {
         return None;
     }
-    let positions: Vec<u32> = parsed
-        .segments
+    let positions: Vec<u32> = segments
         .iter()
         .filter_map(|segment| segment.index)
         .map(|index| index.saturating_add(1))

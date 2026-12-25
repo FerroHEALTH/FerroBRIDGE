@@ -18,6 +18,7 @@ use core::error::Error;
 use fhir_types::codec::Value;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::context::CallContext;
+use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::traverse::to_fhir;
 use fhirconnect::model::semantic::StaticMappingCodes;
@@ -28,8 +29,11 @@ use crate::condition_outside::reading;
 use crate::leave_anchor::protocol_template;
 use crate::support::compiled_models;
 
-/// The context under test.
-const CONTEXT: &str = "ferrobridge_every_lot";
+/// The context that gives each lot out as a note.
+const LOTS: &str = "ferrobridge_every_lot";
+
+/// The context that gives each batch out as a note, its expiry beside its lot.
+const BATCHES: &str = "ferrobridge_every_batch";
 
 /// Returns the list that holds the first node `node` at or below `value`.
 fn list_of<'v>(
@@ -67,10 +71,14 @@ fn unknown(mut lot: serde_json::Value) -> serde_json::Value {
     lot
 }
 
-/// The notes of the reading `composition`, in their order.
-fn notes(composition: &CanonicalComposition) -> Result<Vec<String>, Box<dyn Error>> {
+/// The notes `context` makes of the reading `composition`, each its text and its
+/// author, in their order, and how many lots it names as unread.
+fn notes(
+    context: &str,
+    composition: &CanonicalComposition,
+) -> Result<(Vec<(String, Option<String>)>, usize), Box<dyn Error>> {
     let index = protocol_template()?;
-    let program = compiled_models(CONTEXT, &[CONTEXT], &index, &StaticMappingCodes::default())?;
+    let program = compiled_models(context, &[context], &index, &StaticMappingCodes::default())?;
     let outbound = to_fhir(
         &program,
         &SCHEMAS,
@@ -79,15 +87,22 @@ fn notes(composition: &CanonicalComposition) -> Result<Vec<String>, Box<dyn Erro
         &Seams::default(),
         &CallContext::new(),
     )?;
-    Ok(outbound
+    let unread = outbound
+        .warnings()
+        .iter()
+        .filter(|warning| matches!(warning.loss(), Loss::Unread { node } if node == "at0010"))
+        .count();
+    let text =
+        |note: &Value, member: &str| note.get(member).and_then(Value::as_str).map(String::from);
+    let notes = outbound
         .value()
         .get("note")
         .and_then(Value::as_array)
         .unwrap_or_default()
         .iter()
-        .filter_map(|note| note.get("text").and_then(Value::as_str))
-        .map(String::from)
-        .collect())
+        .filter_map(|note| Some((text(note, "text")?, text(note, "authorString"))))
+        .collect();
+    Ok((notes, unread))
 }
 
 /// The reading of the lots `A`, `B` and `C` after `change` of its one batch in
@@ -110,7 +125,12 @@ fn the_lots_behind_one_that_is_not_known_are_mapped() -> Result<(), Box<dyn Erro
             *lot = unknown(lot.take());
             Some(())
         })?;
-        assert_eq!(notes(&composition)?, wanted, "lot {place} is not known");
+        let wanted = wanted.map(|lot| (String::from(lot), None));
+        assert_eq!(
+            notes(LOTS, &composition)?,
+            (wanted.to_vec(), 1),
+            "lot {place} is not known, and named as unread"
+        );
     }
     Ok(())
 }
@@ -126,6 +146,41 @@ fn the_lots_of_a_batch_behind_one_that_names_none_are_mapped() -> Result<(), Box
         batches.push(named);
         Some(())
     })?;
-    assert_eq!(notes(&composition)?, ["A", "B", "C"]);
+    let wanted = ["A", "B", "C"].map(|lot| (String::from(lot), None));
+    assert_eq!(notes(LOTS, &composition)?, (wanted.to_vec(), 1));
+    Ok(())
+}
+
+/// The value of a batch stays with its own batch, also behind one that lacks it.
+#[test]
+fn what_belongs_to_one_batch_stays_together_under_a_row_over_it() -> Result<(), Box<dyn Error>> {
+    let composition = changed(|batches| {
+        let batch = batches.pop()?;
+        for (lot, expiry) in [("A", Some("2027")), ("B", None), ("C", Some("2029"))] {
+            let mut named = batch.clone();
+            let elements = list_of(&mut named, "at0010")?;
+            elements.truncate(1);
+            let element = elements.first_mut()?;
+            *element.pointer_mut("/value/value")? = json!(lot);
+            if let Some(expiry) = expiry {
+                let mut beside = element.clone();
+                *beside.pointer_mut("/archetype_node_id")? = json!("at0011");
+                *beside.pointer_mut("/name/value")? = json!("Expiry");
+                *beside.pointer_mut("/value/value")? = json!(expiry);
+                elements.push(beside);
+            }
+            batches.push(named);
+        }
+        Some(())
+    })?;
+    let note = |lot: &str, expiry: Option<&str>| (String::from(lot), expiry.map(String::from));
+    assert_eq!(
+        notes(BATCHES, &composition)?.0,
+        [
+            note("A", Some("2027")),
+            note("B", None),
+            note("C", Some("2029"))
+        ]
+    );
     Ok(())
 }

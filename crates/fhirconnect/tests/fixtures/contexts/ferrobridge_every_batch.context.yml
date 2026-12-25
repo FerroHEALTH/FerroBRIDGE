@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# The context that compiles the model mapping ferrobridge_every_batch
+# beside this file against the synthetic ferrobridge.observation_protocol.v1
+# template under tests/fixtures/opt. The profile URL is example.org, which
+# RFC 6761 section 6.5 reserves for examples.
+grammar: FHIRConnect/v1.0.0
+type: context
+metadata:
+  name: ferrobridge_every_batch.context
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+context:
+  profile:
+    url: "http://example.org/fhir/StructureDefinition/ferrobridge-every-batch"
+  template:
+    id: "ferrobridge.observation_protocol.v1"
+  archetypes:
+    - "ferrobridge_every_batch"
+  start: "ferrobridge_every_batch"
