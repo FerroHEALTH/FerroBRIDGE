@@ -19,6 +19,8 @@ use std::error::Error;
 use std::path::Path;
 use std::path::PathBuf;
 
+use ferrobridge_server::etl::fhir_omop::guide::{Guide, GuideError};
+use ferrobridge_server::structuremap::engine::vocabulary::Systems;
 use ferrobridge_validator::set::PackageSet;
 use ferrobridge_validator::validate::Validator;
 use fhir_types::codec::Value;
@@ -33,6 +35,7 @@ mod refused;
 mod route;
 mod screen;
 mod suite;
+mod systems;
 mod values;
 
 /// The IPA package and its declared dependencies, by directory under
@@ -49,6 +52,28 @@ const UNMAPPED: &str = "unmapped";
 
 /// The canonical base of the R4 resource definitions.
 const R4_BASE: &str = "http://hl7.org/fhir/StructureDefinition/";
+
+/// Loads the guide at `directory`, reading the code systems of the cases as
+/// a site states them in `[etl.code_systems]`.
+fn reading(directory: &Path) -> Result<Guide, GuideError> {
+    let stated = [
+        ("http://snomed.info/sct", "SNOMED"),
+        ("http://loinc.org", "LOINC"),
+        ("http://www.nlm.nih.gov/research/umls/rxnorm", "RxNorm"),
+        ("http://hl7.org/fhir/sid/cvx", "CVX"),
+        ("http://unitsofmeasure.org", "UCUM"),
+        ("http://hl7.org/fhir/sid/icd-10", "ICD10"),
+        ("http://hl7.org/fhir/sid/icd-10-cm", "ICD10CM"),
+        ("http://hl7.org/fhir/sid/icd-9-cm", "ICD9CM"),
+        ("http://hl7.org/fhir/sid/icd-9-cm", "ICD9Proc"),
+    ]
+    .into_iter()
+    .fold(Systems::default(), |systems, (system, vocabulary)| {
+        systems.with(system, vocabulary)
+    })
+    .without("http://hl7.org/fhir/sid/icd-10-nl");
+    Ok(Guide::load(directory)?.reading(stated))
+}
 
 /// The workspace root.
 fn workspace() -> PathBuf {
