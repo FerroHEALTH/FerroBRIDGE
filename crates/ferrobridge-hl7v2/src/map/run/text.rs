@@ -72,10 +72,10 @@ impl<'a> Run<'a> {
             .repetitions()
             .iter()
             .map(|line| {
-                if !line.is_valued() {
-                    String::new()
-                } else {
+                if line.is_valued() {
                     line_of(kind, line, delimiters)
+                } else {
+                    String::new()
                 }
             })
             .collect();
