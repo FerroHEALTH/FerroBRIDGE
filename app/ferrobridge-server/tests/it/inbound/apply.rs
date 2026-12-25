@@ -282,6 +282,52 @@ async fn an_upsert_feeds_the_minimised_patient_and_ensures_its_one_ehr()
     Ok(())
 }
 
+/// A source holding two girls of one birth with one placeholder name, in the
+/// order their identifiers end on.
+#[derive(Debug, Default)]
+struct Twins;
+
+impl Resolve for Twins {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    fn patient<'a>(&'a self, _: &'a Source, _: &'a Tenant, entity: &'a str) -> Step<'a, Resolved> {
+        let mut patient = serde_json::to_value(held(entity)).expect("a JSON Patient");
+        patient["name"] =
+            serde_json::json!([{"use": "temp", "family": "Synthetic", "given": ["Baby girl"]}]);
+        patient["gender"] = "female".into();
+        patient["multipleBirthInteger"] = u8::from(entity.ends_with('2')).saturating_add(1).into();
+        Box::pin(std::future::ready(Ok(Resolved::Patient(
+            serde_json::from_value::<Value>(patient).expect("a legal Patient"),
+        ))))
+    }
+}
+
+#[tokio::test]
+async fn two_newborns_of_one_placeholder_name_are_told_apart_by_their_order()
+-> Result<(), Box<dyn Error>> {
+    let upstreams = Upstreams::start().await;
+    let handler = upstreams.handler(Arc::new(Twins));
+    for entity in ["local-0001", "local-0002"] {
+        handler
+            .apply(&source(), &item(entity, Change::Upsert))
+            .await
+            .map_err(|failed| failed.reason)?;
+    }
+    let fed = upstreams.fed().await?;
+    let [(_, first), (_, second)] = fed.as_slice() else {
+        return Err(format!("{} patients were fed", fed.len()).into());
+    };
+    for same in ["name", "birthDate", "gender"] {
+        assert_eq!(first[same], second[same], "{same} does not tell them apart");
+    }
+    assert_eq!("temp", first["name"][0]["use"]);
+    assert_eq!(Some(1), first["multipleBirthInteger"].as_u64());
+    assert_eq!(Some(2), second["multipleBirthInteger"].as_u64());
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_second_upsert_of_the_patient_creates_no_second_ehr() -> Result<(), Box<dyn Error>> {
     let upstreams = Upstreams::start().await;
