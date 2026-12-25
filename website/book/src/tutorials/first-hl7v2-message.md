@@ -20,6 +20,8 @@ your own servers and put a proxy in front that ends TLS
 ([Behind a proxy](../operate/proxy.md)).
 
 CI runs every command of this page as it stands here before a release is tagged.
+Step 1 takes the files from the repository there, since the release does not exist
+yet. Once it is out, the release checks that each file downloads.
 
 <!-- toc -->
 
