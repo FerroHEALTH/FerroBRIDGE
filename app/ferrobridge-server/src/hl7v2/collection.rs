@@ -297,17 +297,21 @@ fn timed(bundle: &Value, report: &Value, group: Group, made: Timestamp) -> Value
     Value::Object(members)
 }
 
+/// Returns the extension `url` whose member `name` is `value`.
+fn extension(url: &str, name: &str, value: Value) -> Value {
+    Value::Object(BTreeMap::from([
+        (String::from("url"), Value::String(url.to_owned())),
+        (name.to_owned(), value),
+    ]))
+}
+
 /// Adds the latest time a report can be of to its `members`.
 fn add_latest(members: &mut BTreeMap<String, Value>, latest: Value) {
-    let extension = Value::Object(BTreeMap::from([
-        (String::from("url"), Value::String(String::from(LATEST))),
-        (String::from("valueDateTime"), latest),
-    ]));
     let held = members
         .entry(String::from("extension"))
         .or_insert_with(|| Value::Array(Vec::new()));
     if let Value::Array(held) = held {
-        held.push(extension);
+        held.push(extension(LATEST, "valueDateTime", latest));
     }
 }
 
@@ -328,14 +332,11 @@ fn analysis_of(bundle: &Value, results: &[Value]) -> Option<Value> {
 
 /// Returns the members of a primitive that say that its value is not known.
 fn not_stated() -> Value {
-    let text = |text: &str| Value::String(text.to_owned());
-    let reason = BTreeMap::from([
-        (String::from("url"), text(DATA_ABSENT_REASON)),
-        (String::from("valueCode"), text("unknown")),
-    ]);
+    let unknown = Value::String(String::from("unknown"));
+    let reason = extension(DATA_ABSENT_REASON, "valueCode", unknown);
     Value::Object(BTreeMap::from([(
         String::from("extension"),
-        Value::Array(vec![Value::Object(reason)]),
+        Value::Array(vec![reason]),
     )]))
 }
 
