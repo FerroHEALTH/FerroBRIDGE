@@ -23,6 +23,8 @@ use fhir_types::codec::Value;
 use crate::model::ast::keyword::ConditionOperator;
 use crate::model::ast::keyword::Direction;
 use crate::resolve::program::condition::Condition;
+use crate::resolve::program::target::FhirTarget;
+use crate::resolve::program::target::Target;
 use crate::tree::Occurrence;
 use crate::tree::element::Location;
 use crate::tree::element::Table;
@@ -106,50 +108,80 @@ pub fn evaluate<T: Table + ?Sized>(
     condition: &Condition,
     attached: bool,
 ) -> Result<Verdict, ConditionError> {
-    let root = fhir_target(condition.target())?;
+    let root = fhir_side(condition.target())?.expression();
     let attributes = attribute_paths(condition)?;
     if !attached {
         // NOTE: Conditions.adoc, an unattached condition is "handled as simple
         // true/false", so the whole path answers once rather than per
         // occurrence of a root the `with` path does not share.
-        let whole = Occurrence::default();
-        return Ok(Verdict::Gate(holds(
-            table,
-            document,
-            condition,
-            &attributes,
-            &whole,
-        )));
+        let whole = |_read: &FhirTarget| Occurrence::default();
+        return admits_at(table, document, condition, &whole).map(Verdict::Gate);
     }
     let admitted = matches_of(table, document, root)?
         .into_iter()
-        .filter(|occurrence| holds(table, document, condition, &attributes, occurrence))
+        .filter(|occurrence| {
+            let reads: Vec<Read<'_>> = attributes
+                .iter()
+                .map(|read| (read.expression(), occurrence.clone()))
+                .collect();
+            holds(table, document, condition, &reads)
+        })
         .collect();
     Ok(Verdict::Filter(admitted))
 }
 
-/// Returns the resolved FHIR expression a condition target names.
-fn fhir_target(
-    target: &crate::resolve::program::target::Target,
-) -> Result<&FhirPath, ConditionError> {
+/// A path a condition reads, with the occurrence it reads it under.
+type Read<'path> = (&'path FhirPath, Occurrence);
+
+/// Returns whether one compiled `fhirCondition` holds where the caller stands.
+///
+/// `place` answers, for a path the condition reads, the occurrence of its
+/// repeating elements the caller stands at, as far as it stands below them;
+/// the condition reads the matches under that occurrence alone.
+///
+/// # Errors
+///
+/// Returns [`ConditionError::WrongSide`] for a condition compiled against the
+/// openEHR side, and [`ConditionError::NoAttribute`] when the operator needs a
+/// target attribute the condition does not name.
+pub fn admits_at<T: Table + ?Sized>(
+    table: &T,
+    document: &Value,
+    condition: &Condition,
+    place: &dyn Fn(&FhirTarget) -> Occurrence,
+) -> Result<bool, ConditionError> {
+    let attributes = attribute_paths(condition)?;
+    let reads: Vec<Read<'_>> = attributes
+        .into_iter()
+        .map(|read| (read.expression(), place(read)))
+        .collect();
+    Ok(holds(table, document, condition, &reads))
+}
+
+/// Returns the FHIR side a condition names.
+fn fhir_side(target: &Target) -> Result<&FhirTarget, ConditionError> {
     match *target {
-        crate::resolve::program::target::Target::Fhir(ref target) => Ok(target.expression()),
-        crate::resolve::program::target::Target::Openehr(_) => Err(ConditionError::WrongSide),
+        Target::Fhir(ref target) => Ok(target),
+        Target::Openehr(_) => Err(ConditionError::WrongSide),
     }
 }
 
-/// Returns the resolved attribute expressions, refusing an operator with none.
-fn attribute_paths(condition: &Condition) -> Result<Vec<&FhirPath>, ConditionError> {
+/// Returns the paths the condition reads, its attributes or the root alone
+/// for a `type` that names none, refusing any other operator without one.
+fn attribute_paths(condition: &Condition) -> Result<Vec<&FhirTarget>, ConditionError> {
     let mut paths = Vec::with_capacity(condition.attributes().len());
     for attribute in condition.attributes() {
-        paths.push(fhir_target(attribute)?);
+        paths.push(fhir_side(attribute)?);
     }
     // NOTE: Conditions.adoc §targetAttribute makes the attribute the path the
     // filter applies to, so only `type` can stand on the root alone.
-    if paths.is_empty() && condition.operator() != ConditionOperator::Type {
-        return Err(ConditionError::NoAttribute {
-            operator: condition.operator(),
-        });
+    if paths.is_empty() {
+        if condition.operator() != ConditionOperator::Type {
+            return Err(ConditionError::NoAttribute {
+                operator: condition.operator(),
+            });
+        }
+        paths.push(fhir_side(condition.target())?);
     }
     Ok(paths)
 }
@@ -178,17 +210,16 @@ fn read_path<'tree, T: Table + ?Sized>(
     })
 }
 
-/// Whether the condition holds for one occurrence of its target root.
+/// Whether the condition holds over what its paths match.
 fn holds<T: Table + ?Sized>(
     table: &T,
     document: &Value,
     condition: &Condition,
-    attributes: &[&FhirPath],
-    root: &Occurrence,
+    reads: &[Read<'_>],
 ) -> bool {
-    let mut found = attribute_values(table, document, attributes, root);
+    let mut found = attribute_values(table, document, reads);
     if condition.operator() == ConditionOperator::Type {
-        found.types = type_names(table, document, condition, attributes, root);
+        found.types = type_names(table, document, reads);
     }
     decide(condition, &found)
 }
@@ -222,7 +253,7 @@ pub fn decide(condition: &Condition, found: &Attributes) -> bool {
     }
 }
 
-/// What the attribute paths of a condition hold under one root occurrence.
+/// What the attribute paths of a condition hold.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Attributes {
     /// How many values the paths matched, of any shape.
@@ -233,15 +264,14 @@ pub struct Attributes {
     pub types: Vec<String>,
 }
 
-/// Returns what the attribute paths hold under one root occurrence.
+/// Returns what the attribute paths hold, each under its occurrence.
 fn attribute_values<T: Table + ?Sized>(
     table: &T,
     document: &Value,
-    attributes: &[&FhirPath],
-    root: &Occurrence,
+    reads: &[Read<'_>],
 ) -> Attributes {
     let mut found = Attributes::default();
-    for path in attributes {
+    for (path, root) in reads {
         let Ok(matches) = read(table, document, path) else {
             continue;
         };
@@ -264,21 +294,9 @@ fn attribute_values<T: Table + ?Sized>(
 ///
 /// "Checks if the element in the path matches the given type in `criteria`",
 /// so the answer is the type the element table resolved the path to.
-fn type_names<T: Table + ?Sized>(
-    table: &T,
-    document: &Value,
-    condition: &Condition,
-    attributes: &[&FhirPath],
-    root: &Occurrence,
-) -> Vec<String> {
-    let mut paths: Vec<&FhirPath> = attributes.to_vec();
-    if paths.is_empty()
-        && let Ok(target) = fhir_target(condition.target())
-    {
-        paths.push(target);
-    }
+fn type_names<T: Table + ?Sized>(table: &T, document: &Value, reads: &[Read<'_>]) -> Vec<String> {
     let mut names = Vec::new();
-    for path in paths {
+    for (path, root) in reads {
         let Some(resource) = document.get("resourceType").and_then(Value::as_str) else {
             continue;
         };

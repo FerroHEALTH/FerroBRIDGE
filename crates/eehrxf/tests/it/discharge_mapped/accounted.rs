@@ -115,11 +115,13 @@ fn a_hospital_course_and_a_severity_are_declared_not_carried() -> Result<(), Box
         "the hospital course once, each entry element the project does not read, and nothing \
          the project carries: {issues:?}"
     );
-    for element in ["Condition.severity", "Condition.verificationStatus.coding"] {
+    for (element, rule) in [
+        ("Condition.severity", "severity"),
+        ("Condition", "certainty"),
+    ] {
         assert!(
-            issues
-                .iter()
-                .any(|(path, text)| path == element && text.contains("did not run")),
+            issues.iter().any(|(path, text)| path == element
+                && text.contains(&format!("the mapping {rule} did not run"))),
             "the rule with no FHIR-to-openEHR direction stays declared apart: {issues:?}"
         );
     }

@@ -11,6 +11,7 @@
 use std::collections::BTreeMap;
 
 use fhir_types::codec::Value;
+use fhir_types::schema::ValueKind;
 
 use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::absent::absent_element;
@@ -30,6 +31,7 @@ use crate::resolve::program::target::OpenehrTarget;
 use crate::resolve::program::target::Target;
 use crate::tree::Occurrence;
 
+use crate::tree::element;
 use crate::tree::element::Table;
 
 use crate::engine::traverse::Binding;
@@ -118,8 +120,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
     /// Returns whether the input-side conditions admit a manual entry.
     ///
-    /// Going out of openEHR the entry's `openehrCondition` is evaluated at the
-    /// instance the mapping bound, the rule a mapping's own condition follows
+    /// Either condition is evaluated at the instance the mapping bound, the rule a mapping's own condition follows
     /// (`basics/Conditions.adoc`, "conditions are always applied on the input
     /// data").
     fn manual_admits(
@@ -136,14 +137,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             return Ok(true);
         };
         match self.direction {
-            Direction::FhirToOpenehr => {
-                condition::evaluate(self.table, self.condition_document(gate), gate, false)
-                    .map(|verdict| verdict.admits_any())
-                    .map_err(|source| EngineError::Condition {
-                        mapping: String::from(mapping.name()),
-                        source: Box::new(source),
-                    })
-            }
+            Direction::FhirToOpenehr => self.fhir_holds(mapping.name(), gate, binding),
             Direction::OpenehrToFhir => {
                 // NOTE: manual.adoc: an entry's fixed FHIR values stand for the code its
                 // `openehrCondition` matched, so the element it read is carried when it holds.
@@ -294,12 +288,12 @@ impl<T: Table + ?Sized> Run<'_, T> {
             } else if leaf == "valueCode" || leaf == "value[x]" {
                 reason.clone_from(&written);
             }
-            let text = Value::String(written);
+            let value = fixed(target.resolved().location(), written);
             self.write_at(
                 &format!("{}.{}", mapping.name(), entry.name()),
                 target,
                 &occurrence,
-                text,
+                value,
             )?;
         }
         if let Some(url) = absent {
@@ -342,6 +336,19 @@ impl<T: Table + ?Sized> Run<'_, T> {
     }
 }
 
+/// Returns the fixed value `text` as the element at `location` holds one.
+///
+/// A boolean travels as a JSON boolean (FHIR R4 `json.html`, Primitive Types), and
+/// every other value as it is written, which the write refuses where the element
+/// admits none.
+fn fixed(location: &element::Location, text: String) -> Value {
+    match (location, text.as_str()) {
+        (element::Location::Primitive(ValueKind::Boolean), "true") => Value::Bool(true),
+        (element::Location::Primitive(ValueKind::Boolean), "false") => Value::Bool(false),
+        _ => Value::String(text),
+    }
+}
+
 /// Writes the members of `written` into `held`, going into an object both
 /// have, so a fixed attribute leaves the ones beside it as another mapping
 /// wrote them.
@@ -363,11 +370,34 @@ fn lay_over(
 
 #[cfg(test)]
 mod tests {
+    use fhir_types::codec::Value;
+    use fhir_types::schema::ValueKind;
+
+    use super::fixed;
     use super::lay_over;
+    use crate::tree::element::Location;
 
     /// `text` as the members of a JSON object.
     fn members(text: &str) -> serde_json::Map<String, serde_json::Value> {
         serde_json::from_str(text).expect("a JSON object")
+    }
+
+    #[test]
+    fn a_fixed_value_is_a_boolean_where_the_element_is_one() {
+        let boolean = Location::Primitive(ValueKind::Boolean);
+        assert_eq!(Value::Bool(true), fixed(&boolean, String::from("true")));
+        assert_eq!(Value::Bool(false), fixed(&boolean, String::from("false")));
+        let text = Location::Primitive(ValueKind::Text);
+        assert_eq!(
+            Value::String(String::from("true")),
+            fixed(&text, String::from("true")),
+            "the text of a string stays one"
+        );
+        assert_eq!(
+            Value::String(String::from("yes")),
+            fixed(&boolean, String::from("yes")),
+            "a value no boolean has is left for the write to refuse"
+        );
     }
 
     #[test]

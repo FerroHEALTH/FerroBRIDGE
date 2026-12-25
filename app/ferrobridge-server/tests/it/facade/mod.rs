@@ -39,6 +39,7 @@ mod professional;
 mod read;
 mod reconcile;
 mod references;
+mod replaced;
 mod replay;
 mod search;
 pub(crate) mod shl;
@@ -399,6 +400,7 @@ async fn facade_over(
         .expect("the template fetch answers");
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)
         .expect("the mapping set compiles");
+    crate::conform::checked(&cdr, &compiled).await;
     let mut built =
         Facade::new(compiled, store, client(&cdr), facade_settings).with_translator(translator);
     if let Some(limits) = search {

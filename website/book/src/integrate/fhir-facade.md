@@ -169,8 +169,9 @@ a write lists them.
 
 A request is mapped by the program whose context claims the profiles the
 resource declares in `meta.profile`. Every declared profile is considered, as
-set membership, and the `templateId` pin of the FHIRconnect operations surface
-selects among candidates when a deployment sends one.
+set membership. When a site maps one profile over two templates, the header
+`X-FerroBRIDGE-Template-Id` names the template the write is for, as `templateId` does
+for the FHIRconnect operations.
 
 Two refusals are distinct on the wire, and both are `422`. When no program
 claims the resource, the outcome names the profiles it saw and answers
@@ -272,6 +273,48 @@ facade filled and names their paths, never a value. When a required element
 stays absent, the facade answers `500 exception` with the element path in
 `issue.location` rather than an invalid resource. No specification governs the
 fill: it is FerroBRIDGE's own design.
+
+## Entries about somebody else
+
+An openEHR entry says whom it is about in `ENTRY.subject`. A record of one
+patient can hold a diagnosis of the mother, a finding of an unborn child or a
+test of a donor. A FHIR resource the bridge makes names the patient, so an entry
+about somebody else never becomes one.
+
+The patient is a `PARTY_SELF`, or a `PARTY_RELATED` with the relationship
+`openehr::0`, "self". Any other party is somebody else. The facade, the patient
+summary and the OMOP load use this one rule. An entry with no subject is refused,
+because the reference model makes the subject mandatory.
+
+| Way out | What you get |
+|---|---|
+| read, vread, update | `404` with the issue code `suppressed` and the reason |
+| search | the entry is left out, and an `OperationOutcome` entry with `search.mode = outcome` says how many the page left out |
+| `Bundle.total` | counts the patient's entries alone |
+| `Composition/$document` | the document without the entry; a composition that says nothing of the patient is a `404` |
+| `$tofhir` | the patient's entries, and an issue `suppressed` that counts the others |
+| an outgoing event | the patient's resources; the log counts what was left out |
+
+This query finds the entries of a record that are about somebody else:
+
+```sql
+SELECT e/ehr_id/value AS ehr_id, c/uid/value AS composition,
+  x/archetype_node_id AS archetype, x/subject/relationship/value AS relationship
+FROM EHR e CONTAINS COMPOSITION c CONTAINS ENTRY x
+WHERE EXISTS x/subject/relationship/value OR EXISTS x/subject/name
+  OR EXISTS x/subject/identifiers/id
+```
+
+A subject named by an `external_ref` alone is not in the answer, because AQL cannot
+tell it from the patient named so. Ask for `x/subject/external_ref/id/value` to see
+those.
+
+To find an entry that is no longer in the latest version of its composition, write
+`CONTAINS VERSION v[ALL_VERSIONS] CONTAINS COMPOSITION c` in place of
+`CONTAINS COMPOSITION c`.
+
+FHIRconnect 1.0.0 does not mention the subject of an entry, so what each way out
+answers is FerroBRIDGE's own design.
 
 ## Provenance
 

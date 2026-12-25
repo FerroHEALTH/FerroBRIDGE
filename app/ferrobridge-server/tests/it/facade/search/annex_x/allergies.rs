@@ -56,11 +56,15 @@ fn allergy(members: serde_json::Value) -> serde_json::Value {
     resource
 }
 
-/// A finding coded `code` and named `display`.
+/// A finding coded `code` and named `display`, which is also its text, since
+/// the record holds one for both (openEHR RM, `DV_TEXT.value`).
 fn finding(code: &str, display: &str) -> serde_json::Value {
-    json!({ "coding": [{
-        "system": "http://snomed.info/sct", "code": code, "display": display
-    }]})
+    json!({
+        "coding": [{
+            "system": "http://snomed.info/sct", "code": code, "display": display
+        }],
+        "text": display
+    })
 }
 
 /// Returns the resource the allergy's mapping writes from `composition`.
@@ -105,7 +109,7 @@ async fn told(
 
 #[tokio::test]
 async fn two_reactions_of_different_severity_go_in_and_come_back() -> Result<(), Box<dyn Error>> {
-    let reactions = json!([
+    let mut reactions = json!([
         {
             "substance": finding("372687004", "Amoxicillin"),
             "manifestation": [finding("39579001", "Anaphylaxis"), finding("126485001", "Urticaria")],
@@ -121,21 +125,25 @@ async fn two_reactions_of_different_severity_go_in_and_come_back() -> Result<(),
         }
     ]);
     let harness = annex_x().await?;
-    let stored = harness.composition_under(CONTEXT, &allergy(json!({ "reaction": reactions })));
-    let risk = node_of(&stored, RISK).ok_or("the risk")?;
-    let events = risk["data"]["items"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|item| {
-            item["archetype_node_id"]
-                .as_str()
-                .is_some_and(|id| id.starts_with(EVENT))
-        })
-        .count();
-    assert_eq!(2, events, "one cluster for each reaction: {risk}");
-    let back = read_back(&harness, stored)?;
-    assert_eq!(reactions, back["reaction"], "{back}");
+    for order in ["the severe one first", "the mild one first"] {
+        let sent = allergy(json!({ "reaction": reactions }));
+        let stored = harness.composition_under(CONTEXT, &sent);
+        let risk = node_of(&stored, RISK).ok_or("the risk")?;
+        let events = risk["data"]["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|item| {
+                item["archetype_node_id"]
+                    .as_str()
+                    .is_some_and(|id| id.starts_with(EVENT))
+            })
+            .count();
+        assert_eq!(2, events, "{order}, one cluster for each: {risk}");
+        let back = read_back(&harness, stored)?;
+        assert_eq!(reactions, back["reaction"], "{order}: {back}");
+        reactions.as_array_mut().ok_or("the reactions")?.reverse();
+    }
     Ok(())
 }
 
@@ -205,21 +213,22 @@ async fn each_category_goes_in_and_comes_back() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
-async fn a_second_category_is_named_as_left_out() -> Result<(), Box<dyn Error>> {
+async fn of_two_categories_the_last_is_kept_and_the_other_named() -> Result<(), Box<dyn Error>> {
     // CKM adverse_reaction_risk.v2 holds one category (at0120, 0..1).
     let harness = annex_x().await?;
-    let body = told(
-        &harness,
-        &allergy(json!({ "category": ["food", "medication"] })),
-    )
-    .await?;
-    assert!(
-        body["issue"].as_array().into_iter().flatten().any(|issue| {
-            issue["severity"] == "warning"
-                && issue.to_string().contains("AllergyIntolerance.category")
-        }),
-        "{body}"
-    );
+    for sent in [["food", "medication"], ["medication", "food"]] {
+        let resource = allergy(json!({ "category": sent }));
+        let body = told(&harness, &resource).await?;
+        assert!(
+            body["issue"].as_array().into_iter().flatten().any(|issue| {
+                issue["severity"] == "warning"
+                    && issue.to_string().contains("AllergyIntolerance.category")
+            }),
+            "{sent:?}: {body}"
+        );
+        let back = read_back(&harness, harness.composition_under(CONTEXT, &resource))?;
+        assert_eq!(json!([sent[1]]), back["category"], "{sent:?}: {back}");
+    }
     Ok(())
 }
 
