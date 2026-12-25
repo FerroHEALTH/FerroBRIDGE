@@ -190,3 +190,30 @@ async fn what_is_only_left_out_is_stored_without_it_and_named() -> Result<(), Bo
     );
     Ok(())
 }
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_time_in_words_does_not_keep_the_diagnosis_out() -> Result<(), Box<dyn Error>> {
+    let harness = harness().await;
+    mount_ehr(&harness.cdr).await;
+    mount_create(&harness.cdr, VERSION_ONE, &harness.composition()).await;
+    let mut resource = with("onsetString", serde_json::json!("in childhood"));
+    resource["abatementString"] = serde_json::json!("around April");
+    let (status, body) = call(
+        harness.app(),
+        Request::post("/fhir/Condition")
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .header("Prefer", "return=OperationOutcome")
+            .body(Body::from(resource.to_string()))?,
+    )
+    .await?;
+    assert_eq!(StatusCode::CREATED, status, "{body}");
+    for path in ["Condition.onset", "Condition.abatement"] {
+        let issue = naming(&body, path).ok_or("the element is named")?;
+        assert_eq!(Some("warning"), issue["severity"].as_str(), "{body}");
+    }
+    Ok(())
+}

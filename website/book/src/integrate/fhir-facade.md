@@ -126,7 +126,7 @@ against it, whatever the reason one did not come back:
 | Element | When it does not come back |
 |---|---|
 | one FHIR R4 marks as a modifier (`status`, `verificationStatus`, `doNotPerform`), and any `modifierExtension` | the write is refused with `422` and nothing is stored |
-| what the resource is about, when it happened, and the value of an `Observation` | the same |
+| what the resource is about, when it was measured, done or given, and the value of an `Observation` | the same |
 | anything else | the write succeeds, and `Prefer: return=OperationOutcome` names it |
 
 The refusal names the element, and for a status its value, and says that the
@@ -139,6 +139,12 @@ kept: a body weight is `final` for every reader, so `final` is accepted and
 A lost value that says what a missing one says is only named: `active` of a
 `Patient` that is `true`, and a `use` that marks the current name, number or
 address, as `official` does. A lost `old`, `temp` or `maiden` refuses the write.
+
+When an illness began or ended may be told in words (`onsetString`,
+`abatementString`, an age or a range). The record holds a date there, so the
+diagnosis is stored and the answer names the element, whose words are not in the
+record. That the illness has ended is in `clinicalStatus`, which is kept or
+refused.
 
 A mapping of your own has to say where a status goes, `active` and `final`
 included. Map it to a node of the template, or write its one value back with a

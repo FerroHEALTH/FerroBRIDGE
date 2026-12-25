@@ -31,6 +31,10 @@ use crate::resolve::program::mapping::Method;
 
 /// The elements each resource type maps to the `FiveWs` `what` or `done`, by
 /// the definitions of R4 4.0.1 (`mapping` of identity `w5`).
+///
+/// `Condition.abatement[x]` is left out: that an illness has ended is what
+/// `clinicalStatus` says, a modifier, and a time in words ("in childhood") must
+/// not keep the diagnosis itself out of the record.
 const ABOUT: [(&str, &[&str]); 16] = [
     ("AllergyIntolerance", &["code"]),
     (
@@ -44,7 +48,7 @@ const ABOUT: [(&str, &[&str]); 16] = [
         ],
     ),
     ("CarePlan", &["description"]),
-    ("Condition", &["code", "abatement[x]"]),
+    ("Condition", &["code"]),
     ("Consent", &[]),
     ("DeviceUseStatement", &["timing[x]"]),
     ("DiagnosticReport", &["code", "effective[x]"]),
@@ -261,6 +265,7 @@ impl Walk<'_> {
             return;
         };
         let top = path == name;
+        let dated = members.iter().any(|(key, _)| key.starts_with("occurrence"));
         for (key, value) in members {
             if top && APART.contains(&key.as_str()) {
                 continue;
@@ -278,7 +283,14 @@ impl Walk<'_> {
                 other => vec![(other, below)],
             };
             for (item, at) in items {
+                let start = found.len();
                 self.element(item, (name, &member), &at, found);
+                // The time a request was made is the one it states when it names no time to act.
+                if top && key == "authoredOn" && !dated {
+                    for missing in found.iter_mut().skip(start) {
+                        missing.weight = Weight::Meaning;
+                    }
+                }
             }
         }
     }
@@ -478,6 +490,38 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_time_in_words_leaves_the_diagnosis_and_the_one_time_of_a_request_does_not() {
+        assert_eq!(
+            vec![
+                (Weight::Detail, "Condition.abatement"),
+                (Weight::Detail, "Condition.onset"),
+            ],
+            paths(&found(
+                r#"{"resourceType":"Condition","code":{"text":"Asthma"},
+                    "onsetString":"in childhood","abatementString":"around April"}"#,
+                &["Condition.code"],
+            ))
+        );
+        let request = |due: &str| {
+            format!(
+                r#"{{"resourceType":"ServiceRequest","code":{{"text":"Blood count"}},
+                    "authoredOn":"2026-03-01"{due}}}"#
+            )
+        };
+        assert_eq!(
+            vec![(Weight::Meaning, "ServiceRequest.authoredOn")],
+            paths(&found(&request(""), &["ServiceRequest.code"]))
+        );
+        assert_eq!(
+            vec![(Weight::Detail, "ServiceRequest.authoredOn")],
+            paths(&found(
+                &request(r#","occurrenceDateTime":"2026-03-02""#),
+                &["ServiceRequest.code", "ServiceRequest.occurrence"]
+            ))
+        );
+    }
+
+    #[test]
     fn a_value_without_its_unit_is_another_value() {
         let sent = r#"{"resourceType":"Observation",
             "valueQuantity":{"value":72.5,"unit":"kg","code":"kg"}}"#;
@@ -596,7 +640,8 @@ pub(super) mod tests {
                 .filter(|element| told(element))
                 .filter_map(|element| {
                     let (root, name) = element.get("path")?.as_str()?.split_once('.')?;
-                    (root == resource && !name.contains('.')).then_some(name)
+                    let ended = resource == "Condition" && name == "abatement[x]";
+                    (root == resource && !name.contains('.') && !ended).then_some(name)
                 })
                 .collect();
             let mut ours = elements.to_vec();

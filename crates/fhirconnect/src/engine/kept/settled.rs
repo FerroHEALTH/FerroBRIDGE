@@ -13,7 +13,90 @@ use fhir_types::codec::Value;
 
 use super::Missing;
 use super::contained;
+use super::covers;
 use super::local;
+use crate::resolve::program::Program;
+use crate::resolve::program::mapping::Mapping;
+use crate::resolve::program::mapping::Method;
+use crate::resolve::program::target::FhirTarget;
+use crate::resolve::program::target::Target;
+use crate::tree::Occurrence;
+use crate::tree::locate::locate;
+
+/// Whether `program` writes any element `missing` names of `document` on its
+/// way out.
+///
+/// Mapping a composition back out costs a run of its own, and one that writes
+/// none of them tells nothing.
+#[must_use]
+pub fn may_come_back(program: &Program, document: &Value, missing: &[Missing]) -> bool {
+    let mut written = Vec::new();
+    targets(program.mappings(), &mut written);
+    missing.iter().any(|missing| {
+        let path = typed(document, missing.path());
+        written
+            .iter()
+            .any(|target| covers(target, &path) || covers(&path, target))
+    })
+}
+
+/// Collects the path of each element `mappings` write, with no index.
+///
+/// A mapping on a whole resource writes what the mappings below it write, but
+/// for one a function fills.
+fn targets(mappings: &[Mapping], found: &mut Vec<String>) {
+    for mapping in mappings {
+        targets(mapping.followed_by(), found);
+        let mut whole = false;
+        match mapping.method() {
+            Method::Slot { mappings, .. }
+            | Method::SlotContext { mappings, .. }
+            | Method::Reference { mappings, .. } => targets(mappings, found),
+            Method::Programmed { .. } | Method::Participation { .. } => whole = true,
+            Method::Value | Method::Link { .. } => {}
+        }
+        let mut push = |target: &FhirTarget, whole: bool| {
+            if whole || !target.resolved().moves().is_empty() {
+                found.push(locate(
+                    &Value::Null,
+                    target.resolved(),
+                    &Occurrence::default(),
+                ));
+            }
+        };
+        if let Some(target) = mapping.fhir() {
+            push(target, whole);
+        }
+        for written in mapping.manual().iter().flat_map(|entry| entry.fhir()) {
+            if let Target::Fhir(target) = written.target() {
+                push(target, true);
+            }
+        }
+    }
+}
+
+/// Returns `path` with no index, a path into a contained resource from the
+/// type of that resource on.
+fn typed(document: &Value, path: &str) -> String {
+    let mut steps = path.split('.');
+    let own = steps.next().unwrap_or_default();
+    let mut names: Vec<&str> = vec![own];
+    for (at, (name, index)) in steps.map(step).enumerate() {
+        let inner = index
+            .filter(|_| at == 0 && name == "contained")
+            .and_then(|index| {
+                contained(document)
+                    .get(index)?
+                    .get("resourceType")?
+                    .as_str()
+            });
+        match inner {
+            Some(inner) => names = vec![inner],
+            None => names.push(name),
+        }
+    }
+    names.join(".")
+}
 
 /// Returns those of `missing` that do not come back: `back` is what the
 /// composition reads as, and `created` the resources that run made beside it.
@@ -183,6 +266,22 @@ mod tests {
     use crate::engine::kept::tests::found;
     use crate::engine::kept::tests::paths;
     use crate::engine::kept::tests::read;
+
+    #[test]
+    fn a_path_into_a_contained_resource_starts_at_its_type() {
+        let document = read(
+            r#"{"resourceType":"DiagnosticReport",
+                "contained":[{"resourceType":"Observation","id":"r"}]}"#,
+        );
+        assert_eq!(
+            "Observation.value.code",
+            super::typed(&document, "DiagnosticReport.contained[0].value.code")
+        );
+        assert_eq!(
+            "DiagnosticReport.result",
+            super::typed(&document, "DiagnosticReport.result[2]")
+        );
+    }
 
     #[test]
     fn the_status_a_record_reads_back_with_is_kept_and_another_is_not() {

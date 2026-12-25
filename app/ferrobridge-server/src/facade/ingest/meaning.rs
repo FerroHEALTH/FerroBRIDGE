@@ -15,6 +15,7 @@ use fhirconnect::engine::demographics::Demographics;
 use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::kept::Weight;
 use fhirconnect::engine::kept::missing;
+use fhirconnect::engine::kept::settled::may_come_back;
 use fhirconnect::engine::kept::settled::settled;
 use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
@@ -38,7 +39,9 @@ use crate::terminology::Translator;
 /// composition `program` built of it.
 ///
 /// An element no value came from may come back all the same, so the
-/// composition is mapped back out when there is one.
+/// composition is mapped back out when the program writes one of them. A
+/// resource that is stored whole, or that lost only what no mapping knows,
+/// costs no second run.
 ///
 /// # Errors
 ///
@@ -51,7 +54,7 @@ pub(crate) async fn not_kept(
     built: &Outcome<CanonicalComposition>,
 ) -> Result<Vec<Missing>, EngineError> {
     let missing = missing(program.program(), document, built.arrived());
-    if missing.is_empty() {
+    if !may_come_back(program.program(), document, &missing) {
         return Ok(missing);
     }
     let back = translator
