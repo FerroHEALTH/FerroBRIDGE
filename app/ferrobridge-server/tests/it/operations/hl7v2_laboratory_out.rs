@@ -92,3 +92,153 @@ fn a_missing_result_comes_back_with_its_reason() -> Result<(), Box<dyn Error>> {
     );
     Ok(())
 }
+
+/// One kind of value a result can have: its name, what the result holds, and
+/// what a reader finds at each pointer.
+type Kind = (&'static str, Value, Vec<(&'static str, Value)>);
+
+/// Every kind of value a result of the set can have.
+fn kinds() -> Vec<Kind> {
+    let mut bounded = quantity(5.0, "mg/L");
+    bounded["comparator"] = json!("<");
+    let ratio = |numerator: Value| json!({"valueRatio": {"numerator": numerator, "denominator": {"value": 128}}});
+    let positive = json!({"coding": [{"system": "http://snomed.info/sct", "code": "10828004",
+        "display": "Positive"}]});
+    vec![
+        (
+            "a number",
+            json!({"valueQuantity": quantity(5.4, "mmol/L")}),
+            vec![
+                ("/valueQuantity/value", json!(5.4)),
+                ("/valueQuantity/unit", json!("mmol/L")),
+            ],
+        ),
+        (
+            "a bound",
+            json!({"valueQuantity": bounded}),
+            vec![
+                ("/valueQuantity/value", json!(5.0)),
+                ("/valueQuantity/comparator", json!("<")),
+            ],
+        ),
+        (
+            "a text",
+            json!({"valueString": "No growth"}),
+            vec![("/valueString", json!("No growth"))],
+        ),
+        (
+            "a code",
+            json!({"valueCodeableConcept": positive}),
+            vec![
+                ("/valueCodeableConcept/coding/0/code", json!("10828004")),
+                (
+                    "/valueCodeableConcept/coding/0/system",
+                    json!("http://snomed.info/sct"),
+                ),
+            ],
+        ),
+        (
+            "a titre",
+            ratio(json!({"value": 1})),
+            vec![
+                ("/valueRatio/numerator/value", json!(1.0)),
+                ("/valueRatio/denominator/value", json!(128.0)),
+            ],
+        ),
+        (
+            "a titre below a bound",
+            ratio(json!({"value": 1, "comparator": "<"})),
+            vec![
+                ("/valueRatio/numerator/value", json!(1.0)),
+                ("/valueRatio/numerator/comparator", json!("<")),
+                ("/valueRatio/denominator/value", json!(128.0)),
+            ],
+        ),
+        (
+            "a range",
+            json!({"valueRange": {"low": quantity(2.0, "mmol/L"), "high": quantity(4.0, "mmol/L")}}),
+            vec![
+                ("/valueRange/low/value", json!(2.0)),
+                ("/valueRange/high/value", json!(4.0)),
+            ],
+        ),
+        (
+            "a moment",
+            json!({"valueDateTime": "2026-09-29T07:00:00+02:00"}),
+            vec![("/valueDateTime", json!("2026-09-29T07:00:00+02:00"))],
+        ),
+        (
+            "a time of the day",
+            json!({"valueTime": "07:30:00"}),
+            vec![("/valueTime", json!("07:30:00"))],
+        ),
+        (
+            "an absent value",
+            json!({"dataAbsentReason": {"coding": [{"code": "error",
+                "system": "http://terminology.hl7.org/CodeSystem/data-absent-reason"}]}}),
+            vec![("/dataAbsentReason/coding/0/code", json!("error"))],
+        ),
+    ]
+}
+
+/// What `found` holds otherwise than `wanted`, a number compared as a number.
+fn differs(found: &Value, wanted: &[(&'static str, Value)]) -> Vec<String> {
+    wanted
+        .iter()
+        .filter(|(path, value)| {
+            let held = found.pointer(path);
+            let same = match value.as_f64() {
+                Some(number) => held.and_then(Value::as_f64) == Some(number),
+                None => held == Some(value),
+            };
+            !same
+        })
+        .map(|(path, value)| format!("{path} is not {value}: {found}"))
+        .collect()
+}
+
+#[test]
+fn every_kind_of_value_comes_back_with_its_time_and_category() {
+    // R4 Observation: a client that reads one result on its own sees when it was measured and that
+    // it is a laboratory result.
+    let own = [
+        ("/effectiveDateTime", json!("2026-09-30T08:15:00+02:00")),
+        ("/category/0/coding/0/code", json!("laboratory")),
+        (
+            "/category/0/coding/0/system",
+            json!("http://terminology.hl7.org/CodeSystem/observation-category"),
+        ),
+        ("/code/coding/0/code", json!("2339-0")),
+        ("/status", json!("final")),
+    ];
+    let mut wrong = Vec::new();
+    for (kind, sent, wanted) in kinds() {
+        match read_back(&[result("2339-0", "Synthetic", sent)]).as_deref() {
+            Ok([one]) => wrong.extend(
+                differs(one, &wanted)
+                    .into_iter()
+                    .chain(differs(one, &own))
+                    .map(|what| format!("{kind}: {what}")),
+            ),
+            Ok(several) => wrong.push(format!("{kind}: {} results, not one", several.len())),
+            Err(refused) => wrong.push(format!("{kind}: {refused}")),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_titre_stands_in_its_report_beside_the_other_results() -> Result<(), Box<dyn Error>> {
+    let results: Vec<Value> = kinds()
+        .into_iter()
+        .map(|(kind, sent, _)| result("", kind, sent))
+        .collect();
+    let read = read_back(&results)?;
+    let names: Vec<&str> = read
+        .iter()
+        .filter_map(|one| one["code"]["text"].as_str())
+        .collect();
+    let sent: Vec<&str> = kinds().iter().map(|(kind, _, _)| *kind).collect();
+    assert_eq!(sent, names, "every result of the report comes back");
+    Ok(())
+}

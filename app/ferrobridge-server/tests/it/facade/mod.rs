@@ -382,6 +382,13 @@ async fn facade_over(
             ferrobridge_testkit::fixtures::DIAGNOSE_TWO_SECTIONS_TEMPLATE_ID,
             ferrobridge_testkit::fixtures::DIAGNOSE_TWO_SECTIONS_OPT,
         ),
+        (
+            "ferrobridge_laboratory_report.v1.0.0",
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../crates/eehrxf/templates/hl7v2-laboratory/ferrobridge_laboratory_report.opt"
+            )),
+        ),
     ] {
         Mock::given(matchers::method("GET"))
             .and(matchers::path(format!("/definition/template/adl1.4/{id}")))

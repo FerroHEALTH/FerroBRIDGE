@@ -81,6 +81,19 @@ FROM EHR e CONTAINS COMPOSITION c
 WHERE e/ehr_id/value = $ehr_id
 ```
 
+## Reading a result over FHIR
+
+A report goes out as the `DiagnosticReport` it came in as, and each result as an
+`Observation` with its value, its status, the category `laboratory` and, as
+`effectiveDateTime`, the time of the test. So a client can use one result without
+its report. The search is on the report, and `_include` brings its results:
+
+```http
+GET [base]/DiagnosticReport?patient=Patient/[id]&_include=DiagnosticReport:result
+```
+
+A titre goes out as `valueRatio`, with its bound on the numerator.
+
 ## What it does not carry
 
 - The performer of a result (OBX-15, OBX-16, OBX-23 and OBX-25) is not stored. The
