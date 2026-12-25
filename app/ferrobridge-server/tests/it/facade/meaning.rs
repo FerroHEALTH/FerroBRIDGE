@@ -172,8 +172,17 @@ async fn what_is_only_left_out_is_stored_without_it_and_named() -> Result<(), Bo
     )
     .await?;
     assert_eq!(StatusCode::CREATED, status, "{body}");
+    let (dry, told) = call(
+        harness.app(),
+        Request::post(VALIDATE)
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(resource.to_string()))?,
+    )
+    .await?;
+    assert_eq!(StatusCode::OK, dry, "{told}");
     for path in ["Condition.note[0].text", "Condition.contained[0]"] {
         assert!(naming(&body, path).is_some(), "{path} is named: {body}");
+        assert!(naming(&told, path).is_some(), "so does the dry run: {told}");
     }
     assert!(
         !body.to_string().contains("a synthetic remark"),

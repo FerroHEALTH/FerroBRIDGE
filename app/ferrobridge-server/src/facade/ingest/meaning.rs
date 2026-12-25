@@ -39,7 +39,13 @@ pub(super) fn left_out(
     if matches!(*provenance, Provenance::Message { .. }) {
         return Vec::new();
     }
-    missing(program.program(), inbound.document(), arrived)
+    details(program, inbound.document(), arrived)
+}
+
+/// Returns a loss for each element of `document` that the composition only
+/// leaves out.
+pub(crate) fn details(program: &Loaded, document: &Value, arrived: &[Arrival]) -> Vec<Warning> {
+    missing(program.program(), document, arrived)
         .iter()
         .filter(|missing| missing.weight() == Weight::Detail)
         .map(|missing| {

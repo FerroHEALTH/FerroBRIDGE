@@ -136,6 +136,13 @@ setting turns this off. A value the mapping gives every resource back counts as
 kept: a body weight is `final` for every reader, so `final` is accepted and
 `entered-in-error` is refused.
 
+A mapping of your own has to say where a status goes, `active` and `final`
+included. Map it to a node of the template, or write its one value back with a
+`manual` entry that has no condition, as
+`crates/eehrxf/mappings/annex-x/ferrobridge_body_weight.v2.Observation.yml`
+does. `$validate` answers the same refusal and stores nothing, so it shows what
+is missing before a client writes.
+
 Everything the facade authors is an `OperationOutcome` with an `issue.code`
 from the R4 value set. An openEHR error body never reaches the wire as its own
 document: the CDR's `message` and every `validationErrors` entry travel
