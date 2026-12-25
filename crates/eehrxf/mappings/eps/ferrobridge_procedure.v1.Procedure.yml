@@ -138,6 +138,7 @@ mappings:
     with:
       fhir: "$resource.note.text"
       openehr: "$archetype/description[at0001]/items[at0005]"
+    mappingCode: "joinedTexts"
 
   - name: "reason"
     with:

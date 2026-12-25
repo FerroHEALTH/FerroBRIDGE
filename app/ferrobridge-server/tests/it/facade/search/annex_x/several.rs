@@ -1,0 +1,255 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Several texts of one list that end in one text of the record: each stands
+//! in it, in the order sent, and reads back (#3215).
+
+use std::error::Error;
+
+use super::Group;
+use super::ensure;
+use super::group_named;
+use super::serve;
+
+/// The groups whose resource takes a note the archetype has one text for.
+const NOTED: [&str; 8] = [
+    "EHDSAllergyIntolerance",
+    "EHDSCondition",
+    "EHDSDeviceUse",
+    "EHDSImmunisation",
+    "EHDSMedicationAdministration",
+    "EHDSMedicationUse",
+    "EHDSProcedure",
+    "EHDSServiceRequest",
+];
+
+/// Returns the group `name` whose resource holds `elements` beside its own.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn with(name: &str, elements: &[(&str, serde_json::Value)]) -> Result<Group, Box<dyn Error>> {
+    let mut group = group_named(name)?;
+    for (element, value) in elements {
+        group.resource[*element] = value.clone();
+    }
+    Ok(group)
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_course_that_is_reduced_keeps_every_step() -> Result<(), Box<dyn Error>> {
+    // R4 dosage.html, Dosage.sequence: "take one tablet daily and from ... take
+    // two tablets daily", each an entry of `dosage`.
+    let group = with(
+        "EHDSMedicationUse",
+        &[(
+            "dosage",
+            serde_json::json!([
+                { "sequence": 1, "text": "40 mg once a day for 5 days" },
+                { "sequence": 2, "text": "then 20 mg once a day" }
+            ]),
+        )],
+    )?;
+    let read = serve(&group).await?;
+    assert_eq!(
+        serde_json::json!([{ "text": "40 mg once a day for 5 days\nthen 20 mg once a day" }]),
+        read["dosage"],
+        "{read}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn every_note_of_a_resource_is_kept_in_its_order() -> Result<(), Box<dyn Error>> {
+    let mut failed = Vec::new();
+    for name in NOTED {
+        let notes = serde_json::json!([
+            { "text": "The first synthetic note" },
+            { "text": "The second synthetic note" }
+        ]);
+        let read = match serve(&with(name, &[("note", notes)])?).await {
+            Ok(read) => read,
+            Err(error) => {
+                failed.push(format!("{name}: {error}"));
+                continue;
+            }
+        };
+        let kept = ensure(
+            read["note"][0]["text"] == "The first synthetic note\nThe second synthetic note",
+            || format!("the notes read back as {}", read["note"]),
+        );
+        failed.extend(kept.err().map(|error| format!("{name}: {error}")));
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
+    Ok(())
+}
+
+/// Returns the laboratory group whose result holds `elements` beside its own.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn result_with(elements: &[(&str, serde_json::Value)]) -> Result<Group, Box<dyn Error>> {
+    let mut group = group_named("EHDSLaboratoryObservation")?;
+    let result = group.resource["contained"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .find(|contained| contained["resourceType"] == "Observation")
+        .ok_or("the report contains its result")?;
+    for (element, value) in elements {
+        result[*element] = value.clone();
+    }
+    Ok(group)
+}
+
+/// Returns the number of `value` in the unit of the synthetic result.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn bound(value: u32) -> serde_json::Value {
+    serde_json::json!({
+        "value": value, "unit": "mg/dL", "system": "http://unitsofmeasure.org", "code": "mg/dL"
+    })
+}
+
+/// Returns the quantity of the analyte in the composition of `group`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn quantity(group: &Group) -> Result<serde_json::Value, Box<dyn Error>> {
+    let harness = super::annex_x().await?;
+    let composition = super::composition_of(&harness, group);
+    let analyte = super::node_of(&composition, group.archetype).ok_or("the analyte is written")?;
+    analyte["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|item| &item["value"])
+        .find(|value| value["_type"] == "DV_QUANTITY")
+        .cloned()
+        .ok_or_else(|| format!("no quantity in {analyte}").into())
+}
+
+/// A flag of HL7's interpretation codes.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn flag(code: &str, text: &str) -> serde_json::Value {
+    serde_json::json!({
+        "coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
+            "code": code
+        }],
+        "text": text
+    })
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn every_flag_of_a_result_is_kept_and_the_critical_one_is_its_status()
+-> Result<(), Box<dyn Error>> {
+    // R4 Observation.interpretation is 0..*; openEHR normal_statuses has HH.
+    let critical = flag("HH", "Critically high");
+    let rising = flag("U", "Rising");
+    for sent in [
+        serde_json::json!([critical, rising]),
+        serde_json::json!([rising, critical]),
+    ] {
+        let group = result_with(&[("interpretation", sent.clone())])?;
+        let read = serve(&group).await?;
+        assert_eq!(sent, read["interpretation"], "{read}");
+        let value = quantity(&group).await?;
+        assert_eq!("HH", value["normal_status"]["code_string"], "{value}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_range_of_a_group_is_never_the_normal_range_of_this_patient() -> Result<(), Box<dyn Error>>
+{
+    // R4 Observation.referenceRange.appliesTo and age say for whom a range is.
+    let women = serde_json::json!([{ "text": "Women" }]);
+    let men = serde_json::json!([{ "text": "Men" }]);
+    let ranges = serde_json::json!([
+        { "low": bound(120), "high": bound(200), "appliesTo": women },
+        { "low": bound(130), "high": bound(220), "appliesTo": men }
+    ]);
+    let value = quantity(&result_with(&[("referenceRange", ranges)])?).await?;
+    assert!(value["normal_range"].is_null(), "{value}");
+    let held: Vec<(&str, f64, f64)> = value["other_reference_ranges"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|range| {
+            Some((
+                range["meaning"]["value"].as_str()?,
+                range["range"]["lower"]["magnitude"].as_f64()?,
+                range["range"]["upper"]["magnitude"].as_f64()?,
+            ))
+        })
+        .collect();
+    assert_eq!(
+        vec![("Women", 120.0, 200.0), ("Men", 130.0, 220.0)],
+        held,
+        "each range whole and under its meaning: {value}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn two_ranges_that_name_nobody_are_refused_and_never_made_one() -> Result<(), Box<dyn Error>>
+{
+    // "from 130" and "up to 200" of two ranges are no range of anybody.
+    let group = result_with(&[(
+        "referenceRange",
+        serde_json::json!([{ "low": bound(130) }, { "high": bound(200) }]),
+    )])?;
+    let harness = super::annex_x().await?;
+    let loaded = harness
+        .facade
+        .programs()
+        .by_context(group.context)
+        .cloned()
+        .ok_or("the context compiled")?;
+    let document: fhir_types::codec::Value = serde_json::from_value(group.resource)?;
+    let built = ferrobridge_server::facade::engine::inbound(
+        loaded.program(),
+        loaded.index(),
+        &document,
+        "2026-09-15T09:00:00Z",
+        &super::settings(),
+        &fhirconnect::engine::terminology::NoTerminology,
+        &fhirconnect::engine::demographics::IssuerDemographics::new(crate::facade::BASE_URL)?,
+    );
+    assert!(
+        matches!(
+            built,
+            Err(fhirconnect::engine::traverse::error::EngineError::SeveralInOne { .. })
+        ),
+        "{built:?}"
+    );
+    Ok(())
+}

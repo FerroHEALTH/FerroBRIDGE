@@ -181,6 +181,14 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
         false
     }
 
+    /// Returns whether the function `code` names takes every entry of the list
+    /// the mapping's `with.fhir` names in one call, as a JSON array, where any
+    /// other runs once for each entry. Going out it returns the array of the
+    /// entries it writes.
+    fn takes_whole_list(&self, _code: &str) -> bool {
+        false
+    }
+
     /// Runs a function that writes the subject reference of the EHR over the
     /// FHIR element the mapping's `with.fhir` names.
     ///

@@ -78,6 +78,7 @@ mappings:
     with:
       fhir: "$resource.note.text"
       openehr: "$archetype/data[at0001]/items[at0069]"
+    mappingCode: "joinedTexts"
 
   # NOTE: R4 Condition.severity binds SNOMED CT by preference, and the archetype codes its
   # severity locally (at0047 to at0049), so the local code is served and none is received.

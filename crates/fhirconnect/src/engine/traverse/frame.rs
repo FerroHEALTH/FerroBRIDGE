@@ -50,11 +50,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
             .checked_sub(1)
             .and_then(|outer| self.references.get(outer))
             .cloned();
-        self.arrivals.begin(
-            (String::from(writer), elements.to_vec()),
-            reference,
-            location,
-        );
+        self.arrivals
+            .begin(writer, (occurrence, elements), reference, location);
     }
 
     /// Warns of each one-way row a cell took for `mapping` at `occurrence`.

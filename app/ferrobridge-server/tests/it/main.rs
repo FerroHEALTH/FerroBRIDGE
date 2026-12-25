@@ -49,6 +49,7 @@ mod mapping_check;
 mod mapping_walk;
 mod misfiled;
 mod omop;
+mod one_place;
 mod operations;
 mod operator;
 mod post_quantum;

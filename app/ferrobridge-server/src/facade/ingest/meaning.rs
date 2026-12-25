@@ -53,7 +53,11 @@ pub(crate) async fn not_kept(
     document: &Value,
     built: &Outcome<CanonicalComposition>,
 ) -> Result<Vec<Missing>, EngineError> {
-    let missing = missing(program.program(), document, built.arrived());
+    let missing = missing(
+        program.program(),
+        document,
+        (built.arrived(), built.displaced()),
+    );
     if !may_come_back(program.program(), document, &missing) {
         return Ok(missing);
     }

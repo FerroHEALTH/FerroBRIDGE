@@ -253,7 +253,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         }
         self.warn_fallbacks(mapping, input, &produced.fallbacks);
         let value = self.identified(mapping, &view, produced.value, Shape::at(node))?;
-        self.put_openehr_at(openehr, binding, value);
+        self.put_openehr_at(mapping.name(), openehr, (binding, value))?;
         Ok(())
     }
 
@@ -511,20 +511,44 @@ impl<T: Table + ?Sized> Run<'_, T> {
         }
     }
 
-    /// Stores one written value, overwriting what the same place holds.
-    pub(super) fn store(&mut self, mut written: Written) {
+    /// Stores one written value for the mapping `name`.
+    ///
+    /// A whole value takes the place of what stands there, the last entry of a
+    /// list the one before it (`recurrence/TransformingList.adoc`), and the
+    /// outcome names each element that is gone
+    /// ([`crate::engine::outcome::Outcome::displaced`]). The same value again
+    /// displaces nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::SeveralInOne`] when an attribute of one entry of a
+    /// list would join the attributes of another in one value.
+    pub(super) fn store(&mut self, name: &str, mut written: Written) -> Result<(), EngineError> {
         let whole = !matches!(written.value, Held::Partial(_));
-        if let Some(slot) = self
+        let Some(slot) = self
             .written
             .iter_mut()
             .find(|held| held.flat_id == written.flat_id && held.positions == written.positions)
-        {
-            written.from.extend(self.arrivals.stored(whole, &slot.from));
-            *slot = written;
-        } else {
+        else {
             self.arrivals.stored(whole, &[]);
             self.written.push(written);
+            return Ok(());
+        };
+        if slot.value == written.value {
+            slot.from.append(&mut written.from);
+            return Ok(());
         }
+        // NOTE: no specification governs this: our own design; TransformingList.adoc has the
+        // last entry mapped, and a value made of two entries is neither of them.
+        if !whole && self.arrivals.is_another_entry(&slot.from) {
+            return Err(EngineError::SeveralInOne {
+                mapping: String::from(name),
+                node: written.flat_id.as_str().to_owned(),
+            });
+        }
+        written.from.extend(self.arrivals.stored(whole, &slot.from));
+        *slot = written;
+        Ok(())
     }
 
     /// Returns the positions one input occurrence names for an openEHR node,

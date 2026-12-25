@@ -226,6 +226,30 @@ mappings:
     with:
       fhir: "$resource.interpretation"
       openehr: "$archetype/items[at0004]"
+    mappingCode: "joinedConcepts"
+
+  # A range in words alone has no bounds a quantity could hold, so it stays the text the sender
+  # wrote. at0004 occurs once and holds the flags.
+  - name: "rangeWithoutLow"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.referenceRange"
+      openehr: "$archetype"
+      type: "NONE"
+    fhirCondition:
+      targetRoot: "$resource.referenceRange"
+      targetAttribute: "low"
+      operator: "empty"
+    followedBy:
+      mappings:
+        - name: "words"
+          with:
+            fhir: "text"
+            openehr: "items[at0003]"
+          fhirCondition:
+            targetRoot: "$resource.referenceRange"
+            targetAttribute: "high"
+            operator: "empty"
 
   - name: "testmethod"
     with:

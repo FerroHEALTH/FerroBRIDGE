@@ -43,6 +43,16 @@ pub enum EngineError {
         /// The context mapping the program compiled from.
         context: String,
     },
+    /// The attributes of two entries of a list would make one openEHR value.
+    #[error(
+        "{mapping}: several entries of a list would make one value of {node}, which is none of them"
+    )]
+    SeveralInOne {
+        /// The mapping, by its name.
+        mapping: String,
+        /// The node of the template.
+        node: String,
+    },
     /// A party program reached an entry point that runs over a composition.
     #[error(
         "the context {context} is a party context rooted at a {party}, and this entry point runs \

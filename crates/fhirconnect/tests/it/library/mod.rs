@@ -20,6 +20,8 @@ use proptest::prelude::*;
 mod daily;
 mod daily_ports;
 mod ehr_status;
+mod flags;
+mod joined;
 mod range;
 mod ratio;
 
@@ -125,6 +127,8 @@ fn the_library_registers_each_function_with_its_ports() {
             DURATION,
             "dosageQuantityToRange",
             "ehrStatusAddExternalREF",
+            "joinedConcepts",
+            "joinedTexts",
             "rangeToText",
             "ratio_to_dosage",
             "ratio_to_dosage_action",

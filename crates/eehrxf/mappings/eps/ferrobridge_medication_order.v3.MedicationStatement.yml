@@ -100,6 +100,16 @@ mappings:
           with:
             fhir: "note.text"
             openehr: "description[at0002]/items[at0167]"
+          mappingCode: "joinedTexts"
+
+        # NOTE: CKM INSTRUCTION.medication_order.v3 at0009 is the "Complete narrative description
+        # about how the ordered item is to be used", so it holds the text of every step in order.
+        - name: "directions"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "dosage.text"
+            openehr: "description[at0002]/items[at0009]"
+          mappingCode: "joinedTexts"
 
         - name: "dosage"
           with:
@@ -109,6 +119,7 @@ mappings:
           followedBy:
             mappings:
               - name: "text"
+                unidirectional: "openEHR->fhir"
                 with:
                   fhir: "text"
                   openehr: "items[at0009]"

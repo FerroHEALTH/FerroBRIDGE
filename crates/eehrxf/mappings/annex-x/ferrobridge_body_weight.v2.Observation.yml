@@ -79,3 +79,4 @@ mappings:
           with:
             fhir: "note.text"
             openehr: "data[at0001]/items[at0024]"
+          mappingCode: "joinedTexts"

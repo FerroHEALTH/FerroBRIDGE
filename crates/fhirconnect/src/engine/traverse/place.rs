@@ -228,20 +228,21 @@ impl<T: Table + ?Sized> Run<'_, T> {
         ))
     }
 
-    /// Writes one openEHR value at `target`, overwriting what the same place
-    /// holds.
+    /// Writes one openEHR value of the mapping `name` at `target`
+    /// ([`Self::store`]).
     pub(super) fn put_openehr_at(
         &mut self,
+        name: &str,
         target: &OpenehrTarget,
-        binding: &Binding,
-        value: RmValue,
-    ) {
-        self.store(Written {
+        (binding, value): (&Binding, RmValue),
+    ) -> Result<(), EngineError> {
+        let written = Written {
             flat_id: target.node().flat_id().clone(),
             positions: binding.openehr.clone(),
             value: Held::Value(value),
             from: self.arrivals.now(),
-        });
+        };
+        self.store(name, written)
     }
 
     /// Writes one FHIR element through `target` at the occurrence its

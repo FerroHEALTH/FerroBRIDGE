@@ -79,6 +79,15 @@ mappings:
             fhir: "medication.as(CodeableConcept)"
             openehr: "description[at0002]/items[at0070]"
 
+        # NOTE: CKM INSTRUCTION.medication_order.v3 at0009 is the "Complete narrative description
+        # about how the ordered item is to be used", so it holds the text of every step in order.
+        - name: "everyDirection"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "dosageInstruction.text"
+            openehr: "description[at0002]/items[at0009]"
+          mappingCode: "joinedTexts"
+
         # NOTE: FHIRconnect recurrence/PopulatingAnEntry.adoc: the dosage anchors its children, so
         # the directions, the route and the start fill one R4 Dosage.
         - name: "dosage"
@@ -88,6 +97,7 @@ mappings:
           followedBy:
             mappings:
               - name: "directions"
+                unidirectional: "openEHR->fhir"
                 with:
                   fhir: "text"
                   openehr: "items[at0009]"
@@ -106,3 +116,4 @@ mappings:
           with:
             fhir: "note.text"
             openehr: "description[at0002]/items[at0167]"
+          mappingCode: "joinedTexts"

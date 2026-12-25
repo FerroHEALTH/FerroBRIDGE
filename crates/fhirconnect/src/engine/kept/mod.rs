@@ -12,7 +12,9 @@
 //! what was observed or done, when, and the value. Which of them these are
 //! comes from the definitions: `isModifier`, and the `FiveWs` mapping `what` and
 //! `done` (`fivews.html`). The check asks what arrived and never why something
-//! did not. A mapping may still give such an element back,
+//! did not. An element whose value another one took the place of weighs as much,
+//! whatever it is: of two doses or two notes that end in one place, the record
+//! would hold one and look whole. A mapping may still give such an element back,
 //! which [`settled::settled`] tells. No specification governs it: our own
 //! design.
 
@@ -138,26 +140,25 @@ impl Missing {
 }
 
 /// Returns each element of `document` that no value of the composition
-/// `program` built of it came from, `arrived` naming those one did.
+/// `program` built of it came from, `arrived` naming those one did, and
+/// `displaced` those whose value another one took the place of.
 ///
 /// A mapping may still give such an element back, as `final` where the
 /// archetype has no status, which [`settled::settled`] tells from a run back out.
 #[must_use]
-pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<Missing> {
+pub fn missing(
+    program: &Program,
+    document: &Value,
+    (arrived, displaced): (&[Arrival], &[Arrival]),
+) -> Vec<Missing> {
     let mut entered = Vec::new();
     enters(program.mappings(), &mut entered);
     let mut found = Vec::new();
     if let Value::Object(resource) = document {
-        let held = |reference: Option<&str>| {
-            arrived
-                .iter()
-                .filter(|arrival| arrival.reference() == reference)
-                .filter_map(|arrival| arrival.location().fhir())
-                .collect::<Vec<&str>>()
-        };
         let reached: Vec<&str> = arrived.iter().filter_map(Arrival::reference).collect();
         Walk {
-            held: held(None),
+            held: paths_of(arrived, None),
+            displaced: paths_of(displaced, None),
             reached: &reached,
         }
         .resource(resource, None, &mut found);
@@ -165,7 +166,8 @@ pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<
             let Value::Object(members) = inner else {
                 continue;
             };
-            let held = held(local(inner).as_deref());
+            let reference = local(inner);
+            let held = paths_of(arrived, reference.as_deref());
             let shown = format!("{}.contained[{index}]", program.resource().as_str());
             let known = members
                 .get("resourceType")
@@ -183,6 +185,7 @@ pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<
             }
             Walk {
                 held,
+                displaced: paths_of(displaced, reference.as_deref()),
                 reached: &reached,
             }
             .resource(members, Some(&shown), &mut found);
@@ -191,6 +194,16 @@ pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<
     found.sort_unstable();
     found.dedup();
     found
+}
+
+/// Returns the path of each of `arrivals` in the resource the run reached
+/// through `reference`.
+fn paths_of<'a>(arrivals: &'a [Arrival], reference: Option<&str>) -> Vec<&'a str> {
+    arrivals
+        .iter()
+        .filter(|arrival| arrival.reference() == reference)
+        .filter_map(|arrival| arrival.location().fhir())
+        .collect()
 }
 
 /// Returns the resources `document` contains.
@@ -237,6 +250,8 @@ fn covers(outer: &str, path: &str) -> bool {
 struct Walk<'a> {
     /// The paths of the elements it holds.
     held: Vec<&'a str>,
+    /// The paths of the elements whose value another one took the place of.
+    displaced: Vec<&'a str>,
     /// The literal references whose resources it holds something of.
     reached: &'a [&'a str],
 }
@@ -340,8 +355,13 @@ impl Walk<'_> {
             }
             return;
         }
+        let displaced = self.displaced.iter().any(|gone| covers(gone, path));
         found.push(Missing {
-            weight: Weight::Detail,
+            weight: if displaced {
+                Weight::Meaning
+            } else {
+                Weight::Detail
+            },
             path: path.to_owned(),
             code: None,
         });
@@ -465,6 +485,7 @@ pub(super) mod tests {
         let mut found = Vec::new();
         Walk {
             held: held.to_vec(),
+            displaced: Vec::new(),
             reached: &["#medicine"],
         }
         .resource(&members, None, &mut found);
