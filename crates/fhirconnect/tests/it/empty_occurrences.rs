@@ -71,12 +71,15 @@ fn unknown(mut lot: serde_json::Value) -> serde_json::Value {
     lot
 }
 
+/// A note: its text and its author.
+type Note = (String, Option<String>);
+
 /// The notes `context` makes of the reading `composition`, each its text and its
 /// author, in their order, and how many lots it names as unread.
 fn notes(
     context: &str,
     composition: &CanonicalComposition,
-) -> Result<(Vec<(String, Option<String>)>, usize), Box<dyn Error>> {
+) -> Result<(Vec<Note>, usize), Box<dyn Error>> {
     let index = protocol_template()?;
     let program = compiled_models(context, &[context], &index, &StaticMappingCodes::default())?;
     let outbound = to_fhir(
