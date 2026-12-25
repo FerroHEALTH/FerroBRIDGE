@@ -42,6 +42,19 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// Returns the scope of the whole segment of `visit`, which stands at `at`.
+    fn scope_of(&self, visit: &Visit<'a>, at: &Location) -> Scope<'a> {
+        Scope {
+            parsed: self.parsed,
+            index: visit.index,
+            definition: visit.definition,
+            chain: Arc::clone(&visit.chain),
+            at: at.clone(),
+            repetition: None,
+            datatype: None,
+        }
+    }
+
     /// Maps one placed segment through the message map rows naming it.
     pub(super) fn visit(&mut self, map: &'a Map, visit: &Visit<'a>) -> Result<(), MapError> {
         let at = self.parsed.location(visit.index);
@@ -50,15 +63,7 @@ impl<'a> Run<'a> {
             return Ok(());
         };
         self.applied(map, &at);
-        let scope = Scope {
-            parsed: self.parsed,
-            index: visit.index,
-            definition: visit.definition,
-            chain: Arc::clone(&visit.chain),
-            at: at.clone(),
-            repetition: None,
-            datatype: None,
-        };
+        let scope = self.scope_of(visit, &at);
         let Some(segment) = scope.segment() else {
             return Ok(());
         };
@@ -133,7 +138,12 @@ impl<'a> Run<'a> {
             };
             ran = true;
             if rest.is_empty() {
-                self.placed_in(visit, (base.resource, head.name.as_str()), &at, &reference);
+                self.placed_in(
+                    (visit, segment),
+                    (base.resource, head.name.as_str()),
+                    &at,
+                    &reference,
+                );
             }
             self.segment(&scope, segment_map, &base, &mut named)?;
             self.facility_endpoints(&scope, segment_map, &base);
