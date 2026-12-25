@@ -587,6 +587,25 @@ pub enum Unplaced {
 }
 
 impl Unplaced {
+    /// Returns where the parse left something out, `None` for an outcome that
+    /// only names the definitions the message was read by.
+    #[must_use]
+    pub const fn location(&self) -> Option<&Location> {
+        match self {
+            Self::UnknownSegment { location }
+            | Self::OutOfStructure { location }
+            | Self::ExtraField { location }
+            | Self::ExtraRepetition { location, .. }
+            | Self::ExtraComponent { location, .. }
+            | Self::ExtraSubcomponent { location, .. }
+            | Self::MissingRequiredField { location, .. } => Some(location),
+            Self::EarlierVersion { .. }
+            | Self::VersionSelected { .. }
+            | Self::OtherStructure { .. }
+            | Self::WithdrawnStructure { .. } => None,
+        }
+    }
+
     /// Returns a short name of the outcome's kind, for a count.
     #[must_use]
     pub const fn kind(&self) -> &'static str {
