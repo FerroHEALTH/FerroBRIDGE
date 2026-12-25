@@ -288,15 +288,7 @@ impl Mapping {
                 originating_system_item_ids: None,
                 feeder_system_item_ids: None,
                 original_content: None,
-                originating_system_audit: Box::new(FeederAuditDetails {
-                    system_id: settings.device().to_owned(),
-                    location: None,
-                    subject: None,
-                    provider: None,
-                    time: None,
-                    version_id: None,
-                    other_details: None,
-                }),
+                originating_system_audit: Box::new(handled_by(settings.device())),
                 feeder_system_audit: None,
             })
         });
@@ -304,17 +296,9 @@ impl Mapping {
             return Err(ReceiveMappingError::OriginalTaken);
         }
         if !lost.is_empty() {
-            let feeder = audit.feeder_system_audit.get_or_insert_with(|| {
-                Box::new(FeederAuditDetails {
-                    system_id: settings.device().to_owned(),
-                    location: None,
-                    subject: None,
-                    provider: None,
-                    time: None,
-                    version_id: None,
-                    other_details: None,
-                })
-            });
+            let feeder = audit
+                .feeder_system_audit
+                .get_or_insert_with(|| Box::new(handled_by(settings.device())));
             if feeder.other_details.is_some() {
                 return Err(ReceiveMappingError::DeclarationTaken);
             }
@@ -340,6 +324,19 @@ impl Mapping {
             outcome,
             not_carried: lost,
         })
+    }
+}
+
+/// The details of the system `device` alone, which handled the received item.
+fn handled_by(device: &str) -> FeederAuditDetails {
+    FeederAuditDetails {
+        system_id: device.to_owned(),
+        location: None,
+        subject: None,
+        provider: None,
+        time: None,
+        version_id: None,
+        other_details: None,
     }
 }
 
