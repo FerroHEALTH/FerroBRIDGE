@@ -184,6 +184,49 @@ async fn rows_of(base: &str, query: &str) -> Result<Vec<serde_json::Value>, Box<
     Ok(rows.clone())
 }
 
+/// Commits `mothers`, a composition of `entries` entries about the mother, below
+/// `compositions` and holds the CDR to have stored it as such.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn stored_as_mothers(
+    http: &reqwest::Client,
+    compositions: &str,
+    mothers: &serde_json::Value,
+    entries: usize,
+) -> Result<(), Box<dyn Error>> {
+    let stored = http
+        .post(compositions)
+        .header("Content-Type", "application/json")
+        .body(mothers.to_string())
+        .send()
+        .await?;
+    let status = stored.status();
+    let location = stored
+        .headers()
+        .get("Location")
+        .and_then(|at| at.to_str().ok())
+        .map(str::to_owned);
+    let answer = stored.text().await?;
+    ensure(status.is_success(), || {
+        format!("the CDR refused the mother's: {status} {answer}")
+    })?;
+
+    let held: serde_json::Value = http
+        .get(location.ok_or("the create names what it stored")?)
+        .header("Accept", "application/json")
+        .send()
+        .await?
+        .json()
+        .await?;
+    ensure(
+        held.to_string().matches("\"PARTY_RELATED\"").count() == entries,
+        || format!("the CDR does not hold {entries} entries about the mother: {held}"),
+    )?;
+    Ok(())
+}
+
 /// Writes the resource of `group` for a patient of its own and commits the
 /// mother's beside it, holds every way out to the patient's own, then makes
 /// the patient's own entry the mother's and holds each to nothing, and last
@@ -236,17 +279,7 @@ async fn beside(facade: &Arc<Facade>, group: &Group) -> Result<usize, Box<dyn Er
     let mut mothers = patients.clone();
     let entries = all_about_mother(&mut mothers["content"]);
     ensure(entries > 0, || String::from("the composition has no entry"))?;
-    let stored = http
-        .post(&compositions)
-        .header("Content-Type", "application/json")
-        .body(mothers.to_string())
-        .send()
-        .await?;
-    let status = stored.status();
-    let answer = stored.text().await?;
-    ensure(status.is_success(), || {
-        format!("the CDR refused the mother's: {status} {answer}")
-    })?;
+    stored_as_mothers(&http, &compositions, &mothers, entries).await?;
 
     let patient = format!(
         "Patient/{}",
@@ -280,6 +313,86 @@ async fn beside(facade: &Arc<Facade>, group: &Group) -> Result<usize, Box<dyn Er
     searched(facade, &format!("{kind}?patient={patient}"), 0).await?;
     next_version(&http, &container, &second, &patients).await?;
     Ok(entries)
+}
+
+/// Answers the first search of `group` over the one composition `held` of the
+/// stub CDR, and returns the matches and whether it says it left one out.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn found_in(
+    group: &Group,
+    held: &serde_json::Value,
+) -> Result<(usize, bool), Box<dyn Error>> {
+    let harness = super::annex_x().await?;
+    super::mount_rows(&harness.cdr, &[super::entry_row(held, group.archetype)?]).await;
+    let search = group.searches.first().ok_or("the group has a search")?;
+    let query = format!("{}?{search}", group.resource_type);
+    let (status, body) = super::get(&harness, &query).await?;
+    ensure(status == StatusCode::OK, || {
+        format!("{query} answered {status}: {body}")
+    })?;
+    Ok((
+        matches(&body).len(),
+        body.to_string().contains("\"suppressed\""),
+    ))
+}
+
+// An ADL 2 template names an archetype `<id>.v1` where its data says `<id>.v1.0.0`, so an entry is
+// found by where it is and not by the name the template has for it.
+#[tokio::test]
+async fn the_mothers_entry_is_left_out_under_every_template() -> Result<(), Box<dyn Error>> {
+    let mut failed = Vec::new();
+    for group in groups()
+        .into_iter()
+        .chain([diagnostic_report()])
+        .filter(|group| !["EHDSBodyStructure", "EHDSEncounter"].contains(&group.name))
+    {
+        let mut composition = super::composition_of(&super::annex_x().await?, &group);
+        let own = found_in(&group, &composition).await?;
+        all_about_mother(&mut composition["content"]);
+        let mothers = found_in(&group, &composition).await?;
+        if own != (1, false) || mothers != (0, true) {
+            failed.push(format!("{}: {own:?}, then {mothers:?}", group.name));
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn the_mothers_entry_beside_the_patients_is_told_apart_in_either_order()
+-> Result<(), Box<dyn Error>> {
+    let group = super::group_named("EHDSCondition")?;
+    let composition = super::composition_of(&super::annex_x().await?, &group);
+    for mothers_place in [0, 1] {
+        let mut both = composition.clone();
+        let items = both["content"][0]["items"]
+            .as_array_mut()
+            .ok_or("the problem list holds its entries")?;
+        let own = items.first().cloned().ok_or("the patient's problem")?;
+        let mut mothers = own.clone();
+        about_mother(&mut mothers);
+        items.insert(mothers_place, mothers);
+        let harness = super::annex_x().await?;
+        super::mount_rows(&harness.cdr, &[super::entry_row(&both, group.archetype)?]).await;
+        let (status, body) = super::get(&harness, "Condition?patient=Patient/p-1").await?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+        assert_eq!(1, matches(&body).len(), "mother at {mothers_place}: {body}");
+        let id = matches(&body)[0]["resource"]["id"]
+            .as_str()
+            .ok_or("the match has an id")?
+            .to_owned();
+        super::mount_read(&harness.cdr, super::VERSION_ONE, &both).await;
+        let (status, read) = super::get(&harness, &format!("Condition/{id}")).await?;
+        assert_eq!(StatusCode::OK, status, "mother at {mothers_place}: {read}");
+    }
+    Ok(())
 }
 
 #[tokio::test]

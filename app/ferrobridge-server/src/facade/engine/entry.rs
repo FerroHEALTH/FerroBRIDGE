@@ -27,18 +27,17 @@ use fhirconnect::engine::traverse::occurrence::occurrences;
 use fhirconnect::resolve::program::Program;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::index::WebTemplateIndex;
-use openehr_rm::v1_2::paths::RmPath;
-use openehr_rm::v1_2::paths::item_at_path;
 
 /// Where in a composition one entry a program maps sits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     /// The path that names the entry, as the engine renders it.
     rendered: String,
-    /// The parsed path; `None` for the composition itself.
-    path: Option<RmPath>,
-    /// The paths of every other entry of the same program in the composition.
-    others: Vec<RmPath>,
+    /// The JSON pointer of the entry in the composition it was named in, empty
+    /// for the composition itself.
+    pointer: String,
+    /// The pointers of every other entry of the same program there.
+    others: Vec<String>,
     /// The 1-based place of the entry among the program's entries.
     ordinal: usize,
     /// The place in template order of the program's root the entry sits
@@ -54,13 +53,6 @@ pub enum EntryError {
     /// The engine could not name the occurrences of the start archetype.
     #[error("the occurrences of the program's start archetype cannot be named")]
     Engine(#[source] EngineError),
-    /// The engine named an occurrence by a path the openEHR path grammar
-    /// refuses.
-    #[error("the engine named an occurrence {path}, which does not parse as an openEHR path")]
-    Path {
-        /// The path the engine rendered.
-        path: String,
-    },
 }
 
 impl Entry {
@@ -102,12 +94,12 @@ impl Entry {
     /// wherever it sits, so the program maps this entry alone.
     #[must_use]
     pub fn isolate(&self, composition: &CanonicalComposition) -> CanonicalComposition {
-        if self.path.is_none() || self.others.is_empty() {
+        if self.pointer.is_empty() || self.others.is_empty() {
             return composition.clone();
         }
         let mut value = composition.value().clone();
         for other in &self.others {
-            if let Some(slot) = locate_mut(&mut value, other) {
+            if let Some(slot) = value.pointer_mut(other) {
                 *slot = serde_json::Value::String(String::from(REMOVED));
             }
         }
@@ -118,10 +110,7 @@ impl Entry {
     /// Returns the entry's item in `composition`.
     #[must_use]
     pub fn item<'c>(&self, composition: &'c CanonicalComposition) -> Option<&'c serde_json::Value> {
-        match self.path {
-            Some(ref path) => item_at_path(composition.value(), path),
-            None => Some(composition.value()),
-        }
+        composition.value().pointer(&self.pointer)
     }
 
     /// Returns `composition` with the entry's item replaced by `item`, and
@@ -136,15 +125,8 @@ impl Entry {
         composition: &CanonicalComposition,
         item: serde_json::Value,
     ) -> CanonicalComposition {
-        let Some(ref path) = self.path else {
-            return CanonicalComposition::new(
-                item,
-                composition.template_id(),
-                composition.generation(),
-            );
-        };
         let mut value = composition.value().clone();
-        if let Some(slot) = locate_mut(&mut value, path) {
+        if let Some(slot) = value.pointer_mut(&self.pointer) {
             *slot = item;
         }
         CanonicalComposition::new(value, composition.template_id(), composition.generation())
@@ -164,48 +146,6 @@ impl Entry {
 /// nodes, so the marker cannot collide with content (no specification
 /// governs this: our own design).
 const REMOVED: &str = "\u{0}ferrobridge-removed-entry";
-
-/// Returns the node `path` names in `value`, for writing.
-///
-/// Each step reads as [`openehr_rm::v1_2::paths::select_children`] does: a
-/// positional predicate is the 1-based place in the container and the other
-/// conjuncts must still match, and without one the first matching element is
-/// taken, which is how the engine renders the first instance.
-fn locate_mut<'v>(
-    value: &'v mut serde_json::Value,
-    path: &RmPath,
-) -> Option<&'v mut serde_json::Value> {
-    let mut current = value;
-    for segment in &path.segments {
-        if segment.descendant {
-            return None;
-        }
-        let predicate = &segment.predicate;
-        let child = current.get_mut(&segment.attribute)?;
-        current = match child {
-            serde_json::Value::Array(items) => {
-                let index = match predicate.position {
-                    Some(position) => position.checked_sub(1).filter(|index| {
-                        items
-                            .get(*index)
-                            .is_some_and(|item| predicate.matches(item))
-                    })?,
-                    None => items.iter().position(|item| predicate.matches(item))?,
-                };
-                items.get_mut(index)?
-            }
-            single => {
-                if predicate.position.is_some_and(|position| position != 1)
-                    || !predicate.matches(single)
-                {
-                    return None;
-                }
-                single
-            }
-        };
-    }
-    Some(current)
-}
 
 /// Removes every [`REMOVED`] marker from the containers of `value`.
 fn sweep(value: &mut serde_json::Value) {
@@ -253,42 +193,25 @@ pub fn entry_of(
 /// # Errors
 ///
 /// Returns [`EntryError`] when the template cannot answer for the start
-/// archetype, or the engine renders a path the openEHR grammar refuses.
+/// archetype.
 pub fn entries_of(
     program: &Program,
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
 ) -> Result<Vec<Entry>, EntryError> {
     let found = occurrences(program, index, composition).map_err(EntryError::Engine)?;
-    let mut named = Vec::with_capacity(found.len());
-    for occurrence in &found {
-        let rendered = occurrence.path();
-        let path = if rendered == ROOT_PATH {
-            None
-        } else {
-            Some(
-                rendered
-                    .parse::<RmPath>()
-                    .map_err(|_refused| EntryError::Path {
-                        path: rendered.to_owned(),
-                    })?,
-            )
-        };
-        named.push((rendered.to_owned(), path, occurrence));
-    }
-    let paths: Vec<Option<RmPath>> = named.iter().map(|(_, path, _)| path.clone()).collect();
-    Ok(named
-        .into_iter()
+    Ok(found
+        .iter()
         .zip(1_usize..)
-        .map(|((rendered, path, occurrence), ordinal)| Entry {
-            others: paths
+        .map(|(occurrence, ordinal)| Entry {
+            others: found
                 .iter()
                 .zip(1_usize..)
                 .filter(|(_, place)| *place != ordinal)
-                .filter_map(|(other, _)| other.clone())
+                .map(|(other, _)| other.pointer().to_owned())
                 .collect(),
-            rendered,
-            path,
+            rendered: occurrence.path().to_owned(),
+            pointer: occurrence.pointer().to_owned(),
             ordinal,
             root: occurrence.root(),
             about_patient: occurrence.is_about_patient(),
@@ -329,11 +252,9 @@ pub fn archetype_of(program: &Program) -> Option<String> {
 mod tests {
     use super::Entry;
     use super::REMOVED;
-    use super::locate_mut;
     use super::sweep;
     use openehr_mapping_core::composition::CanonicalComposition;
     use openehr_mapping_core::template::Generation;
-    use openehr_rm::v1_2::paths::RmPath;
 
     /// The archetype every case below looks for.
     const DIAGNOSIS: &str = "openEHR-EHR-EVALUATION.problem_diagnosis.v1";
@@ -354,16 +275,16 @@ mod tests {
         )
     }
 
-    /// Returns the entry at `rendered` among `all`, the paths of every entry.
-    fn entry(rendered: &str, all: &[&str], ordinal: usize) -> Entry {
-        let parse = |text: &str| text.parse::<RmPath>().expect("the path parses");
+    /// Returns the entry of [`nested`] at the 1-based place `ordinal`.
+    fn entry(ordinal: usize) -> Entry {
         Entry {
-            rendered: rendered.to_owned(),
-            path: Some(parse(rendered)),
-            others: all
+            rendered: nested_paths()[ordinal - 1].clone(),
+            pointer: NESTED[ordinal - 1].to_owned(),
+            others: NESTED
                 .iter()
-                .filter(|other| **other != rendered)
-                .map(|other| parse(other))
+                .zip(1_usize..)
+                .filter(|(_, place)| *place != ordinal)
+                .map(|(other, _)| (*other).to_owned())
                 .collect(),
             ordinal,
             root: 0,
@@ -390,6 +311,9 @@ mod tests {
         ]))
     }
 
+    /// Where the three entries of [`nested`] are.
+    const NESTED: [&str; 3] = ["/content/0/items/0", "/content/0/items/2", "/content/1"];
+
     /// The three entry paths of [`nested`], as the engine renders them.
     fn nested_paths() -> [String; 3] {
         [
@@ -402,10 +326,8 @@ mod tests {
     #[test]
     fn an_entry_inside_a_section_is_read_at_its_path() {
         let held = nested();
-        let paths = nested_paths();
-        let all: Vec<&str> = paths.iter().map(String::as_str).collect();
         for (place, expected) in [1, 2, 3].into_iter().zip([1, 2, 3]) {
-            let one = entry(&paths[place - 1], &all, place);
+            let one = entry(place);
             assert_eq!(
                 Some(&serde_json::json!(expected)),
                 one.item(&held).and_then(|item| item.get("n")),
@@ -422,9 +344,7 @@ mod tests {
     )]
     fn an_isolated_entry_is_the_only_entry_left_at_any_depth() {
         let held = nested();
-        let paths = nested_paths();
-        let all: Vec<&str> = paths.iter().map(String::as_str).collect();
-        let second = entry(&paths[1], &all, 2);
+        let second = entry(2);
         let isolated = second.isolate(&held);
         assert_eq!(
             &serde_json::json!([
@@ -447,9 +367,7 @@ mod tests {
     )]
     fn a_replaced_entry_leaves_every_other_item_as_it_stood() {
         let held = nested();
-        let paths = nested_paths();
-        let all: Vec<&str> = paths.iter().map(String::as_str).collect();
-        let second = entry(&paths[1], &all, 2);
+        let second = entry(2);
         let replaced = second.replaced(
             &held,
             serde_json::json!({ "archetype_node_id": DIAGNOSIS, "n": 9 }),
@@ -466,29 +384,9 @@ mod tests {
     )]
     fn a_node_held_by_an_entry_is_found_in_that_entry_alone() {
         let held = nested();
-        let paths = nested_paths();
-        let all: Vec<&str> = paths.iter().map(String::as_str).collect();
         let node = serde_json::json!({ "archetype_node_id": DIAGNOSIS, "n": 3 });
-        assert!(entry(&paths[2], &all, 3).holds(&held, &node));
-        assert!(!entry(&paths[0], &all, 1).holds(&held, &node));
-    }
-
-    #[test]
-    fn a_positional_step_whose_element_does_not_match_names_nothing() {
-        let mut value = nested().value().clone();
-        let path = format!("/content[{SECTION}]/items[{DIAGNOSIS}]")
-            .replace(&format!("items[{DIAGNOSIS}]"), "items[2]")
-            .parse::<RmPath>()
-            .expect("the path parses");
-        assert!(
-            locate_mut(&mut value, &path).is_some(),
-            "a bare position matches any element"
-        );
-        let mut narrowed = path.clone();
-        if let Some(last) = narrowed.segments.last_mut() {
-            last.predicate.archetype_node_id = Some(String::from(DIAGNOSIS));
-        }
-        assert!(locate_mut(&mut value, &narrowed).is_none());
+        assert!(entry(3).holds(&held, &node));
+        assert!(!entry(1).holds(&held, &node));
     }
 
     #[test]
@@ -513,7 +411,7 @@ mod tests {
         let held = nested();
         let root = Entry {
             rendered: String::from("/"),
-            path: None,
+            pointer: String::new(),
             others: Vec::new(),
             ordinal: 1,
             root: 0,

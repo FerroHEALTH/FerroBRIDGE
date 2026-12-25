@@ -37,6 +37,8 @@ pub struct StartOccurrence {
     positions: Vec<u32>,
     /// The path that names the occurrence in the composition.
     path: String,
+    /// The JSON pointer of the occurrence in the composition.
+    pointer: String,
     /// Whether the occurrence is about somebody else than the patient.
     another: bool,
 }
@@ -74,6 +76,15 @@ impl StartOccurrence {
     pub fn path(&self) -> &str {
         &self.path
     }
+
+    /// Returns the JSON pointer of the occurrence in the composition it was
+    /// read from ([`WebTemplateIndex::entry_pointer`]), empty for the
+    /// composition itself. The path names the occurrence and the pointer finds
+    /// it.
+    #[must_use]
+    pub fn pointer(&self) -> &str {
+        &self.pointer
+    }
 }
 
 /// Returns every occurrence of `program`'s start archetype `composition`
@@ -99,13 +110,15 @@ pub fn occurrences(
         // NOTE: an instance of the axes that holds no start archetype root is
         // no occurrence of it, a legitimate absence, as `to_fhir_each` reads
         // it; no specification governs this, our own design.
-        let Some(path) = entry_path(program, root, index, composition, &instance)? else {
+        let Some((path, pointer)) = entry_path(program, root, index, composition, &instance)?
+        else {
             continue;
         };
         found.push(StartOccurrence {
             root: place,
             positions: instance.iter().map(|position| position.get()).collect(),
             path,
+            pointer,
             another: about_another(root, &others, &instance),
         });
     }
@@ -231,7 +244,7 @@ pub(super) fn instances_of(
 }
 
 /// Returns the path that names one instance of the program's start archetype
-/// root in `composition`, or `None` when the instance holds no root.
+/// root in `composition` and the JSON pointer it is at, or `None` when the instance holds no root.
 ///
 /// A program with no root node in its template, a context whose start is the
 /// composition itself, names [`crate::engine::identity::ROOT_PATH`].
@@ -241,9 +254,12 @@ pub(super) fn entry_path(
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
     instance: &[RmPosition],
-) -> Result<Option<String>, EngineError> {
+) -> Result<Option<(String, String)>, EngineError> {
     let Some(root) = root.node() else {
-        return Ok(Some(String::from(crate::engine::identity::ROOT_PATH)));
+        return Ok(Some((
+            String::from(crate::engine::identity::ROOT_PATH),
+            String::new(),
+        )));
     };
     let refuse = |source| EngineError::Template {
         mapping: String::from(program.context().as_str()),
@@ -254,12 +270,15 @@ pub(super) fn entry_path(
     let named = index
         .entry_path(composition, node, instance)
         .map_err(refuse)?;
-    Ok(named.map(|path| {
+    let pointer = index
+        .entry_pointer(composition, node, instance)
+        .map_err(refuse)?;
+    Ok(named.zip(pointer).map(|(path, pointer)| {
         let rendered = path.to_string();
         if rendered.is_empty() {
-            String::from(crate::engine::identity::ROOT_PATH)
+            (String::from(crate::engine::identity::ROOT_PATH), pointer)
         } else {
-            rendered
+            (rendered, pointer)
         }
     }))
 }

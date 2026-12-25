@@ -20,7 +20,6 @@ use openehr_mapping_core::index::paths::FlatId;
 use openehr_mapping_core::subject;
 use openehr_mapping_core::subject::Subject;
 use openehr_rm::v1_2::model;
-use openehr_rm::v1_2::paths::item_at_path;
 
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
@@ -115,8 +114,13 @@ impl Others {
             else {
                 continue;
             };
-            let entry = item_at_path(composition.value(), &path);
-            if entry.map(subject::of_entry) != Some(Ok(Subject::Another)) {
+            // The path names the entry as the template does and not always as the data does, so
+            // the entry is read where the walk found it, and one not found there is nobody's.
+            let entry = index
+                .entry_pointer(composition, node, &positions)
+                .map_err(refuse)?
+                .and_then(|pointer| composition.value().pointer(&pointer));
+            if entry.map(subject::of_entry) == Some(Ok(Subject::Patient)) {
                 continue;
             }
             found.push(Other {

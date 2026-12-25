@@ -496,7 +496,7 @@ pub fn to_fhir_each<T: Table + ?Sized>(
         // NOTE: an instance of the axes that holds no start archetype root is
         // no occurrence of it, a legitimate absence; no specification governs
         // this, our own design.
-        let Some(path) = occurrence::entry_path(program, root, index, composition, &instance)?
+        let Some((path, _)) = occurrence::entry_path(program, root, index, composition, &instance)?
         else {
             continue;
         };
