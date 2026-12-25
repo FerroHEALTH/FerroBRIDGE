@@ -233,6 +233,100 @@ fn a_device_without_a_status_says_so_unless_it_was_removed() -> Result<(), Box<d
     Ok(())
 }
 
+/// Takes the value of `item` out and says that it is not known (the openEHR
+/// terminology's `null_flavours`: 253 "unknown").
+fn not_known(item: &mut Value) -> Result<(), Box<dyn Error>> {
+    let element = item.as_object_mut().ok_or("an element")?;
+    element.remove("value").ok_or("a value")?;
+    element.insert(
+        String::from("null_flavour"),
+        json!({
+            "_type": "DV_CODED_TEXT",
+            "value": "unknown",
+            "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "openehr" },
+                "code_string": "253"
+            }
+        }),
+    );
+    Ok(())
+}
+
+/// The element `node` among `items`.
+fn at<'items>(items: &'items mut Value, node: &str) -> Result<&'items mut Value, Box<dyn Error>> {
+    Ok(items
+        .as_array_mut()
+        .ok_or("the items")?
+        .iter_mut()
+        .find(|item| item["archetype_node_id"] == node)
+        .ok_or_else(|| format!("no {node}"))?)
+}
+
+#[test]
+fn a_status_that_is_not_known_is_no_status() -> Result<(), Box<dyn Error>> {
+    for (devices, status) in [
+        (vec![], None),
+        (vec![left()], None),
+        (vec![right()], Some("completed")),
+    ] {
+        let mut entry = summary_of(CURRENT, &devices)?;
+        not_known(at(&mut entry["data"]["items"], "at0002")?)?;
+        let listed = listed(&[entry])?;
+        let [(statement, _)] = listed.as_slice() else {
+            return Err(format!("{} statements", listed.len()).into());
+        };
+        assert_eq!(status, statement["status"].as_str(), "{statement}");
+        let absent = statement["_status"]["extension"][0]["valueCode"].as_str();
+        assert_eq!(status.is_none().then_some("unknown"), absent, "{statement}");
+    }
+    Ok(())
+}
+
+#[test]
+fn an_end_date_that_is_not_known_removes_no_device() -> Result<(), Box<dyn Error>> {
+    let mut device = right();
+    not_known(at(&mut device["items"], "at0009")?)?;
+    let listed = listed(&[summary_of(CURRENT, &[device])?])?;
+    let [(statement, _)] = listed.as_slice() else {
+        return Err(format!("{} statements", listed.len()).into());
+    };
+    assert_eq!("active", statement["status"], "{statement}");
+    assert_eq!(
+        json!({ "start": "2015-05-04T09:00:00Z" }),
+        statement["timingPeriod"]
+    );
+    Ok(())
+}
+
+#[test]
+fn each_device_without_a_status_goes_by_its_own_end_date() -> Result<(), Box<dyn Error>> {
+    let mut entry = summary_of(CURRENT, &[right(), left()])?;
+    entry["data"]["items"]
+        .as_array_mut()
+        .ok_or("the items")?
+        .retain(|item| item["archetype_node_id"] != "at0002");
+    let told: Vec<(Option<String>, Option<String>)> = listed(&[entry])?
+        .iter()
+        .map(|(statement, _)| {
+            (
+                statement["status"].as_str().map(str::to_owned),
+                statement["_status"]["extension"][0]["valueCode"]
+                    .as_str()
+                    .map(str::to_owned),
+            )
+        })
+        .collect();
+    assert_eq!(
+        vec![
+            (Some(String::from("completed")), None),
+            (None, Some(String::from("unknown")))
+        ],
+        told
+    );
+    Ok(())
+}
+
 #[test]
 fn a_type_the_patient_never_had_is_no_device_and_keeps_the_others() -> Result<(), Box<dyn Error>> {
     let never = summary_of(NEVER, &[])?;

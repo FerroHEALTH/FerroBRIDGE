@@ -123,7 +123,7 @@ mappings:
                   openehr: "$openehrRoot"
                 openehrCondition:
                   targetRoot: "$archetype/items[openEHR-EHR-EVALUATION.device_summary.v0]"
-                  targetAttribute: "data[at0001]/items[at0002]"
+                  targetAttribute: "data[at0001]/items[at0002]/defining_code/code_string"
                   operator: "empty"
                 followedBy:
                   mappings:

@@ -362,6 +362,61 @@ async fn an_entry_without_a_status_takes_no_search_down() -> Result<(), Box<dyn 
 }
 
 #[tokio::test]
+async fn a_status_that_is_not_known_leaves_each_device_to_its_own_end_date()
+-> Result<(), Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let mut composition = composition_of(&harness, &group_device_use());
+    let entry = composition
+        .pointer_mut("/content/0/items/0")
+        .ok_or("the summary")?;
+    holding(
+        entry,
+        vec![
+            details(
+                "Synthetic hip A",
+                "2015-05-04T09:00:00Z",
+                Some("2020-02-03T09:00:00Z"),
+            ),
+            details("Synthetic hip B", "2021-06-07T09:00:00Z", None),
+        ],
+    )?;
+    let status = entry["data"]["items"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .find(|item| item["archetype_node_id"] == "at0002")
+        .and_then(serde_json::Value::as_object_mut)
+        .ok_or("the status")?;
+    status.remove("value");
+    // The openEHR terminology's `null_flavours`: 253 is "unknown".
+    status.insert(
+        String::from("null_flavour"),
+        json!({
+            "_type": "DV_CODED_TEXT",
+            "value": "unknown",
+            "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "openehr" },
+                "code_string": "253"
+            }
+        }),
+    );
+    let body = searched(&harness, &composition).await?;
+    let found = matches(&body);
+    let [removed, there] = found.as_slice() else {
+        return Err(format!("{} statements: {body}", found.len()).into());
+    };
+    assert_eq!("completed", removed["resource"]["status"], "{removed}");
+    assert!(removed["resource"]["_status"].is_null(), "{removed}");
+    assert!(there["resource"]["status"].is_null(), "{there}");
+    assert_eq!(
+        "unknown", there["resource"]["_status"]["extension"][0]["valueCode"],
+        "{there}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn what_became_of_a_procedure_goes_in_and_comes_back() -> Result<(), Box<dyn Error>> {
     for status in ["in-progress", "completed", "stopped", "on-hold", "not-done"] {
         let mut group = group_procedure();

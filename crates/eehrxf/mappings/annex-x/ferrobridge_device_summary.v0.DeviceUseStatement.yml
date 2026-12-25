@@ -107,7 +107,7 @@ mappings:
     openehrCondition:
       targetRoot: "$archetype"
       targetAttributes:
-        - "data[at0001]/items[at0002]"
+        - "data[at0001]/items[at0002]/defining_code/code_string"
         - "data[at0001]/items[at0022]/items[at0009]"
       operator: "empty"
     manual:
