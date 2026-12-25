@@ -84,6 +84,11 @@ pub fn resolve(section: &Section) -> Result<IdentitySource, Error> {
         .as_ref()
         .map(|cache| resolve_cache(cache, &client, section.endpoint.timeout.into()))
         .transpose()?;
+    let iti8 = section
+        .iti8
+        .as_ref()
+        .map(super::iti8::resolve)
+        .transpose()?;
     Ok(IdentitySource::new(
         (pixm, feed, pdqm),
         pseudonym_domain,
@@ -93,7 +98,8 @@ pub fn resolve(section: &Section) -> Result<IdentitySource, Error> {
         ),
         section.endpoint.timeout.into(),
     )
-    .with_cache_settings(cache))
+    .with_cache_settings(cache)
+    .with_iti8(iti8))
 }
 
 /// Returns what `cache` configures over the identity source's `client`.

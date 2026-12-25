@@ -25,14 +25,17 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 use ihe_iti::pixm::source::error::SourceError as FeedError;
 use secrecy::SecretString;
 
+use super::body::Body;
 use super::event::Change;
 use super::store::{Claimed, InboxStore};
 use super::worker::{Attempt, Failed, Handler};
 use crate::audit::AccessLog;
 use crate::cdr::CdrClient;
+use crate::hl7v2::iti8;
 use crate::identity::ehr::{self, EhrError, Policy};
 use crate::identity::store::Store;
 use crate::identity_source::IdentitySource;
+use crate::identity_source::iti8::Untaken;
 use crate::retry::Failure;
 use crate::sources::Source;
 use crate::sources::document::{Document, Tenant};
@@ -142,16 +145,13 @@ impl Apply {
             .inbox
             .as_ref()
             .ok_or_else(|| refused("inbox-unavailable"))?;
-        let body = inbox
-            .body(&item.key, item.generation)
+        let waiting = inbox
+            .waiting(&item.key, item.generation)
             .await
-            .map_err(|_unread| Failed {
-                failure: Failure::Transient,
-                reason: Cow::Borrowed("event-body-unreadable"),
-            })?
-            .ok_or_else(|| refused("event-body-absent"))?;
-        let resolved: Value = serde_json::from_slice(body.as_bytes())
-            .map_err(|_unread| refused("patient-unreadable"))?;
+            .map_err(|_unread| unreadable())?;
+        if waiting.is_empty() {
+            return Err(refused("event-body-absent"));
+        }
         let tenant = Tenant {
             name: item.key.tenant.clone(),
             identifier_system: item.key.tenant.clone(),
@@ -159,8 +159,115 @@ impl Apply {
             base: None,
             enabled: true,
         };
-        self.upsert_resolved(source, &tenant, &item.key.entity, &resolved)
+        let newest = waiting
+            .iter()
+            .rposition(|held| matches!(held.body, Body::Record(_)));
+        let mut taken = Vec::new();
+        let mut withheld: Option<Failed> = None;
+        let mut stopped = None;
+        for (index, held) in waiting.iter().enumerate() {
+            let outcome = match &held.body {
+                Body::Record(_) if Some(index) != newest => Ok(()),
+                Body::Record(bytes) => self
+                    .replaced(source, &tenant, &item.key.entity, bytes)
+                    .await
+                    .map_err(Untold::Stop),
+                Body::Change(bytes) => self.changed(source, &tenant, &item.key.entity, bytes).await,
+            };
+            match outcome {
+                Ok(()) => taken.push(held.event),
+                Err(Untold::Stop(failed)) => {
+                    stopped = Some(failed);
+                    break;
+                }
+                Err(Untold::Pass(failed)) => {
+                    withheld = Some(graver(withheld.take(), failed));
+                }
+            }
+        }
+        let Some(failed) = stopped.or(withheld) else {
+            // The bodies are cleared with the item, so one whose worker dies here is applied again.
+            return Ok(());
+        };
+        inbox
+            .clear_bodies(&taken)
             .await
+            .map_err(|_unwritten| unreadable())?;
+        Err(failed)
+    }
+
+    /// Applies the whole record `bytes` hold.
+    async fn replaced(
+        &self,
+        source: &Source,
+        tenant: &Tenant,
+        entity: &str,
+        bytes: &[u8],
+    ) -> Result<(), Failed> {
+        let resolved: Value =
+            serde_json::from_slice(bytes).map_err(|_unread| refused("patient-unreadable"))?;
+        self.upsert_resolved(source, tenant, entity, &resolved)
+            .await
+    }
+
+    /// Sends the change `message`, an ITI-8 message of the face, to the index
+    /// and ensures the patient's one EHR.
+    async fn changed(
+        &self,
+        source: &Source,
+        tenant: &Tenant,
+        entity: &str,
+        message: &[u8],
+    ) -> Result<(), Untold> {
+        let about = std::str::from_utf8(message)
+            .ok()
+            .and_then(iti8::about)
+            .ok_or_else(|| refused("patient-unreadable"))?;
+        // NOTE: our own design; a domain taken out of the feed while a change waited has nowhere to
+        // go, and a change is no whole record for ITI-104.
+        let feed = self
+            .identity
+            .iti8()
+            .ok_or_else(|| refused("feed-not-configured"))?;
+        let local = local_of(tenant, entity)?;
+        let place = self.reserve().await?;
+        let sent = feed.send(message).await;
+        if let Err(error) = &sent {
+            tracing::warn!(source = %source.name, death = about.death, error = %ferrohealth_server::run::chain(error), "the patient index did not take an ITI-8 message");
+        }
+        self.fed(place, feed, tenant, entity, (&about, sent.is_ok()))
+            .await?;
+        sent.map_err(|error| untaken(&error, &about))?;
+        if let Some(survivor) = about.merged_into {
+            let survivor = local_of(tenant, &survivor)?;
+            self.identity.merged([&local, &survivor]).await;
+            return Ok(());
+        }
+        Ok(self.ensure_ehr(&local).await?)
+    }
+
+    /// Records the ITI-8 message about the patient `entity` of `tenant`.
+    async fn fed(
+        &self,
+        place: Option<Box<dyn Reserved>>,
+        feed: &crate::identity_source::iti8::Feed,
+        tenant: &Tenant,
+        entity: &str,
+        (about, taken): (&iti8::About, bool),
+    ) -> Result<(), Failed> {
+        let Some(log) = self.access_log.as_ref() else {
+            return Ok(());
+        };
+        let exchange = crate::audit::inbound::fed_over_iti8(
+            &feed.address,
+            crate::audit::inbound::Patient {
+                system: &tenant.identifier_system,
+                value: entity,
+            },
+            about.merged_into.is_some(),
+            taken,
+        );
+        record(log, place, exchange).await
     }
 
     /// Creates or updates the `resolved` patient, or forwards the source's
@@ -305,11 +412,97 @@ impl Handler for Apply {
                 .iter()
                 .find(|tenant| tenant.name == item.key.tenant && tenant.enabled)
                 .ok_or_else(|| refused("tenant-unknown"))?;
+            // NOTE: ITI TF-2 §3.8.4.1.3: "a single Patient Identity Source per domain"; the write of such
+            // a source is refused, and this is one from before the domain was fed over ITI-8.
+            let fed = self.identity.iti8();
+            if fed.is_some_and(|feed| feed.domains.contains_key(&tenant.identifier_system)) {
+                return Err(refused("domain-fed-over-iti8"));
+            }
             match item.change {
                 Change::Upsert => self.upsert(source, tenant, &item.key.entity).await,
                 Change::Remove => self.deactivate(source, tenant, &item.key.entity).await,
             }
         })
+    }
+}
+
+/// The reason of a change that says whether the patient died and did not get
+/// into the index.
+pub const DEATH_WITHHELD: &str =
+    "a message about a death did not get into the patient index, so it does not know of it";
+
+/// Why a waiting change is not in the index yet.
+enum Untold {
+    /// Nothing goes on after it now: the index gives no answer, or another step
+    /// failed.
+    Stop(Failed),
+    /// The index did not take it. A change stands on its own, so it holds back
+    /// no later one.
+    Pass(Failed),
+}
+
+impl From<Failed> for Untold {
+    fn from(failed: Failed) -> Self {
+        Self::Stop(failed)
+    }
+}
+
+/// Returns the failure that stands for both: the one about a death, and one
+/// that is tried again when either is.
+fn graver(earlier: Option<Failed>, failed: Failed) -> Failed {
+    let Some(earlier) = earlier else {
+        return failed;
+    };
+    let again = [&earlier, &failed]
+        .iter()
+        .any(|held| held.failure == Failure::Transient);
+    let told = if failed.reason == DEATH_WITHHELD {
+        failed
+    } else {
+        earlier
+    };
+    Failed {
+        failure: if again {
+            Failure::Transient
+        } else {
+            Failure::Poisoned
+        },
+        ..told
+    }
+}
+
+/// Returns the failure of an inbox that could not be read or written.
+const fn unreadable() -> Failed {
+    Failed {
+        failure: Failure::Transient,
+        reason: Cow::Borrowed("event-body-unreadable"),
+    }
+}
+
+/// Returns how a message the index did not take fails the item.
+fn untaken(error: &Untaken, about: &iti8::About) -> Untold {
+    // NOTE: our own design; a merge names a survivor whose own registration may still be on its way,
+    // so its refusal is tried again as well.
+    let again = error.transient() || about.merged_into.is_some();
+    let answered = matches!(error, Untaken::Refused { .. } | Untaken::Rejected { .. });
+    let failed = Failed {
+        failure: if again {
+            Failure::Transient
+        } else {
+            Failure::Poisoned
+        },
+        reason: Cow::Borrowed(if about.death {
+            DEATH_WITHHELD
+        } else if answered {
+            "feed-refused"
+        } else {
+            "feed-unavailable"
+        }),
+    };
+    if answered {
+        Untold::Pass(failed)
+    } else {
+        Untold::Stop(failed)
     }
 }
 

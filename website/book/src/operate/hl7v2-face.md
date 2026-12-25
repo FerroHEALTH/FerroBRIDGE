@@ -271,11 +271,16 @@ the patient with the identity source and ensure its one EHR
   sender's [visits](#visits) are stored. Without them the message itself is
   still answered `AE`. With `[inbound]` off it is answered `AE` at PID-30 and
   listed as `death-not-registered`.
-- **Known gap:** a message that leaves a field out also takes its value away in
-  the patient index, although HL7 v2 calls it unchanged (v2.4 §2.7). An A08
-  without PID-29 and PID-30 removes a death stated before, and one without PID-7
-  or PID-8 the birth date or the sex. Let a sender always send all four
-  ([#3145](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3145)).
+- **What a message leaves out stays,** when the domain of its patient is fed over
+  ITI-8 ([`[identity_source.iti8]`](configuration.md#identity_sourceiti8)). HL7 v2
+  calls such a value unchanged (v2.4 §2.7). The bridge then hands on the change as
+  the sender wrote it, an empty field empty and `""` as a deletion, and the patient
+  index completes it. Every message goes, in the order it came.
+- **A domain that is not listed there loses it:** its patients go on as a whole
+  (ITI-104). An A08 without PID-29 and PID-30 then removes a death stated before,
+  and one without PID-7 or PID-8 the birth date or the sex. The bridge names each
+  such domain in its log at the start and on the Overview. List the domain, or let
+  the sender always send all four.
 - A40 and A47 store the source's merge statement: the prior identifier in
   MRG-1 is replaced by the identifier in PID-3, which reaches the identity
   source as a Resolve Duplicate. MRG-1 must name the same assigning
@@ -283,9 +288,12 @@ the patient with the identity source and ensure its one EHR
   first identifier of PID-3 must be in the source's `patient_domains`.
 - A [repeated message](#a-repeated-message) stores nothing again. Another
   message under the same MSH-10 is an event of its own. An event stamped
-  (EVN-2, or MSH-7 when EVN-2 has no time) before the one its patient already applied or waits on is
-  kept as superseded and changes nothing, so a death only it states is not handed
-  on (the same gap).
+  (EVN-2, or MSH-7 when EVN-2 has no time) before the one its patient already applied
+  or waits on is kept as superseded and changes nothing. Over ITI-8 it is handed on
+  as well, and the index keeps what only it states.
+- A message the patient index does not take over ITI-8 holds back no later one. It is
+  listed under **Failures**. One that speaks of a death stands there first, as
+  `death-not-in-index`, because the index does not know that the patient died.
 - The record is sealed under `[state.seal]` and cleared once applied, once
   an operator discards its parked item, or after
   `[inbound] parked_body_retention` in a park.

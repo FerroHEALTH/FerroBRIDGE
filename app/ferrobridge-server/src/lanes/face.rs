@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use anyhow::Context as _;
 use axum::Router;
 use ferrohealth_health::lifecycle::Lifecycle;
 use ferrohealth_server::section::ServerSection;
@@ -130,13 +131,16 @@ pub(super) async fn start(
             crate::inbound::store::InboxStore::new(store.pool().clone())
                 .with_seal(store.seal().cloned())
         }))
-        .with_registration_wait(lane.registration_wait);
-    if settings.inbound.is_some() {
-        tracing::warn!(
-            lane = "hl7v2",
-            gap = "https://github.com/FerroHEALTH/FerroBRIDGE/issues/3145",
-            "the patients of HL7 v2 senders reach the identity source as a whole (ITI-104): a message that leaves the birth date, the sex or the death out removes it there; a sender that always fills PID-7, PID-8, PID-29 and PID-30 is not affected"
+        .with_registration_wait(lane.registration_wait)
+        .with_iti8(
+            settings
+                .identity_source
+                .as_ref()
+                .and_then(|identity| identity.iti8().cloned())
+                .map(Arc::new),
         );
+    if settings.inbound.is_some() {
+        feeds(state).await?;
     }
     let plain = match lane.plain {
         Some(bind) => Some(hl7v2::plain::bind(bind, &face).await?),
@@ -207,5 +211,39 @@ pub(crate) async fn serve_with_face(
     http.context("serving HTTP")?;
     mllp.context("serving MLLP")?;
     plain.context("serving plain MLLP")?;
+    Ok(())
+}
+
+/// Says how each domain of the HL7 v2 senders is fed, and names every one a
+/// value can get lost in.
+///
+/// # Errors
+/// Returns an error when the sources cannot be read, and when one feeds whole
+/// records into a domain that is fed over ITI-8 (ITI TF-2 §3.8.4.1.3: "a single
+/// Patient Identity Source per domain").
+async fn feeds(state: &AppState) -> anyhow::Result<()> {
+    let Some(sources) = state.sources() else {
+        return Ok(());
+    };
+    let held = sources
+        .store()
+        .list()
+        .await
+        .context("reading the inbound sources")?;
+    for source in held.iter().filter(|source| source.enabled) {
+        if let Some(domain) = sources.contested(&source.parsed) {
+            anyhow::bail!(
+                "the source {} feeds {domain}, which [identity_source.iti8] feeds over ITI-8; a domain has one feed, so take it out of one of the two",
+                source.name
+            );
+        }
+    }
+    for domain in sources.uncovered_of(&held) {
+        tracing::warn!(
+            lane = "hl7v2",
+            domain,
+            "the patients of this domain reach the identity source as a whole (ITI-104): a message that leaves the birth date, the sex or the death out removes it there; name the domain in [identity_source.iti8] to keep it"
+        );
+    }
     Ok(())
 }

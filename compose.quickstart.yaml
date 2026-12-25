@@ -305,6 +305,19 @@ configs:
       name = "Example hospital record pseudonyms"
       consumer_client_ids = ["ferrobridge"]
 
+      # HL7 v2 from FerroBRIDGE alone, on this host.
+      [hl7v2]
+      enabled = true
+      listen = "127.0.0.1:2577"
+
+      [[hl7v2.senders]]
+      application = "FERROBRIDGE"
+      facility = "EXAMPLE"
+      domain = "urn:oid:2.999.1.1"
+
+      [terminology.endpoint]
+      url = "http://localhost:8083/r4"
+
   ferrobridge-toml:
     content: |
       [cdr.endpoint]
@@ -332,6 +345,19 @@ configs:
       client_id = "ferrobridge"
       client_secret = "quickstart"
       scope = "system/Patient.cruds"
+
+      # The patients of the HL7 v2 messages go to FerroPIX as the changes they are
+      # (ITI-8), so what a message leaves out stays. Without TLS, since FerroPIX is
+      # on this host.
+      [identity_source.iti8]
+      address = "127.0.0.1:2577"
+      receiving_application = "FERROPIX"
+      receiving_facility = "EXAMPLE"
+
+      [[identity_source.iti8.domains]]
+      system = "urn:oid:2.999.1.1"
+      sending_application = "FERROBRIDGE"
+      sending_facility = "EXAMPLE"
 
       [facade]
       enabled = true

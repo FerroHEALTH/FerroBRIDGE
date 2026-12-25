@@ -26,6 +26,7 @@ pub mod document;
 pub mod error;
 pub mod hl7v2;
 pub mod identity_source;
+pub mod iti8;
 pub(crate) mod resolve;
 pub mod section;
 

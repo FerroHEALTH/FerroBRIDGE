@@ -44,6 +44,7 @@ readonly BRIDGE=http://localhost:8090
 readonly PATIENT_SYSTEM=urn:oid:2.999.1.1
 readonly PATIENT_ID=DEMO-0001
 readonly SECOND_ID=DEMO-0002
+readonly DECEASED_ID=DEMO-0003
 readonly STAFF=https://login.hospital.example
 readonly PSEUDONYMS=urn:oid:2.999.30
 readonly CONDITION_PROFILE=http://hl7.eu/fhir/base/StructureDefinition/condition-eu-core
@@ -596,6 +597,30 @@ lane_merge_undone_results() {
   done
   record_holds_results "$(cat "$WORK/first.person")" "[5.4]" &&
     record_holds_results "$(cat "$WORK/second.person")" "[6.1, 7.2]"
+}
+
+# index_says FILTER: whether what FerroPIX holds of the deceased patient (ITI-78)
+# satisfies the jq filter.
+index_says() {
+  local bearer
+  bearer="$(token "$PIX" system/Patient.rs)" || return 1
+  [[ "$(call GET "$PIX/Patient?identifier=$PATIENT_SYSTEM%7C$DECEASED_ID" -H "Authorization: Bearer $bearer" \
+    -H 'Accept: application/fhir+json')" == 200 ]] &&
+    jq -e "[.entry[]?.resource | select(.resourceType == \"Patient\")] | length == 1 and (.[0] | $1)" "$WORK/answer" >/dev/null
+}
+
+# The hospital says that a patient died, and then corrects a name in a message
+# that says nothing of the death, the birth date or the sex: none of them is gone.
+lane_death() {
+  send death
+  eventually index_says '(.deceasedDateTime // "") | startswith("2026-12-06")' ||
+    { say "FerroPIX does not know that the patient died"; jq -c '[.entry[]?.resource | {deceasedDateTime, birthDate, gender}]' "$WORK/answer" || true; return 1; }
+  send death-corrected-name
+  eventually index_says 'any(.name[]; any(.given[]?; . == "Casper"))' ||
+    { say "FerroPIX does not hold the corrected name"; return 1; }
+  index_says '((.deceasedDateTime // "") | startswith("2026-12-06")) and .birthDate == "1948-03-22" and .gender == "male"' && return 0
+  say "  FerroPIX holds $(jq -c '[.entry[]?.resource | {deceasedDateTime, birthDate, gender}]' "$WORK/answer")"
+  return 1
 }
 
 # ---- running them -----------------------------------------------------------

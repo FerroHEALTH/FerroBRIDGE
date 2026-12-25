@@ -16,3 +16,4 @@ summary	-	the patient summary by the hospital's number, with that diagnosis and 
 merge	#3090, #3092	ADT^A40 in: results sent under both numbers, before and after the merge, are all found with the one person
 merge-undone	-	the merge undone in FerroPIX: each number is its own person again
 merge-undone-results	-	the merge undone in FerroPIX: the operator moves what came in meanwhile, and each person has their own results again
+death	-	ADT^A03 with a death, then an A08 that says nothing of it: FerroPIX still holds the death, the birth date and the sex

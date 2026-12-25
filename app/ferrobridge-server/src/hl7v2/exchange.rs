@@ -623,6 +623,15 @@ impl Face {
         for patient in &mut events {
             patient.event.stamp.clone_from(&recorded);
         }
+        if let Some(feed) = &self.iti8 {
+            events = events
+                .into_iter()
+                .map(|patient| match feed.domains.get(&patient.tenant) {
+                    Some(ends) => patient.over_iti8(message, &zones, ends),
+                    None => patient,
+                })
+                .collect();
+        }
         for patient in &events {
             if let Err(error) = inbox
                 .accept_with_body(

@@ -17,6 +17,8 @@ use ferrohealth_config::units::Duration;
 use ferrohealth_smart::config::endpoint::EndpointSection;
 use serde::{Deserialize, Serialize};
 
+use super::iti8::Iti8;
+
 /// The identity source.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -35,6 +37,10 @@ pub struct IdentitySource {
     /// The replica's cache of the pseudonyms the identity source answered,
     /// kept true by its PMIR feed; absent, every lookup asks the source.
     pub cache: Option<PseudonymCache>,
+    /// The feed of the patients of HL7 v2 senders over ITI-8, by domain;
+    /// absent, every patient is fed over ITI-104, where a value a message
+    /// leaves out is gone.
+    pub iti8: Option<Iti8>,
 }
 
 /// The `[identity_source.cache]` table.
@@ -77,6 +83,7 @@ impl Default for IdentitySource {
             pseudonym_domain: String::new(),
             source_domains: Vec::new(),
             cache: None,
+            iti8: None,
         }
     }
 }

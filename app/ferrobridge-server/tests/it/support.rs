@@ -72,8 +72,19 @@ pub(crate) fn identity_source_accepting(
     domain: &str,
     accepted: &[&str],
 ) -> Arc<ferrobridge_server::identity_source::IdentitySource> {
+    Arc::new(identity_source_of(base, domain, accepted))
+}
+
+/// Returns the identity source at `base` as [`identity_source_accepting`]
+/// does, to be configured further.
+pub(crate) fn identity_source_of(
+    base: &str,
+    domain: &str,
+    accepted: &[&str],
+) -> ferrobridge_server::identity_source::IdentitySource {
     let section = ferrobridge_server::config::section::identity_source::IdentitySource {
         cache: None,
+        iti8: None,
         endpoint: ferrohealth_smart::config::endpoint::EndpointSection {
             url: ferrohealth_secret::secret_url::SecretUrl::new(base),
             ..ferrohealth_smart::config::endpoint::EndpointSection::default()
@@ -81,10 +92,7 @@ pub(crate) fn identity_source_accepting(
         pseudonym_domain: String::from(domain),
         source_domains: accepted.iter().copied().map(String::from).collect(),
     };
-    Arc::new(
-        ferrobridge_server::config::identity_source::resolve(&section)
-            .expect("a legal identity source"),
-    )
+    ferrobridge_server::config::identity_source::resolve(&section).expect("a legal identity source")
 }
 
 /// Returns the subject link whose pseudonyms are in `namespace`, over an

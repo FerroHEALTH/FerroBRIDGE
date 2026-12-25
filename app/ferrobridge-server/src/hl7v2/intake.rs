@@ -22,12 +22,12 @@ use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Field, Message, Segment};
 use fhir_types::codec::{Object, Value};
 
-use crate::hl7v2::times;
+use crate::hl7v2::{iti8, times};
 use crate::identity::message::MessageKey;
 use crate::identity::subject::identifiers_of;
 use crate::identity_source::domains::Domains;
+use crate::inbound::body::Body;
 use crate::inbound::event::{Change, DedupeKey, Event};
-use crate::inbound::store::Body;
 use crate::sources::document::Tenant;
 
 /// The triggers whose `Patient` is stored as an upsert.
@@ -74,8 +74,40 @@ pub struct PatientEvent {
     pub tenant: String,
     /// The event.
     pub event: Event,
-    /// The record the worker applies.
+    /// What the worker applies.
     pub body: Body,
+    /// The identifiers of the patient, each a system and a value.
+    identifiers: Vec<(String, String)>,
+    /// The identifier value the source merged the patient into.
+    merged_into: Option<String>,
+}
+
+impl PatientEvent {
+    /// Returns this event of `message` as the change an index fed over ITI-8
+    /// completes, under the names `ends` of its domain's feed.
+    #[must_use]
+    pub fn over_iti8(self, message: &Message, zones: &Zones<'_>, ends: &iti8::Ends) -> Self {
+        let key = &self.event.dedupe_key;
+        let text = if let Some(survivor) = &self.merged_into {
+            let merged = (
+                self.tenant.as_str(),
+                self.event.entity.as_str(),
+                survivor.as_str(),
+            );
+            iti8::merge(message, zones, merged, ends, key)
+        } else {
+            let named: Vec<iti8::Named<'_>> = self
+                .identifiers
+                .iter()
+                .map(|(system, value)| (system.as_str(), value.as_str()))
+                .collect();
+            iti8::change(message, zones, &named, ends, key)
+        };
+        Self {
+            body: Body::Change(text.into_bytes()),
+            ..self
+        }
+    }
 }
 
 /// Why a patient trigger names no patient the intake can key, with the
@@ -144,6 +176,11 @@ pub fn events(
         },
         tenant,
         body: body_of(body),
+        identifiers: identifiers_of(body)
+            .into_iter()
+            .filter_map(|(system, value)| Some((system?.to_owned(), value.to_owned())))
+            .collect(),
+        merged_into: None,
     };
     match trigger {
         Trigger::Upsert | Trigger::Death => {
@@ -188,7 +225,10 @@ pub fn events(
                         return Err(MRG_1);
                     }
                     let merged = merge_statement(&system, value, &survivor);
-                    Ok(event(index, system, value.to_owned(), &merged))
+                    Ok(PatientEvent {
+                        merged_into: Some(survivor),
+                        ..event(index, system, value.to_owned(), &merged)
+                    })
                 })
                 .collect()
         }
@@ -361,5 +401,5 @@ fn merge_statement(system: &str, prior: &str, survivor: &str) -> Value {
     reason = "a codec Value has string keys and numbers read from JSON, so it always writes"
 )]
 fn body_of(patient: &Value) -> Body {
-    Body::new(serde_json::to_vec(patient).expect("a codec Value should write as JSON"))
+    Body::Record(serde_json::to_vec(patient).expect("a codec Value should write as JSON"))
 }

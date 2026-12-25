@@ -460,6 +460,32 @@ pub enum Error {
         #[source]
         source: std::io::Error,
     },
+    /// The address of the ITI-8 feed is no `host:port`.
+    #[error("{key} is `{value}`, which is no host:port")]
+    Iti8Address {
+        /// The key that holds it.
+        key: String,
+        /// The value it holds.
+        value: String,
+    },
+    /// The ITI-8 feed would leave this host without TLS.
+    #[error(
+        "{key} is another host, and a plain connection is for a loopback address alone; it needs [{needs}]"
+    )]
+    Iti8Plain {
+        /// The key that holds the address.
+        key: String,
+        /// The table it needs.
+        needs: String,
+    },
+    /// The name the index's certificate has to carry is no name.
+    #[error("{key} is `{value}`, which is no DNS name or IP address")]
+    Iti8Name {
+        /// The key that holds it.
+        key: String,
+        /// The value it holds.
+        value: String,
+    },
     /// The events lane's TLS configuration could not be built.
     #[error("[events] does not make a TLS configuration for the broker")]
     EventsTls {

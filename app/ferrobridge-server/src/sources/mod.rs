@@ -24,7 +24,7 @@
 pub mod document;
 pub mod store;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 
@@ -349,6 +349,8 @@ pub struct Sources {
     watch: Option<ferrohealth_secret::dir::Watch>,
     /// The maps and logical models a declared resolution renders through.
     structuremaps: Arc<crate::structuremap::Running>,
+    /// The identifier domains fed over ITI-8.
+    changes: BTreeSet<String>,
 }
 
 impl Sources {
@@ -394,6 +396,7 @@ impl Sources {
             secrets,
             watch: None,
             structuremaps: Arc::default(),
+            changes: BTreeSet::new(),
         }
     }
 
@@ -431,6 +434,32 @@ impl Sources {
         self.held.current().undomained()
     }
 
+    /// Returns the domains the enabled HL7 v2 sources feed over ITI-104, where a
+    /// value a message leaves out is gone, each once.
+    #[must_use]
+    pub fn uncovered(&self) -> BTreeSet<String> {
+        let current = self.held.current();
+        self.uncovered_of(current.by_id.values().map(Arc::as_ref))
+    }
+
+    /// Returns the domains of [`Self::uncovered`] among `sources`.
+    #[must_use]
+    pub fn uncovered_of<'s>(
+        &self,
+        sources: impl IntoIterator<Item = &'s Source>,
+    ) -> BTreeSet<String> {
+        let fed = sources
+            .into_iter()
+            .filter(|source| source.enabled)
+            .filter_map(|source| match &source.parsed {
+                Document::Mllp(mllp) => Some(mllp.domains()),
+                Document::Webhook(_) | Document::FhirSubscription(_) => None,
+            });
+        fed.flat_map(|domains| domains.accepted().to_vec())
+            .filter(|domain| !self.changes.contains(domain))
+            .collect()
+    }
+
     /// Whether a lookup may answer from the snapshot.
     fn trusted(&self) -> bool {
         self.listened.is_listening() && self.held.whole.load(Ordering::Acquire)
@@ -460,13 +489,41 @@ impl Sources {
         Ok(self.held.store.get(id).await?.map(Arc::new))
     }
 
+    /// Returns these sources with `domains` fed over ITI-8, so no source that
+    /// brings whole records may feed one of them.
+    #[must_use]
+    pub fn with_changes(self, domains: impl IntoIterator<Item = String>) -> Self {
+        Self {
+            changes: domains.into_iter().collect(),
+            ..self
+        }
+    }
+
+    /// Returns the first domain fed over ITI-8 that `document` would feed over
+    /// ITI-104 (ITI TF-2 §3.8.4.1.3: "a single Patient Identity Source per
+    /// domain").
+    #[must_use]
+    pub fn contested(&self, document: &Document) -> Option<String> {
+        if matches!(document, Document::Mllp(_)) {
+            return None;
+        }
+        let mut systems = document
+            .tenants()
+            .iter()
+            .map(|tenant| &tenant.identifier_system);
+        systems
+            .find(|system| self.changes.contains(*system))
+            .cloned()
+    }
+
     /// Reads `value` as a document of `kind`, every secret it names held by
     /// the `[secrets]` directory and the map of its resolution in the
     /// running mapping revision.
     ///
     /// # Errors
     /// Returns [`Invalid`] for a document of another shape, one that breaks
-    /// a rule of its kind, an MLLP source without patient domains, one naming a secret the directory does not hold,
+    /// a rule of its kind, an MLLP source without patient domains, another one
+    /// feeding a domain that is fed over ITI-8, one naming a secret the directory does not hold,
     /// or one whose resolution names a map the revision does not run.
     pub fn validate(&self, kind: Kind, value: &serde_json::Value) -> Result<Document, Invalid> {
         let document = Document::read(kind, value)?;
@@ -480,6 +537,11 @@ impl Sources {
         {
             return Err(Invalid(String::from(
                 "patient_domains names no identifier system, so no patient of the source would be taken",
+            )));
+        }
+        if let Some(domain) = self.contested(&document) {
+            return Err(Invalid(format!(
+                "a tenant feeds {domain}, which [identity_source.iti8] feeds over ITI-8, and a domain has one feed"
             )));
         }
         for name in document.secrets() {

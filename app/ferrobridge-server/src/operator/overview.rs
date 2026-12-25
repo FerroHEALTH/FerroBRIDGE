@@ -53,6 +53,8 @@ pub struct Sources {
     pub change_feed: Option<Arc<crate::change_feed::report::Report>>,
     /// The run history, when the bridge has a CDM database.
     pub etl_history: Option<Arc<crate::etl::history::Store>>,
+    /// The inbound sources, when the bridge keeps any.
+    pub inbound: Option<Arc<crate::sources::Sources>>,
 }
 
 /// `GET /operator/overview`.
@@ -72,6 +74,9 @@ async fn read(sources: &Sources) -> Result<Overview, Response> {
     let mut attention = connections_down(&readiness);
     let mut counted = Vec::new();
     let mut change_feed = None;
+    if let Some(inbound) = &sources.inbound {
+        attention.extend(inbound.uncovered().into_iter().map(losing));
+    }
     attention.extend(mapping_files(&state.diagnostics, snapshot.loaded()));
     if let Some(report) = &sources.change_feed {
         let events = report
@@ -183,6 +188,19 @@ fn connections_down(readiness: &Readiness) -> Vec<Attention> {
         .collect();
     items.sort_by_key(|item| item.state != AttentionState::Down);
     items
+}
+
+/// The item for the identifier domain `system`, whose patients reach the index
+/// as a whole, so what an HL7 v2 message leaves out is gone there.
+fn losing(system: String) -> Attention {
+    Attention {
+        kind: AttentionKind::PatientFeed,
+        state: AttentionState::LosesValues,
+        subject: system,
+        count: 1,
+        since: None,
+        resource: String::from("/operator/sources"),
+    }
 }
 
 /// An item for every mapping file with diagnostics: its errors when it has

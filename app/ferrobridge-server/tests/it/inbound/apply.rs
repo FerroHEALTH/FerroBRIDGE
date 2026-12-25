@@ -14,6 +14,7 @@ use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::cdr::ids::{EhrId, SubjectId, SubjectNamespace};
 use ferrobridge_server::identity::PersonId;
 use ferrobridge_server::identity::store::{MemoryStore, Store};
+use ferrobridge_server::identity_source::iti8::Feed;
 use ferrobridge_server::inbound::apply::{Apply, Resolve, Resolved, Step};
 use ferrobridge_server::inbound::event::Change;
 use ferrobridge_server::inbound::store::{Claimed, WorkKey};
@@ -27,7 +28,7 @@ use openehr_its::rest::generated::ehr::client::EhrGetBySubjectOutcome;
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
 use crate::facade::{EHR_ID, client};
-use crate::support::{PIX_PATH, identity_source_accepting, pseudonym_answer};
+use crate::support::{PIX_PATH, identity_source_accepting, identity_source_of, pseudonym_answer};
 
 /// The domain the stub identity source answers pseudonyms in.
 const DOMAIN: &str = "urn:oid:2.999.9";
@@ -39,14 +40,14 @@ const PSEUDONYM: &str = "synthetic-pseudonym-7";
 const TENANT: &str = "t1";
 
 /// The local identifier system of [`TENANT`].
-const LOCAL: &str = "urn:example:t1";
+pub(super) const LOCAL: &str = "urn:example:t1";
 
 /// The path the identity source's `Patient` type is fed at (ITI-104).
 const FEED_PATH: &str = "/pix/Patient";
 
 /// A source holding one synthetic patient with more than the feed carries.
 #[derive(Debug, Default)]
-struct Holding;
+pub(super) struct Holding;
 
 impl Resolve for Holding {
     fn patient<'a>(&'a self, _: &'a Source, _: &'a Tenant, entity: &'a str) -> Step<'a, Resolved> {
@@ -136,7 +137,7 @@ fn item(entity: &str, change: Change) -> Claimed {
 }
 
 /// The upstreams and the identity map one case runs against.
-struct Upstreams {
+pub(super) struct Upstreams {
     cdr: MockServer,
     store: Arc<MemoryStore>,
 }
@@ -145,7 +146,7 @@ impl Upstreams {
     /// Starts a CDR holding no EHR for the subject, creating [`EHR_ID`] on
     /// the first `POST /ehr`, and an identity source taking every feed and
     /// answering [`PSEUDONYM`].
-    async fn start() -> Self {
+    pub(super) async fn start() -> Self {
         Self::feeding(201).await
     }
 
@@ -177,8 +178,14 @@ impl Upstreams {
 
     /// Returns the handler over `resolve`.
     pub(crate) fn handler(&self, resolve: Arc<dyn Resolve>) -> Apply {
-        let identity =
-            identity_source_accepting(&format!("{}/pix", self.cdr.uri()), DOMAIN, &[LOCAL]);
+        self.over_iti8(resolve, None)
+    }
+
+    /// Returns the handler over `resolve`, whose identity source is fed over
+    /// ITI-8 as `feed` says.
+    pub(super) fn over_iti8(&self, resolve: Arc<dyn Resolve>, feed: Option<Feed>) -> Apply {
+        let base = format!("{}/pix", self.cdr.uri());
+        let identity = Arc::new(identity_source_of(&base, DOMAIN, &[LOCAL]).with_iti8(feed));
         let store: Arc<dyn Store> = crate::facade::handle(&self.store);
         Apply::new(resolve, identity, client(&self.cdr), store)
     }
@@ -189,7 +196,7 @@ impl Upstreams {
         clippy::disallowed_types,
         reason = "the test's fixtures and wire assertions are JSON"
     )]
-    async fn fed(&self) -> Result<Vec<(String, serde_json::Value)>, Box<dyn Error>> {
+    pub(super) async fn fed(&self) -> Result<Vec<(String, serde_json::Value)>, Box<dyn Error>> {
         self.cdr
             .received_requests()
             .await
@@ -206,7 +213,7 @@ impl Upstreams {
     }
 
     /// Returns how many requests of `method` reached `path`.
-    async fn count(&self, method: &str, path: &str) -> usize {
+    pub(super) async fn count(&self, method: &str, path: &str) -> usize {
         self.cdr
             .received_requests()
             .await
@@ -635,7 +642,7 @@ async fn an_hl7v2_merge_carried_in_its_event_reaches_the_identity_source_as_reso
                 ]),
                 stamp: Some(String::from("2026-11-25T10:00:00Z")),
             },
-            &ferrobridge_server::inbound::store::Body::new(statement.to_string().into_bytes()),
+            &ferrobridge_server::inbound::body::Body::Record(statement.to_string().into_bytes()),
         )
         .await?;
     let claimed = inbox

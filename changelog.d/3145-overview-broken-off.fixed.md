@@ -1,0 +1,1 @@
+- The Overview of the console opens again when an OMOP ETL run was broken off. The bridge and the console wrote that state in two ways (#3145).

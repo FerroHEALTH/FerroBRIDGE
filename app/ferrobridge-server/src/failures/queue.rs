@@ -162,7 +162,8 @@ impl Queue {
     }
 
     /// Returns the page `filter` selects, newest seen first, with the counts
-    /// of every lane.
+    /// of every lane. A patient whose death is not in the patient index
+    /// ([`super::DEATH_WITHHELD`]) stands before every other failure.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when a read fails or a row does not read.
@@ -180,7 +181,7 @@ impl Queue {
             listed!(),
             " WHERE ",
             selected!(),
-            " ORDER BY last_seen DESC, id DESC LIMIT $4 OFFSET $5"
+            " ORDER BY (reason_code = 'death-not-in-index') DESC, last_seen DESC, id DESC LIMIT $4 OFFSET $5"
         ))
         .bind(&states)
         .bind(lane)

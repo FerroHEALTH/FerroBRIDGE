@@ -531,6 +531,7 @@ pub(crate) fn mounted(
             traffic: Arc::clone(state.traffic()),
             change_feed: state.change_feed().cloned(),
             etl_history: state.etl_history().cloned(),
+            inbound: state.sources().cloned(),
         },
         smart,
         state.concept_maps().cloned(),

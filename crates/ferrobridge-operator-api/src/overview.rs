@@ -142,6 +142,8 @@ pub enum AttentionKind {
     Version,
     /// An upstream the bridge checks.
     Connection,
+    /// The feed of the patients of an identifier domain into the patient index.
+    PatientFeed,
 }
 
 /// The state of an item that needs the operator.
@@ -164,6 +166,8 @@ pub enum AttentionState {
     Degraded,
     /// An upstream that is down.
     Down,
+    /// A feed that loses what a message leaves out.
+    LosesValues,
 }
 
 /// One item that needs the operator.

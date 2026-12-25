@@ -3021,6 +3021,16 @@ discards its park, and once it has been parked past
 `[inbound] parked_body_retention` (GDPR Art 5(1)(c) and (e)); an event
 carrying a body whose stamp is older than the one its patient applied or
 waits on is stored as superseded, with no body, and moves no item.
+An event of a domain that `[identity_source.iti8]` lists carries a change: the
+ITI-8 message itself (IHE ITI TF-2 §3.8), with the PID fields as the sender wrote
+them. HL7 v2.4 §2.7 has an omitted value unchanged, so no change takes the place of
+another and none is superseded. The worker sends every one that waits, in the order
+they came; a lock per patient makes the event ids sort as they commit. A message
+the index answers `AE` or `AR` holds back no later one, since each stands on its
+own, and an index that gives no answer keeps them all waiting. The index orders them
+by EVN-2, which always has a zone. A death that did not get in is
+`death-not-in-index`, first in the failures queue. The bridge keeps nothing of the
+patient once the index has it (#3145).
 An A03 enters the intake when PID-29 or PID-30 says anything of a death. The face
 answers `AA` only after the store commits and `AE` when it cannot, so the
 sender sends the message again. The trigger set and the storage rule are

@@ -1,0 +1,2 @@
+- The patients of HL7 v2 senders can go to the patient index over HL7 v2 itself (IHE ITI-8), so a death, a birth date or a sex that a later message leaves out stays there. List each identifier domain in `[identity_source.iti8]`; the connection is mutual TLS (#3145).
+- A message about a death that the patient index does not take stands first under Failures, as `death-not-in-index` (#3145).

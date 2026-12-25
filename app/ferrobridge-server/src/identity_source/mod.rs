@@ -18,6 +18,7 @@ pub mod cache;
 pub mod demographics;
 pub mod domains;
 pub mod feed;
+pub mod iti8;
 pub mod subscription;
 
 use std::sync::Arc;
@@ -57,6 +58,8 @@ pub struct IdentitySource {
     cache: Option<PseudonymCache>,
     /// What `[identity_source.cache]` configures, when it is present.
     cache_settings: Option<CacheSettings>,
+    /// The feed over ITI-8, for the domains it names.
+    iti8: Option<Arc<iti8::Feed>>,
 }
 
 /// What `[identity_source.cache]` resolves to.
@@ -148,6 +151,7 @@ impl std::fmt::Debug for IdentitySource {
             .field("timeout", &self.timeout)
             .field("cache", &self.cache.is_some())
             .field("cache_settings", &self.cache_settings)
+            .field("iti8", &self.iti8)
             .finish()
     }
 }
@@ -272,6 +276,7 @@ impl IdentitySource {
             timeout,
             cache: None,
             cache_settings: None,
+            iti8: None,
         }
     }
 
@@ -289,6 +294,22 @@ impl IdentitySource {
     #[must_use]
     pub const fn cache_settings(&self) -> Option<&CacheSettings> {
         self.cache_settings.as_ref()
+    }
+
+    /// Returns this identity source fed over ITI-8 for the domains `feed` names,
+    /// `None` feeding every domain over ITI-104.
+    #[must_use]
+    pub fn with_iti8(self, feed: Option<iti8::Feed>) -> Self {
+        Self {
+            iti8: feed.map(Arc::new),
+            ..self
+        }
+    }
+
+    /// Returns the feed over ITI-8, when one is configured.
+    #[must_use]
+    pub fn iti8(&self) -> Option<&iti8::Feed> {
+        self.iti8.as_deref()
     }
 
     /// Returns this identity source answering through `cache`.
@@ -362,16 +383,21 @@ impl IdentitySource {
                 self.timeout,
             )
             .await?;
+        self.merged([subsumed, survivor]).await;
+        Ok(())
+    }
+
+    /// Forgets the pseudonyms of `identifiers`, which the identity source was
+    /// just told to merge.
+    pub async fn merged(&self, identifiers: [&SourceIdentifier; 2]) {
         if let Some(cache) = &self.cache {
-            let named = [subsumed, survivor]
-                .map(|source| (source.system(), source.value().expose_secret()));
+            let named = identifiers.map(|source| (source.system(), source.value().expose_secret()));
             // NOTE: no specification governs this: our own design; the identity source's own
             // ITI-93 announcement of the merge forgets them on every replica as well.
             if let Err(error) = cache.forget(named).await {
                 tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a merge was forgotten on this replica and could not be announced to the others");
             }
         }
-        Ok(())
     }
 
     /// Returns the domain every EHR subject is a pseudonym in.
