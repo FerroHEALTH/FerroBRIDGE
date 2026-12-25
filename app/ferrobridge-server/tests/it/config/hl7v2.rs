@@ -384,7 +384,7 @@ fn an_unknown_hl7v2_key_refuses_to_boot() {
 fn the_face_runs_its_shipped_sets_until_the_site_names_a_mapping()
 -> Result<(), Box<dyn std::error::Error>> {
     for (mappings, sets) in [
-        ("", &["hl7v2-laboratory"][..]),
+        ("", &["hl7v2-document", "hl7v2-laboratory"][..]),
         ("\n[mappings]\nshipped = [\"annex-x\"]\n", &["annex-x"][..]),
         (
             "\n[mappings]\ndirectory = \"/srv/mappings\"\ntemplates = \"/srv/templates\"\n",

@@ -662,6 +662,7 @@ their files and their templates itself, so a set needs no path:
 | `eps` | the HL7 Europe Patient Summary |
 | `euvac` | the MyHealth@EU vaccination history |
 | `hdr` | the HL7 Europe Hospital Discharge Report |
+| `hl7v2-document` | [documents over HL7 v2](../evaluate/hl7v2-document-mapping.md) |
 | `hl7v2-laboratory` | [laboratory results over HL7 v2](../evaluate/hl7v2-laboratory-mapping.md) |
 | `imaging` | the HL7 Europe Imaging Report |
 | `laboratory` | the HL7 Europe Laboratory Report |
@@ -675,7 +676,7 @@ directory = "/etc/ferrobridge/mappings"
 ```
 
 With `[hl7v2]` on and neither `shipped` nor `directory` named, the `hl7v2-` sets run.
-Name `hl7v2-laboratory` yourself when you name anything else.
+Name the ones you want yourself when you name anything else.
 
 `annex-x` serves patients, professionals, related persons and organisations
 only with `[cdr] demographic` on. Leave it off when FerroPIX, or another

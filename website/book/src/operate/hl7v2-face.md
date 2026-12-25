@@ -83,7 +83,7 @@ read and committed. Its document:
 | `routes` | none, at least one | Each sender: `sending_application` (MSH-3) and `sending_facility` (MSH-4), each a namespace id (HD.1) or `^<universal id>^<type>` (HD.2 and HD.3), bound to the `certificate_subject` its client certificate carries in its subject alternative name, to `source_cidrs` (networks in CIDR notation) for a device on the plain listener, or to both, in which case a connection must prove both. A sender is routed by one source at a time; a facility a composition names is one of the routes' facilities |
 | `origin` | `clinician` | `device` for an analyser feed with no human, whose results commit as acts of the device |
 | `device_identifier_issuer` | none | The namespace of the device identifiers, one of the CDR client's `device_identifier_issuers`; named with `origin = "device"` and only then |
-| `profiles` | `{}` | Each R4 resource type to the profile a resource of that type claims in `meta.profile` when the guide's maps wrote none. Empty, the resources go to the [shipped HL7 v2 sets](#what-a-site-needs-before-a-result-is-stored) this bridge runs |
+| `profiles` | `{}` | Each R4 resource type to the profile a resource of that type claims in `meta.profile` when the guide's maps wrote none. Empty, the resources go to the [shipped HL7 v2 sets](#what-a-site-needs-before-a-message-is-stored) this bridge runs |
 | `patient_domains` | none, at least one | The identifier systems the senders' patients are numbered in, each an absolute URI, in the order a patient's identifiers are chosen by. They count for this source alone |
 | `unmapped_entries` | `skip_and_count` | What an entry no program maps does: `skip_and_count` commits the others, `refuse` refuses the message |
 | `ehr_policy` | the facade's | `existing` or `create_on_first_write`, for the source's messages |
@@ -766,28 +766,34 @@ acknowledged, and the connection closes, within the same
   connection, or for a plain device to the network address it connects
   from; the sending application (MSH-3) is not checked.
 
-## What a site needs before a result is stored
+## What a site needs before a message is stored
 
-A laboratory result (ORU^R01) is stored with no mapping of your own. The shipped set
-[`hl7v2-laboratory`](../evaluate/hl7v2-laboratory-mapping.md) runs when `[hl7v2]` is
-on and `[mappings]` names no set and no directory:
+These messages are stored with no mapping of your own. Their shipped sets run when
+`[hl7v2]` is on and `[mappings]` names no set and no directory:
+
+| Message | Set |
+|---|---|
+| A laboratory result (ORU^R01) | [`hl7v2-laboratory`](../evaluate/hl7v2-laboratory-mapping.md) |
+| A new document (MDM^T02) | [`hl7v2-document`](../evaluate/hl7v2-document-mapping.md) |
+
 
 1. Connect the CDR, the patient index and the terminology server, and turn the
    facade and the inbound intake on.
-2. Get the template of the set into the CDR: set `[mappings] store_templates = true`,
-   or let the administrator of the CDR load the file that
-   `ferrobridge mapping templates --directory templates hl7v2-laboratory` writes.
+2. Get the templates of the sets into the CDR: set `[mappings] store_templates = true`,
+   or let the administrator of the CDR load the files that
+   `ferrobridge mapping templates --directory templates hl7v2-document hl7v2-laboratory`
+   writes.
 3. Load the [value maps](#loading-the-value-maps).
 4. Add the [sender](#the-senders) and leave its `profiles` empty.
 5. Send a message through the dry run (`POST /operator/hl7v2/transform`) and read
    the Bundle.
 
-While the CDR lacks the template, a result is answered `AR` and nothing of it is
+While the CDR lacks a template, a message that needs it is answered `AR` and nothing of it is
 stored
 ([the shipped sets](configuration.md#mappings)).
 
 When `[mappings]` names something, only what it names runs, so list
-`hl7v2-laboratory` beside your other sets.
+these sets beside your others.
 
 For other content, or in place of the shipped set, write a FHIRconnect context for
 the resources you need over a template of yours, name its directory in `[mappings]
