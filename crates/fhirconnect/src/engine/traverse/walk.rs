@@ -196,6 +196,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// `targetRoot` that is the `with` path filters the instances and one
     /// pointing elsewhere answers the same for all of them, which is the plain
     /// true or false `Conditions.adoc` §targetRoot asks for.
+    /// Such a target may repeat, and every instance of it the input does not fix
+    /// is asked, as going into openEHR.
     pub(super) fn openehr_holds(
         &self,
         name: &str,
@@ -226,33 +228,34 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     source: Box::new(ConditionError::WrongSide),
                 });
             };
-            let positions = self.bound_positions(target, instance);
-            let read = self
-                .read_target(composition, target, &positions)
-                .map_err(|source| EngineError::Template {
-                    mapping: String::from(name),
-                    node: String::from(target.node().aql_path().as_str()),
-                    source: Box::new(source),
-                })?;
-            let Some(value) = read else {
-                continue;
-            };
-            let elements = Self::bound_elements(target, instance);
-            let Some(at_tail) = attribute_at(&value, target, &elements) else {
-                continue;
-            };
-            let at_tail = if target.tail().segments.is_empty() {
-                text_of(at_tail)
-            } else {
-                at_tail
-            };
-            read_at.push(unread::instance_of(target.node().flat_id(), &positions));
-            found.present = found.present.saturating_add(1);
-            found
-                .types
-                .push(held_class(at_tail, target.node().rm_type()));
-            if let Some(text) = scalar(at_tail) {
-                found.values.push(text);
+            for positions in self.node_instances(name, target, instance)? {
+                let read = self
+                    .read_target(composition, target, &positions)
+                    .map_err(|source| EngineError::Template {
+                        mapping: String::from(name),
+                        node: String::from(target.node().aql_path().as_str()),
+                        source: Box::new(source),
+                    })?;
+                let Some(value) = read else {
+                    continue;
+                };
+                let elements = Self::bound_elements(target, instance);
+                let Some(at_tail) = attribute_at(&value, target, &elements) else {
+                    continue;
+                };
+                let at_tail = if target.tail().segments.is_empty() {
+                    text_of(at_tail)
+                } else {
+                    at_tail
+                };
+                read_at.push(unread::instance_of(target.node().flat_id(), &positions));
+                found.present = found.present.saturating_add(1);
+                found
+                    .types
+                    .push(held_class(at_tail, target.node().rm_type()));
+                if let Some(text) = scalar(at_tail) {
+                    found.values.push(text);
+                }
             }
         }
         Ok((condition::decide(gate, &found), read_at))

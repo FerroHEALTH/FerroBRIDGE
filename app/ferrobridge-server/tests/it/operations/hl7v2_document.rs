@@ -200,10 +200,16 @@ fn a_document_has_its_number_and_its_times() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The documents that come back as FHIR of the one `content` and `more` make,
-/// none when the set keeps it in the record alone.
+/// The documents that come back as FHIR of the one `content` and `more` make.
 fn read_back(content: &Value, more: Value) -> Result<Vec<Value>, Box<dyn Error>> {
     read_out(&stored(&bundle(content, more))?)
+}
+
+/// A comment of the report that holds `text`.
+fn comment(text: &str) -> Value {
+    json!({"_type": "ELEMENT", "archetype_node_id": "at0007",
+        "name": {"_type": "DV_TEXT", "value": "Comment"},
+        "value": {"_type": "DV_TEXT", "value": text}})
 }
 
 /// The documents that come back as FHIR of the stored `composition`.
@@ -295,8 +301,12 @@ fn a_letter_that_is_not_signed_never_comes_back_as_final() -> Result<(), Box<dyn
 #[test]
 fn a_document_that_is_withdrawn_from_care_stays_in_the_record() -> Result<(), Box<dyn Error>> {
     for code in ["UN", "CA", "OB"] {
-        let read = read_back(&letter(), json!({"_status": sent("0273", code)}))?;
-        assert!(read.is_empty(), "{code}: {read:?}");
+        let read = read_back(&letter(), json!({"_status": sent("0273", code)}));
+        let refused = match read {
+            Ok(read) => return Err(format!("{code} goes out: {read:?}").into()),
+            Err(refused) => refused.to_string(),
+        };
+        assert!(refused.contains("does not apply"), "{code}: {refused}");
     }
     Ok(())
 }
@@ -341,12 +351,23 @@ fn a_document_without_a_time_never_gives_out_the_time_of_receipt() -> Result<(),
     for name in ["date", "context"] {
         document.remove(name);
     }
-    let composition = stored(&sent)?;
+    let mut composition = stored(&sent)?;
     let context = &composition["context"]["other_context"];
     assert!(
         text(context, "at0007", "/value/value")?.contains("names no time"),
         "the record says so: {context}"
     );
+    let read = read_out(&composition)?;
+    let [one] = read.as_slice() else {
+        return Err(format!("{} documents, not one", read.len()).into());
+    };
+    assert_eq!(None, one.pointer("/context/period"), "{one}");
+    // The comment of another application may stand before the one that says so.
+    composition
+        .pointer_mut("/context/other_context/items")
+        .and_then(Value::as_array_mut)
+        .ok_or("the context has items")?
+        .insert(0, comment("Seen by the secretary."));
     let read = read_out(&composition)?;
     let [one] = read.as_slice() else {
         return Err(format!("{} documents, not one", read.len()).into());
@@ -363,9 +384,7 @@ fn a_comment_of_another_application_leaves_the_time_of_a_document_alone()
         .pointer_mut("/context/other_context/items")
         .and_then(Value::as_array_mut)
         .ok_or("the context has items")?
-        .push(json!({"_type": "ELEMENT", "archetype_node_id": "at0007",
-            "name": {"_type": "DV_TEXT", "value": "Comment"},
-            "value": {"_type": "DV_TEXT", "value": "Seen by the secretary."}}));
+        .push(comment("Seen by the secretary."));
     let read = read_out(&composition)?;
     let [one] = read.as_slice() else {
         return Err(format!("{} documents, not one", read.len()).into());

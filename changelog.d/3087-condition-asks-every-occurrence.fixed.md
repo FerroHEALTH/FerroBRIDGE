@@ -1,0 +1,1 @@
+- A condition of a mapping that looks at a repeating element asks every occurrence of it on the way out of openEHR, as on the way in. It asked the first one alone.

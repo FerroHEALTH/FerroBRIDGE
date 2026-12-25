@@ -36,13 +36,20 @@ const OBSERVATION: &str = "/content[openEHR-EHR-OBSERVATION.ferrobridge_reading.
 /// The context under test.
 const CONTEXT: &str = "ferrobridge_condition_outside";
 
-/// Builds a composition of two events, each with an amount, and a protocol
-/// batch naming one lot.
+/// The context whose condition asks for one lot of several.
+const EVERY: &str = "ferrobridge_condition_every";
+
+/// Builds a composition of `events` events, two at most, each with an amount,
+/// and one protocol batch that names `lots`.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn two_events(index: &WebTemplateIndex) -> Result<CanonicalComposition, Box<dyn Error>> {
+fn reading(
+    index: &WebTemplateIndex,
+    events: usize,
+    lots: &[&str],
+) -> Result<CanonicalComposition, Box<dyn Error>> {
     let event = |instance: u32| RmPosition::new(instance).map(|position| vec![position]);
     let mut values = vec![
         NodeValue::new(
@@ -52,19 +59,26 @@ fn two_events(index: &WebTemplateIndex) -> Result<CanonicalComposition, Box<dyn 
         .with_datum("name"),
         NodeValue::new(index.node(&AqlPath::new("/language"))?, "en".into()).with_datum("code"),
         NodeValue::new(index.node(&AqlPath::new("/territory"))?, "NL".into()).with_datum("code"),
-        NodeValue::new(
-            index.node(&AqlPath::new(format!(
-                "{OBSERVATION}/protocol[at0005]/items[at0009]/items[at0010]/value"
-            )))?,
-            serde_json::json!({"_type": "DV_TEXT", "value": "Synthetic lot A"}),
-        )
-        .with_occurrences(vec![RmPosition::new(1)?, RmPosition::new(1)?])
-        .with_datum("raw"),
     ];
+    for (place, lot) in (1_u32..).zip(lots) {
+        values.push(
+            NodeValue::new(
+                index.node(&AqlPath::new(format!(
+                    "{OBSERVATION}/protocol[at0005]/items[at0009]/items[at0010]/value"
+                )))?,
+                serde_json::json!({"_type": "DV_TEXT", "value": lot}),
+            )
+            .with_occurrences(vec![RmPosition::new(1)?, RmPosition::new(place)?])
+            .with_datum("raw"),
+        );
+    }
     for (instance, (time, amount)) in [
         (1, ("2026-09-12T06:00:00+02:00", 12)),
         (2, ("2026-09-12T07:00:00+02:00", 13)),
-    ] {
+    ]
+    .into_iter()
+    .take(events)
+    {
         values.push(
             NodeValue::new(
                 index.node(&AqlPath::new(format!(
@@ -106,7 +120,7 @@ fn a_condition_outside_a_repeating_anchor_holds_for_every_event() -> Result<(), 
     // batch the composition holds and its amount is mapped too.
     let index = protocol_template()?;
     let program = compiled_models(CONTEXT, &[CONTEXT], &index, &StaticMappingCodes::default())?;
-    let built = two_events(&index)?;
+    let built = reading(&index, 2, &["Synthetic lot A"])?;
     let outbound = to_fhir(
         &program,
         &SCHEMAS,
@@ -128,5 +142,34 @@ fn a_condition_outside_a_repeating_anchor_holds_for_every_event() -> Result<(), 
         amount_of(second).is_some(),
         "the second event's amount is mapped: {second:?}"
     );
+    Ok(())
+}
+
+#[test]
+fn a_condition_asks_every_occurrence_it_points_at() -> Result<(), Box<dyn Error>> {
+    // Conditions.adoc §targetRoot: a target that is not the `with` path answers
+    // true or false for the mapping, over all the path finds.
+    let index = protocol_template()?;
+    let program = compiled_models(EVERY, &[EVERY], &index, &StaticMappingCodes::default())?;
+    for (lots, mapped) in [
+        (&["Synthetic lot B"][..], true),
+        (&["Synthetic lot A", "Synthetic lot B"], true),
+        (&["Synthetic lot A", "Synthetic lot C"], false),
+    ] {
+        let outbound = to_fhir(
+            &program,
+            &SCHEMAS,
+            &index,
+            &reading(&index, 1, lots)?,
+            &Seams::default(),
+            &CallContext::new(),
+        )?;
+        assert_eq!(
+            mapped,
+            amount_of(outbound.value()).is_some(),
+            "{lots:?}: {:?}",
+            outbound.value()
+        );
+    }
     Ok(())
 }
