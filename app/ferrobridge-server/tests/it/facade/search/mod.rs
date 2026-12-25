@@ -149,12 +149,19 @@ fn is_count(request: &wiremock::Request) -> bool {
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 pub(super) async fn mount_rows(cdr: &MockServer, rows: &[serde_json::Value]) {
+    rows_mock(rows).mount(cdr).await;
+}
+
+/// Returns the answer of every row query with `rows`, unmounted.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn rows_mock(rows: &[serde_json::Value]) -> Mock {
     Mock::given(matchers::method("POST"))
         .and(matchers::path(AQL))
         .and(|request: &wiremock::Request| !is_count(request))
         .respond_with(ResponseTemplate::new(200).set_body_json(result_set(rows)))
-        .mount(cdr)
-        .await;
 }
 
 /// Answers every count query over `compositions` as a CDR evaluates it.

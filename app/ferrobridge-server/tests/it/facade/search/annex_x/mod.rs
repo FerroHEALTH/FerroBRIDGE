@@ -326,6 +326,7 @@ struct Group {
     searches: &'static [&'static str],
 }
 
+mod admitted;
 mod another;
 mod consent;
 mod directive;

@@ -416,7 +416,9 @@ async fn the_mandate_is_the_rule_the_directive_rests_on() -> Result<(), Box<dyn 
 #[tokio::test]
 async fn a_write_that_would_lose_its_kind_or_a_rule_is_refused() -> Result<(), Box<dyn Error>> {
     let harness = annex_x().await?;
-    let sent = group_named("EHDSAdvanceDirective")?.resource;
+    let group = group_named("EHDSAdvanceDirective")?;
+    let mut sent = group.resource;
+    sent["meta"] = json!({ "profile": [group.profile] });
     let mut kinds = sent.clone();
     kinds["category"]
         .as_array_mut()

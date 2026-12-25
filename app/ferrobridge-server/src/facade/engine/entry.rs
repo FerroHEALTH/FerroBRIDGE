@@ -22,6 +22,7 @@
 )]
 
 use fhirconnect::engine::traverse::error::EngineError;
+use fhirconnect::engine::traverse::occurrence::StartOccurrence;
 use fhirconnect::engine::traverse::occurrence::occurrences;
 use fhirconnect::resolve::program::Program;
 use openehr_mapping_core::composition::CanonicalComposition;
@@ -44,6 +45,8 @@ pub struct Entry {
     root: usize,
     /// Whether the entry is about the patient.
     about_patient: bool,
+    /// Whether the condition of the program's context holds at the entry.
+    admitted: bool,
 }
 
 /// Why the entries of a composition cannot be named.
@@ -74,6 +77,14 @@ impl Entry {
     #[must_use]
     pub const fn is_about_patient(&self) -> bool {
         self.about_patient
+    }
+
+    /// Whether the condition of the program's context holds at the entry
+    /// ([`StartOccurrence::is_admitted`]); one it does not hold at is no
+    /// resource of the context.
+    #[must_use]
+    pub const fn is_admitted(&self) -> bool {
+        self.admitted
     }
 
     /// Returns the path the identity map keys the entry by, the entry path
@@ -198,7 +209,13 @@ pub fn entries_of(
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
 ) -> Result<Vec<Entry>, EntryError> {
-    let found = occurrences(program, index, composition).map_err(EntryError::Engine)?;
+    let found = occurrences(
+        program,
+        &fhir_types::r4::schema::SCHEMAS,
+        index,
+        composition,
+    )
+    .map_err(EntryError::Engine)?;
     Ok(found
         .iter()
         .zip(1_usize..)
@@ -214,6 +231,7 @@ pub fn entries_of(
             ordinal,
             root: occurrence.root(),
             about_patient: occurrence.is_about_patient(),
+            admitted: occurrence.is_admitted(),
         })
         .collect())
 }
