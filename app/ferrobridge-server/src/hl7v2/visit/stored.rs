@@ -90,6 +90,29 @@ impl Held {
             template_id: binding.template_id.clone(),
         })
     }
+
+    /// Refuses a composition that is not in `own`, the EHR of the message's
+    /// patient.
+    fn of_patient(&self, own: Result<Option<EhrId>, Refused>) -> Result<(), Fault> {
+        if own.map_err(Fault::Record)?.as_ref() == Some(&self.ehr_id) {
+            Ok(())
+        } else {
+            Err(Fault::OtherPatient)
+        }
+    }
+}
+
+/// What a message does to the composition of its visit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    /// It is stored for the first time.
+    Opened,
+    /// It takes a new version.
+    Changed,
+    /// It is deleted.
+    Withdrawn,
+    /// It stays as it is, or there is none.
+    Unchanged,
 }
 
 /// A visit's composition withdrawn on its own.
@@ -156,17 +179,11 @@ impl Due {
         let Some(held) = &self.withdrawn else {
             return Ok(None);
         };
-        let patient = resource(bundle, "Patient").map(|(_, patient)| patient);
-        let own = match patient {
-            Some(patient) => ingest
-                .ehr_of_patient(patient)
-                .await
-                .map_err(Fault::Record)?,
-            None => None,
+        let own = match resource(bundle, "Patient") {
+            Some((_, patient)) => ingest.ehr_of_patient(patient).await,
+            None => Ok(None),
         };
-        if own.as_ref() != Some(&held.ehr_id) {
-            return Err(Fault::OtherPatient);
-        }
+        held.of_patient(own)?;
         let withdrawn = ingest
             .withdraw(&held.ehr_id, std::slice::from_ref(&held.container))
             .await
@@ -176,6 +193,37 @@ impl Due {
             template_id: held.template_id.clone(),
             withdrawn,
         }))
+    }
+
+    /// Checks for a trial what [`Due::alone`] checks before it withdraws the
+    /// visit's composition, and writes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Fault`] when the visit is another patient's, and when the
+    /// record cannot be read.
+    pub async fn try_alone(&self, ingest: &Ingest<'_>, bundle: &Value) -> Result<(), Fault> {
+        let Some(held) = &self.withdrawn else {
+            return Ok(());
+        };
+        held.of_patient(match resource(bundle, "Patient") {
+            Some((_, patient)) => ingest.known_ehr(patient).await,
+            None => Ok(None),
+        })
+    }
+
+    /// Returns what the visit's composition becomes.
+    #[must_use]
+    pub const fn change(&self) -> Change {
+        if self.opened.is_some() {
+            Change::Opened
+        } else if self.update.is_some() {
+            Change::Changed
+        } else if self.withdrawn.is_some() {
+            Change::Withdrawn
+        } else {
+            Change::Unchanged
+        }
     }
 
     /// Remembers the visit as the record now holds it, `ingested` being what
