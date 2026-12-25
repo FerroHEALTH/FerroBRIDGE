@@ -20,11 +20,15 @@ use super::laboratory::to_fhir_in;
 
 /// The Observations of the report `results` make, stored and read back.
 fn read_back(results: &[Value]) -> Result<Vec<Value>, Box<dyn Error>> {
-    let composition = stored(&bundle(results, json!({}), &[]))?;
+    observations_of(&stored(&bundle(results, json!({}), &[]))?)
+}
+
+/// The Observations a FHIR read of the report `composition` gives.
+pub(crate) fn observations_of(composition: &Value) -> Result<Vec<Value>, Box<dyn Error>> {
     let answer = to_fhir_in(
         (PROJECT, TEMPLATES, "ferrobridge_laboratory_report.opt"),
         "ferrobridge_hl7v2_laboratory.context",
-        &composition,
+        composition,
     )?
     .map_err(|error| ferrohealth_server::run::chain(&error))?;
     let answer =

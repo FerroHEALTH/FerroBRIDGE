@@ -31,6 +31,7 @@ mod support;
 mod tables;
 mod text_values;
 mod tls;
+mod tls_sender;
 mod untranslated;
 mod wire;
 mod write;

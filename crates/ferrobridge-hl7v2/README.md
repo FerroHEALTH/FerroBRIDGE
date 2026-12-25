@@ -38,7 +38,10 @@ you use; the range is the same caret range.
   connection to close once its answer is written.
   `send` is the other side: it connects within a connect timeout, writes one
   frame and returns the reply frame within a reply timeout, with a typed error
-  for each way the exchange fails.
+  for each way the exchange fails. `send_tls` does the same over TLS: it shows a
+  client certificate, and sends nothing before the peer's certificate and name are
+  accepted. `tls::connector` builds it, over the crypto provider and the protocol
+  versions the caller names.
 - `decode`: the character set MSH-18 names (HL7 table 0211): ASCII, ISO 8859
   parts 1 to 9 and 15, and UTF-8, with a per-connection default for an empty
   MSH-18. A byte outside the declared set is refused, never replaced.

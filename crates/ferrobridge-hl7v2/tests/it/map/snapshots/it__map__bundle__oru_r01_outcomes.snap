@@ -53,4 +53,6 @@ expression: summary(&mapped)
     "unmapped-field: OBX[2]-2",
     "unregistered: Unregistered { at: Location { segment: \"PID\", sequence: 1, field: Some(3), repetition: Some(1), component: None, subcomponent: None }, row: RowRef { map: \"datatype-cx-to-identifier\", source: \"CX.4\", target: \"system\" }, authority: \"NORTHLAB\" }",
     "missing-required: DiagnosticReport lacks DiagnosticReport.status",
+    "unmapped-field: OBX[1]-6",
+    "unmapped-field: OBX[2]-6",
 ]

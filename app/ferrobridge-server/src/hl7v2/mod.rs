@@ -36,6 +36,7 @@ pub mod edit;
 mod envelope;
 mod exchange;
 mod failed;
+pub mod groups;
 pub mod intake;
 mod kept;
 pub mod messages;
@@ -428,7 +429,7 @@ where
     let server: std::pin::Pin<Box<dyn Future<Output = ()> + Send>> = match acceptor {
         Some(acceptor) => Box::pin(listener::serve_tls(
             socket,
-            acceptor,
+            move || acceptor.clone(),
             face,
             listener.codec,
             listener.timeouts,

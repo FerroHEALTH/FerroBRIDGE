@@ -11,7 +11,7 @@ expression: mapped.counts()
     "unknown-element": 6,
     "unknown-segment": 1,
     "unmapped-component": 2,
-    "unmapped-field": 10,
+    "unmapped-field": 12,
     "unregistered": 1,
     "unresolved-table": 1,
     "unsupported-assignment": 1,

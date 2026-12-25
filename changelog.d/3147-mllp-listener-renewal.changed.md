@@ -1,0 +1,2 @@
+- `ferrobridge-hl7v2`: `mllp::listener::serve_tls` asks for its acceptor at each connection, so a renewed certificate needs no restart of the listener (#3147).
+- A certificate names an HL7 v2 or webhook sender by its whole DNS name. A wildcard certificate no longer names one (#3147).

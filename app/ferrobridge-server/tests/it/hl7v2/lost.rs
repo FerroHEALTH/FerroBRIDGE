@@ -92,3 +92,34 @@ async fn a_withdrawn_result_is_never_stored_as_a_result() -> Result<(), Box<dyn 
     }
     Ok(())
 }
+
+// HL7 v2.5.1 §7.4.2.4: two organisms, each with its own susceptibilities under one sub-id.
+#[tokio::test]
+async fn a_culture_whose_groups_would_be_lost_is_refused_by_name() -> Result<(), Box<dyn Error>> {
+    let running = Running::start(true, Duration::ZERO).await?;
+    let when = "||||||F|||20260925130000+0200";
+    let mut message = oru_r01(CONTROL_ID);
+    for (number, test, group, value) in [
+        (2, "600-7^Organism^LN", 1, "Synthetic organism A"),
+        (3, "185-9^Ciprofloxacin^LN", 1, "S"),
+        (4, "600-7^Organism^LN", 2, "Synthetic organism B"),
+        (5, "185-9^Ciprofloxacin^LN", 2, "R"),
+    ] {
+        let result = format!("OBX|{number}|ST|{test}|{group}|{value}{when}\r");
+        message.extend_from_slice(result.as_bytes());
+    }
+    let ack = running.send(&message).await?;
+    assert_eq!(
+        vec![format!("MSA|AE|{CONTROL_ID}")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    assert!(
+        segments(&ack, "ERR")
+            .iter()
+            .any(|error| error.contains("OBX^2^4")),
+        "the first such result is named: {ack}"
+    );
+    assert_eq!(0, running.contributions().await);
+    running.stop().await
+}

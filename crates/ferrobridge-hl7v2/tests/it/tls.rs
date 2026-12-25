@@ -17,6 +17,7 @@ use ferrobridge_hl7v2::mllp::listener::{Connection, Handler, Timeouts, serve_tls
 use ferrobridge_hl7v2::mllp::tls;
 use ferrobridge_testkit::mllp_tls::{Keys, Pki, connect};
 use ferrobridge_testkit::post_quantum::{Peer, agreed};
+use rustls::pki_types::pem::PemObject;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
@@ -84,7 +85,7 @@ async fn start_over(
     let (stop, stopped) = oneshot::channel::<()>();
     tokio::spawn(serve_tls(
         socket,
-        acceptor,
+        move || acceptor.clone(),
         Arc::new(Named),
         Codec::new(1024),
         Timeouts::default(),
@@ -247,4 +248,67 @@ async fn an_acceptor_without_authorities_is_refused() {
         TLS13,
     );
     assert!(matches!(refused, Err(tls::TlsError::NoAuthority)));
+}
+
+// NOTE: RFC 6125 §6.4.3 leaves wildcards to the application; one that covers every host of a
+// domain would let each of them send as any other, so it names nobody.
+#[tokio::test]
+async fn a_wildcard_names_no_sender() {
+    let pki = Pki::generate(Keys::EcdsaP256).expect("the material");
+    let read = |identity: &str| {
+        let identity = pki.client(identity).expect("a client certificate");
+        rustls::pki_types::CertificateDer::from_pem_slice(identity.certificate().as_bytes())
+            .expect("a certificate")
+    };
+    assert!(!tls::names(&read("*.example.org"), SENDER));
+    assert!(!tls::names(&read("*.example.org"), "*.example.org"));
+    assert!(tls::names(&read(SENDER), SENDER));
+    assert!(tls::names(&read(SENDER), "LAB.example.org"));
+    assert!(!tls::names(&read("127.0.0.1"), "127.0.0.1"));
+}
+
+#[tokio::test]
+async fn a_renewed_certificate_is_shown_to_the_next_connection() {
+    let (first, renewed) = (
+        Pki::generate(Keys::EcdsaP256).expect("the material"),
+        Pki::generate(Keys::EcdsaP256).expect("the material"),
+    );
+    let acceptor_of = |pki: &Pki| {
+        tls::acceptor(
+            pki.server_certificate().as_bytes(),
+            pki.server_key().as_bytes(),
+            pki.ca().as_bytes(),
+            Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
+            TLS13,
+        )
+        .expect("the acceptor builds")
+    };
+    let held = Arc::new(std::sync::Mutex::new(acceptor_of(&first)));
+    let shown = Arc::clone(&held);
+    let socket = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a local port");
+    let address = socket.local_addr().expect("an address");
+    tokio::spawn(serve_tls(
+        socket,
+        move || shown.lock().expect("the acceptor").clone(),
+        Arc::new(Named),
+        Codec::new(1024),
+        Timeouts::default(),
+        unbounded(),
+        std::future::pending(),
+    ));
+    let connector_of = |pki: &Pki| {
+        let identity = pki.client(SENDER).expect("a client certificate");
+        pki.connector(Some(&identity), Peer::Hybrid)
+            .expect("a connector")
+    };
+    let (old, new) = (connector_of(&first), connector_of(&renewed));
+    connect(address, &old).await.expect("the first certificate");
+    assert!(connect(address, &new).await.is_err(), "not renewed yet");
+    *held.lock().expect("the acceptor") = acceptor_of(&renewed);
+    connect(address, &new)
+        .await
+        .expect("the renewed certificate");
+    assert!(connect(address, &old).await.is_err(), "the old one is gone");
 }

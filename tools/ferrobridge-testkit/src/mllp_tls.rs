@@ -90,13 +90,27 @@ impl std::fmt::Debug for Pki {
     }
 }
 
-/// One client certificate and its key, PEM.
+/// One certificate and its key, PEM.
 #[derive(Clone)]
 pub struct ClientIdentity {
     /// The certificate's PEM.
     certificate: String,
     /// The key's PEM.
     key: String,
+}
+
+impl ClientIdentity {
+    /// Returns the certificate, PEM.
+    #[must_use]
+    pub fn certificate(&self) -> &str {
+        &self.certificate
+    }
+
+    /// Returns the key, PEM.
+    #[must_use]
+    pub fn key(&self) -> &str {
+        &self.key
+    }
 }
 
 impl std::fmt::Debug for ClientIdentity {
@@ -113,8 +127,30 @@ impl Pki {
     ///
     /// Returns [`PkiError::Generate`] when a certificate cannot be made.
     pub fn generate(keys: Keys) -> Result<Self, PkiError> {
-        let algorithm = keys.algorithm();
+        Self::under(keys, CertificateParams::new(Vec::<String>::new())?)
+    }
+
+    /// Generates what [`Pki::generate`] does under a CA of the common name
+    /// `authority`.
+    ///
+    /// Two CAs of one name are what a renewal under a new key leaves: a peer
+    /// that trusts the old one finds the issuer and fails on the signature,
+    /// where of a CA with another name it finds no issuer.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PkiError::Generate`] when a certificate cannot be made.
+    pub fn generate_as(keys: Keys, authority: &str) -> Result<Self, PkiError> {
         let mut params = CertificateParams::new(Vec::<String>::new())?;
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, authority);
+        Self::under(keys, params)
+    }
+
+    /// Generates a CA of `params` and the server certificate it signs.
+    fn under(keys: Keys, mut params: CertificateParams) -> Result<Self, PkiError> {
+        let algorithm = keys.algorithm();
         params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         let ca = CertifiedIssuer::self_signed(params, KeyPair::generate_for(algorithm)?)?;
         let key = KeyPair::generate_for(algorithm)?;
@@ -154,9 +190,35 @@ impl Pki {
     ///
     /// Returns [`PkiError::Generate`] when the certificate cannot be made.
     pub fn client(&self, subject: &str) -> Result<ClientIdentity, PkiError> {
+        self.signed(subject, |params| {
+            params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+        })
+    }
+
+    /// Returns a server certificate the CA signs for the DNS name `subject`,
+    /// whose validity ended in 2020.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PkiError::Generate`] when the certificate cannot be made.
+    pub fn lapsed_server(&self, subject: &str) -> Result<ClientIdentity, PkiError> {
+        self.signed(subject, |params| {
+            params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+            params.not_before = rcgen::date_time_ymd(2019, 1, 1);
+            params.not_after = rcgen::date_time_ymd(2020, 1, 1);
+        })
+    }
+
+    /// Returns a certificate the CA signs for the DNS name `subject`, as
+    /// `shaped` leaves it.
+    fn signed(
+        &self,
+        subject: &str,
+        shaped: impl FnOnce(&mut CertificateParams),
+    ) -> Result<ClientIdentity, PkiError> {
         let key = KeyPair::generate_for(self.algorithm)?;
         let mut params = CertificateParams::new(vec![subject.to_owned()])?;
-        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+        shaped(&mut params);
         let certificate = params.signed_by(&key, &self.ca)?;
         Ok(ClientIdentity {
             certificate: certificate.pem(),

@@ -1,0 +1,4 @@
+- **A laboratory value keeps its unit and its bound.**
+  - A result sent as text keeps the unit the sender wrote beside it: `4.85` with `mmol/L` is stored as `4.85 mmol/L`. It was stored as `4.85`, and the message was answered `AA` (#3227).
+  - A bound in a numeric field, such as `<5`, is stored as a bound. It was refused.
+  - A unit beside a value that has no place for one, such as a code, is counted as `unmapped-field`.

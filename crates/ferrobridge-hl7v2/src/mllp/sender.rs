@@ -2,28 +2,33 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The MLLP sender: one frame written to a peer and its one reply read,
-//! within the [`SendTimeouts`].
+//! within the [`SendTimeouts`], over plain TCP or over TLS with a client
+//! certificate.
 
 use core::time::Duration;
 
 use bytes::BytesMut;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use rustls::AlertDescription;
+use rustls::pki_types::ServerName;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::{TcpStream, ToSocketAddrs};
+use tokio_rustls::TlsConnector;
 use tokio_util::codec::{Decoder, Encoder};
 
 use super::{Codec, FrameError, Malformed, READ_CHUNK};
 
-/// How long [`send`] may wait on its peer.
+/// How long [`send`] and [`send_tls`] may wait on its peer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SendTimeouts {
-    /// How long resolving the peer and opening the connection may take.
+    /// How long resolving the peer and opening the connection may take, the
+    /// TLS handshake included.
     pub connect: Duration,
     /// How long the exchange may take once connected, from the first byte
     /// written to the reply's trailer.
     pub reply: Duration,
 }
 
-/// Why [`send`] returned no reply.
+/// Why [`send`] or [`send_tls`] returned no reply.
 ///
 /// No variant carries the message or the reply bytes, which name a patient.
 #[derive(Debug, thiserror::Error)]
@@ -35,6 +40,17 @@ pub enum SendError {
     /// that does not resolve included.
     #[error("the MLLP connection could not be opened")]
     Connect(#[source] std::io::Error),
+    /// The peer's certificate is not accepted: it names another host, chains to
+    /// no authority of ours, or is out of its validity. Nothing was sent.
+    #[error("the certificate of the MLLP peer is not accepted")]
+    PeerCertificate(#[source] rustls::Error),
+    /// The peer does not accept the certificate we show. The message counts as
+    /// not taken.
+    #[error("the MLLP peer does not accept our certificate")]
+    CertificateRefused(#[source] rustls::Error),
+    /// The TLS handshake failed for another reason. Nothing was sent.
+    #[error("the TLS handshake with the MLLP peer failed")]
+    Handshake(#[source] std::io::Error),
     /// The connection was not open within the connect timeout.
     #[error("the MLLP connection was not open within {} ms", limit.as_millis())]
     ConnectTimedOut {
@@ -129,29 +145,151 @@ impl From<FrameError> for SendError {
 /// peer closes before or inside the reply; [`SendError::TooLarge`] and
 /// [`SendError::Malformed`] for a reply that is no frame within the ceiling;
 /// and [`SendError::Io`] when a read or write fails.
-pub async fn send<A: tokio::net::ToSocketAddrs>(
+pub async fn send<A: ToSocketAddrs>(
     peer: A,
     message: &[u8],
     mut codec: Codec,
     timeouts: SendTimeouts,
 ) -> Result<Vec<u8>, SendError> {
-    let mut out = BytesMut::new();
-    codec.encode(message, &mut out)?;
-    let opened = tokio::time::timeout(timeouts.connect, TcpStream::connect(peer)).await;
-    let mut stream = match opened {
-        Err(_elapsed) => {
-            return Err(SendError::ConnectTimedOut {
-                limit: timeouts.connect,
-            });
-        }
-        Ok(Err(error)) if error.kind() == std::io::ErrorKind::ConnectionRefused => {
-            return Err(SendError::Refused(error));
-        }
-        Ok(Err(error)) => return Err(SendError::Connect(error)),
-        Ok(Ok(stream)) => stream,
+    let frame = framed(message, &mut codec)?;
+    let stream = within(timeouts.connect, open(peer)).await?;
+    exchange(stream, &frame, codec, timeouts.reply).await
+}
+
+/// Sends `message` to `peer` as [`send`] does, over TLS through `connector`,
+/// and only to a peer whose certificate is valid for `name`.
+///
+/// [`crate::mllp::tls::connector`] builds a connector that shows a client
+/// certificate. No byte of the message leaves before the peer's certificate is
+/// accepted.
+///
+/// A peer refuses our certificate inside the handshake in TLS 1.2 and after it
+/// in TLS 1.3 (RFC 8446 §4.4.2.4), when the message is under way to it. When the
+/// peer's alert reaches us the error is [`SendError::CertificateRefused`]; a
+/// peer that drops the connection before the alert is read gives
+/// [`SendError::Io`] or [`SendError::Closed`].
+///
+/// # Examples
+///
+/// ```no_run
+/// use ferrobridge_hl7v2::mllp::Codec;
+/// use ferrobridge_hl7v2::mllp::sender::{SendTimeouts, send_tls};
+/// use rustls::pki_types::ServerName;
+///
+/// # async fn feed(
+/// #     connector: tokio_rustls::TlsConnector,
+/// #     timeouts: SendTimeouts,
+/// # ) -> Result<(), Box<dyn std::error::Error>> {
+/// let name = ServerName::try_from("pix.example")?;
+/// let message = b"MSH|^~\\&|ADT|HOSP|PIX|FAC|20261026||ADT^A08^ADT_A01|M1|P|2.5\r";
+/// let peer = "pix.example:2575";
+/// let reply = send_tls((peer, name), &connector, message, Codec::default(), timeouts).await?;
+/// assert!(reply.starts_with(b"MSH|"));
+/// # Ok(())
+/// # }
+/// # let _ = feed;
+/// ```
+///
+/// # Errors
+///
+/// Returns what [`send`] returns, and [`SendError::PeerCertificate`],
+/// [`SendError::CertificateRefused`] or [`SendError::Handshake`] when no
+/// protected connection stands.
+pub async fn send_tls<A: ToSocketAddrs>(
+    (peer, name): (A, ServerName<'static>),
+    connector: &TlsConnector,
+    message: &[u8],
+    mut codec: Codec,
+    timeouts: SendTimeouts,
+) -> Result<Vec<u8>, SendError> {
+    let frame = framed(message, &mut codec)?;
+    let protected = async {
+        let stream = open(peer).await?;
+        connector
+            .connect(name, stream)
+            .await
+            .map_err(|error| certificates(error, SendError::Handshake))
     };
+    let stream = within(timeouts.connect, protected).await?;
+    exchange(stream, &frame, codec, timeouts.reply)
+        .await
+        .map_err(|error| match error {
+            SendError::Io(error) => certificates(error, SendError::Io),
+            other => other,
+        })
+}
+
+/// Returns `message` as one frame.
+fn framed(message: &[u8], codec: &mut Codec) -> Result<BytesMut, SendError> {
+    let mut frame = BytesMut::new();
+    codec.encode(message, &mut frame)?;
+    Ok(frame)
+}
+
+/// Returns what `opening` opens within `limit`.
+async fn within<S>(
+    limit: Duration,
+    opening: impl Future<Output = Result<S, SendError>>,
+) -> Result<S, SendError> {
+    tokio::time::timeout(limit, opening)
+        .await
+        .unwrap_or(Err(SendError::ConnectTimedOut { limit }))
+}
+
+/// Opens the connection to `peer`.
+async fn open<A: ToSocketAddrs>(peer: A) -> Result<TcpStream, SendError> {
+    TcpStream::connect(peer).await.map_err(|error| {
+        if error.kind() == std::io::ErrorKind::ConnectionRefused {
+            SendError::Refused(error)
+        } else {
+            SendError::Connect(error)
+        }
+    })
+}
+
+/// Returns the error of a certificate one side did not accept, or `otherwise`
+/// of `error`.
+fn certificates(
+    error: std::io::Error,
+    otherwise: impl FnOnce(std::io::Error) -> SendError,
+) -> SendError {
+    let cause = error
+        .get_ref()
+        .and_then(|cause| cause.downcast_ref::<rustls::Error>());
+    match cause {
+        Some(cause @ rustls::Error::InvalidCertificate(_)) => {
+            SendError::PeerCertificate(cause.clone())
+        }
+        // NOTE: RFC 8446 §6.2: the alerts a peer sends about the certificate it was shown;
+        // `decrypt_error` is the one for a signature it cannot verify, as from an authority renewed
+        // under the same name.
+        Some(
+            cause @ rustls::Error::AlertReceived(
+                AlertDescription::BadCertificate
+                | AlertDescription::UnsupportedCertificate
+                | AlertDescription::CertificateRevoked
+                | AlertDescription::CertificateExpired
+                | AlertDescription::CertificateUnknown
+                | AlertDescription::UnknownCA
+                | AlertDescription::DecryptError
+                | AlertDescription::AccessDenied
+                | AlertDescription::CertificateRequired,
+            ),
+        ) => SendError::CertificateRefused(cause.clone()),
+        _ => otherwise(error),
+    }
+}
+
+/// Writes `frame` to `stream` and reads the one reply frame within `limit`.
+async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
+    mut stream: S,
+    frame: &[u8],
+    mut codec: Codec,
+    limit: Duration,
+) -> Result<Vec<u8>, SendError> {
     let exchange = async {
-        stream.write_all(&out).await.map_err(SendError::Io)?;
+        stream.write_all(frame).await.map_err(SendError::Io)?;
+        stream.flush().await.map_err(SendError::Io)?;
         let mut buffer = BytesMut::new();
         loop {
             if let Some(reply) = codec.decode(&mut buffer)? {
@@ -169,9 +307,7 @@ pub async fn send<A: tokio::net::ToSocketAddrs>(
             }
         }
     };
-    tokio::time::timeout(timeouts.reply, exchange)
+    tokio::time::timeout(limit, exchange)
         .await
-        .unwrap_or(Err(SendError::ReplyTimedOut {
-            limit: timeouts.reply,
-        }))
+        .unwrap_or(Err(SendError::ReplyTimedOut { limit }))
 }

@@ -109,6 +109,7 @@ async fn linking(base: &str, committing: Committing) -> Result<Harness, Box<dyn 
     let templates =
         programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None).await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
+    crate::conform::checked(&cdr, &compiled).await;
     let store = Arc::new(MemoryStore::default());
     let policy = Policy::new(
         vec![base.parse()?],

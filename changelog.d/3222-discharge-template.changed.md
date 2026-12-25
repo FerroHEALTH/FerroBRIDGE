@@ -1,0 +1,1 @@
+- The discharge report template is `openEHR-EHR-COMPOSITION.ferrobridge_discharge_report.v1.2.0`, with the status of a diagnosis (`CLUSTER.problem_qualifier.v2`) in it. **To do for a site that loaded `v1.1.0` by hand:** load `v1.2.0` beside it, or turn on `[mappings] store_templates`. Replace nothing: records under `v1.1.0` stay and are read (#3222).

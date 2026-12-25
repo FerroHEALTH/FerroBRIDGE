@@ -172,6 +172,38 @@ pub(super) const HDR_LEFT_OUT: &[LeftOut] = &[
     },
     LeftOut {
         archetype: HDR_DIAGNOSIS,
+        path: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0111]",
+    },
+    LeftOut {
+        archetype: HDR_DIAGNOSIS,
+        path: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0098]",
+    },
+    LeftOut {
+        archetype: HDR_DIAGNOSIS,
+        path: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0102]",
+    },
+    LeftOut {
+        archetype: HDR_DIAGNOSIS,
+        path: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0107]",
+    },
+    LeftOut {
+        archetype: HDR_DIAGNOSIS,
+        path: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0077]",
+    },
+    LeftOut {
+        archetype: HDR_DIAGNOSIS,
+        path: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0063]",
+    },
+    LeftOut {
+        archetype: HDR_DIAGNOSIS,
+        path: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0073]",
+    },
+    LeftOut {
+        archetype: HDR_DIAGNOSIS,
+        path: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0110]",
+    },
+    LeftOut {
+        archetype: HDR_DIAGNOSIS,
         path: "protocol[at0032]/items[at0070]",
     },
     LeftOut {

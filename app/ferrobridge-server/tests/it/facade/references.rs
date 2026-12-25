@@ -141,6 +141,7 @@ async fn referencing_over(fixtures: &str, policy: Policy) -> Harness {
         .expect("the template fetch answers");
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)
         .expect("the mapping set compiles");
+    crate::conform::checked(&cdr, &compiled).await;
     let store = Arc::new(MemoryStore::default());
     let facade = Facade::new(
         compiled,
