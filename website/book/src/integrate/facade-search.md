@@ -157,6 +157,15 @@ merge changes nothing for it. The person's EHR comes from the identity map and,
 on a miss, from the CDR by subject (`GET /ehr?subject_id=`), so a record the
 bridge never met is found. A search creates no EHR.
 
+A person into whom another was merged has an EHR under the pseudonym of each. A
+search, a document query, a `patient/` token and `$summary` cover all of them,
+as long as the patient index states the older pseudonyms
+([After a merge](../operate/configuration.md#after-a-merge)). A write goes to the
+EHR of the current pseudonym. When only the merged person has an EHR, the write is
+refused with `422` and no second one is created: make the EHR of the current
+pseudonym in the CDR first. A `Consent` that opens or closes a record is about one
+EHR, the current one.
+
 A subject that names no person, or a person the CDR holds no EHR for, matches
 nothing: the answer is an empty `searchset`, never a `404`, and no clinical
 query reaches the CDR. A patient index or a CDR that does not answer is that

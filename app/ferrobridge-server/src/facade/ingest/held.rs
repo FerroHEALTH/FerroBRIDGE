@@ -31,7 +31,7 @@ impl Ingest<'_> {
     pub async fn ehr_of_patient(&self, patient: &Value) -> Result<Option<EhrId>, Refused> {
         let named = self.person_of(self.subject_of(patient)?).await?;
         self.store
-            .ehr_of(&named.person)
+            .ehr_of(named.person.current())
             .await
             .map_err(|error| store_refusal(&error))
     }

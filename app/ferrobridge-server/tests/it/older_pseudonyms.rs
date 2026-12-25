@@ -22,11 +22,11 @@ use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
 use crate::support::{PIX_PATH, PSEUDONYM_DOMAIN, SOURCE_DOMAIN, subject_link_at};
 
-/// Returns the pseudonym the bridge takes from an answer that holds
-/// `pseudonyms`, each with its `use`.
+/// Returns the pseudonyms the bridge takes from an answer that holds
+/// `pseudonyms`, each with its `use`, the current one first.
 async fn taken(
     pseudonyms: &[(&str, Option<&str>)],
-) -> Result<Result<String, PseudonymError>, Box<dyn Error>> {
+) -> Result<Result<Vec<String>, PseudonymError>, Box<dyn Error>> {
     let source = MockServer::start().await;
     let held: Vec<Value> = pseudonyms
         .iter()
@@ -58,7 +58,12 @@ async fn taken(
         written.is_ok(),
         "a lookup and a write read one answer alike"
     );
-    Ok(written.map(|person| person.id().to_owned()))
+    Ok(written.map(|person| {
+        person
+            .pseudonyms()
+            .map(|pseudonym| pseudonym.id().to_owned())
+            .collect()
+    }))
 }
 
 #[tokio::test]
@@ -68,7 +73,7 @@ async fn the_pseudonyms_of_merged_persons_do_not_hide_the_current_one() -> Resul
         [("current", None), ("merged", Some("old"))],
         [("merged", Some("old")), ("current", Some("official"))],
     ] {
-        assert_eq!("current", taken(&answer).await??);
+        assert_eq!(vec!["current", "merged"], taken(&answer).await??);
     }
     Ok(())
 }

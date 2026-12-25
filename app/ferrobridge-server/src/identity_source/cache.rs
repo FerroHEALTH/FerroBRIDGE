@@ -30,8 +30,8 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 use secrecy::ExposeSecret as _;
 use sqlx::postgres::PgPool;
 
-use crate::identity::PersonId;
 use crate::identity::cache::Bounded;
+use crate::identity::person::Person;
 use crate::store::listen::{Dropping, Listened, PSEUDONYMS, Subscriber};
 use crate::store::seal::LookupKey;
 
@@ -65,9 +65,9 @@ pub struct Bounds {
 /// The entries and the subscription's gate, which the `LISTEN` session's
 /// notifications reach.
 struct Shared {
-    /// Each source identifier's digest to the instant it was put and its
-    /// pseudonym.
-    entries: Bounded<Vec<u8>, (Instant, PersonId)>,
+    /// Each source identifier's digest to the instant it was put and the
+    /// person it names.
+    entries: Bounded<Vec<u8>, (Instant, Person)>,
     /// Until when the last `active` announcement holds; `None` while the
     /// subscription is not active or no announcement came.
     active_until: Mutex<Option<Instant>>,
@@ -250,10 +250,10 @@ impl PseudonymCache {
             .digest(SOURCE, &format!("{system}\u{1f}{value}"))
     }
 
-    /// Returns the pseudonym cached for `source`, while the cache serves
+    /// Returns the person cached for `source`, while the cache serves
     /// and the entry is younger than `max_age`.
     #[must_use]
-    pub fn get(&self, source: &SourceIdentifier) -> Option<PersonId> {
+    pub fn get(&self, source: &SourceIdentifier) -> Option<Person> {
         if !self.serving() {
             return None;
         }
@@ -273,9 +273,9 @@ impl PseudonymCache {
         self.shared.changes.load(Ordering::Acquire)
     }
 
-    /// Caches `person` as the pseudonym of `source`, while the cache serves
+    /// Caches `person` as the one `source` names, while the cache serves
     /// and nothing changed since `changes` was read.
-    pub fn put(&self, changes: u64, source: &SourceIdentifier, person: &PersonId) {
+    pub fn put(&self, changes: u64, source: &SourceIdentifier, person: &Person) {
         if self.serving() {
             self.shared
                 .entries

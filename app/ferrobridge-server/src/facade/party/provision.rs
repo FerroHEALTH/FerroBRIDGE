@@ -25,9 +25,9 @@ use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::reply;
 use crate::facade::reply::Refusal;
-use crate::identity::PersonId;
 use crate::identity::ehr;
 use crate::identity::ehr::Policy;
+use crate::identity::person::Person;
 use ferrohealth_server::run::chain;
 
 /// The party resource type that is the subject of an EHR.
@@ -46,7 +46,7 @@ pub(crate) async fn pseudonym(
     (access, client): (&ferrohealth_smart::resource::Access, &CdrClient),
     resource_type: &str,
     document: &fhir_types::codec::Value,
-) -> Result<Option<PersonId>, Refusal> {
+) -> Result<Option<Person>, Refusal> {
     if resource_type != PATIENT {
         return Ok(None);
     }
@@ -72,7 +72,7 @@ pub(crate) async fn provision(
     facade: &Facade,
     client: &CdrClient,
     version: &ObjectVersionId,
-    person: &PersonId,
+    person: &Person,
 ) -> Result<(), Refusal> {
     let id = version.versioned_object_id();
     let stored = Issue::warning(IssueType::Informational).diagnosing(format!(
@@ -81,7 +81,7 @@ pub(crate) async fn provision(
     ));
     facade
         .store()
-        .record_party(id.value(), person)
+        .record_party(id.value(), person.current())
         .await
         .map_err(|error| {
             Refusal::from(

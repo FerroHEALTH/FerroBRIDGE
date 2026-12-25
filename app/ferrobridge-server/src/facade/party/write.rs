@@ -47,7 +47,7 @@ use crate::facade::programs::Loaded;
 use crate::facade::reply;
 use crate::facade::reply::Header;
 use crate::facade::reply::Refusal;
-use crate::identity::PersonId;
+use crate::identity::person::Person;
 use crate::terminology::Direction;
 
 /// `POST [base]/{type}` of a party type.
@@ -205,7 +205,7 @@ async fn prepared(
     client: &crate::cdr::CdrClient,
     (resource_type, id): (&str, Option<&str>),
     body: &[u8],
-) -> Result<(CanonicalParty, Option<PersonId>), Refusal> {
+) -> Result<(CanonicalParty, Option<Person>), Refusal> {
     let inbound = parse(body, resource_type)?;
     if let Some(id) = id {
         same_id(&inbound, id)?;
@@ -510,7 +510,7 @@ async fn respond(
     loaded: &Loaded,
     resource_type: &str,
     (party, version): (&CanonicalParty, &ObjectVersionId),
-    (client, person): (&crate::cdr::CdrClient, Option<PersonId>),
+    (client, person): (&crate::cdr::CdrClient, Option<Person>),
     status: StatusCode,
 ) -> Result<axum::response::Response, Refusal> {
     if let Some(person) = person {

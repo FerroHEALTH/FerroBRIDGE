@@ -29,6 +29,7 @@ use crate::cdr::ids::EhrId;
 use crate::cdr::ids::SubjectId;
 use crate::cdr::ids::SubjectNamespace;
 use crate::identity::PersonId;
+use crate::identity::person::Person;
 use crate::identity::store::Store;
 use crate::identity::store::StoreError;
 use crate::identity::subject::PARTY_TYPE;
@@ -85,6 +86,15 @@ pub enum EhrError {
         /// The subject with no EHR.
         subject: String,
     },
+    /// The person has no EHR under the pseudonym they have now, and has one
+    /// under that of a person merged into them.
+    #[error(
+        "the CDR holds no EHR for {subject}, and holds one for a person merged into them: none is created beside it, so create the EHR of {subject} in the CDR to write into it"
+    )]
+    Merged {
+        /// The subject with no EHR.
+        subject: String,
+    },
     /// The identity store refused.
     #[error("the identity store could not resolve the EHR")]
     Store {
@@ -121,6 +131,31 @@ pub async fn held(
     looked_up(client, &subject_id, &namespace).await
 }
 
+/// Returns the EHR of `person` that the identity map or the CDR holds, as
+/// [`held`] does, and records it in the map.
+///
+/// # Errors
+///
+/// Returns the transport and store refusals of [`EhrError`].
+pub async fn known(
+    client: &CdrClient,
+    store: &dyn Store,
+    person: &PersonId,
+) -> Result<Option<EhrId>, EhrError> {
+    if let Some(id) = store.ehr_of(person).await.map_err(store_error)? {
+        return Ok(Some(id));
+    }
+    let (subject_id, namespace) = subject_of(person)?;
+    match looked_up(client, &subject_id, &namespace).await? {
+        Some(found) => store
+            .record_ehr(person, &found)
+            .await
+            .map(Some)
+            .map_err(store_error),
+        None => Ok(None),
+    }
+}
+
 /// Returns the id and the namespace the CDR is asked for `person` by.
 fn subject_of(person: &PersonId) -> Result<(SubjectId, SubjectNamespace), EhrError> {
     let refused = |source| EhrError::Subject {
@@ -149,36 +184,46 @@ async fn looked_up(
     }
 }
 
-/// Returns the EHR of `person`, resolving or creating it per `policy`.
+/// Returns the EHR a record of `person` is written into, that of their current
+/// pseudonym, resolving or creating it per `policy`.
+///
+/// It creates none beside the EHR of a person merged into them, which would
+/// hide that one from a system that reads by subject, and writes nothing
+/// there, since an undone merge gives it back to its own person (no
+/// specification governs this: our own design).
 ///
 /// # Errors
 ///
 /// Returns [`EhrError::Absent`] when no EHR exists and `policy` is
-/// [`Policy::Existing`], [`EhrError::Refused`] when the CDR refuses the
+/// [`Policy::Existing`], [`EhrError::Merged`] when a person merged into this one
+/// has the only one, [`EhrError::Refused`] when the CDR refuses the
 /// creation, and the transport and store refusals of [`EhrError`].
 pub async fn resolve(
     client: &CdrClient,
     store: &dyn Store,
-    person: &PersonId,
+    person: &Person,
     policy: Policy,
 ) -> Result<Ensured, EhrError> {
-    if let Some(id) = store.ehr_of(person).await.map_err(store_error)? {
+    let current = person.current();
+    if let Some(id) = known(client, store, current).await? {
         return Ok(Ensured { id, created: false });
     }
-    let (subject_id, namespace) = subject_of(person)?;
-    let (ehr_id, created) = match looked_up(client, &subject_id, &namespace).await? {
-        Some(ehr_id) => (ehr_id, false),
-        None => match policy {
-            Policy::Existing => {
-                return Err(EhrError::Absent {
-                    subject: person.to_string(),
-                });
-            }
-            Policy::CreateOnFirstWrite => create(client, person, &subject_id, &namespace).await?,
-        },
-    };
+    for merged in person.merged() {
+        if held(client, store, merged).await?.is_some() {
+            return Err(EhrError::Merged {
+                subject: current.to_string(),
+            });
+        }
+    }
+    if policy == Policy::Existing {
+        return Err(EhrError::Absent {
+            subject: current.to_string(),
+        });
+    }
+    let (subject_id, namespace) = subject_of(current)?;
+    let (ehr_id, created) = create(client, current, &subject_id, &namespace).await?;
     let id = store
-        .record_ehr(person, &ehr_id)
+        .record_ehr(current, &ehr_id)
         .await
         .map_err(store_error)?;
     Ok(Ensured { id, created })

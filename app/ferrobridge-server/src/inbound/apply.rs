@@ -239,22 +239,28 @@ impl Apply {
                 reason: Cow::Borrowed("pseudonym-refused"),
             })?;
         let place = self.reserve().await?;
-        let ensured = ehr::resolve(
+        let ensured = match ehr::resolve(
             &self.client,
             self.store.as_ref(),
             &person,
             Policy::CreateOnFirstWrite,
         )
         .await
-        .map_err(|error| ehr_failed(&error))?;
+        {
+            Ok(ensured) => ensured,
+            // NOTE: no specification governs this: our own design; the person has a record already,
+            // under the pseudonym of one merged into them.
+            Err(EhrError::Merged { .. }) => return Ok(()),
+            Err(error) => return Err(ehr_failed(&error)),
+        };
         let Some(log) = self.access_log.as_ref().filter(|_| ensured.created) else {
             return Ok(());
         };
         let exchange = crate::audit::inbound::ehr_created(
             NetworkAddress::uri(self.client.base_url()),
             crate::audit::inbound::Patient {
-                system: person.namespace(),
-                value: person.id(),
+                system: person.current().namespace(),
+                value: person.current().id(),
             },
             ensured.id.as_str(),
         );

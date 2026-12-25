@@ -364,7 +364,7 @@ impl Stack {
     /// The pseudonym of `source`.
     async fn pseudonym(&self, source: &SourceIdentifier) -> Result<String, Box<dyn Error>> {
         let person = self.identity.pseudonym(source, &OnBehalfOf::System).await?;
-        Ok(person.id().to_owned())
+        Ok(person.current().id().to_owned())
     }
 
     /// Looks `source` up until a lookup is served from the cache, and

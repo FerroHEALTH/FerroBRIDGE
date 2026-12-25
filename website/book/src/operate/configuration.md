@@ -871,6 +871,20 @@ nothing is asked and a read says nothing of a merge: PIXm does not oblige a Mana
 be a Supplier. A read of the survivor does not name the merged patients, because the
 identity source does not say them.
 
+#### After a merge
+
+Two persons who turn out to be one keep two EHRs in the CDR, each under its own
+pseudonym. The bridge finds both when the identity source answers ITI-83 with every
+pseudonym of the person (PIXm 3.1.0 §2:3.83.4.2.2.1 asks "for each business
+identifier") and states those of the merged persons with `Identifier.use` `old`. PIXm
+does not say how the current one is told from the others, so reading `use` for it is
+our own design. More than one that is not `old`, or old ones alone, is refused.
+
+An identity source that answers the current pseudonym alone cannot be told from one
+that knows of no merge. A search or a summary then covers the EHR of that pseudonym,
+and the bridge cannot say that there is another. Ask the supplier of your patient
+index what it answers for a merged patient before you rely on it.
+
 ### `[identity_source.cache]`
 
 Each replica can keep the pseudonyms the identity source answered, so a

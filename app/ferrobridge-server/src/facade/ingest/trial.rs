@@ -22,8 +22,8 @@ use super::{Ingest, Partition, Pending, Provenance, Refused, Skipped, UnmappedEn
 use crate::cdr::ids::EhrId;
 use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::patients;
-use crate::identity::PersonId;
 use crate::identity::ehr::{self, EhrError, Policy};
+use crate::identity::person::Person;
 use crate::identity::subject::Subject;
 use crate::identity_source::PseudonymError;
 
@@ -93,8 +93,8 @@ enum Asked {
         /// The digest of the number, which tells two numbers apart.
         digest: Vec<u8>,
     },
-    /// It holds this pseudonym.
-    Held(PersonId),
+    /// It holds a pseudonym of this person.
+    Held(Person),
     /// It knows the patient and names no pseudonym.
     Unnamed {
         /// The domain.
@@ -243,7 +243,7 @@ impl Ingest<'_> {
             trial.record = Some(Record::Unasked);
             return self.no_update(&partition.mapped);
         };
-        let held = ehr::held(&self.client, self.store, &person)
+        let held = ehr::held(&self.client, self.store, person.current())
             .await
             .map_err(|error| unlooked(&error))?;
         if let Some(ehr_id) = held {

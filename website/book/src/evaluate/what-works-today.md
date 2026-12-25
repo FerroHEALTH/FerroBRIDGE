@@ -69,9 +69,10 @@ them. Three things stand between them and a first result
 Two persons who turn out to be one keep two EHRs in the CDR. These points are
 open:
 
-- A search, a summary and a write reach one of the two
-  ([#3090](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3090)). Do not
-  take an answer about a merged patient for the whole record.
+- A search and a summary cover both only when the patient index states the older
+  pseudonyms of the person, which FerroPIX does not do yet
+  ([#3090](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3090)). Until then, do
+  not take an answer about a merged patient for the whole record.
 - After a merge is undone, results that came in meanwhile stay in the other
   person's EHR
   ([#3091](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3091)).

@@ -80,6 +80,7 @@ use crate::facade::search::plan::Resolved;
 use crate::facade::status;
 use crate::identity::FhirResourceId;
 use crate::identity::PersonId;
+use crate::identity::person::Person;
 use crate::identity::record::CompositionBinding;
 use crate::terminology::Session;
 
@@ -463,7 +464,7 @@ async fn resolve(
                     // NOTE: no specification governs this: our own design, the CDR is asked for a
                     // pseudonym alone, so no other identifier reaches the address of a lookup.
                     if person.namespace() == facade.settings().subject.namespace() {
-                        patients.ehrs(&person).await?
+                        patients.ehrs(&Person::from(person)).await?
                     } else {
                         facade
                             .store()

@@ -30,12 +30,13 @@ use ihe_atna::user::OnBehalfOf;
 use ihe_iti::pdqm::PdqmClient;
 use ihe_iti::pixm::PixmClient;
 use ihe_iti::pixm::error::{InvalidInput, PixmError, Undecided};
-use ihe_iti::pixm::identifier::{CrossReference, SourceIdentifier, TargetSystem};
+use ihe_iti::pixm::identifier::{CrossReference, SourceIdentifier, TargetIdentifier, TargetSystem};
 use ihe_iti::pixm::source::PixmSourceClient;
 use ihe_iti::pixm::source::error::SourceError as FeedError;
 use secrecy::ExposeSecret;
 
 use crate::identity::PersonId;
+use crate::identity::person::Person;
 use cache::PseudonymCache;
 use domains::Domains;
 
@@ -421,7 +422,7 @@ impl IdentitySource {
     }
 
     /// Asks the identity source for the pseudonym of the patient `source`
-    /// names, on behalf of `on_behalf`, and returns it as the EHR subject.
+    /// names, on behalf of `on_behalf`, and returns the person of that EHR subject.
     ///
     /// # Errors
     /// Returns [`PseudonymError::NotFound`] when the identity source knows no
@@ -433,7 +434,7 @@ impl IdentitySource {
         &self,
         source: &SourceIdentifier,
         on_behalf: &OnBehalfOf,
-    ) -> Result<PersonId, PseudonymError> {
+    ) -> Result<Person, PseudonymError> {
         if let Some(found) = self.cache.as_ref().and_then(|cache| cache.get(source)) {
             return Ok(found);
         }
@@ -464,7 +465,7 @@ impl IdentitySource {
         &self,
         source: &SourceIdentifier,
         on_behalf: &OnBehalfOf,
-    ) -> Result<Option<PersonId>, PseudonymError> {
+    ) -> Result<Option<Person>, PseudonymError> {
         if let Some(found) = self.cache.as_ref().and_then(|cache| cache.get(source)) {
             return Ok(Some(found));
         }
@@ -473,13 +474,13 @@ impl IdentitySource {
 
     /// Asks the identity source over ITI-83 for the identifiers `source` has
     /// in `targets`, or in every domain when it is empty, and returns the
-    /// pseudonym among them, which the cache then holds.
+    /// person the pseudonyms among them name, whom the cache then holds.
     async fn asked(
         &self,
         source: &SourceIdentifier,
         targets: &[TargetSystem],
         on_behalf: &OnBehalfOf,
-    ) -> Result<Option<PersonId>, PseudonymError> {
+    ) -> Result<Option<Person>, PseudonymError> {
         let changes = self.cache.as_ref().map(PseudonymCache::changes);
         let answer = self
             .pixm
@@ -509,8 +510,17 @@ impl IdentitySource {
         else {
             return Ok(None);
         };
-        let person = PersonId::new(domain, pseudonym.value().expose_secret())
-            .map_err(PseudonymError::Subject)?;
+        let named = |identifier: &TargetIdentifier| {
+            PersonId::new(domain, identifier.value().expose_secret())
+                .map_err(PseudonymError::Subject)
+        };
+        let person = Person::new(
+            named(pseudonym)?,
+            found
+                .in_domain(domain)
+                .map(named)
+                .collect::<Result<Vec<PersonId>, PseudonymError>>()?,
+        );
         if let (Some(cache), Some(changes)) = (&self.cache, changes) {
             cache.put(changes, source, &person);
         }
