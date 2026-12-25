@@ -184,10 +184,17 @@ mappings:
 
         # One entry per problem or diagnosis the section holds, each the
         # reference to the Condition it maps to.
+        # NOTE: HDR 1.0.0 sectionDiagnosticSummary holds the problems "as they were recognised at
+        # the end of hospitalisation, after all examinations", so a refuted diagnosis is not listed.
         - name: "entries"
           with:
             fhir: "entry"
             openehr: "items[openEHR-EHR-EVALUATION.problem_diagnosis.v1]"
+          openehrCondition:
+            targetRoot: "$composition/content[openEHR-EHR-SECTION.adhoc.v1 and name/value='Diagnostic summary']/items[openEHR-EHR-EVALUATION.problem_diagnosis.v1]"
+            targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+            operator: "not of"
+            criteria: "at0088"
           followedBy:
             mappings:
               - name: "entry"

@@ -226,6 +226,35 @@ async fn a_changed_composition_is_put_with_its_id_version_and_source() -> Result
 }
 
 #[tokio::test]
+async fn an_event_sends_no_entry_about_somebody_else() -> Result<(), Box<dyn Error>> {
+    // openEHR RM 1.1.0 EHR IM, ENTRY.subject: of the patient's diagnosis and
+    // the mother's beside it, the endpoint takes the patient's alone (#3209).
+    let harness = harness().await;
+    let id = create_one(&harness).await?;
+    let mut stored = harness.composition();
+    let entries = stored["content"]
+        .as_array_mut()
+        .ok_or("the composition has content")?;
+    let mut mothers = entries.first().cloned().ok_or("it has an entry")?;
+    crate::support::about_mother(&mut mothers);
+    entries.push(mothers);
+    mount_read(&harness.cdr, VERSION_ONE, &stored).await;
+    let Some(lane) = lane(harness, 200).await? else {
+        return Ok(());
+    };
+    lane.outbound.process(&event(1, "249", false)?).await?;
+    let received = bundles(&lane.endpoint).await;
+    assert_eq!(1, received.len(), "one event, one Bundle");
+    assert_eq!(
+        vec![(String::from("PUT"), format!("Condition/{id}"))],
+        requests(&received[0]),
+        "{}",
+        received[0]
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_event_delivered_again_puts_the_same_resource() -> Result<(), Box<dyn Error>> {
     let harness = harness().await;
     create_one(&harness).await?;

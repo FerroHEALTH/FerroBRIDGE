@@ -1,0 +1,2 @@
+- A problem recorded as past, resolved or inactive stands among the past problems of the patient summary, also without a date. A past illness stood among the current ones with nothing that said otherwise. An illness that relapsed after a dated remission stands among the current ones (#3223). **Affected:** every release with the patient summary, up to v0.0.43.
+- A problem with a date of resolution has a `clinicalStatus`, as FHIR R4 asks (`con-4`) (#3223).

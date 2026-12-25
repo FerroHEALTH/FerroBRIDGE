@@ -148,6 +148,12 @@ mod own_definitions;
     feature = "openehr",
     any(feature = "patient-summary", feature = "discharge")
 ))]
+mod problem_status;
+#[cfg(test)]
+#[cfg(all(
+    feature = "openehr",
+    any(feature = "patient-summary", feature = "discharge")
+))]
 mod procedure_steps;
 #[cfg(test)]
 mod profile;

@@ -34,8 +34,8 @@ use eehrxf::mapping::{Mapping, left_out_in};
 use eehrxf::mappings::HDR;
 use eehrxf::terminology::Terminology;
 use ferrobridge_testkit::fixtures::{
-    CKM_DISCHARGE_ARCHETYPES, CKM_MEDICATION_ARCHETYPES, FERROBRIDGE_DISCHARGE_REPORT_TEMPLATE,
-    FERROBRIDGE_DISCHARGE_REPORT_TEMPLATE_ID,
+    CKM_DISCHARGE_ARCHETYPES, CKM_LIBRARY_ARCHETYPES, CKM_MEDICATION_ARCHETYPES,
+    FERROBRIDGE_DISCHARGE_REPORT_TEMPLATE, FERROBRIDGE_DISCHARGE_REPORT_TEMPLATE_ID,
 };
 use fhir_types::codec::{Json, Object};
 use fhir_types::r4::bundle::Bundle;
@@ -99,6 +99,11 @@ fn template_of(source: &str) -> Result<TemplateSource, Box<dyn Error>> {
     for (file, source) in CKM_DISCHARGE_ARCHETYPES
         .iter()
         .chain(CKM_MEDICATION_ARCHETYPES.iter())
+        .chain(
+            CKM_LIBRARY_ARCHETYPES
+                .iter()
+                .filter(|(file, _)| *file == "openEHR-EHR-CLUSTER.problem_qualifier.v2.adl"),
+        )
     {
         let archetype = openehr_adl::assemble::parse_artefact(source, Dialect::Adl14)
             .map_err(|errors| format!("{file}: {errors:?}"))?;
@@ -621,4 +626,5 @@ mod declared;
 mod document;
 mod not_carried;
 mod received;
+mod status;
 mod steps;
