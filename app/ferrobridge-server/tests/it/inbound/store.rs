@@ -13,6 +13,7 @@ use std::time::Duration;
 use ferrobridge_operator_api::failures::{Lane, State};
 use ferrobridge_operator_api::sources::{Kind, Write};
 use ferrobridge_server::failures::queue::{Filter, Queue};
+use ferrobridge_server::hl7v2::wait::Standing;
 use ferrobridge_server::inbound::event::{Change, EventMap, Reading};
 use ferrobridge_server::inbound::store::{
     Accepted, Claimed, InboxStore, Outcome, Replay, Returned, WorkKey,
@@ -675,5 +676,55 @@ async fn a_claim_takes_no_more_than_its_limit() -> Result<(), Box<dyn Error>> {
     }
     assert_eq!(1, inbox.claim(Uuid::new_v4(), LEASE, 1).await?.len());
     assert_eq!(2, inbox.claim(Uuid::new_v4(), LEASE, 5).await?.len());
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
+async fn a_registration_is_found_by_the_identifier_whichever_source_it_came_from()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = replica(postgres.url()).await?;
+    let secrets = tempfile::tempdir()?;
+    let source = create(
+        &sources(&store, secrets.path())?,
+        &webhook("ons", &["t1"], 4),
+    )
+    .await?;
+    let inbox = InboxStore::new(store.pool().clone());
+    // The document of `webhook` gives the tenant t1 the system urn:example:t1.
+    let system = "urn:example:t1";
+    assert_eq!(Standing::None, inbox.standing(&[(system, "7")]).await?);
+    inbox
+        .accept(source.id, "t1", &event("t1", "UPDATE", 7, "a"))
+        .await?;
+    for asked in [(system, "7"), ("t1", "7")] {
+        assert_eq!(Standing::Coming, inbox.standing(&[asked]).await?);
+    }
+    for other in [("urn:example:t2", "7"), (system, "8")] {
+        assert_eq!(Standing::None, inbox.standing(&[other]).await?, "{other:?}");
+    }
+    let worker = Uuid::new_v4();
+    let item = inbox.claim(worker, LEASE, 1).await?.remove(0);
+    assert_eq!(Standing::Coming, inbox.standing(&[(system, "7")]).await?);
+    inbox.give_back(&item, worker, Returned::Done).await?;
+    assert_eq!(Standing::Applied, inbox.standing(&[(system, "7")]).await?);
+    inbox
+        .accept(source.id, "t1", &event("t1", "UPDATE", 7, "b"))
+        .await?;
+    let item = inbox.claim(worker, LEASE, 1).await?.remove(0);
+    inbox
+        .give_back(&item, worker, Returned::Park("refused".into()))
+        .await?;
+    assert_eq!(
+        Standing::Parked(String::from("refused")),
+        inbox.standing(&[(system, "7")]).await?
+    );
     Ok(())
 }
