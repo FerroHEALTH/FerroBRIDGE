@@ -173,24 +173,27 @@ fn dosages_of(read: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
+/// One node of the class `class` that holds `held` as its `member`.
+fn locatable(class: &str, node: &str, name: &str, (member, held): (&str, Value)) -> Value {
+    Value::Object(serde_json::Map::from_iter([
+        ("_type".to_owned(), json!(class)),
+        (
+            "name".to_owned(),
+            json!({ "_type": "DV_TEXT", "value": name }),
+        ),
+        ("archetype_node_id".to_owned(), json!(node)),
+        (member.to_owned(), held),
+    ]))
+}
+
 /// One `ELEMENT` of a cluster.
 fn element(node: &str, name: &str, value: Value) -> Value {
-    json!({
-        "_type": "ELEMENT",
-        "name": { "_type": "DV_TEXT", "value": name },
-        "archetype_node_id": node,
-        "value": value
-    })
+    locatable("ELEMENT", node, name, ("value", value))
 }
 
 /// One `CLUSTER` of the archetype or the node `node`.
 fn cluster(node: &str, name: &str, items: Vec<Value>) -> Value {
-    let mut held = json!({
-        "_type": "CLUSTER",
-        "name": { "_type": "DV_TEXT", "value": name },
-        "archetype_node_id": node,
-        "items": items
-    });
+    let mut held = locatable("CLUSTER", node, name, ("items", Value::Array(items)));
     if node.starts_with("openEHR-")
         && let Some(members) = held.as_object_mut()
     {
