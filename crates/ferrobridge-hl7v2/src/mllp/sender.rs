@@ -173,7 +173,7 @@ pub async fn send<A: ToSocketAddrs>(
 ///
 /// ```no_run
 /// use ferrobridge_hl7v2::mllp::Codec;
-/// use ferrobridge_hl7v2::mllp::sender::{SendError, SendTimeouts, send_tls};
+/// use ferrobridge_hl7v2::mllp::sender::{SendTimeouts, send_tls};
 /// use rustls::pki_types::ServerName;
 ///
 /// # async fn feed(
@@ -187,6 +187,7 @@ pub async fn send<A: ToSocketAddrs>(
 /// assert!(reply.starts_with(b"MSH|"));
 /// # Ok(())
 /// # }
+/// # let _ = feed;
 /// ```
 ///
 /// # Errors
@@ -259,7 +260,9 @@ fn certificates(
         Some(cause @ rustls::Error::InvalidCertificate(_)) => {
             SendError::PeerCertificate(cause.clone())
         }
-        // NOTE: RFC 8446 §6.2: the alerts a peer sends about the certificate it was shown.
+        // NOTE: RFC 8446 §6.2: the alerts a peer sends about the certificate it was shown;
+        // `decrypt_error` is the one for a signature it cannot verify, as from an authority renewed
+        // under the same name.
         Some(
             cause @ rustls::Error::AlertReceived(
                 AlertDescription::BadCertificate
@@ -268,6 +271,7 @@ fn certificates(
                 | AlertDescription::CertificateExpired
                 | AlertDescription::CertificateUnknown
                 | AlertDescription::UnknownCA
+                | AlertDescription::DecryptError
                 | AlertDescription::AccessDenied
                 | AlertDescription::CertificateRequired,
             ),
