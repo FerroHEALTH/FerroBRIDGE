@@ -109,13 +109,23 @@ sequenceDiagram
 
 ## `Patient/$summary` writes the patient summary
 
-With `[facade.summary]` on, `GET /fhir/Patient/{id}/$summary` answers the
-IPS operation (HL7 IPS 2.0.1, `OperationDefinition/summary`): a `document`
-Bundle generated on demand from the latest information the CDR holds.
+With `[facade.summary]` on, the facade answers the IPS operation (HL7 IPS
+2.0.1, `OperationDefinition/summary`): a `document` Bundle generated on demand
+from the latest information the CDR holds. Name the patient in one of two ways:
 
-- The patient is the party the loaded `Patient` party context renders, so
-  its identifiers, name, date of birth and sex come from the CDR's
-  demographic `PERSON`.
+| Request | Who the patient is |
+|---|---|
+| `GET /fhir/Patient/$summary?identifier=[system]\|[value]` | the patient [`[identity_source]`](../operate/configuration.md#identity_source) answers for the number: one of its `source_domains`, percent-encoded `%7C` for the bar |
+| `GET /fhir/Patient/{id}/$summary` | the `PERSON` of the CDR that the loaded `Patient` party context renders; it needs `[cdr] demographic` |
+
+- By number, the name, date of birth and sex come from the identity source
+  over IHE PDQm (ITI-78). The CDR needs no demographics of its own, and is
+  asked for none. The document carries the patient's numbers in your
+  `source_domains`, and neither the pseudonym of the record nor the identity
+  source's own id. A number nobody is known by answers `404`. An answer that
+  holds no single active patient is a `422`, and an identity source that does
+  not answer a `503`.
+- By id, all of it comes from the CDR's demographic `PERSON`.
 - The record is every current composition of the patient's EHR that holds an
   evaluation, an instruction or an action, whatever its template. An entry is
   found by its archetype, under any section or none, and mapped by the
@@ -182,8 +192,8 @@ Bundle generated on demand from the latest information the CDR holds.
   for the ICD-10 coding of each problem and the ATC coding of each allergen
   (the value sets Core binds `Condition.code` and `AllergyIntolerance.code`
   to), added beside the recorded code. A concept the server maps to neither
-  keeps its recorded codes and is counted in the log. Any other profile, and
-  the `identifier` input, answer `400` with `not-supported`.
+  keeps its recorded codes and is counted in the log. Any other profile
+  answers `400` with `not-supported`.
 - Before it is served, the document is validated in process against the
   `Bundle` profile of its form over the packages `[facade] packages`
   names. A document that breaks it answers `422` with the validator's
@@ -206,16 +216,33 @@ Art 7(2) of the draft EEHRxF implementing act (Have your say initiative
 individual resources as well as inside documents. The `eehrxf` crate ships
 the FHIRconnect project that serves them, `crates/eehrxf/mappings/annex-x/`
 (`eehrxf::mappings::ANNEX_X`), with a search declaration beside each
-context. Point `[mappings] directory` at a copy of it
-(`ANNEX_X.write_to(dir)` writes one) and load its templates into the
-CDR: FerroBRIDGE's patient summary template, its EHDS record and EHDS
+context. Run it with `[mappings] shipped = ["annex-x"]`
+([`[mappings]`](../operate/configuration.md#mappings)). It maps over
+FerroBRIDGE's patient summary template, its EHDS record and EHDS
 medication administration templates and the published `KDS_Laborbericht`
-and `KDS_Laborauftrag`. The party groups are party contexts, so
-the project needs `[cdr] demographic`, the reference CDR's patient and
+and `KDS_Laborauftrag`. The party groups are party contexts, which run only
+with `[cdr] demographic` on, over the reference CDR's patient and
 healthcare professional `PERSON` definitions, FerroBRIDGE's related person
 `PERSON` definition (`openEHR-DEMOGRAPHIC-PERSON.ferrobridge_related_person.v1.0.0`)
 and an `ORGANISATION` template; each party resource claims the profile its context names, as an
 entry's resource does.
+
+A create of these resources through the set is checked value by value against
+the reference CDR. These values are not kept yet, and the answer does not say
+so:
+
+- **A status that takes the content back.** A `Condition` sent with a
+  `verificationStatus` is stored without it, `refuted` included. The `status` of
+  a `MedicationStatement` reads back as `unknown`, and that of a body weight as
+  `final`
+  ([#3157](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3157)). Do not send
+  a refuted diagnosis, a stopped medicine or a measurement entered in error.
+- **A `BodyStructure`** is refused with `422`, since the template asks for a
+  diagnosis beside it
+  ([#3163](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3163)).
+- **The system of a `DiagnosticReport`'s identifier**, and the identifier of who
+  collected the specimen of a `ServiceRequest`, are left out
+  ([#3164](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3164)).
 
 | Annex X group | Resource | Profile | Search (IHE QEDm 3.0.0 PCC-44) |
 |---|---|---|---|

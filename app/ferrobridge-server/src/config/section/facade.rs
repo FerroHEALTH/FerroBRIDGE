@@ -341,16 +341,16 @@ pub struct FacadeMhd {
 }
 
 /// The patient summary (HL7 IPS 2.0.1 `OperationDefinition/summary`), served
-/// as `Patient/[id]/$summary`.
+/// as `Patient/[id]/$summary` and `Patient/$summary?identifier=`.
 ///
-/// On, the operation reads the `Patient` party and the patient summary
-/// compositions of the patient's EHR, and validates each document over
-/// `[facade] packages` before it is served.
+/// On, the operation reads the patient from the CDR or the identity source and
+/// the current compositions of the patient's EHR, and validates each document
+/// over `[facade] packages` before it is served.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct FacadeSummary {
-    /// Whether `Patient/[id]/$summary` is served.
+    /// Whether `Patient/[id]/$summary` and `Patient/$summary` are served.
     pub enabled: bool,
     /// The name of the organisation that operates this server, which each
     /// document names as an author.

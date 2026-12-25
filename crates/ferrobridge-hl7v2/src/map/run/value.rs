@@ -313,6 +313,10 @@ impl<'a> Run<'a> {
                 row: reference.clone(),
             });
         }
+        if self.names_code_system(leaf) {
+            self.code_system(text, leaf, at, reference);
+            return Ok(());
+        }
         match convert::primitive(&target_type, text) {
             Ok(value) => self.write(leaf, Pending::Ready(value), at, reference, false),
             Err(error) => self.outcomes.push(Outcome::Unconvertible {

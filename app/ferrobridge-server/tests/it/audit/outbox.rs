@@ -45,6 +45,7 @@ async fn replica(
         acquire_timeout: Duration::from_secs(30),
         identity_copy_entries: 0,
         seal: None,
+        numbers: None,
     })
     .await?)
 }

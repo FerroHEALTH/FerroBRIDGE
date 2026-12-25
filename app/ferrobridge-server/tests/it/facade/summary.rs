@@ -13,6 +13,7 @@
     reason = "the tests' fixtures and wire assertions are JSON"
 )]
 
+mod by_identifier;
 mod record;
 
 use std::error::Error;

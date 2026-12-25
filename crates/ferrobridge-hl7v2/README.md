@@ -70,9 +70,9 @@ you use; the range is the same caret range.
   message map names a resource per segment, the segment map maps the fields,
   a data type map maps the components, and every table value is translated by
   `ConceptMap/$translate` on a terminology server through `ferrobridge-term`'s
-  client, every translation of a message asked in one `batch`: load the guide's package and FerroBRIDGE's value package
-  (packed from `terminology/hl7v2-values/` in the repository by
-  `scripts/terminology/pack-values.sh hl7v2-values`) into it. The client goes in as
+  client, every translation of a message asked in one `batch`: load HL7 Terminology, the guide's package
+  and their corrections into it, which FerroTERM 0.8.2 and later carries at
+  `/usr/share/ferroterm/hl7v2`. The client goes in as
   a `map::terminology::Terminology`, which holds the answer to each PID-3
   assigning authority's identifier `NamingSystem` search across messages for
   a max age (10 minutes by default, `Terminology::with_max_age`), so a steady
