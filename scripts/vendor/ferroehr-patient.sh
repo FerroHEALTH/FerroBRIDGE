@@ -3,16 +3,16 @@
 # SPDX-License-Identifier: BUSL-1.1
 # scripts/vendor/ferroehr-patient.sh
 #
-# Vendors the reference CDR's patient PERSON definition into
+# Vendors the reference CDR's patient PERSON definitions into
 # crates/eehrxf/templates/ferroehr-patient/
-# (.claude/rules/vendored-inputs.md): the ADL 2 archetype the "FerroEHR
-# patient PERSON definition (fixture)" row of docs/VERSIONS.md pins by
-# repository, commit, path and sha256, plus the PROVENANCE.md FerroEHR keeps
-# beside it at the same commit, which names the archetype's sources.
+# (.claude/rules/vendored-inputs.md): the present ADL 2 archetype and the first
+# one, each pinned by a row of docs/VERSIONS.md by repository, commit, path and
+# sha256. From the commit of the present one come FerroEHR's record of the texts
+# earlier releases shipped under its id (former.sha256) and the PROVENANCE.md it
+# keeps beside the archetype.
 #
-# It is the test fixture of the Patient party context the patient summary
-# reads its patient through, read by the test suites and never shipped: the
-# testkit crate is `publish = false`.
+# The Patient party contexts of `annex-x` map them: the server ships both and
+# writes the present one.
 #
 # Usage:
 #   scripts/vendor/ferroehr-patient.sh
@@ -30,8 +30,10 @@ cd "$root"
 
 corpus_require curl shasum awk
 
+# The present definition last: its commit gives the record and the provenance.
 items=(
-  "FerroEHR patient PERSON definition (fixture)"
+  "FerroEHR first patient PERSON definition"
+  "FerroEHR patient PERSON definition"
 )
 dest="crates/eehrxf/templates/ferroehr-patient"
 
@@ -63,16 +65,21 @@ for item in "${items[@]}"; do
     || die "$name no longer states the CC-BY-SA 3.0 licence"
   bytes="$(wc -c < "$tmp/$name" | tr -d '[:space:]')"
   files="$files
-- File: \`$name\`, $bytes bytes, sha256 \`$got\`, path \`$path\`"
+- File: \`$name\`, $bytes bytes, sha256 \`$got\`, commit \`$commit\`, path \`$path\`"
   upstream_provenance="$(dirname "$path")/PROVENANCE.md"
+  record="$(dirname "$(dirname "$path")")/former.sha256"
 done
 
 corpus_download "$raw/$upstream_provenance" "$tmp/UPSTREAM-PROVENANCE.md" \
   || die "download of $upstream_provenance failed"
+corpus_download "$raw/$record" "$tmp/former.sha256" || die "download of $record failed"
+grep -qvE '^[0-9a-f]{64}  [^ ]+\.adls$' "$tmp/former.sha256" \
+  && die "$record holds a line that is no digest of a definition"
 
 rm -rf "$dest"
 mkdir -p "$dest"
 mv "$tmp"/*.adls "$dest/"
+mv "$tmp/former.sha256" "$dest/former.sha256"
 mv "$tmp/UPSTREAM-PROVENANCE.md" "$dest/UPSTREAM-PROVENANCE.md"
 
 fetched="$(corpus_fetched)"
@@ -81,24 +88,27 @@ cat > "$dest/PROVENANCE.md" << PROV
 <!-- This file describes vendored third-party material; the bytes beside it
      keep their upstream licence, not the licence of this repository. -->
 
-# Provenance: the FerroEHR patient PERSON definition
+# Provenance: the FerroEHR patient PERSON definitions
 
-One ADL 2 archetype, vendored verbatim by \`scripts/vendor/ferroehr-patient.sh\`
+Two ADL 2 archetypes and \`former.sha256\`, vendored verbatim by \`scripts/vendor/ferroehr-patient.sh\`
 (.claude/rules/vendored-inputs.md), with the provenance its publisher keeps
 beside it as \`UPSTREAM-PROVENANCE.md\`. Never edit a file here: change the
 pin in docs/VERSIONS.md and re-run the script.
 
-- Source: <https://github.com/$repo>, the definition the reference CDR loads
-  before it serves
-- Pin: commit \`$commit\` (FerroEHR main, ahead of v6.0.0)$files
+- Source: <https://github.com/$repo>, the definitions the reference CDR loads
+  before it serves$files
+- File: \`former.sha256\`, commit \`$commit\`, path \`$record\`: the texts earlier
+  releases of FerroEHR shipped under the id of a definition that has gained
+  something since
 - Fetched: $fetched
-- Licence: the archetype states its own in \`other_details["licence"]\`, the
+- Licence: each archetype states its own in \`other_details["licence"]\`, the
   Creative Commons Attribution-ShareAlike 3.0 License, as an adaptation of the
   openEHR CKM archetypes its \`derived_from\` entry and \`UPSTREAM-PROVENANCE.md\`
   name (copyright openEHR Foundation).
-- Use: the test fixture of the Patient party context the patient summary
-  reads its patient through, read by the FerroBRIDGE test suites and never
-  shipped in a crate (the testkit crate is \`publish = false\`).
+- Use: the templates of the Patient party contexts of \`annex-x\`, embedded in the
+  server, and the fixtures of its cases. The server writes the present one and
+  reads both. It takes a CDR that holds a text \`former.sha256\` lists as one that
+  holds the present text.
 PROV
 
 say "done"

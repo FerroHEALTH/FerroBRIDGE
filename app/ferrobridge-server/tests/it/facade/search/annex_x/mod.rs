@@ -35,6 +35,8 @@ use ferrobridge_testkit::fixtures::FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE;
 use ferrobridge_testkit::fixtures::FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE_ID;
 use ferrobridge_testkit::fixtures::FERROBRIDGE_RELATED_PERSON_ADL2;
 use ferrobridge_testkit::fixtures::FERROBRIDGE_RELATED_PERSON_ID;
+use ferrobridge_testkit::fixtures::FERROEHR_FIRST_PATIENT_PERSON_ADL2;
+use ferrobridge_testkit::fixtures::FERROEHR_FIRST_PATIENT_PERSON_ID;
 use ferrobridge_testkit::fixtures::FERROEHR_PATIENT_PERSON_ADL2;
 use ferrobridge_testkit::fixtures::FERROEHR_PATIENT_PERSON_ID;
 use ferrobridge_testkit::fixtures::FERROEHR_PROFESSIONAL_PERSON_ADL2;
@@ -152,6 +154,10 @@ async fn mount_list(cdr: &MockServer, held: &[&str]) {
 async fn mount_parties(cdr: &MockServer) -> Result<(), Box<dyn Error>> {
     for (id, source) in [
         (FERROEHR_PATIENT_PERSON_ID, FERROEHR_PATIENT_PERSON_ADL2),
+        (
+            FERROEHR_FIRST_PATIENT_PERSON_ID,
+            FERROEHR_FIRST_PATIENT_PERSON_ADL2,
+        ),
         (
             FERROEHR_PROFESSIONAL_PERSON_ID,
             FERROEHR_PROFESSIONAL_PERSON_ADL2,

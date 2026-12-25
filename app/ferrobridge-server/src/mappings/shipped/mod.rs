@@ -62,10 +62,11 @@ static SETS: [Project; 10] = [
 
 /// The party contexts of the shipped sets, whose resources are read and
 /// written over the CDR's Demographic API.
-const PARTY_CONTEXTS: [&str; 4] = [
+const PARTY_CONTEXTS: [&str; 5] = [
     "ferrobridge_ehds_health_professional.context.yml",
     "ferrobridge_ehds_organisation.context.yml",
     "ferrobridge_ehds_patient.context.yml",
+    "ferrobridge_ehds_patient_v1.context.yml",
     "ferrobridge_ehds_related_person.context.yml",
 ];
 

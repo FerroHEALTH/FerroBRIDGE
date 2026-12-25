@@ -5,7 +5,8 @@
 //! API (openEHR ITS-REST 1.1.0, `definition-codegen.openapi.yaml`).
 //!
 //! A template the CDR lacks is stored when the operator allows it; one it
-//! holds is compared with the shipped one and never replaced. Two templates
+//! holds is compared with the shipped one and never replaced. The text a former
+//! release of the reference CDR shipped counts as the shipped one. Two templates
 //! are the same when their Web Templates have the same tree, which is what a
 //! mapping is compiled against and a composition is checked by, so a copy
 //! that differs in its description alone is the same template. No
@@ -24,6 +25,18 @@ use crate::mappings::shipped::Library;
 use crate::mappings::shipped::Template;
 use crate::mappings::shipped::holds::Fault;
 use crate::mappings::shipped::holds::Holds;
+
+/// The texts former releases of the reference CDR shipped under the id of a
+/// definition that has gained something since, as `sha256sum` lines of the text
+/// and its file name: the CDR's own record, vendored with the definitions.
+///
+/// A definition is listed there only when the present text adds to the former one,
+/// so a mapping over the present one reads every record under it. What it writes in
+/// an added place, such a CDR refuses.
+const FORMER: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../crates/eehrxf/templates/ferroehr-patient/former.sha256"
+));
 
 /// How often a held template is looked for again.
 const AGAIN: Duration = Duration::from_secs(15);
@@ -140,13 +153,36 @@ impl Keeper {
             }
             held => held?,
         };
-        if same(&held, template.served()) {
-            Ok(())
-        } else {
-            Err(Error::TemplateDiffers {
-                template: template.id().to_owned(),
-            })
+        if same(&held, template.served()) || self.is_former(template.id()).await? {
+            return Ok(());
         }
+        Err(Error::TemplateDiffers {
+            template: template.id().to_owned(),
+        })
+    }
+
+    /// Whether the CDR stored under `id` the text a former release of it shipped
+    /// ([`FORMER`]).
+    async fn is_former(&self, id: &str) -> Result<bool, Error> {
+        let mut former = FORMER
+            .lines()
+            .filter_map(|line| line.split_once("  "))
+            .filter(|(_, file)| file.strip_suffix(".adls") == Some(id))
+            .peekable();
+        if former.peek().is_none() {
+            return Ok(false);
+        }
+        let fetched = |source| Error::TemplateFetch {
+            template: id.to_owned(),
+            source: Box::new(source),
+        };
+        let name = crate::cdr::ids::template_id(id).map_err(|source| Error::TemplateName {
+            template: id.to_owned(),
+            source: Box::new(source),
+        })?;
+        let text = self.client.template_text(&name).await.map_err(fetched)?;
+        let digest = text.map(|text| crate::mappings::files::sha256(&text));
+        Ok(former.any(|(former, _)| digest.as_deref() == Some(former)))
     }
 
     /// Whether `id` is an earlier major version of a definition the library ships a

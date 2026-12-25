@@ -39,6 +39,7 @@ fn a_set_without_its_parties_loads_with_no_demographic_api() -> Result<(), Box<d
             "ferrobridge_ehds_health_professional.context.yml",
             "ferrobridge_ehds_organisation.context.yml",
             "ferrobridge_ehds_patient.context.yml",
+            "ferrobridge_ehds_patient_v1.context.yml",
             "ferrobridge_ehds_related_person.context.yml",
         ],
         left_out
