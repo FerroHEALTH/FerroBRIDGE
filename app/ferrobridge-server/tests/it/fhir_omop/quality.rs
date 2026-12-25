@@ -61,6 +61,10 @@ impl ValueSource for Checked {
     async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {
         self.package.is_code(map, text).await
     }
+
+    async fn is_system(&self, text: &str) -> bool {
+        self.package.is_system(text).await
+    }
 }
 
 /// Every resource of the cases, a Bundle's entries among them.

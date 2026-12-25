@@ -425,6 +425,10 @@ impl ValueSource for Named {
     async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {
         self.package.is_code(map, text).await
     }
+
+    async fn is_system(&self, text: &str) -> bool {
+        self.package.is_system(text).await
+    }
 }
 
 /// A synthetic survey answer of `Patient/p-1` too long for its column.

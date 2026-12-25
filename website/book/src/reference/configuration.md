@@ -727,6 +727,7 @@ The OMOP ETL job, when one is configured. Optional.
 |---|---|---|---|---|
 | `aql` | string | `""` | `FERROBRIDGE__ETL__AQL` | The AQL that selects each composition whole, aliased `ehr_id`, `versioned_object_uid`, `version_uid` and `composition`. |
 | `deletions` | string | `"remove"` | `FERROBRIDGE__ETL__DELETIONS` | What a run does with a composition the CDR reports deleted: `remove` or `report`. |
+| `code_systems` | table of list of string | `{}` | `FERROBRIDGE__ETL__CODE_SYSTEMS` | The OHDSI `vocabulary_id`s each FHIR code system URI is looked up in by `etl fhir`, an empty list for a system OHDSI has no vocabulary for; a system it does not name is settled by the guide's maps where they can. |
 | `derived_tables` | string | `"owned_persons"` | `FERROBRIDGE__ETL__DERIVED_TABLES` | Which rows of the derived tables a run rebuilds: `owned_persons`, the rows of the persons the bridge writes, or `whole_table`. |
 | `observation_period_type_concept_id` | integer, optional | none | `FERROBRIDGE__ETL__OBSERVATION_PERIOD_TYPE_CONCEPT_ID` | The `period_type_concept_id` of every observation period. |
 | `page_size` | integer | `100` | `FERROBRIDGE__ETL__PAGE_SIZE` | How many rows one page of a query asks for. |

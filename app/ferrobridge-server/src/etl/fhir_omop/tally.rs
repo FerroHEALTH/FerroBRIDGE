@@ -24,17 +24,6 @@ pub const OTHER_SYSTEM: &str = "other code system";
 /// The value set the report counts the operators of bounded numbers under.
 const OPERATORS: &str = "quantity-comparator";
 
-/// Returns `system` as the report names it: itself when `systems` holds it,
-/// which the guide or the site named, and never another text of the input.
-#[must_use]
-pub fn system_name<'a>(systems: &Systems, system: &'a str) -> &'a str {
-    if systems.holds(system) {
-        system
-    } else {
-        OTHER_SYSTEM
-    }
-}
-
 /// The counts of the report: by value set, then by code.
 pub type Counts = BTreeMap<String, BTreeMap<String, u64>>;
 
@@ -66,6 +55,8 @@ pub struct Tally {
     not_standard: Texts,
     /// The operators of bounded numbers that no concept answered.
     operators: BTreeMap<&'static str, u64>,
+    /// The systems no vocabulary is read for, as the input wrote them.
+    systems: BTreeMap<String, u64>,
 }
 
 /// The texts of each value set, by the set's name.
@@ -101,6 +92,35 @@ impl Tally {
             let count = self.operators.entry(symbol).or_default();
             *count = count.saturating_add(1);
         }
+    }
+
+    /// Counts `systems`, each the system of a code no vocabulary is read for.
+    pub fn add_systems(&mut self, systems: &[String]) {
+        for system in systems {
+            let count = self.systems.entry(system.clone()).or_default();
+            *count = count.saturating_add(1);
+        }
+    }
+
+    /// Returns the counts of the systems no vocabulary is read for, and forgets
+    /// them, naming each one `held` holds or `values` knows and counting every
+    /// other text under [`OTHER_SYSTEM`].
+    pub async fn systems<V: ValueSource>(
+        &mut self,
+        held: &Systems,
+        values: &V,
+    ) -> BTreeMap<String, u64> {
+        let mut counts = BTreeMap::new();
+        for (system, count) in std::mem::take(&mut self.systems) {
+            let name = if held.holds(&system) || values.is_system(&system).await {
+                system
+            } else {
+                OTHER_SYSTEM.to_owned()
+            };
+            let total: &mut u64 = counts.entry(name).or_default();
+            *total = total.saturating_add(count);
+        }
+        counts
     }
 
     /// Returns the counts of the codes with no equivalent concept, and of the

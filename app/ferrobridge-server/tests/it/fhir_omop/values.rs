@@ -15,9 +15,7 @@ use std::error::Error;
 
 use ferrobridge_server::etl::RunError;
 use ferrobridge_server::etl::fhir_omop::Resources;
-use ferrobridge_server::etl::fhir_omop::tally::{
-    NOT_A_CODE, OTHER_SYSTEM, Tally, Untranslated, system_name,
-};
+use ferrobridge_server::etl::fhir_omop::tally::{NOT_A_CODE, OTHER_SYSTEM, Tally, Untranslated};
 use ferrobridge_server::etl::fhir_omop::values::{
     Answer, ETHNICITY, RACE, ServerMaps, VALUE_MAPS, ValueError, ValueMap, ValueSource,
 };
@@ -30,6 +28,9 @@ use omop_cdm::vocabulary::ConceptId;
 use serde_json::{Value, json};
 use wiremock::matchers::path_regex;
 use wiremock::{Mock, MockServer, ResponseTemplate};
+
+/// A code system the terminology server of the cases serves.
+pub(super) const SERVED: &str = "http://unitsofmeasure.org";
 
 /// The package's rows, by the map's URL, the source system and the code.
 #[derive(Debug)]
@@ -93,6 +94,10 @@ impl ValueSource for Package {
 
     fn key_field(&self, _table: &str) -> Option<ConceptId> {
         None
+    }
+
+    fn is_system(&self, text: &str) -> impl Future<Output = bool> + Send {
+        std::future::ready(text == SERVED)
     }
 
     fn is_code(&self, map: &'static ValueMap, text: &str) -> impl Future<Output = bool> + Send {
@@ -322,6 +327,10 @@ impl ValueSource for Unchecked<'_> {
     async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {
         self.0.is_code(map, text).await
     }
+
+    async fn is_system(&self, text: &str) -> bool {
+        self.0.is_system(text).await
+    }
 }
 
 /// A server that translates every code to `8507` and knows the code `OBSENC`
@@ -489,12 +498,25 @@ async fn an_error_that_stops_the_load_shows_no_typed_name() -> Result<(), Box<dy
     Ok(())
 }
 
-#[test]
-fn the_report_names_a_code_system_only_when_the_guide_or_the_site_does() {
-    let stated = "http://hl7.org/fhir/sid/icd-10-nl";
-    let systems = Systems::default().without(stated);
-    assert_eq!(stated, system_name(&systems, stated));
-    for text in [TYPED_NAME, "", "https://example.org/fhir/Synthetica"] {
-        assert_eq!(OTHER_SYSTEM, system_name(&systems, text), "{text}");
-    }
+#[tokio::test]
+async fn the_report_names_a_code_system_only_when_somebody_knows_it() -> Result<(), Box<dyn Error>>
+{
+    let (stated, unknown) = (
+        "http://hl7.org/fhir/sid/icd-10-nl",
+        "https://example.org/fhir/Synthetica",
+    );
+    let mut tally = Tally::default();
+    tally.add_systems(&[stated, TYPED_NAME, stated, SERVED, unknown].map(String::from));
+    let counts = tally
+        .systems(&Systems::default().without(stated), &Package::load()?)
+        .await;
+    assert_eq!(
+        BTreeMap::from([
+            (stated.to_owned(), 2),
+            (SERVED.to_owned(), 1),
+            (OTHER_SYSTEM.to_owned(), 2)
+        ]),
+        counts
+    );
+    Ok(())
 }

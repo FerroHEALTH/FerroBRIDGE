@@ -182,6 +182,10 @@ impl ValueSource for Halting {
     async fn is_code(&self, map: &'static ValueMap, text: &str) -> bool {
         self.package.is_code(map, text).await
     }
+
+    async fn is_system(&self, text: &str) -> bool {
+        self.package.is_system(text).await
+    }
 }
 
 /// A synthetic food allergy, whose category the value maps translate.

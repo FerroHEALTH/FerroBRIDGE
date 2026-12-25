@@ -45,7 +45,11 @@ fn a_system_is_read_as_the_vocabulary_its_codes_are_held_in() -> Result<(), Box<
     ]));
     assert_eq!(Some(String::from("LOINC")), read_as(&settled, LOINC));
     let gender = "http://hl7.org/fhir/administrative-gender";
-    assert_eq!(None, read_as(&settled, gender), "its concept is no evidence");
+    assert_eq!(
+        None,
+        read_as(&settled, gender),
+        "its concept is no evidence"
+    );
     assert!(settled.holds(gender), "and the report may name it");
     assert!(
         !settled.holds("http://unitsofmeasure.org"),
