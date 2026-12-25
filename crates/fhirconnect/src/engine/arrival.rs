@@ -11,7 +11,6 @@
 
 use openehr_mapping_core::composition::RmPosition;
 use openehr_mapping_core::index::paths::FlatId;
-use openehr_rm::v1_2::paths::RmPath;
 
 use crate::engine::outcome::Location;
 
@@ -46,13 +45,13 @@ impl Arrival {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reached {
     reference: String,
-    path: RmPath,
+    pointer: String,
 }
 
 impl Reached {
-    /// Creates the place `path` of the resource `reference` names.
-    pub(super) const fn new(reference: String, path: RmPath) -> Self {
-        Self { reference, path }
+    /// Creates the place at `pointer` of the resource `reference` names.
+    pub(super) const fn new(reference: String, pointer: String) -> Self {
+        Self { reference, pointer }
     }
 
     /// Returns the literal reference, as the document wrote it.
@@ -61,10 +60,11 @@ impl Reached {
         &self.reference
     }
 
-    /// Returns the path of the node in the composition the run built.
+    /// Returns the JSON pointer (RFC 6901) of the node in the composition the run
+    /// built.
     #[must_use]
-    pub const fn path(&self) -> &RmPath {
-        &self.path
+    pub fn pointer(&self) -> &str {
+        &self.pointer
     }
 }
 

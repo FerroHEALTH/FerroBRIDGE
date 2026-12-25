@@ -25,7 +25,6 @@ use serde_json::Value;
 use super::binding::strict_read;
 use super::plan::Mapped;
 use super::{Cause, Provenance, Refused};
-use crate::facade::engine::entry::locate_mut;
 use crate::facade::outcome::{Issue, IssueType};
 use crate::identity::message::MessageKey;
 use crate::identity::store::Store;
@@ -124,7 +123,7 @@ pub(super) fn stamp(mapped: &mut Mapped, results: Vec<(String, String)>) -> Resu
             .reached
             .iter()
             .find(|reached| reached.reference() == reference)
-            .and_then(|reached| locate_mut(&mut value, reached.path()));
+            .and_then(|reached| value.pointer_mut(reached.pointer()));
         if let Some(Value::Object(node)) = place {
             node.insert(
                 String::from("uid"),

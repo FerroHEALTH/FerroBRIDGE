@@ -81,6 +81,7 @@ async fn credentialed() -> Result<Harness, Box<dyn Error>> {
     let templates =
         programs::fetch_templates(std::slice::from_ref(&set), &client(&cdr), None).await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
+    crate::conform::checked(&cdr, &compiled).await;
     let bridge = CdrClient::new(
         &CdrConfig::new(format!("{}/", cdr.uri()).parse()?)
             .with_basic("bridge", BRIDGE_CREDENTIAL.as_str()),

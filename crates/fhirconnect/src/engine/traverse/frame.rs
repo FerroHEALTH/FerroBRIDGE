@@ -79,12 +79,12 @@ impl<T: Table + ?Sized> Run<'_, T> {
             }
             let node = self.index.node_by_flat_id(&entered.node).map_err(refuse)?;
             // NOTE: a resource none of whose elements was written legitimately has no node.
-            let path = self
+            let pointer = self
                 .index
-                .entry_path(built, node, &entered.positions)
+                .entry_pointer(built, node, &entered.positions)
                 .map_err(refuse)?;
-            if let Some(path) = path {
-                found.push(Reached::new(entered.reference.clone(), path));
+            if let Some(pointer) = pointer {
+                found.push(Reached::new(entered.reference.clone(), pointer));
             }
         }
         Ok(found)

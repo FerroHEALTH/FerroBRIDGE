@@ -430,7 +430,7 @@ where
     let server: std::pin::Pin<Box<dyn Future<Output = ()> + Send>> = match acceptor {
         Some(acceptor) => Box::pin(listener::serve_tls(
             socket,
-            acceptor,
+            move || acceptor.clone(),
             face,
             listener.codec,
             listener.timeouts,
