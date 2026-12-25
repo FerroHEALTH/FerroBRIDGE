@@ -820,7 +820,8 @@ acknowledged, and the connection closes, within the same
 
 ## What a site needs before a result is stored
 
-A laboratory result (ORU^R01) is stored with no mapping of your own. The shipped set
+[Your first HL7 v2 message](../tutorials/first-hl7v2-message.md) shows the whole
+way on one machine. A laboratory result (ORU^R01) is stored with no mapping of your own. The shipped set
 [`hl7v2-laboratory`](../evaluate/hl7v2-laboratory-mapping.md) runs when `[hl7v2]` is
 on and `[mappings]` names no set and no directory:
 

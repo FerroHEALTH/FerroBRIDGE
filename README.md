@@ -197,6 +197,10 @@ docker compose up --wait
 curl --fail-with-body -s http://127.0.0.1:8080/health/liveness
 ```
 
+To see an HL7 v2 message end in a patient's record, with the released FerroEHR,
+FerroPIX and FerroTERM beside the bridge on your own machine, follow
+[Your first HL7 v2 message](https://ferrobridge.eu/docs/tutorials/first-hl7v2-message.html).
+
 Every command above is a step of
 [`scripts/quickstart/tour.sh`](scripts/quickstart/tour.sh), which CI runs
 against `compose.yaml`. Turn a lane on by setting its variable:
