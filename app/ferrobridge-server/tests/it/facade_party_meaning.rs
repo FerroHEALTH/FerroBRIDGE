@@ -33,10 +33,10 @@ use crate::facade_e2e::app;
 use crate::facade_e2e::call;
 
 /// The id of a party an update names.
-const PARTY: &str = "8849182c-82ad-4088-a07f-48ead4180515";
+pub(crate) const PARTY: &str = "8849182c-82ad-4088-a07f-48ead4180515";
 
 /// The facade over `annex-x` with its parties, and the CDR it would write to.
-async fn facade() -> Result<(Arc<Facade>, MockServer), Box<dyn Error>> {
+pub(crate) async fn facade() -> Result<(Arc<Facade>, MockServer), Box<dyn Error>> {
     let cdr = MockServer::start().await;
     let client = CdrClient::new(&CdrConfig::new(cdr.uri().parse()?).with_demographic(true))?;
     let set = Shipped::named("annex-x").ok_or("the set ships")?;
@@ -59,6 +59,7 @@ async fn facade() -> Result<(Arc<Facade>, MockServer), Box<dyn Error>> {
         ehr_status_system: None,
         custodian: crate::facade::custodian(),
     };
+    let settings = crate::support::served_identity(&cdr, settings).await;
     Ok((
         Arc::new(Facade::new(compiled, store, client, settings)),
         cdr,

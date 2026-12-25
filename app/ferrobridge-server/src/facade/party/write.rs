@@ -6,9 +6,10 @@
 //! A create maps the resource to a party and commits its first version, and
 //! for a party holding relationships a second version that sources them at
 //! the uid the CDR assigned, deleting the party again when that second write
-//! fails; an update commits a new version over the one
-//! `If-Match` names, or over the latest when the request names none, so a
-//! concurrent writer still meets the `412` the CDR answers; a delete removes
+//! fails; an update merges what the client changed into the
+//! latest version ([`kept`]) and commits it over the one `If-Match` names, or
+//! over the latest when the request names none, so a concurrent writer still
+//! meets the `412` the CDR answers; a delete removes
 //! the latest version
 //! (<https://hl7.org/fhir/R4/http.html>). Each answers from the party it sent,
 //! under the version the CDR's `ETag` names, and writes no identity-map entry.
@@ -25,6 +26,7 @@ use http::StatusCode;
 use http::header;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_base::v1_3::base_types::identification::version_tree_id::VersionTreeId;
+use openehr_mapping_core::merge::merged;
 use openehr_mapping_core::party::CanonicalParty;
 use openehr_mapping_core::party::PartyClass;
 use openehr_rm::v1_2::demographic::organisation::Organisation;
@@ -119,6 +121,7 @@ pub(crate) async fn update(
     let (demographic, class) = opened.party()?;
     let uid = &opened.uid;
     let built = sourced(call.loaded, &built, uid.value())?;
+    let built = kept(call, (resource_type, uid.value()), &latest, &built).await?;
     let preceding = preceding(call.cx.headers, &latest.version)?;
     let commit = commit(call.cx.facade, call.loaded, Change::Modification)?;
     let version = commit_party(
@@ -139,6 +142,94 @@ pub(crate) async fn update(
         StatusCode::OK,
     )
     .await
+}
+
+/// Returns the version `standing` with what the client changed of it, `built` being
+/// the party of the resource it sent.
+///
+/// A read shows a part of a party, so a client cannot know what else it holds,
+/// such as the reference to a health record. What the client was shown is the
+/// standing version mapped out and back in ([`openehr_mapping_core::merge`]).
+/// R4 replaces the resource (<https://hl7.org/fhir/R4/http.html#update>), and says
+/// nothing of what it does not show: our own design.
+///
+/// # Errors
+///
+/// Returns a `422` when the standing version does not map back in, or when a
+/// change cannot be told to belong to one of its nodes.
+async fn kept(
+    call: Call<'_>,
+    (resource_type, uid): (&str, &str),
+    standing: &party::Held,
+    built: &CanonicalParty,
+) -> Result<CanonicalParty, Refusal> {
+    let (facade, loaded) = (call.cx.facade, call.loaded);
+    let refused = |why: String| {
+        reply::refusal(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Issue::error(IssueType::NotSupported).diagnosing(format!(
+                "{resource_type}/{uid} is not updated, since the record holds more than this server shows of it and the change would lose some of that: {why}"
+            )),
+        )
+    };
+    let accepted = party::accept(loaded, resource_type, uid, standing)?;
+    let shown = facade
+        .translator()
+        .run(Direction::ToFhir, |terminology| {
+            crate::facade::engine::party_outbound(
+                loaded.program(),
+                loaded.index(),
+                &accepted,
+                terminology,
+                facade.demographics(),
+            )
+        })
+        .await
+        .map_err(|error| Refusal::from(crate::facade::ingest::refusal::engine_refusal(&error)))?;
+    let base = facade
+        .translator()
+        .run(Direction::ToOpenehr, |terminology| {
+            crate::facade::engine::party_inbound(
+                loaded.program(),
+                loaded.index(),
+                shown.value(),
+                terminology,
+                facade.demographics(),
+            )
+        })
+        .await
+        .map_err(|error| {
+            if crate::terminology::failed_upstream(&error) {
+                return Refusal::from(crate::facade::ingest::refusal::engine_refusal(&error));
+            }
+            refused(ferrohealth_server::run::chain(&error))
+        })?;
+    let base = sourced(loaded, base.value(), uid)?;
+    let merged = merged(&standing.value, base.value(), built.value())
+        .map_err(|unclear| refused(unclear.to_string()))?;
+    let merged = of_this_write(merged, built.value());
+    loaded
+        .index()
+        .accept_party(&merged)
+        .map_err(|error| Refusal::from(unbuilt(error)))
+}
+
+/// Returns `party` with the uid and the archetype details of `built`, which say
+/// what this write is and not what the record held.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the party is openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+fn of_this_write(mut party: serde_json::Value, built: &serde_json::Value) -> serde_json::Value {
+    if let Some(members) = party.as_object_mut() {
+        for key in ["uid", "archetype_details"] {
+            match built.get(key) {
+                Some(value) => members.insert(String::from(key), value.clone()),
+                None => members.remove(key),
+            };
+        }
+    }
+    party
 }
 
 /// `DELETE [base]/{type}/{id}` of a party type: the latest version is

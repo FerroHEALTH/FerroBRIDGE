@@ -32,17 +32,6 @@ use serde_json::Value;
 /// ones stay, and a caller that needs others sets them.
 const OWN: [&str; 4] = ["uid", "archetype_details", "links", "feeder_audit"];
 
-/// The classes whose nodes are parts of the node that holds them: the lines of
-/// an address go with the address, and another address of its contact stays.
-const PARTS: [&str; 6] = [
-    "ELEMENT",
-    "CLUSTER",
-    "ITEM_TREE",
-    "ITEM_LIST",
-    "ITEM_SINGLE",
-    "ITEM_TABLE",
-];
-
 /// A change that cannot be told apart from another one.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -115,10 +104,18 @@ fn members(
     let mut merged = Map::new();
     for (key, stands) in standing {
         let at = format!("{path}/{key}");
+        if key == "contacts"
+            && let Some(kept) = of_contacts((stands, base.get(key), built.get(key)), &at)?
+        {
+            if !kept.is_empty() {
+                merged.insert(key.clone(), Value::Array(kept));
+            }
+            continue;
+        }
         let kept = match (base.get(key), built.get(key)) {
             _ if OWN.contains(&key.as_str()) => Some(stands.clone()),
             (None, None) => Some(stands.clone()),
-            (Some(shown), None) => without(stands, shown),
+            (Some(shown), None) => without(stands, shown, &at)?,
             (Some(shown), Some(sent)) => Some(value((stands, shown, sent), &at)?),
             (None, Some(sent)) => Some(added(stands, sent, at)?),
         };
@@ -156,42 +153,66 @@ fn list(
     (standing, base, built): (&[Value], &[Value], &[Value]),
     path: &str,
 ) -> Result<Vec<Value>, Unclear> {
+    let (stay, new) = lined_up((standing, base, built), path)?;
+    let new = new.into_iter().filter_map(|at| built.get(at)).cloned();
+    Ok(stay.into_iter().flatten().chain(new).collect())
+}
+
+/// Returns what becomes of each node of `standing`, `None` for one that was
+/// taken out, and the places in `built` of the new ones.
+fn lined_up(
+    (standing, base, built): (&[Value], &[Value], &[Value]),
+    path: &str,
+) -> Result<(Vec<Option<Value>>, Vec<usize>), Unclear> {
+    let stands_as = placed(standing, base).map_err(|shown| Unclear::Unfound {
+        path: at_node(path, shown),
+    })?;
+    let pairs = paired((standing, base, built), &stands_as, path)?;
+    let mut stay = Vec::with_capacity(standing.len());
+    for (stands, shown_at) in standing.iter().zip(&stands_as) {
+        let Some((at, shown)) = shown_at.and_then(|at| base.get(at).map(|shown| (at, shown)))
+        else {
+            stay.push(Some(stands.clone()));
+            continue;
+        };
+        let sent = pairs.iter().position(|pair| *pair == Some(at));
+        stay.push(match sent.and_then(|sent| built.get(sent)) {
+            Some(sent) => Some(value((stands, shown, sent), &at_node(path, shown))?),
+            None => None,
+        });
+    }
+    let new = pairs
+        .iter()
+        .enumerate()
+        .filter(|(_, pair)| pair.is_none())
+        .map(|(at, _)| at)
+        .collect();
+    Ok((stay, new))
+}
+
+/// Returns for each node of `standing` the node of `base` a reader was shown of
+/// it, `None` for one it was not shown.
+///
+/// # Errors
+///
+/// Returns the node of `base` that no standing one holds.
+fn placed<'b>(standing: &[Value], base: &'b [Value]) -> Result<Vec<Option<usize>>, &'b Value> {
     let mut stands_as: Vec<Option<usize>> = vec![None; standing.len()];
     for (at, shown) in base.iter().enumerate() {
-        let place = found(standing, &stands_as, shown).ok_or_else(|| Unclear::Unfound {
-            path: at_node(path, shown),
-        })?;
+        let place = |named: bool| {
+            standing.iter().zip(&stands_as).position(|(stands, taken)| {
+                taken.is_none()
+                    && class(stands) == class(shown)
+                    && node_id(stands) == node_id(shown)
+                    && holds(stands, shown, named)
+            })
+        };
+        let place = place(true).or_else(|| place(false)).ok_or(shown)?;
         if let Some(place) = stands_as.get_mut(place) {
             *place = Some(at);
         }
     }
-    let pairs = paired((standing, base, built), &stands_as, path)?;
-    let mut merged = Vec::with_capacity(standing.len());
-    for (stands, shown) in standing.iter().zip(&stands_as) {
-        let Some(shown_at) = *shown else {
-            merged.push(stands.clone());
-            continue;
-        };
-        let Some(shown) = base.get(shown_at) else {
-            continue;
-        };
-        let sent = pairs
-            .iter()
-            .position(|pair| *pair == Some(shown_at))
-            .and_then(|sent| built.get(sent));
-        match sent {
-            Some(sent) => merged.push(value((stands, shown, sent), &at_node(path, shown))?),
-            None => merged.extend(left_behind(stands, shown)),
-        }
-    }
-    merged.extend(
-        built
-            .iter()
-            .zip(&pairs)
-            .filter(|(_, pair)| pair.is_none())
-            .map(|(sent, _)| sent.clone()),
-    );
-    Ok(merged)
+    Ok(stands_as)
 }
 
 /// Returns for each node of `built` the node of `base` it is, `None` for a new
@@ -204,32 +225,35 @@ fn paired(
     stands_as: &[Option<usize>],
     path: &str,
 ) -> Result<Vec<Option<usize>>, Unclear> {
-    let mut pairs: Vec<Option<usize>> = vec![None; built.len()];
-    for (sent, pair) in built.iter().zip(0..) {
+    let mut pairs: Vec<Option<usize>> = Vec::with_capacity(built.len());
+    for sent in built {
         let equal = base
             .iter()
             .enumerate()
-            .find(|(at, shown)| same(shown, sent) && !pairs.contains(&Some(*at)))
-            .map(|(at, _)| at);
-        if let Some(pair) = pairs.get_mut::<usize>(pair) {
-            *pair = equal;
-        }
+            .position(|(at, shown)| !pairs.contains(&Some(at)) && same(shown, sent));
+        pairs.push(equal);
     }
-    let alone = |pairs: &[Option<usize>], node: &Value| -> (Vec<usize>, Vec<usize>) {
-        let shown = base.iter().enumerate();
-        let shown =
-            shown.filter(|(at, other)| kind(other) == kind(node) && !pairs.contains(&Some(*at)));
-        let sent = built.iter().enumerate();
-        let sent = sent.filter(|(at, other)| {
-            kind(other) == kind(node) && pairs.get(*at).is_some_and(Option::is_none)
-        });
-        (
-            shown.map(|(at, _)| at).collect(),
-            sent.map(|(at, _)| at).collect(),
-        )
+    let hides = |at: usize| {
+        let stands = stands_as.iter().position(|shown| *shown == Some(at));
+        let stands = stands.and_then(|place| standing.get(place));
+        stands
+            .zip(base.get(at))
+            .is_none_or(|(stands, shown)| !holds(shown, stands, true))
     };
     for sent in built {
-        let (shown, new) = alone(&pairs, sent);
+        let shown: Vec<usize> = base
+            .iter()
+            .enumerate()
+            .filter(|(at, shown)| !pairs.contains(&Some(*at)) && kind(shown) == kind(sent))
+            .map(|(at, _)| at)
+            .collect();
+        let new: Vec<usize> = built
+            .iter()
+            .enumerate()
+            .zip(&pairs)
+            .filter(|((_, new), pair)| pair.is_none() && kind(new) == kind(sent))
+            .map(|((at, _), _)| at)
+            .collect();
         match (shown.as_slice(), new.as_slice()) {
             ([], _) | (_, []) => {}
             ([shown], [new]) => {
@@ -237,124 +261,157 @@ fn paired(
                     *pair = Some(*shown);
                 }
             }
-            (several, _) => {
-                let hides = several.iter().any(|at| {
-                    let stands = stands_as.iter().position(|shown| *shown == Some(*at));
-                    let stands = stands.and_then(|place| standing.get(place));
-                    stands
-                        .zip(base.get(*at))
-                        .is_none_or(|(stands, shown)| !holds(shown, stands, true))
+            (several, _) if several.iter().any(|at| hides(*at)) => {
+                return Err(Unclear::Several {
+                    path: at_node(path, sent),
                 });
-                if hides {
-                    return Err(Unclear::Several {
-                        path: at_node(path, sent),
-                    });
-                }
             }
+            _ => {}
         }
     }
     Ok(pairs)
 }
 
+/// Merges the member `contacts` at `path`, a version that has none holding no
+/// contact; `None` as [`contacts`] says it, and where a list holds no nodes.
+fn of_contacts(
+    (standing, base, built): (&Value, Option<&Value>, Option<&Value>),
+    path: &str,
+) -> Result<Option<Vec<Value>>, Unclear> {
+    let items = |member: Option<&Value>| match member {
+        None => Some(Vec::new()),
+        Some(Value::Array(items)) if nodes(items) => Some(items.clone()),
+        Some(_) => None,
+    };
+    match (items(Some(standing)), items(base), items(built)) {
+        (Some(stands), Some(shown), Some(sent)) => contacts((&stands, &shown, &sent), path),
+        _ => Ok(None),
+    }
+}
+
+/// Merges the contacts of a party at `path`, address by address.
+///
+/// How the addresses are spread over contacts is no part of what a mapping
+/// shows: one contact may hold them all, or each its own. So an address stays in
+/// the contact it stands in, a contact goes with its last address, and a new
+/// address joins a contact that says no more than its own does.
+///
+/// `None` when the contacts say something themselves that changed, which makes
+/// them nodes as any other.
+fn contacts(
+    (standing, base, built): (&[Value], &[Value], &[Value]),
+    path: &str,
+) -> Result<Option<Vec<Value>>, Unclear> {
+    let mut shells = base.iter().chain(built).map(shell);
+    if let Some(first) = shells.next()
+        && !shells.all(|other| same(&first, &other))
+    {
+        return Ok(None);
+    }
+    let spread = |contacts: &[Value]| -> Vec<(usize, Value)> {
+        contacts
+            .iter()
+            .enumerate()
+            .flat_map(|(at, contact)| addresses(contact).iter().map(move |one| (at, one.clone())))
+            .collect()
+    };
+    let apart = |spread: &[(usize, Value)]| -> Vec<Value> {
+        spread.iter().map(|(_, address)| address.clone()).collect()
+    };
+    let (stands, sent) = (spread(standing), spread(built));
+    let sent_nodes = apart(&sent);
+    let (stay, new) = lined_up(
+        (&apart(&stands), &apart(&spread(base)), &sent_nodes),
+        &format!("{path}/addresses"),
+    )?;
+    let mut merged: Vec<(Value, Vec<Value>)> = standing
+        .iter()
+        .map(|contact| (contact.clone(), Vec::new()))
+        .collect();
+    for ((contact, _), address) in stands.iter().zip(stay) {
+        if let Some((_, addresses)) = merged.get_mut(*contact) {
+            addresses.extend(address);
+        }
+    }
+    merged.retain(|(contact, left)| !left.is_empty() || addresses(contact).is_empty());
+    for at in new {
+        let Some((contact, address)) = sent.get(at) else {
+            continue;
+        };
+        let Some(contact) = built.get(*contact) else {
+            continue;
+        };
+        let joined = merged
+            .iter_mut()
+            .find(|(stands, _)| same(&shell(stands), &shell(contact)));
+        match joined {
+            Some((_, addresses)) => addresses.push(address.clone()),
+            None => merged.push((contact.clone(), vec![address.clone()])),
+        }
+    }
+    let merged = merged.into_iter().map(|(mut contact, addresses)| {
+        if let Value::Object(members) = &mut contact
+            && !addresses.is_empty()
+        {
+            members.insert(String::from("addresses"), Value::Array(addresses));
+        }
+        contact
+    });
+    Ok(Some(merged.collect()))
+}
+
+/// The addresses `contact` holds.
+fn addresses(contact: &Value) -> &[Value] {
+    contact
+        .get("addresses")
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// What `contact` says beside its addresses.
+fn shell(contact: &Value) -> Value {
+    let mut shell = contact.clone();
+    if let Value::Object(members) = &mut shell {
+        members.remove("addresses");
+    }
+    shell
+}
+
 /// Returns what stays of the member `standing` when a reader took out all it was
-/// shown of it, `None` when nothing does.
-fn without(standing: &Value, base: &Value) -> Option<Value> {
+/// shown of it, `None` when nothing does. A node that is taken out goes with all
+/// it holds.
+///
+/// # Errors
+///
+/// Returns [`Unclear::Unfound`] when `standing` lacks a node `base` shows.
+fn without(standing: &Value, base: &Value, path: &str) -> Result<Option<Value>, Unclear> {
     match (standing, base) {
         (Value::Array(stands), Value::Array(shown)) if nodes(stands) && nodes(shown) => {
-            let rest = unshown(stands, shown);
-            (!rest.is_empty()).then_some(Value::Array(rest))
+            let rest = list((stands, shown, &[]), path)?;
+            Ok((!rest.is_empty()).then_some(Value::Array(rest)))
         }
         (Value::Object(stands), Value::Object(shown)) if !is_data_value(standing) => {
             let mut rest = stands.clone();
-            let mut holds = false;
+            let mut left = false;
             for (key, stands) in stands {
-                if !stands.is_array() && !is_structure(stands) {
+                if !stands.is_array() && node_id(stands).is_none() || OWN.contains(&key.as_str()) {
                     continue;
                 }
                 let kept = match shown.get(key) {
-                    Some(shown) => without(stands, shown),
+                    Some(shown) => without(stands, shown, &format!("{path}/{key}"))?,
                     None => Some(stands.clone()),
                 };
-                match kept {
-                    Some(kept) => {
-                        holds = true;
-                        rest.insert(key.clone(), kept);
-                    }
-                    None => {
-                        rest.remove(key);
-                    }
+                if let Some(kept) = kept {
+                    left = true;
+                    rest.insert(key.clone(), kept);
+                } else {
+                    rest.remove(key);
                 }
             }
-            holds.then_some(Value::Object(rest))
+            Ok(left.then_some(Value::Object(rest)))
         }
-        _ => None,
+        _ => Ok(None),
     }
-}
-
-/// Returns the nodes of `standing` that `base` does not show, and what stands for
-/// itself inside those it does.
-fn unshown(standing: &[Value], base: &[Value]) -> Vec<Value> {
-    let mut stands_as: Vec<Option<usize>> = vec![None; standing.len()];
-    for (at, shown) in base.iter().enumerate() {
-        if let Some(place) = found(standing, &stands_as, shown)
-            && let Some(place) = stands_as.get_mut(place)
-        {
-            *place = Some(at);
-        }
-    }
-    let mut rest = Vec::new();
-    for (stands, shown) in standing.iter().zip(&stands_as) {
-        match shown.and_then(|at| base.get(at)) {
-            Some(shown) => rest.extend(left_behind(stands, shown)),
-            None => rest.push(stands.clone()),
-        }
-    }
-    rest
-}
-
-/// Returns what the node `standing`, taken out by a reader who was shown `base`
-/// of it, leaves behind: the nodes in it that stand for themselves and were not
-/// shown, in the node that holds them.
-fn left_behind(standing: &Value, base: &Value) -> Option<Value> {
-    let (Value::Object(stands), Value::Object(shown)) = (standing, base) else {
-        return None;
-    };
-    if PARTS.contains(&class(standing)) {
-        return None;
-    }
-    let mut rest = stands.clone();
-    let mut leaves = false;
-    for (key, stands) in stands {
-        let Value::Array(items) = stands else {
-            continue;
-        };
-        if !nodes(items) || items.iter().any(|item| PARTS.contains(&class(item))) {
-            continue;
-        }
-        let shown = shown.get(key).and_then(Value::as_array);
-        let kept = unshown(items, shown.map_or(&[], Vec::as_slice));
-        if kept.is_empty() {
-            rest.remove(key);
-        } else {
-            leaves = true;
-            rest.insert(key.clone(), Value::Array(kept));
-        }
-    }
-    leaves.then_some(Value::Object(rest))
-}
-
-/// Returns the place of the first node of `standing` that is not yet taken and
-/// holds all `shown` does, by its name too when one does.
-fn found(standing: &[Value], taken: &[Option<usize>], shown: &Value) -> Option<usize> {
-    let place = |named: bool| {
-        standing.iter().zip(taken).position(|(stands, taken)| {
-            taken.is_none()
-                && class(stands) == class(shown)
-                && node_id(stands) == node_id(shown)
-                && holds(stands, shown, named)
-        })
-    };
-    place(true).or_else(|| place(false))
 }
 
 /// Whether `outer` holds all `inner` does, `named` telling whether the names of
@@ -418,11 +475,6 @@ fn node_id(node: &Value) -> Option<&str> {
 /// Whether each of `items` is an archetyped node.
 fn nodes(items: &[Value]) -> bool {
     items.iter().all(|item| node_id(item).is_some())
-}
-
-/// Whether `value` is a structure that holds nodes.
-fn is_structure(value: &Value) -> bool {
-    node_id(value).is_some()
 }
 
 /// Whether `value` is a data value, which is changed as a whole.
@@ -541,6 +593,32 @@ mod tests {
         let built = person(&[], &[]);
         let expected = person(&[], &[address("hidden", None)]);
         assert_eq!(Ok(expected), merged(&standing, &base, &built));
+    }
+
+    #[test]
+    fn addresses_merge_whatever_contact_they_stand_in() {
+        let mut standing = person(&[], &[address("A 1", Some("home"))]);
+        let other = person(&[], &[address("B 2", Some("work"))]);
+        let contacts = standing["contacts"].as_array_mut().expect("contacts");
+        contacts.push(other["contacts"][0].clone());
+        standing["contacts"][1]["time_validity"] = json!({"_type": "DV_INTERVAL"});
+        let base = person(&[], &[address("A 1", None), address("B 2", None)]);
+        assert_eq!(Ok(standing.clone()), merged(&standing, &base, &base));
+        let built = person(&[], &[address("A 1", None), address("C 3", None)]);
+        let mut expected = standing.clone();
+        expected["contacts"][1]["addresses"] = json!([address("C 3", Some("work"))]);
+        assert_eq!(Ok(expected), merged(&standing, &base, &built));
+        let built = person(&[], &[address("B 2", None)]);
+        let mut expected = standing.clone();
+        expected["contacts"]
+            .as_array_mut()
+            .expect("contacts")
+            .remove(0);
+        assert_eq!(
+            Ok(expected),
+            merged(&standing, &base, &built),
+            "a contact goes with its last address"
+        );
     }
 
     #[test]
