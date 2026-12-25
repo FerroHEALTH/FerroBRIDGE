@@ -453,33 +453,15 @@ pub async fn run<M: Mapper>(
             break;
         }
     }
-    let since = options.since.as_ref().map(|since| {
-        (
-            String::from(SINCE_PARAMETER),
-            serde_json::Value::String(since.clone()),
-        )
-    });
-    let below = drafts::below(
-        cdr,
-        query,
-        std::mem::take(&mut met.drafts),
-        &since.into_iter().collect(),
-        settings.page_size,
-    )
-    .await
-    .map_err(|error| RunError::Drafts(Box::new(error)))?;
-    for page in below.rows.chunks(size.max(1)) {
-        Box::pin(compositions(
-            &batch,
-            page,
-            &mut templates,
-            &mut met,
-            writer,
-            &mut report,
-        ))
-        .await?;
-    }
-    drafts::leave_out(settings.deletions, &below.alone, writer, &mut report).await?;
+    Box::pin(below_drafts(
+        &batch,
+        (settings, options.since.as_deref()),
+        &mut templates,
+        &mut met,
+        writer,
+        &mut report,
+    ))
+    .await?;
 
     // NOTE: no specification governs this: our own design; an incremental run or a retry
     // reads only some compositions, so every other watermark would look missing.
@@ -516,6 +498,41 @@ struct Batch<'a, M> {
     windows: Option<&'a Windows>,
     /// The CDR, the mapper and the run.
     step: Step<'a, M>,
+}
+
+/// Commits the finished version below each draft the run met, and leaves out
+/// the drafts with none.
+async fn below_drafts<M: Mapper>(
+    batch: &Batch<'_, M>,
+    (settings, since): (&EtlSettings, Option<&str>),
+    templates: &mut Templates,
+    met: &mut Met,
+    writer: &mut CdmWriter,
+    report: &mut RunReport,
+) -> Result<(), RunError> {
+    let parameters = since
+        .map(|since| {
+            (
+                String::from(SINCE_PARAMETER),
+                serde_json::Value::String(since.to_owned()),
+            )
+        })
+        .into_iter()
+        .collect();
+    let below = drafts::below(
+        batch.step.cdr,
+        batch.query,
+        std::mem::take(&mut met.drafts),
+        &parameters,
+        settings.page_size,
+    )
+    .await
+    .map_err(|error| RunError::Drafts(Box::new(error)))?;
+    let size = usize::try_from(settings.page_size.get()).unwrap_or(usize::MAX);
+    for page in below.rows.chunks(size.max(1)) {
+        compositions(batch, page, templates, met, writer, report).await?;
+    }
+    drafts::leave_out(settings.deletions, &below.alone, writer, report).await
 }
 
 /// What a run met among the rows of its composition query.

@@ -136,13 +136,13 @@ pub(super) async fn in_ehr(
             }
             parameters
         };
-        let lister = Lister {
+        let reader = Lister {
             facade,
             client,
             program: &program,
         };
         let (own, drafts) = tokio::try_join!(
-            lister.rows(BY_EHR.to_owned(), scope(BTreeMap::new())),
+            reader.rows(BY_EHR.to_owned(), scope(BTreeMap::new())),
             async {
                 drafts_in(client, ehr_id, Some(&template_id))
                     .await
@@ -161,7 +161,7 @@ pub(super) async fn in_ehr(
         for named in finished.chunks(NAMED) {
             let (list, parameters) = bound("version", named);
             let query = format!("{BY_VERSION}{list} ORDER BY v/uid/value");
-            listed.extend(lister.rows(query, scope(parameters)).await?);
+            listed.extend(reader.rows(query, scope(parameters)).await?);
         }
     }
     if unfinished > 0 {
@@ -185,7 +185,7 @@ pub(super) async fn of_contribution(
 ) -> Result<Vec<Listed>, Refusal> {
     let mut listed = Vec::new();
     for (template_id, program) in document_programs(facade) {
-        let lister = Lister {
+        let reader = Lister {
             facade,
             client,
             program: &program,
@@ -201,7 +201,7 @@ pub(super) async fn of_contribution(
             )
         })
         .into();
-        for one in lister.rows(BY_CONTRIBUTION.to_owned(), parameters).await? {
+        for one in reader.rows(BY_CONTRIBUTION.to_owned(), parameters).await? {
             let given = client
                 .given_version(&one.ehr_id, &one.version.versioned_object_id())
                 .await

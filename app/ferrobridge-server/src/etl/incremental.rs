@@ -23,11 +23,6 @@
 //! incremental run therefore writes the same rows. No specification governs
 //! the incremental mode: our own design.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the ETL reads openEHR result sets and canonical JSON from the CDR"
-)]
-
 use omop_cdm::graph::key::Source;
 use omop_cdm::writer::CdmWriter;
 use omop_cdm::writer::error::WriteError;

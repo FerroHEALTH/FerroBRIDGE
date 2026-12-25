@@ -257,14 +257,14 @@ pub async fn drafts_in(
     every(client, text, parameters)
         .await?
         .iter()
-        .map(|row| version_in(row))
+        .map(version_in)
         .collect()
 }
 
 /// Returns, for each of `drafts` with a finished version below it, that
 /// version by the uid of the draft.
 ///
-/// The CDR is asked once per [`BATCH`] compositions, and not at all for a
+/// The CDR is asked once per hundred compositions, and not at all for a
 /// first version.
 ///
 /// # Errors
