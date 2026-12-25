@@ -20,13 +20,11 @@ resource = "http://localhost:8081/ferroehr/rest/openehr/v1"
 [terminology.endpoint]
 url = "http://localhost:8083/r4"
 
-# The shipped set of single FHIR resources, by its name, whose templates the
-# bridge puts into FerroEHR itself; and the shipped projects run.sh copies out of
-# the image.
+# The shipped sets by name, whose templates the bridge puts into FerroEHR itself:
+# single FHIR resources, and laboratory results over HL7 v2.
 [mappings]
-shipped = ["annex-x"]
+shipped = ["annex-x", "hl7v2-laboratory"]
 store_templates = true
-directory = "/run/demo/mappings"
 
 [operations]
 enabled = false

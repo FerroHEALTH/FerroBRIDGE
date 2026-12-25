@@ -19,7 +19,7 @@ use crate::map::run::dangling::{Unlinked, unlink};
 use crate::map::run::lost::{Landed, landed};
 use crate::map::run::resource::document_of;
 use crate::map::run::write::{path_of, repeats};
-use crate::map::run::{Identity, Part, Pending, Resource, Run, Write};
+use crate::map::run::{Identity, Pending, Resource, Run, Write};
 use crate::map::{ElementError, MapError, Outcome};
 use ferrobridge_term::client::Client;
 
@@ -93,6 +93,7 @@ impl Run<'_> {
             }
         }
         self.outcomes.extend(outcomes);
+        self.keep_untranslated();
         Ok(asked.len())
     }
 
@@ -396,19 +397,7 @@ impl Run<'_> {
     pub(super) fn settle(&self, pending: &Pending) -> Option<Value> {
         match pending {
             Pending::Ready(value) => Some(value.clone()),
-            Pending::Translation { request, part } => {
-                let concept = self.requests.get(*request)?.answer.as_ref()?;
-                let text = match part {
-                    Part::Code => concept.code.clone(),
-                    Part::System => concept.system.clone(),
-                    Part::Display => concept.display.clone(),
-                }?;
-                Some(match text.as_str() {
-                    "true" if *part == Part::Code => Value::Bool(true),
-                    "false" if *part == Part::Code => Value::Bool(false),
-                    _ => Value::String(text),
-                })
-            }
+            Pending::Translation { request, part } => self.requests.get(*request)?.part(*part),
             Pending::Registry { lookup } => {
                 self.lookups.get(*lookup)?.answer.clone().map(Value::String)
             }

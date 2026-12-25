@@ -33,6 +33,7 @@ use crate::hl7v2::{
     route_of, sending_facility, wait,
 };
 use crate::identity::message::MessageKey;
+use crate::mappings::shipped::messages;
 use crate::sources::document::{Document, Mllp, Origin};
 
 /// The processing id (HL7 table 0103) of a production message.
@@ -387,6 +388,37 @@ impl Face {
         Ok((control, mapped))
     }
 
+    /// Claims the profiles in `bundle`, links each resource to its subject, and
+    /// returns who is responsible for the message's compositions.
+    ///
+    /// The profiles are the source's own. A source that names none goes to the
+    /// shipped HL7 v2 sets this bridge runs, so a site's mapping takes the place
+    /// of theirs and never stands beside it (no specification governs this: our
+    /// own design).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Settled::Lost`] for a result whose value the run lost, `lost`
+    /// naming each, and the refusal of [`Face::responsible`].
+    pub(super) fn edited(
+        &self,
+        (bundle, lost): (&mut Value, Vec<Location>),
+        message: &Message,
+        mllp: &Mllp,
+    ) -> Result<origin::Responsible, Settled> {
+        if !lost.is_empty() {
+            return Err(Settled::Lost(lost));
+        }
+        if mllp.profiles.is_empty() {
+            let shipped = messages::profiles(&self.facade.programs());
+            edit::claim_profiles(bundle, &shipped);
+        } else {
+            edit::claim_profiles(bundle, &mllp.profiles);
+        }
+        edit::link_subjects(bundle);
+        Self::responsible(message, mllp)
+    }
+
     /// Runs one parsed message through the guide and the ingest service.
     async fn ingest(
         &self,
@@ -422,7 +454,7 @@ impl Face {
             facility,
             composer,
             device_id,
-        } = match edited((&mut bundle, lost), message, mllp) {
+        } = match self.edited((&mut bundle, lost), message, mllp) {
             Ok(found) => found,
             Err(settled) => return (settled, tally),
         };
@@ -727,26 +759,6 @@ pub(super) fn checked(
         bundle,
         lost,
     })
-}
-
-/// Claims the source's profiles in `bundle`, links each resource to its
-/// subject, and returns who is responsible for the message's compositions.
-///
-/// # Errors
-///
-/// Returns [`Settled::Lost`] for a result whose value the run lost, `lost`
-/// naming each, and the refusal of [`Face::responsible`].
-pub(super) fn edited(
-    (bundle, lost): (&mut Value, Vec<Location>),
-    message: &Message,
-    mllp: &Mllp,
-) -> Result<origin::Responsible, Settled> {
-    if !lost.is_empty() {
-        return Err(Settled::Lost(lost));
-    }
-    edit::claim_profiles(bundle, &mllp.profiles);
-    edit::link_subjects(bundle);
-    Face::responsible(message, mllp)
 }
 
 /// Returns `text` with every character outside printable ASCII replaced by
