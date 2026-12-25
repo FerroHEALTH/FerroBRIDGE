@@ -1,11 +1,13 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# FerroBRIDGE's model mapping of the CKM CLUSTER.problem_qualifier.v2, the
-# status slot of EVALUATION.problem_diagnosis.v1, to the two modifier elements
+# FerroBRIDGE's model mapping into the CKM CLUSTER.problem_qualifier.v2, the
+# status slot of EVALUATION.problem_diagnosis.v1, of the two modifier elements
 # of a FHIR R4 Condition: verificationStatus and clinicalStatus. Each code has
 # one element and one code of the archetype whose definition says the same.
 # `differential` and `entered-in-error` have none, so no row takes them. The
-# diagnostic certainty of the problem itself holds `confirmed`.
+# diagnostic certainty of the problem itself holds `confirmed`. Out of openEHR
+# several parts of the qualifier decide one status together, so those rows
+# stand in EVALUATION.problem_diagnosis.v1.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -21,6 +23,7 @@ spec:
 
 mappings:
   - name: "diagnosticStatus"
+    unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.verificationStatus.coding"
       openehr: "$archetype/items[at0004]"
@@ -43,11 +46,6 @@ mappings:
             value: "http://terminology.hl7.org/CodeSystem/condition-ver-status"
           - path: "code"
             value: "unconfirmed"
-        openehrCondition:
-          targetRoot: "$archetype"
-          targetAttribute: "items[at0004]/defining_code/code_string"
-          operator: "one of"
-          criteria: "at0016"
       - name: "working"
         openehr:
           - path: "defining_code/terminology_id/value"
@@ -66,11 +64,6 @@ mappings:
             value: "http://terminology.hl7.org/CodeSystem/condition-ver-status"
           - path: "code"
             value: "provisional"
-        openehrCondition:
-          targetRoot: "$archetype"
-          targetAttribute: "items[at0004]/defining_code/code_string"
-          operator: "one of"
-          criteria: "at0017"
       - name: "refuted"
         openehr:
           - path: "defining_code/terminology_id/value"
@@ -89,13 +82,9 @@ mappings:
             value: "http://terminology.hl7.org/CodeSystem/condition-ver-status"
           - path: "code"
             value: "refuted"
-        openehrCondition:
-          targetRoot: "$archetype"
-          targetAttribute: "items[at0004]/defining_code/code_string"
-          operator: "one of"
-          criteria: "at0088"
 
   - name: "activeInactive"
+    unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.clinicalStatus.coding"
       openehr: "$archetype/items[at0003]"
@@ -118,11 +107,6 @@ mappings:
             value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
           - path: "code"
             value: "active"
-        openehrCondition:
-          targetRoot: "$archetype"
-          targetAttribute: "items[at0003]/defining_code/code_string"
-          operator: "one of"
-          criteria: "at0026"
       - name: "inactive"
         openehr:
           - path: "defining_code/terminology_id/value"
@@ -141,13 +125,9 @@ mappings:
             value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
           - path: "code"
             value: "inactive"
-        openehrCondition:
-          targetRoot: "$archetype"
-          targetAttribute: "items[at0003]/defining_code/code_string"
-          operator: "one of"
-          criteria: "at0027"
 
   - name: "resolutionPhase"
+    unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.clinicalStatus.coding"
       openehr: "$archetype/items[at0083]"
@@ -170,11 +150,6 @@ mappings:
             value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
           - path: "code"
             value: "resolved"
-        openehrCondition:
-          targetRoot: "$archetype"
-          targetAttribute: "items[at0083]/defining_code/code_string"
-          operator: "one of"
-          criteria: "at0084"
       - name: "relapsed"
         openehr:
           - path: "defining_code/terminology_id/value"
@@ -193,13 +168,9 @@ mappings:
             value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
           - path: "code"
             value: "relapse"
-        openehrCondition:
-          targetRoot: "$archetype"
-          targetAttribute: "items[at0083]/defining_code/code_string"
-          operator: "one of"
-          criteria: "at0097"
 
   - name: "remissionStatus"
+    unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.clinicalStatus.coding"
       openehr: "$archetype/items[at0089]"
@@ -222,13 +193,9 @@ mappings:
             value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
           - path: "code"
             value: "remission"
-        openehrCondition:
-          targetRoot: "$archetype"
-          targetAttribute: "items[at0089]/defining_code/code_string"
-          operator: "one of"
-          criteria: "at0090"
 
   - name: "occurrence"
+    unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.clinicalStatus.coding"
       openehr: "$archetype/items[at0071]"
@@ -251,8 +218,3 @@ mappings:
             value: "http://terminology.hl7.org/CodeSystem/condition-clinical"
           - path: "code"
             value: "recurrence"
-        openehrCondition:
-          targetRoot: "$archetype"
-          targetAttribute: "items[at0071]/defining_code/code_string"
-          operator: "one of"
-          criteria: "at0096"

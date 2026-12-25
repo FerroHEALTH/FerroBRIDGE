@@ -132,6 +132,13 @@ mod myhealtheu_discharge;
 #[cfg(all(feature = "openehr", feature = "patient-summary"))]
 mod own;
 #[cfg(test)]
+#[cfg(all(
+    feature = "openehr",
+    feature = "patient-summary",
+    feature = "discharge"
+))]
+mod problem_status;
+#[cfg(test)]
 mod profile;
 #[cfg(test)]
 mod property;

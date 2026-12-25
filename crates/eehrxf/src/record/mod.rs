@@ -39,6 +39,8 @@ const ADHOC: &str = "openEHR-EHR-SECTION.adhoc.v1";
 const VACCINATIONS: &str = "openEHR-EHR-SECTION.immunisation_list.v0";
 /// The archetype of a problem or diagnosis.
 const PROBLEM: &str = "openEHR-EHR-EVALUATION.problem_diagnosis.v1";
+/// The archetype of the status of a problem or diagnosis.
+const QUALIFIER: &str = "openEHR-EHR-CLUSTER.problem_qualifier.v2";
 /// The archetype of a medication action, a medicine taken or a vaccine given.
 const MEDICATION: &str = "openEHR-EHR-ACTION.medication.v1";
 /// The archetype of the statement that a whole class of items is excluded.
@@ -183,6 +185,9 @@ pub enum Why {
     /// Its subject is another person than the patient (RM Release-1.1.0
     /// `ENTRY.subject`), such as a relative.
     OtherSubject,
+    /// It is a problem the record marks as refuted, so it is none of the
+    /// patient's.
+    Refuted,
 }
 
 /// An entry the record holds and the document does not list.
@@ -412,7 +417,7 @@ fn elsewhere<'a>(
     // The two problem sections list one archetype, so an entry named for them is named once.
     let sections: Vec<&'static Home> = match home.filter(|home| lists.contains(home)) {
         Some(home) => vec![home],
-        None if exact(PROBLEM, archetype) && is_resolved(entry) => vec![&PAST_PROBLEMS],
+        None if exact(PROBLEM, archetype) && is_past(entry) => vec![&PAST_PROBLEMS],
         None => lists
             .into_iter()
             .filter(|home| **home != PAST_PROBLEMS)
@@ -422,6 +427,8 @@ fn elsewhere<'a>(
         name(&sections, Why::OtherSubject);
     } else if !mapped {
         name(&sections, Why::Unmapped);
+    } else if is_refuted(entry) {
+        name(&sections, Why::Refuted);
     } else if let [home] = *sections.as_slice() {
         if listed.add(entry) {
             gathered.runs.push(housed(composition, home, entry));
@@ -474,6 +481,13 @@ pub fn lines(unplaced: &[Unplaced]) -> Vec<String> {
             counted(others, "entry is", "entries are")
         ));
     }
+    let refuted = count(&[Why::Refuted]);
+    if refuted > 0 {
+        lines.push(format!(
+            "{} in the record marked as refuted, and not in this summary.",
+            counted(refuted, "problem is", "problems are")
+        ));
+    }
     lines
 }
 
@@ -509,6 +523,7 @@ fn mapped_in_place(composition: &Value, home: Option<&'static Home>, entry: &Val
     };
     home.archetypes.iter().any(|held| exact(held, archetype))
         && is_about_patient(entry)
+        && !is_refuted(entry)
         && items(composition, "content").any(|section| {
             home_of(section) == Some(home)
                 && items(section, "items").any(|held| std::ptr::eq(held, entry))
@@ -592,18 +607,73 @@ fn is_about_patient(entry: &Value) -> bool {
         .is_none_or(|kind| kind == "PARTY_SELF")
 }
 
-/// Whether the problem `entry` records the date it was resolved
-/// (`problem_diagnosis.v1` `at0030`, "Date/time of resolution").
-fn is_resolved(entry: &Value) -> bool {
-    entry
-        .pointer("/data/items")
-        .and_then(Value::as_array)
-        .is_some_and(|items| {
-            items.iter().any(|item| {
-                item.get("archetype_node_id").and_then(Value::as_str) == Some("at0030")
-                    && item.get("value").is_some()
-            })
+/// Whether the record marks the problem `entry` as refuted
+/// (`problem_qualifier.v2` `at0088`): the diagnosis was "disproved with a high
+/// level of clinical certainty", so it is no problem of the patient. The EPS
+/// problem section lists the problems "currently being monitored".
+fn is_refuted(entry: &Value) -> bool {
+    qualifiers(entry).contains(&"at0088")
+}
+
+/// Whether the problem `entry` is over, as the mapping of its
+/// `clinicalStatus` decides it.
+///
+/// A stated status wins over a date, since `problem_diagnosis.v1` `at0030` is
+/// the date "of resolution or remission": an illness that relapsed after it is
+/// a current one. An illness in remission stays among the current ones, as it
+/// can return. No specification says which list a problem belongs in: our own
+/// design.
+fn is_past(entry: &Value) -> bool {
+    /// Resolved, and Past.
+    const OVER: [&str; 2] = ["at0084", "at0061"];
+    /// Relapsed, and In remission.
+    const RETURNING: [&str; 2] = ["at0097", "at0090"];
+    /// Inactive.
+    const INACTIVE: &str = "at0027";
+    /// Active, and Current.
+    const PRESENT: [&str; 2] = ["at0026", "at0062"];
+    let codes = qualifiers(entry);
+    let states = |wanted: &[&str]| wanted.iter().any(|code| codes.contains(code));
+    if states(&OVER) {
+        true
+    } else if states(&RETURNING) {
+        false
+    } else if states(&[INACTIVE]) {
+        true
+    } else {
+        !states(&PRESENT) && is_dated(entry)
+    }
+}
+
+/// Whether the problem `entry` holds a date of resolution or remission
+/// (`problem_diagnosis.v1` `at0030`).
+fn is_dated(entry: &Value) -> bool {
+    details(entry).any(|item| {
+        item.get("archetype_node_id").and_then(Value::as_str) == Some("at0030")
+            && item.get("value").is_some()
+    })
+}
+
+/// The codes the qualifier of the problem `entry` holds, each of which stands
+/// for one value of one of its elements.
+fn qualifiers(entry: &Value) -> Vec<&str> {
+    details(entry)
+        .filter(|item| archetype_of(item).is_some_and(|id| exact(QUALIFIER, id)))
+        .flat_map(|cluster| items(cluster, "items"))
+        .filter_map(|element| {
+            element
+                .pointer("/value/defining_code/code_string")?
+                .as_str()
         })
+        .collect()
+}
+
+/// The items of the data of `entry`.
+fn details(entry: &Value) -> impl Iterator<Item = &Value> {
+    entry
+        .get("data")
+        .into_iter()
+        .flat_map(|data| items(data, "items"))
 }
 
 /// Reads what the global exclusion `entry` of `composition` states into

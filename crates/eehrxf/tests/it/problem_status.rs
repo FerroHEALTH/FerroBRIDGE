@@ -1,0 +1,374 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! What is recorded of the status of a problem, and what a FHIR reader is
+//! told (#3222, #3223): the cases every mapping of a problem is held to.
+//!
+//! The words of each value are those of the CKM `problem_diagnosis.v1` and
+//! `problem_qualifier.v2`. FHIR R4 `Condition` holds one `clinicalStatus` and
+//! one `verificationStatus`, and `con-4` lets a condition abate only when it
+//! is inactive, resolved or in remission.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+
+use serde_json::{Value, json};
+
+/// One record of a problem and what is told of it.
+#[derive(Debug)]
+pub(crate) struct Case {
+    /// The values of the qualifier, each its element, its code and its words.
+    pub(crate) qualifier: &'static [(&'static str, &'static str, &'static str)],
+    /// The diagnostic certainty.
+    pub(crate) certainty: Option<(&'static str, &'static str)>,
+    /// Whether a date of resolution or remission is recorded.
+    pub(crate) dated: bool,
+    /// The `verificationStatus`.
+    pub(crate) verification: Option<&'static str>,
+    /// The `clinicalStatus`.
+    pub(crate) clinical: Option<&'static str>,
+    /// Whether the date is told.
+    pub(crate) abated: bool,
+    /// The list it stands in, `None` for a refuted one.
+    pub(crate) list: Option<List>,
+}
+
+/// A list of a patient summary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum List {
+    /// The current problems.
+    Current,
+    /// The past problems.
+    Past,
+}
+
+const REFUTED: (&str, &str, &str) = ("at0004", "at0088", "Refuted");
+const PRELIMINARY: (&str, &str, &str) = ("at0004", "at0016", "Preliminary");
+const WORKING: (&str, &str, &str) = ("at0004", "at0017", "Working");
+const ESTABLISHED: (&str, &str, &str) = ("at0004", "at0018", "Established");
+const CURRENT: (&str, &str, &str) = ("at0060", "at0062", "Current");
+const PAST: (&str, &str, &str) = ("at0060", "at0061", "Past");
+const ACTIVE: (&str, &str, &str) = ("at0003", "at0026", "Active");
+const INACTIVE: (&str, &str, &str) = ("at0003", "at0027", "Inactive");
+const RESOLVED: (&str, &str, &str) = ("at0083", "at0084", "Resolved");
+const RELAPSED: (&str, &str, &str) = ("at0083", "at0097", "Relapsed");
+const REMISSION: (&str, &str, &str) = ("at0089", "at0090", "In remission");
+const RECURRENCE: (&str, &str, &str) = ("at0071", "at0096", "Recurrence");
+const SUSPECTED: (&str, &str) = ("at0074", "Suspected");
+const PROBABLE: (&str, &str) = ("at0075", "Probable");
+const CONFIRMED: (&str, &str) = ("at0076", "Confirmed");
+
+/// Nothing recorded of the status.
+const PLAIN: Case = Case {
+    qualifier: &[],
+    certainty: None,
+    dated: false,
+    verification: None,
+    clinical: None,
+    abated: false,
+    list: Some(List::Current),
+};
+
+/// The cases of `verificationStatus`: refuted wins, then the least certain.
+const VERIFIED: &[Case] = &[
+    PLAIN,
+    Case {
+        certainty: Some(SUSPECTED),
+        verification: Some("provisional"),
+        ..PLAIN
+    },
+    Case {
+        certainty: Some(PROBABLE),
+        verification: Some("provisional"),
+        ..PLAIN
+    },
+    Case {
+        certainty: Some(CONFIRMED),
+        verification: Some("confirmed"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[PRELIMINARY],
+        verification: Some("unconfirmed"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[WORKING],
+        verification: Some("provisional"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[ESTABLISHED],
+        verification: Some("confirmed"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[ESTABLISHED],
+        certainty: Some(CONFIRMED),
+        verification: Some("confirmed"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[ESTABLISHED],
+        certainty: Some(SUSPECTED),
+        verification: Some("provisional"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[PRELIMINARY],
+        certainty: Some(CONFIRMED),
+        verification: Some("unconfirmed"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[REFUTED],
+        verification: Some("refuted"),
+        list: None,
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[REFUTED],
+        certainty: Some(CONFIRMED),
+        verification: Some("refuted"),
+        list: None,
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[REFUTED, ACTIVE],
+        certainty: Some(CONFIRMED),
+        dated: true,
+        verification: Some("refuted"),
+        list: None,
+        ..PLAIN
+    },
+];
+
+/// The cases of `clinicalStatus`: the first statement that holds, before a
+/// date, and the date told only beside a status that ends the illness.
+const CLINICAL: &[Case] = &[
+    Case {
+        qualifier: &[ACTIVE],
+        clinical: Some("active"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[CURRENT],
+        clinical: Some("active"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[CURRENT, ACTIVE],
+        clinical: Some("active"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[ACTIVE],
+        dated: true,
+        clinical: Some("active"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[ACTIVE, RECURRENCE],
+        clinical: Some("recurrence"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[RECURRENCE],
+        clinical: Some("recurrence"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[RELAPSED],
+        clinical: Some("relapse"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[RELAPSED],
+        dated: true,
+        clinical: Some("relapse"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[REMISSION],
+        clinical: Some("remission"),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[ACTIVE, REMISSION],
+        dated: true,
+        clinical: Some("remission"),
+        abated: true,
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[INACTIVE],
+        clinical: Some("inactive"),
+        list: Some(List::Past),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[PAST],
+        clinical: Some("inactive"),
+        list: Some(List::Past),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[PAST],
+        dated: true,
+        clinical: Some("inactive"),
+        abated: true,
+        list: Some(List::Past),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[RESOLVED],
+        clinical: Some("resolved"),
+        list: Some(List::Past),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[ACTIVE, RESOLVED],
+        dated: true,
+        clinical: Some("resolved"),
+        abated: true,
+        list: Some(List::Past),
+        ..PLAIN
+    },
+    Case {
+        dated: true,
+        clinical: Some("inactive"),
+        abated: true,
+        list: Some(List::Past),
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[RECURRENCE],
+        dated: true,
+        clinical: Some("inactive"),
+        abated: true,
+        list: Some(List::Past),
+        ..PLAIN
+    },
+];
+
+/// Every case.
+pub(crate) fn cases() -> impl Iterator<Item = &'static Case> {
+    VERIFIED.iter().chain(CLINICAL)
+}
+
+/// The `value` of an element, one of the archetype's own codes.
+fn local(code: &str, words: &str) -> Value {
+    json!({
+        "_type": "DV_CODED_TEXT", "value": words,
+        "defining_code": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "local" },
+            "code_string": code
+        }
+    })
+}
+
+/// An element at `node` holding `value`.
+fn element(node: &str, value: &Value) -> Value {
+    json!({
+        "_type": "ELEMENT", "name": { "_type": "DV_TEXT", "value": "Element" },
+        "archetype_node_id": node, "value": value
+    })
+}
+
+impl Case {
+    /// Returns `problem`, a `problem_diagnosis.v1`, with what the case records.
+    pub(crate) fn recorded(&self, mut problem: Value) -> Result<Value, &'static str> {
+        let items = problem["data"]["items"].as_array_mut().ok_or("the items")?;
+        if let Some((code, words)) = self.certainty {
+            items.push(element("at0073", &local(code, words)));
+        }
+        if self.dated {
+            items.push(element(
+                "at0030",
+                &json!({ "_type": "DV_DATE_TIME", "value": "2021-04-01T00:00:00Z" }),
+            ));
+        }
+        if !self.qualifier.is_empty() {
+            let held: Vec<Value> = self
+                .qualifier
+                .iter()
+                .map(|(node, code, words)| element(node, &local(code, words)))
+                .collect();
+            items.push(json!({
+                "_type": "CLUSTER", "name": { "_type": "DV_TEXT", "value": "Status" },
+                "archetype_node_id": "openEHR-EHR-CLUSTER.problem_qualifier.v2",
+                "archetype_details": {
+                    "_type": "ARCHETYPED",
+                    "archetype_id": {
+                        "_type": "ARCHETYPE_ID",
+                        "value": "openEHR-EHR-CLUSTER.problem_qualifier.v2"
+                    },
+                    "rm_version": "1.1.0"
+                },
+                "items": held
+            }));
+        }
+        Ok(problem)
+    }
+
+    /// Asserts that `condition` tells what the case says, one coding of each
+    /// status.
+    pub(crate) fn told(&self, condition: &Value) {
+        for (element, system, code) in [
+            (
+                "verificationStatus",
+                "condition-ver-status",
+                self.verification,
+            ),
+            ("clinicalStatus", "condition-clinical", self.clinical),
+        ] {
+            let expected = code.map_or(Value::Null, |code| {
+                json!([{
+                    "system": format!("http://terminology.hl7.org/CodeSystem/{system}"),
+                    "code": code
+                }])
+            });
+            assert_eq!(
+                expected, condition[element]["coding"],
+                "{self:?}: {condition}"
+            );
+        }
+        assert_eq!(
+            self.abated,
+            condition["abatementDateTime"].is_string(),
+            "{self:?}: {condition}"
+        );
+    }
+}
+
+/// The two projects that map a problem to a resource of its own and to a
+/// summary read one text, so a case of the one holds for the other.
+#[test]
+fn the_summary_and_the_single_resources_map_a_problem_alike() {
+    macro_rules! mapping {
+        ($project:literal, $file:literal) => {
+            include_str!(concat!("../../mappings/", $project, "/", $file))
+        };
+    }
+    assert_eq!(
+        mapping!("eps", "ferrobridge_problem_diagnosis.v1.Condition.yml"),
+        mapping!("annex-x", "ferrobridge_problem_diagnosis.v1.Condition.yml")
+    );
+    assert_eq!(
+        mapping!("eps", "ferrobridge_problem_qualifier.v2.Condition.yml"),
+        mapping!("annex-x", "ferrobridge_problem_qualifier.v2.Condition.yml")
+    );
+    let opening = "  # The status rows out of openEHR exclude each other";
+    let rows = |text: &'static str| text.split_once(opening).map(|(_, rows)| rows);
+    assert_eq!(
+        rows(mapping!(
+            "eps",
+            "ferrobridge_problem_diagnosis.v1.Condition.yml"
+        )),
+        rows(mapping!("hdr", "ferrobridge_problem_diagnosis.v1.yml")),
+        "the discharge report decides a status by the same rows"
+    );
+}

@@ -27,6 +27,7 @@ use super::eps_sections::{
     PENICILLIN, PNEUMONIA, PROBLEM_LIST, PROBLEMS_CODE, PROCEDURES_CODE, allergy, device, problem,
     procedure,
 };
+use super::problem_status::{List, cases};
 
 /// A composition of another template, named "Consultation", whose content
 /// is `content`.
@@ -333,5 +334,51 @@ fn every_source_archetype_is_gathered() -> Result<(), Box<dyn Error>> {
             source.archetype
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_problem_stands_where_its_status_says_and_tells_it_once() -> Result<(), Box<dyn Error>> {
+    for case in cases() {
+        let entry = case.recorded(parsed(&problem(HYPERTENSION))?)?;
+        let gathered = gather(&[consultation(std::slice::from_ref(&entry))?]);
+        let Some(list) = case.list else {
+            assert!(gathered.runs.is_empty(), "{case:?}");
+            assert_eq!(vec![("sectionProblems", Why::Refuted)], named(&gathered));
+            continue;
+        };
+        let (code, other) = match list {
+            List::Current => (PROBLEMS_CODE, PAST_PROBLEMS_CODE),
+            List::Past => (PAST_PROBLEMS_CODE, PROBLEMS_CODE),
+        };
+        assert_eq!(0, listed(&gathered, other)?.len(), "{case:?}");
+        let entries = listed(&gathered, code)?;
+        let [condition] = entries.as_slice() else {
+            return Err(format!("{} entries: {case:?}", entries.len()).into());
+        };
+        case.told(condition);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_refuted_problem_of_the_summary_template_is_counted_and_not_listed()
+-> Result<(), Box<dyn Error>> {
+    let case = cases().find(|case| case.list.is_none()).ok_or("a case")?;
+    let refuted = case.recorded(parsed(&problem(PNEUMONIA))?)?;
+    let held = serde_json::from_str(&composition(&[super::eps_mapped::section(
+        PROBLEM_LIST,
+        &[refuted.to_string(), problem(HYPERTENSION)],
+    )]))?;
+    let gathered = gather(&[held]);
+    let entries = listed(&gathered, PROBLEMS_CODE)?;
+    let [entry] = entries.as_slice() else {
+        return Err(format!("{} entries", entries.len()).into());
+    };
+    assert_eq!(entry["code"]["coding"][0]["code"], HYPERTENSION);
+    assert_eq!(
+        vec!["1 problem is in the record marked as refuted, and not in this summary."],
+        eehrxf::record::lines(&gathered.unplaced)
+    );
     Ok(())
 }
