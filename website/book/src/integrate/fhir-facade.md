@@ -460,6 +460,12 @@ name the id the URL names: a body with no `id`, or another one, is `400`. A `PUT
 not know is a `404`: the facade does not upsert, and the
 `CapabilityStatement` says `updateCreate: false`.
 
+An update changes the entry of the resource it names. Everything else in the
+composition stays: other entries, the author, the setting and the participants.
+An update that would change what the whole composition shares, such as its start
+time, is refused with `422` and names the element, when the composition holds
+other content or comes from another application.
+
 A conditional update, `PUT /fhir/{type}?[search parameters]`, finds the
 resource by the `_id` or `identifier` search the conditional create takes and
 follows R4 http.html §3.1.0.4.3. One match is updated, as an update of its id
