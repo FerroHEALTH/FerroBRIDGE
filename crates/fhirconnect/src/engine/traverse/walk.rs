@@ -11,6 +11,7 @@
 
 use openehr_mapping_core::composition::CanonicalDocument;
 use openehr_mapping_core::composition::RmPosition;
+use openehr_mapping_core::index::ResolvedNode;
 use openehr_mapping_core::index::paths::FlatId;
 use openehr_mapping_core::template::PathError;
 
@@ -514,18 +515,30 @@ impl<T: Table + ?Sized> Run<'_, T> {
         axis: &FlatId,
         positions: &[RmPosition],
     ) -> Result<bool, EngineError> {
+        self.probed(name, axis, |composition, node| {
+            self.index.holds(composition, node, positions)
+        })
+    }
+
+    /// Returns what `probe` answers for the node `axis` in the composition, `false`
+    /// for a run that has none.
+    fn probed(
+        &self,
+        name: &str,
+        axis: &FlatId,
+        probe: impl FnOnce(&dyn CanonicalDocument, &ResolvedNode) -> Result<bool, PathError>,
+    ) -> Result<bool, EngineError> {
         let Some(composition) = self.composition else {
             return Ok(false);
         };
-        let refuse = |source| EngineError::Template {
-            mapping: String::from(name),
-            node: String::from(axis.as_str()),
-            source: Box::new(source),
-        };
-        let node = self.index.node_by_flat_id(axis).map_err(refuse)?;
         self.index
-            .holds(composition, node, positions)
-            .map_err(refuse)
+            .node_by_flat_id(axis)
+            .and_then(|node| probe(composition, node))
+            .map_err(|source| EngineError::Template {
+                mapping: String::from(name),
+                node: String::from(axis.as_str()),
+                source: Box::new(source),
+            })
     }
 
     /// Returns whether one instance of the repeating node `axis` stands in the
@@ -539,23 +552,14 @@ impl<T: Table + ?Sized> Run<'_, T> {
         axis: &FlatId,
         positions: &[RmPosition],
     ) -> Result<bool, EngineError> {
-        let Some(composition) = self.composition else {
-            return Ok(false);
-        };
-        let refuse = |source| EngineError::Template {
-            mapping: String::from(name),
-            node: String::from(axis.as_str()),
-            source: Box::new(source),
-        };
-        let node = self.index.node_by_flat_id(axis).map_err(refuse)?;
-        match self.index.read_element(composition, node, positions) {
-            Ok(element) => Ok(element.is_some()),
-            Err(PathError::NotAnElementValue { .. }) => self
-                .index
-                .holds(composition, node, positions)
-                .map_err(refuse),
-            Err(source) => Err(refuse(source)),
-        }
+        self.probed(name, axis, |composition, node| {
+            match self.index.read_element(composition, node, positions) {
+                Err(PathError::NotAnElementValue { .. }) => {
+                    self.index.holds(composition, node, positions)
+                }
+                element => element.map(|element| element.is_some()),
+            }
+        })
     }
 
     /// Reads one instance of a target's node, or of the `ELEMENT` the node is
