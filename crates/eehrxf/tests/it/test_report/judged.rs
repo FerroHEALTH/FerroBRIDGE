@@ -15,7 +15,7 @@ use serde_json::Value;
 use super::super::support::emit;
 use super::{
     ECG_CONTEXT, SPIROMETRY_CONTEXT, composition, document_of, electrocardiogram, left_out_of,
-    mapping, observation, only, receive_settings, reference, text,
+    mapping, observation, only, receive_settings, reference, spirometry, text,
 };
 
 /// An electrocardiogram result holding `items`.
@@ -214,58 +214,69 @@ fn a_record_of_two_events_is_refused() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The ECG report with `edit` made to its `DiagnosticReport`, received.
+/// The report `context` writes with `edit` made to its `DiagnosticReport`, received.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn received_ecg(
+fn received_as(
+    context: &str,
     composition: &str,
     identifier: &str,
     edit: impl Fn(&mut Value),
 ) -> Result<ReceivedComposition, Box<dyn Error>> {
-    let mut bundle = document_of(ECG_CONTEXT, composition, identifier)?;
+    let mut bundle = document_of(context, composition, identifier)?;
     for entry in bundle["entry"].as_array_mut().ok_or("entries")? {
         if entry["resource"]["resourceType"] == "DiagnosticReport" {
             edit(&mut entry["resource"]);
         }
     }
     let document = ReceivedDocument::read(&serde_json::to_string(&bundle)?)?;
-    Ok(mapping(ECG_CONTEXT)?.to_openehr(&document, &receive_settings())?)
+    Ok(mapping(context)?.to_openehr(&document, &receive_settings())?)
 }
 
 #[test]
 fn a_received_unverified_report_is_never_sent_on_as_final() -> Result<(), Box<dyn Error>> {
-    for status in [
-        "registered",
-        "partial",
-        "preliminary",
-        "cancelled",
-        "entered-in-error",
-        "unknown",
+    let ecg: &[&str] = &["status", "conclusion", "conclusionCode"];
+    for (context, sent, elements) in [
+        (ECG_CONTEXT, electrocardiogram(), ecg),
+        (SPIROMETRY_CONTEXT, spirometry(), &["status", "conclusion"]),
     ] {
-        let kept = received_ecg(
-            &electrocardiogram(),
-            "urn:uuid:5b0c3f7e-0000-4000-8000-00000000e206",
-            |report| report["status"] = Value::from(status),
-        )?;
-        for lost in ["status", "conclusion", "conclusionCode"] {
+        for status in [
+            "registered",
+            "partial",
+            "preliminary",
+            "cancelled",
+            "entered-in-error",
+            "unknown",
+        ] {
+            let kept = received_as(
+                context,
+                &sent,
+                "urn:uuid:5b0c3f7e-0000-4000-8000-00000000e206",
+                |report| report["status"] = Value::from(status),
+            )?;
+            for lost in elements {
+                assert!(
+                    kept.not_carried()
+                        .iter()
+                        .any(|path| path.contains(&format!("DiagnosticReport.{lost}"))),
+                    "{context}, {status}: {lost} is not named in {:?}",
+                    kept.not_carried()
+                );
+            }
+            let again = document_of(
+                context,
+                kept.composition(),
+                "urn:uuid:5b0c3f7e-0000-4000-8000-00000000f011",
+            )?;
+            let report = only(&again, "DiagnosticReport")?;
+            assert_ne!(report["status"], "final", "{context}, {status}: {report}");
             assert!(
-                kept.not_carried()
-                    .iter()
-                    .any(|path| path.contains(&format!("DiagnosticReport.{lost}"))),
-                "{status}: {lost} is not named in {:?}",
-                kept.not_carried()
+                report.get("conclusion").is_none(),
+                "{context}, {status}: {report}"
             );
         }
-        let again = document_of(
-            ECG_CONTEXT,
-            kept.composition(),
-            "urn:uuid:5b0c3f7e-0000-4000-8000-00000000f011",
-        )?;
-        let report = only(&again, "DiagnosticReport")?;
-        assert_ne!(report["status"], "final", "{status}: {report}");
-        assert!(report.get("conclusion").is_none(), "{status}: {report}");
     }
     Ok(())
 }
@@ -280,7 +291,8 @@ fn a_final_report_and_a_device_interpretation_come_back_as_sent() -> Result<(), 
         ),
         text("at0089", "Conclusion", "Synthetic normal ECG."),
     ]);
-    let kept = received_ecg(
+    let kept = received_as(
+        ECG_CONTEXT,
         &sent,
         "urn:uuid:5b0c3f7e-0000-4000-8000-00000000e207",
         |_report| (),
