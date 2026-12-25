@@ -20,6 +20,7 @@ use wiremock::ResponseTemplate;
 
 use super::{CONTROL_ID, Running, face_settings, segments};
 use crate::facade::{EHR_ID, ehr_body};
+use crate::operations::hl7v2_laboratory_out::observations_of;
 
 /// The shipped mappings.
 const PROJECT: &str = concat!(
@@ -294,6 +295,26 @@ async fn a_value_with_a_bound_or_as_text_reaches_the_record_whole() -> Result<()
     assert_eq!(
         Some("4.85 mmol/L"),
         cholesterol["value"].as_str(),
+        "{cholesterol}"
+    );
+    // And read back: what the record holds is what a FHIR reader gets.
+    let observations = observations_of(report)?;
+    let [crp, cholesterol] = observations.as_slice() else {
+        return Err(format!("{} results read back, not two", observations.len()).into());
+    };
+    let quantity = &crp["valueQuantity"];
+    assert_eq!(
+        (Some(5.0), Some("<"), Some("mg/L")),
+        (
+            quantity["value"].as_f64(),
+            quantity["comparator"].as_str(),
+            quantity["unit"].as_str()
+        ),
+        "{crp}"
+    );
+    assert_eq!(
+        Some("4.85 mmol/L"),
+        cholesterol["valueString"].as_str(),
         "{cholesterol}"
     );
     Ok(())

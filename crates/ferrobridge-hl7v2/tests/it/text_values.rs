@@ -388,6 +388,10 @@ async fn a_text_gets_the_unit_a_reader_knows_and_gets_it_once() {
         ("4.85", "mmol/L", "4.85 mmol/L"),
         ("4.85 mmol/L", "mmol/L", "4.85 mmol/L"),
         ("4.85 mmol/L", "07^mmol/L^L", "4.85 mmol/L"),
+        ("4.85mmol/L", "mmol/L", "4.85mmol/L"),
+        ("1.07", "07^mmol/L^L", "1.07 mmol/L"),
+        ("1.07", "07", "1.07 07"),
+        ("Neg", "g", "Neg g"),
         ("Negative", "mg/dL", "Negative mg/dL"),
         ("Negative", "", "Negative"),
     ] {

@@ -85,15 +85,12 @@ impl<'a> Run<'a> {
         let mut text = lines.join("\n");
         // NOTE: R4 `Observation.valueString` has no unit beside it, and a number without its unit is
         // another finding, so the unit the sender wrote (OBX-6) stands with the text.
-        let units: Vec<String> = scope
+        let unit = scope
             .segment()
             .and_then(|segment| segment.field(UNITS)?.repetitions().first())
-            .map_or_default(|unit| names_of(unit, delimiters));
-        let sent = text.trim_end();
-        if let Some(unit) = units.first()
-            && !units.iter().any(|unit| sent.ends_with(unit.as_str()))
-        {
-            text = format!("{sent} {unit}");
+            .and_then(|unit| name_of(unit, delimiters));
+        if let Some(unit) = unit.filter(|unit| !ends_in(&text, unit)) {
+            text = format!("{} {unit}", text.trim_end());
         }
         let text = Pending::Ready(Value::String(text));
         self.write(&leaf, text, &scope.at, reference, false);
@@ -101,15 +98,27 @@ impl<'a> Run<'a> {
     }
 }
 
-/// Returns what `unit`, an OBX-6, calls itself: its text (`CE.2`) first, since a
-/// site's own code says nothing to a reader, and then its code.
-fn names_of(unit: &Repetition, delimiters: &Delimiters) -> Vec<String> {
+/// Returns the name of `unit`, an OBX-6: its text (`CE.2`), since a site's own
+/// code says nothing to a reader, or its code when it has no text.
+fn name_of(unit: &Repetition, delimiters: &Delimiters) -> Option<String> {
     [2, 1]
         .iter()
         .filter_map(|position| unit.component(*position))
-        .filter(|part| part.is_valued())
+        .find(|part| part.is_valued())
         .map(|part| joined(part, delimiters))
-        .collect()
+}
+
+/// Whether `text` ends in `unit` as a word of its own: after a space, or right
+/// after a number, as in `4.85mmol/L`.
+///
+/// `1.07` does not end in the unit `07`, and `Neg` not in `g`.
+fn ends_in(text: &str, unit: &str) -> bool {
+    let Some(before) = text.trim_end().strip_suffix(unit) else {
+        return false;
+    };
+    before.ends_with(char::is_whitespace)
+        || (before.ends_with(|one: char| one.is_ascii_digit())
+            && !unit.starts_with(|one: char| one.is_ascii_digit()))
 }
 
 /// Returns the text of `line`, of the type `kind`.
