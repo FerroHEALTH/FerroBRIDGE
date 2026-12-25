@@ -324,3 +324,104 @@ async fn a_zero_max_age_searches_on_every_message() {
     }
     assert_eq!(2, searches(&server).await);
 }
+
+/// A result whose test and unit are named in `test` and `unit`, the systems a
+/// message gives by a short name, an OID or a URI.
+fn result(test: &str, unit: &str) -> Vec<u8> {
+    let observation = format!(
+        "OBX|1|NM|2345-7^Glucose^{test}||5.4|mmol/L^mmol/L^{unit}|||||F|||20260925130000+0200"
+    );
+    fixtures::message(&[
+        b"MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||ORU^R01^ORU_R01|MSG00083|P|2.5.1",
+        b"PID|1||PAT-0083^^^&2.999.1&ISO^MR||Doe^Sam^^^^^L||19800101|M",
+        b"OBR|1|PLC-1|FIL-1|24323-8^Panel^LN|||20260925120000+0200||||||||||||||||||F",
+        observation.as_bytes(),
+    ])
+}
+
+/// The code system of the test and of the unit of the one Observation, with
+/// the names no code system was found for.
+async fn systems_of(message: &[u8]) -> (Option<String>, Option<String>, Vec<String>) {
+    let tables = tables().answer(
+        "table-hl70085-to-observation-status",
+        "F",
+        "http://hl7.org/fhir/observation-status",
+        "final",
+        "Final",
+    );
+    let (_server, client) = tables.serve().await;
+    let mapped = map(&support::parsed(message), support::shipped(), Some(&client))
+        .await
+        .expect("the message maps");
+    let unresolved = mapped
+        .outcomes()
+        .iter()
+        .filter_map(|outcome| match outcome {
+            Outcome::CodeSystemUnresolved {
+                system, systems, ..
+            } => {
+                assert_eq!(Vec::<String>::new(), *systems, "no registration");
+                Some(system.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    let bundle = mapped.into_bundle();
+    let observation = resources(&bundle, "Observation")
+        .into_iter()
+        .next()
+        .expect("the Observation");
+    let text = |value: Option<&fhir_types::codec::Value>| {
+        value
+            .and_then(fhir_types::codec::Value::as_str)
+            .map(String::from)
+    };
+    let coding = observation
+        .get("code")
+        .and_then(|code| code.get("coding"))
+        .and_then(fhir_types::codec::Value::as_array)
+        .and_then(|codings| codings.first());
+    (
+        text(coding.and_then(|coding| coding.get("system"))),
+        text(
+            observation
+                .get("valueQuantity")
+                .and_then(|quantity| quantity.get("system")),
+        ),
+        unresolved,
+    )
+}
+
+// HL7 v2.5.1 table 0396 names LOINC `LN` and UCUM `UCUM`, and FHIR R4 `Coding.system` is the URI of
+// the system (https://hl7.org/fhir/R4/datatypes.html#Coding).
+#[tokio::test]
+async fn a_registered_code_system_is_written_by_its_uri() {
+    assert_eq!(
+        (
+            Some(String::from("http://loinc.org")),
+            Some(String::from("http://unitsofmeasure.org")),
+            Vec::new()
+        ),
+        systems_of(&result("LN", "UCUM")).await
+    );
+}
+
+#[tokio::test]
+async fn a_code_system_nobody_registers_stays_as_it_was_sent_and_is_counted() {
+    assert_eq!(
+        (
+            Some(String::from("99LAB")),
+            Some(String::from("L")),
+            vec![String::from("99LAB"), String::from("L")]
+        ),
+        systems_of(&result("99LAB", "L")).await
+    );
+}
+
+#[tokio::test]
+async fn a_code_system_sent_by_its_uri_is_not_searched() {
+    let sent = "http://example.org/fhir/CodeSystem/tests";
+    let (test, _, unresolved) = systems_of(&result(sent, "UCUM")).await;
+    assert_eq!(Some(String::from(sent)), test);
+    assert_eq!(Vec::<String>::new(), unresolved);
+}

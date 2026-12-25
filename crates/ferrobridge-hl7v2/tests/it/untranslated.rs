@@ -92,6 +92,30 @@ async fn a_specimen_and_a_body_site_keep_the_code_the_text_and_the_system_as_sen
 }
 
 #[tokio::test]
+async fn a_code_kept_as_sent_has_the_uri_of_the_system_it_names() {
+    let mapped = mapped(
+        "ORU^R01^ORU_R01",
+        &[
+            &patient("M"),
+            "OBR|1|PLC-1|FIL-1|1^First^L",
+            &result("H", "F"),
+            "SPM|1|SPC-1||ZZT^Scrapings^L||||ZZS^Left shoulder blade^LN",
+        ],
+    )
+    .await
+    .expect("the message maps");
+    let kept: String = resources(mapped.bundle(), "Specimen")
+        .into_iter()
+        .filter_map(|specimen| specimen.get("collection"))
+        .map(|value| serde_json::to_string(value).expect("JSON"))
+        .collect();
+    assert!(
+        kept.contains(r#""code":"ZZS""#) && kept.contains(r#""system":"http://loinc.org""#),
+        "{kept}"
+    );
+}
+
+#[tokio::test]
 async fn a_flag_without_a_system_is_kept_as_text_alone() {
     let mapped = mapped(
         "ORU^R01^ORU_R01",

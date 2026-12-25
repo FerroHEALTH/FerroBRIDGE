@@ -208,7 +208,7 @@ impl<'a> Run<'a> {
     fn keep_coding(&mut self, leaf: &Base, sent: &Sent, alone: bool, at: &Location, row: &RowRef) {
         match (&sent.system, &sent.code) {
             (Some(system), Some(code)) => {
-                self.keep(&leaf.child("system", ""), system, at, row);
+                self.code_system(system, &leaf.child("system", ""), at, row);
                 self.keep(&leaf.child("code", ""), code, at, row);
                 if let Some(text) = &sent.text {
                     self.keep(&leaf.child("display", ""), text, at, row);
