@@ -11,7 +11,7 @@
 -- of the CKM sources.
 
 template (adl_version=2.4.0; rm_release=1.1.0)
-    openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.0.0
+    openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.1.0
 
 specialize
     openEHR-EHR-COMPOSITION.encounter.v1
@@ -43,6 +43,7 @@ definition
             use_archetype OBSERVATION[at0000.9, openEHR-EHR-OBSERVATION.pregnancy_assertion.v0.0.1-alpha] occurrences matches {0..*}
             use_archetype EVALUATION[at0000.10, openEHR-EHR-EVALUATION.obstetric_summary.v1] occurrences matches {0..*}
             use_archetype ADMIN_ENTRY[at0000.11, openEHR-EHR-ADMIN_ENTRY.travel_event.v0.0.1-alpha] occurrences matches {0..*}
+            use_archetype EVALUATION[at0000.12, openEHR-EHR-EVALUATION.reason_for_encounter.v1] occurrences matches {0..*}
         }
     }
 
@@ -88,6 +89,10 @@ terminology
             ["at0000.11"] = <
                 text = <"Travel">
                 description = <"The trip a travel Observation carries.">
+            >
+            ["at0000.12"] = <
+                text = <"Class of the visit">
+                description = <"The class an Encounter carries, as its contact type.">
             >
         >
     >
