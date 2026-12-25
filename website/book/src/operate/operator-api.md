@@ -63,9 +63,12 @@ What the running load compiled, as one JSON document:
   `file`, `template`, `profile`, `profile_version`, `resource_type`,
   `models` (each with `name`, `file` and the `extensions` applied, in the
   order they applied) and `search`, the search declaration the facade
-  answers the context's searches with;
+  answers the context's searches with. A file of a [shipped
+  set](configuration.md#mappings) reads `shipped/<set>/<file>`, so this says
+  which sets are in use;
 - `templates`: each template the contexts compiled against, with `source`
-  (`directory` and its `file`, or `cdr`);
+  (`directory` and its `file`, `cdr`, or `shipped` for one the CDR does not
+  serve yet);
 - `omocl`: the OMOCL files and whether they `valid`ate; `serve` loads and
   validates them and does not run them;
 - `counts` and `diagnostics`: what `ferrobridge mapping check` reports for

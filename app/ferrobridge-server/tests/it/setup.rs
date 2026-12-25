@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 
 use ferrobridge_server::config::{Config, Process, Settings};
+use ferrobridge_server::mappings::shipped::Shipped;
 use ferrobridge_server::setup::{Finding, Report, Verdict, check};
 use serde_json::json;
 use wiremock::matchers::{method, path, path_regex};
@@ -135,4 +136,21 @@ fn the_text_counts_what_is_missing_and_says_what_to_do() {
          1 thing is missing.",
         report.to_string()
     );
+}
+
+/// `GET /operator/state` names each file so: an operator reads there which
+/// shipped set runs.
+#[test]
+fn a_shipped_file_is_shown_with_its_set() -> Result<(), Box<dyn Error>> {
+    let set = Shipped::named("hl7v2-laboratory").ok_or("the set is shipped")?;
+    let mappings = set.mappings();
+    let shown: Vec<String> = mappings
+        .paths()
+        .map(|path| ferrobridge_server::operator::snapshot::shown(&[], path))
+        .collect();
+    assert!(!shown.is_empty());
+    for file in &shown {
+        assert!(file.starts_with("shipped/hl7v2-laboratory/"), "{file}");
+    }
+    Ok(())
 }
