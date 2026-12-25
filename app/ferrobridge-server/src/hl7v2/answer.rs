@@ -14,7 +14,7 @@
 //! content (the CDR or the terminology server unreachable, refusing the
 //! bridge's credentials, or failing) is `AR`, so the sender resends it later.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::ack::{Code, Error};
 use ferrobridge_hl7v2::map::{MapError, Outcome};
@@ -32,7 +32,13 @@ use crate::hl7v2::vaccination;
 #[derive(Debug)]
 pub enum Settled {
     /// The ingest committed the message, or found it committed.
-    Ingested(Box<Ingested>),
+    Ingested {
+        /// What it committed.
+        ingested: Box<Ingested>,
+        /// The place of each OBX that is kept as text with a vaccination, among
+        /// the OBX segments of the message.
+        beside: BTreeSet<usize>,
+    },
     /// The ingest refused the message's Bundle.
     Refused(Refused),
     /// The inbound intake stored the patient of the message, and no mapping
@@ -194,7 +200,8 @@ pub struct Tally {
 #[must_use]
 pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
     match settled {
-        Settled::Ingested(_) | Settled::Registered { .. } => (Code::Accept, Vec::new()),
+        Settled::Ingested { beside, .. } => (Code::Accept, kept_as_text(beside)),
+        Settled::Registered { .. } => (Code::Accept, Vec::new()),
         Settled::NoIntake => one(
             Code::Error,
             None,
@@ -272,6 +279,21 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ),
         ),
     }
+}
+
+/// Returns what the sender is told of the observations at the places `beside`,
+/// which are stored where no query finds them by their meaning.
+fn kept_as_text(beside: &BTreeSet<usize>) -> Vec<Error> {
+    beside
+        .iter()
+        .map(|place| Error {
+            location: Some(Location::segment("OBX", *place)),
+            code: ErrorCode::Accepted,
+            text: String::from(
+                "this observation is kept as text with the vaccination, and cannot be searched by its meaning",
+            ),
+        })
+        .collect()
 }
 
 /// Returns the answer to a message that `settled` for a reason of the receiver's

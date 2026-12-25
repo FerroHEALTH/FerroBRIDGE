@@ -10,6 +10,7 @@
 //! `meta.profile`, and the subject the composition is written into.
 
 use fhir_types::codec::Value;
+use fhirconnect::engine::origin::OriginalContent;
 
 use crate::identity::ExternalResourceId;
 use crate::identity::IdError;
@@ -92,6 +93,8 @@ pub struct Inbound {
     version_id: Option<String>,
     /// The canonical URLs of `meta.profile`, in document order.
     profiles: Vec<String>,
+    /// Content of the source beside the document, kept as it was written.
+    original_content: Option<OriginalContent>,
 }
 
 impl Inbound {
@@ -174,6 +177,7 @@ impl Inbound {
             id,
             version_id,
             profiles,
+            original_content: None,
         })
     }
 
@@ -194,6 +198,22 @@ impl Inbound {
             version_id: None,
             ..self
         }
+    }
+
+    /// Returns this resource with `content` of its source, which no element of
+    /// the document holds, to keep in the `FEEDER_AUDIT`.
+    #[must_use]
+    pub fn with_original_content(self, content: Option<OriginalContent>) -> Self {
+        Self {
+            original_content: content,
+            ..self
+        }
+    }
+
+    /// Returns the content of the source kept as it was written.
+    #[must_use]
+    pub const fn original_content(&self) -> Option<&OriginalContent> {
+        self.original_content.as_ref()
     }
 
     /// Returns the document as the codec read it.

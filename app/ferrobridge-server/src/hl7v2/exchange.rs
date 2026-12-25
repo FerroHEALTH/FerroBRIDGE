@@ -26,10 +26,11 @@ use crate::config::hl7v2::Sender;
 use crate::facade::ingest::{Cause, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
+use crate::hl7v2::beside::Beside;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::{
-    Face, Routed, answer, control, document, edit, failed, intake, message_type_of, number, origin,
-    repeat, route_of, sending_facility, vaccination,
+    Face, Routed, answer, beside, control, document, edit, failed, intake, message_type_of, number,
+    origin, repeat, route_of, sending_facility, vaccination,
 };
 use crate::identity::message::MessageKey;
 use crate::sources::document::{Document, Mllp, Origin};
@@ -405,14 +406,15 @@ impl Face {
             Ok(admitted) => admitted,
             Err(settled) => return (settled, tally),
         };
+        let (responsible, beside) = match edited((&mut bundle, lost), message, mllp) {
+            Ok(found) => found,
+            Err(settled) => return (settled, tally),
+        };
         let origin::Responsible {
             facility,
             composer,
             device_id,
-        } = match edited((&mut bundle, lost), message, mllp) {
-            Ok(found) => found,
-            Err(settled) => return (settled, tally),
-        };
+        } = responsible;
         let sending = origin::sending_system(message);
         let control_item =
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
@@ -447,6 +449,7 @@ impl Face {
             .ingest_under(client, &settings)
             .with_references(&entries)
             .with_originating_system(device_id.or(sending))
+            .with_original_contents(beside.contents())
             .with_item_ids(orders, vec![control_item])
             .with_parties(
                 facility.map(|facility| facility.party),
@@ -466,7 +469,13 @@ impl Face {
                     tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a committed message is not acknowledged: its import record could not be stored");
                     return (Settled::Unrecorded, tally);
                 }
-                (Settled::Ingested(Box::new(ingested)), tally)
+                (
+                    Settled::Ingested {
+                        ingested: Box::new(ingested),
+                        beside: beside.places,
+                    },
+                    tally,
+                )
             }
             Err(refused) => {
                 let settled = registered(refused, message, event);
@@ -667,24 +676,27 @@ pub(super) fn checked(
 }
 
 /// Claims the source's profiles in `bundle`, links each resource to its
-/// subject, names who takes part in a vaccination, and returns who is responsible for the message's compositions.
+/// subject, names who takes part in a vaccination, and returns who is
+/// responsible for the message's compositions, with the observations that are
+/// kept as text.
 ///
 /// # Errors
 ///
 /// Returns [`Settled::Lost`] for a result whose value the run lost, `lost`
 /// naming each, and the refusal of [`Face::responsible`].
 pub(super) fn edited(
-    (bundle, lost): (&mut Value, Vec<Location>),
+    (bundle, mut lost): (&mut Value, Vec<Location>),
     message: &Message,
     mllp: &Mllp,
-) -> Result<origin::Responsible, Settled> {
+) -> Result<(origin::Responsible, Beside), Settled> {
+    let beside = beside::keep(message, bundle, &mut lost);
     if !lost.is_empty() {
         return Err(Settled::Lost(lost));
     }
     edit::claim_profiles(bundle, &mllp.profiles);
     edit::link_subjects(bundle);
     vaccination::name_parties(bundle);
-    Face::responsible(message, mllp)
+    Ok((Face::responsible(message, mllp)?, beside))
 }
 
 /// Returns `text` with every character outside printable ASCII replaced by

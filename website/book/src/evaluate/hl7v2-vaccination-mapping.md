@@ -36,7 +36,7 @@ patient, and never as one that was.
 |---|---|
 | When (RXA-3) | The time of the action |
 | The vaccine (RXA-5) | Medication item |
-| The dose (RXA-6, RXA-7) | Dose |
+| The dose (RXA-6, RXA-7) | Dose; an amount without a unit is the Dose description, in the words of the message |
 | The batch, its expiry and the maker (RXA-15, RXA-16, RXA-17) | Batch ID, Expiry and Manufacturer |
 | The route and the place on the body (RXR-1, RXR-2) | Route and Body site |
 | Who gave it (RXA-10) | A participation of the action, as `performer` |
@@ -50,12 +50,37 @@ told from history, and by whom. The mapping holds no list of codes: a vaccine, a
 route, a site and a reason are stored as the sender wrote them, with the code
 system the message names.
 
+## Observations beside a vaccination
+
+An OBX that stands with a vaccination says who paid for it, which leaflet the patient
+got or how an earlier dose went. Which one it is stands only in its code, and those
+codes differ by sender and by country. The bridge keeps the segments word for word with
+the vaccination, in the composition's `feeder_audit/original_content`, the place the
+openEHR Reference Model has for original content.
+
+**No query finds them by their meaning.** The sender is told so: the message is answered
+`AA` with one `ERR` for each of them, of the severity `I`, information. An application
+that shows a vaccination should show this text beside it, above all because it can tell of
+a reaction to an earlier dose. It reads:
+
+```sql
+SELECT c/uid/value, c/feeder_audit/original_content/value
+FROM EHR e
+  CONTAINS COMPOSITION c[openEHR-EHR-COMPOSITION.report.v1]
+    CONTAINS ACTION a[openEHR-EHR-ACTION.medication.v1]
+WHERE e/ehr_id/value = $ehr_id
+```
+
+The value holds the OBX segments and their notes (NTE), each separated by a carriage
+return, and `original_content/formalism` is `x-application/hl7-v2+er7`. An observation of
+the patient that belongs to no vaccination is not kept this way: the message is refused.
+[A setting for reactions and leaflets](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3168)
+is planned.
+
 ## What it does not carry
 
 - Where the vaccination was given (RXA-11, RXA-27, RXA-28) and when it was entered
   (RXA-22). The run declares each as a loss.
-- The observations beside a vaccination (OBX), such as who paid for it or which
-  leaflet the patient got.
 - A change or a deletion (RXA-21 `U`, `D`). Such a message is
   [refused](../operate/hl7v2-face.md#vaccinations).
 
