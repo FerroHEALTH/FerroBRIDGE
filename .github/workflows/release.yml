@@ -651,6 +651,29 @@ jobs:
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
           fi
 
+  # ---- quickstart-downloads: what the quickstart page downloads -------------
+  # The page takes its files from releases/latest/download, which holds this
+  # release's only once it is published. No other job waits for this one.
+  quickstart-downloads:
+    name: the quickstart downloads
+    needs: [plan, finalize-release]
+    if: needs.plan.outputs.is-prerelease != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - name: Each file of the quickstart is this release's
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          releases="https://github.com/$GITHUB_REPOSITORY/releases"
+          for file in compose.yaml compose.quickstart.yaml registration.hl7 laboratory.hl7; do
+            curl -fsSL --retry 10 --retry-delay 15 --retry-all-errors -O "$releases/latest/download/$file"
+            curl -fsSL --retry 10 --retry-delay 15 --retry-all-errors -O "$releases/download/$TAG/$file.sha256sum"
+            sha256sum --check "$file.sha256sum"
+          done
+
   # ---- crates.io: the library crates, after the release is public -----------
   # The crates leg runs once the GitHub release is published, so a failed
   # upload never leaves a release half-cut. Authentication is Trusted

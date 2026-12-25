@@ -262,6 +262,7 @@ async fn annex_x_over(
     let client = CdrClient::new(&CdrConfig::new(base).with_demographic(true))?;
     let templates = programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
+    crate::conform::checked(&cdr, &compiled).await;
     let store = Arc::new(MemoryStore::default());
     programs::check_parties(&compiled, true)?;
     let built = Facade::new(compiled, handle(&store), client, served(&cdr).await);
@@ -328,6 +329,7 @@ struct Group {
 mod another;
 mod beside;
 mod consent;
+mod dose;
 mod endpoint;
 mod groups;
 mod party;
