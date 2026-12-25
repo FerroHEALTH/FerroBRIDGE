@@ -36,6 +36,7 @@
 pub(crate) mod ehds;
 pub(crate) mod provision;
 pub(crate) mod read;
+mod replaced;
 pub(crate) mod write;
 
 use ferrohealth_smart::resource::Access;
