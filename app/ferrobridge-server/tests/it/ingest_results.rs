@@ -182,6 +182,17 @@ async fn one_result_that_is_not_reached_refuses_the_whole_message() -> Result<()
 }
 
 #[tokio::test]
+async fn a_component_whose_value_is_not_stored_refuses_the_message() -> Result<(), Box<dyn Error>> {
+    let parts = json!({"component": [{
+        "code": {"text": "Synthetic part"},
+        "valueQuantity": {"value": 1.5, "unit": "mmol/L",
+            "system": "http://unitsofmeasure.org", "code": "mmol/L"}}]});
+    let refused = refused(&bundle(&[2], &[result(5.4, &parts)]), true).await?;
+    assert_eq!(1, refused.issues().len());
+    Ok(())
+}
+
+#[tokio::test]
 async fn each_of_several_answers_to_one_test_is_stored() -> Result<(), Box<dyn Error>> {
     let answer = |code: &str, name: &str| {
         json!({"code": {"text": "Synthetic question"}, "valueCodeableConcept": {"coding": [
