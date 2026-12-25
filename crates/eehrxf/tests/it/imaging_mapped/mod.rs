@@ -104,13 +104,13 @@ fn template() -> Result<TemplateSource, Box<dyn Error>> {
 
 /// The report context of the shipped project, compiled from its embedded
 /// files against the imaging report template.
-fn mapping() -> Result<Mapping, Box<dyn Error>> {
+pub(crate) fn mapping() -> Result<Mapping, Box<dyn Error>> {
     Ok(Mapping::compile_project(&template()?, &IMAGING)?)
 }
 
 /// The run settings: a synthetic engine device, a fixed instant and the
 /// composition defaults a received document does not state.
-fn settings() -> Settings {
+pub(crate) fn settings() -> Settings {
     Settings::new("Device/ferrobridge-eehrxf-test", NOW).with_defaults(
         Defaults::at(NOW)
             .with_language("en")

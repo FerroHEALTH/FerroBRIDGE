@@ -79,6 +79,21 @@ mappings:
             fhir: "medication.as(CodeableConcept)"
             openehr: "description[at0002]/items[at0070]"
 
+        # A sender may name the medicine in a Medication of its own. The code is what the order holds of
+        # it, and an order goes out with its code alone.
+        - name: "medicationReference"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "medication.as(Reference)"
+            openehr: "$reference"
+          reference:
+            resourceType: "Medication"
+            mappings:
+              - name: "referencedCode"
+                with:
+                  fhir: "$fhirRoot.code"
+                  openehr: "description[at0002]/items[at0070]"
+
         # NOTE: FHIRconnect recurrence/PopulatingAnEntry.adoc: the dosage anchors its children, so
         # the directions, the route and the start fill one R4 Dosage.
         - name: "dosage"

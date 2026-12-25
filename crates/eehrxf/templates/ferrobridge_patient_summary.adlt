@@ -2,7 +2,8 @@
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 -- FerroBRIDGE's patient summary template over published CKM archetypes
 -- (crates/eehrxf/templates/ckm/medication, discharge and library): a health summary
--- COMPOSITION with seven sections, each an ad hoc SECTION named for its HL7
+-- COMPOSITION whose other_context adds a free-text Comment to the
+-- archetype's open tree, with seven sections, each an ad hoc SECTION named for its HL7
 -- Europe Patient Summary section but the immunisations: the problem list
 -- and the past problems, each holding EVALUATION.problem_diagnosis.v1, the
 -- allergies and intolerances holding EVALUATION.adverse_reaction_risk.v2, the
@@ -37,6 +38,13 @@ description
 
 definition
     COMPOSITION[at0000.1] matches {
+        /context/other_context[at0001]/items matches {
+            ELEMENT[at0.1] occurrences matches {0..1} matches {
+                value matches {
+                    DV_TEXT[at0.2] matches {*}
+                }
+            }
+        }
         content matches {
             use_archetype SECTION[at0000.2, openEHR-EHR-SECTION.adhoc-ferrobridge_medication_summary.v1]
             use_archetype SECTION[at0000.3, openEHR-EHR-SECTION.immunisation_list-ferrobridge.v0]
@@ -54,6 +62,10 @@ terminology
             ["at0000.1"] = <
                 text = <"Patient summary">
                 description = <"The problems, past problems, allergies, medication summary, procedures, medical devices and immunisations of a patient summary.">
+            >
+            ["at0.1"] = <
+                text = <"Comment">
+                description = <"Narrative about the summary for its reader, such as the entries of a received document that were left out.">
             >
             ["at0000.2"] = <
                 text = <"Medication summary">

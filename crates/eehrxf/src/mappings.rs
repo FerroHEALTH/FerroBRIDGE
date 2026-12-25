@@ -550,7 +550,13 @@ pub const EPS: Project = Project {
     left_out: &[],
     slices: &[],
     parents: &[],
-    note: None,
+    note: Some(Note {
+        tree: "at0001",
+        tree_name: "Tree",
+        element: "at0.1",
+        element_name: "Comment",
+        slice: None,
+    }),
 };
 
 /// The HL7 Europe Hospital Discharge Report 1.0.0 project.

@@ -9,6 +9,10 @@
 //! gets decides, so the composition is mapped back out and held against what
 //! was sent. No specification governs it: our own design.
 
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+
 use fhir_types::codec::Value;
 
 use super::Missing;
@@ -103,7 +107,8 @@ fn typed(document: &Value, path: &str) -> String {
 /// composition reads as, and `created` the resources that run made beside it.
 ///
 /// An element comes back when each of its values stands at its place again. A
-/// contained resource is held against the one the same reference names there.
+/// contained resource is held against the one that came back of it, and one
+/// that nothing came back of has lost each element.
 #[must_use]
 pub fn settled(
     missing: Vec<Missing>,
@@ -111,6 +116,7 @@ pub fn settled(
     back: &Value,
     created: &[Value],
 ) -> Vec<Missing> {
+    let partners = partners(document, back, created);
     missing
         .into_iter()
         .filter(|missing| {
@@ -119,7 +125,7 @@ pub fn settled(
             let returned = match steps.split_first() {
                 Some((&("contained", Some(index)), rest)) => contained(document)
                     .get(index)
-                    .and_then(|sent| Some((sent, partner(sent, document, back, created)?)))
+                    .zip(partners.get(&index))
                     .is_some_and(|(sent, other)| comes_back(sent, other, rest)),
                 _ => comes_back(document, back, &steps),
             };
@@ -128,30 +134,47 @@ pub fn settled(
         .collect()
 }
 
-/// Returns the resource of `created` that stands in `back` where `document`
-/// references the contained resource `sent`, or the one of its type that
-/// shares the most with it when none stands there: a section with nothing to
-/// say is not written, so what follows it moves up.
-fn partner<'a>(
-    sent: &Value,
+/// Returns the resource of `created` that came back of each resource
+/// `document` contains, by the index of that one.
+///
+/// A resource of `created` came back of one resource only, so two alike are
+/// never both held against the same one. The pair that shares the most goes
+/// first, and of pairs that share as much the one whose reference stands at
+/// the same place: a section with nothing to say is not written, so what
+/// follows it moves up and the place alone does not tell.
+fn partners<'a>(
     document: &Value,
     back: &Value,
     created: &'a [Value],
-) -> Option<&'a Value> {
+) -> BTreeMap<usize, &'a Value> {
     let part = |resource: &'a Value, name: &str| resource.get(name).and_then(Value::as_str);
-    let kind = sent.get("resourceType").and_then(Value::as_str);
-    let named = local(sent).and_then(|literal| reference_beside(document, back, &literal));
-    let of_type = || {
-        created
-            .iter()
-            .filter(|resource| part(resource, "resourceType") == kind)
-    };
-    named
-        .and_then(|named| {
-            let id = named.strip_prefix(kind?)?.strip_prefix('/')?;
-            of_type().find(|resource| part(resource, "id") == Some(id))
-        })
-        .or_else(|| of_type().max_by_key(|resource| shared(sent, resource)))
+    let mut pairs: Vec<(usize, bool, usize, usize)> = Vec::new();
+    for (index, sent) in contained(document).iter().enumerate() {
+        let Some(kind) = sent.get("resourceType").and_then(Value::as_str) else {
+            continue;
+        };
+        let named = local(sent).and_then(|literal| reference_beside(document, back, &literal));
+        let id = named.and_then(|named| named.strip_prefix(kind)?.strip_prefix('/'));
+        for (at, resource) in created.iter().enumerate() {
+            if part(resource, "resourceType") == Some(kind) {
+                let placed = id.is_some() && part(resource, "id") == id;
+                pairs.push((shared(sent, resource), placed, index, at));
+            }
+        }
+    }
+    pairs.sort_by_key(|&(shares, placed, index, at)| (Reverse((shares, placed)), index, at));
+    let mut taken = BTreeSet::new();
+    let mut found = BTreeMap::new();
+    for (_, _, index, at) in pairs {
+        if found.contains_key(&index) || taken.contains(&at) {
+            continue;
+        }
+        if let Some(resource) = created.get(at) {
+            taken.insert(at);
+            found.insert(index, resource);
+        }
+    }
+    found
 }
 
 /// Returns the reference that stands in `back` where `sent` holds `literal`.
@@ -395,5 +418,50 @@ mod tests {
                 "{id} at {time}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error;
+
+    use fhir_types::codec::Value;
+    use serde_json::json;
+
+    use super::settled;
+    use crate::engine::kept::Missing;
+    use crate::engine::kept::Weight;
+
+    // Both medicines state one status. The first was not stored, so the one that came back stands
+    // at its place, and only the second may be held against it.
+    #[test]
+    fn a_resource_that_came_back_answers_for_one_that_was_sent() -> Result<(), Box<dyn Error>> {
+        let medicine = |id: &str, text: &str| {
+            json!({
+                "resourceType": "MedicationRequest",
+                "id": id,
+                "status": "active",
+                "medicationCodeableConcept": { "text": text }
+            })
+        };
+        let document = Value::from_serde_json(json!({
+            "resourceType": "Composition",
+            "contained": [medicine("one", "Synthetic one"), medicine("two", "Synthetic two")],
+            "section": [{ "entry": [{ "reference": "#one" }, { "reference": "#two" }] }]
+        }));
+        let back = Value::from_serde_json(json!({
+            "resourceType": "Composition",
+            "section": [{ "entry": [{ "reference": "MedicationRequest/a" }] }]
+        }));
+        let created = [Value::from_serde_json(medicine("a", "Synthetic two"))];
+        let status = |index: usize| Missing {
+            weight: Weight::Meaning,
+            path: format!("Composition.contained[{index}].status"),
+            code: Some(String::from("active")),
+        };
+        let lost = settled(vec![status(0), status(1)], &document, &back, &created);
+        let paths: Vec<&str> = lost.iter().map(Missing::path).collect();
+        assert_eq!(paths, ["Composition.contained[0].status"]);
+        Ok(())
     }
 }

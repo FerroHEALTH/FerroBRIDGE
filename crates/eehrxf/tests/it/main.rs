@@ -148,6 +148,15 @@ mod property;
 #[cfg(feature = "fhir-r4")]
 mod receive;
 #[cfg(test)]
+#[cfg(all(
+    feature = "openehr",
+    feature = "patient-summary",
+    feature = "laboratory",
+    feature = "discharge",
+    feature = "imaging"
+))]
+mod received_examples;
+#[cfg(test)]
 mod refusals;
 #[cfg(test)]
 #[cfg(all(

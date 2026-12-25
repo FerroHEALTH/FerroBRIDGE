@@ -37,32 +37,44 @@ use fhirconnect::operations::run::Settings;
 use fhirconnect::operations::run::Transformed;
 use fhirconnect::resolve::program::binding::TemplateId;
 
-/// The statuses a reader takes a resource to have when it states none, each
+/// The codes a reader takes a resource to have when it states none, each
 /// with the element it is the value of.
-const ORDINARY: [(&str, &str); 19] = [
-    ("AllergyIntolerance.clinicalStatus", "active"),
-    ("AllergyIntolerance.verificationStatus", "confirmed"),
-    ("CarePlan.status", "active"),
-    ("Condition.clinicalStatus", "active"),
-    ("Condition.verificationStatus", "confirmed"),
-    ("Consent.status", "active"),
-    ("DeviceUseStatement.status", "active"),
-    ("DiagnosticReport.status", "final"),
-    ("Encounter.status", "finished"),
-    ("Flag.status", "active"),
-    ("Immunization.status", "completed"),
-    ("MedicationAdministration.status", "completed"),
-    ("MedicationDispense.status", "completed"),
-    ("MedicationRequest.intent", "order"),
-    ("MedicationRequest.status", "active"),
-    ("MedicationStatement.status", "active"),
-    ("Observation.status", "final"),
-    ("Procedure.status", "completed"),
-    ("ServiceRequest.status", "active"),
+///
+/// `unknown` says no more than no status does, so it stands here for each type
+/// whose value set holds it but for `MedicationAdministration`,
+/// `MedicationDispense` and `Procedure`: openEHR stores each of those as a step
+/// that was carried out. An amended, corrected or appended result is the one
+/// that counts, as a final one is
+/// (<https://hl7.org/fhir/R4/valueset-observation-status.html>).
+const ORDINARY: [(&str, &[&str]); 21] = [
+    ("AllergyIntolerance.clinicalStatus", &["active"]),
+    ("AllergyIntolerance.verificationStatus", &["confirmed"]),
+    ("CarePlan.intent", &["plan"]),
+    ("CarePlan.status", &["active", "unknown"]),
+    ("Condition.clinicalStatus", &["active"]),
+    ("Condition.verificationStatus", &["confirmed"]),
+    ("Consent.status", &["active"]),
+    ("DeviceUseStatement.status", &["active"]),
+    (
+        "DiagnosticReport.status",
+        &["final", "amended", "corrected", "appended", "unknown"],
+    ),
+    ("Encounter.status", &["finished", "unknown"]),
+    ("Flag.status", &["active"]),
+    ("Immunization.status", &["completed"]),
+    ("MedicationAdministration.status", &["completed"]),
+    ("MedicationDispense.status", &["completed"]),
+    ("MedicationRequest.intent", &["order", "original-order"]),
+    ("MedicationRequest.status", &["active", "unknown"]),
+    ("MedicationStatement.status", &["active", "unknown"]),
+    (
+        "Observation.status",
+        &["final", "amended", "corrected", "unknown"],
+    ),
+    ("Procedure.status", &["completed"]),
+    ("ServiceRequest.intent", &["order", "original-order"]),
+    ("ServiceRequest.status", &["active", "unknown"]),
 ];
-
-/// The status that says no more than none does.
-const UNKNOWN: &str = "unknown";
 
 /// The `IssueType` code of an element the composition does not carry
 /// (<https://hl7.org/fhir/R4/valueset-issue-type.html>).
@@ -72,18 +84,59 @@ const INCOMPLETE: &str = "incomplete";
 pub(super) struct Run {
     /// What it answered.
     pub(super) transformed: Transformed<ToOpenehrResponse>,
-    /// One issue for each entry that was left out, at its place in the Bundle.
-    pub(super) left_out: Vec<OperationOutcomeIssue>,
+    /// Each entry that was left out.
+    pub(super) left_out: Vec<LeftOut>,
+}
+
+/// An entry of a received Bundle that was left out of the composition.
+#[derive(Debug)]
+pub(super) struct LeftOut {
+    /// Its place in the Bundle.
+    place: usize,
+    /// The element the composition has no place for, its path starting at the
+    /// type of the resource.
+    element: String,
+}
+
+impl LeftOut {
+    /// Returns the issue that names it by its place.
+    ///
+    /// It names the element and never its value.
+    pub(super) fn issue(&self) -> OperationOutcomeIssue {
+        let mut declared = issue(
+            WARNING,
+            INCOMPLETE,
+            &format!(
+                "the resource is left out of the composition, which has no place for its {} and \
+                 would say something else without it; the composition's original content keeps it",
+                self.element
+            ),
+        );
+        declared.expression = vec![primitives::String::from(self.at())];
+        declared
+    }
+
+    /// Returns the FHIRPath of its place, `Bundle.entry[7]`.
+    pub(super) fn at(&self) -> String {
+        format!("Bundle.entry[{}]", self.place)
+    }
+
+    /// Returns what the comment of the composition tells its reader of it:
+    /// `MedicationRequest left out for its status (Bundle.entry[7])`.
+    pub(super) fn words(&self) -> String {
+        let (kind, element) = self
+            .element
+            .split_once('.')
+            .unwrap_or((self.element.as_str(), "content"));
+        format!("{kind} left out for its {element} ({})", self.at())
+    }
 }
 
 /// Whether `lost` says no more than a reader takes for granted.
 pub(super) fn is_ordinary(lost: &Lost) -> bool {
     let missing = lost.missing();
-    ORDINARY.iter().any(|(path, code)| {
-        missing.path() == *path
-            && missing
-                .code()
-                .is_some_and(|said| said == *code || said == UNKNOWN)
+    ORDINARY.iter().any(|(path, codes)| {
+        missing.path() == *path && missing.code().is_some_and(|said| codes.contains(&said))
     })
 }
 
@@ -119,6 +172,7 @@ pub(super) fn run(
         };
         let lost = match built.checked(back.as_ref(), &is_ordinary) {
             Ok(transformed) => {
+                left_out.sort_unstable_by_key(|one: &LeftOut| one.place);
                 return Ok(Run {
                     transformed,
                     left_out,
@@ -127,21 +181,27 @@ pub(super) fn run(
             Err(OperationError::Meaning { lost }) => lost,
             Err(refused) => return Err(refused),
         };
-        let mut found: Vec<(usize, &str)> = Vec::new();
+        let mut found: Vec<(usize, &Lost)> = Vec::new();
         for one in &lost {
             let at = one.entry().and_then(|literal| place_of(&bundle, literal));
             let Some(at) = at else {
                 return Err(OperationError::Meaning { lost });
             };
-            if !found.iter().any(|(known, _)| *known == at) {
-                found.push((at, one.missing().path()));
+            // An entry with no place at all misses each element, and its status says why.
+            match found.iter_mut().find(|(known, _)| *known == at) {
+                None => found.push((at, one)),
+                Some((_, held)) if held.missing().code().is_none() => *held = one,
+                Some(_) => {}
             }
         }
         found.sort_unstable_by_key(|(at, _)| Reverse(*at));
-        for (at, path) in found {
+        for (at, one) in found {
             unlisted(&mut bundle, at);
             bundle.entry.remove(at);
-            left_out.push(named(places.remove(at), path));
+            left_out.push(LeftOut {
+                place: places.remove(at),
+                element: one.missing().path().to_owned(),
+            });
         }
     }
 }
@@ -203,21 +263,4 @@ fn unlisted_in(section: &mut CompositionSection, names: &impl Fn(&Reference) -> 
     for inner in &mut section.section {
         unlisted_in(inner, names);
     }
-}
-
-/// Returns the issue that names the entry at `place` of the received Bundle,
-/// left out because the composition has no place for its element at `path`.
-///
-/// It names the element and never its value.
-fn named(place: usize, path: &str) -> OperationOutcomeIssue {
-    let mut declared = issue(
-        WARNING,
-        INCOMPLETE,
-        &format!(
-            "the resource is left out of the composition, which has no place for its {path} and \
-             would say something else without it; the composition's original content keeps it"
-        ),
-    );
-    declared.expression = vec![primitives::String::from(format!("Bundle.entry[{place}]"))];
-    declared
 }
