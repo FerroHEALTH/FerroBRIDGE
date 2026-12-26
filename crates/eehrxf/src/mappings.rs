@@ -18,6 +18,8 @@ use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 
+#[cfg(feature = "laboratory")]
+mod accounted;
 #[cfg(any(feature = "imaging", feature = "discharge", feature = "vaccination"))]
 mod left_out;
 
@@ -703,24 +705,7 @@ pub const TEST_REPORT: Project = Project {
         shipped!("test-report", "ferrobridge_ecg_report.context.yml"),
         shipped!("test-report", "ferrobridge_ecg_result.v1.yml"),
     ],
-    // NOTE: no specification governs this: our own design; the elements that say what was found, by whom
-    // and how sure it is, so a reader of the composition learns of each one it does not hold.
-    accounted: &[
-        "DiagnosticReport.modifierExtension",
-        "DiagnosticReport.basedOn",
-        "DiagnosticReport.status",
-        "DiagnosticReport.encounter",
-        "DiagnosticReport.issued",
-        "DiagnosticReport.performer",
-        "DiagnosticReport.resultsInterpreter",
-        "DiagnosticReport.specimen",
-        "DiagnosticReport.result",
-        "DiagnosticReport.imagingStudy",
-        "DiagnosticReport.media",
-        "DiagnosticReport.conclusion",
-        "DiagnosticReport.conclusionCode",
-        "DiagnosticReport.presentedForm",
-    ],
+    accounted: accounted::TEST_REPORT,
     followed: &["DiagnosticReport.result"],
     left_out: &[],
     slices: &[],
