@@ -1513,7 +1513,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-shared-key: check
+          cache-save-if: "false"
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: sqlx-cli@0.9.0
@@ -1686,7 +1687,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-shared-key: perf-build
+          cache-save-if: "false"
       - name: Install valgrind
         run: bash scripts/ci/apt-install.sh valgrind
       - run: bash scripts/perf/instructions.sh
@@ -1731,7 +1733,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-shared-key: check
+          cache-save-if: "false"
       - env:
           PACKAGES: ${{ needs.detect.outputs.packages }}
         run: |
@@ -2118,6 +2121,8 @@ jobs:
           bash scripts/checks/crate-version-guard.sh "$BASE_SHA" "$HEAD_SHA"
       - uses: ./.github/actions/setup-rust
         if: steps.guard-pr.outputs.judged != '' || steps.guard-queue.outputs.judged != ''
+        with:
+          cache: "false"
       - id: semver-pin
         name: Read the cargo-semver-checks pin
         if: steps.guard-pr.outputs.judged != '' || steps.guard-queue.outputs.judged != ''
