@@ -24,7 +24,7 @@ use core::fmt;
 use fhir_types::codec::Value;
 use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
 
-use crate::engine::arrival::Arrival;
+use crate::engine::arrival::{Arrival, Reached};
 use crate::engine::lens::Fallback;
 use crate::engine::lens::term_mapping::Cause;
 use crate::engine::lens::term_mapping::Withheld;
@@ -45,6 +45,7 @@ pub struct Outcome<T> {
     reads: Vec<Location>,
     arrived: Vec<Arrival>,
     displaced: Vec<Arrival>,
+    reached: Vec<Reached>,
 }
 
 impl<T> Outcome<T> {
@@ -66,6 +67,7 @@ impl<T> Outcome<T> {
             reads: Vec::new(),
             arrived: Vec::new(),
             displaced: Vec::new(),
+            reached: Vec::new(),
         }
     }
 
@@ -152,6 +154,24 @@ impl<T> Outcome<T> {
         &self.displaced
     }
 
+    /// Returns this outcome with where the referenced resources stand.
+    #[must_use]
+    pub fn with_reached(mut self, reached: Vec<Reached>) -> Self {
+        self.reached = reached;
+        self
+    }
+
+    /// Returns each resource the run reached through a reference and wrote into
+    /// a repeating node that holds nothing else, in the order it entered them.
+    ///
+    /// One whose node also holds a value of the resource that refers to it, or
+    /// that shares its node with another, is left out: its node is not its own.
+    /// Empty going out of openEHR.
+    #[must_use]
+    pub fn reached(&self) -> &[Reached] {
+        &self.reached
+    }
+
     /// Returns the identifiers the run offered as the subject reference of
     /// its EHR, in the order it read them ([`crate::engine::subject`]).
     #[must_use]
@@ -220,6 +240,7 @@ impl<T> Outcome<T> {
             reads: self.reads,
             arrived: self.arrived,
             displaced: self.displaced,
+            reached: self.reached,
         }
     }
 }

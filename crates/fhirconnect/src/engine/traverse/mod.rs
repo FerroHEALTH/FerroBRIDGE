@@ -61,7 +61,7 @@ use openehr_mapping_core::composition::RmPosition;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::paths::FlatId;
 
-use crate::engine::arrival::Arrivals;
+use crate::engine::arrival::{Arrivals, Entered};
 use crate::engine::context::CallContext;
 use crate::engine::family;
 use crate::engine::invariant;
@@ -314,6 +314,7 @@ pub fn to_openehr<T: Table + ?Sized>(
         })?;
     let built = run.amend_intervals(built)?;
     run.carried_whole(&built, &routed)?;
+    let reached = run.reached(&built)?;
     let (arrived, displaced) = run.arrivals.held(
         run.written
             .iter()
@@ -324,7 +325,8 @@ pub fn to_openehr<T: Table + ?Sized>(
         .with_subject(run.subject)
         .with_reads(run.reads)
         .with_arrived(arrived)
-        .with_displaced(displaced))
+        .with_displaced(displaced)
+        .with_reached(reached))
 }
 
 /// Runs `program` over a composition, producing a FHIR resource.
@@ -440,7 +442,7 @@ pub enum Each {
         /// ([`crate::engine::identity::deterministic_id`]).
         path: String,
         /// The resource and what its run declared.
-        outcome: Outcome<Value>,
+        outcome: Box<Outcome<Value>>,
     },
     /// The occurrence is about somebody else than the patient, so no resource
     /// comes of it.
@@ -515,7 +517,7 @@ pub fn to_fhir_each<T: Table + ?Sized>(
             Ok(outcome) => each.push(Each::Mapped {
                 occurrence,
                 path,
-                outcome,
+                outcome: Box::new(outcome),
             }),
             Err(EngineError::NotApplicable { .. }) => {
                 each.push(Each::NotApplicable { occurrence, path });
@@ -568,12 +570,7 @@ fn read_out<T: Table + ?Sized>(
         empty_resource(program.resource().as_str()),
         Some(document),
     );
-    run.pins = root
-        .axes()
-        .iter()
-        .cloned()
-        .zip(instance.iter().copied())
-        .collect();
+    run.pin_root(instance);
     if let Some(composition) = composition {
         run.others = Others::of(program.context().as_str(), index, composition)?;
         if occurrence::about_another(root, &run.others, instance) {
@@ -702,12 +699,25 @@ struct Run<'a, T: Table + ?Sized> {
     reads: Vec<Location>,
     /// The FHIR elements what the run wrote came from.
     arrivals: Arrivals,
+    /// Where each reference of the run was entered.
+    entered: Vec<Entered>,
     /// The template node instances whose value the run read going out of
     /// openEHR.
     carried: core::cell::RefCell<std::collections::BTreeSet<unread::Instance>>,
 }
 
 impl<T: Table + ?Sized> Run<'_, T> {
+    /// Pins each repeating axis of the run's root to its place in `instance`.
+    fn pin_root(&mut self, instance: &[RmPosition]) {
+        self.pins = self
+            .root
+            .axes()
+            .iter()
+            .cloned()
+            .zip(instance.iter().copied())
+            .collect();
+    }
+
     /// Runs the whole program from its start, once the program's own
     /// condition admits the input.
     fn whole_program(&mut self) -> Result<(), EngineError> {
@@ -771,6 +781,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             intervals: Vec::new(),
             reads: Vec::new(),
             arrivals: Arrivals::default(),
+            entered: Vec::new(),
             carried: core::cell::RefCell::default(),
         }
     }
