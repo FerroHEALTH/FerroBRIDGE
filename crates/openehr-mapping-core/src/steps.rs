@@ -16,8 +16,13 @@
 //!
 //! A link is read in the version it names, and what it reaches there is
 //! followed to the version that is asked about: the same place or the same
-//! path may hold another order by then. No specification governs the
-//! following: our own design.
+//! path may hold another order by then. That a step is of an order is certain
+//! or a guess. It is certain in the version the link names, by an equal `uid`
+//! and by the same content; two orders with different `uid`s are never one. It
+//! is a guess when the order is the only one that changed, and when the link
+//! names no version. A guess may say that an order is under way and never that
+//! it ended or was put off, which nobody then knows. No specification governs
+//! the following: our own design.
 
 #![expect(
     clippy::disallowed_types,
@@ -40,6 +45,10 @@ const OPENEHR: &str = "openehr";
 /// The instruction states no transition leaves: cancelled, aborted and
 /// completed.
 const TERMINAL: [&str; 3] = ["528", "531", "532"];
+
+/// The instruction states of an order that goes on: active, initial, planned
+/// and scheduled.
+const UNDER_WAY: [&str; 4] = ["245", "524", "526", "529"];
 
 /// A code and the terminology it is of.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +82,11 @@ impl Step {
     /// Whether the step ended its order for good.
     fn ends(&self) -> bool {
         self.state.terminology == OPENEHR && TERMINAL.contains(&self.state.code.as_str())
+    }
+
+    /// Whether the step says that its order goes on.
+    fn goes_on(&self) -> bool {
+        self.state.terminology == OPENEHR && UNDER_WAY.contains(&self.state.code.as_str())
     }
 }
 
@@ -220,7 +234,8 @@ pub enum Later {
     /// The record was asked, and no step names the activity.
     NoneFound,
     /// Nobody knows: the record was not asked, a step does not say which of the
-    /// activities it carries out, or a draft stands over a finished step.
+    /// activities it carries out, a step that may be of the activity ended it or
+    /// put it off, or a draft stands over a finished step.
     Unknown,
 }
 
@@ -286,32 +301,21 @@ impl Request<'_> {
             Acts::Newest(read) => (read, false),
             Acts::NotAsked => return Later::Unknown,
         };
-        let mut steps = Vec::new();
+        let mut steps = Steps::default();
         for act in read.iter().filter(|act| {
             container_of(&act.named) == container_of(self.uid)
                 && !(act.draft && first_version(&act.step.version))
         }) {
             match self.reached(act, (instruction, activity), others) {
-                // NOTE: our own design; a draft over a finished version hides what that one says.
-                Reach::It if act.draft => return Later::Unknown,
-                Reach::It => steps.push(&act.step),
                 Reach::Another => {}
-                Reach::Unclear => return Later::Unknown,
+                // NOTE: our own design; a draft over a finished version hides what that one says.
+                _ if act.draft => return Later::Unknown,
+                Reach::It => steps.certain.push(&act.step),
+                Reach::Guess => steps.guessed.push(&act.step),
+                Reach::Unclear => steps.unclear.push(&act.step),
             }
         }
-        let ended = steps.iter().any(|step| step.ends());
-        if !ended && !whole {
-            // An older step, which was not read, may have ended it.
-            return Later::Unknown;
-        }
-        if steps.is_empty() {
-            return Later::NoneFound;
-        }
-        steps.retain(|step| step.ends() == ended);
-        let latest = steps
-            .iter()
-            .filter(|step| !steps.iter().any(|other| follows(other, step)));
-        Later::Latest(latest.map(|step| Step::clone(step)).collect())
+        steps.say(whole)
     }
 
     /// Returns whether `act` carries out `activity` of `instruction`.
@@ -325,9 +329,10 @@ impl Request<'_> {
             .path
             .as_deref()
             .filter(|path| !path.trim_matches('/').is_empty());
+        let versioned = act.named.contains("::");
         let named = if act.named == self.uid {
             self.composition
-        } else if act.named.contains("::") {
+        } else if versioned {
             let Some(other) = others.get(&act.named) else {
                 return Reach::Unclear;
             };
@@ -338,13 +343,19 @@ impl Request<'_> {
             return Reach::Unclear;
         };
         let stood = instructions(named);
+        // A version that holds one order leaves no choice, however the link spells it.
+        let path = path.filter(|_| !versioned || stood.len() > 1);
         let Some(ordered) = node_named(named, path, &stood) else {
             return Reach::Unclear;
         };
         let now = instructions(self.composition);
-        let reach = followed((&stood, ordered), (&now, instruction));
-        if reach != Reach::It {
-            return reach;
+        let order = match followed((&stood, ordered), (&now, instruction)) {
+            // The order a link without a version meant may be gone, and this one in its place.
+            Reach::It if !versioned => Reach::Guess,
+            reach => reach,
+        };
+        if matches!(order, Reach::Another | Reach::Unclear) {
+            return order;
         }
         let stood = activities(ordered);
         // An instruction of one activity leaves no choice, however the link spells it.
@@ -352,8 +363,86 @@ impl Request<'_> {
         let Some(carried) = node_named(ordered, path, &stood) else {
             return Reach::Unclear;
         };
-        followed((&stood, carried), (&activities(instruction), activity))
+        let now = activities(instruction);
+        match followed((&stood, carried), (&now, activity)) {
+            Reach::It => order,
+            // The only activity of one order is that of its other versions.
+            Reach::Guess if stood.len() == 1 && now.len() == 1 => order,
+            reach => reach,
+        }
     }
+}
+
+/// The steps that are, or may be, of one activity.
+#[derive(Default)]
+struct Steps<'a> {
+    /// Those that are of it.
+    certain: Vec<&'a Step>,
+    /// Those that are of it by a guess ([`Reach::Guess`]).
+    guessed: Vec<&'a Step>,
+    /// Those that do not say whether they are.
+    unclear: Vec<&'a Step>,
+}
+
+impl Steps<'_> {
+    /// Returns what the steps say; `whole` is whether they are all there are.
+    ///
+    /// A certain end stands whatever a step that is not certain says, unless
+    /// that one ended the order in another way and may be the later of the two.
+    fn say(&self, whole: bool) -> Later {
+        let ends: Vec<&Step> = self
+            .certain
+            .iter()
+            .copied()
+            .filter(|step| step.ends())
+            .collect();
+        let doubted = self
+            .guessed
+            .iter()
+            .chain(&self.unclear)
+            .filter(|step| step.ends())
+            .any(|step| {
+                !ends
+                    .iter()
+                    .any(|end| end.state == step.state || follows(end, step))
+            });
+        if doubted {
+            return Later::Unknown;
+        }
+        if !ends.is_empty() {
+            return Later::Latest(latest(&ends).into_iter().cloned().collect());
+        }
+        // Without an end, an older step that was not read may have ended it.
+        if !whole || !self.unclear.is_empty() {
+            return Later::Unknown;
+        }
+        let known = latest(&self.certain);
+        if self.guessed.is_empty() {
+            return if known.is_empty() {
+                Later::NoneFound
+            } else {
+                Later::Latest(known.into_iter().cloned().collect())
+            };
+        }
+        let every: Vec<&Step> = self.certain.iter().chain(&self.guessed).copied().collect();
+        let all = latest(&every);
+        // The answer has to hold with the guessed steps and without them.
+        let told = all == known || all.iter().chain(&known).all(|step| step.goes_on());
+        if told {
+            Later::Latest(all.into_iter().cloned().collect())
+        } else {
+            Later::Unknown
+        }
+    }
+}
+
+/// Returns the steps of `steps` that none of them follows.
+fn latest<'a>(steps: &[&'a Step]) -> Vec<&'a Step> {
+    steps
+        .iter()
+        .copied()
+        .filter(|step| !steps.iter().any(|other| follows(other, step)))
+        .collect()
 }
 
 /// Whether a link names an order.
@@ -361,6 +450,9 @@ impl Request<'_> {
 enum Reach {
     /// It names it.
     It,
+    /// It names it as far as anyone can tell: the order is the only one that
+    /// changed, or the link names no version.
+    Guess,
     /// It names another.
     Another,
     /// It does not say which.
@@ -419,8 +511,9 @@ fn lasts(path: &str) -> bool {
 /// Returns whether `one`, which stood among `stood`, is `asked`, which stands
 /// among `now` in this or another version.
 ///
-/// A node that is unchanged is the same one. One that changed is followed only
-/// when it is the only one that is gone and `asked` the only one that is new.
+/// A node with the same `uid` or the same content is the same one, and one with
+/// another `uid` never is. One that changed is guessed to be `asked` when it is
+/// the only one that is gone and `asked` the only one that is new.
 fn followed((stood, one): (&[&Value], &Value), (now, asked): (&[&Value], &Value)) -> Reach {
     if now.iter().any(|node| core::ptr::eq(*node, one)) {
         return if core::ptr::eq(one, asked) {
@@ -438,7 +531,10 @@ fn followed((stood, one): (&[&Value], &Value), (now, asked): (&[&Value], &Value)
             Reach::Unclear
         };
     }
-    if twins(now) > 0 || stood.iter().any(|node| same(node, asked)) {
+    let renamed = uid_of(one)
+        .zip(uid_of(asked))
+        .is_some_and(|(one, asked)| one != asked);
+    if renamed || twins(now) > 0 || stood.iter().any(|node| same(node, asked)) {
         return Reach::Another;
     }
     let missing = |from: &[&Value], other: &[&Value]| {
@@ -448,17 +544,34 @@ fn followed((stood, one): (&[&Value], &Value), (now, asked): (&[&Value], &Value)
     };
     let kind = |node: &Value| text(node.get("archetype_node_id")).map(str::to_owned);
     if missing(stood, now) == 1 && missing(now, stood) == 1 && kind(one) == kind(asked) {
-        Reach::It
+        Reach::Guess
     } else {
         Reach::Unclear
     }
 }
 
-/// Whether two nodes of two versions are one: by their `uid`, or by all they
-/// hold.
+/// Whether two nodes of two versions are one: by their `uid` when both have one,
+/// and otherwise by all else they hold.
 fn same(one: &Value, other: &Value) -> bool {
-    let uid = |node: &Value| text(node.pointer("/uid/value")).map(str::to_owned);
-    one == other || uid(one).is_some_and(|one| uid(other) == Some(one))
+    match (uid_of(one), uid_of(other)) {
+        (Some(one), Some(other)) => one == other,
+        _ => content(one) == content(other),
+    }
+}
+
+/// Returns what `node` holds beside its `uid`, which it may have been given
+/// since.
+fn content(node: &Value) -> BTreeMap<&str, &Value> {
+    let members = node.as_object().into_iter().flatten();
+    members
+        .filter(|(name, _)| *name != "uid")
+        .map(|(name, value)| (name.as_str(), value))
+        .collect()
+}
+
+/// Returns the `uid` of `node` (RM Common 1.1.0, `LOCATABLE.uid`).
+fn uid_of(node: &Value) -> Option<&str> {
+    text(node.pointer("/uid/value"))
 }
 
 /// Whether `version` is the first of its versioned object, with none below it.

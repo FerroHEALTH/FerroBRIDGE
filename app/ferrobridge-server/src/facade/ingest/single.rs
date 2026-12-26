@@ -44,6 +44,7 @@ use super::claim::unclaimed;
 use super::linked::Built;
 use super::linked::Linker;
 use super::linked::with_committed;
+use super::order::identified;
 use super::order::just_written;
 use super::pairing::same_content;
 use super::reconcile::one_composition;
@@ -335,6 +336,7 @@ impl Ingest<'_> {
         composition: CanonicalComposition,
         offered: &[SubjectIdentifier],
     ) -> Result<Written, Refused> {
+        let composition = identified(program, &composition, None)?.unwrap_or(composition);
         let rm = strict_read(&composition)?;
         Box::pin(self.write_subject(ehr_id, offered)).await?;
         let context = self.commit_context(commit::Change::Creation, &composition)?;
@@ -533,7 +535,8 @@ impl Ingest<'_> {
 ///
 /// The standing `uid` names the version the update follows, so the spliced
 /// composition leaves it out, as a built one carries none (no specification
-/// governs this: our own design). An entry about somebody else than the
+/// governs this: our own design). An order keeps the `uid` it has there
+/// ([`identified`]). An entry about somebody else than the
 /// patient is no resource of the patient, so no update replaces it.
 pub(super) fn splice(
     program: &Loaded,
@@ -559,6 +562,8 @@ pub(super) fn splice(
     if !target.is_about_patient() {
         return Err(about_another("the resource to update"));
     }
+    let named = identified(program, built, target.item(&standing))?;
+    let built = named.as_ref().unwrap_or(built);
     if engine::entry::entries_of(program.program(), program.index(), &standing)?.len() <= 1 {
         return Ok(built.clone());
     }

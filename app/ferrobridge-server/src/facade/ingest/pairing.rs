@@ -91,7 +91,8 @@ fn clock_filled(composition: &serde_json::Value, instant: &str) -> Vec<String> {
 /// carry the same content.
 ///
 /// The comparison masks what differs between two mappings of one resource and
-/// is no content of the source: the `uid` the CDR assigns, and every time the
+/// is no content of the source: the `uid` the CDR assigns, the one an order got
+/// when it was written ([`super::order::identified`]), and every time the
 /// run filled from its clock ([`clock_filled`]), whatever the stored
 /// composition holds at that place.
 pub(super) fn same_content(sent: &Composition, instant: &str, stored: &Composition) -> bool {
@@ -105,6 +106,8 @@ pub(super) fn same_content(sent: &Composition, instant: &str, stored: &Compositi
     let (Ok(mut sent), Ok(mut held)) = (canonical(sent), canonical(stored)) else {
         return false;
     };
+    unnamed(&mut sent);
+    unnamed(&mut held);
     for pointer in clock_filled(&sent, instant) {
         for tree in [&mut sent, &mut held] {
             if let Some(slot) = tree.pointer_mut(&pointer) {
@@ -113,6 +116,20 @@ pub(super) fn same_content(sent: &Composition, instant: &str, stored: &Compositi
         }
     }
     sent == held
+}
+
+/// Takes the `uid` from every `INSTRUCTION` of `node`.
+fn unnamed(node: &mut serde_json::Value) {
+    match node {
+        serde_json::Value::Object(members) => {
+            if members.get("_type").and_then(serde_json::Value::as_str) == Some("INSTRUCTION") {
+                members.remove("uid");
+            }
+            members.values_mut().for_each(unnamed);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(unnamed),
+        _ => {}
+    }
 }
 
 /// Returns the entry each committed version is the composition of, one
@@ -208,6 +225,32 @@ pub(super) fn pair(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    fn the_uid_an_order_got_when_it_was_written_is_not_compared() {
+        let mut stored = serde_json::json!({
+            "_type": "COMPOSITION",
+            "content": [
+                { "_type": "INSTRUCTION", "uid": { "value": "a" }, "narrative": "walk" },
+                { "_type": "EVALUATION", "uid": { "value": "b" } }
+            ]
+        });
+        super::unnamed(&mut stored);
+        assert_eq!(
+            serde_json::json!({
+                "_type": "COMPOSITION",
+                "content": [
+                    { "_type": "INSTRUCTION", "narrative": "walk" },
+                    { "_type": "EVALUATION", "uid": { "value": "b" } }
+                ]
+            }),
+            stored
+        );
+    }
+
     #[test]
     #[expect(
         clippy::disallowed_types,

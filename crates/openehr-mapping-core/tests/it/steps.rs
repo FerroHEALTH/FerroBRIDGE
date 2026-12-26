@@ -153,7 +153,6 @@ fn a_step_that_names_any_version_of_the_order_belongs_to_it() {
     )]);
     let path = Some("/content[openEHR-EHR-INSTRUCTION.care_plan_request.v0]");
     for named in [
-        String::from(ORDERS),
         format!("{ORDERS}::cdr.example.org::1"),
         format!("{ORDERS}::cdr.example.org::2"),
     ] {
@@ -170,6 +169,18 @@ fn a_step_that_names_any_version_of_the_order_belongs_to_it() {
                 Some(&order)
             )),
             "{named}"
+        );
+    }
+    // A link that names no version may mean an order that is gone: it ends none.
+    for (state, latest) in [("532", None), ("530", None), ("245", Some(vec!["245"]))] {
+        let step = act(
+            &action(ORDERS, path, "activities[at0001]", (state, MORNING)),
+            MORNING,
+        );
+        assert_eq!(
+            vec![latest],
+            states(&became(&order, 0, &Acts::All(vec![step]))),
+            "{state}"
         );
     }
     let another = act(
@@ -335,10 +346,30 @@ fn plan(aim: &str) -> Value {
     plan
 }
 
+/// Returns `plan` with the `uid` whose last digit is `digit`.
+fn with_uid(mut plan: Value, digit: u8) -> Value {
+    if let Some(members) = plan.as_object_mut() {
+        members.insert(
+            String::from("uid"),
+            json!({
+                "_type": "HIER_OBJECT_ID",
+                "value": format!("0a1b2c3d-0000-4000-8000-00000000010{digit}")
+            }),
+        );
+    }
+    plan
+}
+
 /// Returns the one `ACTION` that completed the order at `path` of `version`.
 fn completed(version: &str, path: Option<&str>) -> Acts {
+    led_to("532", version, path)
+}
+
+/// Returns the one `ACTION` that led the order at `path` of `version` to
+/// `state`.
+fn led_to(state: &str, version: &str, path: Option<&str>) -> Acts {
     Acts::All(vec![act(
-        &action(version, path, "activities[at0001]", ("532", MORNING)),
+        &action(version, path, "activities[at0001]", (state, MORNING)),
         MORNING,
     )])
 }
@@ -350,13 +381,19 @@ fn a_step_of_one_plan_is_never_of_the_plan_beside_it() {
     let done = vec![Some(vec!["532"])];
     let acts = completed(EARLIER, Some("/content[1]"));
 
-    // An update of B leaves A as it was, and one of A leaves B.
-    for after in [
-        composition(&[plan("walk"), plan("swim twice a week")]),
-        composition(&[plan("walk every day"), plan("swim")]),
+    // An update of B leaves A as it was. After one of A nobody can say that it is still A.
+    for (after, of_walk) in [
+        (
+            composition(&[plan("walk"), plan("swim twice a week")]),
+            done,
+        ),
+        (
+            composition(&[plan("walk every day"), plan("swim")]),
+            vec![None],
+        ),
     ] {
         assert_eq!(
-            done,
+            of_walk,
             states(&became_after(&after, 0, &acts, Some(&before))),
             "{after}"
         );
@@ -383,14 +420,14 @@ fn a_step_of_one_plan_is_never_of_the_plan_beside_it() {
 }
 
 #[test]
-fn a_plan_alone_keeps_its_end_when_it_is_changed() {
-    let before = composition(&[plan("walk")]);
-    let after = composition(&[plan("walk every day")]);
+fn a_plan_that_changed_keeps_its_end_by_its_uid() {
+    let before = composition(&[with_uid(plan("walk"), 1)]);
+    let after = composition(&[with_uid(plan("walk every day"), 1)]);
     for path in [
         None,
         Some("/content[1]"),
         Some("/content[openEHR-EHR-INSTRUCTION.care_plan_request.v0]"),
-        Some("/content[openEHR-EHR-INSTRUCTION.care_plan_request.v0.0.1-alpha]"),
+        Some("/content[openEHR-EHR-INSTRUCTION.care_plan_request.v0,1]"),
     ] {
         assert_eq!(
             vec![Some(vec!["532"])],
@@ -405,15 +442,155 @@ fn a_plan_alone_keeps_its_end_when_it_is_changed() {
     }
 }
 
+// Without a uid nobody can say whether the plan was changed or another took its place.
+#[test]
+fn a_plan_that_changed_without_a_uid_is_under_way_or_unknown() {
+    let before = composition(&[plan("walk")]);
+    let given = with_uid(plan("walk every day"), 1);
+    for after in [plan("walk every day"), given] {
+        let after = composition(&[after]);
+        for (state, latest) in [
+            ("245", Some(vec!["245"])),
+            ("529", Some(vec!["529"])),
+            ("530", None),
+            ("527", None),
+            ("528", None),
+            ("531", None),
+            ("532", None),
+        ] {
+            assert_eq!(
+                vec![latest],
+                states(&became_after(
+                    &after,
+                    0,
+                    &led_to(state, EARLIER, None),
+                    Some(&before)
+                )),
+                "{state}: {after}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_plan_that_was_only_given_a_uid_is_the_same_plan() {
+    let before = composition(&[plan("walk")]);
+    let after = composition(&[with_uid(plan("walk"), 1)]);
+    assert_eq!(
+        vec![Some(vec!["532"])],
+        states(&became_after(
+            &after,
+            0,
+            &completed(EARLIER, None),
+            Some(&before)
+        ))
+    );
+}
+
+#[test]
+fn a_new_plan_in_the_place_of_a_finished_one_has_not_ended() {
+    let acts = completed(EARLIER, Some("/content[1]"));
+    let replaced = |before: Value, after: Value| {
+        became_after(
+            &composition(&[after]),
+            0,
+            &acts,
+            Some(&composition(&[before])),
+        )
+    };
+    // Two uids are two plans, also when they ask for the same.
+    for aim in ["walk", "swim"] {
+        assert_eq!(
+            vec![Later::NoneFound],
+            replaced(with_uid(plan("walk"), 1), with_uid(plan(aim), 2)),
+            "{aim}"
+        );
+    }
+    assert_eq!(
+        vec![Later::Unknown],
+        replaced(plan("walk"), plan("swim")),
+        "nobody can tell a new plan from a changed one"
+    );
+}
+
+// Plan A was completed, and another application dropped it: B alone answers to the path.
+#[test]
+fn a_link_without_a_version_ends_no_plan_that_is_left() {
+    let left = composition(&[plan("swim")]);
+    let path = Some("/content[openEHR-EHR-INSTRUCTION.care_plan_request.v0]");
+    assert_eq!(
+        vec![Later::Unknown],
+        became(&left, 0, &completed(ORDERS, path))
+    );
+}
+
+// Started, changed by another application without a uid, and completed.
+#[test]
+fn a_certain_end_stands_over_an_unclear_step_that_is_none() {
+    let before = composition(&[plan("walk")]);
+    let after = composition(&[plan("walk every day")]);
+    let step = |version: &str, state: &str, time: &str| {
+        act(
+            &action(version, None, "activities[at0001]", (state, time)),
+            time,
+        )
+    };
+    let said = |first: (&str, &str), end: (&str, &str), earlier: Option<&Value>| {
+        let acts = Acts::All(vec![
+            step(EARLIER, first.0, first.1),
+            step(CURRENT, end.0, end.1),
+        ]);
+        became_after(&after, 0, &acts, earlier)
+    };
+    // The version the first step names is there, or is not to be had.
+    for earlier in [Some(&before), None] {
+        for (first, end, latest) in [
+            (("245", MORNING), ("532", EVENING), Some(vec!["532"])),
+            (("530", MORNING), ("532", EVENING), Some(vec!["532"])),
+            // The certain end is the later of two, or both say the same.
+            (("528", MORNING), ("532", EVENING), Some(vec!["532"])),
+            (("532", EVENING), ("532", MORNING), Some(vec!["532"])),
+            // The other end may be the later one.
+            (("528", EVENING), ("532", MORNING), None),
+            // An end nobody can place is not outlived by a step under way.
+            (("532", MORNING), ("245", EVENING), None),
+        ] {
+            assert_eq!(
+                vec![latest],
+                states(&said(first, end, earlier)),
+                "{first:?}, then {end:?}"
+            );
+        }
+    }
+    // A guess does not take a plan off hold, and a later certain step does.
+    assert_eq!(
+        vec![None],
+        states(&said(("245", EVENING), ("530", MORNING), Some(&before)))
+    );
+    assert_eq!(
+        vec![Some(vec!["245"])],
+        states(&said(("530", MORNING), ("245", EVENING), Some(&before)))
+    );
+}
+
 #[test]
 fn a_link_that_reaches_no_order_leaves_its_status_unknown() {
+    let two = composition(&[plan("walk"), plan("swim")]);
+    for path in [
+        // Another place, another archetype, a node that is no order, a path that does not read.
+        "/content[3]",
+        "/content[openEHR-EHR-INSTRUCTION.x.v1]",
+        "/content[1]/activities[at0001]",
+        "/content[",
+    ] {
+        assert_eq!(
+            vec![Later::Unknown],
+            became(&two, 0, &completed(CURRENT, Some(path))),
+            "{path}"
+        );
+    }
     let order = composition(&[plan("walk")]);
     for (version, path) in [
-        // Another place, another archetype, a node that is no order, no path at all.
-        (CURRENT, Some("/content[2]")),
-        (CURRENT, Some("/content[openEHR-EHR-INSTRUCTION.x.v1]")),
-        (CURRENT, Some("/content[1]/activities[at0001]")),
-        (CURRENT, Some("/content[")),
         // The version it names is not to be had.
         (EARLIER, Some("/content[1]")),
         // It names no version, so its place may be that of another order by now.

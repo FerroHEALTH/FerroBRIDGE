@@ -409,8 +409,22 @@ FerroBRIDGE does not call it active. The status is `unknown` as well when:
 - a step does not say which plan of the composition it carries out. FerroBRIDGE reads
   the link in the version it names and follows the plan from there, so it needs that
   version, and a link with a path that reaches a plan in it;
+- a step that ended the plan, or put it on hold, names a version from before another
+  application changed the plan, and the plan has no `uid`. Nobody can tell then whether
+  it is the same plan or a new one in its place. It stays `unknown` until a step that
+  names the new version ends it. A step that only says that the plan is under way still
+  makes it `active`;
+- such a step names the composition and no version of it, so the plan it meant may be
+  gone;
 - a draft stands over a finished version of a step. A step that was never more than a
   draft (`incomplete` or `abandoned`) does not count.
+
+FerroBRIDGE gives each plan it writes a `uid` on its `INSTRUCTION`, and an update keeps
+it. So a completed plan whose title you change here is still `completed`. Two plans with
+different `uid`s are never one: a new plan in the place of a finished one does not take
+its end. A plan that has no `uid` gets one with its first update here. If it had ended
+and you change its text, it reads `unknown` from then on, as after a change
+by another application.
 
 An update is held against the same steps. A plan that a step completed is accepted
 when it is sent back as `completed`, and refused with `422` when it is sent as

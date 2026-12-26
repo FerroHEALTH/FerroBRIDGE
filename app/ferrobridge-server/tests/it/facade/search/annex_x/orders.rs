@@ -504,6 +504,50 @@ async fn an_update_of_a_running_plan_never_takes_the_end_of_the_one_beside_it()
     Ok(())
 }
 
+// The bridge keeps the uid of a plan, so its own change of a completed one leaves it completed.
+#[tokio::test]
+async fn a_completed_plan_that_is_changed_here_stays_completed() -> Result<(), Box<dyn Error>> {
+    let uid = json!({
+        "_type": "HIER_OBJECT_ID",
+        "value": "0a1b2c3d-0000-4000-8000-000000000101"
+    });
+    let mut held = Value::Null;
+    let (harness, _server) = told(
+        |composition| {
+            composition["content"][0]["uid"] = uid.clone();
+            held = composition.clone();
+        },
+        found(&[step("532", "2026-12-01T21:00:00Z")]),
+    )
+    .await?;
+    mount_version_read(&harness.cdr, VERSION_ONE, &held).await;
+    Mock::given(matchers::method("PUT"))
+        .and(matchers::path(format!(
+            "/ehr/{EHR_ID}/composition/{CONTAINER}"
+        )))
+        .respond_with(EchoUpdate)
+        .mount(&harness.cdr)
+        .await;
+    let [mut plan, _] = answered(&harness).await?;
+    assert_eq!("completed", plan["status"], "{plan}");
+    let id = plan["id"].as_str().ok_or("an id")?.to_owned();
+    plan["description"] = json!("Physiotherapy three times a week");
+    let (status, body) = call(harness.app(), update(&id, &plan)?).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+
+    let sent = updated(&harness).await?;
+    assert_eq!(uid, sent["content"][0]["uid"], "{sent}");
+    mount_version_two_read(&harness, &sent).await;
+    let (status, read) = get(&harness, &format!("CarePlan/{id}")).await?;
+    assert_eq!(StatusCode::OK, status, "{read}");
+    assert_eq!("completed", read["status"], "{read}");
+    assert_eq!(
+        "Physiotherapy three times a week", read["description"],
+        "{read}"
+    );
+    Ok(())
+}
+
 // Another application drops the completed plan A, so B stands where A stood.
 #[tokio::test]
 async fn a_plan_never_takes_the_end_of_one_that_is_gone() -> Result<(), Box<dyn Error>> {
@@ -584,6 +628,8 @@ async fn a_plan_a_machine_wrote_through_the_bridge_is_active() -> Result<(), Box
         sent["feeder_audit"]["originating_system_audit"]["system_id"],
         "the machine is the originating system"
     );
+    let uid = &sent["content"][0]["uid"];
+    assert_eq!("HIER_OBJECT_ID", uid["_type"], "the plan has a uid: {sent}");
     Ok(())
 }
 
@@ -689,7 +735,7 @@ async fn a_step_in_a_real_cdr_ends_the_plan_it_names() -> Result<(), Box<dyn Err
     let (_, ehr) = head.rsplit_once('/').ok_or("an EHR")?;
 
     carry_out(&facade, ehr, order).await?;
-    let (status, read) = call(
+    let (status, mut read) = call(
         app_over(&facade),
         Request::get(format!("/fhir/CarePlan/{id}")).body(Body::empty())?,
     )
@@ -697,7 +743,8 @@ async fn a_step_in_a_real_cdr_ends_the_plan_it_names() -> Result<(), Box<dyn Err
     assert_eq!(StatusCode::OK, status, "{read}");
     assert_eq!("completed", read["status"], "{read}");
 
-    // Sent back as it was read, it is stored; sent as open again, it is refused.
+    // Sent back as completed with other words, it is stored; sent as open again, it is refused.
+    read["description"] = json!("Physiotherapy three times a week");
     let mut open = read.clone();
     open["status"] = json!("active");
     for (request, expected) in [
@@ -718,5 +765,6 @@ async fn a_step_in_a_real_cdr_ends_the_plan_it_names() -> Result<(), Box<dyn Err
     )
     .await?;
     assert_eq!("completed", still["status"], "{still}");
+    assert_eq!(read["description"], still["description"], "{still}");
     Ok(())
 }

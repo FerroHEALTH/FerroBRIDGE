@@ -8,12 +8,26 @@
 //! the later steps that name it decide its status, and they name it still when
 //! its composition has a new version. So a plan a step completed is sent back
 //! as `completed`, and one sent as `active` is refused, since it would read as
-//! `completed` all the same. No specification governs this: our own design.
+//! `completed` all the same.
+//!
+//! A plan the bridge writes has a `uid` of its own (RM Common 1.1.0,
+//! `LOCATABLE.uid`), and an update keeps the one it has, so a step that names an
+//! earlier version is of the same plan for certain, whatever else changed
+//! ([`openehr_mapping_core::steps`]). No specification governs this: our own
+//! design.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the uid of an order is written into its canonical JSON"
+)]
 
 use fhirconnect::engine::library::request;
 use fhirconnect::engine::library::request::Standing;
 use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
+use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::steps::Later;
+use serde_json::Value;
+use serde_json::json;
 
 use super::Ingest;
 use super::Refused;
@@ -21,7 +35,7 @@ use super::Revision;
 use super::binding::canonical_as;
 use super::refusal::query_refusal;
 use super::refusal::stored_identifier;
-use crate::facade::engine::entry::{entries_of, entry_named};
+use crate::facade::engine::entry::{entries_of, entry_named, entry_of};
 use crate::facade::orders::Orders;
 use crate::facade::programs::Loaded;
 
@@ -34,11 +48,58 @@ pub(crate) fn just_written() -> Standing {
     }
 }
 
+/// Returns the `uid` of an order nobody wrote before.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the uid names an order in the record and is no key of a table"
+)]
+fn new_uid() -> Value {
+    json!({ "_type": "HIER_OBJECT_ID", "value": uuid::Uuid::new_v4().to_string() })
+}
+
+/// Returns `built` with a `uid` on the order `program` wrote into it: the one
+/// `before` has, the order it takes the place of, and a new one otherwise.
+///
+/// `None` when nothing changes: the program reads no status from the steps of
+/// the record, or it wrote no `INSTRUCTION`.
+///
+/// # Errors
+///
+/// Returns a `500` [`Refused`] when the entries of `built` cannot be named.
+pub(super) fn identified(
+    program: &Loaded,
+    built: &CanonicalComposition,
+    before: Option<&Value>,
+) -> Result<Option<CanonicalComposition>, Refused> {
+    if !request::reads_standing(program.program()) {
+        return Ok(None);
+    }
+    let Some(entry) = entry_of(program.program(), program.index(), built)? else {
+        return Ok(None);
+    };
+    let Some(mut item) = entry.item(built).cloned() else {
+        return Ok(None);
+    };
+    let is_order = item.get("_type").and_then(Value::as_str) == Some("INSTRUCTION");
+    let Some(members) = item.as_object_mut().filter(|_| is_order) else {
+        return Ok(None);
+    };
+    let kept = before
+        .and_then(|before| before.get("uid"))
+        .filter(|uid| !uid.is_null());
+    let uid = kept.cloned().unwrap_or_else(new_uid);
+    members.insert(String::from("uid"), uid);
+    Ok(Some(entry.replaced(built, item)))
+}
+
 impl Ingest<'_> {
     /// Returns what became of the order `revision` changes, as it reads once
     /// the change is committed.
     ///
-    /// The record is asked only for a program that writes a status from it.
+    /// The record is asked only for a program that writes a status from it. An
+    /// order without a `uid` that ended is answered as ended, and reads as
+    /// unknown when the update changes its text: which of the two it will be is
+    /// not known before the order is built.
     ///
     /// # Errors
     ///
