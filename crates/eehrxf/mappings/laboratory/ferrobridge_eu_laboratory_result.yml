@@ -34,8 +34,16 @@ mappings:
   - name: "reportIdentifier"
     extension: "add"
     with:
-      fhir: "$resource.identifier.value"
-      openehr: "$composition/context/other_context[at0001]/items[at0002]"
+      fhir: "$resource.identifier"
+      openehr: "$composition/context/other_context[at0001]"
+      type: "NONE"
+    mappingCode: "currentIdentifier"
+    followedBy:
+      mappings:
+        - name: "reportIdentifierValue"
+          with:
+            fhir: "value"
+            openehr: "items[at0002]"
 
   # NOTE: DV_CODED_TEXT.adoc, a FHIR `code` cannot convert to a DV_CODED_TEXT, so
   # the report status maps through a `manual` table over the R4 required binding.

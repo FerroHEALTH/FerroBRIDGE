@@ -329,12 +329,14 @@ struct Group {
 mod admitted;
 mod another;
 mod consent;
+mod devices;
 mod directive;
 mod dose;
 mod endpoint;
 mod groups;
 mod party;
 mod queries;
+mod several;
 mod sides;
 mod two_entries;
 mod versions;

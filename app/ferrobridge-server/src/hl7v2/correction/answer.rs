@@ -108,3 +108,24 @@ pub(in crate::hl7v2) fn left_out(names: &BTreeSet<String>) -> Option<String> {
         names.join(", ")
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use ferrobridge_hl7v2::ack::Code;
+
+    use super::{Refusal, Why, of_results};
+
+    #[test]
+    fn an_order_that_stays_busy_is_ar_and_asks_for_the_message_again() {
+        let (code, errors) = of_results(&Refusal {
+            why: Why::Busy,
+            at: ("OBR", 1, 3),
+        });
+        assert_eq!(Code::Reject, code);
+        let texts: Vec<&str> = errors.iter().map(|error| error.text.as_str()).collect();
+        assert_eq!(
+            vec!["another message about the same order is being stored; send the message again"],
+            texts
+        );
+    }
+}

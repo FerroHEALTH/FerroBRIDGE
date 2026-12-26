@@ -14,13 +14,13 @@ use std::sync::Arc;
 use fhir_types::codec::Value;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::context::CallContext;
+use fhirconnect::engine::library::Library;
 use fhirconnect::engine::seam::BundleReferences;
 use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::traverse::to_fhir;
 use fhirconnect::engine::traverse::to_openehr;
 use fhirconnect::model::load::load_set;
-use fhirconnect::model::semantic::StaticMappingCodes;
 use fhirconnect::resolve::compile::compile;
 use fhirconnect::resolve::program::Program;
 use openehr_mapping_core::header::metadata::MappingName;
@@ -65,14 +65,13 @@ fn program() -> Result<(Arc<Program>, WebTemplateIndex), Box<dyn Error>> {
         .iter()
         .map(|file| format!("{SHIPPED}/laboratory/{file}"))
         .collect();
-    let set = load_set(files, &StaticMappingCodes::default())
-        .map_err(|diagnostics| render(&diagnostics))?;
+    let set = load_set(files, &Library).map_err(|diagnostics| render(&diagnostics))?;
     let program = compile(
         &set,
         &MappingName::new(CONTEXT)?,
         &index,
         &SCHEMAS,
-        &StaticMappingCodes::default(),
+        &Library,
     )
     .map_err(|diagnostics| render(&diagnostics))?;
     Ok((program, index))
@@ -184,7 +183,9 @@ fn round_trip() -> Result<(serde_json::Value, Vec<serde_json::Value>), Box<dyn E
         &SCHEMAS,
         &index,
         &Value::from_serde_json(composition),
-        &Seams::default().with_references(&bundle),
+        &Seams::default()
+            .with_functions(&Library)
+            .with_references(&bundle),
         &laws::defaults(),
         &CallContext::new(),
     )?;
@@ -193,7 +194,7 @@ fn round_trip() -> Result<(serde_json::Value, Vec<serde_json::Value>), Box<dyn E
         &SCHEMAS,
         &index,
         into.value(),
-        &Seams::default(),
+        &Seams::default().with_functions(&Library),
         &CallContext::new(),
     )?;
     let created = back

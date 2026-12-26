@@ -247,10 +247,23 @@ mappings:
                 - path: "code"
                   value: "10185-7"
 
+        # A procedure only planned, asked for, scheduled or postponed is no entry; the condition stands here
+        # because an entry that maps to nothing would leave a gap before the next one.
         - name: "entries"
           with:
             fhir: "entry"
             openehr: "items[openEHR-EHR-ACTION.procedure.v1]"
+          openehrCondition:
+            targetRoot: "$composition/content[openEHR-EHR-SECTION.adhoc.v1 and name/value='Significant procedures']/items[openEHR-EHR-ACTION.procedure.v1]"
+            targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+            operator: "not of"
+            criteria:
+              - "at0004"
+              - "at0007"
+              - "at0034"
+              - "at0035"
+              - "at0036"
+              - "at0038"
           followedBy:
             mappings:
               - name: "entry"

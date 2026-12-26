@@ -1,0 +1,1 @@
+- A `DeviceUseStatement`, or any other resource, that says an element is not known no longer comes with a warning that something is `incomplete`: the record holds no such value, so the `OperationOutcome` says it as `information`. A mapping row that only runs into openEHR is no longer named to a reader of the FHIR side.
