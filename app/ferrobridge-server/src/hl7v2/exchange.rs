@@ -32,7 +32,6 @@ use crate::hl7v2::beside::Beside;
 use crate::hl7v2::checked::{Checked, checked};
 use crate::hl7v2::kept::{Attempt, attributed, sender_of, waits};
 use crate::hl7v2::known::open::Open;
-use crate::hl7v2::labels;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
@@ -321,7 +320,9 @@ impl Face {
         } else if self.translates().await {
             let (settled, mut tally) = Box::pin(self.ingest(inbound, stamped, peer, routed)).await;
             let control = inbound.parsed().message().control_id().unwrap_or_default();
-            (tally.open).extend(untold::listed(&tally.untold, sender_of(routed), control));
+            let about = (control, tally.composition.as_deref());
+            let listed = untold::listed(&tally.untold, sender_of(routed), about);
+            tally.open.extend(listed);
             (settled, tally)
         } else {
             (Settled::TableMaps, Tally::default())
@@ -669,7 +670,6 @@ impl Face {
             .other_laboratories
             .clone_from(&responsible.laboratories);
         tally.unread_analyses = times::unread_analyses(message);
-        tally.restricted = labels::restricted(message);
         let Checked {
             message_type,
             mut bundle,
@@ -916,12 +916,10 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
         errors.extend(others.map(|at| answer::left_aside(at, answer::ANOTHER_LABORATORY)));
         let again = tally.again.iter().cloned();
         errors.extend(again.map(|(at, why)| answer::left_aside(at, why)));
-        for (at, why) in [
-            (&tally.unread_analyses, answer::UNREAD_ANALYSIS),
-            (&tally.restricted, labels::UNRESTRICTED),
-        ] {
-            errors.extend((!at.is_empty()).then(|| answer::left_aside(at.clone(), why)));
-        }
+        let unread = tally.unread_analyses.clone();
+        errors.extend(
+            (!unread.is_empty()).then(|| answer::left_aside(unread, answer::UNREAD_ANALYSIS)),
+        );
     }
     let left_out = tally.left_out.as_deref();
     if let Some(why) = left_out.filter(|_| code == Code::Accept) {

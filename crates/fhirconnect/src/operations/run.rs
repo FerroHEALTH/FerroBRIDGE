@@ -399,10 +399,21 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         .iter()
         .find(|&(_, resource)| *resource == document)
         .and_then(|(full_url, _)| full_url.clone());
-    // Every resource of the Bundle may end in the composition, whichever of them a mapping reaches.
-    let labels: Vec<Warning> = addressed
-        .iter()
-        .flat_map(|(_, resource)| labels::of(resource))
+    // Every resource of the Bundle may end in the composition, whichever of them a mapping reaches,
+    // and a label of the Bundle is about them all.
+    let envelope = Json::to_json(&Bundle {
+        r#type: request.bundle().r#type.clone(),
+        meta: request.bundle().meta.clone(),
+        ..Bundle::default()
+    })
+    .map_err(|source| OperationError::Encode { source })?;
+    let labels: Vec<Warning> = labels::of(&Value::Object(envelope))
+        .into_iter()
+        .chain(
+            addressed
+                .iter()
+                .flat_map(|(_, resource)| labels::of(resource)),
+        )
         .map(|label| Warning::new(Loss::NotStored, Location::default().with_fhir(label.path())))
         .collect();
     let mut references = BundleReferences::new(addressed, seams.references());

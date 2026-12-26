@@ -18,8 +18,10 @@ use super::contained;
 /// The code system of the levels of confidentiality.
 const CONFIDENTIALITY: &str = "http://terminology.hl7.org/CodeSystem/v3-Confidentiality";
 
-/// The level a resource without a label is read at: "normal".
-const NORMAL: &str = "N";
+/// The levels that ask for no more care than "normal", which a resource without a
+/// label is read at: unrestricted, low, moderate and normal itself.
+// NOTE: HL7 v3 Confidentiality orders its levels U, L, M, N, R and V, each above the one before.
+const USUAL: [&str; 4] = ["U", "L", "M", "N"];
 
 /// One security label of a resource.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,7 +38,7 @@ impl Label {
     }
 
     /// Returns whether the resource reads as another one without it, which holds
-    /// for every label but the normal level of confidentiality.
+    /// for every label but a level of confidentiality up to normal.
     #[must_use]
     pub const fn restricts(&self) -> bool {
         self.restricts
@@ -62,22 +64,24 @@ pub fn of(document: &Value) -> Vec<Label> {
                 .unwrap_or_default();
             labels.iter().enumerate().map(move |(index, label)| Label {
                 path: format!("{at}.meta.security[{index}]"),
-                restricts: !is_normal(label),
+                restricts: !is_usual(label),
             })
         })
         .collect()
 }
 
-/// Whether `label` is the normal level of confidentiality.
-fn is_normal(label: &Value) -> bool {
+/// Whether `label` is a level of confidentiality up to normal.
+fn is_usual(label: &Value) -> bool {
     let member = |name: &str| label.get(name).and_then(Value::as_str);
-    member("system") == Some(CONFIDENTIALITY) && member("code") == Some(NORMAL)
+    member("system") == Some(CONFIDENTIALITY)
+        && member("code").is_some_and(|code| USUAL.contains(&code))
 }
 
 #[cfg(test)]
 mod tests {
     use fhir_types::codec::Value;
 
+    use super::CONFIDENTIALITY;
     use super::of;
 
     fn labels(document: &str) -> Vec<(String, bool)> {
@@ -89,7 +93,7 @@ mod tests {
     }
 
     #[test]
-    fn every_label_but_the_normal_level_restricts_its_resource() {
+    fn every_label_but_a_level_up_to_normal_restricts_its_resource() {
         let found = labels(
             r#"{"resourceType":"Flag","meta":{"security":[
                 {"system":"http://terminology.hl7.org/CodeSystem/v3-Confidentiality","code":"V"},
@@ -106,6 +110,28 @@ mod tests {
             ],
             found
         );
+    }
+
+    #[test]
+    fn the_levels_up_to_normal_restrict_nothing() {
+        for (code, restricts) in [
+            ("U", false),
+            ("L", false),
+            ("M", false),
+            ("N", false),
+            ("R", true),
+            ("V", true),
+        ] {
+            let found = labels(&format!(
+                r#"{{"resourceType":"Bundle","meta":{{"security":[
+                    {{"system":"{CONFIDENTIALITY}","code":"{code}"}}]}}}}"#
+            ));
+            assert_eq!(
+                vec![(String::from("Bundle.meta.security[0]"), restricts)],
+                found,
+                "{code}"
+            );
+        }
     }
 
     #[test]

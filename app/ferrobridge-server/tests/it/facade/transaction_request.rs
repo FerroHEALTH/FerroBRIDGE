@@ -448,3 +448,38 @@ async fn an_entry_with_a_method_outside_the_http_verbs_refuses_the_bundle()
     assert_eq!(0, contributions(&harness).await);
     Ok(())
 }
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_label_of_the_bundle_refuses_all_of_it() -> Result<(), Box<dyn Error>> {
+    // A label of the Bundle is about each resource in it, and no composition holds one.
+    let labelled = |kind: &str, code: &str| {
+        let mut bundle = transaction_of(&[("urn:uuid:0000-first", condition())]);
+        bundle["type"] = serde_json::json!(kind);
+        bundle["meta"] = serde_json::json!({ "security": [{
+            "system": "http://terminology.hl7.org/CodeSystem/v3-Confidentiality",
+            "code": code
+        }] });
+        bundle
+    };
+    let harness = harness().await;
+    mount_ehr(&harness.cdr).await;
+    mount_echo_tracked(&harness.cdr, ECHOED, Echo::Sent, Duration::ZERO).await;
+    for kind in ["transaction", "batch"] {
+        let (status, body) = post_transaction(&harness, &labelled(kind, "R")).await?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{kind}: {body}");
+        assert_eq!(
+            Some("Bundle.meta.security[0]"),
+            first_issue(&body)["location"][0].as_str(),
+            "{kind}: {body}"
+        );
+    }
+    assert_eq!(0, contributions(&harness).await);
+    let (status, body) = post_transaction(&harness, &labelled("transaction", "L")).await?;
+    assert_eq!(StatusCode::OK, status, "a level up to normal: {body}");
+    assert_eq!(1, contributions(&harness).await);
+    Ok(())
+}

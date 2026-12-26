@@ -271,10 +271,13 @@ counts each such time as `clock-change`.
 | OBX-19 holds something that is no date or time that exists | `AA` with a warning (`W`) at each such field. The result is stored without the time of its analysis | |
 
 A message can say who may see its content: a confidentiality (ORC-28 other than `U`, MSH-26
-above `N`), a protection indicator (PD1-12 or PV2-22 `Y`) or an ARV segment. The record has no
-place for it, since openEHR keeps access outside the content. The content is stored, and the
-`AA` has a warning (`W`) at each such field, so restrict the access to it in the record
-itself. The confidentiality of a document (TXA-18) is
+above `N`), a protection indicator (PD1-12 or PV2-22 other than `N`) or an ARV segment. A
+field with a text and no code counts too. The record has no place for it, since openEHR keeps
+access outside the content. The content is stored, the `AA` has a warning (`W`) that names each
+such field, and the failures queue lists the message as `restriction-not-kept`, with the
+fields and the composition. **Let somebody at your site read that entry at once and restrict
+the access in the record itself**: until then everybody who can open the record sees the
+content. The confidentiality of a document (TXA-18) is
 [kept with it](../evaluate/hl7v2-document-mapping.md).
 
 A time of the day is after its message when it is more than 15 minutes later than MSH-7,
@@ -863,6 +866,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | Each other field of PV1 and PV2 | The message writes the visit, and the visit has no place for the field. The composition keeps both segments as they were sent, in `FEEDER_AUDIT.original_content` |
 | The discharge disposition (PV1-36) | As above. Without PID-29 and PID-30 the warning adds that a death may be stated there alone, so have a person look |
 | The fields of PV1, PV2, PD1, NK1 and IN1 about care or privacy, such as a living will, an advance directive, precautions or the diet | In any message |
+| What says who may see the content: ORC-28, MSH-26, PD1-12, PV2-22 and `ARV` | In any message, unless the value asks for no more than the usual care (ORC-28 `U`, MSH-26 `U`, `L`, `M` or `N`, PD1-12 and PV2-22 `N`) |
 | A death (PID-29, PID-30) | In a message that is no ADT message |
 | A death indicator (PID-30) other than `Y`, `N` and the explicit null | Beside a PID-29, which is read. Without a PID-29 the message is refused with `AE`, since the terminology server has no translation for the code |
 | A death in an accident (ACC-6 `Y`) | PID-29 and PID-30 do not tell the death |
@@ -878,7 +882,7 @@ These are not named, so that a sender does not get a warning for each message:
 | PD1-12 and PV2-22 with the value `N` | HL7 table 0136 reads it there as normal access |
 | SPM-20 with the value `Y` | The specimen is there |
 | The set id of a segment, its first field, such as OBX-1 | It numbers the segment. A first field that is no set id, such as PD1-1, is compared as any other |
-| `ORC` | Its numbers are in the `FEEDER_AUDIT` |
+| The other fields of `ORC` | Its numbers are in the `FEEDER_AUDIT` |
 | An `OBR` with result lines | Its numbers are in the `FEEDER_AUDIT`, and each line is named by itself |
 | Any other field of a segment that is stored in part | FerroBRIDGE does not compare these yet |
 
@@ -892,12 +896,13 @@ one entry for each sender, segment and reason code, and one for each field under
 `field-not-in-record`, with the number of messages that brought
 it and the control id of the newest. An entry names the fields and never a value. The codes
 are `segment-not-in-record`, `result-not-in-record`, `range-not-in-record`,
-`field-not-in-record`, `disposition-not-in-record` and `death-not-in-record`. The fields
+`field-not-in-record`, `disposition-not-in-record`, `death-not-in-record` and
+`restriction-not-kept`. The fields
 that a visit keeps as they were sent are not listed. **An entry you dismiss stays
 dismissed**, and later messages only count in it, for every later patient of that sender, so
 dismiss one only when your site gets
-the data another way. A death is the exception: under `death-not-in-record` each message has
-an entry of its own. Without a `[state]` database there is no queue, and only the sender
+the data another way. Two codes are the exception: under `death-not-in-record` and
+`restriction-not-kept` each message has an entry of its own. Without a `[state]` database there is no queue, and only the sender
 is told.
 
 ### Production messages alone

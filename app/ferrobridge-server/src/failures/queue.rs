@@ -397,14 +397,15 @@ impl Queue {
 
     /// Records `failed`, which a message brings, on a connection of its own. One the
     /// queue holds for the same reason counts one more try and adds nothing to its
-    /// history, so what a sender sends every minute does not fill it.
+    /// history, so what a sender sends every minute does not fill it. It keeps its
+    /// composition when `failed` names none, as when the message only comes again.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when no connection is free or the write fails.
     pub async fn brought_again(&self, failed: &super::Failed<'_>) -> Result<(), sqlx::Error> {
         let mut connection = self.pool.acquire().await?;
         let counted = sqlx::query(
-            "UPDATE failure SET record = $3, mapping = $4, composition = $5, \
+            "UPDATE failure SET record = $3, mapping = $4, composition = COALESCE($5, composition), \
                last_seen = now(), tries = tries + 1 \
              WHERE lane = $1 AND record_key = $2 AND reason = $6 AND state <> 'resolved'",
         )

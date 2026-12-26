@@ -129,7 +129,7 @@ against it, whatever the reason one did not come back:
 | a code that says there is none, or that nothing is known: "no known allergies" (SNOMED CT 716186003, or a code of the IPS system `absent-unknown-uv-ips`) on an `AllergyIntolerance`, or the same for problems on a `Condition` | the write is refused with `422` and nothing is stored: the record would hold an allergy or a problem that the patient does not have |
 | a `substitution.allowed[x]` of a `MedicationRequest` that forbids or limits another medicine | the same |
 | what the resource is about, when it was measured, done or given, and the value of an `Observation` | the same |
-| a security label (`meta.security`) of the resource or of one it contains, except the level "normal" (`N` of `v3-Confidentiality`) | the same: openEHR has no place in a composition for who may read it, so the record would show a restricted resource as an ordinary one |
+| a security label (`meta.security`) of the resource, of one it contains or of the `Bundle` it comes in, except a level up to "normal" (`U`, `L`, `M` and `N` of `v3-Confidentiality`) | the same: openEHR has no place in a composition for who may read it, so the record would show a restricted resource as an ordinary one |
 | anything else | the write succeeds, and `Prefer: return=OperationOutcome` names it |
 
 The refusal names the element, and for a status its value, and says that the

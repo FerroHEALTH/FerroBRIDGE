@@ -161,6 +161,7 @@ mod dose;
 mod endpoint;
 mod filled;
 mod groups;
+mod labelled;
 mod measured;
 mod names;
 mod occurrences;
