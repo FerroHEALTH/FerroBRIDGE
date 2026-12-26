@@ -579,3 +579,72 @@ async fn a_refused_delivery_keeps_the_codes_and_places_of_the_endpoints_outcome(
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn a_copy_the_endpoint_will_not_delete_never_holds_back_what_was_corrected()
+-> Result<(), Box<dyn Error>> {
+    // R4 http.html#delete: a server may refuse a delete "for reasons such as referential
+    // integrity", and a transaction with one then fails whole.
+    let harness = harness().await;
+    let id = create_one(&harness).await?;
+    mount_read(&harness.cdr, VERSION_ONE, &harness.composition()).await;
+    let Some(lane) = lane(harness, 200).await? else {
+        return Ok(());
+    };
+    let (stands, copy) = (format!("Condition/{id}"), "Condition/second-copy");
+    sqlx::query(
+        "INSERT INTO outbound_delivered (versioned_object_id, ehr_id, refs) VALUES ($1, $2, $3)",
+    )
+    .bind(CONTAINER)
+    .bind(EHR_ID)
+    .bind(vec![stands.clone(), copy.to_owned()])
+    .execute(lane.term.pool())
+    .await?;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/fhir"))
+        .and(matchers::body_string_contains(copy))
+        .respond_with(ResponseTemplate::new(409))
+        .with_priority(1)
+        .mount(&lane.endpoint)
+        .await;
+
+    let error = lane
+        .outbound
+        .process(&event(1, "249", false)?)
+        .await
+        .expect_err("a copy that stays is told");
+    assert_eq!(Failure::Poisoned, error.failure(), "{error}");
+    let told = chain(&error);
+    assert!(told.contains(copy), "it names the copy that stays: {told}");
+    assert!(!told.contains(&stands), "and no other: {told}");
+    let put = (String::from("PUT"), stands.clone());
+    let delete = (String::from("DELETE"), copy.to_owned());
+    let sent: Vec<_> = bundles(&lane.endpoint).await.iter().map(requests).collect();
+    assert_eq!(
+        vec![
+            vec![put.clone(), delete.clone()],
+            vec![put.clone()],
+            vec![delete.clone()]
+        ],
+        sent
+    );
+    lane.commit().await?;
+    assert_eq!(
+        vec![stands.clone(), copy.to_owned()],
+        lane.recorded().await?
+    );
+
+    // Once nothing points at the copy, the event tried again takes it away.
+    lane.endpoint.reset().await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/fhir"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&lane.endpoint)
+        .await;
+    lane.outbound.process(&event(1, "249", false)?).await?;
+    let sent: Vec<_> = bundles(&lane.endpoint).await.iter().map(requests).collect();
+    assert_eq!(vec![vec![put, delete]], sent);
+    lane.commit().await?;
+    assert_eq!(vec![stands], lane.recorded().await?);
+    Ok(())
+}

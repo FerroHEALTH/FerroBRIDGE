@@ -196,13 +196,34 @@ fn sweep(value: &mut serde_json::Value) {
 
 /// Whether `value` is `node` or holds it at any depth.
 fn contains(value: &serde_json::Value, node: &serde_json::Value) -> bool {
-    if value == node {
+    if same(value, node) {
         return true;
     }
     match value {
         serde_json::Value::Object(members) => members.values().any(|child| contains(child, node)),
         serde_json::Value::Array(items) => items.iter().any(|child| contains(child, node)),
         _ => false,
+    }
+}
+
+/// Whether `one` and `other` are the same JSON value, a number by what it is
+/// and not by how it is written: a CDR may answer a `Real` of 140 as `140`, which
+/// the composition read into its model holds as `140.0`.
+fn same(one: &serde_json::Value, other: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    match (one, other) {
+        (Value::Number(a), Value::Number(b)) => {
+            let value = serde_json::Number::as_f64;
+            a == b || (value(a).zip(value(b))).is_some_and(|(a, b)| a.total_cmp(&b).is_eq())
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && (a.iter()).all(|(name, held)| b.get(name).is_some_and(|other| same(held, other)))
+        }
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
+        }
+        _ => one == other,
     }
 }
 

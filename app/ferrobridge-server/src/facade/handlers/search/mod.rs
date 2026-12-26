@@ -823,7 +823,9 @@ fn read_row(
 ///
 /// Each bound node the row selects names the entry that holds it, and the
 /// row answers the entries that hold every such node; a node outside every
-/// entry constrains none. A row that names no entry this way, which is every
+/// entry constrains none. One of the entries' own archetype is in one of them,
+/// so when it is not found there the answer is a `502`: a resource that did not
+/// match is never answered. A row that names no entry this way, which is every
 /// row of a search that binds no node, answers every entry of the archetype
 /// (R4 search.html §3.1.1: each matching resource is in the searchset). The
 /// `_id` criteria then keep the entries they name. An entry about somebody
@@ -851,6 +853,11 @@ fn matched(
             .cloned()
             .collect();
         if holding.is_empty() {
+            let own = engine::entry::archetype_of(program);
+            let bound = plan.conditions.as_ref().and_then(|all| all.node(node));
+            if bound.is_some_and(|bound| own.as_ref() == Some(&bound.archetype)) {
+                return Err(malformed_row(position, &format!("n{node}")));
+            }
             continue;
         }
         chosen = Some(match chosen {
