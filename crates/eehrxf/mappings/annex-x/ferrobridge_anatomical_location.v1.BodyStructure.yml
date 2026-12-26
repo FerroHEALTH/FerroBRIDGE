@@ -4,7 +4,9 @@
 # (revision 1.5.1) to a FHIR R4 BodyStructure, the draft EEHRxF Annex X data
 # group EHDSBodyStructure. bodyStructure-eu-core 2.0.1 forbids `location` and
 # carries the site in the R5 includedStructure extension, so the body site
-# name is its `structure` and the description the resource's.
+# name is its `structure`, the side its `laterality`, the specific site and the
+# aspect each a `qualifier`, the anatomical line a landmark and the description
+# the resource's.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -20,6 +22,13 @@ spec:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/BodyStructure
 
 mappings:
+  # A second included structure has no place in the record, whose template holds one such cluster for a
+  # problem, so a BodyStructure with several is refused (our own design).
+  - name: "oneIncludedStructure"
+    with:
+      fhir: "$resource"
+    mappingCode: "oneIncludedStructure"
+
   - name: "includedStructure"
     with:
       fhir: "$resource.extension"
@@ -64,6 +73,116 @@ mappings:
                     fhir:
                       - path: "url"
                         value: "structure"
+
+        # NOTE: anatomical_location.v1 binds its three sides to the SNOMED CT codes that are the whole of
+        # siteLaterality-eu (HL7 Europe Base and Core 2.0.1), so each side is one code both ways. The
+        # words are the record's own, and the code says the side of what comes in.
+        - name: "laterality"
+          with:
+            fhir: "extension('laterality').value.as(CodeableConcept)"
+            openehr: "$archetype/items[at0002]"
+            type: "NONE"
+          followedBy:
+            mappings:
+              - name: "lateralityCode"
+                with:
+                  fhir: "$fhirRoot"
+                  openehr: "$archetype/items[at0002]"
+                manual:
+                  - name: "left"
+                    fhir:
+                      - path: "coding.system"
+                        value: "http://snomed.info/sct"
+                      - path: "coding.code"
+                        value: "7771000"
+                    fhirCondition:
+                      targetRoot: "$fhirRoot"
+                      targetAttribute: "coding.code"
+                      operator: "one of"
+                      criteria: "7771000"
+                    openehr:
+                      - path: "defining_code/terminology_id/value"
+                        value: "local"
+                      - path: "defining_code/code_string"
+                        value: "at0003"
+                      - path: "value"
+                        value: "Left"
+                    openehrCondition:
+                      targetRoot: "$openehrRoot"
+                      targetAttribute: "defining_code/code_string"
+                      operator: "one of"
+                      criteria: "at0003"
+                  - name: "right"
+                    fhir:
+                      - path: "coding.system"
+                        value: "http://snomed.info/sct"
+                      - path: "coding.code"
+                        value: "24028007"
+                    fhirCondition:
+                      targetRoot: "$fhirRoot"
+                      targetAttribute: "coding.code"
+                      operator: "one of"
+                      criteria: "24028007"
+                    openehr:
+                      - path: "defining_code/terminology_id/value"
+                        value: "local"
+                      - path: "defining_code/code_string"
+                        value: "at0004"
+                      - path: "value"
+                        value: "Right"
+                    openehrCondition:
+                      targetRoot: "$openehrRoot"
+                      targetAttribute: "defining_code/code_string"
+                      operator: "one of"
+                      criteria: "at0004"
+                  - name: "rightAndLeft"
+                    fhir:
+                      - path: "coding.system"
+                        value: "http://snomed.info/sct"
+                      - path: "coding.code"
+                        value: "51440002"
+                    fhirCondition:
+                      targetRoot: "$fhirRoot"
+                      targetAttribute: "coding.code"
+                      operator: "one of"
+                      criteria: "51440002"
+                    openehr:
+                      - path: "defining_code/terminology_id/value"
+                        value: "local"
+                      - path: "defining_code/code_string"
+                        value: "at0083"
+                      - path: "value"
+                        value: "Right and left"
+                    openehrCondition:
+                      targetRoot: "$openehrRoot"
+                      targetAttribute: "defining_code/code_string"
+                      operator: "one of"
+                      criteria: "at0083"
+              - name: "lateralityWords"
+                unidirectional: "openEHR->fhir"
+                with:
+                  fhir: "text"
+                  openehr: "$archetype/items[at0002]/value/value"
+
+        # The specific site and the aspect both narrow the site down, which is what a qualifier does, and
+        # the anatomical line is a landmark the site is found by (our own design). A qualifier does not
+        # say which of the two it is, so none comes in. The archetype binds no code of another
+        # terminology to an aspect or a line, so each goes out with its own code and words.
+        - name: "specificSite"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "extension('qualifier').value.as(CodeableConcept)"
+            openehr: "$archetype/items[at0065]"
+        - name: "aspect"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "extension('qualifier').value.as(CodeableConcept)"
+            openehr: "$archetype/items[at0064]"
+        - name: "anatomicalLine"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "extension('bodyLandmarkOrientation').extension('landmarkDescription').value.as(CodeableConcept)"
+            openehr: "$archetype/items[at0055]"
 
   - name: "description"
     with:

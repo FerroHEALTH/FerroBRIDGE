@@ -161,3 +161,26 @@ async fn an_identifier_system_is_no_code_system() -> Result<(), Box<dyn std::err
     assert_eq!(Vec::<String>::new(), systems);
     Ok(())
 }
+
+#[tokio::test]
+async fn the_names_of_a_code_system_are_asked_by_its_address()
+-> Result<(), Box<dyn std::error::Error>> {
+    const ICD_10: &str = "http://hl7.org/fhir/sid/icd-10";
+    for &version in RELEASES {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(format!("/{}/NamingSystem", release_path(version))))
+            .and(query_param("kind", "codesystem"))
+            .and(query_param("value", ICD_10))
+            .respond_with(terminology::code_system_names(&[
+                ("I10", ICD_10),
+                // A search by string matches by prefix, so the address of another system comes too.
+                ("I10C", "http://hl7.org/fhir/sid/icd-10-cm"),
+            ]))
+            .mount(&server)
+            .await;
+        let names = client(&server, version)?.code_system_names(ICD_10).await?;
+        assert_eq!(vec![String::from("I10")], names);
+    }
+    Ok(())
+}
