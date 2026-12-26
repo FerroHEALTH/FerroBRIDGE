@@ -35,6 +35,7 @@
 //! refused, since a `message` Bundle opens with one (`bdl-12`).
 
 pub mod amount;
+pub mod carried;
 pub mod condition;
 mod constraint;
 pub mod convert;
@@ -53,6 +54,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use fhir_types::codec::{DecodeError, DecodeErrorKind, Value};
 use fhirconnect::tree::error::{ParseError, ResolveError, WriteError};
 
+use crate::map::carried::Carried;
 use crate::map::convert::ConvertError;
 use crate::map::encapsulated::MediaTypes;
 use crate::map::maps::Maps;
@@ -855,6 +857,7 @@ pub struct ClockChange {
 pub struct Mapped {
     bundle: Value,
     origins: Vec<Option<Location>>,
+    carried: Vec<Carried>,
     outcomes: Vec<Outcome>,
     clock_changes: Vec<ClockChange>,
     translations: usize,
@@ -873,6 +876,13 @@ impl Mapped {
     #[must_use]
     pub fn origins(&self) -> &[Option<Location>] {
         &self.origins
+    }
+
+    /// Returns the elements each field of the message was written to, those of a
+    /// resource that was left out of the Bundle too.
+    #[must_use]
+    pub fn carried(&self) -> &[Carried] {
+        &self.carried
     }
 
     /// Returns the Bundle, consuming the result.
@@ -974,10 +984,11 @@ pub async fn map<'a>(
     run.register(terminology).await?;
     let applied = run.take_applied();
     let clock_changes = run.take_clock_changes();
-    let (bundle, origins, outcomes) = run.finish()?;
+    let (bundle, origins, carried, outcomes) = run.finish()?;
     Ok(Mapped {
         bundle,
         origins,
+        carried,
         outcomes,
         clock_changes,
         translations,

@@ -12,6 +12,8 @@
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 
+mod untold;
+
 use std::error::Error;
 use std::sync::Arc;
 

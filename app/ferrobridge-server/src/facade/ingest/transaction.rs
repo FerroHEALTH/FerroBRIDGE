@@ -23,6 +23,7 @@ use crate::cdr::error::CdrError;
 use crate::cdr::ids::ContributionUid;
 use crate::cdr::ids::EhrId;
 use crate::facade::commit;
+use crate::facade::ingest::arrived::Arrived;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::status;
@@ -345,10 +346,10 @@ impl Ingest<'_> {
         let (known, committed) = self.recorded_of(&sources).await?;
         let consumed = known.iter().flatten().count();
         if consumed > 0 && consumed == known.len() {
-            return self.replay(partition, &known).await;
+            return self.replay(partition, (entries, &known)).await;
         }
         if let Some(first) = one_contribution(&committed) {
-            return self.reconcile(partition, &sources, first).await;
+            return self.reconcile((partition, entries), &sources, first).await;
         }
         self.unseen(provenance, &partition.mapped, &known, &committed)
             .await?;
@@ -396,10 +397,12 @@ impl Ingest<'_> {
         for ((place, prior), entry) in placed.iter_mut().zip(&preceding).zip(&partition.mapped) {
             place.change = Some(change_of(entry, prior.as_ref()));
         }
+        let arrived = Arrived::of(&partition.mapped, entries, &self.matched);
         Ok(Ingested {
             ehr_id,
             commit: Commit::Contribution(contribution),
             entries: outcomes(partition, placed),
+            arrived,
         })
     }
 
@@ -587,6 +590,10 @@ impl Ingest<'_> {
                     document: entry.inbound.document(),
                     built: &entry.built,
                     arrived: &entry.arrived,
+                    place_filled: self
+                        .attributions
+                        .get(&entry.full_url)
+                        .is_some_and(|named| named.place_filled),
                 };
                 Box::pin(self.replaced(&entry.program, &revision, sent))
                     .await

@@ -177,6 +177,7 @@ impl Ingest<'_> {
             document: inbound.document(),
             built: &built,
             arrived: &arrived,
+            place_filled: false,
         };
         let Some(committed) = self.resent(program, (&whole, &entry), sent).await? else {
             return Ok(Recognised::Revised(known));
@@ -473,6 +474,7 @@ impl Ingest<'_> {
             document: inbound.document(),
             built,
             arrived: &linked.arrived,
+            place_filled: false,
         };
         let composition = Box::pin(self.replaced(program, revision, sent)).await?;
         let rm = strict_read(&composition)?;

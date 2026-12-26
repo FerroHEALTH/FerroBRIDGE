@@ -6,8 +6,10 @@
 //! A vaccination that comes again with other content stays as it stands, and
 //! the failures queue lists it once, whatever messages bring it again. It is
 //! settled when the record says what the message says, or when a person closes
-//! it in the queue. No specification governs this: our own design.
+//! it in the queue. What of a message is not in the record is listed too
+//! (`crate::hl7v2::untold`). No specification governs this: our own design.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::parse::Location;
@@ -25,9 +27,11 @@ use crate::hl7v2::exchange::{Ready, Run};
 pub struct Open {
     /// What the queue knows it by, the same in every message that brings it.
     pub key: String,
-    /// The reason code and the reason.
-    pub reason: (&'static str, &'static str),
-    /// The composition it is about.
+    /// The reason code.
+    pub code: &'static str,
+    /// The reason, which names a field and never a value.
+    pub reason: Cow<'static, str>,
+    /// The composition it is about, when it is about one.
     pub composition: Option<String>,
 }
 
@@ -63,9 +67,11 @@ impl Settling<'_> {
                 continue;
             }
             left.remove(&changed.position);
+            let (code, reason) = answer::of_known(changed.why);
             self.open.push(Open {
                 key: changed.key,
-                reason: answer::of_known(changed.why),
+                code,
+                reason: Cow::Borrowed(reason),
                 composition: Some(changed.update.binding.versioned_object_uid),
             });
             let at = changed.at.clone();

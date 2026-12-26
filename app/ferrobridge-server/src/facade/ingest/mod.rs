@@ -16,6 +16,7 @@
 //! A refusal is a [`Refused`]: the status and the `OperationOutcome` issues a
 //! handler renders, left unrendered so the service carries no transport.
 
+pub mod arrived;
 pub(crate) mod binding;
 mod claim;
 mod ehr_status;
@@ -476,6 +477,8 @@ pub struct Ingested {
     commit: Commit,
     /// One outcome per entry, in Bundle order.
     entries: Vec<EntryOutcome>,
+    /// What the compositions hold of the Bundle.
+    arrived: arrived::Arrived,
 }
 
 impl Ingested {
@@ -499,6 +502,12 @@ impl Ingested {
             Commit::Contribution(ref uid) => Some(uid),
             Commit::AlreadyConsumed => None,
         }
+    }
+
+    /// Returns what the compositions hold of the Bundle.
+    #[must_use]
+    pub const fn arrived(&self) -> &arrived::Arrived {
+        &self.arrived
     }
 
     /// Returns one outcome per entry, in Bundle order.
