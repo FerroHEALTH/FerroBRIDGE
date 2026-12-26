@@ -103,7 +103,8 @@ pub(in crate::hl7v2) fn list(
     if let Some(key) = key {
         tally.patient.push(Open {
             key: format!("{key}/{}", reason.0),
-            reason,
+            code: reason.0,
+            reason: reason.1.into(),
             composition: None,
         });
     }

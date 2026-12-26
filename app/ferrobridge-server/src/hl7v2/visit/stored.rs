@@ -174,7 +174,8 @@ impl Due {
             tally.notices.push((at, places::ELSEWHERE.1));
             tally.open.push(Open {
                 key: format!("{key}/place"),
-                reason: places::ELSEWHERE,
+                code: places::ELSEWHERE.0,
+                reason: places::ELSEWHERE.1.into(),
                 composition: None,
             });
         }
