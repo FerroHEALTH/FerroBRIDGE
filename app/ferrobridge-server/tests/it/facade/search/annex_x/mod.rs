@@ -92,6 +92,9 @@ async fn annex_x_over(
             .with_consent(consent),
     );
     bind(&store).await?;
+    // NOTE: #3398, https://github.com/LukeMathWalker/wiremock-rs/issues/180: a stub
+    // server dropped on a spent cooperative budget blocks its test for good.
+    tokio::task::yield_now().await;
     Ok(Harness { cdr, store, facade })
 }
 
