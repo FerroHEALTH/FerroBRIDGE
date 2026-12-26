@@ -447,7 +447,7 @@ async fn produce(
     }
     for resource in std::iter::once(&mut value).chain(&mut created) {
         if let Value::Object(body) = resource {
-            unshown::fill(body, composition, &warnings);
+            unshown::fill(body, (index, composition), &warnings);
         }
     }
     // NOTE: no specification governs this: our own design; a counting run answers no body.

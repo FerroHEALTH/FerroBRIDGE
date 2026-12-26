@@ -24,6 +24,10 @@ use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Warning;
 use openehr_mapping_core::composition::CanonicalComposition;
 
+/// The status of a narrative that says what no element of its resource does
+/// (<https://hl7.org/fhir/R4/valueset-narrative-status.html>).
+pub(super) const ADDITIONAL: &str = "additional";
+
 /// The scope code of an advance directive (R4 `consentscope`, `adr`).
 const ADVANCE_DIRECTIVE: &str = "adr";
 
@@ -110,18 +114,22 @@ pub(crate) fn fill(body: &mut Object, composition: &CanonicalComposition, losses
     if body.get("sourceAttachment").is_some() {
         lines.push(String::from("The document is attached."));
     }
-    if holds_more(composition.value())
+    let is_more = holds_more(composition.value())
         || losses
             .iter()
-            .any(|loss| matches!(loss.loss(), Loss::Unread { .. }))
-    {
+            .any(|loss| matches!(loss.loss(), Loss::Unread { .. }));
+    if is_more {
         lines.push(String::from(
             "The record holds further details of this directive that are not shown here.",
         ));
     }
+    let mut narrative = narrative("Advance directive", &lines);
+    if is_more {
+        narrative.status = ADDITIONAL.into();
+    }
     // NOTE: a narrative of two strings always has a JSON form; one that had none would leave the
     // resource without its summary, and every value of it still stands in its element.
-    if let Ok(narrative) = narrative("Advance directive", &lines).to_json() {
+    if let Ok(narrative) = narrative.to_json() {
         body.insert(String::from("text"), Value::Object(narrative));
     }
 }
