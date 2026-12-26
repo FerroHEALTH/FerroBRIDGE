@@ -12,7 +12,10 @@
 
 use std::error::Error;
 
+use fhir_types::codec::Json as _;
+use fhir_types::codec::Path;
 use fhir_types::codec::Value;
+use fhir_types::r4::bundle::Bundle;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::context::CallContext;
 use fhirconnect::engine::library::Library;
@@ -22,7 +25,10 @@ use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::traverse::defaults::Defaults;
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::engine::traverse::to_openehr;
+use fhirconnect::operations::contract::ToOpenehrRequest;
+use fhirconnect::operations::error::OperationError;
 use fhirconnect::operations::programs::ProgramSet;
+use fhirconnect::operations::run::Settings;
 use serde_json::json;
 
 use crate::one_place::shipped_but;
@@ -47,18 +53,13 @@ struct Case {
     joined: bool,
 }
 
-/// Every such context.
-const CASES: [Case; 4] = [
+/// Every such context that writes. The patient summary holds the same order and only
+/// reads it ([`SUMMARY`]).
+const CASES: [Case; 3] = [
     Case {
         context: "ferrobridge_ehds_medication_use.context",
         carried: ("MedicationStatement", "dosage"),
         section: None,
-        joined: true,
-    },
-    Case {
-        context: "ferrobridge_eu_eps.context",
-        carried: ("MedicationStatement", "dosage"),
-        section: Some("10160-0"),
         joined: true,
     },
     Case {
@@ -74,6 +75,9 @@ const CASES: [Case; 4] = [
         joined: false,
     },
 ];
+
+/// The context of a patient summary, which writes nothing into openEHR.
+const SUMMARY: &str = "ferrobridge_eu_eps.context";
 
 /// Runs a synthetic medicine with `dosages` through the context of `case`, and
 /// returns the paths of what another value took the place of.
@@ -198,7 +202,6 @@ async fn dosages_that_agree_on_the_route_are_no_mixture() -> Result<(), Box<dyn 
     let programs = shipped_but("laboratory").await?;
     let step = json!({ "text": "One tablet a day", "route": { "text": "Oral" } });
     for case in &CASES {
-        // The summary is read only, so only this refusal is asked of it.
         let ran = run(&programs, case, [&step, &step])?;
         assert!(
             !matches!(ran, Err(EngineError::SeveralInOne { .. })),
@@ -210,6 +213,71 @@ async fn dosages_that_agree_on_the_route_are_no_mixture() -> Result<(), Box<dyn 
             "{}: {ran:?}",
             case.context
         );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_dosages_of_a_received_summary_are_refused_and_never_stored()
+-> Result<(), Box<dyn Error>> {
+    // A run below this refusal builds a composition with neither dosage and names no loss.
+    let programs = shipped_but("laboratory").await?;
+    let oral = json!({ "text": "1 tablet", "route": { "text": "Oral" } });
+    let bare = json!({ "text": "Apply at night" });
+    for dosages in [[&oral, &bare], [&bare, &oral]] {
+        let document = json!({
+            "resourceType": "Bundle",
+            "type": "document",
+            "entry": [
+                {
+                    "fullUrl": "urn:uuid:5b0c3f7e-0000-4000-8000-0000000033a0",
+                    "resource": {
+                        "resourceType": "Composition",
+                        "meta": { "profile": [
+                            "http://hl7.eu/fhir/eps/StructureDefinition/composition-eu-eps"
+                        ] },
+                        "status": "final",
+                        "type": { "coding": [{ "system": "http://loinc.org", "code": "60591-5" }] },
+                        "date": NOW,
+                        "author": [{ "display": "A synthetic author" }],
+                        "title": "Patient Summary",
+                        "section": [{
+                            "code": { "coding": [{
+                                "system": "http://loinc.org", "code": "10160-0"
+                            }] },
+                            "entry": [{ "reference": MEDICINE }]
+                        }]
+                    }
+                },
+                {
+                    "fullUrl": MEDICINE,
+                    "resource": {
+                        "resourceType": "MedicationStatement",
+                        "status": "active",
+                        "medicationCodeableConcept": { "text": "Synthetic medicine" },
+                        "subject": { "reference": "Patient/synthetic-patient" },
+                        "dosage": dosages
+                    }
+                }
+            ]
+        });
+        let bundle = Bundle::from_json(
+            Value::from_serde_json(document)
+                .as_object()
+                .ok_or("a Bundle is an object")?,
+            &mut Path::root("Bundle"),
+        )?;
+        let refused = fhirconnect::operations::run::to_openehr(
+            &programs,
+            &SCHEMAS,
+            &Seams::default().with_functions(&Library),
+            &Settings::new("Device/synthetic", NOW),
+            &ToOpenehrRequest::new(bundle).with_focus(0),
+        );
+        let Err(OperationError::ReadOnly { context, .. }) = refused else {
+            return Err(format!("{dosages:?}: {refused:?}").into());
+        };
+        assert_eq!(SUMMARY, context);
     }
     Ok(())
 }

@@ -94,7 +94,7 @@ fn an_entry_about_the_mother_is_no_resource_beside_the_patients_own() -> Result<
         ([Some(mother()), Some(patient())], 1),
     ] {
         let composition = about(&program, &index, subjects)?;
-        let named: Vec<bool> = occurrences(&program, &index, &composition)?
+        let named: Vec<bool> = occurrences(&program, &SCHEMAS, &index, &composition)?
             .iter()
             .map(fhirconnect::engine::traverse::occurrence::StartOccurrence::is_about_patient)
             .collect();
@@ -195,7 +195,7 @@ fn an_entry_that_names_no_subject_is_refused_and_never_the_patients() -> Result<
 {
     let (program, index) = eu_condition_program()?;
     let composition = about(&program, &index, [Some(patient()), None])?;
-    let named = occurrences(&program, &index, &composition);
+    let named = occurrences(&program, &SCHEMAS, &index, &composition);
     assert!(
         matches!(named, Err(EngineError::NoSubject { .. })),
         "{named:?}"

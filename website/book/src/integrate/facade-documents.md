@@ -404,6 +404,28 @@ and travel observations carry the category `social-history` and their LOINC
 codes, `82810-3`, `11636-8` (live births) and `94651-7`, as `fixed` tokens
 too.
 
+An advance directive says what it decides in these places:
+
+| In the record | In `Consent` |
+|---|---|
+| Type of directive | a second `category`, with its code when the record has one |
+| Description | the extension `https://ferrobridge.eu/fhir/StructureDefinition/advance-directive-description` |
+| Condition | HL7 Europe's `consent-relatedCondition`, as the `display` of its reference |
+| Comment | HL7's `note` extension |
+| Location | the extension `…/advance-directive-location`, a string or a URI |
+| Mandate | the `display` of a `policyRule.coding` for each, or `policy.uri` for an address; without one `policyRule` has the data-absent-reason `unknown` |
+| Status Present, or none | `status` `active` |
+| Status in words, or in a code of another terminology | no `status` code but a data-absent-reason, with what the record says beside it, in the extension `…/recorded-value` of `status` |
+
+R4 has no element for the description, the location and the words of a status,
+so those three extensions are FerroBRIDGE's own. A reader that does not know an
+extension still shows the narrative (`text`), which holds each of them under
+its label. A status that is no code stands first in it. A directive the record calls absent or unknown is never given out.
+Its review due date, its witness and its slots for further details are not
+carried, and when the record holds one the narrative says that it holds more. A write whose `category` or `provision` the
+record cannot hold answers `422`, and so does one whose status is only words, or
+only a reason why it is not known.
+
 The CKM publishes no alert archetype, so the precaution
 (`EVALUATION.precaution.v1`), a warning to heed in the care of the patient,
 carries EHDSAlert: FerroBRIDGE's own choice. The facade serves the access

@@ -13,11 +13,13 @@ use fhirconnect::engine::origin::ItemId;
 
 use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
-use crate::facade::ingest::{Ingest, Ingested, Refused};
+use crate::facade::ingest::{Cause, Ingest, Ingested, Provenance, Refused};
 use crate::hl7v2::answer::Settled;
-use crate::hl7v2::exchange::local;
+use crate::hl7v2::correction;
+use crate::hl7v2::exchange::{Ready, Run, local, references_of};
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::{Face, Routed, origin, sending_facility};
+use crate::identity::message::MessageKey;
 
 /// The place of one import record in the audit outbox, when it has one.
 pub(super) type Place = Option<Box<dyn ihe_atna::balp::Reserved>>;
@@ -65,6 +67,27 @@ impl<'a> Stored<'a> {
     }
 }
 
+/// One try to commit a message.
+pub(super) struct Attempt<'f, 'i> {
+    /// What its results do to the ones stored before.
+    pub(super) results: correction::stored::Settling<'f>,
+    /// An ingest that changes what it changed, for the visit of the message.
+    pub(super) ingest: Ingest<'i>,
+    /// What came of it.
+    pub(super) outcome: Result<Ingested, Refused>,
+}
+
+/// Whether `tried` was refused because the identity source does not know the
+/// patient.
+pub(super) fn waits(tried: &Result<Attempt<'_, '_>, Settled>) -> bool {
+    let refused = match tried {
+        Ok(attempt) => attempt.outcome.as_ref().err(),
+        Err(Settled::Refused(refused)) => Some(refused),
+        Err(_) => None,
+    };
+    refused.and_then(Refused::cause) == Some(Cause::PatientUnknown)
+}
+
 /// Returns MSH-3 and MSH-4 of the sender, as its route names them.
 pub(super) fn sender_of(routed: &Routed) -> (&str, &str) {
     let route = &routed.route;
@@ -107,6 +130,116 @@ pub(super) fn attributed<'a>(
 }
 
 impl Face {
+    /// Settles what the results of `message`, which is `ready`, do to the ones
+    /// stored before, through an ingest `made` for each question. A trial asks
+    /// the same and holds nothing up.
+    ///
+    /// # Errors
+    ///
+    /// Returns how the message settles when its results are refused, or when
+    /// its sender used its number before for another message.
+    pub(super) async fn results<'i>(
+        &self,
+        made: &(impl Fn() -> Ingest<'i> + Sync),
+        (message, ready): (&Message, &Ready),
+        (routed, run): (&Routed, Run),
+    ) -> Result<correction::stored::Settling<'_>, Settled> {
+        let zone = routed.mllp().zone();
+        let zones = Zones::of(message, local(zone.as_ref()));
+        let ingest = made();
+        let settled = correction::stored::settle(
+            &self.facade,
+            &ingest,
+            (message, &ready.bundle, &zones),
+            (sender_of(routed), run),
+        )
+        .await;
+        let meets = match &settled {
+            Ok(settling) => settling.meets(),
+            Err(unsettled) => matches!(unsettled, correction::stored::Unsettled::Refused(_)),
+        };
+        if meets && let Provenance::Message { key, .. } = &ready.provenance {
+            // NOTE: no specification governs this: our own design; a message stored before is
+            // answered as the first time, also when a later one changed its results since.
+            if self.stored_before(&ready.bundle, key).await? {
+                return Ok(correction::stored::Settling::default());
+            }
+            // A number its sender used before is the first fault, whatever the results say.
+            let judged = ingest.unused_number(key).await;
+            judged.map_err(Settled::Refused)?;
+        }
+        let mut settling = settled.map_err(|unsettled| match unsettled {
+            correction::stored::Unsettled::Refused(refusal) => Settled::Results(refusal),
+            correction::stored::Unsettled::Upstream(refused) => Settled::Refused(refused),
+            correction::stored::Unsettled::State(error) => {
+                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "where the results of an order stand could not be read");
+                Settled::Unstored
+            }
+        })?;
+        if settling.meets() {
+            let references = references_of(&settling.stated(&ready.bundle));
+            let applied = settling
+                .apply_to(made().uncounted())
+                .with_references(&references);
+            let unmapped = routed.mllp().unmapped_entries.into();
+            settling
+                .compare(&applied, (&ready.bundle, unmapped, &ready.provenance))
+                .await
+                .map_err(Settled::Refused)?;
+        }
+        Ok(settling)
+    }
+
+    /// Settles what the results of a message do and commits it, through an
+    /// ingest `made` for each question.
+    ///
+    /// # Errors
+    ///
+    /// Returns how the message settles when its results are refused.
+    pub(super) async fn attempt<'i>(
+        &self,
+        made: &(impl Fn() -> Ingest<'i> + Sync),
+        (message, ready): (&Message, &Ready),
+        routed: &Routed,
+    ) -> Result<Attempt<'_, 'i>, Settled> {
+        let results = self
+            .results(made, (message, ready), (routed, Run::Delivery))
+            .await?;
+        let ingest = results.apply_to(made());
+        let unmapped = routed.mllp().unmapped_entries.into();
+        let stated = results.stated(&ready.bundle);
+        // A report reads its results through its references, so these say what is stated too.
+        let references = references_of(&stated);
+        let outcome = results
+            .apply_to(made())
+            .with_references(&references)
+            .ingest_bundle(&stated, unmapped, &ready.provenance)
+            .await;
+        Ok(Attempt {
+            results,
+            ingest,
+            outcome,
+        })
+    }
+
+    /// Whether an earlier delivery of the message `key` names, whose maps wrote
+    /// `bundle`, was stored.
+    async fn stored_before(&self, bundle: &Value, key: &MessageKey) -> Result<bool, Settled> {
+        let entries = bundle.get("entry").and_then(Value::as_array);
+        for position in 0..entries.map_or(0, <[Value]>::len) {
+            let found = self.facade.store().consumed(&key.entry(position)).await;
+            match found {
+                Ok(None) => {}
+                Ok(Some(_)) => return Ok(true),
+                Err(error) => {
+                    tracing::warn!(error = %ferrohealth_server::run::chain(&error), "whether a message was stored before could not be read");
+                    return Err(Settled::Unstored);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     /// Reads what `message` does to its visit, and puts what is stored of it in
     /// `bundle`.
     pub(super) async fn visit(
@@ -143,13 +276,26 @@ impl Face {
     pub(super) async fn kept(
         &self,
         ingested: Ingested,
-        visit: Option<stored::Due>,
+        (visit, results): (Option<stored::Due>, correction::stored::Settling<'_>),
         (place, message, peer): (Place, &Message, Option<SocketAddr>),
     ) -> Settled {
         let stored = Stored::of(&ingested);
         if let Err(error) = self.record(place, message, peer, stored).await {
             tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a committed message is not acknowledged: its import record could not be stored");
             return Settled::Unrecorded;
+        }
+        match results.record(&self.facade, &ingested).await {
+            Ok(true) => {}
+            Ok(false) => {
+                tracing::warn!(
+                    "a committed message is not acknowledged: another replica stored a result of its order meanwhile"
+                );
+                return Settled::Unrecorded;
+            }
+            Err(error) => {
+                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a committed message is not acknowledged: where its results stand could not be stored");
+                return Settled::Unrecorded;
+            }
         }
         if let Some(visit) = visit
             && let Err(fault) = visit.remember(&self.facade, Some(&ingested)).await

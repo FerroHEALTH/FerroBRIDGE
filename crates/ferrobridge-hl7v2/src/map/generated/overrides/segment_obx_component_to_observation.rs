@@ -547,7 +547,9 @@ pub(super) static MAP: Declared = Declared {
             source_type: Some("DTM"),
             target: Some("extension[1].url"),
             target_type: Some("uri"),
-            assignment: None,
+            assignment: Some(
+                "\"http://hl7.org/fhir/StructureDefinition/observation-analysis-date-time\"",
+            ),
             mapped_via: None,
             depends_on: &[],
         },

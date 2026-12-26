@@ -398,32 +398,26 @@ impl<T: Table + ?Sized> Run<'_, T> {
             Direction::OpenehrToFhir => parent.fhir.indices().to_vec(),
         };
         indices.truncate(bound);
-        if taken.is_some() {
-            let mut fresh = false;
-            for axis in axes.iter().skip(bound) {
-                let index = if let Some(pinned) = self.pin(axis) {
-                    usize::try_from(FlatIndex::from(pinned).get()).map_err(|_refused| {
-                        EngineError::Position {
-                            mapping: String::from(mapping.name()),
-                            source: PositionError::Overflow,
-                        }
-                    })?
-                } else if fresh {
-                    0
-                } else {
-                    fresh = true;
-                    let key = (axis.clone(), render(&indices));
-                    let counters = match self.direction {
-                        Direction::FhirToOpenehr => &mut self.counters,
-                        Direction::OpenehrToFhir => self.counters_at(level),
-                    };
-                    let next = counters.entry(key).or_insert(0);
-                    let taken = *next;
-                    *next = next.saturating_add(1);
-                    taken
-                };
-                indices.push(index);
-            }
+        let mut fresh = false;
+        for axis in axes.iter().skip(bound) {
+            // NOTE: no specification governs this: our own design, an input the placement dropped
+            // stands at the one place there is, so the input after it is written over it.
+            let index = if let Some(pinned) = self.pin(axis) {
+                usize::try_from(FlatIndex::from(pinned).get()).map_err(|_refused| {
+                    EngineError::Position {
+                        mapping: String::from(mapping.name()),
+                        source: PositionError::Overflow,
+                    }
+                })?
+            } else if taken.is_none() {
+                break;
+            } else if fresh {
+                0
+            } else {
+                fresh = true;
+                self.next_index(level, axis, &indices)
+            };
+            indices.push(index);
         }
         match self.direction {
             Direction::FhirToOpenehr => {
