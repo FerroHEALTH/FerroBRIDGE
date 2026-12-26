@@ -260,6 +260,17 @@ mappings:
       fhir: "$resource.code"
       openehr: "$archetype/description[at0001]/items[at0002]"
 
+  # A site recorded in parts holds the side of the body, left or right, which no coding of R4
+  # bodySite takes beside the site, so every part is told in its text (#3310). A client's concept
+  # does not say which of its words is the side, so what comes in is the simple site below.
+  # It stands before the simple one, so a reader of the first site alone has the side.
+  - name: "structuredBodySite"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.bodySite"
+      openehr: "$archetype/description[at0001]/items[openEHR-EHR-CLUSTER.anatomical_location.v1]"
+    mappingCode: "anatomicalLocationToBodySite"
+
   - name: "bodySite"
     with:
       fhir: "$resource.bodySite"

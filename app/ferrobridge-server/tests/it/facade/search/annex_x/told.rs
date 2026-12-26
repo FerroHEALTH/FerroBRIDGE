@@ -125,7 +125,16 @@ async fn a_condition_lost_of_a_fetched_specimen_is_told() -> Result<(), Box<dyn 
         .as_array_mut()
         .ok_or("the contained")?;
     let mut specimen = contained.remove(0);
-    specimen["condition"] = serde_json::json!([{ "text": "Clotted" }, { "text": "Haemolysed" }]);
+    // The codes are of HL7 table 0493, the value set the template binds the node to.
+    let condition = |code: &str, display: &str| {
+        serde_json::json!({ "coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/v2-0493",
+            "code": code,
+            "display": display
+        }]})
+    };
+    specimen["condition"] =
+        serde_json::json!([condition("CLOT", "Clotted"), condition("HEM", "Hemolyzed")]);
     let sender = MockServer::start().await;
     Mock::given(matchers::method("GET"))
         .and(matchers::path("/fhir/Specimen/serum"))
@@ -142,6 +151,10 @@ async fn a_condition_lost_of_a_fetched_specimen_is_told() -> Result<(), Box<dyn 
         facade: Arc::new(facade.with_references(allowing(&base, 2))),
     };
     let told = told_by(&harness, &group).await?;
+    assert!(
+        told.iter().all(|issue| issue["severity"] != "error"),
+        "the last condition is stored: {told:#?}"
+    );
     assert!(
         told.iter().any(|issue| {
             issue["severity"] == "warning"
