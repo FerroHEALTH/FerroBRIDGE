@@ -13,6 +13,7 @@ use ferrohealth_server::section::ServerSection;
 use ferrohealth_telemetry::section::Rendering;
 use std::error::Error;
 use std::io::{self, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tracing_subscriber::fmt::MakeWriter;
@@ -152,6 +153,31 @@ pub(crate) fn pseudonym_answer(domain: &str, pseudonym: &str) -> wiremock::Respo
         }))
 }
 
+/// Returns the identity source's answer after a merge: the person has the
+/// pseudonym `current` in `domain`, and had `before` (`PIXm` 3.1.0
+/// §2:3.83.4.2.2.1).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+pub(crate) fn merged_answer(
+    domain: &str,
+    (current, before): (&str, &str),
+) -> wiremock::ResponseTemplate {
+    let identifier = |value: &str| serde_json::json!({"system": domain, "value": value});
+    let mut old = identifier(before);
+    old["use"] = serde_json::json!("old");
+    wiremock::ResponseTemplate::new(200)
+        .insert_header("Content-Type", "application/fhir+json")
+        .set_body_json(serde_json::json!({
+            "resourceType": "Parameters",
+            "parameter": [
+                {"name": "targetIdentifier", "valueIdentifier": old},
+                {"name": "targetIdentifier", "valueIdentifier": identifier(current)}
+            ]
+        }))
+}
+
 /// Returns `settings` asking the identity source served by `server` under
 /// `/pix`, which answers every patient with [`PSEUDONYM`].
 pub(crate) async fn served_identity(
@@ -172,9 +198,27 @@ pub(crate) async fn served_identity(
     .await
 }
 
+/// Mounts on `server` at `priority` the identity source's answer to a question
+/// about a pseudonym of `domain`: the person has no other one.
+async fn mount_no_other(server: &MockServer, domain: &str, priority: u8) {
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(PIX_PATH))
+        .and(wiremock::matchers::body_string_contains(format!(
+            "\"{domain}|"
+        )))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200)
+                .set_body_raw(r#"{"resourceType":"Parameters"}"#, "application/fhir+json"),
+        )
+        .with_priority(priority)
+        .mount(server)
+        .await;
+}
+
 /// Mounts on `server` an identity source under `/pix` that answers every
-/// patient with [`PSEUDONYM`] in `domain`.
+/// patient with [`PSEUDONYM`] in `domain`, and knows of no merge.
 pub(crate) async fn mount_pseudonym(server: &MockServer, domain: &str) {
+    mount_no_other(server, domain, 9).await;
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path(PIX_PATH))
         .respond_with(pseudonym_answer(domain, PSEUDONYM))
@@ -266,6 +310,7 @@ pub(crate) async fn per_identifier(
     ferrobridge_server::identity::subject::SubjectLink,
 ) {
     let server = MockServer::start().await;
+    mount_no_other(&server, PSEUDONYM_DOMAIN, 4).await;
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path(PIX_PATH))
         .respond_with(PerIdentifier {
@@ -281,6 +326,43 @@ pub(crate) async fn per_identifier(
         &accepted,
     ));
     (server, link)
+}
+
+/// A merge in the stub identity source, undone when it is dropped.
+///
+/// A scoped mock of wiremock 0.6.5 cannot undo it: the server sorts its mocks by
+/// priority, and the guard then takes another mock away.
+#[derive(Debug)]
+pub(crate) struct Merge(Arc<AtomicBool>);
+
+impl Drop for Merge {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Merges the patient with the number `old` into the one with the number `now`
+/// in the identity source [`per_identifier`] serves, until what this returns is
+/// dropped.
+pub(crate) async fn merged(server: &MockServer, (now, old): (&str, &str)) -> Merge {
+    let stands = Arc::new(AtomicBool::new(true));
+    let merge = Merge(Arc::clone(&stands));
+    let pseudonym = |number: &str| pseudonym_of(SOURCE_DOMAIN, number);
+    let either = [now, old].map(|number| format!("|{number}"));
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(PIX_PATH))
+        .and(move |request: &wiremock::Request| {
+            let body = String::from_utf8_lossy(&request.body);
+            stands.load(Ordering::SeqCst) && either.iter().any(|number| body.contains(number))
+        })
+        .respond_with(merged_answer(
+            PSEUDONYM_DOMAIN,
+            (&pseudonym(now), &pseudonym(old)),
+        ))
+        .with_priority(1)
+        .mount(server)
+        .await;
+    merge
 }
 
 /// A `tracing` writer that keeps every line in memory.

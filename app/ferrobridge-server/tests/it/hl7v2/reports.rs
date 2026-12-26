@@ -20,7 +20,7 @@ use ferrobridge_server::sources::Source;
 use serde_json::Value;
 use wiremock::ResponseTemplate;
 
-use super::{CONTROL_ID, Running, face_settings, segments};
+use super::{CONTROL_ID, Lane, Running, face_settings, segments};
 use crate::facade::{EHR_ID, ehr_body};
 use crate::operations::hl7v2_laboratory_out::observations_of;
 
@@ -57,7 +57,7 @@ fn result(code: &str, value: &str, unit: &str, range: &str) -> String {
 }
 
 /// The compositions of the one CONTRIBUTION the CDR received.
-async fn compositions(running: &Running) -> Result<Vec<Value>, Box<dyn Error>> {
+pub(super) async fn compositions(running: &Running) -> Result<Vec<Value>, Box<dyn Error>> {
     let sent = running
         .requests("POST", &format!("/ehr/{EHR_ID}/contribution"))
         .await;
@@ -157,7 +157,11 @@ pub(super) async fn stored(orders: &[String]) -> Result<Vec<Value>, Box<dyn Erro
 
 /// The face over the shipped set, with the source its messages are tried as.
 pub(super) async fn started() -> Result<(Running, Arc<Source>), Box<dyn Error>> {
-    let mut lane = face_settings(true);
+    started_as(face_settings(true)).await
+}
+
+/// The face [`started`] gives, for the sender of `lane`.
+pub(super) async fn started_as(mut lane: Lane) -> Result<(Running, Arc<Source>), Box<dyn Error>> {
     lane.source()["profiles"] = serde_json::json!({ "DiagnosticReport": PROFILE });
     let source = super::trial::source(&lane, true)?;
     let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());

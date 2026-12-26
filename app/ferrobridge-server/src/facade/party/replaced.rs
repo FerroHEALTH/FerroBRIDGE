@@ -66,7 +66,7 @@ pub(super) async fn named(
         Some(person) => cx
             .facade
             .store()
-            .party_of(&person)
+            .party_of(person.current())
             .await
             .map_err(|error| store_refusal(&error))?
             .filter(|party| party != id),

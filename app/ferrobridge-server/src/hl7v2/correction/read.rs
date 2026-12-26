@@ -63,6 +63,8 @@ pub struct Unit {
     pub segments: Vec<usize>,
     /// When it was measured, `None` when nobody states it.
     pub measured: Option<Measured>,
+    /// The first moment that measurement can have ended.
+    pub ended: Option<Timestamp>,
     /// The code of the test (OBX-3.1), or its name without one.
     pub code: String,
     /// What it says.
@@ -142,8 +144,7 @@ pub fn orders<'a>(
                     .take_while(|next| next.id() == "NTE");
                 let time = results
                     .checked_sub(1)
-                    .and_then(|place| measured.get(place)?.as_ref())
-                    .map(|time| measured_at(store, time));
+                    .and_then(|place| measured.get(place)?.as_ref());
                 add(order, store, (segment, comments), (results, time, at));
             }
             _ => {}
@@ -159,8 +160,9 @@ fn add<'a>(
     order: &mut Order<'_>,
     store: &dyn Store,
     (segment, comments): (&'a Segment, impl Iterator<Item = &'a Segment>),
-    (sequence, measured, at): (usize, Option<Measured>, Option<Timestamp>),
+    (sequence, time, at): (usize, Option<&Stated>, Option<Timestamp>),
 ) {
+    let measured = time.map(|time| measured_at(store, time));
     let what = digest(
         store,
         WHAT,
@@ -198,6 +200,7 @@ fn add<'a>(
         order.units.push(Unit {
             segments: vec![sequence],
             measured,
+            ended: time.and_then(|time| time.ended),
             code: code(segment).to_owned(),
             said: Said {
                 status,

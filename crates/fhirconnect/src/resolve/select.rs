@@ -99,10 +99,14 @@ pub fn select_by_profile<'a>(
 
 /// Returns the program compiled against the template a composition names.
 ///
+/// Of several, one whose resources another creates in its own run
+/// ([`Program::creates_every`]) is no candidate: the enclosing one gives the
+/// whole.
+///
 /// # Errors
 ///
 /// Returns [`SelectError::NoMatch`] when no program was compiled against the
-/// template and [`SelectError::Ambiguous`] when more than one was.
+/// template and [`SelectError::Ambiguous`] when more than one candidate was.
 pub fn select_by_template<'a>(
     programs: &'a [Arc<Program>],
     template: &TemplateId,
@@ -110,6 +114,7 @@ pub fn select_by_template<'a>(
     let found: Vec<&'a Arc<Program>> = programs
         .iter()
         .filter(|program| program.template().id() == template)
+        .filter(|program| !programs.iter().any(|whole| whole.creates_every(program)))
         .collect();
     narrow(found, None, format!("the template `{template}`"))
 }

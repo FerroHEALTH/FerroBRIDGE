@@ -259,8 +259,8 @@ impl Apply {
         let exchange = crate::audit::inbound::ehr_created(
             NetworkAddress::uri(self.client.base_url()),
             crate::audit::inbound::Patient {
-                system: person.namespace(),
-                value: person.id(),
+                system: person.current().namespace(),
+                value: person.current().id(),
             },
             ensured.id.as_str(),
         );

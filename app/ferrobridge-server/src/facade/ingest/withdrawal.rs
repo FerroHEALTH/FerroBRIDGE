@@ -58,14 +58,15 @@ pub(super) fn aggregate(changes: &[commit::Change]) -> commit::Change {
 }
 
 impl Ingest<'_> {
-    /// Returns this ingest withdrawing the compositions `containers` name in
-    /// the CONTRIBUTION [`Ingest::ingest_bundle`] commits.
+    /// Returns this ingest withdrawing the compositions `containers` name, which
+    /// stand in `ehr_id`, in the CONTRIBUTION [`Ingest::ingest_bundle`] commits.
     ///
-    /// They live in the Bundle's EHR. One that is deleted already is passed
-    /// over, and an entry that updates one of them refuses the Bundle.
+    /// One that is deleted already is passed over, and an entry that updates
+    /// one of them refuses the Bundle.
     #[must_use]
-    pub fn with_withdrawals(mut self, containers: Vec<HierObjectId>) -> Self {
+    pub fn with_withdrawals(mut self, ehr_id: EhrId, containers: Vec<HierObjectId>) -> Self {
         self.withdrawals = containers;
+        self.withdrawn_from = Some(ehr_id);
         self
     }
 
@@ -104,7 +105,12 @@ impl Ingest<'_> {
     /// Refuses to change the composition `container` while a person has to decide
     /// in whose record it belongs: after an undone merge a correction would go
     /// into the record of another person.
-    pub(super) async fn decided(&self, container: &HierObjectId) -> Result<(), Refused> {
+    ///
+    /// # Errors
+    ///
+    /// Returns that refusal, a `409` with [`Cause::AwaitsDecision`], and the one
+    /// of a map that cannot be read.
+    pub async fn decided(&self, container: &HierObjectId) -> Result<(), Refused> {
         let awaits = self
             .store
             .awaits_decision(container.value())

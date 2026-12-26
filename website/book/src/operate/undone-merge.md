@@ -22,8 +22,9 @@ setting changes that.
 It knows [under which number each composition came in](patient-numbers.md), and
 asks the patient index who that number is now. A composition is listed only when
 the index names two persons at that moment: the one the record is of, and
-another one the composition belongs to. A merge that still stands therefore puts
-nothing on the list.
+another one the composition belongs to. It asks for the first by the numbers it
+knows and, when none of them says it, by the pseudonym the record is kept under. A
+merge that still stands therefore puts nothing on the list.
 
 It looks:
 
@@ -70,6 +71,11 @@ says where it stopped. Move it again, and it goes on from there.
 
 A link from another composition to the one that was moved still names the old one.
 
+A result that was corrected in the record of the merged patient while the merge
+stood is theirs, and stays there. When the correction came under the other number it
+is listed as `mixed`: look whether it belongs to that patient, and dismiss the entry
+if it does.
+
 ## A correction that arrives before you decide
 
 FerroBRIDGE takes no change to a composition you still have to decide about: it
@@ -79,8 +85,9 @@ person has to decide first.
 
 ## What FerroBRIDGE cannot see
 
-- **Undecided.** When nothing ever came in under the first person's own number, and no
-  message of the index names that person, nothing proves that there are two persons.
+- **Undecided.** When nothing ever came in under the first person's own number, no
+  message of the index names that person, and the index answers no question by
+  pseudonym, nothing proves that there are two persons.
   Such a composition is counted as `undecided` and never listed. You can prove it:
   look the first person up in the patient index, and give their number to the check.
   FerroBRIDGE asks the index who that is, and lists what stands wrong. The number is
@@ -97,6 +104,9 @@ person has to decide first.
 - Compositions that others wrote straight into the CDR are named, and never moved.
 
 ## Together with FerroEHR
+
+What this section says of FerroEHR needs its `[pix]`, by which it follows the merges
+of the patient index.
 
 From 6.0.0-rc17 on, FerroEHR keeps a list of its own after an undone merge, of every
 document written to either record while the merge stood. Decide each document in one

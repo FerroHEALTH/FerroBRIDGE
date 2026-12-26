@@ -30,12 +30,15 @@ use ihe_atna::user::OnBehalfOf;
 use ihe_iti::pdqm::PdqmClient;
 use ihe_iti::pixm::PixmClient;
 use ihe_iti::pixm::error::{InvalidInput, PixmError, Undecided};
-use ihe_iti::pixm::identifier::{CrossReference, SourceIdentifier, TargetSystem};
+use ihe_iti::pixm::identifier::{
+    CrossReference, CrossReferences, SourceIdentifier, TargetIdentifier, TargetSystem,
+};
 use ihe_iti::pixm::source::PixmSourceClient;
 use ihe_iti::pixm::source::error::SourceError as FeedError;
-use secrecy::ExposeSecret;
+use secrecy::{ExposeSecret, SecretString};
 
 use crate::identity::PersonId;
+use crate::identity::person::Person;
 use cache::PseudonymCache;
 use domains::Domains;
 
@@ -156,6 +159,19 @@ impl std::fmt::Debug for IdentitySource {
     }
 }
 
+/// Returns the pseudonym `identifier` is in `domain`.
+fn named(domain: &str, identifier: &TargetIdentifier) -> Result<PersonId, PseudonymError> {
+    PersonId::new(domain, identifier.value().expose_secret()).map_err(PseudonymError::Subject)
+}
+
+/// Returns every pseudonym `found` holds in `domain`.
+fn held(found: &CrossReferences, domain: &str) -> Result<Vec<PersonId>, PseudonymError> {
+    found
+        .in_domain(domain)
+        .map(|identifier| named(domain, identifier))
+        .collect()
+}
+
 /// Why a Patient names no identifier the identity source may be asked about.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -229,6 +245,9 @@ pub enum PseudonymError {
     /// The exchange did not end in a cross-reference.
     #[error("the identity source did not answer the pseudonym query")]
     Upstream(#[source] Box<PixmError>),
+    /// The pseudonym cannot be a source identifier.
+    #[error("the identity source cannot be asked about the pseudonym")]
+    Unaskable(#[source] InvalidInput),
     /// The pseudonym cannot be an EHR subject.
     #[error("the pseudonym cannot be an EHR subject")]
     Subject(#[source] crate::identity::IdError),
@@ -251,6 +270,7 @@ impl PseudonymError {
             | Self::DomainUnknown { .. }
             | Self::NotOne { .. }
             | Self::Undecided { .. }
+            | Self::Unaskable(_)
             | Self::Subject(_) => false,
         }
     }
@@ -391,11 +411,10 @@ impl IdentitySource {
             )
             .await?;
         if let Some(cache) = &self.cache {
-            let named = [subsumed, survivor]
-                .map(|source| (source.system(), source.value().expose_secret()));
-            // NOTE: no specification governs this: our own design; the identity source's own
-            // ITI-93 announcement of the merge forgets them on every replica as well.
-            if let Err(error) = cache.forget(named).await {
+            // NOTE: no specification governs this: our own design; an answer kept under either
+            // pseudonym is found by no number, so the merge empties the cache, as its own ITI-93
+            // announcement by the identity source does.
+            if let Err(error) = cache.forget_all().await {
                 tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a merge was forgotten on this replica and could not be announced to the others");
             }
         }
@@ -421,7 +440,7 @@ impl IdentitySource {
     }
 
     /// Asks the identity source for the pseudonym of the patient `source`
-    /// names, on behalf of `on_behalf`, and returns it as the EHR subject.
+    /// names, on behalf of `on_behalf`, and returns the person of that EHR subject.
     ///
     /// # Errors
     /// Returns [`PseudonymError::NotFound`] when the identity source knows no
@@ -433,7 +452,7 @@ impl IdentitySource {
         &self,
         source: &SourceIdentifier,
         on_behalf: &OnBehalfOf,
-    ) -> Result<PersonId, PseudonymError> {
+    ) -> Result<Person, PseudonymError> {
         if let Some(found) = self.cache.as_ref().and_then(|cache| cache.get(source)) {
             return Ok(found);
         }
@@ -464,22 +483,103 @@ impl IdentitySource {
         &self,
         source: &SourceIdentifier,
         on_behalf: &OnBehalfOf,
-    ) -> Result<Option<PersonId>, PseudonymError> {
+    ) -> Result<Option<Person>, PseudonymError> {
         if let Some(found) = self.cache.as_ref().and_then(|cache| cache.get(source)) {
             return Ok(Some(found));
         }
         self.asked(source, &[], on_behalf).await
     }
 
+    /// Asks the identity source which other pseudonyms the person of
+    /// `pseudonym` has.
+    ///
+    /// It is an ITI-83 query with the pseudonym as `sourceIdentifier` and its
+    /// own domain as `targetSystem`, so it leads to no number and no other
+    /// domain. The answer never repeats the identifier it was asked with
+    /// (`PIXm` 3.1.0 §2:3.83.4.2.2.1), and holds no other for a person of whom
+    /// it knows no merge. One it states as current, alone among the others not
+    /// `old`, is taken for it, and `pseudonym` otherwise (our own design): a
+    /// read covers all of them either way. A `targetId` is not read.
+    ///
+    /// An identity source that knows nobody by the pseudonym (§2:3.83.4.2.2.2,
+    /// §2:3.83.4.2.2.5) answers a person who is [`Person::unknown`].
+    ///
+    /// # Errors
+    /// Returns [`PseudonymError::Unaskable`] for a pseudonym that cannot be
+    /// asked about, [`PseudonymError::Upstream`] when the identity source refuses
+    /// the question or does not answer, and [`PseudonymError::Subject`] when one
+    /// cannot be a subject.
+    pub async fn person_of(
+        &self,
+        pseudonym: &PersonId,
+        on_behalf: &OnBehalfOf,
+    ) -> Result<Person, PseudonymError> {
+        let domain = self.pseudonym_domain.as_str();
+        let source = SourceIdentifier::new(domain, SecretString::from(pseudonym.id()))
+            .map_err(PseudonymError::Unaskable)?;
+        if let Some(found) = self.cache.as_ref().and_then(|cache| cache.get(&source)) {
+            return Ok(found);
+        }
+        let changes = self.cache.as_ref().map(PseudonymCache::changes);
+        let targets = std::slice::from_ref(&self.pseudonym_domain);
+        let answer = self
+            .pixm
+            .cross_reference(&source, targets, on_behalf, self.timeout)
+            .await
+            .map_err(|error| PseudonymError::Upstream(Box::new(error)))?;
+        let CrossReference::Matched(found) = answer else {
+            return Ok(Person::unknown(pseudonym.clone()));
+        };
+        let current = match found.current_in(domain) {
+            Ok(Some(other)) => named(domain, other)?,
+            // NOTE: a read needs no current one, so an answer that leaves it open is no failure.
+            Ok(None) | Err(_) => pseudonym.clone(),
+        };
+        let others = found
+            .in_domain(domain)
+            .map(|other| named(domain, other))
+            .chain(std::iter::once(Ok(pseudonym.clone())))
+            .collect::<Result<Vec<PersonId>, PseudonymError>>()?;
+        let person = Person::new(current, others);
+        if let (Some(cache), Some(changes)) = (&self.cache, changes) {
+            cache.put(changes, &source, &person);
+        }
+        Ok(person)
+    }
+
+    /// Whether the identity source answers a question about a pseudonym in its
+    /// own domain, asked with one that is made up for it: an answer that nobody
+    /// has it is one.
+    ///
+    /// # Errors
+    /// Returns the [`PseudonymError::Upstream`] of an identity source that did
+    /// not answer, which says nothing of it.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the pseudonym is made up at random so that it names nobody, and is no key"
+    )]
+    pub async fn answers_about_pseudonyms(&self) -> Result<bool, PseudonymError> {
+        let made_up = PersonId::new(
+            self.pseudonym_domain.as_str(),
+            &uuid::Uuid::new_v4().to_string(),
+        )
+        .map_err(PseudonymError::Subject)?;
+        match self.person_of(&made_up, &OnBehalfOf::System).await {
+            Ok(_answered) => Ok(true),
+            Err(error) if error.transient() => Err(error),
+            Err(_refused) => Ok(false),
+        }
+    }
+
     /// Asks the identity source over ITI-83 for the identifiers `source` has
     /// in `targets`, or in every domain when it is empty, and returns the
-    /// pseudonym among them, which the cache then holds.
+    /// person the pseudonyms among them name, whom the cache then holds.
     async fn asked(
         &self,
         source: &SourceIdentifier,
         targets: &[TargetSystem],
         on_behalf: &OnBehalfOf,
-    ) -> Result<Option<PersonId>, PseudonymError> {
+    ) -> Result<Option<Person>, PseudonymError> {
         let changes = self.cache.as_ref().map(PseudonymCache::changes);
         let answer = self
             .pixm
@@ -499,18 +599,22 @@ impl IdentitySource {
         let domain = self.pseudonym_domain.as_str();
         // NOTE: no specification says how the current pseudonym is told from those of the persons
         // merged into this one (PIXm 3.1.0 §2:3.83.4.2.2.1 asks for all): `use` `old` marks the latter.
-        let Some(pseudonym) =
-            found
-                .current_in(domain)
-                .map_err(|source| PseudonymError::Undecided {
+        let pseudonym = match found.current_in(domain) {
+            Ok(Some(pseudonym)) => pseudonym,
+            Ok(None) => return Ok(None),
+            // NOTE: no specification governs this: our own design; a survivor without a pseudonym
+            // is read under those of the persons merged into them, until a write asks for one.
+            Err(Undecided::OnlyOld { .. }) if targets.is_empty() => {
+                return Ok(Person::before_a_pseudonym(held(&found, domain)?));
+            }
+            Err(source) => {
+                return Err(PseudonymError::Undecided {
                     domain: domain.to_owned(),
                     source,
-                })?
-        else {
-            return Ok(None);
+                });
+            }
         };
-        let person = PersonId::new(domain, pseudonym.value().expose_secret())
-            .map_err(PseudonymError::Subject)?;
+        let person = Person::new(named(domain, pseudonym)?, held(&found, domain)?);
         if let (Some(cache), Some(changes)) = (&self.cache, changes) {
             cache.put(changes, source, &person);
         }

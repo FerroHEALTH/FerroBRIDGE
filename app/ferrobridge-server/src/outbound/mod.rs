@@ -114,6 +114,18 @@ pub enum OutboundError {
     /// The endpoint did not accept the delivery.
     #[error("the FHIR endpoint did not accept the delivery")]
     Sink(#[source] SinkError),
+    /// The endpoint refused to delete some resources it was sent before, which
+    /// stay there, and took everything else of the event.
+    #[error(
+        "the FHIR endpoint keeps {references}, which it refused to delete; everything else of the event was delivered"
+    )]
+    Kept {
+        /// Each one as `[type]/[id]`.
+        references: String,
+        /// The endpoint's last refusal.
+        #[source]
+        source: SinkError,
+    },
     /// The delivery record could not be read or written.
     #[error("the delivery record could not be read or written")]
     Delivered(#[source] DeliveredError),
@@ -133,7 +145,8 @@ fn failure(error: OutboundError) -> ConsumerError {
         | OutboundError::Body(_)
         | OutboundError::NoVersion
         | OutboundError::Identifier { .. }
-        | OutboundError::NoSubject { .. } => false,
+        | OutboundError::NoSubject { .. }
+        | OutboundError::Kept { .. } => false,
     };
     if transient {
         ConsumerError::transient(error)
@@ -332,6 +345,12 @@ impl Outbound {
 
     /// Sends `delivery` and, once the endpoint accepted it, stages what each
     /// composition stands at for the follower's commit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutboundError::Kept`] when the endpoint refused a retraction and
+    /// took everything else. What it kept is staged as standing, so the next
+    /// delivery of its composition retracts it again.
     async fn send(&self, delivery: Delivery) -> Result<(), OutboundError> {
         let retracted: Vec<&String> = delivery
             .retracted
@@ -343,24 +362,81 @@ impl Outbound {
                     .any(|(_, _, standing)| standing.contains(*reference))
             })
             .collect();
-        if !delivery.resources.is_empty() || !retracted.is_empty() {
-            let bundle = transaction(delivery.resources, &retracted);
-            let bytes = serde_json::to_vec(&bundle).map_err(OutboundError::Encode)?;
-            self.sink
-                .deliver(&bytes)
-                .await
-                .map_err(OutboundError::Sink)?;
+        let mut kept = BTreeSet::new();
+        let mut refusal = None;
+        if (!delivery.resources.is_empty() || !retracted.is_empty())
+            && let Err(refused) = self.post(&delivery.resources, &retracted).await
+        {
+            if retracted.is_empty() || !refuses(&refused) {
+                return Err(refused);
+            }
+            // NOTE: R4 http.html#delete lets a server refuse a delete for referential integrity, and a
+            // transaction then fails whole; nothing else of the event waits for that.
+            if !delivery.resources.is_empty() {
+                self.post(&delivery.resources, &[]).await?;
+            }
+            (kept, refusal) = self.retract_each(retracted).await?;
         }
-        for (ehr_id, vo_id, standing) in delivery.standing {
+        for (ehr_id, vo_id, mut standing) in delivery.standing {
+            if !kept.is_empty() {
+                let before = self.delivered.delivered(&vo_id).await;
+                let before = before.map_err(OutboundError::Delivered)?;
+                standing.extend(before.intersection(&kept).cloned());
+            }
             self.delivered.stage(&ehr_id, &vo_id, standing);
         }
-        Ok(())
+        refusal.map_or(Ok(()), |source| {
+            Err(OutboundError::Kept {
+                references: kept.into_iter().collect::<Vec<_>>().join(", "),
+                source,
+            })
+        })
     }
+
+    /// Retracts each of `retracted` on its own, and returns the ones the endpoint
+    /// refused to delete with its last refusal.
+    ///
+    /// A refused one is tried again as long as others went, since one of those
+    /// may be what referred to it.
+    async fn retract_each(
+        &self,
+        mut retracted: Vec<&String>,
+    ) -> Result<(BTreeSet<String>, Option<SinkError>), OutboundError> {
+        loop {
+            let mut kept = Vec::new();
+            let mut refusal = None;
+            for reference in &retracted {
+                match self.post(&[], &[reference]).await {
+                    Err(OutboundError::Sink(source)) if !source.is_transient() => {
+                        kept.push(*reference);
+                        refusal = Some(source);
+                    }
+                    done => done?,
+                }
+            }
+            if kept.is_empty() || kept.len() == retracted.len() {
+                return Ok((kept.into_iter().cloned().collect(), refusal));
+            }
+            retracted = kept;
+        }
+    }
+
+    /// Posts the Bundle that writes `resources` and retracts `retracted`.
+    async fn post(&self, resources: &[Object], retracted: &[&String]) -> Result<(), OutboundError> {
+        let bundle = transaction(resources, retracted);
+        let bytes = serde_json::to_vec(&bundle).map_err(OutboundError::Encode)?;
+        self.sink.deliver(&bytes).await.map_err(OutboundError::Sink)
+    }
+}
+
+/// Whether `error` is the endpoint's refusal of the content.
+fn refuses(error: &OutboundError) -> bool {
+    matches!(error, OutboundError::Sink(source) if !source.is_transient())
 }
 
 /// Returns the `transaction` Bundle that writes `resources` and retracts
 /// `retracted` (<https://hl7.org/fhir/R4/bundle.html>, `Bundle.entry.request`).
-fn transaction(resources: Vec<Object>, retracted: &[&String]) -> Value {
+fn transaction(resources: &[Object], retracted: &[&String]) -> Value {
     let text = |value: &str| Value::String(value.to_owned());
     let entry = |method: &str, url: String, resource: Option<Object>| {
         let request = Object::from([
@@ -373,7 +449,7 @@ fn transaction(resources: Vec<Object>, retracted: &[&String]) -> Value {
         }
         Value::Object(entry)
     };
-    let written = resources.into_iter().map(|resource| {
+    let written = resources.iter().map(|resource| {
         let name = |key: &str| {
             resource
                 .get(key)
@@ -382,7 +458,7 @@ fn transaction(resources: Vec<Object>, retracted: &[&String]) -> Value {
                 .to_owned()
         };
         let url = format!("{}/{}", name("resourceType"), name("id"));
-        entry("PUT", url, Some(resource))
+        entry("PUT", url, Some(resource.clone()))
     });
     let removed = retracted
         .iter()

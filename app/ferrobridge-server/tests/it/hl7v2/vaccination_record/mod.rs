@@ -13,6 +13,8 @@
     reason = "the tests' fixtures and wire assertions are JSON"
 )]
 
+mod dated;
+
 use std::error::Error;
 use std::path::Path;
 

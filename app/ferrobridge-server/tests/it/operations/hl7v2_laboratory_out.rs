@@ -16,7 +16,7 @@ use std::error::Error;
 use serde_json::{Value, json};
 
 use super::hl7v2_laboratory::{PROJECT, TEMPLATES, bundle, quantity, result, stored};
-use super::laboratory::to_fhir_in;
+use super::laboratory::{run_to_fhir, to_fhir_in};
 
 /// The Observations of the report `results` make, stored and read back.
 fn read_back(results: &[Value]) -> Result<Vec<Value>, Box<dyn Error>> {
@@ -48,6 +48,42 @@ pub(super) fn answered(composition: &Value) -> Result<Vec<Value>, Box<dyn Error>
         .iter()
         .map(|entry| entry["resource"].clone())
         .collect())
+}
+
+#[test]
+fn a_composition_maps_to_its_report_when_the_whole_set_is_loaded() -> Result<(), Box<dyn Error>> {
+    // The set has a context for a single result too, which the report encloses (#3090).
+    let programs =
+        ferrobridge_server::mappings::load(&ferrobridge_server::config::MappingSettings {
+            directory: PROJECT.into(),
+            templates: TEMPLATES.into(),
+        })?;
+    assert_eq!(2, programs.programs().len(), "the report and the result");
+    let more = json!({"valueQuantity": quantity(5.4, "mmol/L")});
+    let stored = stored(&bundle(
+        &[result("2339-0", "Glucose", more)],
+        json!({}),
+        &[],
+    ))?;
+    let answer =
+        run_to_fhir(&programs, &stored)?.map_err(|error| ferrohealth_server::run::chain(&error))?;
+    let answer =
+        fhir_types::codec::Value::Object(fhir_types::codec::Json::to_json(answer.bundle())?)
+            .to_serde_json(&mut fhir_types::codec::Path::root("Bundle"))?;
+    let of = |kind: &str| {
+        answer["entry"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|entry| entry["resource"]["resourceType"] == kind)
+            .count()
+    };
+    assert_eq!(
+        (1, 1),
+        (of("DiagnosticReport"), of("Observation")),
+        "{answer}"
+    );
+    Ok(())
 }
 
 #[test]

@@ -9,7 +9,7 @@
 //! v2.9 chapter 2 §2.9.2; the codes are HL7 table 0008,
 //! `CodeSystem/v2-0008` in the vendored `hl7.terminology` package). MSA-2
 //! carries MSH-10 of the message acknowledged (§2.14.8.2), and each refusal
-//! is one `ERR` segment with its location in ERR-2, its table 0357 code in
+//! is one `ERR` segment with its locations in ERR-2, its table 0357 code in
 //! ERR-3 and the severity in ERR-4 (§2.14.5).
 //!
 //! A reply's header is constructed anew (§2.9.2.1): it swaps the sending
@@ -231,8 +231,11 @@ impl Severity {
 pub struct Error {
     /// ERR-4, the severity.
     pub severity: Severity,
-    /// ERR-2, the location, when the error has one.
-    pub location: Option<Location>,
+    /// ERR-2, each place the error is at, none for one about the whole message.
+    ///
+    /// The field repeats (HL7 v2.5.1 §2.15.5.2), so one `ERR` names every place
+    /// one thing is said of.
+    pub locations: Vec<Location>,
     /// ERR-3, the table 0357 code.
     pub code: ErrorCode,
     /// ERR-8, the user message, without message content.
@@ -243,30 +246,32 @@ impl From<&Refusal> for Error {
     fn from(refusal: &Refusal) -> Self {
         Self {
             severity: Severity::Error,
-            location: Some(refusal.location.clone())
-                .filter(|location| !location.segment.is_empty()),
+            locations: Some(refusal.location.clone())
+                .filter(|location| !location.segment.is_empty())
+                .into_iter()
+                .collect(),
             code: refusal.code,
             text: refusal.detail.clone(),
         }
     }
 }
 
-/// Writes the error as one `ERR` segment: ERR-2 the location, ERR-3 the
+/// Writes the error as one `ERR` segment: ERR-2 the locations, ERR-3 the
 /// table 0357 code, ERR-4 the severity and ERR-8 the text (HL7 v2.9
 /// chapter 2 §2.14.5).
 impl From<&Error> for Segment {
     fn from(error: &Error) -> Self {
-        let location = error
-            .location
-            .as_ref()
+        let locations: Field = error
+            .locations
+            .iter()
             .map(|location| location.components().into_iter().collect::<Repetition>())
-            .map_or_default(Field::from);
+            .collect();
         let condition = Repetition::from_iter([error.code.code(), error.code.display(), "HL70357"]);
         Self::new(
             "ERR",
             [
                 Field::default(),
-                location,
+                locations,
                 Field::from(condition),
                 Field::from(error.severity.code()),
                 Field::default(),
@@ -290,7 +295,7 @@ impl From<&Error> for Segment {
 ///     .expect("an MSH segment");
 /// let refusal = Error {
 ///     severity: Severity::Error,
-///     location: None,
+///     locations: Vec::new(),
 ///     code: ErrorCode::UnsupportedMessageType,
 ///     text: String::from("no structure for ORU^R99"),
 /// };
@@ -335,7 +340,7 @@ pub fn reject_frame(partial: &[u8], detail: &str, stamp: Stamp<'_>) -> Option<Ve
     let header = Header::from_bytes(partial)?;
     let error = Error {
         severity: Severity::Error,
-        location: None,
+        locations: Vec::new(),
         code: ErrorCode::Application,
         text: String::from(detail),
     };
@@ -371,7 +376,7 @@ mod tests {
         let header = Header::from_text(MESSAGE).expect("a header");
         let error = Error {
             severity: Severity::Error,
-            location: Some(Location::segment("PID", 1).with_field(3)),
+            locations: vec![Location::segment("PID", 1).with_field(3)],
             code: ErrorCode::RequiredFieldMissing,
             text: String::from("PID.3 is required"),
         };
@@ -383,11 +388,25 @@ mod tests {
     }
 
     #[test]
+    fn one_error_at_several_places_repeats_err_2() {
+        let header = Header::from_text(MESSAGE).expect("a header");
+        let at = |sequence| Location::segment("OBX", sequence).with_field(16);
+        let error = Error {
+            severity: Severity::Warning,
+            locations: vec![at(1), at(3)],
+            code: ErrorCode::Application,
+            text: String::from("not stored"),
+        };
+        let ack = render(&header, Code::Accept, &[error], stamp());
+        assert!(ack.contains("\rERR||OBX^1^16~OBX^3^16|207^"), "{ack}");
+    }
+
+    #[test]
     fn an_unknown_key_identifier_is_err_3_204() {
         let header = Header::from_text(MESSAGE).expect("a header");
         let error = Error {
             severity: Severity::Error,
-            location: Some(Location::segment("QPD", 1).with_field(3)),
+            locations: vec![Location::segment("QPD", 1).with_field(3)],
             code: ErrorCode::UnknownKeyIdentifier,
             text: String::from("the identifier is not known"),
         };

@@ -28,6 +28,7 @@ pub mod document;
 pub mod ehr;
 pub mod forget;
 pub mod message;
+pub mod person;
 pub mod placed;
 pub mod record;
 pub mod result;

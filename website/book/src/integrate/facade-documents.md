@@ -406,6 +406,12 @@ carries the v2-0074 category `LAB` and each analyte the category
 repeating event of `KDS_Laborbericht`, so its `code` binds the event inside
 the result with `contains`, and a report matches when any of its events
 carries the code.
+A result (`Observation`) and a specimen (`Specimen`) of a laboratory report have two ids, one
+in a search for them and one beside their report. Nothing in an answer says that the two are
+one, so use one of the two ways, never both
+([#3397](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3397)). Of a result found on its
+own, the specimen, the conclusion and the status of the report stand in the report alone: a
+result of a report that was withdrawn still has its own status.
 No openEHR content carries a technical endpoint, so the facade serves
 EHDSEndpoint from its own configuration, FerroBRIDGE's own design: `fhir`,
 its FHIR base (`hl7-fhir-rest`), and `dicom-wado-rs`, the DICOMweb service

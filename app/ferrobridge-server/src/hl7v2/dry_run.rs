@@ -16,6 +16,7 @@
 
 use ferrobridge_hl7v2::ack::{Code, Error, Header};
 use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
+use ferrobridge_hl7v2::parse::Location;
 use ferrobridge_hl7v2::parse::structure::structure_for;
 use ferrobridge_operator_api::hl7v2::{AckError, Acknowledgment, Refused, Transformed};
 use fhir_types::codec::Value;
@@ -131,10 +132,16 @@ pub(super) fn refused(code: Code, errors: &[Error]) -> Option<Refused> {
         errors: errors
             .iter()
             .map(|error| AckError {
-                location: error.location.as_ref().map(ToString::to_string),
+                location: places(&error.locations),
                 code: error.code.code().to_owned(),
                 text: printable(&error.text),
             })
             .collect(),
     })
+}
+
+/// Returns the places `at` as one text, `None` for none.
+pub(super) fn places(at: &[Location]) -> Option<String> {
+    let places: Vec<String> = at.iter().map(ToString::to_string).collect();
+    (!places.is_empty()).then(|| places.join(", "))
 }

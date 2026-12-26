@@ -103,6 +103,7 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
                 store.pool().clone(),
             )));
         }
+        subjects::ask_about_pseudonyms(&mounted).await;
         state = with_facade(state, Arc::new(mounted)).await?;
         set_counts(&mut lanes, "facade", counts);
     }

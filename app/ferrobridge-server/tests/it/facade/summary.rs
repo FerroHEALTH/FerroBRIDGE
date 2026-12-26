@@ -200,7 +200,7 @@ async fn mount_person_template(cdr: &MockServer) -> Result<(), Box<dyn Error>> {
 }
 
 /// The router over `facade`.
-fn summary_app(facade: &Arc<Facade>) -> axum::Router {
+pub(crate) fn summary_app(facade: &Arc<Facade>) -> axum::Router {
     let state = ferrobridge_server::state::AppState::with_health(
         ferrohealth_health::registry::Registry::default(),
     )

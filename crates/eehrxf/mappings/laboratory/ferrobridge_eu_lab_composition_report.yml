@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's extension of OBSERVATION.laboratory_test_result.v1 for the
 # DiagnosticReport-eu-lab a Composition-eu-lab document references: the
-# canonical, and the report's identifier and status read out of openEHR
-# only, because the document's Composition writes both nodes going in. It
-# is the variant of ferrobridge_eu_laboratory_result without the composition
-# slot, which the document context's start already is.
+# canonical, the order the report answers, and its identifier and status. The
+# last two are read out of openEHR only, because the document's Composition
+# writes both nodes going in. It is the variant of
+# ferrobridge_eu_laboratory_result without the composition slot, which the
+# document context's start already is. That context gives way to the document's
+# going out, so every element it writes is written here too.
 grammar: FHIRConnect/v1.0.0
 type: extension
 metadata:
@@ -254,3 +256,31 @@ mappings:
           targetAttribute: "defining_code/code_string"
           operator: "one of"
           criteria: "unknown"
+
+  # KDS_Laborbericht annotates the order filler's identifier (protocol at0094/at0063)
+  # with DiagnosticReport.basedOn, and DiagnosticReport-eu-lab types basedOn as a
+  # Reference(ServiceRequest-eu-lab), so the order travels as a logical reference.
+  - name: "basedOn"
+    extension: "add"
+    with:
+      fhir: "$resource.basedOn"
+      openehr: "$archetype/protocol[at0004]/items[at0094]"
+    # KDS_Laborbericht requires the identifier (at0063, occurrences 1..1) in the
+    # test request details it holds.
+    fhirCondition:
+      targetRoot: "$resource.basedOn"
+      targetAttribute: "identifier"
+      operator: "not empty"
+    followedBy:
+      mappings:
+        - name: "orderIdentifier"
+          with:
+            fhir: "identifier"
+            openehr: "items[at0063]"
+        - name: "orderType"
+          unidirectional: "openEHR->fhir"
+          manual:
+            - name: "serviceRequest"
+              fhir:
+                - path: "type"
+                  value: "ServiceRequest"

@@ -493,6 +493,7 @@ impl Facade {
             renders: self.renders(),
             on_behalf: patients::on_behalf(access),
             asked: std::sync::Mutex::default(),
+            unknown: std::sync::atomic::AtomicBool::default(),
         }
     }
 

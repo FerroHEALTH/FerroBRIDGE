@@ -252,8 +252,8 @@ publishes both under its own domain:
 - **The profiles of its own:** some shipped mappings claim a profile that no
   published guide has, because a report or a visit that came in over HL7 v2
   lacks what the national and European profiles require. They are `ecg-report`,
-  `spirometry-report`, `hl7v2-laboratory-report` and `hl7v2-visit`, with the
-  extension `hl7v2-visit-death`. Each says only what tells its resource apart,
+  `spirometry-report`, `hl7v2-laboratory-report`, `hl7v2-laboratory-result` and
+  `hl7v2-visit`, with the extension `hl7v2-visit-death`. Each says only what tells its resource apart,
   and the site serves it at its URL in the same way.
 
 ## The pinned proxies

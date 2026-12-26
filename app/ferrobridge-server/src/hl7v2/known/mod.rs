@@ -22,6 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Location, Message, Segment};
 use fhir_types::codec::Value;
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
 use self::doses::{Doubt, Known, Said, Sign, judge};
 use self::open::{Changed, Open};
@@ -208,22 +209,22 @@ fn first<'m>(message: &'m Message, id: &str) -> Option<&'m Segment> {
     message.segments().iter().find(|segment| segment.id() == id)
 }
 
-/// Returns the EHR of the patient `bundle` names, `None` for a patient without
-/// one.
+/// Returns the EHRs of the patient `bundle` names, none for a patient without
+/// one and more than one after a merge.
 ///
 /// A patient the identity source does not know has none, and the ingest refuses
 /// the message for it. A trial finds out itself why a patient has no record.
-async fn ehr_of(ingest: &Ingest<'_>, bundle: &Value, run: Run) -> Result<Option<EhrId>, Unsettled> {
+async fn ehrs_of(ingest: &Ingest<'_>, bundle: &Value, run: Run) -> Result<Vec<EhrId>, Unsettled> {
     let patients = of_kind(bundle, "Patient");
     let Some((_, _, patient)) = patients.first() else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
     let asked = match run {
-        Run::Delivery => ingest.ehr_of_patient(patient).await,
-        Run::Trial => ingest.known_ehr(patient).await,
+        Run::Delivery => ingest.ehrs_of_patient(patient).await,
+        Run::Trial => ingest.known_ehrs(patient).await,
     };
     match asked {
-        Ok(ehr) => Ok(ehr),
+        Ok(ehrs) => Ok(ehrs),
         Err(refused)
             if run == Run::Trial
                 || matches!(
@@ -231,7 +232,7 @@ async fn ehr_of(ingest: &Ingest<'_>, bundle: &Value, run: Run) -> Result<Option<
                     Some(Cause::PatientUnknown | Cause::DomainUnknown)
                 ) =>
         {
-            Ok(None)
+            Ok(Vec::new())
         }
         Err(refused) => Err(Unsettled::Upstream(refused)),
     }
@@ -240,20 +241,20 @@ async fn ehr_of(ingest: &Ingest<'_>, bundle: &Value, run: Run) -> Result<Option<
 /// Where a resource of an earlier message stands.
 #[derive(Debug)]
 enum Stands {
-    /// In the record of the message's patient.
+    /// In a record of the message's patient.
     Here(Box<Update>),
-    /// In the record of another patient.
-    Elsewhere,
+    /// In the record of another patient, in this container.
+    Elsewhere(HierObjectId),
     /// Nowhere the identity map knows of.
     Nowhere,
 }
 
 /// Returns where the `kind` with the logical id `id` stands, for a patient
-/// whose EHR is `ehr`, `None` for one without a record.
+/// whose EHRs are `ehrs`, none for one without a record.
 async fn stands(
     facade: &Facade,
     (kind, id): (&str, &str),
-    ehr: Option<&EhrId>,
+    ehrs: &[EhrId],
 ) -> Result<Stands, StoreError> {
     // NOTE: no specification governs this: our own design; a stored id that is none names
     // nothing, as one the map does not know.
@@ -263,10 +264,10 @@ async fn stands(
     let Some(binding) = facade.store().binding_of(kind, &id).await? else {
         return Ok(Stands::Nowhere);
     };
-    Ok(if Some(&binding.ehr(&id)?) == ehr {
+    Ok(if ehrs.contains(&binding.ehr(&id)?) {
         Stands::Here(Box::new(Update { id, binding }))
     } else {
-        Stands::Elsewhere
+        Stands::Elsewhere(binding.container(&id)?)
     })
 }
 
@@ -341,18 +342,19 @@ impl<'f> Settling<'f> {
             PATIENT,
             patient.map(ferrobridge_hl7v2::parse::Field::written),
         );
-        let ehr = ehr_of(ingest, bundle, run).await?;
-        let key = ehr
-            .as_ref()
-            .map(|ehr| Key::of_ehr::<Vaccinations>(facade.store(), ehr));
+        let ehrs = ehrs_of(ingest, bundle, run).await?;
+        let keys: Vec<Key> = ehrs
+            .iter()
+            .map(|ehr| Key::of_ehr::<Vaccinations>(facade.store(), ehr))
+            .collect();
         let claimed = [format!("{PATIENT}/{patient}")]
             .into_iter()
-            .chain(key.as_ref().map(Key::claim));
+            .chain(keys.iter().map(Key::claim));
         self.claim(facade, (claimed, run), &first_one).await?;
-        let held = match (&key, &ehr) {
-            (Some(key), Some(ehr)) => standing(facade, key, ehr, &said).await?,
-            _ => BTreeMap::new(),
-        };
+        let mut held = BTreeMap::new();
+        for key in &keys {
+            held.extend(standing(facade, key, &ehrs, &said).await?);
+        }
         let doses: Vec<Dose> = held.values().map(|(dose, _)| dose.clone()).collect();
         for (one, (position, url, resource)) in said.iter().zip(&entries) {
             let twice = self
@@ -545,13 +547,13 @@ fn shown(one: &Said, sign: Sign) -> Location {
     }
 }
 
-/// Returns the vaccinations of the row `key` names that stand in `ehr` and
+/// Returns the vaccinations of the row `key` names that stand in `ehrs` and
 /// share a number with one that is `said`, or its vaccine and what both name of
 /// the day, each with where it stands, by its logical id.
 async fn standing(
     facade: &Facade,
     key: &Key,
-    ehr: &EhrId,
+    ehrs: &[EhrId],
     said: &[Said],
 ) -> Result<BTreeMap<String, (Dose, Update)>, StoreError> {
     let (_, held) = row::<Vaccinations>(facade, key).await?;
@@ -563,7 +565,7 @@ async fn standing(
         });
         if asked
             && let Stands::Here(update) =
-                stands(facade, (VACCINATION, &dose.immunization), Some(ehr)).await?
+                stands(facade, (VACCINATION, &dose.immunization), ehrs).await?
         {
             standing.insert(dose.immunization.clone(), (dose, *update));
         }

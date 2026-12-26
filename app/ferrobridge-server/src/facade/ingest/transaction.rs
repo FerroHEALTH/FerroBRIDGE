@@ -67,6 +67,7 @@ use super::refusal::stored_identifier;
 use super::replace::Sent;
 use super::single::writing_under;
 use super::standing::compared;
+use super::whose::in_another_ehr;
 use super::withdrawal::aggregate;
 
 /// Returns the change the version of `entry` that follows `preceding` makes: a
@@ -196,18 +197,6 @@ pub(super) struct Changes {
     withdrawn: Vec<ObjectVersionId>,
 }
 
-/// Returns the refusal of `entry`, which updates a resource of another EHR.
-fn in_another_ehr(entry: &Mapped) -> Refused {
-    Refused::new(
-        StatusCode::CONFLICT,
-        Issue::error(IssueType::Conflict)
-            .diagnosing(
-                "the identity map binds this resource to a composition in another EHR than the Bundle's subject",
-            )
-            .at(entry.full_url.clone()),
-    )
-}
-
 /// Returns the refusal of a Bundle only some of whose entries were consumed.
 ///
 /// A transaction is all or nothing (<https://hl7.org/fhir/R4/http.html#transaction>),
@@ -279,8 +268,10 @@ impl Ingest<'_> {
     /// Every entry is mapped before anything reaches the CDR, so a Bundle
     /// that cannot be mapped in full under `unmapped` commits nothing, and the
     /// refusal names every failing entry by its `fullUrl`. One Bundle writes
-    /// into one EHR, so the mapped entries must name one subject. The Bundle's
-    /// `type` is the caller's to check.
+    /// into one EHR, so the mapped entries must name one subject: the EHR in
+    /// which what it changes stands (`Ingest::changed_in`), and that of the
+    /// subject's current pseudonym when it changes nothing. The Bundle's `type`
+    /// is the caller's to check.
     ///
     /// Each committed entry records its identity binding and, when it has a
     /// key ([`SourceVersion`]), its consumed source, as a single create does.
@@ -362,10 +353,16 @@ impl Ingest<'_> {
         }
         self.unseen(provenance, &partition.mapped, &known, &committed)
             .await?;
-        let ehr_id = ehr::resolve(&self.client, self.store, subject, self.settings.ehr_policy)
-            .await
-            .map_err(|error| ehr_refusal(&error))?
-            .id;
+        let standing = self.changed_in(subject, &partition.mapped).await?;
+        let ehr_id = if let Some(standing) = standing {
+            standing
+        } else {
+            let policy = self.settings.ehr_policy;
+            ehr::resolve(&self.client, self.store, subject, policy)
+                .await
+                .map_err(|error| ehr_refusal(&error))?
+                .id
+        };
         let Changes {
             targets,
             preceding,
@@ -421,10 +418,7 @@ impl Ingest<'_> {
         mapped: &mut [Mapped],
         provenance: &Provenance,
     ) -> Result<Changes, Refused> {
-        let targets: Vec<Option<Update>> = mapped
-            .iter()
-            .map(|entry| self.updates.get(&entry.position).cloned())
-            .collect();
+        let targets = self.targets(mapped);
         let preceding = self.preceding(ehr_id, mapped, &targets, provenance).await?;
         let withdrawn = self.standing_versions(ehr_id, &self.withdrawals).await?;
         Ok(Changes {
@@ -434,8 +428,17 @@ impl Ingest<'_> {
         })
     }
 
+    /// Returns what each entry of `mapped` updates, when it updates something.
+    pub(super) fn targets(&self, mapped: &[Mapped]) -> Vec<Option<Update>> {
+        mapped
+            .iter()
+            .map(|entry| self.updates.get(&entry.position).cloned())
+            .collect()
+    }
+
     /// Refuses the first entry of `mapped` that updates a resource, for a
-    /// subject whose EHR is not there yet: the resource is in another one.
+    /// subject who has no pseudonym and so no EHR: the resource is in another
+    /// one.
     pub(super) fn no_update(&self, mapped: &[Mapped]) -> Result<(), Refused> {
         mapped
             .iter()
@@ -517,11 +520,11 @@ impl Ingest<'_> {
     /// composition that version holds. An order an entry creates gets its `uid`
     /// here ([`identified`]).
     ///
-    /// An updated composition must live in the Bundle's EHR, and one
+    /// An updated composition must live in `ehr_id`, and one
     /// composition takes one new version per contribution, since each
     /// `UpdateVersion` names the one version it follows
     /// (`ehr-codegen.openapi.yaml`, `UpdateVersion.preceding_version_uid`).
-    async fn preceding(
+    pub(super) async fn preceding(
         &self,
         ehr_id: &EhrId,
         mapped: &mut [Mapped],

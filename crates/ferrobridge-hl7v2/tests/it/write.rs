@@ -187,7 +187,7 @@ fn a_character_outside_the_default_set_is_refused_when_encoded() {
         header.msa(Code::Error),
         Segment::from(&Error {
             severity: Severity::Error,
-            location: None,
+            locations: Vec::new(),
             code: ErrorCode::Application,
             text: String::from("M\u{FC}ller"),
         }),
@@ -482,7 +482,7 @@ fn an_err_segment_carries_its_location_as_erl_components() {
     location.repetition = Some(2);
     let error = Error {
         severity: Severity::Error,
-        location: Some(location),
+        locations: vec![location],
         code: ErrorCode::UnknownKeyIdentifier,
         text: String::from("a | b"),
     };
@@ -497,7 +497,7 @@ fn an_err_segment_carries_its_location_as_erl_components() {
 fn an_err_segment_of_a_warning_says_so() {
     let warning = Error {
         severity: Severity::Warning,
-        location: Some(Location::segment("AL1", 1)),
+        locations: vec![Location::segment("AL1", 1)],
         code: ErrorCode::Application,
         text: String::from("left aside"),
     };

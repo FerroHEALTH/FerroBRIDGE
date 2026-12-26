@@ -40,8 +40,8 @@ pub(super) struct Checked {
 /// Returns [`Settled::Unregistered`] for a PID-3 assigning authority the
 /// identifier registry left unsettled, [`Settled::Time`] for the time of a
 /// result that is none, for one whose zone neither the message nor its source
-/// names and for a result from after its own message,
-/// [`Settled::PatientNumber`]
+/// names, for one from after its own message and for a vaccination from before the
+/// birth of its patient, [`Settled::PatientNumber`]
 /// for a patient number the source does not take, and [`Settled::Unkeyed`]
 /// for a message whose type cannot be read.
 pub(super) fn checked(
@@ -65,6 +65,9 @@ pub(super) fn checked(
     let zones = Zones::of(inbound.parsed().message(), local(zone.as_ref()));
     if let Some(at) = times::ahead(inbound.parsed().message(), &zones) {
         return Err(Settled::Time(times::Fault::Ahead(at)));
+    }
+    if let Some(at) = times::before_birth(inbound.parsed().message()) {
+        return Err(Settled::Time(times::Fault::BeforeBirth(at)));
     }
     let message_type = message_type_of(inbound).ok_or(Settled::Unkeyed)?;
     let lost = lost(mapped.outcomes());

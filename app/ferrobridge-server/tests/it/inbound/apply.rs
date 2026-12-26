@@ -343,6 +343,34 @@ async fn a_second_upsert_of_the_patient_creates_no_second_ehr() -> Result<(), Bo
 }
 
 #[tokio::test]
+async fn the_survivor_of_a_merge_gets_a_record_beside_the_merged_one() -> Result<(), Box<dyn Error>>
+{
+    let upstreams = Upstreams::start().await;
+    let merged = "synthetic-pseudonym-before";
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path(PIX_PATH))
+        .respond_with(crate::support::merged_answer(DOMAIN, (PSEUDONYM, merged)))
+        .with_priority(1)
+        .mount(&upstreams.cdr)
+        .await;
+    let before = PersonId::new(DOMAIN, merged)?;
+    let older = EhrId::new("bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f22")?;
+    upstreams.store.record_ehr(&before, &older).await?;
+    upstreams
+        .handler(Arc::new(Holding))
+        .apply(&source(), &item("local-0001", Change::Upsert))
+        .await
+        .map_err(|failed| failed.reason)?;
+    assert_eq!(1, upstreams.count("POST", "/ehr").await);
+    let survivor = upstreams
+        .store
+        .ehr_of(&PersonId::new(DOMAIN, PSEUDONYM)?)
+        .await?;
+    assert_eq!(Some(EhrId::new(EHR_ID)?), survivor);
+    Ok(())
+}
+
+#[tokio::test]
 async fn two_workers_ensuring_one_patient_at_once_end_with_one_ehr() -> Result<(), Box<dyn Error>> {
     let cdr = MockServer::start().await;
     mount_feed(&cdr, 200).await;

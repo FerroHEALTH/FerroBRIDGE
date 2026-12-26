@@ -149,6 +149,9 @@ struct World {
     harness: Harness,
     /// The issuers the facade trusts, the authorization server's first.
     trusted: SmartSettings,
+    /// The patient index of the facade. It is no part of the CDR, which a case may
+    /// serve another facade from, with a pseudonym domain of its own.
+    _index: MockServer,
     /// The bridge's client assertion key, kept on disk for the case.
     _assertion_key: tempfile::NamedTempFile,
     /// The CDR lane the world resolved, for a facade a case builds itself.
@@ -162,6 +165,7 @@ impl World {
         let key = ec_key("k1", Algorithm::ES256);
         let issuer = Issuer::start(&[&key]).await;
         let cdr = MockServer::start().await;
+        let index = MockServer::start().await;
         Mock::given(matchers::method("GET"))
             .and(matchers::path(
                 "/definition/template/adl1.4/ferrobridge.diagnoses.v1",
@@ -211,7 +215,7 @@ impl World {
             compiled,
             handle(&store),
             CdrClient::new(&config)?,
-            settings(),
+            crate::support::served_identity(&index, settings()).await,
         );
         let searches = ferrobridge_server::facade::search::load(
             std::path::Path::new(FIXTURES),
@@ -227,6 +231,7 @@ impl World {
             issuer,
             key,
             harness: Harness { cdr, store, facade },
+            _index: index,
             _assertion_key: assertion_key,
             cdr_config,
         })

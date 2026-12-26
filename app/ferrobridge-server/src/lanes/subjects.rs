@@ -49,3 +49,31 @@ pub(super) fn cached(lane: &mut FacadeSettings, state: AppState) -> anyhow::Resu
     );
     Ok(state.with_pseudonyms(Arc::new(running)))
 }
+
+/// Says at the start when `facade` cannot search by pseudonym: with no
+/// `Patient` party context the id of a `Patient` is a pseudonym, and the
+/// identity source has to say which others the person has.
+///
+/// An identity source that does not answer now is asked again by each search.
+pub(super) async fn ask_about_pseudonyms(facade: &crate::facade::Facade) {
+    if facade
+        .programs()
+        .party(crate::identity::subject::PATIENT)
+        .is_some()
+    {
+        return;
+    }
+    let identity = facade.settings().subject.identity();
+    match identity.answers_about_pseudonyms().await {
+        Ok(true) => {}
+        Ok(false) => tracing::warn!(
+            lane = "identity_source",
+            "the identity source refuses an ITI-83 question about a pseudonym in its own domain: every search that names a patient by pseudonym (patient=[pseudonym]) will fail, since a second record of a merged patient could not be ruled out. Let the bridge's client ask it, or load a Patient party context"
+        ),
+        Err(error) => tracing::warn!(
+            lane = "identity_source",
+            error = %ferrohealth_server::run::chain(&error),
+            "the identity source did not say whether it answers questions about a pseudonym"
+        ),
+    }
+}

@@ -530,3 +530,49 @@ async fn a_letter_whose_time_is_none_is_refused_at_its_field() -> Result<(), Box
     assert_eq!(0, running.contributions().await, "nothing is stored");
     running.stop().await
 }
+
+/// The activity a letter tells of was before the letter was sent (TXA-4 and MSH-7).
+#[tokio::test]
+async fn a_letter_of_after_its_own_message_is_refused_at_its_field() -> Result<(), Box<dyn Error>> {
+    let running = start(&[]).await?;
+    let people = "DR-1^Dokter^Dana^^^^^^NORTHLAB||||";
+    let letter = String::from_utf8(mdm(people, &["OBX|1|TX|1^Findings^L||Seen today.||||||F"]))?;
+    let written = "20260925095000+0200";
+    assert!(letter.contains(written), "the TXA-4 of the letter");
+    for time in [
+        "2027",
+        "202610",
+        "20260927",
+        "202609251016+0200",
+        "29991231",
+    ] {
+        let ack = running
+            .send(letter.replace(written, time).as_bytes())
+            .await?;
+        assert_eq!(
+            vec![String::from("MSA|AE|MSG-DOC-0001")],
+            segments(&ack, "MSA"),
+            "{time}: {ack}"
+        );
+        let errors = segments(&ack, "ERR");
+        assert!(
+            matches!(errors.as_slice(), [one] if one.starts_with("ERR||TXA^1^4|207")),
+            "{time}: {ack}"
+        );
+    }
+    assert_eq!(0, running.contributions().await, "nothing is stored");
+    running.stop().await?;
+    for time in ["202609251000+0200", "202609251015+0200", "20260926"] {
+        let running = start(&[]).await?;
+        let ack = running
+            .send(letter.replace(written, time).as_bytes())
+            .await?;
+        assert_eq!(
+            vec![String::from("MSA|AA|MSG-DOC-0001")],
+            segments(&ack, "MSA"),
+            "{time} is as good as the time of the message: {ack}"
+        );
+        running.stop().await?;
+    }
+    Ok(())
+}

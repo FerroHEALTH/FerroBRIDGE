@@ -127,6 +127,20 @@ pub struct Composer {
     pub stated: bool,
 }
 
+/// What a message names for what one of its resources becomes, beside what the
+/// ingest names for all of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Attribution {
+    /// The composer.
+    pub composer: Option<Composer>,
+    /// The health care facility.
+    pub facility: Option<Party>,
+    /// Who created or handled the item in the originating system.
+    pub provider: Option<Party>,
+    /// The system the content originated in.
+    pub originating: Option<String>,
+}
+
 /// Returns the origin of a run under `settings`: the bridge as the system the
 /// content passed through, `source` as the item it came from, and
 /// `originating`, when given, as the system it originated in.

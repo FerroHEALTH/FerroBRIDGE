@@ -10,9 +10,12 @@ configure. No specification governs the lane: it is FerroBRIDGE's own design.
 
 The lane is a consumer of the [change feed](change-feed.md), so it runs
 against any CDR, and it maps through the [FHIR facade](fhir-facade.md)'s
-programs and identity map, so a resource the lane delivers has the id, the
-content and the subject a facade read of it answers. It is off by default and
-is switched on with `[change_feed]`, `[facade]` and `[fhir_outbound]`
+programs and identity map, so a resource the lane delivers has the content and
+the subject a facade read of it answers. Its id is the one of a read as well, with
+one exception: a laboratory result or specimen goes out under the id it has beside
+its report, which is not the id a search for `Observation` or `Specimen` gives
+([#3397](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3397)). The lane is off by
+default and is switched on with `[change_feed]`, `[facade]` and `[fhir_outbound]`
 ([configuration](../operate/configuration.md#fhir_outbound)).
 
 The lane sends what the facade can map, so it needs what the facade needs: a
@@ -76,6 +79,14 @@ sequenceDiagram
   admits) is retried `[change_feed] max_attempts` passes and then parked in
   the dead-letter store, where the operator API and the console can inspect
   it and retry or discard it.
+- **A deletion the endpoint refuses** (a server may answer `409` for a resource that
+  something still refers to) never holds back anything else of the event. The lane sends
+  the resources of the event without the deletions, and then each deletion on its own, also when
+  the event has deletions alone. When one is refused again, the event is parked, and its cause
+  names each resource that stays at the endpoint. Remove what refers to it there, then retry the
+  event; the next version of the composition tries the deletion again too. An endpoint that
+  refuses a deletion with a `5xx` counts as one that did not answer, so the corrected resources
+  wait with it ([#3399](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3399)).
 - **Nothing missed goes unsaid:** when the reference CDR [removed events the
   lane had not read](change-feed.md#when-events-were-removed-unread), the lane
   delivers what was committed since and retracts what was deleted.

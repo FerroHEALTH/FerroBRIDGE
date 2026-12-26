@@ -204,7 +204,13 @@ impl Found {
                 })
             })
             .collect();
-        if !self.read.ignored.is_empty() || !self.warnings.is_empty() {
+        let warnings: Vec<&str> = self
+            .read
+            .caveat
+            .into_iter()
+            .chain(self.warnings.iter().map(String::as_str))
+            .collect();
+        if !self.read.ignored.is_empty() || !warnings.is_empty() {
             let mut issues: Vec<serde_json::Value> = self
                 .read
                 .ignored
@@ -218,7 +224,7 @@ impl Found {
                     })
                 })
                 .collect();
-            issues.extend(self.warnings.iter().map(|text| {
+            issues.extend(warnings.iter().map(|text| {
                 serde_json::json!({
                     "severity": "warning",
                     "code": "incomplete",
@@ -255,10 +261,11 @@ async fn scoped(
     (resource_type, declared): (&str, &[params::Declared]),
     (pairs, strict): (&[(String, String)], bool),
 ) -> Result<(params::Read, Vec<EhrId>), Refusal> {
-    let request = params::read(pairs, declared, strict)?;
+    let mut request = params::read(pairs, declared, strict)?;
     let resolver = facade.patients(client, access);
     let named = patients(facade, (client, &resolver), &request).await?;
     let ehrs = reach((access, &resolver), resource_type, named).await?;
+    request.caveat = resolver.caveat();
     Ok((request, ehrs))
 }
 

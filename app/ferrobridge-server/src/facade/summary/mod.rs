@@ -82,8 +82,8 @@ use crate::facade::party;
 use crate::facade::patients::Patients;
 use crate::facade::reply;
 use crate::facade::reply::Refusal;
-use crate::identity::PersonId;
 use crate::identity::ehr;
+use crate::identity::person::Person;
 use crate::identity::subject::Subject;
 use crate::identity::subject::SubjectLink;
 
@@ -305,7 +305,7 @@ pub(crate) async fn document(
     )]
     let unnamed = uuid::Uuid::new_v4().to_string();
     let named = id
-        .or_else(|| person.as_ref().map(PersonId::id))
+        .or_else(|| person.as_ref().map(|person| person.current().id()))
         .unwrap_or(&unnamed);
     let identifier = uuid::Uuid::new_v5(
         &uuid::Uuid::NAMESPACE_URL,
@@ -350,7 +350,7 @@ pub(crate) async fn document(
         for kind in conform::entry_kinds(&object, &assembled.authored) {
             match &person {
                 Some(person) => {
-                    let named = Some(person);
+                    let named = Some(person.current());
                     compartment::admit_person(&patients, access, Permission::Read, &kind, named)
                         .await?;
                 }
@@ -381,7 +381,7 @@ async fn by_id(
     client: &CdrClient,
     patients: &Patients<'_>,
     id: &str,
-) -> Result<(Patient, Option<PersonId>), Refusal> {
+) -> Result<(Patient, Option<Person>), Refusal> {
     let loaded = facade.programs().party(PATIENT).cloned().ok_or_else(|| {
         unsupported(String::from(
             "this server serves no Patient by its logical id; name the patient with \
@@ -417,7 +417,7 @@ async fn by_identifier(
     patients: &Patients<'_>,
     access: &Access,
     source: &SourceIdentifier,
-) -> Result<(Patient, Option<PersonId>), Refusal> {
+) -> Result<(Patient, Option<Person>), Refusal> {
     let person = patients
         .look_up(Subject::Identified(source.clone()))
         .await
@@ -448,27 +448,25 @@ async fn by_identifier(
 }
 
 /// Returns what the record of `person` holds for a summary, read through
-/// `client`.
+/// `client`: every EHR of theirs, so a refusal of one refuses the summary and
+/// no part of a record is given as the whole.
 async fn gathered(
     facade: &Facade,
     client: &CdrClient,
-    person: &PersonId,
+    person: &Person,
 ) -> Result<Gathered, Refusal> {
-    let compositions =
-        match ehr::resolve(client, facade.store(), person, ehr::Policy::Existing).await {
-            Ok(ensured) => {
-                crate::cdr::reach::opened(&ensured.id);
-                record::compositions(client, &ensured.id).await?
-            }
-            // NOTE: no specification governs this: our own design; a patient with no EHR has an
-            // empty record, which says nothing about what the patient has.
-            Err(ehr::EhrError::Absent { .. }) => Vec::new(),
-            Err(error) => {
-                return Err(Refusal::from(crate::facade::ingest::refusal::ehr_refusal(
-                    &error,
-                )));
-            }
-        };
+    let mut compositions = Vec::new();
+    for pseudonym in person.pseudonyms() {
+        let held = ehr::known(client, facade.store(), pseudonym)
+            .await
+            .map_err(|error| Refusal::from(crate::facade::ingest::refusal::ehr_refusal(&error)))?;
+        // NOTE: no specification governs this: our own design; a patient with no EHR has an
+        // empty record, which says nothing about what the patient has.
+        if let Some(ehr) = held {
+            crate::cdr::reach::opened(&ehr);
+            compositions.extend(record::compositions(client, &ehr).await?);
+        }
+    }
     Ok(eehrxf::record::gather(&compositions))
 }
 

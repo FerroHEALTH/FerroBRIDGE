@@ -256,6 +256,12 @@ impl Conditions {
         self.nodes.len()
     }
 
+    /// Returns the bound node at `index`, that of column `FIRST_NODE + index`.
+    #[must_use]
+    pub fn node(&self, index: usize) -> Option<&Node> {
+        self.nodes.get(index)
+    }
+
     /// Adds `clause`, which every row must also satisfy.
     pub fn push(&mut self, clause: WhereExpr) {
         self.clauses.push(clause);

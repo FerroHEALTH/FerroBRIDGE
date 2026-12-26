@@ -403,7 +403,7 @@ async fn warned(
 async fn a_list_with_a_changed_vaccination_stores_the_new_ones_each_time()
 -> Result<(), Box<dyn Error>> {
     let changed = INFLUENZA.replace("LOT-1", "LOT-9");
-    let later = PNEUMOCOCCAL.replace("20261204", "20261211");
+    let before = PNEUMOCOCCAL.replace("20261204", "20261127");
     // The second sender gives all vaccinations one number.
     for [one, two, three] in [["V-1", "V-2", "V-3"], ["V-1", "V-1", "V-1"]] {
         let list = |control| vxu(control, &[(one, &[&changed]), (two, &[PNEUMOCOCCAL])]);
@@ -417,7 +417,7 @@ async fn a_list_with_a_changed_vaccination_stores_the_new_ones_each_time()
                 &[
                     (one, &[&changed]),
                     (two, &[PNEUMOCOCCAL]),
-                    (three, &[&later]),
+                    (three, &[&before]),
                 ],
             ),
         ];
@@ -430,7 +430,7 @@ async fn a_list_with_a_changed_vaccination_stores_the_new_ones_each_time()
 async fn a_vaccination_that_was_refused_and_then_given_is_stored_as_both()
 -> Result<(), Box<dyn Error>> {
     let refusal = "RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|999||||||||||||00^Parental decision^NIP002|||A";
-    let given = INFLUENZA.replace("20261204080000", "20261204150000");
+    let given = INFLUENZA.replace("20261204080000", "20261204093000");
     let messages = [
         vxu("M-1", &[("V-1", &[refusal])]),
         vxu("M-2", &[("V-1", &[&given])]),
@@ -487,11 +487,11 @@ async fn one_that_may_correct_what_stands_is_stored_with_a_warning() -> Result<(
 async fn another_vaccine_under_a_shared_number_is_stored_with_a_warning()
 -> Result<(), Box<dyn Error>> {
     let running = start(VACCINATIONS).await?;
-    let later = PNEUMOCOCCAL.replace("20261204", "20261211");
+    let before = PNEUMOCOCCAL.replace("20261204", "20261127");
     let first = vxu("M-1", &[("V-1", &[INFLUENZA])]);
     assert_eq!("AA", send(&running, &first).await?.0);
     let corrected = INFLUENZA.replace("141^Influenza, seasonal, injectable", "20^Another");
-    let list = |control| vxu(control, &[("V-1", &[&corrected]), ("V-1", &[&later])]);
+    let list = |control| vxu(control, &[("V-1", &[&corrected]), ("V-1", &[&before])]);
     let (code, errors) = send(&running, &list("M-2")).await?;
     assert_eq!(("AA", 2), (code.as_str(), errors.len()), "{errors:?}");
     for (warning, place) in errors.iter().zip(["ORC^1^3", "ORC^2^3"]) {
@@ -592,6 +592,12 @@ async fn two_undated_vaccinations_that_say_the_same_are_two() -> Result<(), Box<
         ] {
             let (code, warnings) = send(&running, &message).await?;
             assert_eq!("AA", code, "{warnings:?}");
+            if message.contains("M-2") {
+                assert!(
+                    matches!(warnings.as_slice(), [one] if one.starts_with("ERR||RXA^1^3~RXA^2^3|")),
+                    "one line for the whole list: {warnings:?}"
+                );
+            }
             assert!(
                 told.is_empty()
                     || warnings

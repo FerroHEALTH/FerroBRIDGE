@@ -89,6 +89,8 @@ pub enum IssueType {
     Processing,
     /// More than one record matched where the operation needs one.
     MultipleMatches,
+    /// Not every source of an answer could be read, so it may lack something.
+    Incomplete,
     /// The operation ran and a note is worth recording.
     Informational,
     /// Information is held back under a rule of the server.
@@ -118,6 +120,7 @@ impl IssueType {
             Self::Exception => "exception",
             Self::Processing => "processing",
             Self::MultipleMatches => "multiple-matches",
+            Self::Incomplete => "incomplete",
             Self::Informational => "informational",
             Self::Suppressed => "suppressed",
         }
@@ -277,6 +280,7 @@ mod tests {
         assert_eq!("business-rule", IssueType::BusinessRule.as_str());
         assert_eq!("too-long", IssueType::TooLong.as_str());
         assert_eq!("timeout", IssueType::Timeout.as_str());
+        assert_eq!("incomplete", IssueType::Incomplete.as_str());
         assert_eq!("error", Severity::Error.as_str());
     }
 

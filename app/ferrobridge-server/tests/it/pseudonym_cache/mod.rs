@@ -4,9 +4,11 @@
 //! The identity source's pseudonym cache: the ITI-94 exchanges of its
 //! subscription audited under `[audit]`, and, against `FerroPIX` when
 //! `FERROBRIDGE_E2E=1` admits the harness, the cache kept true by the PMIR
-//! feed ([`e2e`]).
+//! feed ([`e2e`]), and a search by pseudonym before and after a merge
+//! ([`order`]).
 
 mod e2e;
+mod order;
 
 use std::collections::BTreeMap;
 use std::error::Error;

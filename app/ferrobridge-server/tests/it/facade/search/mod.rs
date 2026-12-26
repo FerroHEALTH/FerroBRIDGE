@@ -21,6 +21,7 @@ mod reference_identifier;
 mod sectioned;
 mod shipped_laboratory;
 mod two_roots;
+mod unknown_pseudonym;
 mod update_beside;
 mod wire;
 
@@ -145,7 +146,7 @@ fn is_count(request: &wiremock::Request) -> bool {
         .unwrap_or(false)
 }
 
-/// Answers every row query with `rows`.
+/// Answers every row query with those of `rows` it can answer ([`rows_mock`]).
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
@@ -154,16 +155,54 @@ pub(super) async fn mount_rows(cdr: &MockServer, rows: &[serde_json::Value]) {
     rows_mock(rows).mount(cdr).await;
 }
 
-/// Returns the answer of every row query with `rows`, unmounted.
+/// Returns the answer of every row query with those of `rows` whose composition
+/// holds each archetype the query's `FROM` names, unmounted: a CDR answers no
+/// other (QUERY AQL 1.1.0 §3.13.2.2). A row that holds no composition stays, and
+/// the stub evaluates no `WHERE`.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 fn rows_mock(rows: &[serde_json::Value]) -> Mock {
+    let rows = rows.to_vec();
     Mock::given(matchers::method("POST"))
         .and(matchers::path(AQL))
         .and(|request: &wiremock::Request| !is_count(request))
-        .respond_with(ResponseTemplate::new(200).set_body_json(result_set(rows)))
+        .respond_with(move |request: &wiremock::Request| {
+            let asked = archetypes_asked(request);
+            let answered: Vec<serde_json::Value> = rows
+                .iter()
+                .filter(|row| {
+                    asked.iter().all(|archetype| {
+                        row[2]["_type"] != "COMPOSITION"
+                            || !contained(&row[2], archetype).is_empty()
+                    })
+                })
+                .cloned()
+                .collect();
+            ResponseTemplate::new(200).set_body_json(result_set(&answered))
+        })
+}
+
+/// Returns the archetypes the `FROM` of the query of `request` names.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn archetypes_asked(request: &wiremock::Request) -> Vec<String> {
+    let text = serde_json::from_slice::<serde_json::Value>(&request.body)
+        .ok()
+        .and_then(|body| body["q"].as_str().map(str::to_owned))
+        .unwrap_or_default();
+    let from = text.split_once(" FROM ").map_or("", |(_, rest)| rest);
+    let from = from.split_once(" WHERE ").map_or(from, |(from, _)| from);
+    from.split('[')
+        .skip(1)
+        .filter_map(|rest| rest.split_once(']'))
+        .map(|(predicate, _)| predicate)
+        .filter(|predicate| predicate.starts_with("openEHR-"))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Answers every count query over `compositions` as a CDR evaluates it.

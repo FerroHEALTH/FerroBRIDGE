@@ -12,6 +12,7 @@
 
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Message, Segment};
+use jiff::Timestamp;
 
 use crate::hl7v2::layout::Layout;
 use crate::hl7v2::times;
@@ -41,6 +42,8 @@ pub(super) struct Stated {
     pub(super) from: Vec<String>,
     /// The end of a period, in the same way; empty for a moment.
     pub(super) to: Vec<String>,
+    /// The first moment it can have ended: the moment itself, or the end of a period.
+    pub(super) ended: Option<Timestamp>,
 }
 
 impl Stated {
@@ -52,11 +55,12 @@ impl Stated {
         zones: &Zones<'_>,
     ) -> Option<Self> {
         let levels = |text: Option<&str>| text.map_or_default(|text| times::levels(text, zones));
-        let from = levels(from);
+        let (text, from) = (from, levels(from));
         (!from.is_empty()).then(|| Self {
             source,
             from,
             to: levels(to),
+            ended: to.or(text).and_then(|end| times::earliest(end, zones)),
         })
     }
 

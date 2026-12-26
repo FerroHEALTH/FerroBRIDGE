@@ -60,6 +60,9 @@ const DECIDED: (&str, &str) = ("operator-test", "two persons after all");
 /// deletion.
 type Versions = Vec<(String, Option<Value>)>;
 
+/// The pseudonym domain of the index.
+const PSEUDONYMS: &str = "http://example.org/fhir";
+
 /// Who the index says the number of [`B`] is.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 enum Second {
@@ -79,6 +82,8 @@ struct World {
     second: Second,
     /// Whether the index answers nothing.
     index_is_off: bool,
+    /// Whether the index refuses a question by pseudonym.
+    by_number_alone: bool,
     /// The record and the versions of each composition, by container.
     compositions: BTreeMap<String, (String, Versions)>,
     /// The record and the version of each contribution, by its uid.
@@ -253,6 +258,17 @@ impl Stub {
         if self.world().index_is_off {
             return ResponseTemplate::new(503);
         }
+        let by_pseudonym = body.to_string().contains(&format!("\"{PSEUDONYMS}|"));
+        if by_pseudonym && self.world().by_number_alone {
+            return ResponseTemplate::new(400)
+                .insert_header("Content-Type", "application/fhir+json")
+                .set_body_raw(
+                    json!({"resourceType": "OperationOutcome", "issue": [{
+                        "severity": "error", "code": "code-invalid"}]})
+                    .to_string(),
+                    "application/fhir+json",
+                );
+        }
         let asked = body["parameter"]
             .as_array()
             .into_iter()
@@ -277,7 +293,13 @@ impl Stub {
         } else {
             A.0
         };
-        crate::support::pseudonym_answer("http://example.org/fhir", person)
+        // NOTE: PIXm 3.1.0 §2:3.83.4.2.2.1: the answer never repeats the identifier it was asked
+        // with, so a person with no other pseudonym is known and has none in it.
+        if by_pseudonym && asked.ends_with(person) {
+            return ResponseTemplate::new(200)
+                .set_body_raw(r#"{"resourceType":"Parameters"}"#, "application/fhir+json");
+        }
+        crate::support::pseudonym_answer(PSEUDONYMS, person)
     }
 }
 
@@ -870,6 +892,7 @@ async fn a_person_who_never_had_a_result_is_proven_by_their_number() -> Result<(
     let Some(case) = Case::start().await? else {
         return Ok(());
     };
+    case.stub.world().by_number_alone = true;
     case.result(B.0, "B-0").await?;
     case.merge(true);
     case.result(B.0, "B-1").await?;
@@ -885,5 +908,24 @@ async fn a_person_who_never_had_a_result_is_proven_by_their_number() -> Result<(
     let checked = case.misfiled.check(Scope::Reached(&[first])).await?;
     assert_eq!((1, 0), (checked.misfiled, checked.undecided));
     case.entry(MISFILED).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_person_who_never_had_a_result_is_proven_by_the_pseudonym_of_their_record()
+-> Result<(), Box<dyn Error>> {
+    let Some(case) = Case::start().await? else {
+        return Ok(());
+    };
+    case.result(B.0, "B-0").await?;
+    case.merge(true);
+    let misfiled = case.result(B.0, "B-1").await?;
+    let checked = case.misfiled.check(Scope::Reached(&[])).await?;
+    assert_eq!(0, checked.misfiled, "the merge stands");
+    case.merge(false);
+    let checked = case.misfiled.check(Scope::Reached(&[])).await?;
+    assert_eq!((1, 0), (checked.misfiled, checked.undecided));
+    let (_, key) = case.entry(MISFILED).await?;
+    assert!(key.contains(&misfiled), "{key}");
     Ok(())
 }

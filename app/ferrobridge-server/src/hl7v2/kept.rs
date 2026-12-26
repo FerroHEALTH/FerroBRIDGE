@@ -19,7 +19,7 @@ use crate::hl7v2::correction;
 use crate::hl7v2::exchange::{Ready, Run, local, references_of};
 use crate::hl7v2::known;
 use crate::hl7v2::visit::stored;
-use crate::hl7v2::{Face, Routed, origin, sending_facility};
+use crate::hl7v2::{Face, Routed, origin, parties, sending_facility};
 use crate::identity::message::MessageKey;
 
 /// The place of one import record in the audit outbox, when it has one.
@@ -103,31 +103,18 @@ pub(super) fn sender_of(routed: &Routed) -> (&str, &str) {
 pub(super) fn attributed<'a>(
     ingest: Ingest<'a>,
     message: &Message,
-    responsible: origin::Responsible,
+    responsible: parties::Responsible,
     (control, visit): (ItemId, Option<&stored::Due>),
 ) -> Ingest<'a> {
-    let origin::Responsible {
-        facility,
-        authors,
-        composer,
-        device_id,
-    } = responsible;
     let sending = origin::sending_system(message);
     let mut items = (origin::order_numbers(message), vec![control]);
     if let Some(visit) = visit {
         visit.name(&mut items, sending.as_deref());
     }
-    let mut ingest = ingest
-        .with_originating_system(device_id.or(sending))
+    let ingest = ingest
+        .with_originating_system(sending)
         .with_item_ids(items.0, items.1)
-        .with_parties(
-            facility.map(|facility| facility.party),
-            origin::performing_organisation(message),
-        )
-        .with_authors(authors.by_entry);
-    if let Some(composer) = composer {
-        ingest = ingest.with_composer(composer);
-    }
+        .with_attributions(responsible.by_entry);
     match visit {
         Some(visit) => visit.applied(ingest),
         None => ingest,

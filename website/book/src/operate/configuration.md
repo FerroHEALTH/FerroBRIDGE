@@ -873,6 +873,54 @@ nothing is asked and a read says nothing of a merge: PIXm does not oblige a Mana
 be a Supplier. A read of the survivor does not name the merged patients, because the
 identity source does not say them.
 
+#### After a merge
+
+Two persons who turn out to be one keep two EHRs in the CDR, each under its own
+pseudonym. The bridge finds both when the identity source answers ITI-83 with every
+pseudonym of the person (PIXm 3.1.0 §2:3.83.4.2.2.1 asks "for each business
+identifier") and states those of the merged persons with `Identifier.use` `old`. PIXm
+does not say how the current one is told from the others, so reading `use` for it is
+our own design. More than one that is not `old` is refused. Old ones alone are read,
+and nothing is written under them.
+
+FerroEHR names the other EHR too, from 6.0.0-rc17 on. A lookup by subject answers one
+EHR and names each other one the caller may read in a `Link` header with
+`rel="related"`, and `GET {extensions}/ehr/{ehr_id}/subject` lists them in
+`other_ehrs`. After an undone merge that answer holds `under_review_since` until
+somebody decided whose the documents of that time are: show it to who opens the
+record. All three need FerroEHR's `[pix]`, by which it follows the merges of the
+patient index. Without it FerroEHR says nothing of another record. FerroBRIDGE reads
+none of them: it asks the patient index.
+
+Upgrade in this order: FerroEHR to 6.0.0-rc17, then FerroBRIDGE to v0.0.44, and
+FerroPIX to v0.0.74 right after it. FerroBRIDGE up to v0.0.43 does not find a merged
+patient beside FerroPIX v0.0.74, and until FerroPIX is upgraded a search by pseudonym
+fails with `502`. Stop every FerroPIX server before you start the new one.
+
+A search that names the patient by a pseudonym (`patient=[pseudonym]`, where no
+`Patient` party context is loaded) asks the identity source too, with that pseudonym
+as `sourceIdentifier` and its own domain as the one `targetSystem`. The answer holds
+the other pseudonyms of the person, or none. It is a plain ITI-83 query, which every
+Patient Identifier Cross-reference Manager that serves the domain can answer; FerroPIX
+does from v0.0.74.
+
+| The identity source answers | The search |
+|---|---|
+| `200` with other pseudonyms | covers the EHR of each |
+| `200` without one | covers the one EHR: no other person was merged |
+| `404`, or a `200` with an empty Bundle | covers the EHR the CDR holds under that pseudonym, and an `OperationOutcome` entry in the answer warns that the patient index does not know it, so another record cannot be ruled out |
+| `400`, `403`, a `5xx`, no answer, or one that cannot be read | fails with `502` or `503` |
+
+At its start the bridge asks this once with a pseudonym it makes up, and logs a
+warning when the identity source refuses the question. Let the bridge's client ask it
+then, or load a `Patient` party context, under which the bridge asks by number.
+
+A question by a patient's number is different: an identity source that answers the
+current pseudonym alone cannot be told from one that knows of no merge. A search or a
+summary then covers the EHR of that pseudonym, and the bridge cannot say that there is
+another. Ask the supplier of your patient index what it answers for a merged patient
+before you rely on it.
+
 ### `[identity_source.cache]`
 
 Each replica can keep the pseudonyms the identity source answered, so a
@@ -886,11 +934,26 @@ serves only while the identity source's PMIR feed reaches the bridge:
 - The bridge receives each ITI-93 message at `POST /pmir/feed`. It forgets
   the identifiers of every updated patient on every replica before it
   acknowledges the message. A merge or a delete may name the person without
-  the identifiers that resolved to it, so it forgets every pseudonym.
+  the identifiers that resolved to it, so it forgets every pseudonym. An undone
+  merge arrives as an update, so every update also forgets whoever another patient
+  was merged into, and nobody else.
 - While the subscription is not `active`, its status is older than two
   periods, or a replica's `LISTEN` session is down, every lookup asks the
   identity source, and the replica drops what it held, since a message may
   have been missed meanwhile. An entry also lives at most `max_age`.
+
+How long an answer from before a merge can stand, so that a search shows one of a
+person's two records:
+
+| | Longest |
+|---|---|
+| This table is left out | not at all: every lookup asks the identity source |
+| The feed runs | until the message of the merge arrives |
+| The subscription is no longer `active`, or cannot be read | two times `status_every`, one minute by default: then nothing is served from the cache |
+| The subscription says `active` and the message never comes | `max_age`, five minutes by default |
+
+The bridge cannot see the last case. Set `max_age` to the longest time you accept
+for it.
 
 The receiver admits only an access token whose `client_id` is in
 `feed_clients`, so the table needs `[auth]`. It also needs `[state]` with

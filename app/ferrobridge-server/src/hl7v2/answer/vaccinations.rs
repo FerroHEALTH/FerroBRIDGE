@@ -27,7 +27,7 @@ pub(super) fn of_vaccination(changed: vaccination::Changed) -> (Code, Vec<Error>
         Code::Error,
         vec![Error {
             severity: Severity::Error,
-            location: Some(location),
+            locations: vec![location],
             code: ErrorCode::Application,
             text: String::from(text),
         }],
@@ -42,7 +42,7 @@ pub(in crate::hl7v2) fn kept_as_text(beside: &[(usize, Location)]) -> Vec<Error>
         .iter()
         .map(|(_, at)| Error {
             severity: Severity::Information,
-            location: Some(at.clone()),
+            locations: vec![at.clone()],
             code: ErrorCode::Accepted,
             text: String::from(
                 "this is kept as text with the vaccination, and cannot be searched by its meaning",

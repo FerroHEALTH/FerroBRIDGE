@@ -52,6 +52,7 @@ mod measured;
 pub mod messages;
 pub mod number;
 pub mod origin;
+mod parties;
 pub mod plain;
 mod repeat;
 mod results;

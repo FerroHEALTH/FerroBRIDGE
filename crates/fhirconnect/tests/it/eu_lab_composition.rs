@@ -25,6 +25,7 @@ use fhirconnect::engine::traverse::to_openehr;
 use fhirconnect::model::load::load_set;
 use fhirconnect::resolve::compile::compile;
 use fhirconnect::resolve::program::Program;
+use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::CanonicalDocument as _;
 use openehr_mapping_core::header::metadata::MappingName;
 use openehr_mapping_core::index::WebTemplateIndex;
@@ -128,6 +129,10 @@ fn document() -> (serde_json::Value, Vec<(String, serde_json::Value)>) {
         "id": "synthetic-report",
         "meta": {"profile": [DIAGNOSTIC_REPORT_EU_LAB]},
         "identifier": [{"value": "synthetic-report-0003"}],
+        "basedOn": [{"type": "ServiceRequest", "identifier": {
+            "system": "http://example.org/fhir/sid/ferrobridge-lab-orders",
+            "value": "ORD-1"
+        }}],
         "status": "final",
         "code": {"coding": [{
             "system": "http://loinc.org",
@@ -290,7 +295,8 @@ fn the_profile_elements_of_the_document_composition_survive_the_round_trip()
 }
 
 /// The report the section references reads its identifier and status out of
-/// openEHR from the nodes the document's Composition writes going in.
+/// openEHR from the nodes the document's Composition writes going in, and still
+/// names the order it answers.
 #[test]
 #[expect(
     clippy::disallowed_types,
@@ -318,6 +324,7 @@ fn the_report_of_the_document_carries_the_report_status_and_identifier()
     );
     for pointer in [
         "/identifier/0/value",
+        "/basedOn",
         "/status",
         "/code/coding/0",
         "/effectiveDateTime",
@@ -450,5 +457,89 @@ fn a_report_without_an_author_says_that_it_is_unknown() -> Result<(), Box<dyn Er
         read["author"],
         "{read}"
     );
+    Ok(())
+}
+
+/// Returns the status of the document `Composition` whose report has `status` in
+/// the record, `None` when the run gives it none or refuses it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn document_status(status: &str) -> Result<Option<String>, Box<dyn Error>> {
+    let (composition, _) = document();
+    let (program, index) = program()?;
+    let into = to_openehr(
+        &program,
+        &SCHEMAS,
+        &index,
+        &Value::from_serde_json(composition),
+        &Seams::default()
+            .with_functions(&Library)
+            .with_references(&NoReferences),
+        &laws::defaults(),
+        &CallContext::new(),
+    )?;
+    let held = into.value();
+    let text = held.value().to_string();
+    let restated = text.replace(
+        "\"code_string\":\"final\"",
+        &format!("\"code_string\":\"{status}\""),
+    );
+    if status != "final" && restated == text {
+        return Err("the record holds the report's status".into());
+    }
+    let restated = CanonicalComposition::new(
+        serde_json::from_str(&restated)?,
+        held.template_id(),
+        held.generation(),
+    );
+    let back = to_fhir(
+        &program,
+        &SCHEMAS,
+        &index,
+        &restated,
+        &Seams::default().with_functions(&Library),
+        &CallContext::new(),
+    );
+    let Ok(back) = back else {
+        return Ok(None);
+    };
+    let composition = back
+        .value()
+        .to_serde_json(&mut fhir_types::codec::Path::root("Composition"))?;
+    Ok(composition
+        .get("status")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned))
+}
+
+// NOTE: R4 diagnostic-report-status has `corrected` and `appended` as kinds of `amended` and
+// `preliminary` as a kind of `partial`; composition-status has the wider code of each.
+#[test]
+fn a_report_status_a_document_lacks_goes_out_as_the_wider_one() -> Result<(), Box<dyn Error>> {
+    for (report, document) in [
+        ("final", "final"),
+        ("preliminary", "preliminary"),
+        ("partial", "preliminary"),
+        ("amended", "amended"),
+        ("corrected", "amended"),
+        ("appended", "amended"),
+        ("entered-in-error", "entered-in-error"),
+    ] {
+        assert_eq!(
+            Some(document),
+            document_status(report)?.as_deref(),
+            "{report}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_report_status_no_document_can_have_is_never_sent_as_another() -> Result<(), Box<dyn Error>> {
+    for report in ["registered", "cancelled", "unknown"] {
+        assert_eq!(None, document_status(report)?, "{report}");
+    }
     Ok(())
 }

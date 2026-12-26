@@ -12,18 +12,19 @@
 
 use crate::facade::EHR_ID;
 use crate::ingest::{CONTAINER, CONTAINERS, bundle, contributions, facade, message, observation};
+use crate::support::{PIX_PATH, PSEUDONYM};
 use ferrobridge_server::cdr::ids::EhrId;
 use ferrobridge_server::facade::Facade;
 use ferrobridge_server::facade::ingest::withdrawal::Withdrawn;
-use ferrobridge_server::facade::ingest::{Refused, UnmappedEntries, Update};
-use ferrobridge_server::identity::FhirResourceId;
+use ferrobridge_server::facade::ingest::{Ingested, Refused, UnmappedEntries, Update};
 use ferrobridge_server::identity::record::CompositionBinding;
+use ferrobridge_server::identity::{FhirResourceId, PersonId};
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use std::collections::BTreeMap;
 use std::error::Error;
-use wiremock::MockServer;
+use wiremock::{Mock, MockServer, matchers};
 
 /// The container the second commit of a case opens.
 const SECOND: &str = "3c9d6a70-0000-4000-8000-000000000010";
@@ -203,7 +204,7 @@ async fn one_contribution_creates_one_composition_and_withdraws_another()
 
     let ingested = facade
         .ingest(facade.client().clone())
-        .with_withdrawals(vec![container(CONTAINER)])
+        .with_withdrawals(EhrId::new(EHR_ID)?, vec![container(CONTAINER)])
         .ingest_bundle(
             &bundle(&observation()),
             UnmappedEntries::SkipAndCount,
@@ -261,7 +262,7 @@ async fn an_entry_that_updates_the_withdrawn_composition_refuses_the_bundle()
     };
     let refused = facade
         .ingest(facade.client().clone())
-        .with_withdrawals(vec![container(CONTAINER)])
+        .with_withdrawals(EhrId::new(EHR_ID)?, vec![container(CONTAINER)])
         .with_updates(BTreeMap::from([(2, update)]))
         .ingest_bundle(
             &bundle(&observation()),
@@ -285,5 +286,66 @@ async fn a_withdrawn_composition_keeps_no_number() -> Result<(), Box<dyn Error>>
         .await?
         .map_err(|refused| failed(&refused))?;
     assert!(facade.store().numbers_of(CONTAINER).await?.is_empty());
+    Ok(())
+}
+
+/// The pseudonym of the person [`PSEUDONYM`] was merged into, and their EHR.
+const SURVIVOR: (&str, &str) = (
+    "synthetic-pseudonym-now",
+    "bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f22",
+);
+
+/// Stores one message, moves the pseudonym on and withdraws what it stored
+/// beside the entries of a second one; `merged` when the index says that the
+/// first pseudonym is of the same person.
+async fn withdrawn_since(
+    merged: bool,
+) -> Result<(MockServer, Result<Ingested, Refused>), Box<dyn Error>> {
+    let (cdr, facade) = facade().await?;
+    commit_first(&facade).await?;
+    let domain = facade.settings().subject.namespace().to_owned();
+    let answer = if merged {
+        crate::support::merged_answer(&domain, (SURVIVOR.0, PSEUDONYM))
+    } else {
+        crate::support::pseudonym_answer(&domain, SURVIVOR.0)
+    };
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path(PIX_PATH))
+        .respond_with(answer)
+        .with_priority(1)
+        .mount(&cdr)
+        .await;
+    let survivor = PersonId::new(&domain, SURVIVOR.0)?;
+    let own = EhrId::new(SURVIVOR.1)?;
+    facade.store().record_ehr(&survivor, &own).await?;
+    let ingested = facade
+        .ingest(facade.client().clone())
+        .with_withdrawals(EhrId::new(EHR_ID)?, vec![container(CONTAINER)])
+        .ingest_bundle(
+            &bundle(&observation()),
+            UnmappedEntries::SkipAndCount,
+            &crate::ingest::numbered("MSG-0002", &[2]),
+        )
+        .await;
+    Ok((cdr, ingested))
+}
+
+#[tokio::test]
+async fn what_changes_after_a_merge_goes_into_the_record_it_stands_in() -> Result<(), Box<dyn Error>>
+{
+    let (cdr, ingested) = withdrawn_since(true).await?;
+    let ingested = ingested.map_err(|refused| failed(&refused))?;
+    assert_eq!(EHR_ID, ingested.ehr_id().as_str());
+    assert_eq!(2, contributions(&cdr).await);
+    Ok(())
+}
+
+#[tokio::test]
+async fn what_stands_in_the_record_of_somebody_else_is_never_changed() -> Result<(), Box<dyn Error>>
+{
+    let (cdr, ingested) = withdrawn_since(false).await?;
+    let refused = ingested.err().ok_or("two persons are two persons")?;
+    assert_eq!(StatusCode::CONFLICT, refused.status());
+    assert_eq!(1, contributions(&cdr).await, "nothing more is committed");
     Ok(())
 }

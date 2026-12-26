@@ -17,7 +17,7 @@ pub(crate) mod hl7v2_laboratory_out;
 mod hl7v2_laboratory_time;
 mod hl7v2_vaccination;
 mod hl7v2_visit;
-mod laboratory;
+pub(crate) mod laboratory;
 mod lane;
 mod refusals;
 mod round_trip;
