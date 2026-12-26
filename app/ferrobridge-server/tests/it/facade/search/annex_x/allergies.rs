@@ -27,6 +27,11 @@ use super::super::super::Harness;
 use super::super::super::call;
 use super::BASE;
 use super::annex_x;
+use super::groups::group_allergy_intolerance;
+use super::groups::group_condition;
+use super::groups::group_immunisation;
+use super::groups::group_medication_use;
+use super::groups::group_procedure;
 use super::groups::subject;
 use super::node_of;
 
@@ -261,79 +266,85 @@ async fn every_note_of_a_reaction_is_kept_in_its_order() -> Result<(), Box<dyn E
 #[tokio::test]
 async fn a_code_that_says_there_is_none_is_refused_and_never_an_entry() -> Result<(), Box<dyn Error>>
 {
-    // IPS ValueSet absent-or-unknown-allergies-uv-ips, and R4 allergyintolerance-code and
-    // condition-code for the SNOMED CT ones.
+    // The IPS code system absent-unknown-uv-ips, and SNOMED CT 716186003 "No known allergy" with
+    // the concepts below it, 160245001, 787480003, 787481004 and 787482006.
     const ABSENT: &str = "http://hl7.org/fhir/uv/ips/CodeSystem/absent-unknown-uv-ips";
     const SNOMED: &str = "http://snomed.info/sct";
     let harness = annex_x().await?;
-    for (kind, profile, system, code) in [
+    for (group, snomed, absent) in [
         (
-            "AllergyIntolerance",
-            "allergyIntolerance-eu-core",
-            SNOMED,
-            "716186003",
+            group_allergy_intolerance(),
+            &[
+                "716186003",
+                "409137002",
+                "428197003",
+                "428607008",
+                "429625007",
+                "716220001",
+                "1003774007",
+            ][..],
+            &[
+                "no-allergy-info",
+                "no-known-allergies",
+                "no-known-medication-allergies",
+                "no-known-environmental-allergies",
+                "no-known-food-allergies",
+            ][..],
         ),
         (
-            "AllergyIntolerance",
-            "allergyIntolerance-eu-core",
-            ABSENT,
-            "no-allergy-info",
+            group_condition(),
+            &["160245001"],
+            &["no-problem-info", "no-known-problems"],
         ),
         (
-            "AllergyIntolerance",
-            "allergyIntolerance-eu-core",
-            ABSENT,
-            "no-known-allergies",
+            group_procedure(),
+            &["787480003"],
+            &["no-procedure-info", "no-known-procedures"],
         ),
         (
-            "AllergyIntolerance",
-            "allergyIntolerance-eu-core",
-            ABSENT,
-            "no-known-medication-allergies",
+            group_medication_use(),
+            &["787481004"],
+            &["no-medication-info", "no-known-medications"],
         ),
         (
-            "AllergyIntolerance",
-            "allergyIntolerance-eu-core",
-            ABSENT,
-            "no-known-environmental-allergies",
-        ),
-        (
-            "AllergyIntolerance",
-            "allergyIntolerance-eu-core",
-            ABSENT,
-            "no-known-food-allergies",
-        ),
-        ("Condition", "condition-eu-core", SNOMED, "160245001"),
-        ("Condition", "condition-eu-core", ABSENT, "no-problem-info"),
-        (
-            "Condition",
-            "condition-eu-core",
-            ABSENT,
-            "no-known-problems",
+            group_immunisation(),
+            &["787482006"],
+            &["no-immunization-info", "no-known-immunizations"],
         ),
     ] {
-        let about = if kind == "Condition" {
-            "subject"
-        } else {
-            "patient"
-        };
-        let mut resource = json!({
-            "resourceType": kind,
-            "meta": { "profile": [format!("{BASE}/{profile}")] },
-            "code": { "coding": [{ "system": system, "code": code, "display": "None" }]}
-        });
-        resource[about] = subject();
-        let body = told(&harness, &resource).await?;
+        let mut resource = group.resource;
+        resource["meta"] = json!({ "profile": [group.profile] });
+        let codes = snomed
+            .iter()
+            .map(|code| (SNOMED, code))
+            .chain(absent.iter().map(|code| (ABSENT, code)));
         assert!(
-            body["issue"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|issue| issue["severity"] == "error"),
-            "{kind} {code}: {body}"
+            !refused(&told(&harness, &resource).await?),
+            "{} as it is",
+            group.name
         );
+        for (system, code) in codes {
+            let none = json!({ "coding": [{ "system": system, "code": code, "display": "None" }]});
+            let place = match group.resource_type {
+                "MedicationStatement" => "/contained/0/code",
+                "Immunization" => "/vaccineCode",
+                _ => "/code",
+            };
+            *resource.pointer_mut(place).ok_or("a code")? = none;
+            let body = told(&harness, &resource).await?;
+            assert!(refused(&body), "{} {code}: {body}", group.name);
+        }
     }
     Ok(())
+}
+
+/// Whether the outcome `body` holds an error.
+fn refused(body: &serde_json::Value) -> bool {
+    body["issue"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|issue| issue["severity"] == "error")
 }
 
 #[tokio::test]

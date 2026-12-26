@@ -52,7 +52,8 @@ mappings:
 
   # NOTE: CKM EVALUATION.adverse_reaction_risk.v2 records "the positive presence of the risk of an
   # adverse reaction". The codes are the IPS value set absent-or-unknown-allergies and SNOMED CT
-  # "No known allergy", which R4 allergyintolerance-code names.
+  # 716186003 "No known allergy" with every concept below it, which R4 allergyintolerance-code
+  # takes by "is-a": drug, insect, environmental, food, animal and latex (release 2026-07-01).
   - name: "substance"
     with:
       fhir: "$resource.code"
@@ -63,6 +64,12 @@ mappings:
       operator: "not of"
       criteria:
         - "716186003"
+        - "409137002"
+        - "428197003"
+        - "428607008"
+        - "429625007"
+        - "716220001"
+        - "1003774007"
         - "no-allergy-info"
         - "no-known-allergies"
         - "no-known-medication-allergies"

@@ -90,10 +90,20 @@ mappings:
                     fhir:
                       - path: "profile"
                         value: "http://hl7.eu/fhir/base/StructureDefinition/medication-eu-core"
+              # NOTE: the IPS code system absent-unknown and SNOMED CT 787481004 say that there is no
+              # medicine, or that nothing is known of one, which is no medicine taken (#3219).
               - name: "medicationCode"
                 with:
                   fhir: "$fhirRoot.code"
                   openehr: "description[at0002]/items[at0070]"
+                fhirCondition:
+                  targetRoot: "$fhirRoot.code"
+                  targetAttribute: "coding.code"
+                  operator: "not of"
+                  criteria:
+                    - "787481004"
+                    - "no-medication-info"
+                    - "no-known-medications"
 
         - name: "effectiveStart"
           with:
