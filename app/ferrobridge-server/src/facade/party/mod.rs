@@ -34,6 +34,7 @@
 )]
 
 pub(crate) mod ehds;
+pub(crate) mod names;
 pub(crate) mod provision;
 pub(crate) mod read;
 mod replaced;

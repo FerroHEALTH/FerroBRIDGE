@@ -17,6 +17,8 @@
 
 use ferrohealth_smart::scope::Permission;
 use fhirconnect::engine::lens::party_ref::NAMESPACE;
+use fhirconnect::engine::outcome::Outcome;
+use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::traverse::error::EngineError;
 use http::HeaderMap;
 use http::StatusCode;
@@ -37,8 +39,10 @@ use crate::facade::Facade;
 use crate::facade::commit::Change;
 use crate::facade::handlers::Body;
 use crate::facade::handlers::read::parse;
+use crate::facade::handlers::write::committed;
 use crate::facade::handlers::write::same_id;
 use crate::facade::ingest::Refused;
+use crate::facade::media;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::party;
@@ -68,11 +72,11 @@ pub(crate) async fn create(
     let creation = commit(call.cx.facade, call.loaded, Change::Creation)?;
     let modification = commit(call.cx.facade, call.loaded, Change::Modification)?;
     let deletion = commit(call.cx.facade, call.loaded, Change::Deleted)?;
-    let first = commit_party(demographic, class, &built, &creation, None).await?;
-    let (built, version) = match relate(
+    let first = commit_party(demographic, class, built.value(), &creation, None).await?;
+    let (party, version) = match relate(
         call.loaded,
         (demographic, class),
-        &built,
+        built.value(),
         &modification,
         &first,
     )
@@ -84,10 +88,9 @@ pub(crate) async fn create(
             return Err(unrelated.into_refusal(resource_type));
         }
     };
-    let written = (&built, &version);
+    let written = (&party, &version, built.warnings());
     respond(
-        call.cx.facade,
-        call.loaded,
+        call,
         resource_type,
         written,
         (&client, person),
@@ -111,21 +114,20 @@ pub(crate) async fn update(
     let latest = accepted(call, (resource_type, id), &opened).await?;
     let (demographic, class) = opened.party()?;
     let uid = &opened.uid;
-    let built = sourced(call.loaded, &built, uid.value())?;
+    let party = sourced(call.loaded, built.value(), uid.value())?;
     let preceding = preceding(call.cx.headers, &latest.version)?;
     let commit = commit(call.cx.facade, call.loaded, Change::Modification)?;
     let version = commit_party(
         demographic,
         class,
-        &built,
+        &party,
         &commit,
         Some((uid.value(), &preceding)),
     )
     .await?;
-    let written = (&built, &version);
+    let written = (&party, &version, built.warnings());
     respond(
-        call.cx.facade,
-        call.loaded,
+        call,
         resource_type,
         written,
         (opened.client(), person),
@@ -205,13 +207,13 @@ async fn prepared(
     client: &crate::cdr::CdrClient,
     (resource_type, id): (&str, Option<&str>),
     body: &[u8],
-) -> Result<(CanonicalParty, Option<PersonId>), Refusal> {
+) -> Result<(Outcome<CanonicalParty>, Option<PersonId>), Refusal> {
     let inbound = parse(body, resource_type)?;
     if let Some(id) = id {
         same_id(&inbound, id)?;
     }
     let built = build(call.cx.facade, call.loaded, inbound.document()).await?;
-    party::unbound(call.cx.facade, resource_type, built.value())?;
+    party::unbound(call.cx.facade, resource_type, built.value().value())?;
     let person = party::provision::pseudonym(
         call.cx.facade,
         (call.cx.access, client),
@@ -227,8 +229,9 @@ async fn build(
     facade: &Facade,
     loaded: &Loaded,
     document: &fhir_types::codec::Value,
-) -> Result<CanonicalParty, Refusal> {
+) -> Result<Outcome<CanonicalParty>, Refusal> {
     party::ehds::typed_identifiers(loaded, document)?;
+    let now = jiff::Timestamp::now();
     facade
         .translator()
         .run(Direction::ToOpenehr, |terminology| {
@@ -236,12 +239,12 @@ async fn build(
                 loaded.program(),
                 loaded.index(),
                 document,
+                &now,
                 terminology,
                 facade.demographics(),
             )
         })
         .await
-        .map(fhirconnect::engine::outcome::Outcome::into_value)
         .map_err(|error| Refusal::from(crate::facade::ingest::refusal::engine_refusal(&error)))
 }
 
@@ -504,15 +507,16 @@ async fn commit_party(
 
 /// Answers a write from the party it sent, under `version`, as `Prefer`
 /// asks (<https://hl7.org/fhir/R4/http.html#return>), once the EHR of
-/// `person`, a `Patient`'s, is provisioned through `client`.
+/// `person`, a `Patient`'s, is provisioned through `client`. An
+/// `OperationOutcome` names each of `losses`.
 async fn respond(
-    facade: &Facade,
-    loaded: &Loaded,
+    call: Call<'_>,
     resource_type: &str,
-    (party, version): (&CanonicalParty, &ObjectVersionId),
+    (party, version, losses): (&CanonicalParty, &ObjectVersionId, &[Warning]),
     (client, person): (&crate::cdr::CdrClient, Option<PersonId>),
     status: StatusCode,
 ) -> Result<axum::response::Response, Refusal> {
+    let facade = call.cx.facade;
     if let Some(person) = person {
         party::provision::provision(facade, client, version, &person).await?;
     }
@@ -520,6 +524,12 @@ async fn respond(
         Header::location(&party::location(facade, resource_type, version)),
         Header::entity_tag(version.version_tree_id().value()),
     ];
-    let resource = party::render(facade.renders(), loaded, party, version).await?;
-    Ok(reply::resource(status, &resource, &headers))
+    match media::Prefer::of(call.cx.headers) {
+        media::Prefer::Minimal => Ok(reply::minimal(status, &headers)),
+        media::Prefer::Outcome => Ok(reply::built(status, &committed(version, losses), &headers)),
+        media::Prefer::Representation => {
+            let resource = party::render(facade.renders(), call.loaded, party, version).await?;
+            Ok(reply::resource(status, &resource, &headers))
+        }
+    }
 }

@@ -9,7 +9,7 @@
   "experimental": false,
   "date": "2026-12-26",
   "publisher": "Cadasto B.V.",
-  "description": "What a name of a person is used for, in the words of the openEHR PERSON definition that holds it, where HumanName.use has no code for it: a professional or business name, or another name. Such a name is not the one in use.",
+  "description": "What a name of a person is used for, in words, where HumanName.use has no code for it: a professional or business name, another name, or a usage in the words of the record. Such a name is not the one in use. Beside the use temp, the words Newborn name say that the temporary name is that of a newborn. Beside any other use, the use wins.",
   "copyright": "Cadasto B.V., under the MIT License or the Apache License 2.0.",
   "fhirVersion": "4.0.1",
   "kind": "complex-type",
@@ -45,7 +45,7 @@
       {
         "id": "Extension.value[x]",
         "path": "Extension.value[x]",
-        "short": "The words of the definition",
+        "short": "The words for the usage",
         "min": 1,
         "type": [
           {

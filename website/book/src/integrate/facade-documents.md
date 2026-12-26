@@ -297,7 +297,7 @@ the reference CDR. These are not kept yet:
 | EHDSDosage | the `dosage` of a `MedicationStatement` | | as its statement |
 | EHDSEndpoint | `Endpoint` | FHIR R4 `Endpoint` | `_id`, `connection-type`, `status`; read-only from the configuration |
 | EHDSPatient | `Patient` | `patient-eu-core` | read, from the reference CDR's patient `PERSON` |
-| EHDSHumanName | the `name` of a `Patient` or `Practitioner` | | as its party |
+| EHDSHumanName | the `name` of a `Patient`, `Practitioner` or `RelatedPerson` | | as its party; [what each name is used for](#the-names-of-a-person) |
 | EHDSAddress | the `address` of a `Patient` | | as its patient |
 | EHDSTelecom | the `telecom` of a `Patient` | | as its patient; the system is the coded name of the electronic `ADDRESS` |
 | EHDSHealthProfessional | `Practitioner` | `practitioner-eu-core` | read, from the reference CDR's healthcare professional `PERSON` |
@@ -316,6 +316,39 @@ the reference CDR. These are not kept yet:
 | EHDSEncounter | `Encounter` | `encounter-eu-hdr` | `patient`, `date` |
 | EHDSLocation | `Location` | `location-eu-core` | `name`; read-only from the encounter's context |
 | (a laboratory report) | `DiagnosticReport` | `DiagnosticReport-eu-lab` | `patient` with `category`, `code` and `date`, `_include=DiagnosticReport:result` (2:3.44.4.1.2.1.4) |
+
+### The names of a person
+
+Each `name` of a `Patient`, `Practitioner` or `RelatedPerson` is stored as a
+name of its own (a `PARTY_IDENTITY`), called by what it is used for:
+
+| Sent | Stored as | Read back as |
+|---|---|---|
+| no `use` | a name with no usage | no `use` |
+| `usual`, `official` | "Reporting name", "Legal name" | the same `use` |
+| `temp` | "Temporary name" | `temp` |
+| `temp` with "Newborn name" in the extension | "Newborn name" | the same pair |
+| `nickname`, `anonymous`, `old`, `maiden` | "Nickname", "Anonymous name", "Old name", "Maiden name" | the same `use` |
+| any `use` with a `period.end` that has passed | "Old name" | `old` |
+| no `use`, with "Professional or business name" or "Other name" in the extension | those words | the extension |
+| no `use`, with other words in the extension | the words sent | the extension |
+
+The extension is `https://ferrobridge.eu/fhir/StructureDefinition/name-usage`, a
+`valueString`. FHIR has no `use` for a professional name or for an other name, so
+a reader has to look at the extension: without it, such a name looks like one
+with nothing said about it. These names come after the names in use, and the
+maiden name is the last.
+
+- Where a name has both, the `use` wins over the extension.
+- Words in the extension that stand for a `use`, such as "Legal name", are
+  refused with a `422` when the name has no `use`.
+- The record has no place for `period`. The day a name ended, the `use` it had
+  until then and an extension that lost to the `use` are named in the answer to
+  `Prefer: return=OperationOutcome`. An end in the future leaves the name as it
+  is, and it stays so until the person is sent again.
+- The record holds the given names as one text. Two given names and one given
+  name with a space in it are stored alike and both come back as two: `"Anna",
+  "Maria"` and `"Anna Maria"` cannot be told apart.
 
 A related person's `patient` is the target of the `PARTY_RELATIONSHIP` its
 `PERSON` holds and its `relationship` the codes in that relationship's

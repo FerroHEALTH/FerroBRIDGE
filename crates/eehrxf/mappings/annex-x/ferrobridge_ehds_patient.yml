@@ -283,7 +283,7 @@ mappings:
             fhir: "$fhirRoot"
             openehr: "name"
           manual:
-            - name: "newborn"
+            - name: "temporary"
               fhir:
                 - path: "use"
                   value: "temp"
@@ -292,6 +292,29 @@ mappings:
                 targetAttribute: "use"
                 operator: "one of"
                 criteria: "temp"
+              openehr:
+                - path: "value"
+                  value: "Temporary name"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttributes:
+                  - "defining_code/code_string"
+                  - "value"
+                operator: "one of"
+                criteria:
+                  - "Temporary name"
+            # A name that is `temp` and a newborn's arrives as the extension alone.
+            - name: "newborn"
+              fhir:
+                - path: "use"
+                  value: "temp"
+                - path: "extension('https://ferrobridge.eu/fhir/StructureDefinition/name-usage').value.as(String)"
+                  value: "Newborn name"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "extension('https://ferrobridge.eu/fhir/StructureDefinition/name-usage').value.as(String)"
+                operator: "one of"
+                criteria: "Newborn name"
               openehr:
                 - path: "defining_code/terminology_id/value"
                   value: "local"
@@ -418,28 +441,28 @@ mappings:
                 criteria:
                   - "at25"
                   - "Other name"
-            # A name with words of its own is never taken for the name in use.
-            - name: "ownWords"
-              unidirectional: "openehr->fhir"
-              fhir:
-                - path: "extension('https://ferrobridge.eu/fhir/StructureDefinition/name-usage').value.as(String)"
-                  value: "Other name"
-              openehrCondition:
-                targetRoot: "$openehrRoot"
-                targetAttributes:
-                  - "defining_code/code_string"
-                  - "value"
-                operator: "not of"
-                criteria:
-                  - "at21"
-                  - "Newborn name"
-                  - "Nickname"
-                  - "Anonymous name"
-                  - "Old name"
-                  - "at22"
-                  - "Professional or business name"
-                  - "at25"
-                  - "Other name"
+        # A name with words of its own keeps them, and is never taken for the name in use.
+        - name: "ownWords"
+          with:
+            fhir: "extension('https://ferrobridge.eu/fhir/StructureDefinition/name-usage').value.as(String)"
+            openehr: "name/value"
+          openehrCondition:
+            targetRoot: "$archetype/identities[id6]"
+            targetAttributes:
+              - "name/defining_code/code_string"
+              - "name/value"
+            operator: "not of"
+            criteria:
+              - "Temporary name"
+              - "at21"
+              - "Newborn name"
+              - "Nickname"
+              - "Anonymous name"
+              - "Old name"
+              - "at22"
+              - "Professional or business name"
+              - "at25"
+              - "Other name"
   - name: "maidenName"
     with:
       fhir: "$resource.name"
