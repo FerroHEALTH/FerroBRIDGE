@@ -174,10 +174,24 @@ mappings:
                   fhir: "timing.as(Period).end"
                   openehr: "items[at0009]"
 
+              # R4 DeviceUseStatement.bodySite holds one site. A site recorded in parts says more than
+              # the simple one, its side among it, so it goes out in its place and the simple one is
+              # named as not read (#3310, our own design).
               - name: "bodySite"
                 with:
                   fhir: "bodySite"
                   openehr: "items[at0012]"
+                openehrCondition:
+                  targetRoot: "$archetype/items[openEHR-EHR-EVALUATION.device_summary.v0]"
+                  targetAttribute: "data[at0001]/items[at0022]/items[openEHR-EHR-CLUSTER.anatomical_location.v1]/items[at0001]"
+                  operator: "empty"
+
+              - name: "structuredBodySite"
+                unidirectional: "openEHR->fhir"
+                with:
+                  fhir: "bodySite"
+                  openehr: "items[openEHR-EHR-CLUSTER.anatomical_location.v1]"
+                mappingCode: "anatomicalLocationToBodySite"
 
               - name: "comment"
                 with:

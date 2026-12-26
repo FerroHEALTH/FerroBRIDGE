@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 
 use super::eps_mapped::{call, composition, run, section, section_entries, summary};
 use super::eps_sections::{APPENDECTOMY, PROCEDURES, PROCEDURES_CODE, procedure};
+use super::problem_status::{SIDES, wrist};
 use super::procedure_steps::{STEPS, at_step, item, without_step};
 use super::support::vendored;
 
@@ -132,5 +133,43 @@ fn the_start_and_the_end_of_an_operation_take_the_place_of_its_step() -> Result<
             None => assert_eq!("2019-06-12T10:00:00Z", procedure["performedDateTime"]),
         }
     }
+    Ok(())
+}
+
+#[test]
+fn an_operation_keeps_the_side_of_its_body_site() -> Result<(), Box<dyn Error>> {
+    let step = ("at0043", "532", "Procedure completed");
+    for side in SIDES {
+        let simple = item("at0063", "Body site", "DV_TEXT", "Arm");
+        let entry = at_step(&procedure(APPENDECTOMY), step, &[simple, wrist(side)])?;
+        let listed = listed(&[entry])?;
+        let [procedure] = listed.as_slice() else {
+            return Err(format!("{} procedures", listed.len()).into());
+        };
+        assert_eq!(
+            json!([{ "text": "Arm" }, { "text": format!("Wrist, {}", side.1) }]),
+            procedure["bodySite"],
+            "{procedure}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn an_operation_on_both_sides_apart_names_each() -> Result<(), Box<dyn Error>> {
+    let entry = at_step(
+        &procedure(APPENDECTOMY),
+        ("at0043", "532", "Procedure completed"),
+        &[wrist(SIDES[0]), wrist(SIDES[1])],
+    )?;
+    let listed = listed(&[entry])?;
+    let [procedure] = listed.as_slice() else {
+        return Err(format!("{} procedures", listed.len()).into());
+    };
+    assert_eq!(
+        json!([{ "text": "Wrist, Left" }, { "text": "Wrist, Right" }]),
+        procedure["bodySite"],
+        "{procedure}"
+    );
     Ok(())
 }
