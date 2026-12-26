@@ -198,7 +198,10 @@ mappings:
       openehr: "$composition/content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]"
     followedBy:
       mappings:
+        # Going in, the report writes its own code with its results. The code of the section has no
+        # node of its own, and written there it made an event beside the report's that nobody sent.
         - name: "sectionCode"
+          unidirectional: "openEHR->fhir"
           with:
             fhir: "code"
             openehr: "data[at0001]/events[at0002]/data[at0003]/items[at0005]"

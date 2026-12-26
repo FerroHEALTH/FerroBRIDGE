@@ -205,6 +205,10 @@ fn how_often(repeat: &TimingRepeat) -> Result<Option<Ports>, MappingCodeError> {
             _ => return Ok(None),
         }
     }
+    // The daily function refuses an empty element, and "once a week" says nothing of a day.
+    if within == TimingRepeat::default() {
+        return Ok(Some(ports));
+    }
     // NOTE: no specification governs this: our own design, a refusal of the daily function
     // says that its archetype has no place for the rhythm, and the words then hold it.
     let Ok(held) = daily::to_openehr(&encode(DIRECTIONS, &within)?) else {

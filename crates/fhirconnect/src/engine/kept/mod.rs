@@ -76,8 +76,9 @@ const ABOUT: [(&str, &[&str]); 16] = [
 /// The values of a modifier whose loss leaves the meaning a missing one has, by
 /// the type that holds it.
 ///
-/// Three definitions state that meaning (`meaningWhenMissing`): a patient is
-/// active, a request is a positive one and a dose is potent. `use` is a
+/// Four definitions state that meaning: a patient is active, a request is a
+/// positive one and a dose is potent. `MedicationRequest.doNotPerform` states
+/// it in its `comment`, the others in `meaningWhenMissing`. `use` is a
 /// modifier "because applications should not mistake a temporary or old name
 /// etc. for a current/permanent one", so a current one is told from no `use`
 /// by its label alone.
@@ -845,8 +846,16 @@ pub(super) mod tests {
                     "{kind}"
                 );
             } else {
+                // R4 4.0.1 says it of MedicationRequest.doNotPerform in the `comment` alone.
+                let commented =
+                    found
+                        .get("comment")
+                        .and_then(Value::as_str)
+                        .is_some_and(|comment| {
+                            comment.contains("is not specified, the request is a positive request")
+                        });
                 assert!(
-                    found.get("meaningWhenMissing").is_some(),
+                    found.get("meaningWhenMissing").is_some() || commented,
                     "{kind}.{element}"
                 );
             }

@@ -214,12 +214,24 @@ fn duration(value: &str) -> Value {
     json!({ "_type": "DV_DURATION", "value": value })
 }
 
+/// Whether `item` is a node of `archetype`.
+///
+/// The data of an ADL 2 template states the archetype by its complete
+/// identifier, `dosage.v2.0.3` for `dosage.v2` (BASE Architecture Overview,
+/// Reconstitutability).
+pub(crate) fn is_of(item: &Value, archetype: &str) -> bool {
+    item.get("archetype_node_id")
+        .and_then(Value::as_str)
+        .and_then(|held| held.strip_prefix(archetype))
+        .is_some_and(|version| version.is_empty() || version.starts_with('.'))
+}
+
 /// The items of the first cluster of `items` whose archetype is `archetype`.
 fn inside<'record>(items: &'record mut Value, archetype: &str) -> Option<&'record mut Value> {
     items
         .as_array_mut()?
         .iter_mut()
-        .find(|item| item.get("archetype_node_id").and_then(Value::as_str) == Some(archetype))?
+        .find(|item| is_of(item, archetype))?
         .get_mut("items")
 }
 

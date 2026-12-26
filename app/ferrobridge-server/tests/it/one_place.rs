@@ -253,12 +253,39 @@ async fn no_new_list_of_a_shipped_set_ends_in_one_value() -> Result<(), Box<dyn 
 }
 
 /// Each place a shipped set gives several openEHR nodes to one resource, which
-/// a composition that holds several cannot be read by.
-const CROWDED: [&str; 0] = [];
+/// a composition that holds several cannot be read by: the engine refuses it
+/// (`EngineError::SeveralForResource`) and never puts two into one.
+///
+/// No medicine is among them: each activity of an order is a resource of its
+/// own (#3210).
+const CROWDED: &[&str] = &[
+    // A report or a measurement of several events, and nothing says which one the resource is.
+    "ferrobridge_ecg_report.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.ecg_result.v1]/data[at0001]/events[at0002] to one resource",
+    "ferrobridge_ehds_diagnostic_report.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] to one resource",
+    "ferrobridge_ehds_observation.context: event gives several /content[openEHR-EHR-OBSERVATION.body_weight.v2]/data[at0002]/events[at0003] to one resource",
+    "ferrobridge_eu_imaging.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.imaging_exam_result.v1]/data[at0001]/events[at0002] to one resource",
+    "ferrobridge_eu_lab_composition.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] to one resource",
+    "ferrobridge_eu_laboratory.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] to one resource",
+    "ferrobridge_hl7v2_laboratory.context: event gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/data[at0001]/events[at0002] to one resource",
+    "ferrobridge_spirometry_report.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.spirometry_result.v2]/data[at0001]/events[at0002] to one resource",
+    // A node its template lets repeat and a sender gives once: a status, the numbers of an order,
+    // the place of a vaccination.
+    "ferrobridge_eu_imaging.context: eventParent.status gives several /content[openEHR-EHR-OBSERVATION.imaging_exam_result.v1]/data[at0001]/events[at0002]/data[at0003]/items[at0072]/value to one resource",
+    "ferrobridge_hl7v2_document.context: notSigned gives several /context/other_context[at0001]/items[at0005]/value to one resource",
+    "ferrobridge_hl7v2_document.context: signed gives several /context/other_context[at0001]/items[at0005]/value to one resource",
+    "ferrobridge_hl7v2_laboratory.context: event.status gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/data[at0001]/events[at0002]/data[at0003]/items[at0073]/value to one resource",
+    "ferrobridge_hl7v2_laboratory.context: orderNumbers gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/protocol[at0004]/items[at0094] to one resource",
+    "ferrobridge_hl7v2_laboratory.context: status gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0005]/value to one resource",
+    "ferrobridge_hl7v2_laboratory_result.context: status gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0005]/value to one resource",
+    "ferrobridge_hl7v2_vaccination.context: place.organisation gives several /content[openEHR-EHR-ACTION.medication.v1]/protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1] to one resource",
+];
 
 /// Each place a shipped set lets a list end in one value, and what becomes of a
 /// second one there.
 const KNOWN: &[&str] = &[
+    // An extension of one url: a condition takes that one, and any other is named as left out.
+    "ferrobridge_eu_mpd_request.context: order.overallDirections takes MedicationRequest.extension into /content[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]/items[at0009]/value (one is chosen by a condition)",
+    "ferrobridge_eu_mpd_request.context: order.overallDirections.overallDirectionsValue takes MedicationRequest.extension into /content[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]/items[at0009]/value",
     // A code of one named system: a condition takes that coding, and one of another system writes
     // nothing.
     "ferrobridge_ehds_allergy_intolerance.context: activeInactive.activeInactiveAllergies takes AllergyIntolerance.clinicalStatus.coding into /content[openEHR-EHR-SECTION.adhoc.v1,'Allergies and intolerances']/items[openEHR-EHR-EVALUATION.adverse_reaction_risk.v2]/data[at0001]/items[at0130]/value",

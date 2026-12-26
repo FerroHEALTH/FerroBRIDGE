@@ -215,6 +215,22 @@ pub(crate) async fn render(
     )
 }
 
+/// Whether the entry `composition` is narrowed to gives several resources, such
+/// as the medicines of one order.
+///
+/// # Errors
+///
+/// The refusal of a template that cannot answer for the entry.
+pub(crate) fn gives_several(
+    program: &Program,
+    index: &WebTemplateIndex,
+    composition: &CanonicalComposition,
+) -> Result<bool, Refused> {
+    split_into(program, index, composition)
+        .map(|count| count > 1)
+        .map_err(|error| Refused::of_answer(&status::of_outbound_refusal(&error)))
+}
+
 /// Returns the id the run gave `body`, the entry's own resource, when the entry
 /// `composition` is narrowed to gives several, and `None` when it gives one.
 ///
@@ -228,11 +244,10 @@ fn part_id(
     composition: &CanonicalComposition,
     body: &Object,
 ) -> Result<Option<FhirResourceId>, Refused> {
-    let several = split_into(program, index, composition)
-        .map_err(|error| Refused::of_answer(&status::of_outbound_refusal(&error)))?;
+    let several = gives_several(program, index, composition)?;
     body.get("id")
         .and_then(Value::as_str)
-        .filter(|_| several > 1)
+        .filter(|_| several)
         .map(|id| created_id(id, program.resource().as_str()))
         .transpose()
 }
@@ -344,7 +359,15 @@ pub(crate) async fn render_units(
 /// Runs the outbound mapping of `composition` and returns its own resource,
 /// decorated with its identity and profile, with the id it answers under, and
 /// the resources it created.
-async fn produce_own(
+///
+/// Of an entry that gives several resources that is the first, under the id made
+/// of what it holds. A write answers with it, since what is committed is never
+/// answered as not found.
+///
+/// # Errors
+///
+/// The refusals of [`render`], less its `404`.
+pub(crate) async fn produce_own(
     program: &Program,
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,

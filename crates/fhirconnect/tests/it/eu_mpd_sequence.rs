@@ -25,6 +25,7 @@ use crate::eu_mpd_timing::Way;
 use crate::eu_mpd_timing::dosages_of;
 use crate::eu_mpd_timing::dosed;
 use crate::eu_mpd_timing::element;
+use crate::eu_mpd_timing::is_of;
 use crate::eu_mpd_timing::prescription;
 
 /// A direction: its number, and the number of each of its dosages.
@@ -54,7 +55,7 @@ fn items_of(cluster: &mut Value) -> Result<&mut Vec<Value>, &'static str> {
 fn taken(items: &mut Vec<Value>, archetype: &str) -> Result<Value, String> {
     items
         .iter()
-        .position(|item| item["archetype_node_id"] == archetype)
+        .position(|item| is_of(item, archetype))
         .map(|at| items.remove(at))
         .ok_or_else(|| format!("no {archetype}"))
 }

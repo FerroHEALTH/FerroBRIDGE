@@ -45,7 +45,8 @@ mappings:
             targetRoot: "$archetype"
             targetAttribute: "items[at0144]"
             operator: "type"
-            criteria: "DV_INTERVAL<DV_QUANTITY>"
+            # The class as the data states it (ITS-JSON `_type`), which names no parameter.
+            criteria: "DV_INTERVAL"
 
         - name: "rateQuantity"
           with:

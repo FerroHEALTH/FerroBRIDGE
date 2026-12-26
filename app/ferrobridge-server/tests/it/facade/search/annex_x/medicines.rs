@@ -43,6 +43,28 @@ const TRIPLE: [(&str, &str); 3] = [
     ("Clarithromycin", "500 mg twice a day"),
 ];
 
+/// Returns the pointer to the order `value` holds, which stands in a section of
+/// the patient summary.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn order_at(value: &serde_json::Value) -> Option<String> {
+    if value["_type"] == "INSTRUCTION" {
+        return Some(String::new());
+    }
+    match value {
+        serde_json::Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .find_map(|(at, item)| Some(format!("/{at}{}", order_at(item)?))),
+        serde_json::Value::Object(members) => members
+            .iter()
+            .find_map(|(name, held)| Some(format!("/{name}{}", order_at(held)?))),
+        _ => None,
+    }
+}
+
 /// Makes the one activity of `order` three, each a medicine of [`TRIPLE`].
 #[expect(
     clippy::disallowed_types,
@@ -75,13 +97,8 @@ async fn each_medicine_of_an_order_is_found_and_read_with_its_own_dose()
     let group = group_named("EHDSMedicationUse")?;
     let harness = annex_x().await?;
     let mut composition = composition_of(&harness, &group);
-    let order = composition["content"]
-        .as_array_mut()
-        .into_iter()
-        .flatten()
-        .find(|entry| entry["_type"] == "INSTRUCTION")
-        .ok_or("the composition holds the order")?;
-    tripled(order)?;
+    let at = order_at(&composition).ok_or("the composition holds the order")?;
+    tripled(composition.pointer_mut(&at).ok_or("the order")?)?;
     mount_rows(&harness.cdr, &[entry_row(&composition, group.archetype)?]).await;
     mount_read(&harness.cdr, VERSION_ONE, &composition).await;
 
@@ -219,13 +236,7 @@ async fn an_id_never_comes_to_mean_another_medicine() -> Result<(), Box<dyn Erro
     let group = group_named("EHDSMedicationUse")?;
     let harness = annex_x().await?;
     let single = composition_of(&harness, &group);
-    let order = |composition: &serde_json::Value| -> Option<usize> {
-        composition["content"]
-            .as_array()?
-            .iter()
-            .position(|entry| entry["_type"] == "INSTRUCTION")
-    };
-    let at = order(&single).ok_or("the composition holds the order")?;
+    let at = order_at(&single).ok_or("the composition holds the order")?;
 
     // An order of one medicine answers under the id of its entry.
     let now = Now::default();
@@ -238,7 +249,7 @@ async fn an_id_never_comes_to_mean_another_medicine() -> Result<(), Box<dyn Erro
         .ok_or("the one medicine")?;
 
     let mut three = single.clone();
-    tripled(&mut three["content"][at])?;
+    tripled(three.pointer_mut(&at).ok_or("the order")?)?;
     now.is(group.archetype, &three)?;
     let before = ids(&harness).await?;
     assert_eq!(3, before.len(), "{before:?}");
@@ -253,8 +264,9 @@ async fn an_id_never_comes_to_mean_another_medicine() -> Result<(), Box<dyn Erro
 
     // A new version without the first medicine, and with another dose of the third.
     let mut two = three.clone();
-    let activities = two["content"][at]["activities"]
-        .as_array_mut()
+    let activities = two
+        .pointer_mut(&format!("{at}/activities"))
+        .and_then(serde_json::Value::as_array_mut)
         .ok_or("the order holds its medicines")?;
     activities.remove(0);
     for item in activities[1]["description"]["items"]

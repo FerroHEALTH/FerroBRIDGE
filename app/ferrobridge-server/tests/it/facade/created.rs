@@ -6,9 +6,7 @@
 
 use axum::body::Body;
 use ferrobridge_server::identity::FhirResourceId;
-use ferrobridge_server::identity::derive;
 use ferrobridge_server::identity::store::Store;
-use fhirconnect::engine::seam::identity::IdentityRequest;
 use http::Request;
 use http::StatusCode;
 use http::header;
@@ -272,28 +270,28 @@ async fn a_further_split_occurrence_answers_a_read_of_its_own() -> Result<(), Bo
     let parent = create(&harness, &resource, &composition).await?;
     assert_eq!(Some("Left knee"), parent["bodySite"][0]["text"].as_str());
     assert!(parent.get("contained").is_none(), "{parent}");
-    let parent_id = FhirResourceId::new(parent["id"].as_str().ok_or("the parent has an id")?)?;
-    let binding = harness
-        .store
-        .binding_of("Condition", &parent_id)
-        .await?
-        .ok_or("the parent is bound")?;
-    let request = IdentityRequest::new("Condition", "Condition", "ferrobridge_created_split")
-        .with_occurrence(vec![2]);
-    let id = derive::created_id(&binding, &request);
-    let (status, body) = call(
-        harness.app(),
-        Request::get(format!("/fhir/Condition/{id}")).body(Body::empty())?,
-    )
-    .await?;
-    assert_eq!(StatusCode::OK, status, "{body}");
-    assert_eq!(Some(id.as_str()), body["id"].as_str());
-    assert_eq!(Some("Right knee"), body["bodySite"][0]["text"].as_str());
-    assert_eq!(
-        Some("Synthetic problem one"),
-        body["code"]["text"].as_str(),
-        "the content outside the split reaches the created resource"
-    );
+    // Each has an id made of what it holds (#3210), so the id the create answers names the
+    // resource it answers with, and never the other one.
+    let ids = split_ids(&composition, VERSION_ONE).await?;
+    let [ref first, ref second] = *ids.as_slice() else {
+        return Err(Box::from("two Conditions"));
+    };
+    assert_eq!(Some(first.as_str()), parent["id"].as_str());
+    for (id, site) in [(first, "Left knee"), (second, "Right knee")] {
+        let (status, body) = call(
+            harness.app(),
+            Request::get(format!("/fhir/Condition/{id}")).body(Body::empty())?,
+        )
+        .await?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+        assert_eq!(Some(id.as_str()), body["id"].as_str());
+        assert_eq!(Some(site), body["bodySite"][0]["text"].as_str());
+        assert_eq!(
+            Some("Synthetic problem one"),
+            body["code"]["text"].as_str(),
+            "the content outside the split reaches the created resource"
+        );
+    }
     Ok(())
 }
 
@@ -304,16 +302,11 @@ async fn an_update_of_a_created_resource_is_refused() -> Result<(), Box<dyn Erro
     let harness = harness_over(CREATED, settings()).await;
     let resource = with_sites(&["Left knee", "Right knee"]);
     let composition = composition_under(&harness, "ferrobridge_created_split.context", &resource);
-    let parent = create(&harness, &resource, &composition).await?;
-    let parent_id = FhirResourceId::new(parent["id"].as_str().ok_or("the parent has an id")?)?;
-    let binding = harness
-        .store
-        .binding_of("Condition", &parent_id)
+    create(&harness, &resource, &composition).await?;
+    let id = split_ids(&composition, VERSION_ONE)
         .await?
-        .ok_or("the parent is bound")?;
-    let request = IdentityRequest::new("Condition", "Condition", "ferrobridge_created_split")
-        .with_occurrence(vec![2]);
-    let id = derive::created_id(&binding, &request);
+        .pop()
+        .ok_or("the second Condition")?;
     let mut revised = with_sites(&["Right knee"]);
     revised["id"] = serde_json::json!(id.as_str());
     let (status, body) = call(
@@ -428,15 +421,32 @@ async fn a_further_split_occurrence_takes_one_id_on_the_facade_and_on_tofhir()
     let resource = with_sites(&["Left knee", "Right knee"]);
     let composition = composition_under(&harness, "ferrobridge_created_split.context", &resource);
     let parent = create(&harness, &resource, &composition).await?;
-    let parent_id = FhirResourceId::new(parent["id"].as_str().ok_or("the parent has an id")?)?;
-    let binding = harness
-        .store
-        .binding_of("Condition", &parent_id)
-        .await?
-        .ok_or("the parent is bound")?;
-    let request = IdentityRequest::new("Condition", "Condition", "ferrobridge_created_split")
-        .with_occurrence(vec![2]);
-    let created = derive::created_id(&binding, &request);
+    let ids = split_ids(&composition, VERSION_ONE).await?;
+    let [ref first, ref second] = *ids.as_slice() else {
+        return Err(Box::from("two Conditions"));
+    };
+    assert_eq!(Some(first.as_str()), parent["id"].as_str());
+    let second = FhirResourceId::new(second)?;
+    let bound = harness.store.binding_of("Condition", &second).await?;
+    assert!(bound.is_some(), "the facade bound the id of $tofhir");
+    let next = VERSION_ONE.replace("::1", "::2");
+    assert_eq!(
+        ids,
+        split_ids(&composition, &next).await?,
+        "a new version keeps both"
+    );
+    Ok(())
+}
+
+/// Returns the id `$tofhir` gives each Condition of `composition`, in order.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn split_ids(
+    composition: &serde_json::Value,
+    version: &str,
+) -> Result<Vec<String>, Box<dyn Error>> {
     let answer = super::tofhir::tofhir_with(
         CREATED,
         &[
@@ -444,16 +454,8 @@ async fn a_further_split_occurrence_takes_one_id_on_the_facade_and_on_tofhir()
             "ferrobridge_created_split.yml",
         ],
         ferrobridge_testkit::fixtures::DIAGNOSE_OPT,
-        &at_version(&composition, VERSION_ONE),
+        &at_version(composition, version),
     )
     .await?;
-    assert_eq!(
-        vec![
-            String::from(parent_id.as_str()),
-            String::from(created.as_str())
-        ],
-        super::tofhir::ids_of_type(&answer, "Condition"),
-        "{answer}"
-    );
-    Ok(())
+    Ok(super::tofhir::ids_of_type(&answer, "Condition"))
 }
