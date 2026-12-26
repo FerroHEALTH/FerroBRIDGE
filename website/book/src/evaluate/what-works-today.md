@@ -76,8 +76,16 @@ them. Three things stand between them and a first result
   sent with several names could be stored with the given name of one and the
   family name of another: "Anna Müller" with the maiden name "Schmidt" became
   "Anna Schmidt". The next release keeps each name on its own, with what
-  it is used for
-  ([#3251](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3251)). Compare every person the source holds more than one `name` for.
+  it is used for ([#3251](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3251)).
+  Compare every person the source holds more than one `name` for.
+- **Parts of two imaging studies can stand as one.** From v0.0.22 up to v0.0.43,
+  a report with several `imagingStudy` entries could be stored with the Study
+  Instance UID of one study and the description or start of another, and from
+  v0.0.24 one with several `performer` organisations with the name of one and
+  the identifier of another. The record holds one of each, so the next release
+  refuses such a write
+  ([#3333](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3333)). Compare
+  every `DiagnosticReport` the source holds with more than one of either.
 
 ### Find an entry made of two dosages
 

@@ -8,10 +8,7 @@
 //! `medication_order.v3` occurs 0..*), so it does not say which dosage it is of.
 //! No specification governs the refusal: our own design.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the tests' fixtures are JSON"
-)]
+#![expect(clippy::disallowed_types, reason = "the tests' fixtures are JSON")]
 
 use std::error::Error;
 
