@@ -472,7 +472,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             }
             found = deeper;
         }
-        found.retain(|positions| !self.others.holds(input.node().flat_id(), positions));
+        found.retain(|positions| !self.others.holds(target.node().flat_id(), positions));
         Ok(found)
     }
 
