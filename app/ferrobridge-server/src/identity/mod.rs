@@ -29,6 +29,7 @@ pub mod forget;
 pub mod message;
 pub mod placed;
 pub mod record;
+pub mod result;
 pub mod state;
 pub mod store;
 pub mod subject;

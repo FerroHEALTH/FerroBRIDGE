@@ -24,7 +24,7 @@ use core::fmt;
 use fhir_types::codec::Value;
 use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
 
-use crate::engine::arrival::Arrival;
+use crate::engine::arrival::{Arrival, Reached};
 use crate::engine::lens::Fallback;
 use crate::engine::lens::term_mapping::Cause;
 use crate::engine::lens::term_mapping::Withheld;
@@ -44,21 +44,14 @@ pub struct Outcome<T> {
     subject: Vec<SubjectIdentifier>,
     reads: Vec<Location>,
     arrived: Vec<Arrival>,
+    reached: Vec<Reached>,
 }
 
 impl<T> Outcome<T> {
     /// Wraps a produced value that took no declared loss.
     #[must_use]
     pub const fn clean(value: T) -> Self {
-        Self {
-            value,
-            warnings: Vec::new(),
-            created: Vec::new(),
-            consumed: Vec::new(),
-            subject: Vec::new(),
-            reads: Vec::new(),
-            arrived: Vec::new(),
-        }
+        Self::new(value, Vec::new())
     }
 
     /// Wraps a produced value with the losses the run declared.
@@ -72,6 +65,7 @@ impl<T> Outcome<T> {
             subject: Vec::new(),
             reads: Vec::new(),
             arrived: Vec::new(),
+            reached: Vec::new(),
         }
     }
 
@@ -135,6 +129,24 @@ impl<T> Outcome<T> {
     #[must_use]
     pub fn arrived(&self) -> &[Arrival] {
         &self.arrived
+    }
+
+    /// Returns this outcome with where the referenced resources stand.
+    #[must_use]
+    pub fn with_reached(mut self, reached: Vec<Reached>) -> Self {
+        self.reached = reached;
+        self
+    }
+
+    /// Returns each resource the run reached through a reference and wrote into
+    /// a repeating node that holds nothing else, in the order it entered them.
+    ///
+    /// One whose node also holds a value of the resource that refers to it, or
+    /// that shares its node with another, is left out: its node is not its own.
+    /// Empty going out of openEHR.
+    #[must_use]
+    pub fn reached(&self) -> &[Reached] {
+        &self.reached
     }
 
     /// Returns the identifiers the run offered as the subject reference of
@@ -204,6 +216,7 @@ impl<T> Outcome<T> {
             subject: self.subject,
             reads: self.reads,
             arrived: self.arrived,
+            reached: self.reached,
         }
     }
 }

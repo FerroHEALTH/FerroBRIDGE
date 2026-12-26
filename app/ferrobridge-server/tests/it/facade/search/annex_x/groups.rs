@@ -424,7 +424,29 @@ pub(super) fn group_advance_directive() -> Group {
             "scope": { "coding": [{
                 "system": "http://terminology.hl7.org/CodeSystem/consentscope", "code": "adr"
             }]},
-            "category": [{ "coding": [{ "system": "http://loinc.org", "code": "42348-3" }]}],
+            "extension": [
+                {
+                    "url": "https://ferrobridge.eu/fhir/StructureDefinition/advance-directive-description",
+                    "valueString": "Do not resuscitate"
+                },
+                {
+                    "url": "http://hl7.eu/fhir/StructureDefinition/consent-relatedCondition",
+                    "valueReference": { "display": "Only when terminally ill" }
+                },
+                {
+                    "url": "http://hl7.org/fhir/StructureDefinition/note",
+                    "valueAnnotation": { "text": "Discussed with the family" }
+                },
+                {
+                    "url": "https://ferrobridge.eu/fhir/StructureDefinition/advance-directive-location",
+                    "valueString": "With the general practitioner"
+                }
+            ],
+            "category": [
+                { "coding": [{ "system": "http://loinc.org", "code": "42348-3" }]},
+                { "text": "Resuscitation directive" }
+            ],
+            "policyRule": { "coding": [{ "display": "The law on medical treatment" }] },
             "patient": subject(),
             "dateTime": "2026-02-01T10:00:00Z",
             "sourceAttachment": {

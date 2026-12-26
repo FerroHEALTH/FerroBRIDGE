@@ -50,11 +50,13 @@ use super::Revision;
 use super::Scope;
 use super::UnmappedEntries;
 use super::Update;
+use super::binding::canonical_of;
 use super::binding::resource_source;
 use super::binding::strict_read;
 use super::claim::claim_keys;
 use super::claim::contended_entries;
 use super::entries::Minted;
+use super::nodes;
 use super::reconcile::one_contribution;
 use super::refusal::cdr_refusal;
 use super::refusal::ehr_refusal;
@@ -63,13 +65,16 @@ use super::refusal::store_refusal;
 use super::refusal::stored_identifier;
 use super::single::splice;
 use super::single::writing_under;
+use super::standing::compared;
 use super::withdrawal::aggregate;
 
-/// Returns the change a version that follows `preceding` makes: a creation
-/// when it follows nothing, a modification otherwise.
-const fn change_of(preceding: Option<&ObjectVersionId>) -> commit::Change {
+/// Returns the change the version of `entry` that follows `preceding` makes: a
+/// creation when it follows nothing, an amendment when it corrects a final
+/// result, a modification otherwise.
+const fn change_of(entry: &Mapped, preceding: Option<&ObjectVersionId>) -> commit::Change {
     match preceding {
         None => commit::Change::Creation,
+        Some(_) if entry.corrects => commit::Change::Amendment,
         Some(_) => commit::Change::Modification,
     }
 }
@@ -158,9 +163,9 @@ fn distinct(mapped: &[Mapped], sources: &[Option<SourceVersion>]) -> Result<(), 
 /// Returns the subject of the mapped `entries` and the source key of each, once
 /// a commit may follow.
 ///
-/// Every check of what mapped stands here, so a trial refuses what a delivery
-/// refuses, in the same words. The entries at `passed` are the ones the
-/// face stores itself.
+/// The `results` are the entries of the Bundle and the places of those settled
+/// already. Every check of what mapped stands here, so a trial refuses what a
+/// delivery refuses, in the same words.
 ///
 /// # Errors
 ///
@@ -170,10 +175,10 @@ fn distinct(mapped: &[Mapped], sources: &[Option<SourceVersion>]) -> Result<(), 
 pub(super) fn committable<P>(
     partition: &mut Partition<P>,
     provenance: &Provenance,
-    (entries, passed): (&[Value], &BTreeSet<usize>),
+    results: (&[Value], &BTreeSet<usize>),
 ) -> Result<(P, Vec<Option<SourceVersion>>), Refused> {
     let subject = partition.one_subject()?;
-    super::results::kept(provenance, (entries, passed), &partition.mapped)?;
+    super::results::kept(provenance, results, &partition.mapped)?;
     super::meaning::all_kept(&partition.mapped)?;
     let sources = sources_of(&partition.mapped, provenance);
     distinct(&partition.mapped, &sources)?;
@@ -245,6 +250,7 @@ pub(super) fn outcomes(partition: Partition, placed: Vec<Placed>) -> Vec<EntryOu
                 version: place.version,
                 change: place.change,
                 losses,
+                nodes: entry.nodes.clone(),
             })
         })
         .collect();
@@ -339,6 +345,7 @@ impl Ingest<'_> {
             .map_entries(entries, unmapped, provenance, &Minted)
             .await;
         let (subject, sources) = committable(&mut partition, provenance, (entries, &self.matched))?;
+        nodes::mark_each(self.store, provenance, entries, &mut partition.mapped)?;
         let subject = &subject;
         let _claim = self
             .claims
@@ -389,8 +396,8 @@ impl Ingest<'_> {
             .place(&partition.mapped, (&sources, &targets), &ehr_id, versions)
             .await?;
         self.forget_withdrawn(&withdrawn).await?;
-        for (place, prior) in placed.iter_mut().zip(&preceding) {
-            place.change = Some(change_of(prior.as_ref()));
+        for ((place, prior), entry) in placed.iter_mut().zip(&preceding).zip(&partition.mapped) {
+            place.change = Some(change_of(entry, prior.as_ref()));
         }
         Ok(Ingested {
             ehr_id,
@@ -480,7 +487,12 @@ impl Ingest<'_> {
     /// Refuses the message `key` names when its sender used the number for a
     /// message the map consumed. The caller read none of this message's own
     /// entries there, so the one that stands is another.
-    async fn unused_number(&self, key: &MessageKey) -> Result<(), Refused> {
+    ///
+    /// # Errors
+    ///
+    /// Returns that refusal, a `409` with [`Cause::NumberReused`], and the one
+    /// of a map that cannot be read.
+    pub async fn unused_number(&self, key: &MessageKey) -> Result<(), Refused> {
         let held = self
             .store
             .consumed_versions(&key.entry(0))
@@ -564,8 +576,27 @@ impl Ingest<'_> {
             if rooted.program().inbound_place() != entry.program.program().inbound_place() {
                 self.rebuild(entry, rooted, provenance).await?;
             }
-            let spliced = splice(&entry.program, &entry.built, &revision)?;
-            *entry.composition = strict_read(&spliced)?;
+            let correction = self.corrections.get(&entry.position);
+            entry.corrects = correction.is_some_and(|correction| correction.corrects);
+            let spliced = match correction.and_then(|correction| correction.part.as_ref()) {
+                Some(part) => {
+                    let standing = canonical_of(&standing, &entry.built)?;
+                    nodes::corrected(&standing, entry, part)?
+                }
+                None => splice(&entry.program, &entry.built, &revision)?,
+            };
+            let changed = strict_read(&spliced)?;
+            if correction.is_some() {
+                let written = |composition| canonical_of(composition, &entry.built);
+                let (before, after) = (written(&standing)?, written(&changed)?);
+                let said = written(&entry.composition)?;
+                entry.compared = Some(compared(
+                    (before.value(), after.value()),
+                    said.value(),
+                    &entry.instant,
+                ));
+            }
+            *entry.composition = changed;
             entry.built = spliced;
             preceding.push(Some(latest));
         }
@@ -601,14 +632,19 @@ impl Ingest<'_> {
                 lifecycle_state: commit::lifecycle_state(VersionLifecycleState::Complete),
                 attestations: None,
                 data: Some(Versionable::Composition(entry.composition.as_ref().clone())),
-                commit_audit: commit::audit(change_of(prior.as_ref()), system_id, &self.committer),
+                commit_audit: commit::audit(
+                    change_of(entry, prior.as_ref()),
+                    system_id,
+                    &self.committer,
+                ),
                 additional_properties: BTreeMap::new(),
             })
             .chain(withdrawn.iter().map(|version| self.deletion(version)))
             .collect();
-        let changes: Vec<commit::Change> = preceding
+        let changes: Vec<commit::Change> = mapped
             .iter()
-            .map(|prior| change_of(prior.as_ref()))
+            .zip(preceding)
+            .map(|(entry, prior)| change_of(entry, prior.as_ref()))
             .chain(withdrawn.iter().map(|_| commit::Change::Deleted))
             .collect();
         let change = aggregate(&changes);

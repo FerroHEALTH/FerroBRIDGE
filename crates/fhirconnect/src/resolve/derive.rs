@@ -69,7 +69,9 @@ pub const PAIRS: &[(&str, &[&str])] = &[
     ("DV_ORDINAL", &["CodeableConcept"]),
     ("DV_TIME", &["time"]),
     ("DV_DURATION", &["Duration"]),
-    ("DV_URI", &["url"]),
+    // NOTE: DV_URI.adoc names url alone, which R4 datatypes.html#primitive derives from uri; no
+    // specification governs the wider pair: our own design.
+    ("DV_URI", &["url", "uri"]),
     ("DV_MULTIMEDIA", &["Attachment"]),
     ("DV_PARSABLE", &["Attachment"]),
     ("DV_BOOLEAN", &["boolean"]),

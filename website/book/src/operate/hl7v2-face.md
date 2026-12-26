@@ -330,7 +330,7 @@ A visit is one composition in the record, however many messages tell of it. The
 bridge finds it again by the visit number (PV1-19), and each later message writes
 a new version of it. The shipped set
 [`hl7v2-visit`](../evaluate/hl7v2-visit-mapping.md) does this, and it runs when
-`[mappings]` names nothing ([what a site needs](#what-a-site-needs-before-a-result-is-stored)).
+`[mappings]` names nothing ([what a site needs](#what-a-site-needs-before-a-message-is-stored)).
 A sender that names `profiles` of its own names this one as well to keep its visits:
 
 ```json
@@ -633,7 +633,7 @@ The structure corrections built into the bridge:
 | `segment-msh-to-messageheader` | override | With both MSH-3 and MSH-24 valued, MSH-3 names the source and MSH-24 gives its endpoint; with one of them empty, the other runs as the guide writes it (#311) |
 | `segment-orc-to-diagnosticreport` | override | Writes ORC-2 into `basedOn.identifier` (R4 `Reference.identifier`), where the guide writes `basedOn(ServiceRequest)` with no map to fill it (#336) |
 | `segment-obr-to-diagnosticreport` | override | Runs the rows of OBR-2 and OBR-3 when the ORC of the same order does not value the number (HL7 v2.5.1 §4.5.3.3). The guide gates them on a narrative condition, which no machine evaluates, so a report without an ORC had no order number (#3052) |
-| `segment-obx-to-observation`, `segment-obx-component-to-observation` | override | Run the row of an OBX-5 of type `ST`, `FT` or `TX` into `valueString`. The guide puts a remark on markup beside its condition as a narrative condition, which no machine evaluates, so a result sent as text had no value (#3050). Write OBX-19 into `effectiveDateTime` when neither OBX-14 nor OBR-7 is valued, so that a result of an analyser has a time (#3054) |
+| `segment-obx-to-observation`, `segment-obx-component-to-observation` | override | Run the row of an OBX-5 of type `ST`, `FT` or `TX` into `valueString`. The guide puts a remark on markup beside its condition as a narrative condition, which no machine evaluates, so a result sent as text had no value (#3050). Write OBX-19 into `effectiveDateTime` when neither OBX-14 nor OBR-7 is valued, so that a result of an analyser has a time (#3054). Write the url of the extension that holds OBX-19, which the guide gives as a remark, so that the time of the analysis is stored (#3073) |
 | `segment-rxa-to-immunization` | override | Writes `not-done` whenever RXA-18 holds a refusal reason, where the guide writes `completed` when RXA-20 is empty; marks a dose administered in part with `isSubpotent`, where the guide makes it a whole dose; and maps RXA-9, for which the guide has no row ([vaccinations](#vaccinations), #3088) |
 | `segment-sch-to-appointment` | override | Writes SCH-26 and SCH-27 into `basedOn[1].identifier` and `basedOn[2].identifier` for the same reason (#336) |
 | `segment-pid-to-appointment` | override | Writes PID-2, PID-3 and PID-4 into the identifier of the Appointment's patient references, so the message keeps one Patient where the guide's `(Patient)` rows would create one per row (#336) |
@@ -709,6 +709,7 @@ ERR-3 and the text in ERR-8.
 | The same message was committed before ([a repeated message](#a-repeated-message)) | `AA` | none, and nothing is committed again |
 | The sender used the MSH-10 of a committed message for another one | `AE` | `205` at MSH^1^10, and nothing is committed |
 | A result that withdraws an earlier one: OBX-11 `D` (deleted) or `W` (posted as wrong) | `AE` | `207` at the first such OBX-11, and nothing is committed |
+| A correction that cannot be made, or a final result sent again with another value and without `C` | `AE` | `207` at OBX-11, or `101` at OBR-3 when the order has no number, and nothing is committed |
 | A document message (MDM) of another event than T02, a new document with its content ([documents](../evaluate/hl7v2-document-mapping.md#which-messages-it-takes)) | `AR` | `201` at MSH^1^9, and nothing is committed |
 | One test in two groups of results that belong together (OBX-4, OBR-26) | `AE` | `207` at the first such OBX-4 or OBR-26, and nothing is committed |
 | A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) with no R4 code, such as `R` | `AE` | `207` at each OBX-5, and nothing is committed |
@@ -884,24 +885,74 @@ components, such a message is refused and nothing of it is stored.
 
 ### Corrected and withdrawn results
 
-HL7 v2 corrects a result by sending it again (HL7 v2.5.1 §7.4.2.11, OBX-11).
-The face does not find the result it stored before, so a person has to act on
-each of these (#3073):
+HL7 v2 corrects a result by sending it again (HL7 v2.5.1 §7.4.2.11, OBX-11). The
+bridge finds the result it stored by four things of the message: the filler order
+number (OBR-3) with who gave it, the test that was ordered (OBR-4), the result's own
+test and sub-ID (OBX-3, OBX-4), and the device that measured it when it names one
+(OBX-18). A number without an assigning authority is the sender's own (MSH-3 and
+MSH-4). It changes nothing in the record of another patient than the message names.
+It keeps digests of all of these, never the number or a
+value. No specification says how a receiver finds a result again: this is our own
+design.
 
-- **A corrected result (`C`)** carries the value that replaces the earlier one.
-  It is stored, as corrected, in a composition of its own, and the result it
-  replaces stays in the record beside it. A site whose senders
-  send `C` needs a procedure: find the earlier result in the patient's record
-  and correct it in the CDR.
-- **A withdrawn result (`D` or `W`)** says that a result sent before is to be
-  deleted or is wrong, for example because it was sent for the wrong patient. It
-  is answered `AE`, nothing of the message is stored, and the failures queue
-  lists it as `result-withdrawn`. The record still holds the earlier result, so
-  correct it by hand. A new result in the same message is not stored either: the
-  sender sends it on its own.
+| What arrives | What the bridge does |
+|---|---|
+| `C` or `A`: a correction | The result takes the place of the one it corrects, in a new version of the report with the change type amendment |
+| `F` after a result that was not final (`P`, `R`, `S`, `I`) or could not be obtained (`X`) | The result takes its place, in a new version |
+| A result that says what the record holds already, or less | Nothing is stored, and the message is answered `AA`. A comment that stands stays |
+| `F` after `F` with the same value and something new beside it, such as a first comment or another time of analysis | It is taken in, in a new version |
+| `F` after `F` with the same value and another comment, reference range, flag or method | `AE`: these change what a reader makes of the value, so they take a correction |
+| `F` from a second device (OBX-18) with the same value | A report of its own: two devices that agree are two results |
+| `F` from a second device with another value | `AE`, unless nobody names a specimen and the two were measured at two times (OBX-14): those are two results |
+| A new result of an order the record holds a report of | It joins that report, in a new version. On another specimen (SPM-2, also when the first result is still preliminary), at another time (OBR-7) or with another conclusion it becomes a report of its own |
+| `F` after a final result, with another value | `AE`: the message does not say that it corrects the first |
+| `F` after a correction, with something new beside the same value | The new is taken in, and the result, its report and its status stay corrected |
+| A message older (MSH-7) than the one that set the result | Nothing is stored for that result: the newer one holds, and the `AA` names the result. An older correction that says something else is refused with `AE`, and so is an older final result with another value when nobody corrected the one that stands |
+| `U`: a status that changes, without the result | `AE` |
 
-Check the failures queue for `result-withdrawn` every day, since the sender's own
-screen may not show the refusal.
+The other results of the report stay as they are, with their specimen and their time,
+and the versions before stay readable in the CDR. A message that corrects one result
+and does not name the specimen or the time changes neither. One that says something
+else of the same specimen, such as another body site, counts as another specimen. One
+that adds something to it is stored without that, and the `AA` carries an `ERR` that
+says so.
+
+A report that comes again is compared with the one that stands, composition with
+composition. What is new is added in a new version. What says something else, such as
+another ward (PV1-3), does not replace what stands: the `AA` then carries an `ERR` of
+severity `W` that names each thing that was not stored. Three things belong to the
+message alone and are not compared: its own number (MSH-10), the identifiers the
+bridge gives its nodes, and a time the bridge filled in because the message gives none.
+
+**A correction that is not made is refused with `AE`,** and the failures queue lists
+it. The old value then still stands in the record, so act on each of these:
+
+| Reason | What to do |
+|---|---|
+| `result-already-final` | Ask the laboratory which result holds, and let it send a correction (OBX-11 `C`), or a second measurement under a number of its own |
+| `correction-older` | The correction is dated before the message that set the result. Ask the laboratory which value holds, and look at the clock and the time zone of the sender |
+| `result-status-alone` | Let the laboratory send the result itself, with its final status |
+| `correction-unnumbered` | The order has no filler number. Correct the record by hand, and ask the laboratory to fill OBR-3 |
+| `correction-unclear` | The bridge cannot tell which result is meant, or somebody changed the composition in the CDR. Correct the record by hand |
+| `correction-ambiguous` | The order number names several results of this test. Correct the record by hand |
+| `correction-other-patient` | The result is in the record of another patient than the message names. Ask the laboratory whose it is. Nothing is changed in either record |
+| `correction-original-gone` | The bridge no longer knows where the result is. Look for it in the record, and correct it by hand |
+| `correction-other-collection` | The message corrects a part of the report and names another specimen, collection time or conclusion than the report. Ask the laboratory for the whole report, or correct the record by hand |
+| `correction-in-part` | A mapping of your own gives the results of a report no node of their own, so one cannot be replaced. Correct the record by hand, or let the sender send the whole report |
+
+A correction of a result that the bridge never stored is stored as a result, with
+the status corrected. A result stored before this release is not found either, so
+its correction stands beside it: find the earlier one in the record and correct it
+in the CDR (#3073).
+
+**A withdrawn result (`D` or `W`)** says that a result sent before is to be deleted
+or is wrong, for example because it was sent for the wrong patient. It is answered
+`AE`, nothing of the message is stored, and the failures queue lists it as
+`result-withdrawn`. The record still holds the earlier result, so correct it by hand.
+A new result in the same message is not stored either: the sender sends it on its own.
+
+Check the failures queue for these reasons every day, since the sender's own screen
+may not show the refusal.
 
 ### A batch file
 
