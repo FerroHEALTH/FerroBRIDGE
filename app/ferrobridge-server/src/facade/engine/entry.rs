@@ -21,11 +21,13 @@
     reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
 )]
 
+use fhirconnect::engine::arrival::Place;
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::engine::traverse::occurrence::occurrences;
 use fhirconnect::resolve::program::Program;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::index::WebTemplateIndex;
+use openehr_mapping_core::template::PathError;
 
 /// Where in a composition one entry a program maps sits.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +56,9 @@ pub enum EntryError {
     /// The engine could not name the occurrences of the start archetype.
     #[error("the occurrences of the program's start archetype cannot be named")]
     Engine(#[source] EngineError),
+    /// The template could not answer for a place of the composition.
+    #[error("a place of the composition cannot be read")]
+    Place(#[source] PathError),
 }
 
 impl Entry {
@@ -253,6 +258,22 @@ pub fn entry_named(
     Ok(entries_of(program, index, composition)?
         .into_iter()
         .find(|entry| entry.rendered == path))
+}
+
+/// Returns the value `composition` holds at `place`, where a run wrote one.
+///
+/// # Errors
+///
+/// Returns [`EntryError::Place`] when the template cannot answer for it.
+pub fn value_at(
+    index: &WebTemplateIndex,
+    composition: &CanonicalComposition,
+    place: &Place,
+) -> Result<Option<serde_json::Value>, EntryError> {
+    index
+        .node_by_flat_id(place.node())
+        .and_then(|node| index.read(composition, node, place.positions()))
+        .map_err(EntryError::Place)
 }
 
 /// Returns the archetype the start model mapping of `program` declares, the

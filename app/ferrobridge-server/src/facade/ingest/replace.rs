@@ -22,6 +22,7 @@ use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
 use fhirconnect::engine::arrival::Arrival;
+use fhirconnect::engine::arrival::Place;
 use fhirconnect::engine::family::DEFAULTED;
 use fhirconnect::engine::identity::ROOT_PATH;
 use fhirconnect::engine::kept::settled::returns;
@@ -30,6 +31,7 @@ use fhirconnect::resolve::program::Program;
 use fhirconnect::resolve::program::manual::Manual;
 use fhirconnect::resolve::program::mapping::Mapping;
 use fhirconnect::resolve::program::mapping::Method;
+use fhirconnect::resolve::program::root::Root;
 use fhirconnect::resolve::program::target::OpenehrTarget;
 use fhirconnect::resolve::program::target::Target;
 use http::StatusCode;
@@ -257,9 +259,14 @@ impl Ingest<'_> {
     /// composition and that `composition`, which replaces the entry `target`
     /// alone, holds with another value: a time or an author.
     ///
+    /// An element of the resource is held against what `composition` reads as.
+    /// One of a resource it references, such as the name of a requester, is
+    /// held against the value it became.
+    ///
     /// # Errors
     ///
-    /// Returns the refusal of the engine, when `composition` does not map back.
+    /// Returns the refusal of the engine, when `composition` does not map back,
+    /// and a `500` when the template cannot answer for a place in it.
     async fn outside_changed(
         &self,
         program: &Loaded,
@@ -267,9 +274,17 @@ impl Ingest<'_> {
         target: &Entry,
         sent: Sent<'_>,
     ) -> Result<Vec<String>, Refused> {
-        let mut outside = outside(program, sent)?;
-        if outside.is_empty() {
-            return Ok(outside);
+        let (own, reached) = outside(program, sent)?;
+        let mut changed = Vec::new();
+        for (path, place) in reached {
+            let held = engine::entry::value_at(program.index(), composition, place)?;
+            let built = engine::entry::value_at(program.index(), sent.built, place)?;
+            if built.is_none() || held != built {
+                changed.push(path.to_owned());
+            }
+        }
+        if own.is_empty() {
+            return Ok(listed(changed));
         }
         let alone = target.isolate(composition);
         let back = self
@@ -286,8 +301,12 @@ impl Ingest<'_> {
             })
             .await
             .map_err(|error| engine_refusal(&error))?;
-        outside.retain(|path| !returns(sent.document, back.value(), path));
-        Ok(outside)
+        changed.extend(
+            own.into_iter()
+                .filter(|path| !returns(sent.document, back.value(), path))
+                .map(str::to_owned),
+        );
+        Ok(listed(changed))
     }
 }
 
@@ -307,29 +326,46 @@ fn shared(changed: Vec<String>) -> Refused {
     Refused::of(StatusCode::UNPROCESSABLE_ENTITY, issues)
 }
 
-/// Returns the FHIRPath of each element of `sent` whose value stands outside
-/// the entry it maps to.
-fn outside(program: &Loaded, sent: Sent<'_>) -> Result<Vec<String>, Refused> {
+/// Returns `paths` in order, each once.
+fn listed(mut paths: Vec<String>) -> Vec<String> {
+    paths.sort_unstable();
+    paths.dedup();
+    paths
+}
+
+/// The elements of a resource that stand outside its entry: the FHIRPath of
+/// each of its own, and of each of a resource it references with the place.
+type Outside<'a> = (Vec<&'a str>, Vec<(&'a str, &'a Place)>);
+
+/// Returns each element of `sent` with a value outside the entry it maps to.
+///
+/// An element can stand in the entry as well, such as a time that is the start
+/// of the composition too. The part outside counts.
+fn outside<'a>(program: &Loaded, sent: Sent<'a>) -> Result<Outside<'a>, Refused> {
     let entry = engine::entry::entry_of(program.program(), program.index(), sent.built)?;
-    let root = entry.as_ref().map_or(ROOT_PATH, Entry::identity_path);
-    if root == ROOT_PATH {
-        return Ok(Vec::new());
+    let root = entry
+        .and_then(|entry| program.program().root_at(entry.root()))
+        .and_then(Root::node);
+    let (mut own, mut reached) = (Vec::new(), Vec::new());
+    let Some(root) = root else {
+        return Ok((own, reached));
+    };
+    for arrival in sent.arrived {
+        let Some(path) = arrival.location().fhir() else {
+            continue;
+        };
+        for place in arrival.places() {
+            if place.node().lies_in(root) {
+                continue;
+            }
+            if arrival.reference().is_none() {
+                own.push(path);
+            } else {
+                reached.push((path, place));
+            }
+        }
     }
-    let mut found: Vec<String> = sent
-        .arrived
-        .iter()
-        .filter(|arrival| arrival.reference().is_none())
-        .filter(|arrival| {
-            arrival
-                .location()
-                .openehr()
-                .is_some_and(|path| !path.starts_with(root))
-        })
-        .filter_map(|arrival| arrival.location().fhir().map(str::to_owned))
-        .collect();
-    found.sort_unstable();
-    found.dedup();
-    Ok(found)
+    Ok((own, reached))
 }
 
 /// Whether the bridge named `system_id` wrote `composition`, which its

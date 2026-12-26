@@ -206,7 +206,12 @@ fn comes_back(sent: &Value, back: &Value, steps: &[(&str, Option<usize>)]) -> bo
         return false;
     };
     let Some(index) = index else {
-        return comes_back(value, other, rest);
+        return match value {
+            // A path without an index names every entry of a list.
+            Value::Array(items) if !rest.is_empty() => (0..items.len())
+                .all(|at| comes_back(sent, back, &[&[(name, Some(at))], rest].concat())),
+            _ => comes_back(value, other, rest),
+        };
     };
     let (Some(item), Some(others)) = (
         value.as_array().and_then(|items| items.get(index)),
@@ -288,6 +293,7 @@ fn same(sent: &Value, back: &Value) -> bool {
 mod tests {
     use crate::engine::kept::Missing;
     use crate::engine::kept::Weight;
+    use crate::engine::kept::settled::returns;
     use crate::engine::kept::settled::settled;
     use crate::engine::kept::tests::found;
     use crate::engine::kept::tests::paths;
@@ -326,6 +332,25 @@ mod tests {
             );
             let left = settled(missing, &read(&weight(sent)), &back, &[]);
             assert_eq!(kept, left.is_empty(), "{sent}: {left:?}");
+        }
+    }
+
+    #[test]
+    fn a_path_without_an_index_names_every_entry_of_the_list() {
+        let report = |values: [&str; 2]| {
+            read(&format!(
+                r#"{{"resourceType":"DiagnosticReport","identifier":[
+                {{"value":"{}"}},{{"value":"{}"}}]}}"#,
+                values[0], values[1]
+            ))
+        };
+        let sent = report(["a", "b"]);
+        for (back, all) in [(["b", "a"], true), (["a", "c"], false)] {
+            assert_eq!(
+                all,
+                returns(&sent, &report(back), "DiagnosticReport.identifier.value"),
+                "{back:?}"
+            );
         }
     }
 

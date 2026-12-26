@@ -94,12 +94,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// `entered` names.
     fn root_writes_in(&self, entered: &Entered) -> bool {
         self.written.iter().any(|written| {
-            let below = written
-                .flat_id
-                .as_str()
-                .strip_prefix(entered.node.as_str())
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
-            below
+            written.flat_id.lies_in(&entered.node)
                 && written.positions.starts_with(&entered.positions)
                 && written.from.iter().any(|at| self.arrivals.of_the_root(*at))
         })

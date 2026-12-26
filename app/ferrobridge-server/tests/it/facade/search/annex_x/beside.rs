@@ -35,7 +35,7 @@ const NUMBER: &str = "SYN-BESIDE";
 
 /// The query the release note gives a site: one row for each entry of each
 /// version, so a version with fewer rows than the one before it lost some.
-const ENTRIES_BY_VERSION: &str = "SELECT e/ehr_id/value AS ehr_id, v/uid/value AS version, \
+const ENTRIES_BY_VERSION: &str = "SELECT e/ehr_id/value AS ehr_id, v/uid/value AS version_uid, \
      v/commit_audit/change_type/value AS change, v/commit_audit/system_id AS system, \
      x/archetype_node_id AS archetype \
      FROM EHR e CONTAINS VERSION v[ALL_VERSIONS] CONTAINS COMPOSITION c CONTAINS ENTRY x";
