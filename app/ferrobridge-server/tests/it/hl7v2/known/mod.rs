@@ -391,7 +391,7 @@ async fn a_vaccination_that_cannot_be_compared_is_stored_and_the_sender_is_told(
 async fn two_vaccinations_that_were_not_given_share_a_number() -> Result<(), Box<dyn Error>> {
     let refused = |control, vaccine: &str| {
         let rxa = format!(
-            "RXA|0|1|20261204080000+0100||{vaccine}^Synthetic vaccine^CVX|999||||||||||||00^Parental decision^NIP002||RE|A"
+            "RXA|0|1|20261204080000+0100||{vaccine}^Synthetic vaccine^CVX|999||||||||||||00^Parental decision^NIP002|||A"
         );
         vxu(control, &[("9999", &[&rxa])])
     };
