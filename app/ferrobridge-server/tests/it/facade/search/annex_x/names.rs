@@ -21,30 +21,23 @@ use super::super::super::call;
 use super::BASE;
 use super::annex_x;
 
-/// The contexts of the shipped set that map a person, with their type.
-const PERSONS: [(&str, &str); 3] = [
-    ("ferrobridge_ehds_patient.context", "Patient"),
-    (
-        "ferrobridge_ehds_health_professional.context",
-        "Practitioner",
-    ),
-    ("ferrobridge_ehds_related_person.context", "RelatedPerson"),
-];
+/// The types of the shipped set that map a person.
+const PERSONS: [&str; 3] = ["Patient", "Practitioner", "RelatedPerson"];
 
-/// Maps a synthetic `kind` with `elements` through `context`.
+/// Maps a synthetic `kind` with `elements` through the context that serves it.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 async fn person(
-    (context, kind): (&str, &str),
+    kind: &str,
     elements: &[(&str, serde_json::Value)],
 ) -> Result<Result<CanonicalParty, EngineError>, Box<dyn Error>> {
     let harness = annex_x().await?;
     let loaded = harness
         .facade
         .programs()
-        .by_context(context)
+        .party(kind)
         .cloned()
         .ok_or("the context compiled")?;
     let mut resource = serde_json::json!({ "resourceType": kind });
@@ -77,14 +70,13 @@ fn names() -> [serde_json::Value; 2] {
 #[tokio::test]
 async fn two_names_of_a_person_are_never_one() -> Result<(), Box<dyn Error>> {
     let [current, maiden] = names();
-    for of in PERSONS {
+    for kind in PERSONS {
         for sent in [[&current, &maiden], [&maiden, &current]] {
             let sent = serde_json::json!(sent);
-            let mapped = person(of, &[("name", sent.clone())]).await?;
+            let mapped = person(kind, &[("name", sent.clone())]).await?;
             let Err(EngineError::SeveralInOne { elements, .. }) = mapped else {
                 return Err(format!("{sent}: {mapped:?}").into());
             };
-            let kind = of.1;
             assert_eq!(format!("{kind}.name[0] and {kind}.name[1]"), elements);
         }
     }
