@@ -748,6 +748,7 @@ program ferrobridge_eu_laboratory.context
                   fhir $resource.referenceRange -> Observation.referenceRange complex writable
                   openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
                   type NONE
+                  unidirectional fhir->openehr
                   fhirCondition empty [] on fhir $resource.referenceRange -> Observation.referenceRange complex writable (element)
                     attribute fhir $resource.referenceRange.low -> Observation.referenceRange.low complex writable
                   openehrCondition one of [at0000] on openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt] (element)
@@ -756,12 +757,14 @@ program ferrobridge_eu_laboratory.context
                     fhir $resource.referenceRange -> Observation.referenceRange complex writable
                     openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
                     type NONE
+                    unidirectional fhir->openehr
                     fhirCondition empty [] on fhir $resource.referenceRange -> Observation.referenceRange complex writable (element)
                       attribute fhir $resource.referenceRange.high -> Observation.referenceRange.high complex writable
                     mapping rangeWithoutLow.withoutHigh.words from CLUSTER.laboratory_test_analyte.v1
                       fhir $resource.referenceRange.text -> Observation.referenceRange.text primitive writable
                       openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0003] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt']/items[at0003]/value DV_TEXT occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt, laborbericht/laborbefund/any_event/pro_laboranalyt/comment]
                       derived string
+                      unidirectional fhir->openehr
                 mapping testmethod from CLUSTER.laboratory_test_analyte.v1
                   fhir $resource.method -> Observation.method complex writable
                   openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0028] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt']/items[at0028]/value DV_CODED_TEXT occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
@@ -1240,6 +1243,7 @@ program ferrobridge_eu_laboratory.context
                     fhir $resource.referenceRange -> Observation.referenceRange complex writable
                     openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
                     type NONE
+                    unidirectional fhir->openehr
                     fhirCondition empty [] on fhir $resource.referenceRange -> Observation.referenceRange complex writable (element)
                       attribute fhir $resource.referenceRange.low -> Observation.referenceRange.low complex writable
                     openehrCondition one of [at0000] on openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt] (element)
@@ -1248,12 +1252,14 @@ program ferrobridge_eu_laboratory.context
                       fhir $resource.referenceRange -> Observation.referenceRange complex writable
                       openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
                       type NONE
+                      unidirectional fhir->openehr
                       fhirCondition empty [] on fhir $resource.referenceRange -> Observation.referenceRange complex writable (element)
                         attribute fhir $resource.referenceRange.high -> Observation.referenceRange.high complex writable
                       mapping rangeWithoutLow.withoutHigh.words from CLUSTER.laboratory_test_analyte.v1
                         fhir $resource.referenceRange.text -> Observation.referenceRange.text primitive writable
                         openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0003] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt']/items[at0003]/value DV_TEXT occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt, laborbericht/laborbefund/any_event/pro_laboranalyt/comment]
                         derived string
+                        unidirectional fhir->openehr
                   mapping testmethod from CLUSTER.laboratory_test_analyte.v1
                     fhir $resource.method -> Observation.method complex writable
                     openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0028] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt']/items[at0028]/value DV_CODED_TEXT occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
@@ -1588,6 +1594,7 @@ program ferrobridge_eu_laboratory.context
                       fhir $resource.referenceRange -> Observation.referenceRange complex writable
                       openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
                       type NONE
+                      unidirectional fhir->openehr
                       fhirCondition empty [] on fhir $resource.referenceRange -> Observation.referenceRange complex writable (element)
                         attribute fhir $resource.referenceRange.low -> Observation.referenceRange.low complex writable
                       openehrCondition one of [at0000] on openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt] (element)
@@ -1596,12 +1603,14 @@ program ferrobridge_eu_laboratory.context
                         fhir $resource.referenceRange -> Observation.referenceRange complex writable
                         openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt'] CLUSTER occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]
                         type NONE
+                        unidirectional fhir->openehr
                         fhirCondition empty [] on fhir $resource.referenceRange -> Observation.referenceRange complex writable (element)
                           attribute fhir $resource.referenceRange.high -> Observation.referenceRange.high complex writable
                         mapping rangeWithoutLow.withoutHigh.words from CLUSTER.laboratory_test_analyte.v1
                           fhir $resource.referenceRange.text -> Observation.referenceRange.text primitive writable
                           openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0003] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt']/items[at0003]/value DV_TEXT occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt, laborbericht/laborbefund/any_event/pro_laboranalyt/comment]
                           derived string
+                          unidirectional fhir->openehr
                     mapping testmethod from CLUSTER.laboratory_test_analyte.v1
                       fhir $resource.method -> Observation.method complex writable
                       openehr /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0028] -> /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1,'Pro Laboranalyt']/items[at0028]/value DV_CODED_TEXT occurrences [laborbericht/laborbefund/any_event, laborbericht/laborbefund/any_event/pro_laboranalyt]

@@ -258,7 +258,7 @@ fn the_named_occurrences_carry_their_root_and_map_alone() -> Result<(), Box<dyn 
     let index = template()?;
     let program = compiled_against("ferrobridge_two_roots", &index)?;
     let composition = both(&program, &index, "SYN-001", "SYN-002")?;
-    let found = occurrences(&program, &index, &composition)?;
+    let found = occurrences(&program, &SCHEMAS, &index, &composition)?;
     let places: Vec<usize> = found
         .iter()
         .map(fhirconnect::engine::traverse::occurrence::StartOccurrence::root)

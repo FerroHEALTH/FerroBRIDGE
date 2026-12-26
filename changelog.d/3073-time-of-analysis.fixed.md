@@ -1,0 +1,1 @@
+- The time a result was analysed (OBX-19) is stored as the analysis time of the result. The HL7 v2-to-FHIR guide gives the name of its extension as a remark, so the bridge wrote the time where the name belongs, and the record held no analysis time (#3073)

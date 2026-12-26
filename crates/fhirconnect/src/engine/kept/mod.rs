@@ -24,9 +24,11 @@ pub mod told;
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
 use fhir_types::r4::schema::SCHEMAS;
+use fhir_types::schema::FieldSchema;
 use fhir_types::schema::Kind;
 use fhir_types::schema::Member;
 
+use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::arrival::Arrival;
 use crate::resolve::program::Program;
 use crate::resolve::program::mapping::Mapping;
@@ -301,10 +303,19 @@ impl Walk<'_> {
             if top && APART.contains(&key.as_str()) {
                 continue;
             }
-            let Some(member) = schema.member(key).filter(|member| !member.sibling) else {
+            let Some(member) = schema.member(key) else {
                 continue;
             };
             let below = format!("{path}.{}", member.field.name);
+            if member.sibling {
+                if member.field.is_modifier
+                    && members.get(member.field.name).is_none()
+                    && says_more(value, member.field)
+                {
+                    self.modifier_beside(below, found);
+                }
+                continue;
+            }
             let items: Vec<(&Value, String)> = match value {
                 Value::Array(items) => items
                     .iter()
@@ -322,6 +333,19 @@ impl Walk<'_> {
                     }
                 }
             }
+        }
+    }
+
+    /// Collects the modifier element at `path`, which has no code and says in an
+    /// extension what it is, when nothing of it is held: without it the
+    /// resource reads as one that names no value there.
+    fn modifier_beside(&self, path: String, found: &mut Vec<Missing>) {
+        if !self.held.iter().any(|held| covers(&path, held)) {
+            found.push(Missing {
+                weight: Weight::Meaning,
+                path,
+                code: None,
+            });
         }
     }
 
@@ -421,6 +445,23 @@ fn as_missing(owner: &str, member: &Member, value: &Value) -> bool {
     })
 }
 
+/// Whether the extensions of `sibling`, the primitive `field` without its
+/// value, say more than leaving it out does.
+///
+/// A reason why the value is absent says no more of an optional element. R4
+/// has a required one stated, so its sender says that nobody knows it.
+fn says_more(sibling: &Value, field: &FieldSchema) -> bool {
+    sibling
+        .get("extension")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|extension| {
+            field.min > 0
+                || extension.get("url").and_then(Value::as_str) != Some(DATA_ABSENT_REASON)
+        })
+}
+
 /// Whether the loss of the element `member` at `path` changes what the
 /// resource says.
 fn weighs(member: &Member, path: &str) -> bool {
@@ -434,6 +475,12 @@ fn weighs(member: &Member, path: &str) -> bool {
     let name = element_name(member);
     if name == "value[x]" {
         return resource == "Observation";
+    }
+    if resource == "Consent" {
+        // NOTE: no specification governs this: our own design; `FiveWs` maps no element of `Consent`
+        // to `what`, and a kind (`dnr`) or a rule that is lost makes it another consent.
+        return covers("Consent.provision", path) && name != "display"
+            || nested.is_none() && name == "category";
     }
     nested.is_none()
         && ABOUT
@@ -589,6 +636,73 @@ pub(super) mod tests {
                 &request(r#","occurrenceDateTime":"2026-03-02""#),
                 &["ServiceRequest.code", "ServiceRequest.occurrence"]
             ))
+        );
+    }
+
+    #[test]
+    fn a_consent_that_loses_its_kind_or_a_rule_is_another_consent() {
+        let sent = r#"{"resourceType":"Consent",
+            "category":[{"coding":[{"code":"42348-3"}]},
+                {"coding":[{"code":"dnr","display":"Do Not Resuscitate"}]}],
+            "organization":[{"display":"The practice"}],
+            "provision":{"period":{"start":"2026-02-01"},
+                "actor":[{"reference":{"display":"The daughter"}}]}}"#;
+        assert_eq!(
+            vec![
+                (Weight::Meaning, "Consent.category[1]"),
+                (Weight::Meaning, "Consent.provision.actor[0]"),
+                (Weight::Detail, "Consent.organization[0].display"),
+            ],
+            paths(&found(
+                sent,
+                &["Consent.category[0]", "Consent.provision.period.start"]
+            ))
+        );
+        assert_eq!(
+            vec![
+                (Weight::Meaning, "Consent.provision"),
+                (Weight::Detail, "Consent.category[1].coding[0].display"),
+                (Weight::Detail, "Consent.organization[0].display"),
+            ],
+            paths(&found(
+                sent,
+                &["Consent.category[0]", "Consent.category[1].coding[0].code"]
+            )),
+            "the label of a stored code is a detail"
+        );
+    }
+
+    #[test]
+    fn a_modifier_that_says_why_it_has_no_value_is_not_left_out() {
+        let sent = |resource: &str, element: &str, extension: &str| {
+            format!(r#"{{"resourceType":"{resource}","_{element}":{{"extension":[{extension}]}}}}"#)
+        };
+        let absent = r#"{"url":"http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+            "valueCode":"unknown"}"#;
+        let words = r#"{"url":"https://example.org/words","valueString":"Revoked"}"#;
+        for extensions in [words, absent, &format!("{absent},{words}")] {
+            assert_eq!(
+                vec![(Weight::Meaning, "Consent.status")],
+                paths(&found(&sent("Consent", "status", extensions), &[])),
+                "R4 requires the status: {extensions}"
+            );
+        }
+        assert_eq!(
+            vec![(Weight::Meaning, "Patient.active")],
+            paths(&found(&sent("Patient", "active", words), &[]))
+        );
+        assert_eq!(
+            Vec::<(Weight, &str)>::new(),
+            paths(&found(&sent("Patient", "active", absent), &[])),
+            "an optional value that is absent for a reason is absent"
+        );
+        assert_eq!(
+            Vec::<(Weight, &str)>::new(),
+            paths(&found(
+                &sent("Consent", "status", words),
+                &["Consent.status.extension"]
+            )),
+            "what is stored is not lost"
         );
     }
 
