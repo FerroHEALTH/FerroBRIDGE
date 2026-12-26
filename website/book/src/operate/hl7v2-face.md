@@ -589,7 +589,8 @@ accepts again; it never stops the bridge.
    The health care facility (`EVENT_CONTEXT.health_care_facility`) is read
    from the first field that names one: the assigned location's facility
    (PV1-3.4), the servicing facility (PV1-39), the ordering facility
-   (ORC-21) of its own order, and the sending facility (MSH-4) last. A composition with no
+   (ORC-21) of its own order, and the sending facility (MSH-4) last. MSH-4 only fills in a place: a later message that
+   names no other keeps the place the record states. A composition with no
    `EVENT_CONTEXT` names it as `originating_system_audit.location` instead.
    A facility none of the source's routes names is answered `AE`
    with an `ERR` at its field naming it, and nothing is committed. One ordering facility
@@ -897,6 +898,59 @@ be taken as it is. A message that arrives while another delivery of the same
 message is still in flight is `AE` naming the entries, and commits nothing.
 Resend it after the first delivery answered. The ERR-8 text is printable ASCII,
 so it encodes in every character set a message can declare.
+
+### What the record does not hold
+
+An `AA` can come with warnings (`ERR` with severity `W`) that name what of the message is
+not in the record. FerroBRIDGE asks the compositions what they hold, so this covers every
+message type. One warning stands for one reason, its ERR-2 names every place, and it
+never shows a value. No specification governs the choice: it is FerroBRIDGE's own design.
+
+| What is named | When |
+|---|---|
+| A whole segment, such as an allergy (`AL1`), a diagnosis (`DG1`), a note (`NTE`) or a `Z` segment | No mapping stores anything of it |
+| A result line (`OBX`) | It is not stored, as for a test that is still pending (OBX-11 `I`, with an empty OBX-5) |
+| A reference range (OBX-7) | Its result is stored without it |
+| Fields that change how a result is read: the danger code, the clinical information, the reason and the comment of the collector (OBR-12, OBR-13, OBR-31, OBR-39), and the description, the risk, the availability, the reject reason and the condition of the specimen (SPM-14, SPM-16, SPM-20, SPM-21, SPM-24) | The record does not hold the field, also when the rest of the segment is stored |
+| Each other field of PV1 and PV2 | The message writes the visit, and the visit has no place for the field. The composition keeps both segments as they were sent, in `FEEDER_AUDIT.original_content` |
+| The discharge disposition (PV1-36) | As above. Without PID-29 and PID-30 the warning adds that a death may be stated there alone, so have a person look |
+| The fields of PV1, PV2, PD1, NK1 and IN1 about care or privacy, such as a living will, an advance directive, precautions or the diet | In any message |
+| A death (PID-29, PID-30) | In a message that is no ADT message |
+| A death indicator (PID-30) other than `Y`, `N` and the explicit null | Beside a PID-29, which is read. Without a PID-29 the message is refused with `AE`, since the terminology server has no translation for the code |
+| A death in an accident (ACC-6 `Y`) | PID-29 and PID-30 do not tell the death |
+
+These are not named, so that a sender does not get a warning for each message:
+
+| What is not named | Why |
+|---|---|
+| The segments of the message itself: `MSH`, `SFT`, `EVN`, `MRG` and the like | They say nothing of the patient's care |
+| The other fields of `PID`, `PD1`, `NK1`, `GT1`, `IN1` to `IN3`, and `UB1`, `UB2` and `BLG` | They say who the patient, the relatives and the payers are |
+| The other fields of PV1 and PV2 in a message that only repeats the visit, such as a result | The ADT messages bring the visit |
+| Beds, accounts and bills in a visit: PV1-20 to PV1-35, PV1-40, PV1-41, PV1-46 to PV1-49, PV1-51, PV2-1, PV2-16, PV2-18, PV2-19, PV2-30 and PV2-32 | They say nothing of the patient's care |
+| PD1-12 and PV2-22 with the value `N` | HL7 table 0136 reads it there as normal access |
+| SPM-20 with the value `Y` | The specimen is there |
+| The set id of a segment, its first field, such as OBX-1 | It numbers the segment. A first field that is no set id, such as PD1-1, is compared as any other |
+| `ORC` | Its numbers are in the `FEEDER_AUDIT` |
+| An `OBR` with result lines | Its numbers are in the `FEEDER_AUDIT`, and each line is named by itself |
+| Any other field of a segment that is stored in part | FerroBRIDGE does not compare these yet |
+
+A message that is sent again gets the same warnings of this section each time, since the
+first answer can be an `AR` that named nothing, as when the import record failed after the
+commit. The same holds for a message whose results are all in the record already and that
+brings something new beside them, such as a pending test.
+
+The failures queue lists what is named too, so that a person at your site sees it. There is
+one entry for each sender, segment and reason code, and one for each field under
+`field-not-in-record`, with the number of messages that brought
+it and the control id of the newest. An entry names the fields and never a value. The codes
+are `segment-not-in-record`, `result-not-in-record`, `range-not-in-record`,
+`field-not-in-record`, `disposition-not-in-record` and `death-not-in-record`. The fields
+that a visit keeps as they were sent are not listed. **An entry you dismiss stays
+dismissed**, and later messages only count in it, for every later patient of that sender, so
+dismiss one only when your site gets
+the data another way. A death is the exception: under `death-not-in-record` each message has
+an entry of its own. Without a `[state]` database there is no queue, and only the sender
+is told.
 
 ### Production messages alone
 

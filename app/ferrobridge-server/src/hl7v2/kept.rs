@@ -13,6 +13,7 @@ use fhirconnect::engine::origin::ItemId;
 
 use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
+use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::{Cause, Ingest, Ingested, Provenance, Refused};
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::correction;
@@ -79,6 +80,8 @@ pub(super) struct Attempt<'f, 'i> {
     pub(super) ingest: Ingest<'i>,
     /// What came of it.
     pub(super) outcome: Result<Ingested, Refused>,
+    /// What the record holds of the message once it is accepted.
+    pub(super) arrived: Arrived,
 }
 
 /// Whether `tried` was refused because the identity source does not know the
@@ -240,11 +243,20 @@ impl Face {
             .with_references(&references)
             .ingest_bundle(&stated, unmapped, &ready.provenance)
             .await;
+        let arrived = match &outcome {
+            Ok(ingested) if !ingested.arrived().has_settled() => ingested.arrived().clone(),
+            Err(_) if !(results.whole() || known.whole()) => Arrived::default(),
+            Ok(_) | Err(_) => {
+                let ingest = applied().uncounted().with_references(&references);
+                ingest.arrivals(&stated, unmapped, &ready.provenance).await
+            }
+        };
         Ok(Attempt {
             results,
             known,
             ingest,
             outcome,
+            arrived,
         })
     }
 

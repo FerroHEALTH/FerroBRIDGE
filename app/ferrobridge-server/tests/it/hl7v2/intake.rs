@@ -737,7 +737,11 @@ async fn an_accepted_message_says_that_its_visit_is_not_kept()
         .replace("MSG-VISIT-1", "MSG-VISIT-3")
         .replace("PV1|1|I|", "PV1|1|N|");
     let ack = running.send(without.as_bytes()).await?;
-    assert_eq!(0, super::segments(&ack, "ERR").len(), "{ack}");
+    let told = super::segments(&ack, "ERR");
+    assert!(
+        matches!(told.as_slice(), [one] if one.starts_with("ERR||OBX^1^7|")),
+        "the visit is not told, and the range is, which the mapping of the case does not store: {ack}"
+    );
     let (visit, _result) = numbered.split_once("OBX|").ok_or("a result")?;
     let moved = visit
         .replace("MSG-VISIT-2", "MSG-VISIT-4")

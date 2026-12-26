@@ -395,6 +395,33 @@ impl Queue {
         super::failed(&mut connection, failed).await
     }
 
+    /// Records `failed`, which a message brings, on a connection of its own. One the
+    /// queue holds for the same reason counts one more try and adds nothing to its
+    /// history, so what a sender sends every minute does not fill it.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when no connection is free or the write fails.
+    pub async fn brought_again(&self, failed: &super::Failed<'_>) -> Result<(), sqlx::Error> {
+        let mut connection = self.pool.acquire().await?;
+        let counted = sqlx::query(
+            "UPDATE failure SET record = $3, mapping = $4, composition = $5, \
+               last_seen = now(), tries = tries + 1 \
+             WHERE lane = $1 AND record_key = $2 AND reason = $6 AND state <> 'resolved'",
+        )
+        .bind(lane_name(failed.lane))
+        .bind(failed.record_key)
+        .bind(failed.record)
+        .bind(failed.mapping)
+        .bind(failed.composition)
+        .bind(failed.reason)
+        .execute(&mut *connection)
+        .await?;
+        if counted.rows_affected() > 0 {
+            return Ok(());
+        }
+        super::failed(&mut connection, failed).await
+    }
+
     /// Returns which of `record_keys` of `lane` the queue lists as resolved or
     /// dismissed.
     ///

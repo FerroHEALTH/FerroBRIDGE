@@ -251,6 +251,14 @@ impl Due {
         })
     }
 
+    /// Returns the place in the Bundle of the `Encounter` a composition is written
+    /// from, `None` when the message writes none.
+    #[must_use]
+    pub fn position(&self) -> Option<usize> {
+        let update = self.update.as_ref().map(|(position, _)| *position);
+        self.opened.or(update)
+    }
+
     /// Returns what the visit's composition becomes.
     #[must_use]
     pub const fn change(&self) -> Change {

@@ -189,13 +189,14 @@ impl Face {
         if let Err(settled) = registered_since {
             return Ok(Some(settled));
         }
-        if found
-            .entries
-            .iter()
-            .any(|entry| entry.resource_type == "Encounter")
-        {
-            tally.visit_unkept = None;
+        if found.arrived.has_settled() {
+            let ingest = known
+                .apply_to(results.apply_to(made()))
+                .with_references(&restated);
+            let unmapped = routed.mllp().unmapped_entries.into();
+            found.arrived = ingest.arrivals(&stated, unmapped, &ready.provenance).await;
         }
+        tally.tried(message, &found);
         let Some(refused) = found.refused else {
             return Ok(None);
         };
@@ -229,6 +230,7 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     let others = tally.other_observers.iter();
     let laboratories = tally.other_laboratories.iter();
     let again = tally.again.iter();
+    let untold = tally.untold.iter();
     let unread = several(&tally.unread_analyses, answer::UNREAD_ANALYSIS);
     [
         ("PV1[1]-19", tally.visit_unkept),
@@ -243,6 +245,7 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     .chain(again.filter_map(|(at, why)| several(at, why)))
     .chain(unread)
     .chain((tally.notices.iter()).filter_map(|(at, why)| several(std::slice::from_ref(at), why)))
+    .chain(untold.filter_map(|(at, why)| several(at, why.text())))
     .chain((notes.iter()).filter_map(|(at, note)| several(at, known::answer::text(*note))))
     .collect()
 }
