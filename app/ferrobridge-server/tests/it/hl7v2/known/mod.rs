@@ -101,15 +101,20 @@ async fn start(set: Set) -> Result<Running, Box<dyn Error>> {
 }
 
 /// Returns the message `control` of `kind` about `patient` with `body` after its
-/// PID.
+/// PID, and with its event (EVN) before it when it has one.
 fn message((kind, control, patient): (&str, &str, &str), body: &[&str]) -> String {
-    let mut segments = vec![
-        format!(
-            "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20261204100000+0100||{kind}|{control}|P|2.5.1"
-        ),
-        format!("PID|1||{patient}^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M"),
-    ];
-    segments.extend(body.iter().map(|segment| (*segment).to_owned()));
+    let (event, body): (Vec<&str>, Vec<&str>) = body
+        .iter()
+        .copied()
+        .partition(|segment| segment.starts_with("EVN"));
+    let mut segments = vec![format!(
+        "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20261204100000+0100||{kind}|{control}|P|2.5.1"
+    )];
+    segments.extend(event.into_iter().map(str::to_owned));
+    segments.push(format!(
+        "PID|1||{patient}^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M"
+    ));
+    segments.extend(body.into_iter().map(str::to_owned));
     segments.join("\r") + "\r"
 }
 
