@@ -91,7 +91,7 @@ jobs:
       # (https://github.com/rust-secure-code/cargo-auditable). syft reads that
       # section below, which is why this install comes first.
       - name: Install cargo-auditable
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
           tool: cargo-auditable@0.7.5
 
@@ -137,7 +137,7 @@ jobs:
       # SBOM actionable; the syft document below reads what the shipped binary
       # actually carries.
       - name: Install cargo-cyclonedx
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
           tool: cargo-cyclonedx@0.5.9
       - name: Generate the dependency SBOM
@@ -171,7 +171,7 @@ jobs:
           echo "SBOM=$sbom" >> "$GITHUB_ENV"
 
       - name: Install syft
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
           tool: syft@1.51.1
       - name: Generate the build SBOM from the shipped binary
