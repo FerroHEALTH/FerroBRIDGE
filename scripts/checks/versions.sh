@@ -50,6 +50,11 @@
 #                          PostgreSQL row, and the compose.yaml bridge and
 #                          console tags against the product version and the
 #                          workspace version.
+#                          The FerroEHR images of compose.quickstart.yaml and
+#                          e2e/family/compose.yaml against the two FerroEHR
+#                          rows, which name one release, so the container
+#                          tests, the quickstart and the family demo run the
+#                          same CDR (#3313).
 #   9. vendored corpora    every docs/specs/*/PROVENANCE.md, the vendored
 #                          fixtures, the HL7 v2 message sets under
 #                          crates/ferrobridge-hl7v2/vendor/ and the
@@ -84,8 +89,10 @@
 #   scripts/checks/versions.sh
 #   scripts/checks/versions.sh --self-test   the fuzz workspace check against
 #                                            an agreeing and a drifted fixture,
-#                                            and the licence check against an
-#                                            open and a BUSL-1.1 crate
+#                                            the licence check against an
+#                                            open and a BUSL-1.1 crate, and the
+#                                            FerroEHR check against compose files
+#                                            that agree and that drift
 #
 # Exit 0 = every present check agrees (skips are fine). Exit 1 = a real drift.
 
@@ -278,6 +285,41 @@ licence_check() {
   [[ "$stale" -eq 0 ]]
 }
 
+# Every FerroEHR image the compose files name is the one its row of MATRIX
+# pins, each file names both, and the two rows name one release.
+# ferroehr_images MATRIX COMPOSE...
+ferroehr_images() {
+  local matrix="$1" cdr database file image want found
+  shift
+  cdr="$(pin_of "FerroEHR CDR image" "$matrix")"
+  database="$(pin_of "FerroEHR CDR database image" "$matrix")"
+  if [[ -z "$cdr" ]] || [[ -z "$database" ]]; then
+    bad "$matrix has no 'FerroEHR CDR image' or no 'FerroEHR CDR database image' row"
+    return 0
+  fi
+  cdr_release="${cdr%@*}"
+  cdr_release="${cdr_release##*:}"
+  database="${database%@*}"
+  if [[ "${database##*:}" != "$cdr_release" ]]; then
+    bad "$matrix pins FerroEHR $cdr_release beside the database image of ${database##*:}"
+  fi
+  for file in "$@"; do
+    if [[ ! -f "$file" ]]; then
+      bad "$file is missing, so its FerroEHR release is not compared"
+      continue
+    fi
+    for image in "FerroEHR CDR image|ferroehr" "FerroEHR CDR database image|ferroehr-postgres"; do
+      want="$(pin_of "${image%%|*}" "$matrix")"
+      found="$(sed -nE "s#^[[:space:]]*image:[[:space:]]*[\"']?(ghcr\.io/ferrohealth/${image##*|}[:@][^[:space:]\"']*).*#\1#p" "$file" | sort -u)"
+      if [[ -z "$found" ]]; then
+        bad "$file names no ghcr.io/ferrohealth/${image##*|} image"
+      elif [[ "$found" != "$want" ]]; then
+        bad "${image%%|*}: $file runs $(printf '%s' "$found" | tr '\n' ' '), $matrix pins $want"
+      fi
+    done
+  done
+}
+
 if [[ "${1:-}" == "--self-test" ]]; then
   scratch="$(mktemp -d)"
   trap 'rm -r "$scratch"' EXIT
@@ -332,6 +374,31 @@ if [[ "${1:-}" == "--self-test" ]]; then
     esac
     if licence_run; then
       echo "versions self-test: the licence check passed $case" >&2
+      exit 1
+    fi
+  done
+  # The FerroEHR check: compose files on the pinned release pass, and another
+  # tag, another digest, a missing image and two releases in the rows fail.
+  ferroehr_tree() {
+    printf '| Item | Pin |\n|---|---|\n| FerroEHR CDR image | ghcr.io/ferrohealth/ferroehr:6.0.0@sha256:aa |\n| FerroEHR CDR database image | ghcr.io/ferrohealth/ferroehr-postgres:%s@sha256:bb |\n' "$1" >"$scratch/cdr.md"
+    printf 'services:\n  db:\n    image: %s\n  cdr:\n    image: %s\n' "$2" "$3" >"$scratch/cdr.yaml"
+    fail=0
+    ferroehr_images "$scratch/cdr.md" "$scratch/cdr.yaml" 2>/dev/null
+  }
+  db=ghcr.io/ferrohealth/ferroehr-postgres cdr=ghcr.io/ferrohealth/ferroehr
+  ferroehr_tree 6.0.0 "$db:6.0.0@sha256:bb" "$cdr:6.0.0@sha256:aa"
+  if [[ "$fail" -ne 0 ]]; then
+    echo "versions self-test: compose files on the pinned FerroEHR were refused" >&2
+    exit 1
+  fi
+  for case in "6.0.0 $db:6.0.0@sha256:bb $cdr:5.9.0@sha256:aa" \
+    "6.0.0 $db:6.0.0@sha256:cc $cdr:6.0.0@sha256:aa" \
+    "6.0.0 $db:6.0.0@sha256:bb postgres:19" \
+    "5.9.0 $db:5.9.0@sha256:bb $cdr:6.0.0@sha256:aa"; do
+    read -r row_release db_image cdr_image <<<"$case"
+    ferroehr_tree "$row_release" "$db_image" "$cdr_image"
+    if [[ "$fail" -eq 0 ]]; then
+      echo "versions self-test: a drifted FerroEHR passed: $case" >&2
       exit 1
     fi
   done
@@ -880,6 +947,13 @@ if [[ -f compose.yaml ]] && [[ -f docs/VERSIONS.md ]]; then
 else
   note "no compose.yaml yet, skipped"
 fi
+
+echo "== one FerroEHR (compose.quickstart.yaml, e2e/family/compose.yaml <-> docs/VERSIONS.md)"
+before="$fail"
+fail=0
+ferroehr_images docs/VERSIONS.md compose.quickstart.yaml e2e/family/compose.yaml
+[[ "$fail" -eq 0 ]] && note "OK: the quickstart and the family demo run FerroEHR $cdr_release"
+[[ "$before" -eq 0 ]] || fail="$before"
 
 echo "== vendored corpora (docs/specs/*/PROVENANCE.md and the vendored fixtures <-> docs/VERSIONS.md)"
 # A corpus row carries the repository and its commit or immutable tag in one
