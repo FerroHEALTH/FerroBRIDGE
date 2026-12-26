@@ -137,6 +137,18 @@ an empty shard, so a member always lands in the same shard and that shard's
 build cache (`test-<n>`, `clippy-<n>`, `msrv-<n>`) fits it. Within a shard
 `cargo hack` still builds one package at a time, for the memory reason below.
 
+**The server's suites run once.** The e2e shards run every suite of
+`ferrobridge-server`, the cases behind the container gate and the others, and
+its doctests, so outside a merge group the `test` shard leaves the package out
+(#3372). The one part they leave out is its `conformance_` cases, which the
+`conformance` job runs by the same expression. A case behind the gate returns
+early without it, so the run with the gate open covers the run with it closed.
+The server's one feature, `schema`, adds derives and lint attributes alone:
+the `clippy` lane compiles every target with it, the tests of
+`config-reference` read the schema it writes, and a step of the first e2e
+shard fails when the feature gates anything else. The merge group still
+compiles the server's test targets in its `test` shard.
+
 **Caches.** Every lane's build cache is saved from `main` only
 (`cache-save-if`), so pull requests restore `main`'s caches and never evict
 them; the repository's ten-gigabyte cache quota was full before this.
@@ -239,15 +251,19 @@ No specification governs any of this: our own design.
 and every container-backed test returns before it touches Docker unless that
 variable is exactly `1`. The ordinary `test` job therefore stays offline and
 fast, and `e2e` sets the variable and runs the packages that own those
-tests, `omop-cdm`, `ferrobridge-server`, `ferrobridge-term` and
-`ferrobridge-testkit`, with `cargo nextest run --locked -p … --no-tests=pass`
-(on a pull request, those of them the change reaches). The server's lanes
+tests, `omop-cdm`, `ferrobridge-server`, `ferrobridge-term`,
+`ferrobridge-testkit` and `ferrobridge-hl7v2`, with
+`cargo nextest run --locked -p … --no-tests=pass`
+(on a pull request, those of them the change reaches). For
+`ferrobridge-server` it is the only job that runs the suites, those that need
+no container included. The server's lanes
 cover the CDR client, the facade and the ETL. Three shards, `e2e (containers
 1/3)` to `3/3`, each build the same test binaries and run one part of the
 tests through nextest's `--partition count:N/3`, so every test runs in
 exactly one shard and each shard stays well inside its 30-minute budget. A
-shard uploads the patient summaries its link suites opened as
-`eehrxf-documents-e2e-N`, and `fhir-validator` fails when no shard wrote one.
+shard uploads the patient summaries its summary and link suites served as
+`eehrxf-documents-e2e-N`, and `fhir-validator` fails when no shard wrote one of
+the link suites. The first shard saves the shared `dev` build cache on `main`.
 
 Three properties of the job are deliberate. It names packages rather than
 `--workspace`, because a workspace-wide compile schedules the generated crates
@@ -563,9 +579,11 @@ job with exit 143 and no diagnostic; per package the two never meet. The
 `<version>-resources` feature, which is what a consumer builds; the all-features union (five versions, every
 resource, one crate) is no consumer's surface and is not linted in CI. A
 package with a feature its default set leaves off (`scripts/checks/featured.sh`
-names them: `eehrxf` and `ferrobridge-term` today) is also linted and tested
-with `--all-features`, in the `clippy` and `test` jobs and in `fast.sh`, so a
-file only those features compile cannot hide a broken import. No
+names them: `eehrxf`, `ferrobridge-term` and `ferrobridge-server` today) is
+also linted and tested with `--all-features`, in the `clippy` and `test` jobs
+and in `fast.sh`, so a file only those features compile cannot hide a broken
+import; the server is linted with them and tested without ("The server's
+suites run once"). No
 specification governs this: our own design.
 
 ## The advisory analyzers beside this one
