@@ -26,9 +26,11 @@ use tracing::Instrument;
 use crate::config::hl7v2::Sender;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
-use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
+use crate::hl7v2::answer::tally::Tally;
+use crate::hl7v2::answer::{Settled, lost, unsettled};
 use crate::hl7v2::beside::Beside;
 use crate::hl7v2::kept::{Attempt, attributed, sender_of, waits};
+use crate::hl7v2::known::open::Open;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
@@ -137,6 +139,8 @@ struct Answered {
     /// The reason code and the reason a refusal enters the failures queue
     /// with, when it has its own.
     reason: Option<(&'static str, &'static str)>,
+    /// What of the message the queue lists for a person, whatever its code.
+    open: Vec<Open>,
 }
 
 impl Face {
@@ -183,6 +187,7 @@ impl Face {
                         code,
                         reply,
                         reason: None,
+                        open: Vec::new(),
                     })
                 }
                 Received::Parsed(inbound) => {
@@ -229,8 +234,7 @@ impl Face {
                             false,
                         );
                     }
-                    self.settle(&inbound, &stamped, connection.peer(), &routed)
-                        .await
+                    Box::pin(self.settle(&inbound, &stamped, connection.peer(), &routed)).await
                 }
             }
         }
@@ -246,17 +250,19 @@ impl Face {
                 &jiff::Timestamp::now(),
             );
         }
-        if let (Some(answered), Some(queue)) = (answered.as_ref(), self.failures.as_deref())
-            && answered.code != Code::Accept
-        {
-            failed::queued(
-                queue,
-                message,
-                header.as_ref(),
-                answered.code,
-                answered.reason,
-            )
-            .await;
+        if let (Some(answered), Some(queue)) = (answered.as_ref(), self.failures.as_deref()) {
+            if !answered.open.is_empty() {
+                failed::listed(queue, header.as_ref(), &answered.open).await;
+            } else if answered.code != Code::Accept {
+                failed::queued(
+                    queue,
+                    message,
+                    header.as_ref(),
+                    answered.code,
+                    answered.reason,
+                )
+                .await;
+            }
         }
         answered.map(|answered| answered.reply)
     }
@@ -349,6 +355,11 @@ impl Face {
                 code,
                 reply,
                 reason: answer::reason(settled),
+                open: match settled {
+                    Settled::Known(refusal) => refusal.open.clone(),
+                    _ if code == Code::Accept => tally.open.clone(),
+                    _ => Vec::new(),
+                },
             }),
             Err(error) => {
                 tracing::warn!(error = %error, "the acknowledgment cannot be encoded");

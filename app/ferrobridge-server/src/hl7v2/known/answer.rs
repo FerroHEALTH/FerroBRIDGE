@@ -10,7 +10,15 @@ use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 use super::{Note, Refusal, Why};
 use crate::hl7v2::answer::left_aside;
 
-/// Returns the reason code and the reason of a message refused for `why`.
+/// Why a document stored under a number that names one of another patient too
+/// is listed.
+pub(super) const OTHER_PATIENT: (&str, &str) = (
+    "document-number-of-another-patient",
+    "this document is stored, and this receiver holds a document of another patient with the same number (TXA-12): ask the sender whether both patients are right",
+);
+
+/// Returns the reason code and the reason of something that is not stored, for
+/// `why`.
 pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str) {
     match why {
         Why::DocumentNumber => (
@@ -55,6 +63,11 @@ pub(in crate::hl7v2) fn of_refusal(refusal: &Refusal) -> (Code, Vec<Error>) {
 /// Returns what `note` tells the sender.
 pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
     match note {
+        Note::Changed(why) => of_known(why).1,
+        Note::OtherPatient => OTHER_PATIENT.1,
+        Note::Told => {
+            "this vaccination is stored, and the record holds one of the same vaccine and day: one of the two is told from history (RXA-9) and the other is not, so look whether they are one"
+        }
         Note::Unnumbered => {
             "this document has no number (TXA-12), so it could not be compared with the ones stored before: sent again, it is stored again"
         }
@@ -62,7 +75,7 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
             "this document is stored as one of its own: that it belongs to the document of TXA-13 is not in the record, and that one is unchanged"
         }
         Note::Unsure => {
-            "this vaccination is stored, and the record holds one of the same vaccine and day: without an order number (ORC-3), or a lot (RXA-15) and a time (RXA-3) on both, it could not be compared, so look whether the two are one"
+            "this vaccination is stored, and the record holds one of the same vaccine and day: without an order number (ORC-3), or the same lot (RXA-15) and time (RXA-3) on both, nothing tells whether the two are one, so look whether they are"
         }
         Note::Unpaired => {
             "the vaccinations of this message could not be compared with the ones stored before: sent again, they are stored again"

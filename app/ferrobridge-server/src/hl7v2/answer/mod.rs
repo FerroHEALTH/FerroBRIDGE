@@ -14,8 +14,6 @@
 //! content (the CDR or the terminology server unreachable, refusing the
 //! bridge's credentials, or failing) is `AR`, so the sender resends it later.
 
-use std::collections::BTreeMap;
-
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::map::{MapError, Outcome};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
@@ -33,6 +31,7 @@ use crate::hl7v2::times;
 use crate::hl7v2::vaccination;
 use crate::hl7v2::visit::stored;
 
+pub mod tally;
 pub(super) mod vaccinations;
 mod visits;
 
@@ -46,7 +45,7 @@ pub enum Settled {
     Repeated,
     /// A document or a vaccination of the message is refused, for the one that
     /// stands in the record.
-    Known(known::Refusal),
+    Known(Box<known::Refusal>),
     /// The results of the message are refused, for what stands in the record.
     Results(correction::stored::Refusal),
     /// The ingest refused the message's Bundle.
@@ -216,59 +215,6 @@ impl Unsettled {
             self.authority,
             self.systems.join(", ")
         )
-    }
-}
-
-/// What one settled message produced, for the log.
-#[derive(Debug, Default)]
-pub struct Tally {
-    /// The run's counted outcomes by kind, when the run completed.
-    pub outcomes: BTreeMap<&'static str, usize>,
-    /// The entries the ingest committed.
-    pub committed: usize,
-    /// The entries the ingest skipped.
-    pub skipped: usize,
-    /// The places of what is kept as text beside a vaccination.
-    pub beside: Vec<Location>,
-    /// The places of the amounts that are not known, and of the units beside them.
-    pub unknown_amounts: Vec<Location>,
-    /// The places of what the record does not hold of where a vaccination was given.
-    pub places: Vec<Location>,
-    /// Why the visit the message tells of is not kept, when it is not.
-    pub visit_unkept: Option<&'static str>,
-    /// Why something the message says of a specimen is not kept, when it is not.
-    pub specimen_unkept: Option<&'static str>,
-    /// What the message says of a report that stands and the record does not
-    /// take in, as its sender is told it.
-    pub left_out: Option<String>,
-    /// What the sender is told of a document or a vaccination that is stored.
-    pub notes: Vec<(Location, known::Note)>,
-}
-
-impl Tally {
-    /// Notes what the sender is told of what the record held before: of its
-    /// `results`, and of its documents and vaccinations.
-    pub(super) fn settled(
-        &mut self,
-        results: &correction::stored::Settling<'_>,
-        known: &known::Settling<'_>,
-    ) {
-        self.specimen_unkept = results.unkept();
-        self.left_out = correction::answer::left_out(results.left_out());
-        self.notes = known.notes().to_vec();
-    }
-
-    /// Counts what `ingested` stored. A visit a mapping of the site's own took is
-    /// kept as well.
-    pub(super) fn stored(&mut self, ingested: &Ingested) {
-        self.committed = ingested.committed().count();
-        self.skipped = ingested.skipped().count();
-        if ingested
-            .committed()
-            .any(|stored| stored.resource_type == "Encounter")
-        {
-            self.visit_unkept = None;
-        }
     }
 }
 

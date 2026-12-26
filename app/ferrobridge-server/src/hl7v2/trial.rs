@@ -27,7 +27,8 @@ use ihe_atna::user::OnBehalfOf;
 use serde_json::value::RawValue;
 
 use crate::facade::ingest::{Cause, Refused, SkipReason, Skipped, trial};
-use crate::hl7v2::answer::{self, Settled, Tally};
+use crate::hl7v2::answer::tally::Tally;
+use crate::hl7v2::answer::{self, Settled};
 use crate::hl7v2::dry_run::{DryRunError, refused};
 use crate::hl7v2::exchange::{
     Run, alone, answered, charset_of, references_of, registered, routed_by,

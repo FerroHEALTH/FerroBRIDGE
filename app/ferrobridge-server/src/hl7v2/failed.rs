@@ -7,6 +7,7 @@
 
 use ferrobridge_hl7v2::ack::{Code, Header};
 
+use super::known::open::Open;
 use super::route_of;
 
 /// Returns the reason code and the reason a message answered `code` enters
@@ -61,5 +62,39 @@ pub(super) async fn queued(
         // NOTE: no specification governs this: our own design; the sender holds the
         // acknowledgment it was answered, so a queue that cannot keep it is logged.
         tracing::warn!(reason = %crate::indicators::reason(&error), "a refused HL7 v2 message could not be kept in the failures queue");
+    }
+}
+
+/// Lists in the failures `queue` each of `open`, what of a message a person has
+/// to look at. Another message that brings the same one counts as one more try.
+pub(super) async fn listed(
+    queue: &crate::failures::queue::Queue,
+    header: Option<&Header>,
+    open: &[Open],
+) {
+    let Some(control_id) = header.and_then(Header::control_id) else {
+        return;
+    };
+    let message_type = header.and_then(Header::type_code);
+    for one in open {
+        let (reason_code, reason) = one.reason;
+        let failed = crate::failures::Failed {
+            lane: ferrobridge_operator_api::failures::Lane::Hl7v2,
+            record_key: &one.key,
+            record: control_id,
+            reason_code,
+            reason,
+            mapping: message_type.as_deref(),
+            place: [None; 3],
+            composition: one.composition.as_deref(),
+            run: None,
+            link: crate::failures::Link::None,
+            state: ferrobridge_operator_api::failures::State::NeedsDecision,
+        };
+        if let Err(error) = queue.record(&failed).await {
+            // NOTE: no specification governs this: our own design; the sender holds the warning it
+            // was answered with, so a queue that cannot keep it is logged.
+            tracing::warn!(reason = %crate::indicators::reason(&error), "what a person has to look at could not be kept in the failures queue");
+        }
     }
 }

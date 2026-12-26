@@ -26,6 +26,8 @@ pub struct Dose {
     pub number: Option<Digest>,
     /// Whether it was given.
     pub given: bool,
+    /// Whether the message tells it from history, so another gave it.
+    pub told: bool,
     /// The vaccine (RXA-5).
     pub vaccine: Digest,
     /// The day (RXA-3).

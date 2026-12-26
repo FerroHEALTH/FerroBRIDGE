@@ -35,6 +35,9 @@ const NODE: &str = "uid";
 /// fields the engine filled in. The numbers of its orders are in another one.
 const MESSAGE: &str = "feeder_system_item_ids";
 
+/// The attribute that says who wrote a composition.
+const COMPOSER: &str = "composer";
+
 /// The member that says where a composition came from.
 const AUDIT: &str = "feeder_audit";
 
@@ -48,6 +51,9 @@ pub struct Compared {
     /// The name of each thing the message says that the composition does not
     /// say as it stands.
     pub new: BTreeSet<String>,
+    /// Whether the composition says what the message says and nothing else, who
+    /// wrote it aside.
+    pub same: bool,
 }
 
 /// Returns what `said`, the composition a message makes, does to `standing`
@@ -63,6 +69,14 @@ pub(super) fn compared(
     instant: &str,
 ) -> Compared {
     let changes = content(standing) != content(merged);
+    let same = {
+        let (stood, told) = (leaves(&content(standing)), leaves(&content(said)));
+        let apart = |one: &BTreeMap<Leaf, String>, other: &BTreeMap<Leaf, String>| {
+            one.iter()
+                .any(|(leaf, name)| name != COMPOSER && !other.contains_key(leaf))
+        };
+        !apart(&stood, &told) && !apart(&told, &stood)
+    };
     let said = leaves(said);
     let beside = |held: &Value| -> BTreeSet<String> {
         let held = leaves(held);
@@ -77,6 +91,7 @@ pub(super) fn compared(
         changes,
         unkept,
         new,
+        same,
     }
 }
 
