@@ -10,13 +10,12 @@ use std::error::Error;
 use std::path::Path;
 use std::sync::Arc;
 
-use ferrobridge_server::cdr::CdrClient;
-use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::cdr::ids::EhrId;
 use ferrobridge_server::consent::exchange::Settings as ExchangeSettings;
 use ferrobridge_server::facade::Facade;
 use ferrobridge_server::facade::endpoint::Endpoints;
 use ferrobridge_server::facade::programs;
+use ferrobridge_server::facade::programs::Programs;
 use ferrobridge_server::facade::search::Limits;
 use ferrobridge_server::identity::PersonId;
 use ferrobridge_server::identity::store::MemoryStore;
@@ -24,33 +23,9 @@ use ferrobridge_server::identity::store::Store;
 use ferrobridge_testkit::conformance::Case;
 use ferrobridge_testkit::conformance::Corpus;
 use ferrobridge_testkit::conformance::record;
-use ferrobridge_testkit::fixtures::CKM_EHDS_ARCHETYPES;
-use ferrobridge_testkit::fixtures::CKM_MEDICATION_ARCHETYPES;
-use ferrobridge_testkit::fixtures::CKM_PATIENT_SUMMARY_ARCHETYPES;
-use ferrobridge_testkit::fixtures::FERROBRIDGE_EHDS_ADMINISTRATION_TEMPLATE;
-use ferrobridge_testkit::fixtures::FERROBRIDGE_EHDS_ADMINISTRATION_TEMPLATE_ID;
-use ferrobridge_testkit::fixtures::FERROBRIDGE_EHDS_RECORD_TEMPLATE;
-use ferrobridge_testkit::fixtures::FERROBRIDGE_EHDS_RECORD_TEMPLATE_ID;
-use ferrobridge_testkit::fixtures::FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE;
-use ferrobridge_testkit::fixtures::FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE_ID;
-use ferrobridge_testkit::fixtures::FERROBRIDGE_RELATED_PERSON_ADL2;
-use ferrobridge_testkit::fixtures::FERROBRIDGE_RELATED_PERSON_ID;
-use ferrobridge_testkit::fixtures::FERROEHR_PATIENT_PERSON_ADL2;
-use ferrobridge_testkit::fixtures::FERROEHR_PATIENT_PERSON_ID;
-use ferrobridge_testkit::fixtures::FERROEHR_PROFESSIONAL_PERSON_ADL2;
-use ferrobridge_testkit::fixtures::FERROEHR_PROFESSIONAL_PERSON_ID;
-use ferrobridge_testkit::fixtures::ORGANISATION_OPT;
-use ferrobridge_testkit::fixtures::ORGANISATION_TEMPLATE_ID;
 use http::StatusCode;
-use openehr_adl::artefact::ArchetypeRepository;
-use openehr_adl::assemble::parse_artefact;
-use openehr_adl::opt::create_opt;
-use openehr_adl::parse::Dialect;
 use openehr_rm::draft::access_control::terminology::AccessDefault;
-use wiremock::Mock;
 use wiremock::MockServer;
-use wiremock::ResponseTemplate;
-use wiremock::matchers;
 
 use super::super::EHR_ID;
 use super::super::Harness;
@@ -74,108 +49,6 @@ const EXTENSIONS: &str = "/ferroehr/rest/extensions/v1";
 
 /// HL7 Europe Base and Core 2.0.1.
 const BASE: &str = "http://hl7.eu/fhir/base/StructureDefinition";
-
-/// Returns the canonical JSON of the ADL 2 operational template `template`
-/// built over `archetypes`, as the reference CDR serves it.
-fn operational<'a>(
-    template: &str,
-    archetypes: impl Iterator<Item = &'a (&'a str, &'a str)>,
-) -> Result<String, Box<dyn Error>> {
-    let mut repository = ArchetypeRepository::default();
-    for (file, source) in archetypes {
-        let archetype = parse_artefact(source, Dialect::Adl14)
-            .map_err(|errors| format!("{file}: {errors:?}"))?;
-        repository.insert(archetype);
-    }
-    let parsed = parse_artefact(template, Dialect::Adl2)
-        .map_err(|errors| format!("the template: {errors:?}"))?;
-    let raw = create_opt(&parsed, &repository)
-        .map_err(|errors| format!("the operational template: {errors:?}"))?;
-    Ok(openehr_its::json::to_canonical_json(&raw.template))
-}
-
-/// Returns the canonical JSON of the operational template of the ADL 2
-/// demographic definition `source`, as the reference CDR serves it.
-fn party_template(source: &str) -> Result<String, Box<dyn Error>> {
-    let archetype =
-        parse_artefact(source, Dialect::Adl2).map_err(|errors| format!("{errors:?}"))?;
-    let raw = create_opt(&archetype, &ArchetypeRepository::default())?;
-    Ok(openehr_its::json::to_canonical_json(&raw.template))
-}
-
-/// Mounts `template` as the CDR serves an ADL 2 template: on the `adl2`
-/// route alone.
-async fn mount_template(cdr: &MockServer, id: &str, template: String) {
-    Mock::given(matchers::method("GET"))
-        .and(matchers::path(format!("/definition/template/adl1.4/{id}")))
-        .respond_with(ResponseTemplate::new(404))
-        .mount(cdr)
-        .await;
-    Mock::given(matchers::method("GET"))
-        .and(matchers::path(format!("/definition/template/adl2/{id}")))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .insert_header("Content-Type", "application/json")
-                .insert_header("ETag", format!("\"{id}\""))
-                .set_body_string(template),
-        )
-        .mount(cdr)
-        .await;
-}
-
-/// Mounts the CDR's list of ADL 2 templates, `held` its ids.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
-async fn mount_list(cdr: &MockServer, held: &[&str]) {
-    let list: Vec<serde_json::Value> = held
-        .iter()
-        .map(|id| {
-            serde_json::json!({
-                "template_id": id,
-                "concept": "Synthetic",
-                "archetype_id": "openEHR-EHR-COMPOSITION.health_summary.v1",
-                "created_timestamp": "2026-01-01T00:00:00Z"
-            })
-        })
-        .collect();
-    Mock::given(matchers::method("GET"))
-        .and(matchers::path("/definition/template/adl2"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(list))
-        .with_priority(if held.is_empty() { 9 } else { 1 })
-        .mount(cdr)
-        .await;
-}
-
-/// Mounts the templates of the party contexts.
-async fn mount_parties(cdr: &MockServer) -> Result<(), Box<dyn Error>> {
-    for (id, source) in [
-        (FERROEHR_PATIENT_PERSON_ID, FERROEHR_PATIENT_PERSON_ADL2),
-        (
-            FERROEHR_PROFESSIONAL_PERSON_ID,
-            FERROEHR_PROFESSIONAL_PERSON_ADL2,
-        ),
-        (
-            FERROBRIDGE_RELATED_PERSON_ID,
-            FERROBRIDGE_RELATED_PERSON_ADL2,
-        ),
-    ] {
-        mount_template(cdr, id, party_template(source)?).await;
-    }
-    Mock::given(matchers::method("GET"))
-        .and(matchers::path(format!(
-            "/definition/template/adl1.4/{ORGANISATION_TEMPLATE_ID}"
-        )))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .insert_header("Content-Type", "application/xml")
-                .set_body_string(ORGANISATION_OPT),
-        )
-        .mount(cdr)
-        .await;
-    Ok(())
-}
 
 /// Returns a harness whose facade runs the Annex X project, its subject
 /// bound to the suite's EHR.
@@ -203,70 +76,15 @@ async fn annex_x_over(
         }),
         None => None,
     };
-    mount_template(
-        &cdr,
-        FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE_ID,
-        operational(
-            FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE,
-            CKM_MEDICATION_ARCHETYPES
-                .iter()
-                .chain(CKM_PATIENT_SUMMARY_ARCHETYPES.iter()),
-        )?,
-    )
-    .await;
-    mount_template(
-        &cdr,
-        FERROBRIDGE_EHDS_RECORD_TEMPLATE_ID,
-        operational(
-            FERROBRIDGE_EHDS_RECORD_TEMPLATE,
-            CKM_MEDICATION_ARCHETYPES
-                .iter()
-                .chain(CKM_EHDS_ARCHETYPES.iter()),
-        )?,
-    )
-    .await;
-    mount_template(
-        &cdr,
-        FERROBRIDGE_EHDS_ADMINISTRATION_TEMPLATE_ID,
-        operational(
-            FERROBRIDGE_EHDS_ADMINISTRATION_TEMPLATE,
-            CKM_MEDICATION_ARCHETYPES.iter(),
-        )?,
-    )
-    .await;
-    for (id, opt) in [
-        (
-            "KDS_Laborbericht",
-            ferrobridge_testkit::fixtures::KDS_LABORBERICHT_OPT,
-        ),
-        (
-            "KDS_Laborauftrag",
-            ferrobridge_testkit::fixtures::KDS_LABORAUFTRAG_OPT,
-        ),
-    ] {
-        Mock::given(matchers::method("GET"))
-            .and(matchers::path(format!("/definition/template/adl1.4/{id}")))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .insert_header("Content-Type", "application/xml")
-                    .set_body_string(opt),
-            )
-            .mount(&cdr)
-            .await;
-    }
-    mount_list(&cdr, &[]).await;
-    mount_parties(&cdr).await?;
-    let directory = Path::new(ANNEX_X);
-    let set = programs::read_set(directory)?;
-    let base = format!("{}/", cdr.uri()).parse()?;
-    let client = CdrClient::new(&CdrConfig::new(base).with_demographic(true))?;
-    let templates = programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
-    let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
+    let shared = compiled::compiled().await?;
+    compiled::mount_templates(&cdr, &shared.templates).await;
+    let client = compiled::client_of(&cdr)?;
+    let compiled = Programs::new(shared.loaded.clone());
     crate::conform::checked(&cdr, &compiled).await;
     let store = Arc::new(MemoryStore::default());
     programs::check_parties(&compiled, true)?;
     let built = Facade::new(compiled, handle(&store), client, served(&cdr).await);
-    let catalog = ferrobridge_server::facade::search::load(directory, &built.programs())?;
+    let catalog = ferrobridge_server::facade::search::load(Path::new(ANNEX_X), &built.programs())?;
     let facade = Arc::new(
         built
             .with_search(catalog, Limits::default())
@@ -332,6 +150,7 @@ mod another;
 mod asserted;
 mod beside;
 mod caller;
+mod compiled;
 mod consent;
 mod devices;
 mod directive;
