@@ -50,6 +50,8 @@ jobs:
         if: inputs.bridge-digest == ''
         with:
           target: x86_64-unknown-linux-musl
+          cache-shared-key: dev
+          cache-save-if: "false"
       - name: Build the FerroBRIDGE image of this change
         if: inputs.bridge-digest == ''
         run: |

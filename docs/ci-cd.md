@@ -151,8 +151,14 @@ compiles the server's test targets in its `test` shard.
 
 **Caches.** Every lane's build cache is saved from `main` only
 (`cache-save-if`), so pull requests restore `main`'s caches and never evict
-them; the repository's ten-gigabyte cache quota was full before this.
-`rustfmt` and `cargo-deny` compile nothing and keep no build cache.
+them out of the repository's ten-gigabyte cache quota. `rustfmt` and
+`cargo-deny` compile nothing and keep no build cache, and neither does
+`crate-version-guard`, which runs on no push to `main`. A lane that builds what
+another lane saves restores that entry and saves none: `sqlx-offline` and
+`public-surface` read `check`, `instructions` reads `perf-build`, and the
+family demo reads `dev`. The `setup-rust` action exports
+`CARGO_BUILD_WARNINGS=warn`, cargo's own default, so a warning fails the build
+only where a command denies it.
 
 **The full-emit tests.** `codegen-emit-tests` builds under the `emit` profile
 of the root manifest: `fhir-codegen` optimised, and `fhir-types` and
