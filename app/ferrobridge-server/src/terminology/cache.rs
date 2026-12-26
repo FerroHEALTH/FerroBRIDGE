@@ -49,6 +49,11 @@ impl Default for Limits {
 #[derive(Debug, Clone)]
 pub(super) struct Display(pub(super) Option<CodeSystemLookupResponse>);
 
+/// The address of a code system a name was asked for, `None` for a name with
+/// none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Address(pub(super) Option<String>);
+
 /// One question the cache keys an answer by.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Question {
@@ -56,6 +61,8 @@ enum Question {
     Translate(Translation),
     /// A `$lookup`, keyed by the system, the code and the version.
     Lookup(Lookup),
+    /// The address of a code system, keyed by its name.
+    System(String),
 }
 
 /// One answer the cache holds.
@@ -65,6 +72,8 @@ enum Held {
     Translate(Box<ConceptMapTranslateResponse>),
     /// A `$lookup` answer.
     Lookup(Box<Display>),
+    /// The address of a code system, `None` for a name with none.
+    System(Address),
 }
 
 /// One entry: the answer, when it stops being fresh, and when it was last
@@ -143,7 +152,7 @@ impl Cache {
     ) -> Option<ConceptMapTranslateResponse> {
         match self.get(&Question::Translate(translation.clone()), now)? {
             Held::Translate(response) => Some(*response),
-            Held::Lookup(_) => None,
+            Held::Lookup(_) | Held::System(_) => None,
         }
     }
 
@@ -151,7 +160,15 @@ impl Cache {
     pub(super) fn lookup(&self, lookup: &Lookup, now: Instant) -> Option<Display> {
         match self.get(&Question::Lookup(lookup.clone()), now)? {
             Held::Lookup(display) => Some(*display),
-            Held::Translate(_) => None,
+            Held::Translate(_) | Held::System(_) => None,
+        }
+    }
+
+    /// Returns the answer held for the code system name `name`.
+    pub(super) fn system_named(&self, name: &str, now: Instant) -> Option<Address> {
+        match self.get(&Question::System(name.to_owned()), now)? {
+            Held::System(address) => Some(address),
+            Held::Translate(_) | Held::Lookup(_) => None,
         }
     }
 
@@ -185,6 +202,18 @@ impl Cache {
             Question::Lookup(lookup.clone()),
             Held::Lookup(Box::new(Display(response.cloned()))),
             freshness,
+            now,
+        );
+    }
+
+    /// Keeps `address`, the address the server registers for the code system
+    /// name `name`, for `max_ttl`: a search answer read whole states no
+    /// lifetime of its own.
+    pub(super) fn put_system(&self, name: &str, address: Option<&str>, now: Instant) {
+        self.put(
+            Question::System(name.to_owned()),
+            Held::System(Address(address.map(str::to_owned))),
+            Freshness::read(http::StatusCode::OK, &http::HeaderMap::new()),
             now,
         );
     }
@@ -277,7 +306,7 @@ impl Cache {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cache, Limits};
+    use super::{Address, Cache, Limits};
     use crate::terminology::fetch::Lookup;
     use ferrobridge_term::freshness::Freshness;
     use fhir_types::r4::operations::code_system_lookup::CodeSystemLookupResponse;
@@ -384,6 +413,20 @@ mod tests {
         assert!(cache.lookup(&lookup("B"), at(299)).is_some());
         assert!(cache.lookup(&lookup("B"), at(300)).is_none());
         assert_eq!((2, 2), (cache.hits(), cache.misses()));
+    }
+
+    #[test]
+    fn a_name_with_no_address_is_an_answer_of_its_own() {
+        let cache = cache(10, 300);
+        let now = Instant::now();
+        cache.put_system("KNOWN", Some("http://example.org/known"), now);
+        cache.put_system("UNKNOWN", None, now);
+        assert_eq!(
+            Some(Address(Some(String::from("http://example.org/known")))),
+            cache.system_named("KNOWN", now)
+        );
+        assert_eq!(Some(Address(None)), cache.system_named("UNKNOWN", now));
+        assert_eq!(None, cache.system_named("NEVER-ASKED", now));
     }
 
     /// Returns the freshness of a `200` answer carrying `max-age=seconds`.

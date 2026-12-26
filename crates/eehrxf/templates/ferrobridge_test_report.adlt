@@ -32,8 +32,8 @@ description
 definition
     COMPOSITION[at0000.1] matches {
         /content matches {
-            use_archetype OBSERVATION[at0000.2, openEHR-EHR-OBSERVATION.spirometry_result.v2]
-            use_archetype OBSERVATION[at0000.3, openEHR-EHR-OBSERVATION.ecg_result.v1]
+            use_archetype OBSERVATION[at0000.2, openEHR-EHR-OBSERVATION.spirometry_result.v2] occurrences matches {0..1}
+            use_archetype OBSERVATION[at0000.3, openEHR-EHR-OBSERVATION.ecg_result.v1] occurrences matches {0..1}
         }
     }
 

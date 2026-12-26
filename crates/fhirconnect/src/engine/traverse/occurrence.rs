@@ -21,8 +21,10 @@ use openehr_mapping_core::index::paths::FlatId;
 use crate::engine::context::CallContext;
 use crate::engine::outcome::Outcome;
 use crate::engine::seam::Seams;
+use crate::engine::traverse::Run;
 use crate::engine::traverse::error::EngineError;
 use crate::engine::traverse::others::Others;
+use crate::model::ast::keyword::Direction;
 use crate::resolve::program::Program;
 use crate::resolve::program::root::Root;
 use crate::tree::element::Table;
@@ -41,6 +43,8 @@ pub struct StartOccurrence {
     pointer: String,
     /// Whether the occurrence is about somebody else than the patient.
     another: bool,
+    /// Whether the context's own condition holds at the occurrence.
+    admitted: bool,
 }
 
 impl StartOccurrence {
@@ -64,6 +68,14 @@ impl StartOccurrence {
     #[must_use]
     pub const fn is_about_patient(&self) -> bool {
         !self.another
+    }
+
+    /// Whether the context's own `openehrCondition` holds at the occurrence.
+    /// One it does not hold at maps to no resource
+    /// ([`EngineError::NotApplicable`]).
+    #[must_use]
+    pub const fn is_admitted(&self) -> bool {
+        self.admitted
     }
 
     /// Returns the path that names the occurrence in the composition
@@ -97,9 +109,11 @@ impl StartOccurrence {
 /// Returns [`EngineError::PartyProgram`] for a party program, and
 /// [`EngineError::Template`] or [`EngineError::Position`] when the template
 /// cannot answer for the start archetype's axes, and
-/// [`EngineError::NoSubject`] for an entry that does not say whom it is about.
-pub fn occurrences(
+/// [`EngineError::NoSubject`] for an entry that does not say whom it is about,
+/// and [`EngineError::Condition`] when the context's condition cannot be read.
+pub fn occurrences<T: Table + ?Sized>(
     program: &Program,
+    table: &T,
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
 ) -> Result<Vec<StartOccurrence>, EngineError> {
@@ -120,9 +134,42 @@ pub fn occurrences(
             path,
             pointer,
             another: about_another(root, &others, &instance),
+            admitted: admitted((program, root), table, index, composition, &instance)?,
         });
     }
     Ok(found)
+}
+
+/// Whether the context's own `openehrCondition` holds at the instance
+/// `instance` of `root`, as a run over that instance decides it.
+fn admitted<T: Table + ?Sized>(
+    (program, root): (&Program, &Root),
+    table: &T,
+    index: &WebTemplateIndex,
+    composition: &CanonicalComposition,
+    instance: &[RmPosition],
+) -> Result<bool, EngineError> {
+    if root.openehr_condition(program.start()).is_none() {
+        return Ok(true);
+    }
+    let context = CallContext::new();
+    let mut run = Run::new(
+        program,
+        root,
+        table,
+        index,
+        Direction::OpenehrToFhir,
+        Seams::default(),
+        &context,
+        Value::Null,
+        Some(composition),
+    );
+    run.pin_root(instance);
+    match run.admits_context() {
+        Ok(()) => Ok(true),
+        Err(EngineError::NotApplicable { .. }) => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 /// Whether a resource of the instance `instance` of `root` would be about

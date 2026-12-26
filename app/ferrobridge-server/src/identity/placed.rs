@@ -27,7 +27,7 @@ pub trait Record: Serialize + DeserializeOwned {
 }
 
 /// A digest of a part of a message, in hexadecimal, as a record keeps it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Digest(String);
 

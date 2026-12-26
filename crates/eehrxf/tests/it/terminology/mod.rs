@@ -68,6 +68,9 @@ pub(crate) enum Script {
     /// `$translate` answers no match, and `$lookup` this English
     /// designation.
     Unmapped(&'static str),
+    /// The registry holds these code systems, each a name and its address, and
+    /// `$translate` answers no match.
+    Registry(&'static [(&'static str, &'static str)]),
     /// Every operation is refused with this status.
     Refuse(StatusCode),
     /// `$translate` answers these matches, as [`Script::Translate`], each
@@ -112,7 +115,7 @@ impl TerminologyServer for Scripted {
         code: &str,
         target: &str,
     ) -> Result<Vec<Match>, TerminologyError> {
-        if matches!(self.0, Script::Unmapped(_)) {
+        if matches!(self.0, Script::Unmapped(_) | Script::Registry(_)) {
             return Ok(Vec::new());
         }
         if let Script::Map(entries) = &self.0 {
@@ -185,6 +188,18 @@ impl TerminologyServer for Scripted {
             Script::Valid(result) => Ok(*result),
             Script::Map(_) => Ok(false),
             _ => Err(self.refusal(Operation::ValidateCode)),
+        }
+    }
+
+    async fn systems_named(&self, name: &str) -> Result<Vec<String>, TerminologyError> {
+        match &self.0 {
+            Script::Registry(held) => Ok(held
+                .iter()
+                .filter(|(known, _)| *known == name)
+                .map(|(_, uri)| (*uri).to_owned())
+                .collect()),
+            Script::Refuse(_) => Err(self.refusal(Operation::Registry)),
+            _ => Ok(Vec::new()),
         }
     }
 }
