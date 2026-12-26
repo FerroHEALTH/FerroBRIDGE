@@ -510,6 +510,7 @@ async fn a_document_only_a_draft_holds_is_left_out_and_named() -> Result<(), Box
         .to_owned();
     let stored = composition(&harness, "ferrobridge_mhd.context");
     harness.cdr.reset().await;
+    crate::support::mount_pseudonym(&harness.cdr, settings().subject.namespace()).await;
     super::stub::mount_drafts(&harness.cdr, &[VERSION_ONE], 1).await;
     Mock::given(matchers::method("POST"))
         .and(matchers::path("/query/aql"))
