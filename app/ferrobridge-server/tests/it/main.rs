@@ -52,6 +52,7 @@ mod mapping_walk;
 mod misfiled;
 mod older_pseudonyms;
 mod omop;
+mod one_place;
 mod operations;
 mod operator;
 mod post_quantum;

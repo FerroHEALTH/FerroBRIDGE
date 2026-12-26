@@ -210,6 +210,39 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
         })
     }
 
+    /// Returns whether the function `code` names takes every entry of the list
+    /// the mapping's `with.fhir` names in one call, as a JSON array, where any
+    /// other runs once for each entry. Going out it returns the array of the
+    /// entries it writes.
+    fn takes_whole_list(&self, _code: &str) -> bool {
+        false
+    }
+
+    /// Returns the places in `entries` of those the function `code` names
+    /// takes, `None` for a function that chooses none.
+    ///
+    /// Such a function converts nothing itself: the row converts what it chose
+    /// as one with no `mappingCode` does, in both directions, and the other
+    /// entries are left out by name.
+    fn chosen(&self, _code: &str, _entries: &[Value]) -> Option<Vec<usize>> {
+        None
+    }
+
+    /// Returns whether a whole-list function leaves a list of one entry to the
+    /// data-type cell of the row, so that entry is stored as a row with no
+    /// `mappingCode` stores it.
+    fn leaves_one_to_the_cell(&self, _code: &str) -> bool {
+        false
+    }
+
+    /// Returns the members of each entry of the list a whole-list function
+    /// reads, none when it reads the entry itself. The run then says of those
+    /// members alone that they reached the composition, so any other is still
+    /// named as left out.
+    fn reads(&self, _code: &str) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Runs a function that writes the subject reference of the EHR over the
     /// FHIR element the mapping's `with.fhir` names.
     ///

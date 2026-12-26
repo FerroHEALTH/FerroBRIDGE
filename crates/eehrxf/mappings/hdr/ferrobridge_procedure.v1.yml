@@ -291,6 +291,7 @@ mappings:
     with:
       fhir: "$resource.note.text"
       openehr: "$archetype/description[at0001]/items[at0005]"
+    mappingCode: "joinedTexts"
 
   # NOTE: R4 reasonCode is why "the procedure was performed", the archetype's at0070 "the clinical or
   # process-related reason for the procedure". Its at0014 is the reason a step was carried out, such as "the

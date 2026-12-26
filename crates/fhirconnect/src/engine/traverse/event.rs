@@ -146,8 +146,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 // `dateTime` lexical space, so the text goes in unchanged as a `dateTime`.
                 let view = Self::event_view(mapping, FhirKind::DateTime, element, value)?;
                 let time = Self::event_put(mapping, element, &view, DV_DATE_TIME)?;
-                self.put_openehr_at(event.time(), binding, time);
-                Ok(())
+                self.put_openehr_at(mapping.name(), event.time(), (binding, time))
             }
             Class::Interval => {
                 let view = Self::event_view(mapping, FhirKind::Period, element, value)?;
@@ -182,8 +181,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     positions: binding.openehr.clone(),
                     width: width.value,
                 });
-                self.put_openehr_at(event.time(), binding, RmValue::DateTime(Box::new(end)));
-                Ok(())
+                let end = RmValue::DateTime(Box::new(end));
+                self.put_openehr_at(mapping.name(), event.time(), (binding, end))
             }
         }
     }

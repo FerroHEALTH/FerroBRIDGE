@@ -20,9 +20,12 @@ use proptest::prelude::*;
 mod daily;
 mod daily_ports;
 mod ehr_status;
+mod flags;
+mod joined;
 mod location;
 mod range;
 mod ratio;
+mod steps;
 
 /// The name of the administration duration function.
 const DURATION: &str = "dosageDurationToAdministrationDuration";
@@ -124,13 +127,18 @@ fn the_library_registers_each_function_with_its_ports() {
         Library::codes().collect::<Vec<_>>(),
         [
             "anatomicalLocationToBodySite",
+            "currentIdentifier",
             DURATION,
             "dosageQuantityToRange",
+            "dosageTexts",
             "ehrStatusAddExternalREF",
+            "joinedConcepts",
+            "joinedTexts",
             "oneIncludedStructure",
             "rangeToText",
             "ratio_to_dosage",
             "ratio_to_dosage_action",
+            "studyInstanceUid",
             NON_DAILY,
             "timingToDaily",
         ],
