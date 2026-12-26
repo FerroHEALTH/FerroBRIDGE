@@ -302,7 +302,9 @@ impl Face {
         let (settled, tally) = if routed.source.undomained() {
             (Settled::Undomained, Tally::default())
         } else if self.translates().await {
-            Box::pin(self.ingest(inbound, stamped, peer, routed)).await
+            let (settled, mut tally) = Box::pin(self.ingest(inbound, stamped, peer, routed)).await;
+            (tally.open).extend(untold::listed(&tally.untold, sender_of(routed)));
+            (settled, tally)
         } else {
             (Settled::TableMaps, Tally::default())
         };
@@ -527,6 +529,7 @@ impl Face {
             known,
             ingest,
             outcome,
+            arrived,
         } = match tried {
             Ok(attempt) => attempt,
             Err(settled) => return (settled, tally),
@@ -535,9 +538,7 @@ impl Face {
         match outcome {
             Ok(ingested) => {
                 tally.stored(&ingested);
-                if let Some(arrived) = ingested.arrived() {
-                    tally.compare(message, arrived);
-                }
+                tally.compare(message, &arrived);
                 let settled = self
                     .kept(ingested, (visit, results, known), (place, message, peer))
                     .await;
@@ -547,6 +548,7 @@ impl Face {
                 if (results.whole() || known.whole())
                     && refused.cause() == Some(Cause::NothingMapped) =>
             {
+                tally.compare(message, &arrived);
                 (Settled::Repeated, tally)
             }
             Err(refused) if let Some(refusal) = known.without_its_time(&refused) => {
@@ -868,7 +870,7 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
             .extend(places.map(|at| answer::left_aside(vec![at.clone()], administered::NOT_KEPT)));
         errors.extend(known::answer::told(&tally.notes));
         let untold = tally.untold.iter().cloned();
-        errors.extend(untold.map(|(at, why)| answer::left_aside(at, why)));
+        errors.extend(untold.map(|(at, why)| answer::left_aside(at, why.text())));
     }
     if let Some(why) = tally.visit_unkept {
         let visit = answer::left_aside(vec![Location::segment("PV1", 1).with_field(19)], why);

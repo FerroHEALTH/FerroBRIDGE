@@ -9,6 +9,7 @@
 //! is not named, and why, is in the lists here and in the book. No specification
 //! governs this: our own design.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::map::carried::Carried;
@@ -17,6 +18,7 @@ use fhirconnect::engine::origin::OriginalContent;
 
 use crate::facade::ingest::arrived::Arrived;
 use crate::hl7v2::beside::{FORMALISM, written};
+use crate::hl7v2::known::open::Open;
 
 /// The segments that are of the message and say nothing of the patient's care.
 const ENVELOPE: [&str; 9] = [
@@ -26,8 +28,8 @@ const ENVELOPE: [&str; 9] = [
 /// The segments that say who the patient, the relatives and the payers are.
 /// The patient index keeps the patient, and of the others only the fields in
 /// [`CARE`] are named.
-const ADMINISTRATIVE: [&str; 11] = [
-    "PID", "PD1", "NK1", "GT1", "IN1", "IN2", "IN3", "ACC", "UB1", "UB2", "BLG",
+const ADMINISTRATIVE: [&str; 10] = [
+    "PID", "PD1", "NK1", "GT1", "IN1", "IN2", "IN3", "UB1", "UB2", "BLG",
 ];
 
 /// The segments of the visit.
@@ -53,8 +55,27 @@ const CARE: [(&str, &[usize]); 5] = [
     ("IN1", &[27]),
 ];
 
-/// The fields of [`CARE`] whose `N` is "normal access" (HL7 table 0136).
-const NORMAL_ACCESS: [(&str, usize); 2] = [("PD1", 12), ("PV2", 22)];
+/// The segments whose first field is a set id by HL7 v2.5.1, which numbers the
+/// segment and says nothing.
+// NOTE: HL7 v2.5.1 has another first field in the rest, such as ACC-1, the time of an accident,
+// PD1-1, the living dependency, and PV2-1, the pending location.
+const NUMBERED: [&str; 27] = [
+    "AIG", "AIL", "AIP", "AIS", "AL1", "ARV", "BPX", "BTX", "CON", "DB1", "DG1", "FT1", "GT1",
+    "IAM", "IN1", "NK1", "NTE", "OBR", "OBX", "PID", "PR1", "PV1", "RGS", "SPM", "TQ1", "TXA",
+    "UB1",
+];
+
+/// The fields of an order and its specimen that change how a result is read, by
+/// HL7 v2.5.1 §7.4.1 and §7.4.3: the danger code, the clinical information, the
+/// reason and the collector's comment, and of a specimen its description, its
+/// risk, whether it is there, why it was rejected and its condition. They are asked
+/// for one by one, since the rest of the segment can stand without them.
+const OF_A_RESULT: [(&str, &[usize]); 2] =
+    [("OBR", &[12, 13, 31, 39]), ("SPM", &[14, 16, 20, 21, 24])];
+
+/// The values that say nothing out of the ordinary (HL7 table 0136): a protection
+/// that is not asked for, and a specimen that is there.
+const ORDINARY: [(&str, usize, &str); 3] = [("PD1", 12, "N"), ("PV2", 22, "N"), ("SPM", 20, "Y")];
 
 /// The fields of a visit the composition of the visit is made from
 /// ([`super::visit`]): the class, the place, the admission type, the doctors, the
@@ -70,29 +91,73 @@ const BILLING: [(&str, &[usize]); 2] = [
             49, 51,
         ],
     ),
-    ("PV2", &[16, 18, 19, 30, 32]),
+    ("PV2", &[1, 16, 18, 19, 30, 32]),
 ];
 
-/// What the sender is told of a segment no mapping takes.
-const NO_PLACE: &str = "this part of the message is not in the record: no mapping stores it";
+/// Why a place of the message is not in the record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Why {
+    /// A segment no mapping takes.
+    Segment,
+    /// A result line that is not stored.
+    Result,
+    /// The reference range of a result that is stored.
+    Range,
+    /// A field without a place.
+    Field,
+    /// A field of a visit that is stored.
+    AsSent,
+    /// A discharge disposition without a death.
+    Disposition,
+    /// A death outside a message about the patient.
+    Death,
+    /// A PID-30 that is neither `Y` nor `N`.
+    DeathUnread,
+    /// A death of an accident, which PID does not tell.
+    DeathOfAccident,
+}
 
-/// What the sender is told of a result line that is not stored.
-const NO_RESULT: &str = "this test is not in the record: it has no value yet, or a status that is not stored, so nothing shows that a result is still to come";
+impl Why {
+    /// Returns what the sender is told.
+    #[must_use]
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::Segment => "this part of the message is not in the record: no mapping stores it",
+            Self::Result => {
+                "this test is not in the record: it has no value yet, or a status that is not stored, so nothing shows that a result is still to come"
+            }
+            Self::Range => "the reference range of this result is not in the record",
+            Self::Field => "these fields are not in the record as data",
+            Self::AsSent => {
+                "these fields are not in the record as data: the visit keeps its PV1 and PV2 as they were sent, where no query finds them"
+            }
+            Self::Disposition => {
+                "the discharge disposition is not in the record as data. If it says that the patient died, the record does not show the death: state it in PID-29 and PID-30"
+            }
+            Self::Death => "that the patient died is not in the record: send it in an ADT message",
+            Self::DeathUnread => {
+                "what this says of the death of the patient is not in the record: it is neither Y nor N"
+            }
+            Self::DeathOfAccident => {
+                "that the patient died in an accident is not in the record: state the death in PID-29 and PID-30"
+            }
+        }
+    }
 
-/// What the sender is told of a reference range that is not stored.
-const NO_RANGE: &str = "the reference range of this result is not in the record";
-
-/// What the sender is told of the fields without a place.
-const NO_FIELD: &str = "these fields are not in the record as data";
-
-/// What the sender is told of the fields of a visit that is stored.
-const AS_SENT: &str = "these fields are not in the record as data: the visit keeps its PV1 and PV2 as they were sent, where no query finds them";
-
-/// What the sender is told of a discharge disposition without a death.
-const MAYBE_DEATH: &str = "the discharge disposition is not in the record as data. If it says that the patient died, the record does not show the death: state it in PID-29 and PID-30";
-
-/// What the sender is told of a death outside a message about the patient.
-const DEATH: &str = "that the patient died is not in the record: send it in an ADT message";
+    /// Returns the reason code a person finds it under in the failures queue, `None`
+    /// for what the record keeps as it was sent.
+    const fn code(self) -> Option<&'static str> {
+        match self {
+            Self::Segment => Some("segment-not-in-record"),
+            Self::Result => Some("result-not-in-record"),
+            Self::Range => Some("range-not-in-record"),
+            Self::Field => Some("field-not-in-record"),
+            Self::Disposition => Some("disposition-not-in-record"),
+            Self::Death | Self::DeathUnread | Self::DeathOfAccident => Some("death-not-in-record"),
+            Self::AsSent => None,
+        }
+    }
+}
 
 /// What the message says of a visit, and who keeps it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -121,7 +186,7 @@ pub struct About {
 }
 
 /// Places of the message that are not in the record, and why.
-pub type Aside = (Vec<Location>, &'static str);
+pub type Aside = (Vec<Location>, Why);
 
 /// Whether `list` has `field` of `segment`.
 fn lists(list: &[(&str, &[usize])], segment: &str, field: usize) -> bool {
@@ -149,12 +214,12 @@ pub fn as_sent(message: &Message) -> Option<OriginalContent> {
     })
 }
 
-/// Returns the position of each valued field of `segment` but the first, which
-/// numbers it.
+/// Returns the position of each valued field of `segment` but its set id.
 fn valued(segment: &Segment) -> impl Iterator<Item = usize> {
+    let numbers = usize::from(NUMBERED.contains(&segment.id()));
     (1_usize..)
         .zip(segment.fields())
-        .skip(1)
+        .skip(numbers)
         .filter(|(_, field)| field.is_valued() && field.written() != "\"\"")
         .map(|(position, _)| position)
 }
@@ -168,118 +233,255 @@ fn has_results(message: &Message, index: usize) -> bool {
         .any(|segment| segment.id() == "OBX")
 }
 
+/// Whether `segment`, a PID, says that the patient died.
+// NOTE: HL7 v2.4 §3.4.2.30: "N the patient is not deceased", which also ends a death whose
+// time PID-29 repeats.
+fn says_death(segment: &Segment) -> bool {
+    let states = |value: &str| segment.text(30) == Some(value);
+    segment.id() == "PID"
+        && !states("N")
+        && (states("Y") || segment.field(29).is_some_and(Field::is_valued))
+}
+
+/// One segment of the message, held against the record.
+struct Asked<'a> {
+    /// The segment.
+    segment: &'a Segment,
+    /// Its place among those of its id, from 1.
+    sequence: usize,
+    /// What the answer tells beside what the record holds.
+    about: &'a About,
+    /// What the compositions hold.
+    arrived: &'a Arrived,
+    /// Whether the message tells the death of the patient.
+    is_dead: bool,
+}
+
+impl<'a> Asked<'a> {
+    /// Returns the place of `field`.
+    fn at(&self, field: usize) -> Location {
+        self.whole().with_field(field)
+    }
+
+    /// Returns the place of the segment.
+    fn whole(&self) -> Location {
+        Location::segment(self.segment.id(), self.sequence)
+    }
+
+    /// Returns the elements the segment was written to.
+    fn written(&self) -> impl Iterator<Item = &'a Carried> {
+        let (id, sequence) = (self.segment.id(), self.sequence);
+        (self.about.carried.iter()).filter(move |one| one.segment == id && one.sequence == sequence)
+    }
+
+    /// Whether the record holds something of `field`.
+    fn holds(&self, field: usize) -> bool {
+        self.written()
+            .any(|one| one.field == field && self.arrived.holds_element(&one.full_url, &one.path))
+    }
+
+    /// Whether `field` says nothing out of the ordinary.
+    fn is_ordinary(&self, field: usize) -> bool {
+        let value = self.segment.field(field).map(Field::written);
+        ORDINARY.iter().any(|(id, position, ordinary)| {
+            *id == self.segment.id() && *position == field && value == Some(*ordinary)
+        })
+    }
+
+    /// Returns the fields of `list` that the record does not hold.
+    fn missing(&self, list: &[(&str, &[usize])]) -> Vec<(Why, Location)> {
+        valued(self.segment)
+            .filter(|field| lists(list, self.segment.id(), *field))
+            .filter(|field| !self.is_ordinary(*field) && !self.holds(*field))
+            .map(|field| (Why::Field, self.at(field)))
+            .collect()
+    }
+
+    /// Returns what a PID says of a death that is not in the record.
+    fn of_the_patient(&self) -> Vec<(Why, Location)> {
+        let mut told = Vec::new();
+        if self.is_dead && !self.about.is_death_told {
+            let is_timed = self.segment.field(29).is_some_and(Field::is_valued);
+            told.push((Why::Death, self.at(if is_timed { 29 } else { 30 })));
+        }
+        let indicator = self.segment.field(30).filter(|field| field.is_valued());
+        if indicator.is_some_and(|field| !["Y", "N", "\"\""].contains(&field.written())) {
+            told.push((Why::DeathUnread, self.at(30)));
+        }
+        told
+    }
+
+    /// Returns the fields of a segment of the visit, or of one about who the
+    /// patient, the relatives and the payers are, that are to be told.
+    fn of_the_visit(&self) -> Vec<(Why, Location)> {
+        let id = self.segment.id();
+        let is_visit = VISIT.contains(&id);
+        if is_visit && self.about.visit == Visit::Answered {
+            return Vec::new();
+        }
+        let is_written = is_visit && self.about.visit == Visit::Written;
+        valued(self.segment)
+            .filter(|field| {
+                if is_written {
+                    !lists(&READ, id, *field) && !lists(&BILLING, id, *field)
+                } else {
+                    lists(&CARE, id, *field)
+                }
+            })
+            .filter(|field| !self.is_ordinary(*field) && !self.holds(*field))
+            .map(|field| {
+                let why = match (id, field) {
+                    ("PV1", 36) if !self.is_dead => Why::Disposition,
+                    _ if is_written => Why::AsSent,
+                    _ => Why::Field,
+                };
+                (why, self.at(field))
+            })
+            .collect()
+    }
+
+    /// Returns what of any other segment is not in the record: the whole of it, or
+    /// the fields of it that are asked for one by one.
+    fn of_the_care(&self) -> Vec<(Why, Location)> {
+        let id = self.segment.id();
+        let mut told = Vec::new();
+        if id == "ACC" && self.segment.text(6) == Some("Y") && !self.is_dead {
+            told.push((Why::DeathOfAccident, self.at(6)));
+        }
+        if valued(self.segment).next().is_none() {
+            return told;
+        }
+        let is_held = if ORDER.contains(&id) {
+            self.arrived.has_settled()
+                || self.written().any(|one| self.arrived.holds(&one.full_url))
+        } else {
+            (self.written()).any(|one| self.arrived.holds_element(&one.full_url, &one.path))
+        };
+        if !is_held {
+            let why = if id == "OBX" {
+                Why::Result
+            } else {
+                Why::Segment
+            };
+            told.push((why, self.whole()));
+            return told;
+        }
+        told.extend(self.missing(&OF_A_RESULT));
+        if id == "OBX" && self.segment.field(7).is_some_and(Field::is_valued) {
+            // The run says a range that every answer shares once, on the result itself.
+            let is_stored = self.written().filter(|one| one.field == 7).any(|one| {
+                let whole = one.path.replacen(".component.", ".", 1);
+                self.arrived.holds_element(&one.full_url, &one.path)
+                    || self.arrived.holds_element(&one.full_url, &whole)
+            });
+            if !is_stored {
+                told.push((Why::Range, self.at(7)));
+            }
+        }
+        told
+    }
+}
+
 /// Returns what of `message` the compositions do not hold, by what `arrived`
 /// says of them: one item for each reason, with every place it is about.
 #[must_use]
 pub fn untold(message: &Message, about: &About, arrived: &Arrived) -> Vec<Aside> {
-    let mut asides: BTreeMap<&'static str, Vec<Location>> = BTreeMap::new();
+    let mut asides: BTreeMap<Why, Vec<Location>> = BTreeMap::new();
     let mut sequences: BTreeMap<&str, usize> = BTreeMap::new();
     let is_document = message.message_type(1) == Some("MDM");
-    let is_dead = message.segments().iter().any(|segment| {
-        segment.id() == "PID"
-            && (segment.field(29).is_some_and(Field::is_valued)
-                || segment.field(30).is_some_and(|field| {
-                    field.is_valued() && !["N", "\"\""].contains(&field.written())
-                }))
-    });
+    let is_dead = message.segments().iter().any(says_death);
     for (index, segment) in message.segments().iter().enumerate() {
         let id = segment.id();
         let sequence = sequences.entry(id).or_default();
         *sequence = sequence.saturating_add(1);
-        let sequence = *sequence;
+        let asked = Asked {
+            segment,
+            sequence: *sequence,
+            about,
+            arrived,
+            is_dead,
+        };
+        let is_told = about.told.contains(&(id.to_owned(), asked.sequence));
         // The parts of a document are held against the record one by one before it is stored.
-        if ENVELOPE.contains(&id)
+        let told = if ENVELOPE.contains(&id)
             || id == "ORC"
-            || (id == "OBR" && has_results(message, index))
             || (is_document && ["TXA", "OBX", "NTE"].contains(&id))
-            || about.told.contains(&(id.to_owned(), sequence))
         {
-            continue;
-        }
-        let place = Location::segment(id, sequence);
-        let written = || {
-            let carried = about.carried.iter();
-            carried.filter(|one| one.segment == id && one.sequence == sequence)
-        };
-        let holds = |field: usize| {
-            written()
-                .any(|one| one.field == field && arrived.holds_element(&one.full_url, &one.path))
-        };
-        let mut tell = |why, at| asides.entry(why).or_default().push(at);
-        if id == "PID" {
-            if is_dead && !about.is_death_told {
-                let field = if segment.field(29).is_some_and(Field::is_valued) {
-                    29
-                } else {
-                    30
-                };
-                tell(DEATH, place.with_field(field));
-            }
-            continue;
-        }
-        if VISIT.contains(&id) || ADMINISTRATIVE.contains(&id) {
-            let is_written = about.visit == Visit::Written && VISIT.contains(&id);
-            if about.visit == Visit::Answered && VISIT.contains(&id) {
-                continue;
-            }
-            for field in valued(segment) {
-                let is_normal = NORMAL_ACCESS.contains(&(id, field))
-                    && segment
-                        .field(field)
-                        .is_some_and(|field| field.written() == "N");
-                let is_asked = if is_written {
-                    !lists(&READ, id, field) && !lists(&BILLING, id, field)
-                } else {
-                    lists(&CARE, id, field)
-                };
-                if !is_asked || is_normal || holds(field) {
-                    continue;
-                }
-                let why = match (id, field) {
-                    ("PV1", 36) if !is_dead => MAYBE_DEATH,
-                    _ if is_written => AS_SENT,
-                    _ => NO_FIELD,
-                };
-                tell(why, place.clone().with_field(field));
-            }
-            continue;
-        }
-        if valued(segment).next().is_none() {
-            continue;
-        }
-        let is_held = if ORDER.contains(&id) {
-            arrived.has_settled() || written().any(|one| arrived.holds(&one.full_url))
+            Vec::new()
+        } else if is_told || (id == "OBR" && has_results(message, index)) {
+            asked.missing(&OF_A_RESULT)
+        } else if id == "PID" {
+            asked.of_the_patient()
+        } else if VISIT.contains(&id) || ADMINISTRATIVE.contains(&id) {
+            asked.of_the_visit()
         } else {
-            written().any(|one| arrived.holds_element(&one.full_url, &one.path))
+            asked.of_the_care()
         };
-        if !is_held {
-            tell(if id == "OBX" { NO_RESULT } else { NO_PLACE }, place);
-        } else if id == "OBX" && segment.field(7).is_some_and(Field::is_valued) {
-            // The run says a range that every answer shares once, on the result itself.
-            let is_stored = written().filter(|one| one.field == 7).any(|one| {
-                let whole = one.path.replacen(".component.", ".", 1);
-                arrived.holds_element(&one.full_url, &one.path)
-                    || arrived.holds_element(&one.full_url, &whole)
-            });
-            if !is_stored {
-                tell(NO_RANGE, place.with_field(7));
-            }
+        for (why, at) in told {
+            asides.entry(why).or_default().push(at);
         }
     }
     asides.into_iter().map(|(why, at)| (at, why)).collect()
 }
 
+/// Returns what the failures queue lists of `asides`, which a message of `sender`
+/// (MSH-3 and MSH-4) says and the record does not hold.
+///
+/// There is one item for each segment and kind of reason, the same for every message
+/// of the sender, so the queue counts them. It names fields and no value. What the
+/// record keeps as it was sent is left out.
+///
+/// The kind is of the key, since closing one must not hide another: a site that
+/// needs no reference ranges still sees that a result is pending.
+#[must_use]
+pub fn listed(asides: &[Aside], (application, facility): (&str, &str)) -> Vec<Open> {
+    let mut open = BTreeMap::new();
+    for (places, why) in asides {
+        let Some(code) = why.code() else {
+            continue;
+        };
+        let mut fields: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
+        for place in places {
+            let of_segment = fields.entry(place.segment.as_ref()).or_default();
+            of_segment.extend(place.field);
+        }
+        for (segment, fields) in fields {
+            let named: Vec<String> = if fields.is_empty() {
+                vec![segment.to_owned()]
+            } else {
+                fields
+                    .iter()
+                    .map(|field| format!("{segment}-{field}"))
+                    .collect()
+            };
+            let key = format!("not-in-record/{application}^{facility}/{segment}/{code}");
+            let reason = format!("{}: {}", named.join(", "), why.text());
+            open.entry(key).or_insert((code, reason));
+        }
+    }
+    open.into_iter()
+        .map(|(key, (code, reason))| Open {
+            key,
+            code,
+            reason: Cow::Owned(reason),
+            composition: None,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use ferrobridge_hl7v2::inbound::{Received, receive};
     use ferrobridge_hl7v2::parse::structure::structure_for;
 
-    use super::{About, Arrived, NO_PLACE, NO_RESULT, Visit, untold};
+    use super::{About, Arrived, Visit, Why, listed, untold};
     use crate::hl7v2::stamped::Stamped;
 
     /// Returns the places of `segments` in a message of `event` that are told, with
     /// the reason, when the record holds nothing of them.
-    fn told(event: &str, segments: &str, about: &About) -> Vec<(Vec<String>, &'static str)> {
+    fn told(event: &str, segments: &str, about: &About) -> Vec<(Vec<String>, Why)> {
         let text = format!(
             "MSH|^~\\&|APP|NORTHLAB|EHR|SOUTHCLINIC|20260925090000||{event}|M-1|P|2.5.1\r{segments}\r"
         );
@@ -301,7 +503,10 @@ mod tests {
     fn a_segment_nothing_takes_is_told_once_with_every_place() {
         let segments = format!("{PATIENT}\rPV1|1|I\rAL1|1||^Synthetic one\rAL1|2||^Synthetic two");
         assert_eq!(
-            vec![(vec![String::from("AL1^1"), String::from("AL1^2")], NO_PLACE)],
+            vec![(
+                vec![String::from("AL1^1"), String::from("AL1^2")],
+                Why::Segment
+            )],
             told("ADT^A01^ADT_A01", &segments, &About::default())
         );
     }
@@ -311,7 +516,7 @@ mod tests {
         let segments = "PID|1||1^^^NORTHLAB^MR||Synthetic^Sam\rOBR|1||F-1|P^Panel^L\rOBX|1|NM|T^Test^L||||||||I";
         let found = told("ORU^R01^ORU_R01", segments, &About::default());
         assert!(
-            found.contains(&(vec![String::from("OBX^1")], NO_RESULT)),
+            found.contains(&(vec![String::from("OBX^1")], Why::Result)),
             "{found:?}"
         );
     }
@@ -330,5 +535,120 @@ mod tests {
         };
         let found = told("ADT^A01^ADT_A01", &segments, &about);
         assert_eq!(0, found.len(), "{found:?}");
+    }
+
+    /// Returns `places` as [`told`] writes them.
+    fn at(places: &[&str]) -> Vec<String> {
+        places.iter().map(|place| (*place).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_death_indicator_that_is_neither_yes_nor_no_is_told() {
+        let about = About {
+            is_death_told: true,
+            ..About::default()
+        };
+        let patient = |indicator: &str| format!("{PATIENT}{}{indicator}\rPV1|1|I", "|".repeat(25));
+        for (indicator, expected) in [
+            ("J", vec![(at(&["PID^1^30"]), Why::DeathUnread)]),
+            ("Y", Vec::new()),
+            ("N", Vec::new()),
+            ("\"\"", Vec::new()),
+        ] {
+            let found = told("ADT^A08^ADT_A01", &patient(indicator), &about);
+            assert_eq!(expected, found, "{indicator}");
+        }
+        let found = told("ADT^A08^ADT_A01", &patient("Y"), &About::default());
+        assert_eq!(vec![(at(&["PID^1^30"]), Why::Death)], found);
+    }
+
+    #[test]
+    fn an_unread_death_indicator_leaves_the_question_of_the_disposition() {
+        // PV1-36 is the discharge disposition.
+        let segments = format!(
+            "{PATIENT}{}J\rPV1|1|I{}SYNTHETIC-DISPOSITION",
+            "|".repeat(25),
+            "|".repeat(34)
+        );
+        let found = told("ADT^A08^ADT_A01", &segments, &About::default());
+        assert!(
+            found.contains(&(at(&["PV1^1^36"]), Why::Disposition)),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_death_in_an_accident_is_told() {
+        let segments = format!("{PATIENT}\rPV1|1|I\rACC|20260925080000|||||Y");
+        assert_eq!(
+            vec![
+                (at(&["ACC^1"]), Why::Segment),
+                (at(&["ACC^1^6"]), Why::DeathOfAccident),
+            ],
+            told("ADT^A01^ADT_A01", &segments, &About::default())
+        );
+    }
+
+    #[test]
+    fn a_first_field_that_is_no_set_id_is_told() {
+        // PD1-1 is the living dependency, and DG1-1 a set id.
+        let segments = format!("{PATIENT}\rPD1|SYNTHETIC-DEPENDENCY\rPV1|1|I\rACC|20260925080000");
+        assert_eq!(
+            vec![
+                (at(&["ACC^1"]), Why::Segment),
+                (at(&["PD1^1^1"]), Why::Field),
+            ],
+            told("ADT^A01^ADT_A01", &segments, &About::default())
+        );
+        let numbered = format!("{PATIENT}\rPV1|1|I\rDG1|1");
+        let found = told("ADT^A01^ADT_A01", &numbered, &About::default());
+        assert_eq!(0, found.len(), "{found:?}");
+    }
+
+    #[test]
+    fn the_condition_of_a_specimen_and_the_clinical_information_are_told_beside_a_result() {
+        // The answer names the specimen already, and the order has a result.
+        let about = About {
+            told: BTreeSet::from([(String::from("SPM"), 1)]),
+            ..About::default()
+        };
+        let segments = format!(
+            "PID|1||1^^^NORTHLAB^MR||Synthetic^Sam\rOBR|1||F-1|P^Panel^L|||||||||SYNTHETIC-INFORMATION\rOBX|1|NM|T^Test^L||5.4||||||F\rSPM|1|S-1{}Y|SYNTHETIC-REASON|||HEM",
+            "|".repeat(18)
+        );
+        let found = told("ORU^R01^ORU_R01", &segments, &about);
+        assert!(
+            found.contains(&(at(&["OBR^1^13", "SPM^1^21", "SPM^1^24"]), Why::Field)),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn the_queue_names_each_segment_once_and_no_value() {
+        let segments = format!("{PATIENT}\rPV1|1|I\rAL1|1||^Synthetic one\rAL1|2||^Synthetic two");
+        let text = format!(
+            "MSH|^~\\&|APP|NORTHLAB|EHR|SOUTHCLINIC|20260925090000||ADT^A01^ADT_A01|M-1|P|2.5.1\r{segments}\r"
+        );
+        let stamped = Stamped::now();
+        let charset = ferrobridge_hl7v2::decode::Charset::Ascii;
+        let received = receive(text.as_bytes(), charset, structure_for, stamped.stamp());
+        let Received::Parsed(inbound) = received else {
+            panic!("a message the parser takes");
+        };
+        let message = inbound.parsed().message();
+        let asides = untold(message, &About::default(), &Arrived::default());
+        let open = listed(&asides, ("APP", "NORTHLAB"));
+        let [one] = open.as_slice() else {
+            panic!("one item for both allergies: {open:?}");
+        };
+        assert_eq!(
+            (
+                "not-in-record/APP^NORTHLAB/AL1/segment-not-in-record",
+                "segment-not-in-record"
+            ),
+            (one.key.as_str(), one.code)
+        );
+        assert!(one.reason.starts_with("AL1: "), "{}", one.reason);
+        assert!(!one.reason.contains("Synthetic"), "{}", one.reason);
     }
 }

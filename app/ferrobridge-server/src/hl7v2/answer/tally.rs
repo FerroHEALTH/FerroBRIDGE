@@ -102,9 +102,7 @@ impl Tally {
         if entries.any(|entry| entry.resource_type == "Encounter") {
             self.visit_unkept = None;
         }
-        if !found.repeated {
-            self.compare(message, &found.arrived);
-        }
+        self.compare(message, &found.arrived);
     }
 
     /// Notes what `message` says that the compositions do not hold, as `arrived`

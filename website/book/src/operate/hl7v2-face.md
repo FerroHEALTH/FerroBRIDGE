@@ -850,24 +850,43 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | A whole segment, such as an allergy (`AL1`), a diagnosis (`DG1`), a note (`NTE`) or a `Z` segment | No mapping stores anything of it |
 | A result line (`OBX`) | It is not stored, as for a test that is still pending (OBX-11 `I`, with an empty OBX-5) |
 | A reference range (OBX-7) | Its result is stored without it |
+| Fields that change how a result is read: the danger code, the clinical information, the reason and the comment of the collector (OBR-12, OBR-13, OBR-31, OBR-39), and the description, the risk, the availability, the reject reason and the condition of the specimen (SPM-14, SPM-16, SPM-20, SPM-21, SPM-24) | The record does not hold the field, also when the rest of the segment is stored |
 | Each other field of PV1 and PV2 | The message writes the visit, and the visit has no place for the field. The composition keeps both segments as they were sent, in `FEEDER_AUDIT.original_content` |
 | The discharge disposition (PV1-36) | As above. Without PID-29 and PID-30 the warning adds that a death may be stated there alone, so have a person look |
 | The fields of PV1, PV2, PD1, NK1 and IN1 about care or privacy, such as a living will, an advance directive, precautions or the diet | In any message |
 | A death (PID-29, PID-30) | In a message that is no ADT message |
+| A death indicator (PID-30) other than `Y`, `N` and the explicit null | Beside a PID-29, which is read. Without a PID-29 the message is refused with `AE`, since the terminology server has no translation for the code |
+| A death in an accident (ACC-6 `Y`) | PID-29 and PID-30 do not tell the death |
 
 These are not named, so that a sender does not get a warning for each message:
 
 | What is not named | Why |
 |---|---|
 | The segments of the message itself: `MSH`, `SFT`, `EVN`, `MRG` and the like | They say nothing of the patient's care |
-| The other fields of `PID`, `PD1`, `NK1`, `GT1`, `IN1` to `IN3`, and `ACC`, `UB1`, `UB2` and `BLG` | They say who the patient, the relatives and the payers are |
+| The other fields of `PID`, `PD1`, `NK1`, `GT1`, `IN1` to `IN3`, and `UB1`, `UB2` and `BLG` | They say who the patient, the relatives and the payers are |
 | The other fields of PV1 and PV2 in a message that only repeats the visit, such as a result | The ADT messages bring the visit |
-| Beds, accounts and bills in a visit: PV1-20 to PV1-35, PV1-40, PV1-41, PV1-46 to PV1-49, PV1-51, PV2-16, PV2-18, PV2-19, PV2-30 and PV2-32 | They say nothing of the patient's care |
+| Beds, accounts and bills in a visit: PV1-20 to PV1-35, PV1-40, PV1-41, PV1-46 to PV1-49, PV1-51, PV2-1, PV2-16, PV2-18, PV2-19, PV2-30 and PV2-32 | They say nothing of the patient's care |
 | PD1-12 and PV2-22 with the value `N` | HL7 table 0136 reads it there as normal access |
+| SPM-20 with the value `Y` | The specimen is there |
+| The set id of a segment, its first field, such as OBX-1 | It numbers the segment. A first field that is no set id, such as PD1-1, is compared as any other |
 | `ORC` | Its numbers are in the `FEEDER_AUDIT` |
 | An `OBR` with result lines | Its numbers are in the `FEEDER_AUDIT`, and each line is named by itself |
-| A field of a segment that is stored in part, except OBX-7 | FerroBRIDGE does not compare these yet |
-| Anything of a message that was stored before | The first answer named it |
+| Any other field of a segment that is stored in part | FerroBRIDGE does not compare these yet |
+
+A message that is sent again gets the same warnings of this section each time, since the
+first answer can be an `AR` that named nothing, as when the import record failed after the
+commit. The same holds for a message whose results are all in the record already and that
+brings something new beside them, such as a pending test.
+
+The failures queue lists what is named too, so that a person at your site sees it. There is
+one entry for each sender, segment and reason code, with the number of messages that brought
+it and the control id of the newest. An entry names the fields and never a value. The codes
+are `segment-not-in-record`, `result-not-in-record`, `range-not-in-record`,
+`field-not-in-record`, `disposition-not-in-record` and `death-not-in-record`. The fields
+that a visit keeps as they were sent are not listed. **An entry you dismiss stays
+dismissed**, and later messages only count in it, so dismiss one only when your site gets
+the data another way. Without a `[state]` database there is no queue, and only the sender
+is told.
 
 ### Production messages alone
 

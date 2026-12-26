@@ -475,9 +475,8 @@ pub struct Ingested {
     commit: Commit,
     /// One outcome per entry, in Bundle order.
     entries: Vec<EntryOutcome>,
-    /// What the compositions hold of the Bundle, nothing for one an earlier
-    /// delivery stored.
-    arrived: Option<arrived::Arrived>,
+    /// What the compositions hold of the Bundle.
+    arrived: arrived::Arrived,
 }
 
 impl Ingested {
@@ -503,11 +502,10 @@ impl Ingested {
         }
     }
 
-    /// Returns what the compositions hold of the Bundle, `None` for one an earlier
-    /// delivery stored.
+    /// Returns what the compositions hold of the Bundle.
     #[must_use]
-    pub const fn arrived(&self) -> Option<&arrived::Arrived> {
-        self.arrived.as_ref()
+    pub const fn arrived(&self) -> &arrived::Arrived {
+        &self.arrived
     }
 
     /// Returns one outcome per entry, in Bundle order.

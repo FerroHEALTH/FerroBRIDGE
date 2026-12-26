@@ -126,9 +126,57 @@ async fn the_failures_queue_says_why_a_message_was_refused() -> Result<(), Box<d
     assert_eq!(
         vec![
             (CONTROL_ID, "message-number-reused"),
+            // The first message is stored without its range, which the mapping of the case leaves out.
+            (CONTROL_ID, "range-not-in-record"),
             ("MSG-V2-Q", "not-production"),
         ],
         reasons
+    );
+    running.stop().await
+}
+
+/// An allergy the record does not hold stands in the queue once for its sender,
+/// counted, however many messages bring one.
+#[tokio::test]
+async fn the_failures_queue_lists_an_allergy_that_is_not_in_the_record()
+-> Result<(), Box<dyn Error>> {
+    use ferrobridge_server::failures::queue::{Filter, Queue};
+    use std::sync::Arc;
+
+    if !ferrobridge_testkit::containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = ferrobridge_testkit::containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let mut lane = face_settings(true);
+    lane.failures = Some(Arc::clone(&queue));
+    let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
+    let running = Running::start_with(lane, lookup).await?;
+    for control in ["MSG-AL1-1", "MSG-AL1-2"] {
+        let message = String::from_utf8(super::adt_a01(control))?
+            .replace("OBX|1|", "AL1|1||^Synthetic substance\rOBX|1|");
+        let ack = running.send(message.as_bytes()).await?;
+        assert!(ack.contains(&format!("MSA|AA|{control}")), "{ack}");
+        assert!(ack.contains("AL1^1"), "the sender is told: {ack}");
+    }
+    let filter = Filter {
+        limit: 50,
+        ..Filter::default()
+    };
+    let page = queue.page(&filter).await?;
+    let allergies: Vec<_> = (page.failures.iter())
+        .filter(|failure| failure.reason_code == "segment-not-in-record")
+        .collect();
+    let [one] = allergies.as_slice() else {
+        return Err(format!("{} entries, not one", allergies.len()).into());
+    };
+    assert_eq!(("MSG-AL1-2", 2), (one.record.as_str(), one.tries));
+    assert!(one.reason.starts_with("AL1: "), "{}", one.reason);
+    assert!(
+        !one.reason.contains("Synthetic"),
+        "the entry names no value: {}",
+        one.reason
     );
     running.stop().await
 }

@@ -189,6 +189,13 @@ impl Face {
         if let Err(settled) = registered_since {
             return Ok(Some(settled));
         }
+        if found.arrived.has_settled() {
+            let ingest = known
+                .apply_to(results.apply_to(made()))
+                .with_references(&restated);
+            let unmapped = routed.mllp().unmapped_entries.into();
+            found.arrived = ingest.arrivals(&stated, unmapped, &ready.provenance).await;
+        }
         tally.tried(message, &found);
         let Some(refused) = found.refused else {
             return Ok(None);
@@ -237,7 +244,7 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     .chain(laboratories.filter_map(|at| several(at, answer::ANOTHER_LABORATORY)))
     .chain(again.filter_map(|(at, why)| several(at, why)))
     .chain(unread)
-    .chain(untold.filter_map(|(at, why)| several(at, why)))
+    .chain(untold.filter_map(|(at, why)| several(at, why.text())))
     .chain((notes.iter()).filter_map(|(at, note)| several(at, known::answer::text(*note))))
     .collect()
 }

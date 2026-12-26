@@ -347,10 +347,10 @@ impl Ingest<'_> {
         let (known, committed) = self.recorded_of(&sources).await?;
         let consumed = known.iter().flatten().count();
         if consumed > 0 && consumed == known.len() {
-            return self.replay(partition, &known).await;
+            return self.replay(partition, (entries, &known)).await;
         }
         if let Some(first) = one_contribution(&committed) {
-            return self.reconcile(partition, &sources, first).await;
+            return self.reconcile((partition, entries), &sources, first).await;
         }
         self.unseen(provenance, &partition.mapped, &known, &committed)
             .await?;
@@ -403,7 +403,7 @@ impl Ingest<'_> {
             ehr_id,
             commit: Commit::Contribution(contribution),
             entries: outcomes(partition, placed),
-            arrived: Some(arrived),
+            arrived,
         })
     }
 

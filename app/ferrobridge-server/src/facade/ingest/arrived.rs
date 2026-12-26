@@ -10,6 +10,8 @@ use fhir_types::codec::Value;
 
 use super::plan::Mapped;
 use super::results::without_indexes;
+use super::standing::Asked;
+use super::{Ingest, Provenance, UnmappedEntries};
 
 /// The elements of a Bundle that are in the record.
 #[derive(Debug, Clone, Default)]
@@ -65,5 +67,33 @@ impl Arrived {
     #[must_use]
     pub fn has_settled(&self) -> bool {
         !self.settled.is_empty()
+    }
+}
+
+impl Ingest<'_> {
+    /// Returns what the record holds of `bundle`, of which this ingest passes over
+    /// the entries that stood before: each is mapped as at its first delivery, so what
+    /// the mapping leaves out of it is not taken for stored. It writes nothing.
+    ///
+    /// Where the Bundle no longer maps whole, what stood before counts as held.
+    pub async fn arrivals(
+        mut self,
+        bundle: &Value,
+        unmapped: UnmappedEntries,
+        provenance: &Provenance,
+    ) -> Arrived {
+        let entries = bundle
+            .get("entry")
+            .and_then(Value::as_array)
+            .unwrap_or_default();
+        let settled = std::mem::take(&mut self.matched);
+        let partition = self
+            .map_entries(entries, unmapped, provenance, &Asked)
+            .await;
+        if partition.failures.is_empty() && partition.refused.is_none() {
+            Arrived::of(&partition.mapped, entries, &BTreeSet::new())
+        } else {
+            Arrived::of(&partition.mapped, entries, &settled)
+        }
     }
 }

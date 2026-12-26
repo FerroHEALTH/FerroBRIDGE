@@ -9,6 +9,7 @@
 //! message. An older copy that arrives late changes nothing. No specification governs what a receiver
 //! does with a document that comes again: our own design.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 
 use ferrobridge_hl7v2::map::zone::Zones;
@@ -233,9 +234,11 @@ impl<'f> Settling<'f> {
         }
         if elsewhere {
             self.notes.push((at, Note::OtherPatient));
+            let (code, reason) = answer::OTHER_PATIENT;
             self.open.push(Open {
                 key: format!("{}/{}", key.claim(), record.content),
-                reason: answer::OTHER_PATIENT,
+                code,
+                reason: Cow::Borrowed(reason),
                 composition: None,
             });
         }

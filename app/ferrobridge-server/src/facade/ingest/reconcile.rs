@@ -4,6 +4,7 @@
 //! The reconcile paths: a delivery an earlier one committed or consumed,
 //! bound or answered from what the CDR holds, committing nothing.
 
+use fhir_types::codec::Value;
 use http::StatusCode;
 use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -19,6 +20,7 @@ use openehr_rm::v1_2::composition::composition::Composition;
 use crate::cdr::Returned;
 use crate::cdr::ids::ContributionUid;
 use crate::cdr::ids::EhrId;
+use crate::facade::ingest::arrived::Arrived;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
@@ -272,10 +274,11 @@ impl Ingest<'_> {
     ///
     /// Nothing is committed a second time: the versions come from the
     /// CONTRIBUTION the CDR holds, verified entry by entry as a first delivery
-    /// verifies them.
+    /// verifies them. What the compositions hold is told of the entries `bundled` as
+    /// at the first delivery, whose answer may never have named it.
     pub(super) async fn reconcile(
         &self,
-        partition: Partition,
+        (partition, bundled): (Partition, &[Value]),
         sources: &[Option<SourceVersion>],
         committed: &CommittedSource,
     ) -> Result<Ingested, Refused> {
@@ -297,20 +300,22 @@ impl Ingest<'_> {
                 versions,
             )
             .await?;
+        let arrived = Arrived::of(&partition.mapped, bundled, &self.matched);
         Ok(Ingested {
             ehr_id,
             commit: Commit::AlreadyConsumed,
             entries: outcomes(partition, placed),
-            arrived: None,
+            arrived,
         })
     }
 
     /// Answers a Bundle whose every entry the identity map already consumed,
-    /// with each entry where its first delivery put it.
+    /// with each entry where its first delivery put it, and what the compositions
+    /// hold of the entries `bundled`.
     pub(super) async fn replay(
         &self,
         partition: Partition,
-        known: &[Option<ConsumedSource>],
+        (bundled, known): (&[Value], &[Option<ConsumedSource>]),
     ) -> Result<Ingested, Refused> {
         let mut ehr_id = None;
         let mut placed = Vec::with_capacity(known.len());
@@ -326,11 +331,12 @@ impl Ingest<'_> {
                     .diagnosing("the Bundle carries no entry this server maps"),
             ));
         };
+        let arrived = Arrived::of(&partition.mapped, bundled, &self.matched);
         Ok(Ingested {
             ehr_id,
             commit: Commit::AlreadyConsumed,
             entries: outcomes(partition, placed),
-            arrived: None,
+            arrived,
         })
     }
 
