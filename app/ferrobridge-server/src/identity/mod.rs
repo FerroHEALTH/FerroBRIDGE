@@ -23,6 +23,7 @@
 pub mod cache;
 pub mod claims;
 pub mod created;
+pub mod death;
 pub mod derive;
 pub mod document;
 pub mod ehr;

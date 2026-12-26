@@ -7,8 +7,26 @@
 /// and the system, code and display it becomes. As `FerroTERM` over the published maps, a
 /// translation has no display, and a `$lookup` of the code has it. A result needs OBX-11 and
 /// OBR-25, each `F`, `P` or `C`, OBX-11 also `R`, `S`, `I`, `V` and `B`, the visit PV1-2 `I` and
-/// PV1-4 `R`, and a vaccination RXA-20 `CP` or, refused, `RE`.
-pub(super) const TRANSLATED: [(&str, &str, [&str; 3]); 15] = [
+/// PV1-4 `R`, a vaccination RXA-20 `CP` or, refused, `RE`, and a death PID-30 `Y` or `N`.
+pub(super) const TRANSLATED: [(&str, &str, [&str; 3]); 17] = [
+    (
+        "/table-hl70136-to-special-values",
+        "Y",
+        [
+            "http://terminology.hl7.org/CodeSystem/special-values",
+            "true",
+            "true",
+        ],
+    ),
+    (
+        "/table-hl70136-to-special-values",
+        "N",
+        [
+            "http://terminology.hl7.org/CodeSystem/special-values",
+            "false",
+            "false",
+        ],
+    ),
     (
         "/table-hl70085-result-to-observation-status",
         "R",

@@ -70,6 +70,14 @@ impl Ingest<'_> {
         self
     }
 
+    /// Returns this ingest withdrawing a composition only while its latest version
+    /// is `version`, so nothing another writer stored since goes with it.
+    #[must_use]
+    pub fn withdrawn_at(mut self, version: Option<String>) -> Self {
+        self.withdrawn_at = version;
+        self
+    }
+
     /// Withdraws the compositions `containers` name in the EHR `ehr_id`, as
     /// one CONTRIBUTION of deletions alone.
     ///
@@ -180,6 +188,16 @@ impl Ingest<'_> {
                                 .diagnosing("the CDR answered a composition with no ETag"),
                         )
                     })?;
+                    if let Some(at) = &self.withdrawn_at
+                        && at != version.value()
+                    {
+                        return Err(Refused::new(
+                            StatusCode::CONFLICT,
+                            Issue::error(IssueType::Conflict).diagnosing(
+                                "another writer stored a version of the composition, so it is not withdrawn",
+                            ),
+                        ));
+                    }
                     versions.push(version);
                 }
                 CompositionGetOutcome::NoContent => {}
