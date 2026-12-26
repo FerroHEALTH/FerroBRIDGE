@@ -569,6 +569,7 @@ mappings:
     with:
       fhir: "$resource.interpretation"
       openehr: "$archetype/items[at0004]"
+    mappingCode: "joinedConcepts"
 
   - name: "method"
     with:

@@ -235,6 +235,7 @@ mappings:
     with:
       fhir: "$resource.note.text"
       openehr: "$archetype/data[at0001]/items[at0015]"
+    mappingCode: "joinedTexts"
 
   # A summary with no device details still tells of the type.
   - name: "device"
