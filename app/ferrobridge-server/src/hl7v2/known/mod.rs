@@ -29,6 +29,7 @@ use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::Correction;
 use crate::facade::ingest::{Cause, Ingest, Ingested, Refused, Update};
+use crate::facade::outcome::Issue;
 use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::correction::stored::ORDER_WAIT;
 use crate::hl7v2::exchange::Run;
@@ -43,6 +44,9 @@ use crate::identity::vaccination::{Dose, Vaccinations};
 /// The R4 type a vaccination is mapped as.
 const VACCINATION: &str = "Immunization";
 
+/// The element of a `DocumentReference` its composition starts at.
+const DOCUMENT_TIME: &str = "context.period.start";
+
 /// What the digest of a patient's numbers is taken for, by which a message
 /// claims the vaccinations of a patient the bridge may not know yet.
 const PATIENT: &str = "placed.vaccinations.patient";
@@ -56,6 +60,8 @@ pub enum Why {
     VaccinationNumber,
     /// A vaccination has the vaccine, lot and time of one with other content.
     Vaccination,
+    /// A new version of a document leaves out the time the one that stands states.
+    DocumentTime,
     /// Another message about the same thing is being stored now.
     Busy,
 }
@@ -105,12 +111,20 @@ pub enum Note {
     UndatedDocument,
     /// The message names no time for the vaccination.
     Undated,
+    /// The document names several people who wrote it, and has one author.
+    AnotherWriter,
     /// The document names a parent, which stays as it is.
     Parent,
     /// The number of the document names one of another patient too.
     OtherPatient,
     /// The vaccination may be one the record holds.
     Unsure,
+    /// Another vaccination of the same vaccine stands beside it, and one of the
+    /// two names no day that tells them apart.
+    UnsureDay,
+    /// It names neither a day nor a number, and the record holds as many that say
+    /// the same.
+    Counted,
     /// The record holds a vaccination of the same vaccine and day, and one of the
     /// two is told from history.
     Told,
@@ -341,9 +355,10 @@ impl<'f> Settling<'f> {
         };
         let doses: Vec<Dose> = held.values().map(|(dose, _)| dose.clone()).collect();
         for (one, (position, url, resource)) in said.iter().zip(&entries) {
-            let twice = self.doses.iter().any(|new| {
-                new.record.number == one.dose.number && new.record.content == one.dose.content
-            });
+            let twice = self
+                .doses
+                .iter()
+                .any(|new| doses::is_said_twice(&new.record, &one.dose));
             let known = match judge(&doses, one, &said) {
                 Ok(known) => known,
                 Err(changed) => {
@@ -366,6 +381,10 @@ impl<'f> Settling<'f> {
             };
             if known == Known::Held || twice {
                 self.passed.insert(*position);
+                if doses::is_counted(&one.dose) {
+                    let at = Location::segment("RXA", one.sequence).with_field(3);
+                    self.notes.push((at, Note::Counted));
+                }
                 continue;
             }
             if let Known::Unsure(doubt) = known {
@@ -374,6 +393,7 @@ impl<'f> Settling<'f> {
                     Doubt::Day => (rxa.with_field(15), Note::Unsure),
                     Doubt::Told => (rxa.with_field(9), Note::Told),
                     Doubt::Number => (shown(one, Sign::Number), Note::Unsure),
+                    Doubt::Undated => (rxa.with_field(3), Note::UnsureDay),
                 });
             }
             if resource.get("_occurrenceDateTime").is_some() {
@@ -425,6 +445,19 @@ impl<'f> Settling<'f> {
     #[must_use]
     pub const fn unkept(&self) -> &BTreeSet<usize> {
         &self.unkept
+    }
+
+    /// Returns the refusal of a new version of a document that names no time,
+    /// when it was `refused` for leaving out the one the version that stands states.
+    #[must_use]
+    pub fn without_its_time(&self, refused: &Refused) -> Option<Refusal> {
+        let undated = |(_, note): &&(Location, Note)| *note == Note::UndatedDocument;
+        let (at, _) = self.notes.iter().find(undated)?;
+        self.next.as_ref()?;
+        let mut places = refused.issues().iter().flat_map(Issue::locations);
+        places
+            .any(|place| place.ends_with(DOCUMENT_TIME))
+            .then(|| Refusal::new(Why::DocumentTime, at.clone()))
     }
 
     /// Returns what a person has to look at.
@@ -513,8 +546,8 @@ fn shown(one: &Said, sign: Sign) -> Location {
 }
 
 /// Returns the vaccinations of the row `key` names that stand in `ehr` and
-/// share a number or a day with one that is `said`, each with where it stands,
-/// by its logical id.
+/// share a number with one that is `said`, or its vaccine and what both name of
+/// the day, each with where it stands, by its logical id.
 async fn standing(
     facade: &Facade,
     key: &Key,
@@ -525,7 +558,7 @@ async fn standing(
     let mut standing = BTreeMap::new();
     for dose in held.doses {
         let asked = said.iter().any(|one| {
-            one.dose.day == dose.day
+            doses::may_be_of_one_day(&one.dose, &dose)
                 || (one.dose.number.is_some() && one.dose.number == dose.number)
         });
         if asked

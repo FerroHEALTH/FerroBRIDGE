@@ -22,7 +22,7 @@ use crate::identity::vaccination::{Dose, Vaccinations};
 /// What the digest of a vaccine is taken for.
 const VACCINE: &str = "placed.vaccination.vaccine";
 
-/// What the digest of a day is taken for.
+/// What the digest of a year, a month or a day is taken for.
 const DAY: &str = "placed.vaccination.day";
 
 /// What the digest of a time is taken for.
@@ -36,6 +36,13 @@ const CONTENT: &str = "placed.vaccination.content";
 
 /// The characters of a v2 time stamp that name the day.
 const OF_THE_DAY: usize = 8;
+
+/// The characters of a v2 time stamp that name the year, the month and the day.
+const DATE: [usize; 3] = [4, 6, OF_THE_DAY];
+
+/// The order number senders give what has none, as the guide of the CDC asks for
+/// a vaccination that was not given.
+const NO_NUMBER: &str = "9999";
 
 /// The RXA fields that say something of the message and nothing of the
 /// vaccination: the two counters (RXA-1, RXA-2), the action (RXA-21) and when
@@ -85,6 +92,9 @@ pub enum Doubt {
     Told,
     /// Both have one order number.
     Number,
+    /// Both are of one vaccine, and one of the two names no day that tells them
+    /// apart.
+    Undated,
 }
 
 /// What tells that a vaccination is one the record holds with other content.
@@ -130,7 +140,11 @@ pub fn doses(message: &Message, sender: (&str, &str), store: &dyn Store) -> Vec<
                     .filter(|next| matches!(next.id(), "RXR" | "OBX" | "NTE"));
                 // An order is the one vaccination's that follows it.
                 let order = order.take();
-                let number = order.and_then(|(_, order)| number(order, 3, sender));
+                let when = when(segment, store);
+                let dated = when.len() == DATE.len();
+                let number = order
+                    .and_then(|(_, order)| number(order, 3, sender))
+                    .filter(|(_, number)| dated || *number != NO_NUMBER);
                 found.push(Said {
                     sequence: found.len().saturating_add(1),
                     order: order.map(|(place, _)| place),
@@ -142,7 +156,7 @@ pub fn doses(message: &Message, sender: (&str, &str), store: &dyn Store) -> Vec<
                         given: true,
                         told: false,
                         vaccine: digest(store, VACCINE, [vaccine(segment)]),
-                        day: digest(store, DAY, [day(segment)]),
+                        when,
                         time: time(segment).map(|time| digest(store, TIME, [time])),
                         lot: segment.text(15).map(|lot| digest(store, LOT, [lot])),
                         content: digest(store, CONTENT, content(segment, beside)),
@@ -163,10 +177,16 @@ fn vaccine(administration: &Segment) -> &str {
         .unwrap_or_default()
 }
 
-/// Returns the day of `administration` (RXA-3).
-fn day(administration: &Segment) -> &str {
+/// Returns the digest of the year, the month and the day of `administration`
+/// (RXA-3), as far as it names them.
+fn when(administration: &Segment, store: &dyn Store) -> Vec<Digest> {
     let written = administration.text(3).unwrap_or_default();
-    written.get(..OF_THE_DAY).unwrap_or(written)
+    let digits = written.bytes().take_while(u8::is_ascii_digit).count();
+    DATE.into_iter()
+        .filter(|end| *end <= digits)
+        .filter_map(|end| written.get(..end))
+        .map(|part| digest(store, DAY, [part]))
+        .collect()
 }
 
 /// Returns the time of `administration` (RXA-3), `None` when it names no more
@@ -226,15 +246,35 @@ fn of_two_lots(one: &Dose, other: &Dose) -> bool {
     one.lot.is_some() && other.lot.is_some() && one.lot != other.lot
 }
 
-/// Whether `one` and `other` are of one vaccine and day.
-fn of_one_day(one: &Dose, other: &Dose) -> bool {
-    one.vaccine == other.vaccine && one.day == other.day
+/// Whether `one` and `other` are of one vaccine, and no part of the date both
+/// name differs.
+pub(super) fn may_be_of_one_day(one: &Dose, other: &Dose) -> bool {
+    let mut both = one.when.iter().zip(&other.when);
+    one.vaccine == other.vaccine && both.all(|(one, other)| one == other)
 }
 
-/// Whether `held` and `said` say the same under no two numbers.
+/// Whether `one` and `other` are of one vaccine and day, which both name.
+fn of_one_day(one: &Dose, other: &Dose) -> bool {
+    one.is_dated() && other.is_dated() && may_be_of_one_day(one, other)
+}
+
+/// Whether `held` and `said` say the same under no two numbers, and without a
+/// day under one number or under none.
 fn same(held: &Dose, said: &Dose) -> bool {
-    let two_numbers = held.number.is_some() && said.number.is_some() && held.number != said.number;
-    !two_numbers && held.content == said.content
+    let one_number = held.number == said.number
+        || (said.is_dated() && (held.number.is_none() || said.number.is_none()));
+    one_number && held.content == said.content
+}
+
+/// Whether nothing tells `dose` from another one that says the same: it names
+/// neither a day nor a number, so only how many there are says something.
+pub(super) const fn is_counted(dose: &Dose) -> bool {
+    !dose.is_dated() && dose.number.is_none()
+}
+
+/// Whether `one` and `other` of one message are one vaccination that it says twice.
+pub(super) fn is_said_twice(one: &Dose, other: &Dose) -> bool {
+    !is_counted(one) && one.number == other.number && one.content == other.content
 }
 
 /// Returns what tells that `said`, of the vaccine and day of `held`, is that one.
@@ -262,6 +302,8 @@ fn doubt(held: &Dose, said: &Dose) -> Option<Doubt> {
         } else {
             Doubt::Told
         })
+    } else if may_be_of_one_day(held, said) {
+        (held.given || !said.given).then_some(Doubt::Undated)
     } else {
         // The number of one that was not given names no single one.
         (of_one_number(held, said) && held.given && said.given).then_some(Doubt::Number)
@@ -274,10 +316,13 @@ fn doubt(held: &Dose, said: &Dose) -> Option<Doubt> {
 /// | A vaccination of the record | `one` is |
 /// |---|---|
 /// | says the same, under no two numbers | held |
+/// | says the same without a day, under the same number | held |
+/// | says the same without a day and without a number | held, as many times as the record has it |
 /// | has its number, vaccine and day | that one, corrected |
 /// | is the only given one of its number | that one, corrected |
 /// | has its vaccine, lot and time, and one of the two has no number | that one, corrected |
 /// | has its vaccine and day, or its number, and the message does not repeat it | stored, with a doubt |
+/// | has its vaccine, and one of the two names no day that tells them apart | stored, with a doubt |
 /// | is none of these | new |
 ///
 /// The number is the order number (ORC-3). Some senders give one to several
@@ -285,12 +330,21 @@ fn doubt(held: &Dose, said: &Dose) -> Option<Doubt> {
 /// it. So another lot is another vaccination when the message says the first one
 /// again, and a number the message gives to several names no single one.
 ///
+/// Two that name no day can be two all the same, so they are one only under one
+/// number, which `9999` is not. One that names no day and stands beside another of
+/// its vaccine in the message, which does name one, is stored with a doubt too.
+///
 /// # Errors
 ///
 /// Returns [`Changed`] for one the record holds with other content.
 pub fn judge(held: &[Dose], one: &Said, message: &[Said]) -> Result<Known, Changed> {
     let said = &one.dose;
-    if held.iter().any(|dose| same(dose, said)) {
+    let before = message
+        .iter()
+        .filter(|other| is_counted(said) && other.sequence < one.sequence)
+        .filter(|other| same(&other.dose, said))
+        .count();
+    if held.iter().filter(|dose| same(dose, said)).count() > before {
         return Ok(Known::Held);
     }
     let given = |dose: &Dose| dose.given && said.given && of_one_number(dose, said);
@@ -318,10 +372,17 @@ pub fn judge(held: &[Dose], one: &Said, message: &[Said]) -> Result<Known, Chang
             .filter(|other| other.dose != *said)
             .any(|other| same(dose, &other.dose) || sign(dose, &other.dose).is_some())
     };
+    let beside = message
+        .iter()
+        .filter(|other| other.dose.is_dated() && !said.is_dated())
+        .filter_map(|other| doubt(&other.dose, said))
+        .filter(|doubt| *doubt == Doubt::Undated);
     let doubt = held
         .iter()
-        .filter(|dose| !repeated(dose))
-        .filter_map(|dose| doubt(dose, said))
+        .filter_map(|dose| Some((dose, doubt(dose, said)?)))
+        .filter(|(dose, doubt)| *doubt == Doubt::Undated || !repeated(dose))
+        .map(|(_, doubt)| doubt)
+        .chain(beside)
         .min();
     Ok(doubt.map_or(Known::New, Known::Unsure))
 }
@@ -334,7 +395,7 @@ mod tests {
     use ferrobridge_hl7v2::parse::lex::lex;
     use fhir_types::codec::Value;
 
-    use super::{Doubt, Known, Said, Sign, doses, judge, shares_its_number};
+    use super::{Doubt, Known, Said, Sign, doses, is_said_twice, judge, shares_its_number};
     use crate::identity::placed::Digest;
     use crate::identity::store::MemoryStore;
     use crate::identity::vaccination::Dose;
@@ -550,6 +611,80 @@ mod tests {
             judged(&held, &numbered, &[&first, &numbered]),
             "the message says both"
         );
+    }
+
+    /// The vaccinations of one list, each an ORC-3 and an RXA-3 of the vaccine 08.
+    fn list(doses: &[(&str, &str)]) -> Vec<Said> {
+        let segments: Vec<String> = doses
+            .iter()
+            .flat_map(|(number, time)| {
+                [
+                    format!("ORC|RE||{number}"),
+                    format!("RXA|0|1|{time}||08^^CVX|0.5"),
+                ]
+            })
+            .collect();
+        said(&segments.iter().map(String::as_str).collect::<Vec<_>>())
+    }
+
+    /// What the vaccinations `held` say of each of `message`.
+    fn each(held: &[Said], message: &[Said]) -> Vec<Result<Known, Sign>> {
+        let held: Vec<Dose> = held.iter().map(|one| one.dose.clone()).collect();
+        message
+            .iter()
+            .map(|one| judge(&held, one, message).map_err(|changed| changed.why))
+            .collect()
+    }
+
+    #[test]
+    fn vaccinations_without_a_day_are_told_by_how_many_there_are() {
+        let unsure = Ok(Known::Unsure(Doubt::Undated));
+        for time in ["", "2019", "201905"] {
+            for number in ["", "9999"] {
+                let two = list(&[(number, time); 2]);
+                assert_eq!(vec![Ok(Known::New); 2], each(&[], &two), "{time}");
+                assert!(!is_said_twice(&two[0].dose, &two[1].dose));
+                assert_eq!(vec![Ok(Known::Held); 2], each(&two, &two), "{time}");
+                let three = list(&[(number, time); 3]);
+                assert_eq!(
+                    vec![Ok(Known::Held), Ok(Known::Held), unsure],
+                    each(&two, &three),
+                    "{time}: one more than the record has"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn vaccinations_without_a_day_are_one_under_one_number() {
+        let two = list(&[("V-1", ""), ("V-1", "")]);
+        assert!(is_said_twice(&two[0].dose, &two[1].dose));
+        assert_eq!(vec![Ok(Known::Held); 2], each(&two[..1], &two));
+        let unsure = Ok(Known::Unsure(Doubt::Undated));
+        for number in ["V-2", ""] {
+            assert_eq!(vec![unsure], each(&two[..1], &list(&[(number, "")])));
+        }
+    }
+
+    #[test]
+    fn one_without_a_day_beside_one_that_names_it_is_never_settled() {
+        let unsure = Ok(Known::Unsure(Doubt::Undated));
+        for (undated, dated, expected) in [
+            ("", "20190504", unsure),
+            ("2019", "20190504", unsure),
+            ("201905", "20190504", unsure),
+            ("", "2019", unsure),
+            ("2018", "20190504", Ok(Known::New)),
+            ("201904", "20190504", Ok(Known::New)),
+        ] {
+            let (undated, dated) = (list(&[("", undated)]), list(&[("", dated)]));
+            assert_eq!(vec![expected], each(&undated, &dated));
+            assert_eq!(vec![expected], each(&dated, &undated));
+        }
+        let both = list(&[("", "20190504"), ("", "")]);
+        assert_eq!(vec![Ok(Known::New), unsure], each(&[], &both));
+        assert_eq!(vec![Ok(Known::Held), unsure], each(&both[..1], &both));
+        assert_eq!(vec![Ok(Known::Held); 2], each(&both, &both));
     }
 
     #[test]

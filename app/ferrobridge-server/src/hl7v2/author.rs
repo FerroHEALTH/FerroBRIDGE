@@ -328,7 +328,7 @@ fn observer_at(segments: &[Segment], place: usize, repetition: usize) -> Locatio
 }
 
 /// Whether two names are of one person: by their numbers when both have one.
-fn is_same(one: &Composer, other: &Composer) -> bool {
+pub(super) fn is_same(one: &Composer, other: &Composer) -> bool {
     match (&one.id, &other.id) {
         (Some(one), Some(other)) => one == other,
         _ => one.name == other.name,

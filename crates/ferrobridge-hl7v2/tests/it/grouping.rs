@@ -4,6 +4,9 @@
 //! The choice among the nodes that accept a segment, by the cardinalities
 //! of the group members the `HL7/v2ig` message structures give.
 
+use ferrobridge_hl7v2::decode::Charset;
+use ferrobridge_hl7v2::inbound::{self, Received};
+use ferrobridge_hl7v2::parse::structure::structure_for;
 use ferrobridge_hl7v2::parse::{ErrorCode, Item, Parsed};
 
 use crate::{fixtures, support};
@@ -109,6 +112,72 @@ fn a_group_left_with_a_required_member_missing_is_a_refusal_naming_both() {
             ),
         )]
     );
+}
+
+/// A VXU^V04 of `version` with one ORC, two RXA and the RXR of the second.
+fn two_vaccinations(version: &str) -> Vec<u8> {
+    let header = format!(
+        "MSH|^~\\&|IIS|NORTHCLINIC|REG|SOUTHREG|20260926090000+0200||VXU^V04^VXU_V04|MSG-1|P|{version}"
+    );
+    fixtures::message(&[
+        header.as_bytes(),
+        b"PID|1||PAT-1^^^NORTHCLINIC^MR||Test^Bram",
+        b"ORC|RE||IMM-1",
+        b"RXA|0|1|20260901|20260901|21^Varicella^CVX|999",
+        b"RXA|0|1|20260901|20260901|03^MMR^CVX|999",
+        b"RXR|IM^Intramuscular^HL70162",
+    ])
+}
+
+/// `bytes` as the face receives them: parsed, or the errors of its answer as code
+/// and location.
+fn received(bytes: &[u8]) -> Result<Parsed, Vec<(ErrorCode, String)>> {
+    match inbound::receive(bytes, Charset::Ascii, structure_for, support::STAMP) {
+        Received::Parsed(inbound) => Ok(inbound.parsed().clone()),
+        Received::Answered { errors, .. } => Err(errors
+            .into_iter()
+            .map(|error| (error.code, error.location.map_or_default(|at| at.erl('^'))))
+            .collect()),
+        Received::Unanswerable => Err(Vec::new()),
+    }
+}
+
+// NOTE: HL7 v2.5.1 §4.17.6 requires the ORC of each vaccination.
+#[test]
+fn an_rxa_without_a_place_of_its_own_is_a_refusal_at_that_rxa() {
+    for version in ["2.5", "2.5.1", "2.8", "2.9.1"] {
+        assert_eq!(
+            Some(vec![(ErrorCode::SegmentSequence, String::from("RXA^2"))]),
+            received(&two_vaccinations(version)).err(),
+            "{version}"
+        );
+    }
+}
+
+// NOTE: HL7 v2.3.1 and v2.4 chapter 4, VXU (event V04), give `[ORC] RXA [RXR]`.
+#[test]
+fn an_rxa_of_an_earlier_version_opens_its_own_order() {
+    for version in ["2.3", "2.3.1", "2.4"] {
+        let parsed = received(&two_vaccinations(version)).expect("the message parses");
+        let orders: Vec<Vec<usize>> = parsed
+            .items()
+            .iter()
+            .filter_map(|item| match item {
+                Item::Group(order) if order.group.name == "ORDER" => Some(
+                    order
+                        .items
+                        .iter()
+                        .filter_map(|item| match item {
+                            Item::Segment(placed) => Some(placed.index),
+                            Item::Group(_) => None,
+                        })
+                        .collect(),
+                ),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(vec![vec![2, 3], vec![4, 5]], orders, "{version}");
+    }
 }
 
 /// An OML^O21 from a 2.5.1 sender with three orders, each with its timing,

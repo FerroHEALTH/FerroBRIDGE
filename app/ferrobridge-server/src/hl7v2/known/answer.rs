@@ -33,6 +33,10 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
             "vaccination-differs",
             "this vaccination was not stored, and the one stored before is unchanged: this receiver holds a vaccination of this patient with the same vaccine (RXA-5), lot (RXA-15) and time (RXA-3) and other content: ask the sender which of the two holds, and correct the record by hand",
         ),
+        Why::DocumentTime => (
+            "document-time-left-out",
+            "this version of the document was not stored, and the one stored before is unchanged: that one states when the document was made and this one names no time (TXA-4, TXA-6): send it again with the time",
+        ),
         Why::Busy => (
             "sent-at-the-same-time",
             "another message about the same document or the vaccinations of the same patient is being stored; send the message again",
@@ -49,6 +53,7 @@ pub(in crate::hl7v2) fn of_refusal(refusal: &Refusal) -> (Code, Vec<Error>) {
             (Code::Error, ErrorCode::DuplicateKeyIdentifier)
         }
         Why::Vaccination => (Code::Error, ErrorCode::Application),
+        Why::DocumentTime => (Code::Error, ErrorCode::RequiredFieldMissing),
     };
     let (_, text) = of_known(refusal.why);
     let error = Error {
@@ -73,6 +78,15 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
         }
         Note::Undated => {
             "no time says when this vaccination was given (RXA-3): it is stored as one whose time is not stated"
+        }
+        Note::UnsureDay => {
+            "this vaccination is stored, and another one of the same vaccine stands beside it: one of the two does not say on which day it was given (RXA-3), so look whether they are one"
+        }
+        Note::Counted => {
+            "this vaccination says neither when it was given (RXA-3) nor its order number (ORC-3), and the record holds as many that say the same: it is taken as one of those and not stored again, so send its date or its number when it is another one"
+        }
+        Note::AnotherWriter => {
+            "this document names more than one person who wrote it (TXA-9): the first is stored as its author, and this name is not stored"
         }
         Note::Unnumbered => {
             "this document has no number (TXA-12), so it could not be compared with the ones stored before: sent again, it is stored again"

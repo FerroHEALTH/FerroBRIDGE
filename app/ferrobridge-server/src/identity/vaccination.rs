@@ -30,14 +30,26 @@ pub struct Dose {
     pub told: bool,
     /// The vaccine (RXA-5).
     pub vaccine: Digest,
-    /// The day (RXA-3).
-    pub day: Digest,
+    /// The year, the month and the day (RXA-3), as far as the message names them:
+    /// none for a vaccination without a time.
+    pub when: Vec<Digest>,
     /// The time with its day, `None` when the message names the day alone.
     pub time: Option<Digest>,
     /// The lot number (RXA-15).
     pub lot: Option<Digest>,
     /// All the message said of it.
     pub content: Digest,
+}
+
+/// How many parts name a whole day: its year, its month and the day.
+const WHOLE_DAY: usize = 3;
+
+impl Dose {
+    /// Whether the message names the day it was given.
+    #[must_use]
+    pub const fn is_dated(&self) -> bool {
+        self.when.len() == WHOLE_DAY
+    }
 }
 
 /// The vaccinations of one EHR.

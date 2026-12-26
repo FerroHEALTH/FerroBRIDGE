@@ -342,9 +342,17 @@ async fn a_signed_letter_states_what_the_dictated_one_left_open() -> Result<(), 
     let author = |held: &Value| held["composer"]["name"].as_str().map(str::to_owned);
     assert_eq!(Some("Wim Writer"), author(&stands).as_deref());
     assert!(Stated::of(&stands).value().get("composer").is_some());
-    record
-        .send("AE", &letter("M-3", "AU").replace(TIME, ""))
+    let (code, errors) = record
+        .answered(&letter("M-3", "AU").replace(TIME, ""))
         .await?;
+    assert_eq!("AE", code, "{errors:?}");
+    let [error] = errors.as_slice() else {
+        return Err(format!("{} errors, not one: {errors:?}", errors.len()).into());
+    };
+    assert!(
+        error.contains("|TXA^1^4|101") && !error.contains("context.period"),
+        "the field of the message is named: {error}"
+    );
     assert_eq!(version, record.letter().await?.0, "it is unchanged");
     record.send("AA", &letter("M-4", "AU")).await?;
     let signed: Value = serde_json::from_str(&record.letter().await?.2)?;

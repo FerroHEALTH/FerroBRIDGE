@@ -50,7 +50,7 @@ number (TXA-12) is refused
 | The file name (TXA-16) | Identifier of each part |
 | When the activity took place (TXA-4), else when it was written (TXA-6) | The start of the context |
 | When it was written (TXA-6) | Created |
-| Who wrote it (TXA-9) | Composer. Without one, who performed the activity (TXA-5) or who ordered it fills it in, and the `feeder_audit` says that nobody stated the author |
+| Who wrote it (TXA-9) | Composer. Without one, who performed the activity (TXA-5), who observed a part of it (OBX-16) or who ordered it fills it in, and the `feeder_audit` says that nobody stated the author. A second person in TXA-9 is not stored, and the sender gets a warning at that repetition |
 | Its completion, availability and confidentiality (TXA-17, -19 and -18) | Status, one for each, with the code of the message |
 | A file (OBX of type `ED`) | A media file with the bytes the sender encoded |
 | Text (OBX of type `TX`, `FT` or `ST`) | A media file of plain text |

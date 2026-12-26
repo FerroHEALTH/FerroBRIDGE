@@ -165,6 +165,23 @@ mappings:
       fhir: "$resource.occurrence.as(DateTime)"
       openehr: "$composition/context/start_time"
 
+  # An action and a composition have to have a time, so the record says when it is none of the
+  # sender's, for who reads it without its audit.
+  - name: "noTime"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource"
+      openehr: "$composition/context/other_context[at0001]/items[at0007]"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "occurrence.as(DateTime)"
+      operator: "empty"
+    manual:
+      - name: "received"
+        openehr:
+          - path: "value"
+            value: "The message names no time for this vaccination. The time shown is the time it was received."
+
   - name: "vaccine"
     with:
       fhir: "$resource.vaccineCode"

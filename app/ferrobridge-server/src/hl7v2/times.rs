@@ -193,8 +193,14 @@ fn is_readable(field: &Field, parts: &[usize]) -> bool {
     })
 }
 
+/// The years a time of the record can be in.
+///
+/// Senders write `9999` or the first day a system knows where they have no date.
+/// No specification governs which years are none: our own design.
+const YEARS: std::ops::Range<u16> = 1800..9999;
+
 /// Whether the time stamp `text` is of the form of HL7 and names a date, and a
-/// time of the day when it has one, that exists.
+/// time of the day when it has one, that exists and that can be.
 fn is_time(text: &str) -> bool {
     let zoned = text.contains(['+', '-']);
     let text = if digits(text) > 8 && !zoned {
@@ -208,6 +214,10 @@ fn is_time(text: &str) -> bool {
     let Some(converted) = converted.as_str() else {
         return false;
     };
+    let year = converted.get(..4).and_then(|year| year.parse().ok());
+    if !year.is_some_and(|year: u16| YEARS.contains(&year)) {
+        return false;
+    }
     match converted.len() {
         4 => format!("{converted}-01-01").parse::<Date>().is_ok(),
         7 => format!("{converted}-01").parse::<Date>().is_ok(),

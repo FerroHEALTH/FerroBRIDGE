@@ -398,25 +398,27 @@ async fn a_message_without_a_time_is_never_read_with_the_time_it_was_received()
 async fn who_wrote_a_letter_is_its_author_and_who_stands_in_is_not() -> Result<(), Box<dyn Error>> {
     const WRITER: &str = "||||DR-2^Writer^Wim^^^^^^NORTHLAB";
     const PERFORMER: &str = "DR-1^Dokter^Dana^^^^^^NORTHLAB||||";
+    const OBSERVED: &str = "||||||F|||||DR-9^Observer^Otto^^^^^^NORTHLAB";
     const ORDER: &str = "ORC|RE||F-1|||||||||DR-7^Orderer^Olga^^^^^^NORTHLAB";
     let request = |number| format!("OBR|{number}||F-{number}|A^Consult^L");
     let one = format!("{ORDER}\r{}\r", request(1));
     let another = ORDER.replace("F-1", "F-2");
     let several = format!("{one}{another}\r{}\r", request(2));
-    for (people, orders, name, stated) in [
-        (WRITER, one.as_str(), "Wim Writer", true),
-        (WRITER, several.as_str(), "Wim Writer", true),
-        (PERFORMER, one.as_str(), "Dana Dokter", false),
-        ("||||", one.as_str(), "Olga Orderer", false),
-        ("||||", several.as_str(), "Olive Operator", false),
+    for (people, orders, observed, name, stated) in [
+        (WRITER, one.as_str(), "||||||F", "Wim Writer", true),
+        (WRITER, several.as_str(), OBSERVED, "Wim Writer", true),
+        (PERFORMER, one.as_str(), OBSERVED, "Dana Dokter", false),
+        ("||||", one.as_str(), OBSERVED, "Otto Observer", false),
+        ("||||", one.as_str(), "||||||F", "Olga Orderer", false),
+        ("||||", several.as_str(), "||||||F", "Olive Operator", false),
     ] {
-        let message =
-            String::from_utf8(mdm(people, &["OBX|1|TX|1^Findings^L||Seen today.||||||F"]))?
-                .replace(
-                    "EVN||20260925100000+0200",
-                    "EVN||20260925100000+0200|||OP-1^Operator^Olive^^^^^^NORTHLAB",
-                )
-                .replace("TXA|1|", &format!("{orders}TXA|1|"));
+        let part = format!("OBX|1|TX|1^Findings^L||Seen today.{observed}");
+        let message = String::from_utf8(mdm(people, &[&part]))?
+            .replace(
+                "EVN||20260925100000+0200",
+                "EVN||20260925100000+0200|||OP-1^Operator^Olive^^^^^^NORTHLAB",
+            )
+            .replace("TXA|1|", &format!("{orders}TXA|1|"));
         let running = start(&[]).await?;
         let ack = running.send(message.as_bytes()).await?;
         assert_eq!(
@@ -436,6 +438,41 @@ async fn who_wrote_a_letter_is_its_author_and_who_stands_in_is_not() -> Result<(
             Stated::of(composition).value().get("composer").is_some(),
             "{message}: {composition}"
         );
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+/// A composition has one composer, so the sender is told of each further writer by place alone.
+#[tokio::test]
+async fn a_second_writer_of_a_letter_is_told_without_the_name() -> Result<(), Box<dyn Error>> {
+    const WIM: &str = "DR-2^Writer^Wim^^^^^^NORTHLAB";
+    const EVA: &str = "DR-4^Second^Eva^^^^^^NORTHLAB";
+    for (writers, places) in [
+        (format!("{WIM}~{EVA}"), vec!["TXA^1^9^2"]),
+        (format!("{WIM}~{WIM}"), vec![]),
+        (format!("{WIM}~{EVA}~{EVA}"), vec!["TXA^1^9^2", "TXA^1^9^3"]),
+    ] {
+        let running = start(&[]).await?;
+        let content = ["OBX|1|TX|1^Findings^L||Seen today.||||||F"];
+        let ack = running
+            .send(&mdm(&format!("||||{writers}"), &content))
+            .await?;
+        assert_eq!(
+            vec![String::from("MSA|AA|MSG-DOC-0001")],
+            segments(&ack, "MSA"),
+            "{ack}"
+        );
+        let told = segments(&ack, "ERR");
+        assert_eq!(places.len(), told.len(), "{writers}: {ack}");
+        for (warning, place) in told.iter().zip(places) {
+            assert!(
+                warning.contains(&format!("|{place}|")) && warning.contains("|W|"),
+                "{warning}"
+            );
+            assert!(!warning.contains("Eva"), "no name is told: {warning}");
+        }
+        assert!(committed(&running).await?.contains("Wim Writer"));
         running.stop().await?;
     }
     Ok(())

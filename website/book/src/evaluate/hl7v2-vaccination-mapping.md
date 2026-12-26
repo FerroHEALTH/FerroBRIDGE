@@ -37,7 +37,7 @@ patient, and never as one that was.
 
 | In the message | In the composition |
 |---|---|
-| When (RXA-3) | The time of the action, and the start of the context. Without one both hold the moment of receipt, the `feeder_audit` names them as filled in, and the `AA` warns |
+| When (RXA-3) | The time of the action, and the start of the context. Without one both hold the moment of receipt, the Comment of the report says so, the `feeder_audit` names them as filled in, and the `AA` warns ([for who reads with AQL](#a-vaccination-without-a-time)) |
 | The vaccine (RXA-5) | Medication item |
 | The dose (RXA-6, RXA-7) | Dose; an amount without a unit is the Dose description, in the words of the message. 999 is read as "not known", with a unit or without one: no dose is stored, and the sender is told so where a dose was expected: not for a vaccination that was not given, nor for one a code of `NIP001` tells from history. A unit that is not kept is always named. That is the meaning the CDC guide for this message gives it; HL7 itself is silent, so it is FerroBRIDGE's own design |
 | The batch, its expiry and the maker (RXA-15, RXA-16, RXA-17) | Batch ID, Expiry and Manufacturer |
@@ -53,6 +53,31 @@ A comment with a code of the CDC table `NIP001` says that the vaccination was
 told from history, and by whom. The mapping holds no list of codes: a vaccine, a
 route, a site and a reason are stored as the sender wrote them, with the code
 system the message names.
+
+## A vaccination without a time
+
+The openEHR Reference Model requires a time of the action, so a list made with AQL shows a
+vaccination whose sender named none on the day it was received. The Comment of the report
+(`at0007`) then holds this text:
+
+`The message names no time for this vaccination. The time shown is the time it was received.`
+
+An application that lists vaccinations reads that comment beside the time and shows no date
+where it stands:
+
+```sql
+SELECT c/uid/value, a/time/value,
+       a/description[at0017]/items[at0020]/value/value,
+       c/context/other_context[at0001]/items[at0007]/value/value
+FROM EHR e
+  CONTAINS COMPOSITION c[openEHR-EHR-COMPOSITION.report.v1]
+    CONTAINS ACTION a[openEHR-EHR-ACTION.medication.v1]
+WHERE e/ehr_id/value = $ehr_id
+```
+
+A report can have a second comment, that there is a note beside the source, so compare the
+text. A sender that knows the year or the month alone writes that in RXA-3, and the time of
+the action then has no more than that.
 
 ## Where it was given
 

@@ -14,8 +14,8 @@
 //! segment the structure has no place for, a valued field beyond a
 //! segment's table, and a valued repetition, component or subcomponent
 //! beyond its definition are counted outcomes ([`Unplaced`]). A missing required
-//! segment or field and an escape sequence this crate does not decode are
-//! refusals ([`Refusal`]), which the acknowledgment reports as `AE` with one
+//! segment or field, an RXA the structure has no place for and an escape sequence
+//! this crate does not decode are refusals ([`Refusal`]), which the acknowledgment reports as `AE` with one
 //! `ERR` segment each.
 //!
 //! [`lex`]: lex::lex

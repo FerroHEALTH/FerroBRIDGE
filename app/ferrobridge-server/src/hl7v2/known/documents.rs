@@ -12,7 +12,7 @@
 use std::cmp::Ordering;
 
 use ferrobridge_hl7v2::map::zone::Zones;
-use ferrobridge_hl7v2::parse::{Location, Message};
+use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 use fhir_types::codec::Value;
 
 use super::{
@@ -20,9 +20,11 @@ use super::{
 };
 use crate::facade::Facade;
 use crate::facade::ingest::Ingest;
+use crate::hl7v2::author::is_same;
 use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::known::open::Open;
+use crate::hl7v2::origin::person;
 use crate::hl7v2::said::{component, digest, named, number};
 use crate::hl7v2::times::instant;
 use crate::identity::document::{Completion, Document, Documents};
@@ -40,6 +42,9 @@ const NUMBER: usize = 12;
 
 /// When the activity it describes took place.
 const ACTIVITY: usize = 4;
+
+/// Who wrote it.
+const WRITER: usize = 9;
 
 /// The number of its parent document.
 const PARENT: usize = 13;
@@ -129,6 +134,25 @@ fn names_time(document: &Value) -> bool {
     period.is_some_and(|period| period.get("start").is_some())
 }
 
+/// Returns the place of each person `header` names as a writer (TXA-9) after the
+/// first one.
+fn other_writers(header: &Segment) -> impl Iterator<Item = Location> + '_ {
+    let named = header.field(WRITER).map(Field::repetitions);
+    let people = (1_usize..)
+        .zip(named.unwrap_or_default())
+        .filter_map(|(repetition, one)| Some((repetition, person(one)?)));
+    let author = header
+        .field(WRITER)
+        .and_then(|field| person(field.repetitions().first()?));
+    people
+        .skip_while(|(repetition, _)| *repetition == 1)
+        .filter(move |(_, one)| !author.as_ref().is_some_and(|author| is_same(author, one)))
+        .map(|(repetition, _)| Location {
+            repetition: Some(repetition),
+            ..Location::segment(TXA, 1).with_field(WRITER)
+        })
+}
+
 impl<'f> Settling<'f> {
     /// Holds the document of the message against the one stored under its
     /// number for the same patient.
@@ -160,10 +184,12 @@ impl<'f> Settling<'f> {
             let at = Location::segment(TXA, 1).with_field(ACTIVITY);
             (at, Note::UndatedDocument)
         });
+        let writers = other_writers(header).map(|at| (at, Note::AnotherWriter));
+        let told = writers.chain(undated);
         let at = Location::segment(TXA, 1).with_field(NUMBER);
         let Some((issuer, number)) = number(header, NUMBER, sender) else {
             self.notes.push((at, Note::Unnumbered));
-            self.notes.extend(undated);
+            self.notes.extend(told);
             return Ok(());
         };
         let key = Key::of::<Documents>(facade.store(), issuer, number);
@@ -211,7 +237,7 @@ impl<'f> Settling<'f> {
                 composition: None,
             });
         }
-        self.notes.extend(undated);
+        self.notes.extend(told);
         let url = (*url).to_owned();
         self.document = Some((key, New { url, record }));
         Ok(())

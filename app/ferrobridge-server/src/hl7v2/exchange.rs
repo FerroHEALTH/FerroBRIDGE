@@ -594,6 +594,9 @@ impl Face {
             {
                 (Settled::Repeated, tally)
             }
+            Err(refused) if let Some(refusal) = known.without_its_time(&refused) => {
+                (Settled::Known(Box::new(refusal)), tally)
+            }
             Err(refused) => {
                 let settled = match visit.filter(|_| alone(&refused, message)) {
                     Some(visit) => {

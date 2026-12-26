@@ -737,8 +737,13 @@ async fn a_vaccination_without_a_time_is_stored_as_one_whose_time_is_not_stated(
     let action = &stated.value()["content"][0];
     assert_eq!(Some("ACTION"), action["_type"].as_str(), "{composition}");
     assert_eq!(None, action.get("time"), "{composition}");
+    assert!(
+        text(&composition["context"], "at0007", "/value/value")?.contains("names no time"),
+        "who reads the record sees it: {composition}"
+    );
     let dated = stored(&[&given("00^New immunization record^NIP001")]).await?;
     assert!(Stated::start_in(&dated).is_some(), "{dated}");
+    assert!(!dated.to_string().contains("names no time"), "{dated}");
     let stated = Stated::of(&dated);
     assert!(
         stated.value()["content"][0].get("time").is_some(),
@@ -747,10 +752,34 @@ async fn a_vaccination_without_a_time_is_stored_as_one_whose_time_is_not_stated(
     Ok(())
 }
 
+/// The report has a comment for each of the two: that no time is stated, and that there is a note
+/// beside the source.
 #[tokio::test]
-async fn a_vaccination_whose_time_is_none_is_refused_at_its_field() -> Result<(), Box<dyn Error>> {
-    let month = given("00^New immunization record^NIP001").replace("20261204", "20261304");
-    let (running, message) = started(&["ORC|RE||V-1", &month]).await?;
+async fn a_vaccination_without_a_time_keeps_the_comment_on_its_note() -> Result<(), Box<dyn Error>>
+{
+    let rxa =
+        given("01^Historical information^NIP001~^Left arm sore").replace("20261204080000+0100", "");
+    let composition = stored(&[&rxa]).await?;
+    let mut comments = Vec::new();
+    nodes(&composition["context"], "at0007", &mut comments);
+    let comments: Vec<&str> = comments
+        .iter()
+        .filter_map(|comment| comment["value"]["value"].as_str())
+        .collect();
+    assert_eq!(2, comments.len(), "{composition}");
+    for part in ["names no time", "a note"] {
+        assert!(
+            comments.iter().any(|comment| comment.contains(part)),
+            "{part}: {comments:?}"
+        );
+    }
+    Ok(())
+}
+
+/// Asserts that the message of `orders` is answered `AE` at `place` with `code`,
+/// and that nothing of it is stored.
+async fn refused(orders: &[&str], place: &str, code: &str) -> Result<(), Box<dyn Error>> {
+    let (running, message) = started(orders).await?;
     let ack = running.send(&message).await?;
     assert_eq!(
         vec![String::from("MSA|AE|VAX-1")],
@@ -760,9 +789,75 @@ async fn a_vaccination_whose_time_is_none_is_refused_at_its_field() -> Result<()
     assert!(
         segments(&ack, "ERR")
             .iter()
-            .any(|error| error.contains("RXA^1^3") && error.contains("|102")),
+            .any(|error| error.contains(place) && error.contains(&format!("|{code}"))),
         "{ack}"
     );
     assert_eq!(0, running.contributions().await, "nothing is stored");
     running.stop().await
+}
+
+#[tokio::test]
+async fn a_vaccination_whose_time_is_none_is_refused_at_its_field() -> Result<(), Box<dyn Error>> {
+    let seen = given("00^New immunization record^NIP001");
+    for time in [
+        "20261304080000+0100",
+        "9999",
+        "99991231",
+        "00010101",
+        "201913",
+    ] {
+        let none = seen.replace("20261204080000+0100", time);
+        refused(&["ORC|RE||V-1", &none], "RXA^1^3", "102").await?;
+    }
+    Ok(())
+}
+
+/// HL7 v2.5.1 §4.17.6 has an ORC before each RXA. A second one behind it would be left out, and its
+/// route and site read as those of the first.
+#[tokio::test]
+async fn a_second_vaccination_without_its_order_is_refused_whole() -> Result<(), Box<dyn Error>> {
+    let first = given("00^New immunization record^NIP001");
+    let second = first.replace("141^", "133^");
+    let route = "RXR|IM^Intramuscular^HL70162|LA^Left Arm^HL70163";
+    refused(&["ORC|RE||V-1", &first, &second, route], "RXA^2", "100").await
+}
+
+/// HL7 v2.3.1 and v2.4 make the ORC optional, so each RXA is a vaccination with its own RXR.
+#[tokio::test]
+async fn each_vaccination_of_an_earlier_version_needs_no_order() -> Result<(), Box<dyn Error>> {
+    let first = given("00^New immunization record^NIP001");
+    let second = first.replace("141^", "133^");
+    let route = "RXR|IM^Intramuscular^HL70162|LA^Left Arm^HL70163";
+    for version in ["2.3.1", "2.4"] {
+        for order in [&["ORC|RE||V-1"][..], &[]] {
+            let orders = [order, &[first.as_str(), second.as_str(), route]].concat();
+            let (running, message) = started(&orders).await?;
+            let message = String::from_utf8(message)?.replace("|P|2.5.1", &format!("|P|{version}"));
+            let ack = running.send(message.as_bytes()).await?;
+            assert_eq!(
+                vec![String::from("MSA|AA|VAX-1")],
+                segments(&ack, "MSA"),
+                "{version}: {ack}"
+            );
+            let bodies = running
+                .requests("POST", &format!("/ehr/{EHR_ID}/contribution"))
+                .await;
+            let body: Value = serde_json::from_slice(bodies.first().ok_or("a contribution")?)?;
+            let versions = body["versions"].as_array().ok_or("versions")?;
+            assert_eq!(2, versions.len(), "{version}: {body}");
+            for (stored, vaccine, sites) in [(&versions[0], "141", 0), (&versions[1], "133", 1)] {
+                let composition = &stored["data"];
+                let action = element(composition, "openEHR-EHR-ACTION.medication.v1")?;
+                assert_eq!(
+                    vaccine,
+                    text(action, "at0020", "/value/defining_code/code_string")?
+                );
+                let mut found = Vec::new();
+                nodes(action, "at0141", &mut found);
+                assert_eq!(sites, found.len(), "{version} {vaccine}: {action}");
+            }
+            running.stop().await?;
+        }
+    }
+    Ok(())
 }

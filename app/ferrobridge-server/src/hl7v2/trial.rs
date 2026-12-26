@@ -202,6 +202,9 @@ impl Face {
             tried.repeated = true;
             return Ok(None);
         }
+        if let Some(refusal) = known.without_its_time(&refused) {
+            return Ok(Some(Settled::Known(Box::new(refusal))));
+        }
         if let Some(visit) = visit.filter(|_| alone(&refused, message)) {
             let fault = visit.try_alone(&ingest, &ready.bundle).await.err();
             return Ok(fault.map(Settled::Visit));

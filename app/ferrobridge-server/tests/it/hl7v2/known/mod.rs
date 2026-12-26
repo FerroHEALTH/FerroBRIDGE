@@ -576,6 +576,61 @@ async fn a_vaccination_without_a_time_is_stored_once() -> Result<(), Box<dyn Err
     running.stop().await
 }
 
+/// Two that name neither a day nor a number can be two, so how many there are tells a list that
+/// comes again from a new one, and the sender is told of each that is taken as known.
+#[tokio::test]
+async fn two_undated_vaccinations_that_say_the_same_are_two() -> Result<(), Box<dyn Error>> {
+    for time in ["", "2019"] {
+        let one = INFLUENZA.replace(time_of(INFLUENZA)?, time);
+        let list =
+            |control: &str, count: usize| vxu(control, &vec![("", &[one.as_str()][..]); count]);
+        let running = start(VACCINATIONS).await?;
+        for (message, expected, told) in [
+            (list("M-1", 2), vec![2], ""),
+            (list("M-2", 2), vec![2], "taken as one of those"),
+            (list("M-3", 3), vec![2, 1], "look whether they are one"),
+        ] {
+            let (code, warnings) = send(&running, &message).await?;
+            assert_eq!("AA", code, "{warnings:?}");
+            assert!(
+                told.is_empty()
+                    || warnings
+                        .iter()
+                        .any(|one| one.contains("^3") && one.contains(told)),
+                "{warnings:?}"
+            );
+            assert_eq!(expected, stored(&running).await?, "{time}");
+        }
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+/// Nothing says whether one without a day is the one of the same vaccine that has one.
+#[tokio::test]
+async fn an_undated_vaccination_beside_a_dated_one_is_stored_and_told() -> Result<(), Box<dyn Error>>
+{
+    for time in ["", "2026", "202612"] {
+        let undated = INFLUENZA.replace(time_of(INFLUENZA)?, time);
+        for (first, second) in [(INFLUENZA, undated.as_str()), (undated.as_str(), INFLUENZA)] {
+            let running = start(VACCINATIONS).await?;
+            let (code, _) = send(&running, &vxu("M-1", &[("", &[first])])).await?;
+            assert_eq!("AA", code);
+            let (code, warnings) = send(&running, &vxu("M-2", &[("", &[second])])).await?;
+            assert_eq!("AA", code, "{warnings:?}");
+            assert!(
+                warnings.iter().any(|one| one.contains("RXA^1^3")
+                    && one.contains("|W|")
+                    && one.contains("look whether they are one")),
+                "{warnings:?}"
+            );
+            assert_eq!(vec![1, 1], stored(&running).await?);
+            running.stop().await?;
+        }
+    }
+    Ok(())
+}
+
 /// The time of `administration`, its RXA-3.
 fn time_of(administration: &str) -> Result<&str, Box<dyn Error>> {
     Ok(administration.split('|').nth(3).ok_or("RXA-3")?)

@@ -263,7 +263,7 @@ counts each such time as `clock-change`.
 | A time of the message | Answer | In the failures queue |
 |---|---|---|
 | It names no zone, and neither does MSH-7 or the source | `AR` at that field, so the sender keeps the message. Set `time_zone` and let it send again | `time-zone-missing` |
-| OBX-14, OBR-7, OBR-8 or SPM-17 of a result, RXA-3 of a vaccination, or TXA-4 or TXA-6 of a document holds something that is no date or time that exists, such as a month 13 | `AE` at that field, and nothing of the message is stored. Correct it at the sender, or leave the field empty | `time-unreadable` |
+| OBX-14, OBR-7, OBR-8 or SPM-17 of a result, RXA-3 of a vaccination, or TXA-4 or TXA-6 of a document holds something that is no date or time that exists, such as a month 13, or a year that stands for no date, such as `9999` (before 1800 or from 9999 on) | `AE` at that field, and nothing of the message is stored. Correct it at the sender, or leave the field empty | `time-unreadable` |
 | OBX-14 or OBX-19 lies after MSH-7 | `AE` at that field. The clock of the device or the `time_zone` is wrong | `result-time-after-message` |
 
 A result is compared with MSH-7 to the coarser precision of the two, so one of the
@@ -539,6 +539,8 @@ accepts again; it never stops the bridge.
    who wrote a document (TXA-9), who gave a vaccination (RXA-10), the
    responsible observer of a result (OBX-16), or in an order (`ORM`, `OML`, `RDE`
    and the other orders of chapter 4) the ordering provider (ORC-12, OBR-16).
+   A letter (`MDM`) reads TXA-5 before OBX-16, and neither states its author: who observed
+   a part of a letter did not write it.
    The ordering provider of a result, a letter or a vaccination asked for it,
    who performed what a document describes (TXA-5) did not write it,
    and the operator (EVN-5) keyed in the event, so each only fills in
@@ -553,6 +555,8 @@ accepts again; it never stops the bridge.
    An ORC belongs to the first OBR after it, so each further OBR names its own ordering
    provider in OBR-16. In a report by specimen (`OUL^R22` to `OUL^R24`) the ORC stands
    after its OBR and belongs to that one. A letter (`MDM`) names its own author in the TXA.
+   When TXA-9 repeats, the first person is the author, and the `AA` has a warning at each
+   further one, without the name.
    Without one, a letter or a visit takes the names of the one order in its message, and with
    several orders of none. None of those is the author of the letter.
    A report has one author: the first responsible observer (OBX-16) among its results.
@@ -770,8 +774,9 @@ ERR-3 and the text in ERR-8.
 | A document or a vaccination that [came before](#a-document-or-a-vaccination-that-comes-again) in another message, unchanged | `AA` | none, and it is not stored again |
 | The number of a document (TXA-12) again, with other content and [no status that makes it a new version](#a-letter-that-is-signed-later) | `AE` | `205` at TXA-12, and nothing is committed |
 | A list with a [corrected vaccination](#a-vaccination-that-was-corrected) beside others | `AA` | `207` as a warning (`W`) at its ORC-3 or RXA-5. The others are stored |
+| A new version of a letter that leaves out the time the one that stands states | `AE` | `101` at TXA-4, and nothing is committed |
 | Nothing but corrected vaccinations | `AE` | `205` at ORC-3, or `207` at RXA-5 without a number, and nothing is committed |
-| A document that names a parent (TXA-13), has no number or has the number of another patient's, or a vaccination that may correct one that stands | `AA` | `207` as a warning (`W`) at the field, and it is stored |
+| A document that names a parent (TXA-13), has no number or has the number of another patient's, names several writers (TXA-9), or a vaccination that may correct one that stands or cannot be told from it | `AA` | `207` as a warning (`W`) at the field, and it is stored |
 | A document message (MDM) of another event than T02, a new document with its content ([documents](../evaluate/hl7v2-document-mapping.md#which-messages-it-takes)) | `AR` | `201` at MSH^1^9, and nothing is committed |
 | One test in two groups of results that belong together (OBX-4, OBR-26) | `AE` | `207` at the first such OBX-4 or OBR-26, and nothing is committed |
 | A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) with no R4 code, such as `R` | `AE` | `207` at each OBX-5, and nothing is committed |
@@ -785,7 +790,7 @@ ERR-3 and the text in ERR-8.
 | No header can be read at all | none | the connection closes unanswered |
 | Delimiters that do not declare themselves, a byte outside the declared character set, a version outside 2.x | `AR` | `207` or `203` |
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
-| A required field or segment missing, an undecoded escape | `AE` | `101`, `100` or `102`, located |
+| A required field or segment missing, an RXA without a place of its own ([vaccinations](#vaccinations)), an undecoded escape | `AE` | `101`, `100` or `102`, located |
 | MSH-3 and MSH-4 name a sender no enabled route takes | `AR` | `207` at MSH^1^4 |
 | The connection's client certificate does not carry the `certificate_subject` of the message's route | `AR` | `207` at MSH^1^4 |
 | The message's route holds no network the peer address lies in, or, on the plain listener, names no network; on the plain listener the connection then closes | `AR` | `207` at MSH^1^4 |
@@ -853,6 +858,12 @@ HL7 v2 leaves the codes of RXA-9 to the sender. `NIP001` is the CDC's table and
 the one FerroBRIDGE reads. A code of another table is kept as a note, by its
 text, and says nothing about where the vaccination was given.
 
+Each vaccination is an RXA with its own ORC before it, and its RXR and OBX segments after
+it. From HL7 v2.5 on the ORC is required, so a second RXA behind one ORC has no place of its
+own: the message is answered `AE` at that RXA and nothing of it is stored, since its route
+and its site would be read as those of the vaccination before. In v2.3, v2.3.1 and v2.4 the
+ORC is optional, and each RXA is a vaccination of its own.
+
 A message that changes (`U`) or deletes (`D`) a vaccination sent before is
 answered `AE` at its RXA-21, and nothing of it is stored. The failures queue
 lists it as `vaccination-changed` or `vaccination-deleted`: correct the record by
@@ -885,6 +896,16 @@ time (RXA-3):
   `vaccination-differs`.
 - Another vaccine or another day is another vaccination.
 
+A vaccination without a whole day in RXA-3, so with none, a year or a month, is never taken
+for another one unless both have the same order number. `9999` is no order number here:
+
+- Two of one message that say the same are both stored.
+- A list that comes again is recognised by how many of them say the same. The sender gets a
+  warning at RXA-3 for each, since a further vaccination that says no more than a known one
+  cannot be told from it. Send its date or its number.
+- One that may be on the day of another of the same vaccine is stored, and the sender gets a
+  warning at RXA-3 to look whether the two are one.
+
 Some senders give one order number to several vaccinations of one message. Those are
 told apart by the vaccine, the day and the lot. The number of a vaccination that was not
 given names no single one, since senders use `9999` for all of them. A vaccination that
@@ -900,6 +921,7 @@ to look when the message does not repeat the one that stands, and the new one ha
 |---|---|
 | The vaccine and the day, with another lot, another time, another number or no telling | RXA-15 |
 | The vaccine and the day, and one of the two is told from history | RXA-9 |
+| The vaccine, and one of the two names no day that tells them apart, whether the message repeats the one that stands or not | RXA-3 |
 | An order number the sender gives to several vaccinations | ORC-3 |
 
 #### A vaccination that was corrected
@@ -936,7 +958,7 @@ so these levels are our own: `DI`, `DO`, `IP` and `IN` are one, then come `PA`, 
 | Another status of the same level, from a message of the same time | `AE`, `document-number-reused` |
 | A lower level with other content, from a newer message | `AE`, `document-number-reused` |
 | The same status, or none, and other content | `AE`, `document-number-reused` |
-| A new version that leaves out the time (TXA-4, TXA-6) the letter that stands states | `AE`, and the letter that stands is unchanged |
+| A new version that leaves out the time (TXA-4, TXA-6) the letter that stands states | `AE` at TXA-4, `document-time-left-out`, and the letter that stands is unchanged |
 
 A letter without any text or file is refused with `AE` at OBX-5, so an empty signed one
 never takes the place of the text that stands.
