@@ -42,6 +42,14 @@ fn count(node: &str, name: &str, value: u32) -> Value {
     )
 }
 
+/// The items of `cluster`.
+fn items_of(cluster: &mut Value) -> Result<&mut Vec<Value>, &'static str> {
+    cluster
+        .get_mut("items")
+        .and_then(Value::as_array_mut)
+        .ok_or("the cluster has items")
+}
+
 /// Takes the cluster of `archetype` out of `items`.
 fn taken(items: &mut Vec<Value>, archetype: &str) -> Result<Value, String> {
     items
@@ -60,21 +68,14 @@ fn sent(directions: &[Numbered<'_>]) -> Result<Vec<Sent>, Box<dyn Error>> {
         .and_then(Value::as_array_mut)
         .ok_or("the order has items")?;
     let mut direction = taken(order, DIRECTION)?;
-    let dosage = direction["items"]
-        .as_array_mut()
-        .ok_or("the direction has items")
-        .map(|items| taken(items, DOSAGE))??;
+    let dosage = taken(items_of(&mut direction)?, DOSAGE)?;
     for (number, places) in directions {
         let mut one = direction.clone();
-        let items = one["items"]
-            .as_array_mut()
-            .ok_or("the direction has items")?;
+        let items = items_of(&mut one)?;
         items.extend(number.map(|number| count("at0057", "Direction sequence", number)));
         for place in *places {
             let mut dose = dosage.clone();
-            dose["items"]
-                .as_array_mut()
-                .ok_or("the dosage has items")?
+            items_of(&mut dose)?
                 .extend(place.map(|place| count("at0164", "Dosage sequence", place)));
             items.push(dose);
         }
