@@ -11,6 +11,8 @@
 //! whole FHIR element going in and the values at its ports coming out, and
 //! the engine writes what it returns where the binding places it.
 
+use std::collections::BTreeSet;
+
 use fhir_types::codec::Value;
 use openehr_mapping_core::composition::PositionError;
 use openehr_mapping_core::composition::RmPosition;
@@ -35,6 +37,15 @@ use crate::engine::traverse::Run;
 use crate::engine::traverse::Written;
 use crate::engine::traverse::error::EngineError;
 use crate::engine::traverse::place::rm_positions;
+use crate::engine::traverse::unread;
+
+/// What a function told of one input going out of openEHR.
+struct Told {
+    /// The FHIR element, `None` when the function writes nothing.
+    element: Option<Value>,
+    /// The nodes the function read for it.
+    read: BTreeSet<unread::Instance>,
+}
 
 impl<T: Table + ?Sized> Run<'_, T> {
     /// Runs the registered function a `mappingCode` names over every
@@ -47,27 +58,86 @@ impl<T: Table + ?Sized> Run<'_, T> {
         code: &str,
         ports: &[Port],
     ) -> Result<Vec<Binding>, EngineError> {
+        if self.direction == Direction::OpenehrToFhir {
+            return self.programmed_out(mapping, parent, inputs, (code, ports));
+        }
         let bindings = self.bindings(mapping, parent, inputs)?;
-        for (place, (input, binding)) in inputs.iter().zip(bindings.iter()).enumerate() {
-            match self.direction {
-                Direction::FhirToOpenehr => {
-                    self.arrives(mapping.name(), mapping.fhir(), (input, &binding.elements));
-                    self.programmed_in(mapping, code, ports, input, binding)?;
-                    self.arrivals.end();
+        for (input, binding) in inputs.iter().zip(bindings.iter()) {
+            self.arrives(mapping.name(), mapping.fhir(), (input, &binding.elements));
+            self.programmed_in(mapping, code, ports, input, binding)?;
+            self.arrivals.end();
+        }
+        Ok(bindings)
+    }
+
+    /// Runs the function over every input going out of openEHR and writes the
+    /// elements it returns.
+    ///
+    /// An input the function writes nothing for takes no place, so it neither
+    /// leaves a gap in a list nor stands in the way of one before it.
+    fn programmed_out(
+        &mut self,
+        mapping: &Mapping,
+        parent: &Binding,
+        inputs: &[Occurrence],
+        (code, ports): (&str, &[Port]),
+    ) -> Result<Vec<Binding>, EngineError> {
+        let mut placed = Vec::with_capacity(inputs.len());
+        let mut told = Vec::with_capacity(inputs.len());
+        for input in inputs {
+            let before = self.carried.take();
+            let element = self.element_of(mapping, code, ports, input)?;
+            let read = self.carried.replace(before);
+            // A `followedBy` child runs under the binding of its input, with an element or without.
+            if element.is_some() || !mapping.followed_by().is_empty() {
+                placed.push(input.clone());
+                told.push(Told { element, read });
+            } else {
+                self.carried.borrow_mut().extend(read);
+            }
+        }
+        let bindings = self.bindings(mapping, parent, &placed)?;
+        let Some(target) = mapping.fhir() else {
+            return Ok(bindings);
+        };
+        let mut elements_at: Vec<(&Binding, Vec<Value>, BTreeSet<unread::Instance>)> = Vec::new();
+        let joins = self.seams.functions().joins(code);
+        for (binding, Told { element, read }) in bindings.iter().zip(told) {
+            let Some(element) = element else {
+                self.carried.borrow_mut().extend(read);
+                continue;
+            };
+            match elements_at
+                .iter_mut()
+                .find(|(at, ..)| at.fhir == binding.fhir)
+            {
+                Some((_, elements, reads)) if joins => {
+                    elements.push(element);
+                    reads.extend(read);
                 }
-                Direction::OpenehrToFhir => {
-                    // NOTE: no specification governs this: our own design, a function builds a whole
-                    // element, so an input the placement dropped gives way whole to the one kept, and
-                    // no code of one stands beside the words of the other.
-                    if bindings
-                        .iter()
-                        .skip(place.saturating_add(1))
-                        .any(|later| later.fhir == binding.fhir)
-                    {
-                        continue;
-                    }
-                    self.programmed_out(mapping, code, ports, input, binding)?;
+                // NOTE: TransformingList.adoc: "only the last entry of 0..n is mapped". It is mapped
+                // whole, so no code of one entry stands beside the words of another.
+                Some((_, elements, reads)) => {
+                    *elements = vec![element];
+                    *reads = read;
                 }
+                None => elements_at.push((binding, vec![element], read)),
+            }
+        }
+        for (binding, elements, read) in elements_at {
+            self.carried.borrow_mut().extend(read);
+            if joins {
+                let held = self.fhir_element(mapping, target, &binding.fhir)?;
+                let joined = self
+                    .seams
+                    .functions()
+                    .join(code, held.as_ref(), &elements)
+                    .map_err(|source| refusal(mapping, code, source))?;
+                self.write_at(mapping.name(), target, &binding.fhir, joined)?;
+                continue;
+            }
+            for element in elements {
+                self.merge_fhir(mapping, target, binding, element)?;
             }
         }
         Ok(bindings)
@@ -156,15 +226,14 @@ impl<T: Table + ?Sized> Run<'_, T> {
     }
 
     /// Reads the values at the function's ports for one input instance and
-    /// merges the FHIR element the function returns into the output.
-    fn programmed_out(
+    /// returns the FHIR element the function builds of them.
+    fn element_of(
         &mut self,
         mapping: &Mapping,
         code: &str,
         ports: &[Port],
         input: &Occurrence,
-        binding: &Binding,
-    ) -> Result<(), EngineError> {
+    ) -> Result<Option<Value>, EngineError> {
         if self.seams.functions().writes_subject(code) {
             // NOTE: RM EHR IM Release 1.1.0 §EHR_STATUS: the subject lives in the EHR_STATUS, which
             // a run over a composition never reads, so the mapping is declared skipped.
@@ -176,7 +245,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 },
                 location,
             ));
-            return Ok(());
+            return Ok(None);
         }
         let mut values = Ports::new();
         if let Some(anchor) = mapping.openehr() {
@@ -205,15 +274,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 values = values.with_each(port.name(), data);
             }
         }
-        let produced = self
-            .seams
+        self.seams
             .functions()
             .to_fhir(code, &values)
-            .map_err(|source| refusal(mapping, code, source))?;
-        let (Some(element), Some(target)) = (produced, mapping.fhir()) else {
-            return Ok(());
-        };
-        self.merge_fhir(mapping, target, binding, element)
+            .map_err(|source| refusal(mapping, code, source))
     }
 
     /// Returns the FHIR element one input occurrence names, `None` when the

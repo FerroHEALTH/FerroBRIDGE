@@ -13,10 +13,13 @@
 
 use std::error::Error;
 
+use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
 use serde_json::{Value, json};
 
+use super::super::super::BASE_URL;
 use super::super::super::VERSION_ONE;
+use super::super::super::settings;
 use super::super::super::stub::mount_read;
 use super::super::SUBJECT;
 use super::super::get;
@@ -131,6 +134,55 @@ async fn each_side_goes_in_and_comes_back() -> Result<(), Box<dyn Error>> {
         );
         assert_eq!(1, named(&told, "structure").len(), "{told:?}");
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn several_included_structures_are_refused_with_the_reason() -> Result<(), Box<dyn Error>> {
+    // The wrist on the right and the ankle with no side were stored as "Ankle, Right".
+    let structure = |name: &str, side: Option<&str>| {
+        let mut parts =
+            vec![json!({ "url": "structure", "valueCodeableConcept": { "text": name } })];
+        parts.extend(side.map(|code| {
+            json!({ "url": "laterality", "valueCodeableConcept": { "coding": [{
+                "system": "http://snomed.info/sct", "code": code
+            }] } })
+        }));
+        json!({
+            "url": "http://hl7.org/fhir/5.0/StructureDefinition/extension-BodyStructure.includedStructure",
+            "extension": parts
+        })
+    };
+    let harness = annex_x().await?;
+    let group = group_body_structure();
+    let mut resource = group.resource.clone();
+    resource["extension"] = json!([
+        structure("Wrist", Some("24028007")),
+        structure("Ankle", None)
+    ]);
+    let loaded = harness
+        .facade
+        .programs()
+        .by_context(group.context)
+        .cloned()
+        .ok_or("the context")?;
+    let Err(error) = ferrobridge_server::facade::engine::inbound(
+        loaded.program(),
+        loaded.index(),
+        &serde_json::from_value(resource)?,
+        "2026-09-15T09:00:00Z",
+        &settings(),
+        &fhirconnect::engine::terminology::NoTerminology,
+        &fhirconnect::engine::demographics::IssuerDemographics::new(BASE_URL)?,
+    ) else {
+        return Err("two included structures were stored as one".into());
+    };
+    assert!(
+        matches!(error, EngineError::MappingCode { ref code, .. } if code == "oneIncludedStructure"),
+        "{error:?}"
+    );
+    let reason = error.source().ok_or("a reason")?.to_string();
+    assert!(reason.contains("holds 2 included structures"), "{reason}");
     Ok(())
 }
 

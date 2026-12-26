@@ -334,6 +334,63 @@ async fn searched(
     Ok(held["resource"].clone())
 }
 
+/// The pointer of the items that hold the site in `entry`, whose items are at
+/// `items`: a device has its site in its own details.
+fn site_items(entry: &Value, items: &str) -> String {
+    let details = entry
+        .pointer(items)
+        .and_then(Value::as_array)
+        .and_then(|items| {
+            items
+                .iter()
+                .position(|item| item["archetype_node_id"] == "at0022")
+        });
+    details.map_or_else(
+        || String::from(items),
+        |place| format!("{items}/{place}/items"),
+    )
+}
+
+#[tokio::test]
+async fn an_implant_tells_every_site_and_keeps_each_when_it_is_sent_back()
+-> Result<(), Box<dyn Error>> {
+    let (left, right) = (("at0003", "Left"), ("at0004", "Right"));
+    for (simple, sides, told) in [
+        (Some("Left hip"), vec![None], "Left hip; Hip"),
+        (None, vec![Some(left), Some(right)], "Hip, Left; Hip, Right"),
+    ] {
+        let mut group = group_device_use();
+        if let Some(simple) = simple {
+            group.resource["bodySite"] = json!({ "text": simple });
+        }
+        let harness = annex_x().await?;
+        let mut stored = composition_of(&harness, &group);
+        let entry = entry_in(&mut stored, group.archetype).ok_or("the entry")?;
+        let items = site_items(entry, "/data/items");
+        for side in sides {
+            put_on_the_wrist(&mut stored, group.archetype, &items, side.unwrap_or(left))?;
+            let site = entry_in(&mut stored, group.archetype)
+                .and_then(|entry| entry.pointer_mut(&items))
+                .and_then(Value::as_array_mut)
+                .and_then(|items| items.last_mut())
+                .ok_or("the site")?;
+            site["items"][0]["value"]["value"] = json!("Hip");
+            if side.is_none() {
+                site["items"].as_array_mut().ok_or("the parts")?.truncate(1);
+            }
+        }
+        let read = searched(&harness, &group, &stored).await?;
+        assert_eq!(json!({ "text": told }), read["bodySite"], "{read}");
+
+        group.resource["bodySite"] = read["bodySite"].clone();
+        let harness = annex_x().await?;
+        let again = composition_of(&harness, &group);
+        let read = searched(&harness, &group, &again).await?;
+        assert_eq!(json!({ "text": told }), read["bodySite"], "{read}");
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn an_operation_and_an_implant_keep_their_side() -> Result<(), Box<dyn Error>> {
     for side in [
@@ -354,19 +411,7 @@ async fn an_operation_and_an_implant_keep_their_side() -> Result<(), Box<dyn Err
             let harness = annex_x().await?;
             let mut stored = composition_of(&harness, &group);
             let entry = entry_in(&mut stored, group.archetype).ok_or("the entry")?;
-            // A device has its site in its own details.
-            let details = entry
-                .pointer(items)
-                .and_then(Value::as_array)
-                .and_then(|items| {
-                    items
-                        .iter()
-                        .position(|item| item["archetype_node_id"] == "at0022")
-                });
-            let items = details.map_or_else(
-                || String::from(items),
-                |place| format!("{items}/{place}/items"),
-            );
+            let items = site_items(entry, items);
             put_on_the_wrist(&mut stored, group.archetype, &items, side)?;
             let read = searched(&harness, &group, &stored).await?;
             assert_eq!(told, read["bodySite"], "{read}");

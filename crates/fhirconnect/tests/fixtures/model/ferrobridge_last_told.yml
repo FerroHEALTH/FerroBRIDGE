@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# A FerroBRIDGE-authored model mapping whose function reads each of several
+# clusters into one element, so a case holds which of them stands there.
+grammar: FHIRConnect/v1.0.0
+type: model
+metadata:
+  name: ferrobridge_last_told
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+  openEhrConfig:
+    archetype: openEHR-EHR-EVALUATION.problem_diagnosis.v1
+  fhirConfig:
+    structureDefinition: http://hl7.org/fhir/StructureDefinition/Condition
+
+mappings:
+  - name: "siteAsCode"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.code"
+      openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.anatomical_location.v1]"
+    mappingCode: "siteName"

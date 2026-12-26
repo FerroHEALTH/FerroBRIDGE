@@ -89,13 +89,13 @@ fn a_diagnosis_of_the_report_keeps_the_side_of_its_body_site() -> Result<(), Box
         let condition = only(run.bundle(), "Condition")?;
         assert_eq!(
             Some("39607008"),
-            condition["bodySite"][0]["coding"][0]["code"].as_str(),
+            condition["bodySite"][1]["coding"][0]["code"].as_str(),
             "the simple site stays: {condition}"
         );
         assert_eq!(
             Some(format!("Wrist, {}", side.1).as_str()),
-            condition["bodySite"][1]["text"].as_str(),
-            "{condition}"
+            condition["bodySite"][0]["text"].as_str(),
+            "the site with its side is the first: {condition}"
         );
     }
     Ok(())
