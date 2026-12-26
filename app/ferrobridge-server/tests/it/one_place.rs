@@ -187,7 +187,7 @@ async fn no_new_list_of_a_shipped_set_ends_in_one_value() -> Result<(), Box<dyn 
 
 /// Each place a shipped set lets a list end in one value, and what becomes of a
 /// second one there.
-const KNOWN: [&str; 87] = [
+const KNOWN: &[&str] = &[
     // A code of one named system: a condition takes that coding, and one of another system writes
     // nothing.
     "ferrobridge_ehds_allergy_intolerance.context: activeInactive.activeInactiveAllergies takes AllergyIntolerance.clinicalStatus.coding into /content[openEHR-EHR-SECTION.adhoc.v1,'Allergies and intolerances']/items[openEHR-EHR-EVALUATION.adverse_reaction_risk.v2]/data[at0001]/items[at0130]/value",
