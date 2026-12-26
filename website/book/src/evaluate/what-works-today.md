@@ -71,6 +71,14 @@ them. Three things stand between them and a first result
   become one range. This is repaired for the next release, which refuses such a
   write ([#3333](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3333)).
   [How to find them](#find-an-entry-made-of-two-dosages) is below.
+- **Parts of two names can stand as one person.** From v0.0.30 up to v0.0.43,
+  with `[cdr] demographic` on, a `Patient`, `Practitioner` or `RelatedPerson`
+  sent with several names could be stored with the given name of one and the
+  family name of another: "Anna Müller" with the maiden name "Schmidt" became
+  "Anna Schmidt". The next release refuses such a write, because the definition
+  holds one name
+  ([#3251](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3251) is about
+  keeping each). Compare every person the source holds more than one `name` for.
 
 ### Find an entry made of two dosages
 

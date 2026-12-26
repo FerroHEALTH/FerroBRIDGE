@@ -11,9 +11,13 @@ use crate::engine::outcome::Location;
 use crate::engine::outcome::Warning;
 use crate::engine::shared::At;
 use crate::engine::shared::Place;
+use crate::engine::shared::Split;
+use crate::engine::shared::Stored;
 use crate::engine::traverse::error::EngineError;
 use crate::model::ast::keyword::Direction;
+use crate::resolve::compile::openehr::occurrences;
 use crate::resolve::program::mapping::Mapping;
+use crate::resolve::program::mapping::Method;
 use crate::resolve::program::target::FhirTarget;
 use crate::resolve::program::target::OpenehrTarget;
 use crate::tree::Occurrence;
@@ -81,8 +85,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
             .iter()
             .map(|input| (input.clone(), self.at(mapping, input)))
             .collect();
+        let repeats =
+            mapping.openehr().is_some() && !matches!(*mapping.method(), Method::Reference { .. });
         self.arrivals
-            .share(mapping.name(), entries, place(mapping, binding));
+            .share(mapping.name(), entries, (place(mapping, binding), repeats));
     }
 
     /// Says that `mapping` makes one value of `inputs` at `binding`.
@@ -97,20 +103,35 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// # Errors
     ///
     /// Returns [`EngineError::SeveralInOne`] when a value of one entry stands
-    /// beside a value made of several.
+    /// beside a value made of several, or beside a repeating node of another.
     pub(super) fn settle(&mut self) -> Result<(), EngineError> {
-        let stored: Vec<(&[RmPosition], &[usize])> = self
-            .written
-            .iter()
-            .map(|written| (written.positions.as_slice(), written.from.as_slice()))
-            .collect();
-        let gone = self
-            .arrivals
-            .settle(&stored)
-            .map_err(|split| EngineError::SeveralInOne {
-                mapping: split.mapping,
-                node: split.node,
-            })?;
+        let mut stored = Vec::with_capacity(self.written.len());
+        for written in &self.written {
+            let axes = if self.arrivals.is_below(&written.positions, &written.from) {
+                self.index
+                    .node_by_flat_id(&written.flat_id)
+                    .and_then(|node| occurrences(self.index, node))
+                    .map_err(|source| EngineError::Build {
+                        source: Box::new(source),
+                    })?
+            } else {
+                Vec::new()
+            };
+            stored.push(Stored {
+                positions: &written.positions,
+                axes,
+                from: &written.from,
+            });
+        }
+        let same = |one: usize, other: usize| {
+            self.written
+                .get(one)
+                .zip(self.written.get(other))
+                .is_some_and(|(one, other)| {
+                    one.flat_id == other.flat_id && one.value == other.value
+                })
+        };
+        let gone = self.arrivals.settle(&stored, &same).map_err(several)?;
         let mut index = 0_usize;
         self.written.retain(|_| {
             let stays = !gone.contains(&index);
@@ -118,6 +139,19 @@ impl<T: Table + ?Sized> Run<'_, T> {
             stays
         });
         Ok(())
+    }
+
+    /// Refuses a run in which one entry of a list lost a value to another.
+    ///
+    /// A party has no outcome that names what it lost, so its run refuses.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::SeveralInOne`] naming the entries.
+    pub(super) fn whole_entries(&self) -> Result<(), EngineError> {
+        self.arrivals
+            .lost_entry()
+            .map_or(Ok(()), |split| Err(several(split)))
     }
 
     /// Returns the reference the resource of `level` was reached through,
@@ -309,6 +343,15 @@ impl<T: Table + ?Sized> Run<'_, T> {
             Direction::OpenehrToFhir => self.counters = frame.counters,
         }
         core::mem::replace(&mut self.fhir, frame.document)
+    }
+}
+
+/// Returns the refusal of the entries `split` names.
+fn several(split: Split) -> EngineError {
+    EngineError::SeveralInOne {
+        mapping: split.mapping,
+        elements: split.elements,
+        node: split.node,
     }
 }
 

@@ -232,6 +232,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     {
                         return EngineError::SeveralInOne {
                             mapping: String::from(mapping.name()),
+                            elements: self.arrivals.paths(&self.arrivals.now()),
                             node: String::from(target.node().aql_path().as_str()),
                         };
                     }

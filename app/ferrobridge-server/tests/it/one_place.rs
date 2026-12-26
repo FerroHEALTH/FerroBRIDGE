@@ -21,6 +21,7 @@ use fhirconnect::engine::library::Library;
 use fhirconnect::engine::traverse::functions::MappingFunctions as _;
 use fhirconnect::model::ast::keyword::DataType;
 use fhirconnect::model::semantic::MappingCodeRegistry as _;
+use fhirconnect::operations::programs::ProgramSet;
 use fhirconnect::resolve::program::mapping::Derived;
 use fhirconnect::resolve::program::mapping::Mapping;
 use fhirconnect::resolve::program::mapping::Method;
@@ -144,8 +145,8 @@ fn narrows(context: &str, mappings: &[Mapping], bound: &Bound, found: &mut BTree
     }
 }
 
-#[tokio::test]
-async fn no_new_list_of_a_shipped_set_ends_in_one_value() -> Result<(), Box<dyn Error>> {
+/// Loads every shipped set, each program with its template.
+pub(crate) async fn shipped() -> Result<ProgramSet, Box<dyn Error>> {
     let sets: Vec<Shipped> = Shipped::all().collect();
     let templates = tempfile::tempdir()?;
     std::fs::write(
@@ -153,13 +154,18 @@ async fn no_new_list_of_a_shipped_set_ends_in_one_value() -> Result<(), Box<dyn 
         ferrobridge_testkit::fixtures::DIAGNOSE_OPT,
     )?;
     let own = Tree::read(ferrobridge_server::walk::mapping_files(Path::new(SITE))?)?;
-    let programs = mappings::load_selection(Selection {
+    Ok(mappings::load_selection(Selection {
         own: Some((Path::new(SITE), &own)),
         shipped: &sets,
         templates: Some(templates.path()),
         cdr: None,
     })
-    .await?;
+    .await?)
+}
+
+#[tokio::test]
+async fn no_new_list_of_a_shipped_set_ends_in_one_value() -> Result<(), Box<dyn Error>> {
+    let programs = shipped().await?;
     let mut found = BTreeSet::new();
     for program in programs.programs() {
         let root = program.inbound_root();

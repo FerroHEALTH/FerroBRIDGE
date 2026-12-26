@@ -1,0 +1,218 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Two dosages of one medicine through each shipped set whose order has one
+//! place for them: a route of one never stands beside the words of the other.
+//!
+//! The route is an `ELEMENT` of its own per dosage (`items[at0091]` of
+//! `medication_order.v3` occurs 0..*), so it does not say which dosage it is of.
+//! No specification governs the refusal: our own design.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures are JSON"
+)]
+
+use std::error::Error;
+
+use fhir_types::codec::Value;
+use fhir_types::r4::schema::SCHEMAS;
+use fhirconnect::engine::context::CallContext;
+use fhirconnect::engine::library::Library;
+use fhirconnect::engine::seam::BundleReferences;
+use fhirconnect::engine::seam::NoReferences;
+use fhirconnect::engine::seam::Seams;
+use fhirconnect::engine::traverse::defaults::Defaults;
+use fhirconnect::engine::traverse::error::EngineError;
+use fhirconnect::engine::traverse::to_openehr;
+use fhirconnect::operations::programs::ProgramSet;
+use serde_json::json;
+
+use crate::one_place::shipped;
+
+/// The instant every run is stamped with.
+const NOW: &str = "2026-10-01T09:00:00Z";
+
+/// The literal reference a section names the medicine by.
+const MEDICINE: &str = "urn:uuid:5b0c3f7e-0000-4000-8000-0000000033a1";
+
+/// A context whose order holds several dosages in one place.
+struct Case {
+    /// The context.
+    context: &'static str,
+    /// The type that carries the dosages, and the element that holds them.
+    carried: (&'static str, &'static str),
+    /// The LOINC code of the document section that lists the medicine, `None`
+    /// where the context maps the medicine itself.
+    section: Option<&'static str>,
+    /// Whether the words of every dosage become one text, which asks words of
+    /// each.
+    joined: bool,
+}
+
+/// Every such context.
+const CASES: [Case; 4] = [
+    Case {
+        context: "ferrobridge_ehds_medication_use.context",
+        carried: ("MedicationStatement", "dosage"),
+        section: None,
+        joined: true,
+    },
+    Case {
+        context: "ferrobridge_eu_eps.context",
+        carried: ("MedicationStatement", "dosage"),
+        section: Some("10160-0"),
+        joined: true,
+    },
+    Case {
+        context: "ferrobridge_eu_hdr.context",
+        carried: ("MedicationRequest", "dosageInstruction"),
+        section: Some("75311-1"),
+        joined: true,
+    },
+    Case {
+        context: "ferrobridge_eu_mpd_request.context",
+        carried: ("MedicationRequest", "dosageInstruction"),
+        section: None,
+        joined: false,
+    },
+];
+
+/// Runs a synthetic medicine with `dosages` through the context of `case`, and
+/// returns the paths of what another value took the place of.
+fn run(
+    programs: &ProgramSet,
+    case: &Case,
+    dosages: [&serde_json::Value; 2],
+) -> Result<Result<Vec<String>, EngineError>, Box<dyn Error>> {
+    let (kind, element) = case.carried;
+    let mut medicine = json!({
+        "resourceType": kind,
+        "status": "active",
+        "medicationCodeableConcept": { "text": "Synthetic medicine" },
+        "subject": { "reference": "Patient/synthetic-patient" }
+    });
+    medicine[element] = json!(dosages);
+    if kind == "MedicationRequest" {
+        medicine["intent"] = json!("order");
+        medicine["authoredOn"] = json!(NOW);
+    }
+    let document = case.section.map_or_else(
+        || medicine.clone(),
+        |code| {
+            json!({
+                "resourceType": "Composition",
+                "status": "final",
+                "date": NOW,
+                "section": [{
+                    "code": { "coding": [{ "system": "http://loinc.org", "code": code }] },
+                    "entry": [{ "reference": MEDICINE }]
+                }]
+            })
+        },
+    );
+    let program = programs
+        .programs()
+        .iter()
+        .find(|program| program.context().as_str() == case.context)
+        .ok_or_else(|| format!("{} is shipped", case.context))?;
+    let index = programs
+        .template(program.template().id())
+        .ok_or("the template of the context is loaded")?;
+    let bundle = BundleReferences::new(
+        vec![(
+            Some(String::from(MEDICINE)),
+            Value::from_serde_json(medicine),
+        )],
+        &NoReferences,
+    );
+    Ok(to_openehr(
+        program,
+        &SCHEMAS,
+        index,
+        &Value::from_serde_json(document),
+        &Seams::default()
+            .with_functions(&Library)
+            .with_references(&bundle),
+        &Defaults::at(NOW)
+            .with_composer("FerroBRIDGE")
+            .with_language("en")
+            .with_territory("NL"),
+        &CallContext::new(),
+    )
+    .map(|built| {
+        built
+            .displaced()
+            .iter()
+            .filter_map(|lost| lost.location().fhir().map(String::from))
+            .collect()
+    }))
+}
+
+#[tokio::test]
+async fn a_route_of_one_dosage_never_stands_beside_the_words_of_another()
+-> Result<(), Box<dyn Error>> {
+    let programs = shipped().await?;
+    let route = json!({ "route": { "text": "Oral" } });
+    let oral = json!({ "text": "1 tablet", "route": { "text": "Oral" } });
+    let words = json!({ "text": "Apply at night" });
+    for case in &CASES {
+        let (kind, element) = case.carried;
+        let first = if case.joined { &oral } else { &route };
+        for dosages in [[first, &words], [&words, first]] {
+            let ran = run(&programs, case, dosages)?;
+            let Err(EngineError::SeveralInOne { elements, .. }) = ran else {
+                return Err(format!("{}, {dosages:?}: {ran:?}", case.context).into());
+            };
+            assert_eq!(
+                format!("{kind}.{element}[0] and {kind}.{element}[1]"),
+                elements,
+                "{}",
+                case.context
+            );
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_tablet_by_mouth_and_an_ointment_at_night_are_never_stored() -> Result<(), Box<dyn Error>>
+{
+    let programs = shipped().await?;
+    let oral = json!({ "text": "1 tablet", "route": { "text": "Oral" } });
+    let bare = json!({ "text": "Apply at night" });
+    for case in &CASES {
+        for dosages in [[&oral, &bare], [&bare, &oral]] {
+            // A caller that stores the composition refuses one that displaced a value.
+            let ran = run(&programs, case, dosages)?;
+            let refused = match ran {
+                Err(EngineError::SeveralInOne { .. }) => true,
+                Ok(ref displaced) => !displaced.is_empty(),
+                Err(_) => false,
+            };
+            assert!(refused, "{}, {dosages:?}: {ran:?}", case.context);
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn dosages_that_agree_on_the_route_are_no_mixture() -> Result<(), Box<dyn Error>> {
+    let programs = shipped().await?;
+    let step = json!({ "text": "One tablet a day", "route": { "text": "Oral" } });
+    for case in &CASES {
+        // The summary is read only, so only this refusal is asked of it.
+        let ran = run(&programs, case, [&step, &step])?;
+        assert!(
+            !matches!(ran, Err(EngineError::SeveralInOne { .. })),
+            "{}: {ran:?}",
+            case.context
+        );
+        assert!(
+            ran.as_ref().ok().is_none_or(Vec::is_empty),
+            "{}: {ran:?}",
+            case.context
+        );
+    }
+    Ok(())
+}

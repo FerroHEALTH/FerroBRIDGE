@@ -9,12 +9,15 @@
 //! never stands beside a value of the last one: "1 tablet, oral" and "apply at
 //! night" are not "apply at night, oral". The values that say less than the last
 //! entry does are taken out and named as displaced, for a caller that stores the
-//! composition to refuse it. No specification governs the record: our own
-//! design.
+//! composition to refuse it. An instance of a repeating node below the place,
+//! such as a route, counts as well: it does not say which entry gave it. No
+//! specification governs the record: our own design.
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use openehr_mapping_core::composition::RmPosition;
+use openehr_mapping_core::index::paths::FlatId;
 
 use crate::engine::kept::covers;
 
@@ -32,6 +35,44 @@ pub(super) struct Shared {
     pub(super) paths: Vec<At>,
     /// The place they are written into.
     pub(super) place: Place,
+    /// Whether the repeating nodes below the place are part of it.
+    ///
+    /// They are not where each entry is a resource of its own, such as the
+    /// panels of a report, or where the mapping names no node: each instance is
+    /// then a place of its own.
+    pub(super) repeats: bool,
+}
+
+/// A place that several entries of a list would have to share.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Split {
+    /// The mapping that binds the entries, by its name.
+    pub(super) mapping: String,
+    /// Where the entries stand in FHIR.
+    pub(super) elements: String,
+    /// The path of the node they share.
+    pub(super) node: String,
+}
+
+/// One value of the composition, and where it came from.
+#[derive(Debug, Clone)]
+pub(super) struct Stored<'run> {
+    /// The instance of each repeating node down to the value.
+    pub(super) positions: &'run [RmPosition],
+    /// Those repeating nodes, outermost first, named for a value below a shared
+    /// place alone.
+    pub(super) axes: Vec<FlatId>,
+    /// The elements it came from.
+    pub(super) from: &'run [usize],
+}
+
+/// The entries that gave one instance of a repeating node below a shared place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Below {
+    /// The repeating node.
+    axis: Option<FlatId>,
+    /// The entries, those that gave an equal instance included.
+    entries: BTreeSet<usize>,
 }
 
 /// An element of FHIR: the reference its resource was reached through, and its path.
@@ -65,6 +106,26 @@ impl Shared {
         self.entries.iter().position(|entry| entry == step)
     }
 
+    /// Returns the entry whose mapping encloses the one that wrote under
+    /// `steps`, `None` for a value that is the whole entry.
+    pub(super) fn entry_around(&self, steps: &[Step]) -> Option<usize> {
+        let inside = steps.len() > self.outer.len().saturating_add(1);
+        self.entry_of(steps).filter(|_| inside)
+    }
+
+    /// Returns what a refusal names of this place.
+    pub(super) fn split(&self) -> Split {
+        let paths: Vec<&str> = self.paths.iter().map(|(_, path)| path.as_str()).collect();
+        Split {
+            mapping: self
+                .entries
+                .first()
+                .map_or_default(|(name, _)| name.clone()),
+            elements: paths.join(" and "),
+            node: self.place.node.clone().unwrap_or_default(),
+        }
+    }
+
     /// Returns the entries `joined` is made of, when it stands inside this
     /// place.
     fn joined_in(&self, joined: &Joined) -> BTreeSet<usize> {
@@ -92,15 +153,87 @@ impl Shared {
             .collect()
     }
 
-    /// Returns whether one of `joined` holds several entries of this place
-    /// while a value of `held` is not of all of them, `held` naming the entries
-    /// that gave each value.
-    pub(super) fn splits(&self, joined: &[Joined], held: &[BTreeSet<usize>]) -> bool {
-        joined
+    /// Returns whether the place says something of one entry beside something of
+    /// another that cannot be taken out: one of `joined` holds several entries
+    /// while a value is not of all of them, or an instance of a repeating node
+    /// stands beside a value of another entry.
+    ///
+    /// `held` names the entries that gave each value of the place itself, and
+    /// `below` those of each instance of a repeating node below it. Instances of
+    /// one node alone are a list, and mix nothing.
+    pub(super) fn splits(
+        &self,
+        joined: &[Joined],
+        held: &[BTreeSet<usize>],
+        below: &[Below],
+    ) -> bool {
+        let all: Vec<BTreeSet<usize>> = held
             .iter()
-            .map(|joined| self.joined_in(joined))
-            .any(|all| all.len() > 1 && held.iter().any(|of| !of.is_superset(&all)))
+            .chain(below.iter().map(|instance| &instance.entries))
+            .cloned()
+            .collect();
+        let mixed = below.first().is_some_and(|first| {
+            !held.is_empty() || below.iter().any(|other| other.axis != first.axis)
+        });
+        (mixed && alone(&all).is_some())
+            || joined
+                .iter()
+                .map(|joined| self.joined_in(joined))
+                .any(|of| of.len() > 1 && all.iter().any(|entries| !entries.is_superset(&of)))
     }
+}
+
+/// Returns the instances of the repeating nodes below `place` that `written`
+/// holds, with the entries that gave each, `entries` naming those of the
+/// elements a value came from.
+///
+/// Two entries that agree give two equal instances, each of which is then of
+/// both. `same` says whether two of `written` hold one value at one node.
+pub(super) fn below(
+    place: &Place,
+    written: &[Stored<'_>],
+    entries: &dyn Fn(&[usize]) -> BTreeSet<usize>,
+    same: &dyn Fn(usize, usize) -> bool,
+) -> Vec<Below> {
+    let depth = place.positions.len();
+    let mut instances: BTreeMap<_, (Vec<usize>, BTreeSet<usize>)> = BTreeMap::new();
+    for (index, value) in written.iter().enumerate() {
+        let Some(&[at, ..]) = value.positions.strip_prefix(place.positions.as_slice()) else {
+            continue;
+        };
+        let given = entries(value.from);
+        if given.is_empty() {
+            continue;
+        }
+        let axis = value.axes.get(depth).map(FlatId::as_str);
+        let (values, of) = instances.entry((axis, at.get())).or_default();
+        values.push(index);
+        of.extend(given);
+    }
+    let inner = |index: usize| {
+        written
+            .get(index)
+            .and_then(|value| value.positions.get(depth.saturating_add(1)..))
+    };
+    let equal = |one: &[usize], other: &[usize]| {
+        one.len() == other.len()
+            && one.iter().all(|&value| {
+                other
+                    .iter()
+                    .any(|&held| same(value, held) && inner(value) == inner(held))
+            })
+    };
+    instances
+        .iter()
+        .map(|(&(axis, _), (values, _))| Below {
+            axis: axis.map(FlatId::new),
+            entries: instances
+                .iter()
+                .filter(|&(&(other, _), (held, _))| other == axis && equal(values, held))
+                .flat_map(|(_, (_, of))| of.iter().copied())
+                .collect(),
+        })
+        .collect()
 }
 
 /// Returns the entry whose values alone may stay, `None` when nothing has to
@@ -124,6 +257,8 @@ pub(super) fn alone(held: &[BTreeSet<usize>]) -> Option<usize> {
 mod tests {
     use std::collections::BTreeSet;
 
+    use super::Below;
+    use super::FlatId;
     use super::Joined;
     use super::Place;
     use super::Shared;
@@ -158,6 +293,15 @@ mod tests {
                 (None, String::from("MedicationStatement.dosage[1]")),
             ],
             place: place("/description[at0002]"),
+            repeats: true,
+        }
+    }
+
+    /// An instance of the repeating node `axis` that `entries` gave.
+    fn instance(axis: &str, entries: &[usize]) -> Below {
+        Below {
+            axis: Some(FlatId::new(axis)),
+            entries: entries.iter().copied().collect(),
         }
     }
 
@@ -190,10 +334,37 @@ mod tests {
     #[test]
     fn a_route_of_one_dosage_never_stands_beside_the_words_of_both() {
         let joined = [words("/description[at0002]/items[at0009]")];
-        assert!(dosages().splits(&joined, &held(&[&[0]])));
-        assert!(dosages().splits(&joined, &held(&[&[1]])));
-        assert!(!dosages().splits(&joined, &held(&[&[0, 1]])), "one route");
-        assert!(!dosages().splits(&joined, &[]), "words alone");
+        assert!(dosages().splits(&joined, &held(&[&[0]]), &[]));
+        assert!(dosages().splits(&joined, &held(&[&[1]]), &[]));
+        assert!(
+            !dosages().splits(&joined, &held(&[&[0, 1]]), &[]),
+            "one route"
+        );
+        assert!(!dosages().splits(&joined, &[], &[]), "words alone");
+    }
+
+    #[test]
+    fn a_route_below_the_place_counts_beside_the_words_of_a_dosage() {
+        let joined = [words("/description[at0002]/items[at0009]")];
+        let route = |entries: &[usize]| [instance("order/route", entries)];
+        for entry in [0, 1] {
+            assert!(dosages().splits(&joined, &[], &route(&[entry])));
+        }
+        assert!(!dosages().splits(&joined, &[], &route(&[0, 1])));
+        assert!(dosages().splits(&[], &held(&[&[1]]), &route(&[0])));
+        assert!(dosages().splits(&[], &held(&[&[0]]), &route(&[1])));
+        assert!(!dosages().splits(&[], &held(&[&[0]]), &route(&[0])));
+    }
+
+    #[test]
+    fn instances_of_one_repeating_node_are_a_list_and_of_two_are_not() {
+        let comments = [
+            instance("analyte/comment", &[0]),
+            instance("analyte/comment", &[1]),
+        ];
+        assert!(!dosages().splits(&[], &[], &comments));
+        let two = [instance("order/route", &[0]), instance("order/site", &[1])];
+        assert!(dosages().splits(&[], &[], &two));
     }
 
     #[test]
@@ -203,7 +374,7 @@ mod tests {
             "/description[at0002]9/items[at0009]",
         ] {
             assert!(
-                !dosages().splits(&[words(node)], &held(&[&[0]])),
+                !dosages().splits(&[words(node)], &held(&[&[0]]), &[]),
                 "{node} is not inside"
             );
         }
