@@ -655,7 +655,7 @@ fn the_report_identifier_the_template_holds_one_of_is_declared_lost() -> Result<
         .iter()
         .any(|issue| {
             issue["severity"] == "warning"
-                && issue["expression"][0] == "DiagnosticReport.identifier.value"
+                && issue["expression"][0] == "DiagnosticReport.identifier[1]"
         });
     assert!(declared, "the dropped identifier is declared: {outcome}");
     Ok(())

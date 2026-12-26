@@ -69,6 +69,12 @@ pub trait MappingCodeRegistry: fmt::Debug {
     fn repeating(&self, _code: &str, _port: &str) -> bool {
         false
     }
+
+    /// Returns whether the function `code` only chooses which entries of a list
+    /// the row takes, so the row compiles as one with no `mappingCode`.
+    fn chooses(&self, _code: &str) -> bool {
+        false
+    }
 }
 
 /// A registry over a fixed set of names.

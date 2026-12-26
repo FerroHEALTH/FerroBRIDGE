@@ -21,6 +21,7 @@ use ferrobridge_testkit::fixtures::FERROBRIDGE_MEDICATION_TEMPLATE_ID;
 use fhir_types::codec::Value;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::context::CallContext;
+use fhirconnect::engine::library::Library;
 use fhirconnect::engine::seam::BundleReferences;
 use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
@@ -28,7 +29,6 @@ use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::engine::traverse::to_fhir;
 use fhirconnect::engine::traverse::to_openehr;
 use fhirconnect::model::load::load_set;
-use fhirconnect::model::semantic::StaticMappingCodes;
 use fhirconnect::operations::contract::CompositionPayload;
 use fhirconnect::operations::contract::ToFhirRequest;
 use fhirconnect::operations::error::OperationError;
@@ -123,14 +123,13 @@ fn program(context: &str) -> Result<(Arc<Program>, WebTemplateIndex), Box<dyn Er
         .iter()
         .map(|file| format!("{SHIPPED}/{PROJECT_DIR}/{file}"))
         .collect();
-    let set = load_set(files, &StaticMappingCodes::default())
-        .map_err(|diagnostics| render(&diagnostics))?;
+    let set = load_set(files, &Library).map_err(|diagnostics| render(&diagnostics))?;
     let program = compile(
         &set,
         &MappingName::new(context)?,
         &index,
         &SCHEMAS,
-        &StaticMappingCodes::default(),
+        &Library,
     )
     .map_err(|diagnostics| render(&diagnostics))?;
     Ok((program, index))
@@ -287,7 +286,9 @@ fn round_trip(
         &SCHEMAS,
         index,
         &Value::from_serde_json(input),
-        &Seams::default().with_references(&bundle),
+        &Seams::default()
+            .with_functions(&Library)
+            .with_references(&bundle),
         &laws::defaults(),
         &CallContext::new(),
     )?;
@@ -296,7 +297,7 @@ fn round_trip(
         &SCHEMAS,
         index,
         into.value(),
-        &Seams::default(),
+        &Seams::default().with_functions(&Library),
         &CallContext::new(),
     )?;
     let created = back
@@ -541,13 +542,15 @@ fn the_dispense_is_recorded_at_the_dispensed_careflow_step() -> Result<(), Box<d
         &SCHEMAS,
         &index,
         &Value::from_serde_json(dispense()),
-        &Seams::default().with_references(&BundleReferences::new(
-            vec![(
-                Some(String::from("Medication/synthetic-product")),
-                Value::from_serde_json(medication()),
-            )],
-            &NoReferences,
-        )),
+        &Seams::default()
+            .with_functions(&Library)
+            .with_references(&BundleReferences::new(
+                vec![(
+                    Some(String::from("Medication/synthetic-product")),
+                    Value::from_serde_json(medication()),
+                )],
+                &NoReferences,
+            )),
         &laws::defaults(),
         &CallContext::new(),
     )?;
@@ -588,7 +591,9 @@ fn a_composition_without_the_start_archetype_maps_no_resource() -> Result<(), Bo
         &SCHEMAS,
         &index,
         &Value::from_serde_json(request()),
-        &Seams::default().with_references(&bundle),
+        &Seams::default()
+            .with_functions(&Library)
+            .with_references(&bundle),
         &laws::defaults(),
         &CallContext::new(),
     )?;
@@ -610,7 +615,7 @@ fn a_composition_without_the_start_archetype_maps_no_resource() -> Result<(), Bo
     let answer = run::to_fhir_with_warnings(
         &set,
         &SCHEMAS,
-        &Seams::default(),
+        &Seams::default().with_functions(&Library),
         &Settings::new("Device/ferrobridge", "2026-11-04T10:00:00Z"),
         &ToFhirRequest::new(CompositionPayload::parse(&composition.to_string())?),
     );

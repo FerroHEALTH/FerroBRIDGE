@@ -96,6 +96,7 @@ mappings:
           with:
             fhir: "note.text"
             openehr: "description[at0002]/items[at0167]"
+          mappingCode: "joinedTexts"
 
         - name: "dosageInstruction"
           with:

@@ -326,8 +326,7 @@ impl<'a> Compiler<'a> {
         self.reference_into_choice(node, &method_kind, fhir.as_ref(), path);
         self.link_side(node, &method_kind, fhir.as_ref(), scope, path);
         let followed_by = self.mappings(&node.followed_by, &inner);
-        let plain =
-            manual.is_empty() && matches!(method_kind, Method::Value) && !declares_method(method);
+        let plain = manual.is_empty() && self.converts(method, &method_kind);
         let derived = self.derived_of(
             file,
             &Derivation {
@@ -606,6 +605,17 @@ impl<'a> Compiler<'a> {
                 .is_some_and(|value| *value.value()),
             attachment,
         }))
+    }
+
+    /// Returns whether the row `method`, compiled as `kind`, converts its two
+    /// sides itself: a plain one, or one whose function only chooses the entries
+    /// it takes.
+    fn converts(&self, method: &crate::model::ast::Mapping, kind: &Method) -> bool {
+        let chooses = method
+            .mapping_code
+            .as_ref()
+            .is_some_and(|code| self.codes.chooses(code.value()));
+        chooses || (matches!(kind, Method::Value) && !declares_method(method))
     }
 }
 

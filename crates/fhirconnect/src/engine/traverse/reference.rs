@@ -118,7 +118,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                             positions: binding.openehr.clone(),
                         });
                     }
-                    self.enter_reference(mapping, input, resource, mappings, &binding)?;
+                    self.arrivals.enter(mapping.name(), input);
+                    let ran = self.enter_reference(mapping, input, resource, mappings, &binding);
+                    self.arrivals.leave();
+                    ran?;
                     bindings.push(binding);
                 }
                 Ok(bindings)

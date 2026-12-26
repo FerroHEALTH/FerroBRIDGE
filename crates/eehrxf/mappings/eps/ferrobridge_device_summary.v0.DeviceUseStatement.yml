@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM EVALUATION.device_summary.v0 to the
 # HL7 Europe Patient Summary 1.0.0-ballot deviceUseStatement-eu-eps profile,
-# the entry the patient summary's medical devices section takes: the status,
-# the device details' start and end dates as the timing period, the body site,
-# the description and the device-eu-eps Device of the device type. A current device is active and a previous one completed (no
-# specification governs the pairing: our own design).
+# the entry the patient summary's medical devices section takes for a device
+# type with no device details: the status, the description and the
+# device-eu-eps Device of the type. ferrobridge_eu_eps_devices_section maps
+# each device the details hold. A current device is active and a previous one
+# completed (no specification governs the pairing: our own design).
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -55,25 +56,45 @@ mappings:
           operator: "one of"
           criteria: "at0005"
 
-  - name: "timingStart"
+  # NOTE: FHIR R4 extension-data-absent-reason.html: device-statement-status has no code for "not known", so
+  # a device the record gives no status and no end date says that its status is unknown.
+  - name: "statusUnknown"
+    unidirectional: "openEHR->fhir"
     with:
-      fhir: "$resource.timing.as(Period).start"
-      openehr: "$archetype/data[at0001]/items[at0022]/items[at0008]"
+      fhir: "$resource.status.extension"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0002]/defining_code/code_string"
+      operator: "empty"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "url"
+            value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+          - path: "valueCode"
+            value: "unknown"
 
-  - name: "timingEnd"
+  # NOTE: FHIR R4 extension-data-absent-reason.html: deviceUseStatement-eu-eps requires timing[x], so a
+  # device type with no details writes the period `unknown` and is not left out.
+  - name: "timingUnknown"
+    unidirectional: "openEHR->fhir"
     with:
-      fhir: "$resource.timing.as(Period).end"
-      openehr: "$archetype/data[at0001]/items[at0022]/items[at0009]"
-
-  - name: "bodySite"
-    with:
-      fhir: "$resource.bodySite"
-      openehr: "$archetype/data[at0001]/items[at0022]/items[at0012]"
+      fhir: "$resource.timing.as(Period).extension"
+      openehr: "$archetype"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "url"
+            value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+          - path: "valueCode"
+            value: "unknown"
 
   - name: "comment"
     with:
       fhir: "$resource.note.text"
       openehr: "$archetype/data[at0001]/items[at0015]"
+    mappingCode: "joinedTexts"
 
   - name: "device"
     with:

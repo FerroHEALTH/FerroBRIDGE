@@ -24,3 +24,4 @@ mappings:
     with:
       fhir: "$resource.identifier"
       openehr: "$archetype/details[at0001]/items[at0002]"
+    mappingCode: "currentIdentifier"
