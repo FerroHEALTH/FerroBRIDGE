@@ -532,9 +532,10 @@ accepts again; it never stops the bridge.
    identifier issued by it, typed by XCN.13 or `XCN`, so a CDR that checks
    for the professional finds one. An answer over FHIR names them as the
    author only when the message says that they are responsible for its content:
-   the responsible observer (OBX-16), or the ordering provider (ORC-12, OBR-16)
-   of a message without results. The ordering provider of a result asked for the
-   test, and the operator (EVN-5) keyed in the event, so either only fills in
+   the responsible observer (OBX-16), or in an order (`ORM`, `OML`, `RDE` and the
+   other orders of chapter 4) the ordering provider (ORC-12, OBR-16).
+   The ordering provider of a result, a letter or a vaccination asked for it,
+   and the operator (EVN-5) keyed in the event, so either only fills in
    the composer, and the `feeder_audit` says so. Which field states an author is
    FerroBRIDGE's own design. A message
    carrying a result (an `OBX`) that names nobody in these fields is answered `AE`.

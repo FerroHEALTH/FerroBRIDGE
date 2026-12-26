@@ -109,11 +109,11 @@ async fn the_responsible_observer_wins_over_the_ordering_provider() -> Result<()
 /// The name of a composer and whether the message states it.
 type Named = Option<(&'static str, bool)>;
 
-/// Returns who `segments` name as the composer, and whether they state it.
-fn named(segments: &[&str]) -> Result<Option<(String, bool)>, Box<dyn Error>> {
-    let mut text = String::from(
-        "MSH|^~\\&|ADT|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||ADT^A01^ADT_A01|MSG-1|P|2.5.1",
-    );
+/// Returns who the `segments` of a message of `kind` name as the composer, and
+/// whether they state it.
+fn named(kind: &str, segments: &[&str]) -> Result<Option<(String, bool)>, Box<dyn Error>> {
+    let mut text =
+        format!("MSH|^~\\&|ADT|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||{kind}|MSG-1|P|2.5.1");
     for segment in segments {
         text.push('\r');
         text.push_str(segment);
@@ -131,20 +131,67 @@ fn who_ordered_or_keyed_in_is_an_author_only_where_the_message_says_so()
     const REQUEST: &str = "OBR|1|PLC-1||2345-7^Glucose^LN||||||||||||DR-1^Doctor^Dana";
     const RESULT: &str = "OBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L|||||F";
     const OBSERVED: &str = "OBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L|||||F|||||OBS-7^Observer^Omar";
-    let cases: [(&[&str], Named); 9] = [
-        (&[OPERATOR], Some(("Olive Operator", false))),
-        (&[OPERATOR, ORDER], Some(("Dana Doctor", true))),
-        (&[OPERATOR, REQUEST], Some(("Dana Doctor", true))),
-        (&[OPERATOR, RESULT], Some(("Olive Operator", false))),
-        (&[OPERATOR, ORDER, RESULT], Some(("Dana Doctor", false))),
-        (&[REQUEST, RESULT], Some(("Dana Doctor", false))),
-        (&[ORDER, REQUEST, OBSERVED], Some(("Omar Observer", true))),
-        (&[OPERATOR, OBSERVED], Some(("Omar Observer", true))),
-        (&[RESULT], None),
+    let cases: [(&str, &[&str], Named); 14] = [
+        (
+            "ADT^A01^ADT_A01",
+            &[OPERATOR],
+            Some(("Olive Operator", false)),
+        ),
+        (
+            "ADT^A01^ADT_A01",
+            &[OPERATOR, ORDER],
+            Some(("Dana Doctor", false)),
+        ),
+        ("ORM^O01^ORM_O01", &[ORDER], Some(("Dana Doctor", true))),
+        ("OML^O21^OML_O21", &[REQUEST], Some(("Dana Doctor", true))),
+        // The weight of the patient beside an order leaves the order its author.
+        (
+            "OML^O21^OML_O21",
+            &[ORDER, REQUEST, RESULT],
+            Some(("Dana Doctor", true)),
+        ),
+        (
+            "RDE^O11^RDE_O11",
+            &[OPERATOR, ORDER],
+            Some(("Dana Doctor", true)),
+        ),
+        (
+            "ORU^R01^ORU_R01",
+            &[OPERATOR, RESULT],
+            Some(("Olive Operator", false)),
+        ),
+        (
+            "ORU^R01^ORU_R01",
+            &[OPERATOR, ORDER, RESULT],
+            Some(("Dana Doctor", false)),
+        ),
+        // A cancelled test holds no result, and who ordered it is still no author of it.
+        (
+            "ORU^R01^ORU_R01",
+            &[ORDER, REQUEST],
+            Some(("Dana Doctor", false)),
+        ),
+        (
+            "ORU^R01^ORU_R01",
+            &[ORDER, REQUEST, OBSERVED],
+            Some(("Omar Observer", true)),
+        ),
+        (
+            "ORU^R01^ORU_R01",
+            &[OPERATOR, OBSERVED],
+            Some(("Omar Observer", true)),
+        ),
+        ("VXU^V04^VXU_V04", &[ORDER], Some(("Dana Doctor", false))),
+        (
+            "MDM^T02^MDM_T02",
+            &[OPERATOR, ORDER],
+            Some(("Dana Doctor", false)),
+        ),
+        ("ORU^R01^ORU_R01", &[RESULT], None),
     ];
-    for (segments, expected) in cases {
+    for (kind, segments, expected) in cases {
         let expected = expected.map(|(name, stated)| (name.to_owned(), stated));
-        assert_eq!(expected, named(segments)?, "{segments:?}");
+        assert_eq!(expected, named(kind, segments)?, "{kind}: {segments:?}");
     }
     Ok(())
 }

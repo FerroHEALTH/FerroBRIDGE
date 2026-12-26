@@ -316,17 +316,24 @@ const NAMESPACE: &str = "namespace";
 /// (ORC-12, OBR-16), and the operator of the event (EVN-5), each an `XCN`.
 const CLINICIANS: [(&str, usize); 4] = [("OBX", 16), ("ORC", 12), ("OBR", 16), ("EVN", 5)];
 
+/// The message codes (MSH-9.1) of the orders of HL7 v2.5.1 chapter 4, whose content is what the
+/// ordering provider asks for.
+const ORDERS: [&str; 9] = [
+    "ORM", "OMG", "OML", "OMI", "OMD", "OMS", "OMN", "OMP", "RDE",
+];
+
 /// Returns whether who `segment` names is responsible for the content of its
-/// message, which holds `results` or none.
+/// message, which is an `order` or not.
 ///
-/// The operator keyed in the event, and the ordering provider of a result asked
-/// for the test, so either only stands in for an author nobody stated.
+/// The operator keyed in the event, and the ordering provider of a result, a
+/// letter or a vaccination asked for it, so either only stands in for an author
+/// nobody stated.
 // NOTE: HL7 v2.5.1 §3.4.1.5 (EVN-5), §7.4.2.16 (OBX-16) and §4.5.1.12 (ORC-12) say who each is;
 // which of them is a stated author is our own design.
-fn is_author(segment: &str, results: bool) -> bool {
+fn is_author(segment: &str, order: bool) -> bool {
     match segment {
         "OBX" => true,
-        "ORC" | "OBR" => !results,
+        "ORC" | "OBR" => order,
         _ => false,
     }
 }
@@ -338,8 +345,8 @@ const XCN: &str = "XCN";
 /// Returns the clinician `message` names, from the first of OBX-16, ORC-12,
 /// OBR-16 and EVN-5 that names one.
 ///
-/// Only OBX-16, or in a message without results ORC-12 or OBR-16, states the
-/// composer; any other of them fills it in ([`Composer::stated`]).
+/// Only OBX-16, or in an order ORC-12 or OBR-16, states the composer; any other
+/// of them fills it in ([`Composer::stated`]).
 ///
 /// XCN.3 and XCN.2 are the name, XCN.1 the id, and the assigning authority (XCN.9)
 /// its namespace, by HD.1 or, when that is empty, by its universal id.
@@ -350,6 +357,9 @@ const XCN: &str = "XCN";
 /// code (XCN.13) its type, `XCN` when the message names none.
 #[must_use]
 pub fn clinician(message: &Message) -> Option<Composer> {
+    let order = message
+        .message_type(1)
+        .is_some_and(|code| ORDERS.contains(&code));
     CLINICIANS.iter().find_map(|(id, position)| {
         let named = message
             .segments()
@@ -358,7 +368,7 @@ pub fn clinician(message: &Message) -> Option<Composer> {
             .filter_map(|segment| segment.field(*position)?.repetitions().first())
             .find_map(person)?;
         Some(Composer {
-            stated: is_author(id, carries_results(message)),
+            stated: is_author(id, order),
             ..named
         })
     })
