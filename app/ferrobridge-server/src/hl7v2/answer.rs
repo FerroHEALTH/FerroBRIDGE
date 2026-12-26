@@ -24,7 +24,6 @@ use http::StatusCode;
 
 use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
-use crate::hl7v2::collection;
 use crate::hl7v2::correction;
 use crate::hl7v2::intake::PID_30;
 use crate::hl7v2::number::{self, Why};
@@ -43,7 +42,7 @@ pub enum Settled {
     /// committed.
     Repeated,
     /// The results of the message are refused, for what stands in the record.
-    Results(correction::stored::Refusal),
+    Results(correction::refusal::Refusal),
     /// The ingest refused the message's Bundle.
     Refused(Refused),
     /// The inbound intake stored the patient of the message, and no mapping
@@ -97,9 +96,6 @@ pub enum Settled {
     /// terminology server's registry does not settle, so the patient carries
     /// an identifier with no system.
     Unregistered(Vec<Unsettled>),
-    /// A result withdraws one stored before (OBX-11 `D` or `W`), by its place
-    /// among the OBX segments.
-    Withdrawn(usize),
     /// Results of two groups that could be taken for one another's, the first at
     /// this place.
     Grouped(Location),
@@ -238,7 +234,7 @@ impl Tally {
     pub(super) fn settled(&mut self, results: &correction::stored::Settling<'_>, bundle: &Value) {
         self.specimen_unkept = results.unkept();
         self.left_out = correction::answer::left_out(results.left_out());
-        self.untimed = collection::is_untimed(&results.stated(bundle));
+        self.untimed = results.is_untimed(bundle);
     }
 
     /// Counts what `ingested` stored. A visit a mapping of the site's own took is
@@ -321,7 +317,6 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             Code::Error,
             unsettled.iter().map(Unsettled::error).collect(),
         ),
-        Settled::Withdrawn(sequence) => withdrawn(*sequence),
         Settled::Grouped(at) => (Code::Error, vec![grouped(at)]),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
         Settled::PatientNumber(refusal) => refused_number(refusal),
@@ -422,7 +417,6 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         Settled::Registering => Some(("patient-being-registered", REGISTERING)),
         Settled::RegistrationParked(_) => Some(("registration-parked", PARKED)),
         Settled::NoDeath => Some(("death-not-registered", NO_DEATH)),
-        Settled::Withdrawn(_) => Some(("result-withdrawn", WITHDRAWN)),
         Settled::Grouped(_) => Some(("result-group-unstored", GROUPED)),
         Settled::Visit(fault) => reason_of_visit(fault),
         Settled::Lost(_) => Some((
@@ -532,9 +526,6 @@ const DOMAIN_UNKNOWN: &str = "the identity source does not know the domain of th
 /// person changes.
 const AWAITS_DECISION: &str = "two patients were separated again and this result stands in the record of the other one: a person decides about it in the failures queue of the bridge, then send the message again";
 
-/// What a person has to do about a withdrawn result.
-const WITHDRAWN: &str = "the sender withdraws a result it sent before as deleted or wrong, and the record still holds it: correct the record by hand";
-
 /// What a person has to know of a report whose groups would be lost.
 const GROUPED: &str = "the report has one test in two groups, such as an antibiotic for two organisms, and the record cannot say yet which result belongs to which, so nothing of the message is stored: read this report at the sender";
 
@@ -547,17 +538,6 @@ fn grouped(at: &Location) -> Error {
         code: ErrorCode::Application,
         text: String::from(GROUPED),
     }
-}
-
-/// Returns the answer to a message whose OBX at `sequence` withdraws a result.
-fn withdrawn(sequence: usize) -> (Code, Vec<Error>) {
-    let error = Error {
-        severity: Severity::Error,
-        location: Some(Location::segment("OBX", sequence).with_field(11)),
-        code: ErrorCode::Application,
-        text: String::from(WITHDRAWN),
-    };
-    (Code::Error, vec![error])
 }
 
 /// Returns the `ERR` of what the run lost at `at`: the value of a result

@@ -287,3 +287,22 @@ async fn a_withdrawn_composition_keeps_no_number() -> Result<(), Box<dyn Error>>
     assert!(facade.store().numbers_of(CONTAINER).await?.is_empty());
     Ok(())
 }
+
+#[tokio::test]
+async fn a_checked_composition_is_deleted_at_the_version_that_was_checked()
+-> Result<(), Box<dyn Error>> {
+    let (cdr, facade) = facade().await?;
+    commit_first(&facade).await?;
+    let checked = format!("{CONTAINER}::another.test::1");
+    let withdrawn = facade
+        .ingest(facade.client().clone())
+        .with_checked(vec![ObjectVersionId::new(checked.clone())?])
+        .withdraw(&EhrId::new(EHR_ID)?, &[container(CONTAINER)])
+        .await
+        .map_err(|refused| failed(&refused))?;
+    assert_eq!(1, withdrawn.versions.len());
+    let sent = last_contribution(&cdr).await?;
+    let deleted = sent.pointer("/versions/0").ok_or("a version")?;
+    assert_deletes(deleted, &checked);
+    Ok(())
+}

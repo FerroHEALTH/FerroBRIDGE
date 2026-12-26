@@ -21,13 +21,14 @@ use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
 use ferrobridge_hl7v2::map::Outcome;
 use ferrobridge_hl7v2::parse::structure::structure_for;
 use ferrobridge_operator_api::trial::{
-    Composed, Failure, Loss, Patient, Record, Step, Tried, Visit,
+    Composed, Failure, Loss, Patient, Record, Step, TakenBack, Tried, Visit,
 };
 use ihe_atna::user::OnBehalfOf;
 use serde_json::value::RawValue;
 
 use crate::facade::ingest::{Cause, Refused, SkipReason, Skipped, trial};
 use crate::hl7v2::answer::{self, Settled, Tally};
+use crate::hl7v2::correction;
 use crate::hl7v2::dry_run::{DryRunError, refused};
 use crate::hl7v2::exchange::{
     Run, alone, answered, charset_of, references_of, registered, routed_by,
@@ -191,6 +192,7 @@ impl Face {
             Ok(results) => results,
             Err(settled) => return Ok(Some(settled)),
         };
+        tried.taken_back = taken_back(&results);
         tally.settled(&results, &ready.bundle);
         let stated = results.stated(&ready.bundle);
         let restated = references_of(&stated);
@@ -227,7 +229,7 @@ impl Face {
             return Ok(None);
         };
         if results.whole() && refused.cause() == Some(Cause::NothingMapped) {
-            tried.repeated = true;
+            tried.repeated = results.emptied().is_empty();
             return Ok(None);
         }
         if let Some(visit) = visit.filter(|_| alone(&refused, message)) {
@@ -236,6 +238,14 @@ impl Face {
         }
         let settled = registered(refused, message, ready.event);
         Ok(Some(settled).filter(|settled| !matches!(settled, Settled::Registered { .. })))
+    }
+}
+
+/// Returns what `results` take back of those that stand.
+fn taken_back(results: &correction::stored::Settling<'_>) -> TakenBack {
+    TakenBack {
+        results: results.taken_back(),
+        compositions: results.emptied().len(),
     }
 }
 

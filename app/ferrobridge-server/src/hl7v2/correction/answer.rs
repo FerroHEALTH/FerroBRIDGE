@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 
-use super::stored::{Refusal, Why};
+use super::refusal::{Refusal, Why};
 
 /// What a person has to do about a result the composition no longer holds where
 /// the bridge left it.
@@ -49,6 +49,14 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
             "correction-ambiguous",
             "this correction was not made; the old value still stands: the order number names several results of this test: correct the record by hand",
         ),
+        Why::TimeUnclear => (
+            "correction-ambiguous",
+            "nothing of this message is stored, and what stands is as it was: the order number names results of this test at several times, and the message gives only the time of the order (OBR-7), or the time of one result with the value of another: let the laboratory send it with the time of the result itself (OBX-14)",
+        ),
+        Why::NotAfterWithdrawal => (
+            "result-withdrawn-before",
+            "this result was not stored: the laboratory took it back, and this message is not dated (MSH-7) after that, so it may be the old result that comes late: when it is a new result, let the laboratory send it again with the date and time of now",
+        ),
         Why::OtherPatient => (
             "correction-other-patient",
             "this correction was not made; the old value still stands: the result is in the record of another patient than the message names, and nothing is changed in either: ask the laboratory whose result it is",
@@ -68,6 +76,18 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
         Why::InPart => (
             "correction-in-part",
             "this correction was not made; the old value still stands: the mapping of this source gives the results of a report no place of their own, so one of them cannot be replaced: correct the record by hand",
+        ),
+        Why::WithoutOriginal => (
+            "withdrawal-without-original",
+            "this result was not taken back: the bridge never stored it under this order number, or stored it before it kept that number: look whether the record holds it, and withdraw it by hand. A result that comes after this message is stored as one that stands: let the laboratory withdraw it again then",
+        ),
+        Why::Shared => (
+            "report-shared",
+            "these results were not taken back: they are the last of their report, and somebody else wrote into its composition: move what they wrote, then delete the composition by hand",
+        ),
+        Why::BesideRepeated => (
+            "correction-unclear",
+            "nothing of this message is stored, its new results neither: it repeats a result that was taken back before, and the bridge cannot store the new ones without it: let the laboratory send the new results on their own",
         ),
         Why::Busy => (
             "order-busy",

@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::identity::hands::Hands;
 use crate::identity::placed::{Digest, Record};
 
 /// Whether a later result may take the place of one without saying that it
@@ -29,6 +30,8 @@ pub enum Finality {
     Absent,
     /// It "can only be changed with a corrected result" (HL7 table 0085, `F`).
     Final,
+    /// The laboratory took it back, so nothing stands.
+    Withdrawn,
 }
 
 /// Which device a message says measured one result, and what a reader judges its
@@ -72,6 +75,11 @@ pub struct Stored {
     pub corrected: Option<String>,
     /// When the message that last set it was made (MSH-7), when it says.
     pub at: Option<Timestamp>,
+    /// The last instant MSH-7 of that message can mean, to the precision it has.
+    pub until: Option<Timestamp>,
+    /// Whether it was told with a time of its own (OBX-14), and not that of its
+    /// order alone.
+    pub timed: bool,
     /// The `uid` of each node of the composition that holds it; empty for a
     /// result that has a composition to itself.
     pub nodes: Vec<String>,
@@ -238,6 +246,9 @@ pub struct Report {
     pub frame: Frame,
     /// Its results, in the order the bridge met them.
     pub results: Vec<Stored>,
+    /// Who wrote its composition. A row without it says nothing of others.
+    #[serde(default)]
+    pub hands: Hands,
 }
 
 /// What the bridge knows of the results one order number names.

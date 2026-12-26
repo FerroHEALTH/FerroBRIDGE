@@ -26,6 +26,7 @@ pub mod created;
 pub mod derive;
 pub mod ehr;
 pub mod forget;
+pub mod hands;
 pub mod message;
 pub mod placed;
 pub mod record;

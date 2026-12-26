@@ -18,13 +18,21 @@ use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::Message;
 use fhir_types::codec::Value;
 
-use super::bundle::{Entry, aligned, frame, of_kind, report_of, restated, status_of_correction};
-use super::changes::{Planned, Taken, alters, left_out, planned, restates, taken};
-use super::matching::{holding, of_another_device};
-use super::plan::{Plan, Status};
-use super::read::{Order, STATUS_ALONE, Unit, codes, orders};
-use super::recorded::{place, stored};
-use crate::cdr::ids::EhrId;
+use super::bundle::{frame, of_kind, paired, report_of, restated, status_of_correction};
+use super::changes::{Addition, Planned, Taken, alters, kept, left_out, planned, restates, taken};
+use super::matching::{
+    holding, is_of_another_named, is_of_others, leaves_time_open, of_another_device,
+    takes_another_value,
+};
+use super::patient::Patient;
+use super::plan::Plan;
+use super::read::{Order, STATUS_ALONE, orders};
+use super::recorded::{Row, Set, committed, place, stored};
+use super::refusal::{Refusal, Unsettled, Why};
+use super::sent::{Sent, readable};
+use super::withdrawn::{
+    CORRECTED, Emptied, TakenBack, late, report_numbered, standing, stays_gone,
+};
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::Correction;
 use crate::facade::ingest::{Ingest, Ingested, Provenance, Refused, UnmappedEntries, Update};
@@ -47,101 +55,6 @@ const REPORT: &str = "DiagnosticReport";
 /// the one that stands for a time nobody states is not stored.
 const OF_THE_TIME: [&str; 3] = ["time", "origin", "start_time"];
 
-/// Why the results of a message are refused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Why {
-    /// A final result is sent again with another value, and does not say that
-    /// it corrects the first.
-    AlreadyFinal,
-    /// A final result is sent again with another comment, reference range, flag
-    /// or method, and does not say that it corrects the first.
-    ReadsOtherwise,
-    /// Another device gives another value for a final result.
-    OtherDevice,
-    /// A correction is dated before the message that set the result, and says
-    /// something else.
-    OlderCorrection,
-    /// The status of an earlier result changes, and the result is not sent.
-    StatusAlone,
-    /// A correction whose order has no filler number (OBR-3).
-    Unnumbered,
-    /// A correction the bridge cannot tell from the other results of its
-    /// message.
-    Unpaired,
-    /// The order number names several results of the same test.
-    Ambiguous,
-    /// The result stands in the record of another patient.
-    OtherPatient,
-    /// The result stands, and the identity map no longer says where.
-    Gone,
-    /// The message names another specimen, collection time or conclusion than
-    /// the report that holds the result.
-    OtherCollection,
-    /// A correction names another specimen than the result, and not its time.
-    OtherMeasurement,
-    /// The mapping gives the results of a report no place of their own, so one
-    /// of them cannot be replaced.
-    InPart,
-    /// Another message about the same order is being stored now.
-    Busy,
-}
-
-/// A refusal of the results of a message, at the field that shows it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Refusal {
-    /// Why.
-    pub why: Why,
-    /// The segment, its place among the segments of its id, and the field.
-    pub at: (&'static str, usize, usize),
-}
-
-/// Why the results of a message could not be settled.
-#[derive(Debug)]
-pub enum Unsettled {
-    /// The message is refused.
-    Refused(Refusal),
-    /// The identity source or the CDR refused.
-    Upstream(Refused),
-    /// The identity map could not be read.
-    State(StoreError),
-}
-
-impl From<StoreError> for Unsettled {
-    fn from(error: StoreError) -> Self {
-        Self::State(error)
-    }
-}
-
-/// The row of one order number.
-#[derive(Debug)]
-struct Row {
-    /// What it is found by.
-    key: Key,
-    /// The revision it was read at.
-    after: Option<i64>,
-    /// What it holds.
-    record: ResultRecord,
-}
-
-/// One result the message sets once it is stored.
-#[derive(Debug)]
-struct Set {
-    /// The place of its row.
-    row: usize,
-    /// The test that was ordered.
-    test: Digest,
-    /// What the message says of it.
-    unit: Unit,
-    /// The `fullUrl` of each of its entries.
-    urls: Vec<String>,
-    /// Its status when it was corrected, by this message or before.
-    corrected: Option<String>,
-    /// What the message says of its report.
-    frame: Frame,
-    /// Whether the message holds the whole of its report.
-    whole: bool,
-}
-
 /// What a message does to the results the bridge knows.
 #[derive(Debug, Default)]
 pub struct Settling<'f> {
@@ -151,6 +64,10 @@ pub struct Settling<'f> {
     corrected: BTreeMap<usize, (Update, Correction)>,
     /// The results to remember.
     set: Vec<Set>,
+    /// The compositions none of whose results stands any more.
+    emptied: Vec<Emptied>,
+    /// The results to remember as taken back.
+    taken_back: Vec<TakenBack>,
     /// The rows.
     rows: Vec<Row>,
     /// The status each entry keeps, since what it is about was corrected and
@@ -171,59 +88,6 @@ pub struct Settling<'f> {
     unkept: bool,
     /// The claim on the numbers, so no other message changes them meanwhile.
     claim: Option<Claim<'f>>,
-}
-
-/// What a message adds to a report that stands.
-#[derive(Debug)]
-struct Addition {
-    /// The entries of its results.
-    entries: Vec<usize>,
-    /// The name of each result that is to be stored anew.
-    names: Vec<String>,
-    /// Whether a later message set what the report says, so nothing is added.
-    superseded: bool,
-}
-
-/// A result of an order with its entries.
-pub(super) struct Sent<'b> {
-    /// What the message says of it.
-    pub(super) unit: Unit,
-    /// Its entries.
-    entries: Vec<Entry<'b>>,
-}
-
-impl Sent<'_> {
-    /// Returns the `fullUrl` of each entry.
-    pub(super) fn urls(&self) -> Vec<String> {
-        self.entries
-            .iter()
-            .map(|(_, url, _)| (*url).to_owned())
-            .collect()
-    }
-
-    /// Returns the refusal `why` of this result, shown by its status.
-    pub(super) fn refused(&self, why: Why) -> Unsettled {
-        let sequence = self.sequence();
-        Unsettled::Refused(Refusal {
-            why,
-            at: ("OBX", sequence, 11),
-        })
-    }
-
-    /// Returns the place of its first segment among the OBX segments.
-    fn sequence(&self) -> usize {
-        self.unit.segments.first().copied().unwrap_or(1)
-    }
-
-    /// Returns the name the sender knows it by.
-    pub(super) fn name(&self) -> String {
-        format!("OBX {}", self.sequence())
-    }
-
-    /// Whether it corrects one sent before.
-    pub(super) fn corrects(&self) -> bool {
-        self.unit.said.status == Status::Corrects
-    }
 }
 
 /// Settles what the results of `message`, whose maps wrote `bundle`, do to the
@@ -272,7 +136,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
         })?);
     }
     let results = of_kind(bundle, RESULT);
-    let pairs = aligned(&codes(message), &results);
+    let pairs = paired(message, &results);
     let mut patient = Patient::Unasked(run);
     for (order, key) in found.into_iter().zip(keys) {
         let Some((sent, key)) = readable(&order, key, pairs.as_deref())? else {
@@ -287,86 +151,10 @@ pub(in crate::hl7v2) async fn settle<'f>(
     Ok(settling)
 }
 
-/// Returns the results of `order` with their entries and its `key`, `None` when
-/// they are stored as new ones and not remembered.
-///
-/// # Errors
-///
-/// Returns the refusal of a correction that is not told for certain.
-fn readable<'b>(
-    order: &Order<'_>,
-    key: Option<Key>,
-    pairs: Option<&[Option<Entry<'b>>]>,
-) -> Result<Option<(Vec<Sent<'b>>, Key)>, Unsettled> {
-    let correction = order
-        .units
-        .iter()
-        .find(|unit| unit.said.status == Status::Corrects);
-    let Some(key) = key else {
-        return correction.map_or(Ok(None), |_| {
-            Err(Unsettled::Refused(Refusal {
-                why: Why::Unnumbered,
-                at: ("OBR", order.sequence, 3),
-            }))
-        });
-    };
-    let unclear = |unit: &Unit| {
-        Unsettled::Refused(Refusal {
-            why: Why::Unpaired,
-            at: ("OBX", unit.segments.first().copied().unwrap_or(1), 3),
-        })
-    };
-    let Some(pairs) = pairs else {
-        return correction.map_or(Ok(None), |unit| Err(unclear(unit)));
-    };
-    let mut sent = Vec::with_capacity(order.units.len());
-    for unit in &order.units {
-        let entries: Vec<Entry<'b>> = unit
-            .segments
-            .iter()
-            .filter_map(|sequence| *pairs.get(sequence.checked_sub(1)?)?)
-            .collect();
-        if entries.len() == unit.segments.len() {
-            let unit = unit.clone();
-            sent.push(Sent { unit, entries });
-        } else if unit.said.status == Status::Corrects {
-            return Err(unclear(unit));
-        }
-    }
-    Ok((!sent.is_empty()).then_some((sent, key)))
-}
-
-/// The EHR of the message's patient, asked once.
-#[derive(Debug)]
-enum Patient {
-    /// Nobody asked yet; the message is delivered or tried.
-    Unasked(Run),
-    /// The patient has no record.
-    Without,
-    /// The patient has this one.
-    With(EhrId),
-}
-
-impl Patient {
-    /// Whether `ehr` is the EHR of the patient `bundle` names.
-    async fn has(
-        &mut self,
-        ingest: &Ingest<'_>,
-        bundle: &Value,
-        ehr: &EhrId,
-    ) -> Result<bool, Unsettled> {
-        if let Self::Unasked(run) = *self {
-            let patients = of_kind(bundle, "Patient");
-            let found = match (patients.first(), run) {
-                (Some((_, _, patient)), Run::Delivery) => ingest.ehr_of_patient(patient).await,
-                (Some((_, _, patient)), Run::Trial) => ingest.known_ehr(patient).await,
-                (None, _) => Ok(None),
-            }
-            .map_err(Unsettled::Upstream)?;
-            *self = found.map_or(Self::Without, Self::With);
-        }
-        Ok(matches!(self, Self::With(found) if found == ehr))
-    }
+/// Returns the test of each of `sent`.
+fn every(sent: &[Sent<'_>]) -> Vec<Digest> {
+    let tests = sent.iter().map(|one| one.unit.said.what.clone());
+    tests.collect()
 }
 
 impl<'f> Settling<'f> {
@@ -397,7 +185,15 @@ impl<'f> Settling<'f> {
         let reports = of_kind(bundle, REPORT);
         let mut told: BTreeMap<Option<usize>, Vec<Sent<'_>>> = BTreeMap::new();
         for one in sent {
-            let place = report_of(&reports, &one.urls());
+            let urls = one.urls();
+            let place = match (urls.is_empty(), order.number) {
+                (false, _) => report_of(&reports, &urls),
+                (true, Some((_, number))) => {
+                    let found = report_numbered(&reports, number);
+                    Some(found.ok_or_else(|| one.refused(Why::Unpaired))?)
+                }
+                (true, None) => None,
+            };
             told.entry(place).or_default().push(one);
         }
         let times: Vec<Measured> = told
@@ -442,18 +238,34 @@ impl<'f> Settling<'f> {
                 ..said
             }
         };
-        let of_another = |report: &Report| {
-            let is = |time: &Measured| report.frame.time.as_ref().is_some_and(|mine| mine.is(time));
-            !measured.as_ref().is_some_and(is) && times.iter().any(is)
+        let of_test = self.rows.get(row).map_or_default(|row| {
+            let reports = row.record.reports.iter();
+            let of_it = reports.filter(|report| report.test == order.test);
+            of_it.cloned().collect()
+        });
+        let (mut known, others) = patient
+            .parted((facade.store(), ingest), bundle, of_test)
+            .await?;
+        let takes = |one: &&Sent<'_>| {
+            takes_another_value(&known, (&order.test, &frame_of(Some(*one))), one)
         };
-        let mut known = self
-            .rows
-            .get(row)
-            .map_or_default(|row| row.record.reports.clone());
-        known.retain(|report| !of_another(report));
+        if let Some(one) = sent.iter().find(takes) {
+            return Err(one.refused(Why::TimeUnclear));
+        }
+        known.retain(|report| !is_of_another_named(report, measured.as_ref(), times));
         for one in sent {
             let said = frame_of(Some(&one));
-            let report = holding(&known, (&order.test, &said), &one)?;
+            let about = (&order.test, &said);
+            if leaves_time_open(&known, about, &one) {
+                return Err(one.refused(Why::TimeUnclear));
+            }
+            let report = holding(&known, about, &one)?;
+            if report.is_none() && is_of_others(&others, about, &one) {
+                return Err(one.refused(Why::OtherPatient));
+            }
+            if report.is_none() && one.takes_back() {
+                return Err(one.refused(Why::WithoutOriginal));
+            }
             groups.entry(report).or_default().push(one);
         }
         let said = frame_of(None);
@@ -465,7 +277,11 @@ impl<'f> Settling<'f> {
                 known
                     .iter()
                     .enumerate()
-                    .filter(|(_, report)| report.test == order.test && report.frame.takes(&said))
+                    .filter(|(_, report)| {
+                        report.test == order.test
+                            && report.frame.takes(&said)
+                            && standing(report).next().is_some()
+                    })
                     .map(|(place, _)| Some(place)),
             );
         }
@@ -476,36 +292,36 @@ impl<'f> Settling<'f> {
             _ => None,
         };
         groups.entry(joins).or_default().extend(new);
+        groups.retain(|_, sent| !sent.is_empty());
         // The message's report is one entry, so it changes one report that stands or is new.
-        let several = groups.values().filter(|sent| !sent.is_empty()).count() > 1;
+        let unclear = groups
+            .values()
+            .nth(1)
+            .and_then(|sent| Some(sent.first()?.refused(Why::Unpaired)));
         let settled = self.corrected.len();
+        let mut new = false;
         for (report, sent) in groups {
             let said = frame_of(sent.first());
             let Some(report) = report.and_then(|place| known.get(place)) else {
+                new = true;
                 self.remember((row, &order.test), (said, true), sent);
                 continue;
             };
             let (recorded, whole) = self
-                .change(
-                    facade,
-                    (ingest, bundle, patient),
-                    (report, &reports, &said),
-                    &sent,
-                )
+                .change(facade, ingest, (row, report, &said), (of_report, &sent))
                 .await?;
-            if several
-                && self.corrected.len() > settled
-                && let Some(one) = sent.iter().find(|one| one.corrects()).or(sent.first())
-            {
-                return Err(one.refused(Why::Unpaired));
-            }
+            new |= !recorded.is_empty();
             let sent = sent
                 .into_iter()
                 .filter(|one| recorded.contains(&one.unit.said.what))
                 .collect();
             self.remember((row, &order.test), (said, whole), sent);
         }
-        Ok(())
+        let passed = of_report.is_some_and(|place| self.passed.contains(&place));
+        match unclear {
+            Some(unclear) if self.corrected.len() > settled || (new && passed) => Err(unclear),
+            _ => Ok(()),
+        }
     }
 
     /// Remembers that the results `sent` are to be recorded in the row `row`.
@@ -540,30 +356,35 @@ impl<'f> Settling<'f> {
     async fn change(
         &mut self,
         facade: &'f Facade,
-        (ingest, bundle, patient): (&Ingest<'_>, &Value, &mut Patient),
-        (report, reports, said): (&Report, &[Entry<'_>], &Frame),
-        sent: &[Sent<'_>],
+        ingest: &Ingest<'_>,
+        (row, report, said): (usize, &Report, &Frame),
+        (of_report, sent): (Option<usize>, &[Sent<'_>]),
     ) -> Result<(Vec<Digest>, bool), Unsettled> {
         let Some(first) = sent.first() else {
             return Ok((Vec::new(), false));
         };
-        let all = || -> (Vec<Digest>, bool) {
-            let tests = sent.iter().map(|one| one.unit.said.what.clone());
-            (tests.collect(), true)
-        };
-        let correction = sent.iter().find(|one| one.corrects());
+        let all = || (every(sent), true);
+        let correction = sent.iter().find(|one| one.reaches_back());
         let id = FhirResourceId::new(&report.id).map_err(|_illegal| first.refused(Why::Gone))?;
-        let Some(binding) = facade.store().binding_of(&report.kind, &id).await? else {
+        let binding = facade.store().binding_of(&report.kind, &id).await?;
+        if standing(report).next().is_none() {
+            if binding.is_none() {
+                return Err(first.refused(Why::Gone));
+            }
+            let planned = planned((report, said), sent)?;
+            if !stays_gone(&planned)? {
+                return Ok(all());
+            }
+            self.left_out.extend(left_out(&planned));
+            self.pass(of_report, sent);
+            return Ok((Vec::new(), false));
+        }
+        let Some(binding) = binding else {
             // What is not known to stand is stored anew, and never as a correction of it.
             return correction.map_or_else(|| Ok(all()), |one| Err(one.refused(Why::Gone)));
         };
-        if !patient.has(ingest, bundle, &binding.ehr(&id)?).await? {
-            let refused = |one: &Sent<'_>| Err(one.refused(Why::OtherPatient));
-            return correction.map_or(Ok((Vec::new(), false)), refused);
-        }
         let takes = report.frame.takes(said);
-        let adds = report.frame.is_added_to_by(said);
-        let settled = report.results.iter().all(|stored| {
+        let settled = standing(report).all(|stored| {
             stored.finality != Finality::Open
                 || sent.iter().all(|one| one.unit.said.what != stored.what)
         });
@@ -574,12 +395,12 @@ impl<'f> Settling<'f> {
                 || report.frame.is_at_two_times(said));
         if correction.is_none() && (elsewhere || (apart && settled)) {
             // The same test on another specimen, at another time or by another device is a result
-            // of its own.
-            return Ok(all());
+            // of its own, unless it was taken back since.
+            let late = late((report, said), sent);
+            return late.map_or_else(|| Ok(all()), Err);
         }
         let place = if report.kind == REPORT {
-            let urls: Vec<String> = sent.iter().flat_map(Sent::urls).collect();
-            report_of(reports, &urls)
+            of_report
         } else {
             match first.entries.as_slice() {
                 [(place, _, _)] => Some(*place),
@@ -589,27 +410,77 @@ impl<'f> Settling<'f> {
         let Some(place) = place else {
             return Err(correction.unwrap_or(first).refused(Why::Unpaired));
         };
-        let planned = planned(report, sent)?;
+        let update = Update { id, binding };
+        self.revise(ingest, (row, report, said), (place, sent), update)
+            .await
+    }
+
+    /// Takes in what the results `sent` of the entry at `place` change in
+    /// `report`, whose composition `update` names, and returns as
+    /// `Settling::change` does.
+    async fn revise(
+        &mut self,
+        ingest: &Ingest<'_>,
+        (row, report, said): (usize, &Report, &Frame),
+        (place, sent): (usize, &[Sent<'_>]),
+        update: Update,
+    ) -> Result<(Vec<Digest>, bool), Unsettled> {
+        let Some(first) = sent.first() else {
+            return Ok((Vec::new(), false));
+        };
+        let takes = report.frame.takes(said);
+        let correction = sent.iter().find(|one| one.reaches_back());
+        let withdraws = sent.iter().find(|one| one.takes_back());
+        if let Some(one) = withdraws.filter(|_| !takes) {
+            return Err(one.refused(Why::OtherCollection));
+        }
+        let mut planned = planned((report, said), sent)?;
         self.left_out.extend(left_out(&planned));
-        self.keep((place, report), said, &planned);
-        let entries: Vec<usize> = sent
+        self.unkept |= takes && report.frame.is_added_to_by(said);
+        // What was taken back before needs nothing more.
+        planned.retain(|(one, _, plan)| {
+            let again = one.withdraws() && matches!(plan, Some(Plan::Same | Plan::Older));
+            if again {
+                self.passed.extend(one.places());
+            }
+            !again
+        });
+        let leaves = planned
             .iter()
-            .flat_map(|one| &one.entries)
-            .map(|(place, _, _)| *place)
-            .collect();
-        self.unkept |= takes && adds;
-        let done = taken((report, said), takes, &planned)
+            .any(|(_, _, plan)| *plan == Some(Plan::Withdraw));
+        let composition = Emptied::of(&update.binding, &update.id, first.sequence())?;
+        if planned.is_empty()
+            || leaves
+                && self
+                    .leave(ingest, (row, report, composition), (said, &planned))
+                    .await?
+        {
+            self.pass(Some(place), sent);
+            return Ok((Vec::new(), false));
+        }
+        let entries: Vec<usize> = sent.iter().flat_map(Sent::places).collect();
+        let done = taken((report, said), (takes, withdraws.is_some()), &planned)
             .map_err(|why| correction.unwrap_or(first).refused(why))?;
+        self.kept
+            .extend(kept((place, report), (said, &done), &planned));
+        if leaves && said.corrected.is_none() {
+            // What is left of the report is not what was sent first.
+            let status = self.kept.entry(place);
+            status.or_insert_with(|| CORRECTED.to_owned());
+        }
         let mut superseded = false;
-        let (part, recorded) = match done {
+        let (mut part, recorded) = match done {
             Taken::Nothing(part) => {
                 superseded = true;
                 (Some(part), (Vec::new(), false))
             }
-            Taken::Apart => return Ok(all()),
-            Taken::Whole => (None, all()),
+            Taken::Apart => return Ok((every(sent), true)),
+            Taken::Whole => (None, (every(sent), true)),
             Taken::Part(part, recorded) => (Some(part), (recorded, false)),
         };
+        if let Some(part) = &mut part {
+            part.gone = sent.iter().flat_map(Sent::gone).collect();
+        }
         if said.time.is_none() {
             self.untimed.insert(place);
             if part.is_some() && report.frame.time.is_some() {
@@ -619,6 +490,7 @@ impl<'f> Settling<'f> {
         // A correction of the time or the specimen alone changes no result, and is one.
         let moved = !takes && correction.is_some();
         let corrects = moved
+            || leaves
             || planned
                 .iter()
                 .any(|(_, _, plan)| *plan == Some(Plan::Replace { corrects: true }));
@@ -632,33 +504,60 @@ impl<'f> Settling<'f> {
             };
             self.additions.insert(place, addition);
         }
-        self.corrected.insert(
-            place,
-            (Update { id, binding }, Correction { corrects, part }),
-        );
+        self.corrected
+            .insert(place, (update, Correction { corrects, part }));
         Ok(recorded)
     }
 
-    /// Keeps the status of each corrected result that `planned` does not
-    /// correct, and of `report`, the entry at `place`, when it was corrected and
-    /// the message `said` nothing of a correction.
-    // NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result."
-    fn keep(
+    /// Takes the results `planned` withdraws out of `report`, whose `composition` it
+    /// is, and returns whether nothing is left, so the composition goes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a composition that would go and that somebody else
+    /// wrote into, and that of the CDR when it cannot be read.
+    async fn leave(
         &mut self,
-        (place, report): (usize, &Report),
-        said: &Frame,
-        planned: &[Planned<'_, '_>],
-    ) {
-        if let (Some(status), None) = (&report.frame.corrected, &said.corrected) {
-            self.kept.insert(place, status.clone());
-        }
-        for (one, stood, _) in planned.iter().filter(|(one, ..)| !one.corrects()) {
-            if let Some(status) = stood.and_then(|stored| stored.corrected.as_ref()) {
-                let places = one.entries.iter().map(|(place, _, _)| *place);
-                self.kept
-                    .extend(places.map(|place| (place, status.clone())));
+        ingest: &Ingest<'_>,
+        (row, report, mut composition): (usize, &Report, Emptied),
+        (said, planned): (&Frame, &[Planned<'_, '_>]),
+    ) -> Result<bool, Unsettled> {
+        let leaving: Vec<&Sent<'_>> = planned
+            .iter()
+            .filter(|(_, _, plan)| *plan == Some(Plan::Withdraw))
+            .map(|(one, _, _)| *one)
+            .collect();
+        self.taken_back.extend(leaving.iter().map(|one| TakenBack {
+            row,
+            report: (report.kind.clone(), report.id.clone()),
+            said: one.unit.said.clone(),
+            corrected: said.corrected.clone(),
+        }));
+        let goes = |stored: &Stored| leaving.iter().any(|one| one.unit.said.what == stored.what);
+        let comes = planned
+            .iter()
+            .any(|(_, _, plan)| matches!(plan, None | Some(Plan::Anew)));
+        if !comes && standing(report).all(goes) {
+            if let Some(one) = leaving.first()
+                && !composition.is_of(&report.hands, ingest).await?
+            {
+                return Err(one.refused(Why::Shared));
             }
+            self.emptied.push(composition);
+            return Ok(true);
         }
+        // They leave the report, so the check that every result is kept passes them over.
+        for one in &leaving {
+            self.passed.extend(one.places());
+        }
+        Ok(false)
+    }
+
+    /// Passes over the entry at `place` and those of `sent`: the record holds
+    /// already what they say, or nothing of it is to stand.
+    fn pass(&mut self, place: Option<usize>, sent: &[Sent<'_>]) {
+        self.passed.extend(place);
+        self.passed.extend(sent.iter().flat_map(Sent::places));
     }
 
     /// Returns `bundle`, the message's, as it is stored: what was corrected
@@ -683,13 +582,39 @@ impl<'f> Settling<'f> {
         if self.passed.is_empty() && self.corrected.is_empty() {
             return ingest;
         }
-        ingest.with_results(self.passed.clone(), self.corrected.clone())
+        let emptied = self.emptied.iter().map(|one| one.container.clone());
+        let checked = self.emptied.iter().filter_map(|one| one.checked.as_ref());
+        ingest
+            .with_results(self.passed.clone(), self.corrected.clone())
+            .with_withdrawals(emptied.collect())
+            .with_checked(checked.cloned().collect())
     }
 
-    /// Whether the record holds every result of the message already.
+    /// How many results the message takes back.
+    #[must_use]
+    pub fn taken_back(&self) -> usize {
+        self.taken_back.len()
+    }
+
+    /// The compositions the message takes back whole.
+    #[must_use]
+    pub fn emptied(&self) -> &[Emptied] {
+        &self.emptied
+    }
+
+    /// Whether nothing of the message is to be stored: the record holds every
+    /// result of it already, or none of them is to stand.
     #[must_use]
     pub fn whole(&self) -> bool {
-        !self.results.is_empty() && self.results.is_subset(&self.passed)
+        !self.passed.is_empty() && self.corrected.is_empty() && self.results.is_subset(&self.passed)
+    }
+
+    /// Whether the message, which wrote `bundle`, holds results that stand at a
+    /// time nobody states.
+    #[must_use]
+    pub fn is_untimed(&self, bundle: &Value) -> bool {
+        let goes = self.whole() && !self.emptied.is_empty();
+        !goes && collection::is_untimed(&self.stated(bundle))
     }
 
     /// Whether the message is about a result the bridge stored before.
@@ -762,20 +687,26 @@ impl<'f> Settling<'f> {
         }
     }
 
-    /// Records where `ingested` stored the results of the message.
+    /// Records where `ingested` stored the results of the message, `None` when it
+    /// only took results back.
     ///
     /// Answers `false` when another replica changed one of the rows meanwhile.
     ///
     /// # Errors
     ///
     /// Returns [`StoreError`] when a row cannot be written.
-    pub async fn record(self, facade: &Facade, ingested: &Ingested) -> Result<bool, StoreError> {
+    pub async fn record(
+        self,
+        facade: &Facade,
+        ingested: Option<&Ingested>,
+    ) -> Result<bool, StoreError> {
         // The claim is held until the rows are written.
         let _claim = self.claim;
         let mut rows = self.rows;
         let mut changed = BTreeSet::new();
         for set in self.set {
-            let Some((entry, nodes)) = stored(ingested, &set.urls) else {
+            let Some((entry, nodes)) = ingested.and_then(|ingested| stored(ingested, &set.urls))
+            else {
                 continue;
             };
             let Some(row) = rows.get_mut(set.row) else {
@@ -794,9 +725,23 @@ impl<'f> Settling<'f> {
                     finality: set.unit.said.status.finality(),
                     corrected: set.corrected,
                     at: set.unit.said.at,
+                    until: set.unit.said.until,
+                    timed: set.unit.timed,
                     nodes,
                 },
             );
+        }
+        for one in self.taken_back {
+            if let Some(row) = rows.get_mut(one.row) {
+                changed.insert(one.row);
+                one.mark(&mut row.record);
+            }
+        }
+        // A message that only takes results back leaves a version too.
+        for (index, row) in rows.iter_mut().enumerate() {
+            if ingested.is_some_and(|ingested| committed(&mut row.record, ingested)) {
+                changed.insert(index);
+            }
         }
         for index in changed {
             if let Some(row) = rows.get(index)

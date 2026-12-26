@@ -406,7 +406,6 @@ impl Face {
     ///
     /// Returns [`Settled::Processing`] for an MSH-11 other than `P`,
     /// [`Settled::Specimen`] for a specimen that is not a patient's,
-    /// [`Settled::Withdrawn`] for a result that withdraws an earlier one,
     /// [`Settled::Grouped`] for results that could be taken for another group's,
     /// [`Settled::Unkeyed`] for an empty MSH-10, which keys the identity map,
     /// and [`Settled::Unmapped`] for a run the guide refused.
@@ -424,9 +423,6 @@ impl Face {
             .or_else(|| control::marked(message, &mllp.control_marks))
         {
             return Err(Settled::Specimen(specimen));
-        }
-        if let Some(sequence) = origin::with_status(message, &origin::WITHDRAWN) {
-            return Err(Settled::Withdrawn(sequence));
         }
         if let Some(at) = groups::ambiguous(message) {
             return Err(Settled::Grouped(at));
@@ -535,6 +531,16 @@ impl Face {
                 tally.stored(&ingested);
                 let settled = self
                     .kept(ingested, (visit, results), (place, message, peer))
+                    .await;
+                (settled, tally)
+            }
+            Err(refused)
+                if results.whole()
+                    && !results.emptied().is_empty()
+                    && refused.cause() == Some(Cause::NothingMapped) =>
+            {
+                let settled = self
+                    .taken_back(results, &ingest, (place, message, peer))
                     .await;
                 (settled, tally)
             }
@@ -824,9 +830,11 @@ pub(super) fn checked(
         return Err(Settled::Time(times::Fault::Ahead(at)));
     }
     let message_type = message_type_of(inbound).ok_or(Settled::Unkeyed)?;
-    let lost = lost(mapped.outcomes());
-    let mut bundle = mapped.into_bundle();
     let message = inbound.parsed().message();
+    let mut lost = lost(mapped.outcomes());
+    // The value of a result that is taken back is never stored.
+    lost.retain(|at| !origin::is_withdrawn(message, at));
+    let mut bundle = mapped.into_bundle();
     number::identify(&mut bundle, message, mllp.patient_number_system.as_deref())
         .map_err(Settled::PatientNumber)?;
     let made = message.header().and_then(|header| header.text(7));

@@ -28,8 +28,7 @@ use fhirconnect::engine::absent::DATA_ABSENT_REASON;
 use jiff::Timestamp;
 use uuid::Uuid;
 
-use crate::hl7v2::correction::bundle::{aligned, of_kind};
-use crate::hl7v2::correction::read::codes;
+use crate::hl7v2::correction::bundle::{of_kind, paired};
 use crate::hl7v2::measured::{Source, stated};
 
 /// The R4 type a report is mapped as.
@@ -161,7 +160,7 @@ fn drop_analyses(bundle: &mut Value, message: &Message) {
         .map(|segment| segment.field(14).is_some_and(Field::is_valued))
         .collect();
     let results = of_kind(bundle, RESULT);
-    let pairs = aligned(&codes(message), &results);
+    let pairs = paired(message, &results);
     let places: Vec<usize> = results
         .iter()
         .filter(|(place, _, resource)| {
@@ -189,7 +188,7 @@ fn drop_analyses(bundle: &mut Value, message: &Message) {
 /// A result that cannot be told from the others has the time the maps wrote.
 fn measured(bundle: &Value, message: &Message, zones: &Zones<'_>) -> BTreeMap<String, Time> {
     let results = of_kind(bundle, RESULT);
-    let Some(pairs) = aligned(&codes(message), &results) else {
+    let Some(pairs) = paired(message, &results) else {
         return results
             .iter()
             .filter_map(|(_, url, result)| Some(((*url).to_owned(), time_of(result)?)))

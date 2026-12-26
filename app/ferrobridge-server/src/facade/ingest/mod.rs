@@ -562,6 +562,9 @@ pub struct Ingest<'a> {
     corrections: BTreeMap<usize, nodes::Correction>,
     /// The compositions the Bundle's CONTRIBUTION withdraws.
     withdrawals: Vec<HierObjectId>,
+    /// The version of each of them that was checked, by its container; no later
+    /// one is withdrawn.
+    checked: BTreeMap<String, ObjectVersionId>,
 }
 
 /// The translator of an ingest built with none: no server, so a
@@ -606,6 +609,7 @@ impl<'a> Ingest<'a> {
             updates: BTreeMap::new(),
             corrections: BTreeMap::new(),
             withdrawals: Vec::new(),
+            checked: BTreeMap::new(),
         }
     }
 

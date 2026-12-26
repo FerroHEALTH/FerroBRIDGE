@@ -103,6 +103,22 @@ pub fn instant(text: &str, zones: &Zones<'_>) -> Option<Timestamp> {
     converted.as_str()?.parse().ok()
 }
 
+/// Returns the last instant the time stamp `text` can mean in `zones`: the end of
+/// its day, hour, minute or second, whichever it states.
+pub(super) fn latest(text: &str, zones: &Zones<'_>) -> Option<Timestamp> {
+    let stated = digits(text);
+    let (at, rest) = match stated {
+        ..=9 => {
+            let (day, zone) = (text.get(..8)?, text.get(stated..)?);
+            (instant(&format!("{day}235959{zone}"), zones)?, 0)
+        }
+        10 | 11 => (instant(text, zones)?, 3599),
+        12 | 13 => (instant(text, zones)?, 59),
+        _ => (instant(text, zones)?, 0),
+    };
+    Timestamp::new(at.as_second().checked_add(rest)?, 999_999_999).ok()
+}
+
 /// Returns when the event of `message` was recorded: EVN-2, or MSH-7 when it
 /// names no instant, as a date alone does not.
 #[must_use]

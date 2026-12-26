@@ -727,7 +727,7 @@ ERR-3 and the text in ERR-8.
 | The ingest committed the message | `AA` | none |
 | The same message was committed before ([a repeated message](#a-repeated-message)) | `AA` | none, and nothing is committed again |
 | The sender used the MSH-10 of a committed message for another one | `AE` | `205` at MSH^1^10, and nothing is committed |
-| A result that withdraws an earlier one: OBX-11 `D` (deleted) or `W` (posted as wrong) | `AE` | `207` at the first such OBX-11, and nothing is committed |
+| A withdrawal (OBX-11 `D` or `W`) that cannot be made ([Corrected and withdrawn results](#corrected-and-withdrawn-results)) | `AE` | `207` at that OBX-11, or `101` at OBR-3 when the order has no number, and nothing is committed |
 | A correction that cannot be made, or a final result sent again with another value and without `C` | `AE` | `207` at OBX-11, or `101` at OBR-3 when the order has no number, and nothing is committed |
 | One test in two groups of results that belong together (OBX-4, OBR-26) | `AE` | `207` at the first such OBX-4 or OBR-26, and nothing is committed |
 | A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) with no R4 code, such as `R` | `AE` | `207` at each OBX-5, and nothing is committed |
@@ -940,12 +940,15 @@ it. The old value then still stands in the record, so act on each of these:
 | `correction-older` | The correction is dated before the message that set the result. Ask the laboratory which value holds, and look at the clock and the time zone of the sender |
 | `result-status-alone` | Let the laboratory send the result itself, with its final status |
 | `correction-unnumbered` | The order has no filler number. Correct the record by hand, and ask the laboratory to fill OBR-3 |
-| `correction-unclear` | The bridge cannot tell which result is meant, or somebody changed the composition in the CDR. Correct the record by hand |
-| `correction-ambiguous` | The order number names several results of this test. Correct the record by hand |
+| `correction-unclear` | The bridge cannot tell which result is meant, or somebody changed the composition in the CDR. Correct the record by hand. When the message repeats an older withdrawal beside new results, let the laboratory send the new ones on their own |
+| `correction-ambiguous` | The order number names several results of this test, and the message does not say which it means. Let the laboratory send it with the time of the result (OBX-14), its specimen and its device, or correct the record by hand |
+| `result-withdrawn-before` | The laboratory withdrew the result, and this message is not dated (MSH-7) after the withdrawal. It may be the old result that comes late. When it is a new one, let the laboratory send it again with the date and time of now |
 | `correction-other-patient` | The result is in the record of another patient than the message names. Ask the laboratory whose it is. Nothing is changed in either record |
 | `correction-original-gone` | The bridge no longer knows where the result is. Look for it in the record, and correct it by hand |
 | `correction-other-collection` | The message corrects a part of the report and names another specimen, collection time or conclusion than the report. Ask the laboratory for the whole report, or correct the record by hand |
 | `correction-other-measurement` | The message names another specimen than the result, and not its time. Ask the laboratory which result it corrects |
+| `withdrawal-without-original` | The bridge never stored the result under this order number, or stored it before this release. Look whether the record holds it, and withdraw it by hand. A result that arrives after its withdrawal is stored as one that stands, so let the laboratory withdraw it again |
+| `report-shared` | The last result of a report is withdrawn, and somebody else wrote into its composition, before or while the message came. Move what they wrote, then delete the composition by hand |
 | `correction-in-part` | A mapping of your own gives the results of a report no node of their own, so one cannot be replaced. Correct the record by hand, or let the sender send the whole report |
 
 A correction of a result that the bridge never stored is stored as a result, with
@@ -954,10 +957,50 @@ its correction stands beside it: find the earlier one in the record and correct 
 in the CDR (#3073).
 
 **A withdrawn result (`D` or `W`)** says that a result sent before is to be deleted
-or is wrong, for example because it was sent for the wrong patient. It is answered
-`AE`, nothing of the message is stored, and the failures queue lists it as
-`result-withdrawn`. The record still holds the earlier result, so correct it by hand.
-A new result in the same message is not stored either: the sender sends it on its own.
+or is wrong, for example because it was sent for the wrong patient. It leaves the
+report it stands in, in a new version, and the other results stay. When none is left
+the composition is deleted. The versions before stay readable in the CDR. When
+somebody else wrote into that composition it is not deleted: the withdrawal is refused
+as `report-shared`.
+
+A withdrawal takes back the result of the order, the patient, the test, the time and the
+specimen it names, and of the device (OBX-18) when it names one. When no such result
+stands, it is refused.
+
+**When results of one test stand at several times, such as a glucose curve, a
+withdrawal or a correction has to name the time of its result (OBX-14).** The time of
+the order (OBR-7) is that of the first point, so it says nothing of the others. It is
+enough only when no other result of the test was sent with a time of its own. A
+withdrawal that names the time of one result and the value of another is refused as
+well. So is a final result without its own time, when a preliminary one would go.
+The bridge can only compare with the results it has: when the result of nine o'clock
+never arrived, a withdrawal of it that names the time of the order alone takes back the
+one of eight o'clock.
+
+What is left of a report a result was withdrawn from has the status corrected. A reader
+who sees the current record alone finds no other trace of the result. A change that
+somebody else made inside the withdrawn result itself goes with it, and stays readable
+in the version before.
+
+An older message that comes again does not bring the result back, and the `AA` names the
+results that are not stored. When it holds a new result beside one that was taken back,
+it is refused. A newer message stores the result as a new one, and for another patient,
+time, specimen or device it is always a new one. A message is newer when its MSH-7 is
+after that of the withdrawal, compared to the precision both have. One of the same
+minute, of a day alone or without a time is refused with `result-withdrawn-before`. A
+message that withdraws a result and holds its replacement corrects it, also when the
+withdrawal has no value. **So send the withdrawal and the right value in one message:** as
+two messages of the same minute, the second is refused and has to be sent again later.
+
+**One order number can be of two patients,** when a laboratory sent a result for the
+wrong one first. The bridge keeps the results of each apart, so a correction or a
+withdrawal changes only the record of the patient the message names.
+
+The conclusion of a report stays as the laboratory last wrote it. One that speaks of a
+withdrawn result has to come new from the laboratory.
+
+A withdrawal the bridge cannot make for certain is refused like a correction, and the
+result still stands.
 
 Check the failures queue for these reasons every day, since the sender's own screen
 may not show the refusal.

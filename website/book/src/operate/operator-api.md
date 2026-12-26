@@ -308,7 +308,7 @@ more try. An entry names its `lane` (`omop-etl`, `fhir-facade`, `hl7v2`,
 `change-feed`, `inbound`, `patient-record`), the `record` by id, the `mapping`, a
 `reason_code` (`mapping-refused`, `resource-refused`, `record-unnamed`, `parked`, `reference-unfetched`,
 `terminology-failed`, `message-refused`, `message-rejected`, `death-not-registered`, `visit-unknown`, `visit-time-missing`, `visit-cancelled`, `visit-changed-since`, `visit-not-in-record`, `visit-of-another-patient`,
-`not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `value-lost`, `result-withdrawn`, `result-group-unstored`, `result-already-final`, `correction-older`, `result-status-alone`, `correction-unnumbered`, `correction-unclear`, `correction-ambiguous`, `correction-other-patient`, `correction-original-gone`, `correction-other-collection`, `correction-other-measurement`, `correction-in-part`, `order-busy`, `patient-not-registered`, `patient-number-missing`, `patient-number-without-domain`, `time-zone-missing`, `result-time-after-message`,
+`not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `value-lost`, `withdrawal-without-original`, `report-shared`, `result-group-unstored`, `result-already-final`, `correction-older`, `result-status-alone`, `correction-unnumbered`, `correction-unclear`, `correction-ambiguous`, `result-withdrawn-before`, `correction-other-patient`, `correction-original-gone`, `correction-other-collection`, `correction-other-measurement`, `correction-in-part`, `order-busy`, `patient-not-registered`, `patient-number-missing`, `patient-number-without-domain`, `time-zone-missing`, `result-time-after-message`,
 `patient-unknown`, `patient-domain-unknown`, `patient-domains-missing`, `awaits-a-decision`,
 `another-persons-record`, `mixed`, `number-not-kept`) and the
 lane's `reason`, when
@@ -992,6 +992,7 @@ holds the message's own values for the caller, and the bridge keeps none:
 | `patient_event` | Whether the inbound intake would store the patient of the message |
 | `visit` | What an ADT message does to the composition of its visit: `opened`, `changed`, `withdrawn` or `unchanged`; `null` without a visit the bridge keeps |
 | `repeated` | Whether the message is stored already, so a delivery stores nothing |
+| `taken_back` | What the message withdraws: how many `results` leave their report, and how many `compositions` are deleted because nothing is left in them |
 | `results` | Each result: `test`, `codes`, `value`, `unit`, `at` and `status` |
 | `compositions` | Each composition a delivery would commit, with its `template_id` |
 | `losses` | Each thing that would not be stored: the `step` (`message`, `resource` or `composition`), where (`at`) and `what` |

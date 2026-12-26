@@ -15,9 +15,12 @@
 
 mod apart;
 mod kept;
+mod points;
 mod specimens;
+mod taken_back;
 mod times;
 mod tried;
+mod withdrawn;
 
 use std::error::Error;
 use std::sync::Arc;

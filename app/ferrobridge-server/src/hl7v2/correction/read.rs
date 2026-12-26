@@ -16,7 +16,7 @@ use ferrobridge_hl7v2::parse::{Field, Message, Segment};
 use jiff::Timestamp;
 
 use super::plan::{Said, Status};
-use crate::hl7v2::measured::{Stated, stated};
+use crate::hl7v2::measured::{Stated, stated, states_its_minute};
 use crate::hl7v2::times;
 use crate::identity::placed::{Digest, Issuer};
 use crate::identity::result::{Mark, Measured};
@@ -60,10 +60,51 @@ pub struct Unit {
     pub segments: Vec<usize>,
     /// When it was measured, `None` when nobody states it.
     pub measured: Option<Measured>,
+    /// Whether it states the minute of that itself (OBX-14).
+    pub timed: bool,
     /// The code of the test (OBX-3.1), or its name without one.
     pub code: String,
+    /// The result this one replaces, when the message takes that one back.
+    pub replaces: Option<Replaced>,
     /// What it says.
     pub said: Said,
+}
+
+impl Unit {
+    /// Takes in the segment at `sequence`, which says `said`: of it and what this
+    /// one says, one is taken back and the other holds instead.
+    fn replaced(&mut self, sequence: usize, said: Said) {
+        if said.status == Status::Withdraws {
+            let replaced = self.replaces.get_or_insert_default();
+            replaced.segments.push(sequence);
+            replaced.value = replaced.value.take().or(said.value);
+            replaced.mark.device = replaced.mark.device.take().or(said.mark.device);
+            self.said.status = Status::Corrects;
+            return;
+        }
+        let stands = Said {
+            status: Status::Corrects,
+            ..said
+        };
+        let gone = std::mem::replace(&mut self.said, stands);
+        self.replaces = Some(Replaced {
+            segments: std::mem::replace(&mut self.segments, vec![sequence]),
+            value: gone.value,
+            mark: gone.mark,
+        });
+    }
+}
+
+/// A result a message takes back and holds the replacement of.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Replaced {
+    /// The place of each of its OBX segments among those of the message, from
+    /// one.
+    pub segments: Vec<usize>,
+    /// What tells it from another.
+    pub mark: Mark,
+    /// Its value with its unit, `None` without a value.
+    pub value: Option<Digest>,
 }
 
 /// One OBR of a message with its results.
@@ -79,6 +120,16 @@ pub struct Order<'a> {
     pub units: Vec<Unit>,
 }
 
+/// When a result was measured and when its message was made (MSH-7).
+struct Moments {
+    /// When it was measured, when the message says.
+    measured: Option<Measured>,
+    /// Whether the result states the minute of that itself.
+    timed: bool,
+    /// The first and the last instant MSH-7 can mean.
+    made: (Option<Timestamp>, Option<Timestamp>),
+}
+
 /// Returns each OBR of `message` that has a result, in message order.
 ///
 /// `sender` is the sending application and facility, as the message's route
@@ -90,10 +141,11 @@ pub fn orders<'a>(
     store: &dyn Store,
     zones: &Zones<'_>,
 ) -> Vec<Order<'a>> {
-    let at = message
-        .header()
-        .and_then(|header| header.text(7))
-        .and_then(|made| times::instant(made, zones));
+    let made = message.header().and_then(|header| header.text(7));
+    let made = (
+        made.and_then(|made| times::instant(made, zones)),
+        made.and_then(|made| times::latest(made, zones)),
+    );
     let segments = message.segments();
     let mut orders: Vec<Order<'a>> = Vec::new();
     let mut control: Option<&'a Segment> = None;
@@ -131,7 +183,12 @@ pub fn orders<'a>(
                     .checked_sub(1)
                     .and_then(|place| measured.get(place)?.as_ref())
                     .map(|time| measured_at(store, time));
-                add(order, store, (segment, comments), (results, time, at));
+                let moments = Moments {
+                    measured: time,
+                    timed: states_its_minute(segment, zones),
+                    made,
+                };
+                add(order, store, (segment, comments), (results, moments));
             }
             _ => {}
         }
@@ -146,8 +203,13 @@ fn add<'a>(
     order: &mut Order<'_>,
     store: &dyn Store,
     (segment, comments): (&'a Segment, impl Iterator<Item = &'a Segment>),
-    (sequence, measured, at): (usize, Option<Measured>, Option<Timestamp>),
+    (sequence, moments): (usize, Moments),
 ) {
+    let Moments {
+        measured,
+        timed,
+        made: (at, until),
+    } = moments;
     let what = digest(
         store,
         WHAT,
@@ -180,35 +242,55 @@ fn add<'a>(
         (!text.is_empty()).then(|| digest(store, DEVICE, [text]))
     };
     let status = Status::of(segment.text(11));
-    let same = |unit: &&mut Unit| unit.said.what == what && unit.measured == measured;
+    // Two devices of which each result is taken back are two results.
+    let another = |unit: &Unit| {
+        let devices = (&unit.said.mark.device, device());
+        status == Status::Withdraws
+            && unit.said.status == Status::Withdraws
+            && matches!(devices, (Some(one), Some(other)) if *one != other)
+    };
+    let said = Said {
+        status,
+        what,
+        value,
+        content: content(0),
+        mark: Mark {
+            device: device(),
+            read: read(0),
+        },
+        at,
+        until,
+    };
+    let same = |unit: &&mut Unit| {
+        unit.said.what == said.what && unit.measured == measured && !another(unit)
+    };
     let Some(unit) = order.units.iter_mut().find(same) else {
         order.units.push(Unit {
             segments: vec![sequence],
             measured,
+            timed,
             code: code(segment).to_owned(),
-            said: Said {
-                status,
-                what,
-                value,
-                content: content(0),
-                mark: Mark {
-                    device: device(),
-                    read: read(0),
-                },
-                at,
-            },
+            replaces: None,
+            said,
         });
         return;
     };
+    unit.timed |= timed;
+    // One message that takes a result back and sends what holds instead corrects it.
+    if (unit.said.status == Status::Withdraws) != (status == Status::Withdraws) {
+        unit.replaced(sequence, said);
+        return;
+    }
     let part = unit.segments.len();
     unit.segments.push(sequence);
     unit.said.content.extend(content(part));
     let mark = &mut unit.said.mark;
     mark.read.extend(read(part));
     mark.device = mark.device.take().or_else(device);
-    unit.said.value = both(store, unit.said.value.take(), value);
+    unit.said.value = both(store, unit.said.value.take(), said.value);
     // One part that corrects makes the unit a correction, and one that is open keeps it open.
     unit.said.status = match (unit.said.status, status) {
+        (Status::Withdraws, _) | (_, Status::Withdraws) => Status::Withdraws,
         (Status::Corrects, _) | (_, Status::Corrects) => Status::Corrects,
         (Status::Open, _) | (_, Status::Open) => Status::Open,
         (Status::Absent, Status::Absent) => Status::Absent,
@@ -261,12 +343,26 @@ fn identifier(segment: &Segment, field: usize) -> String {
 pub(super) const STATUS_ALONE: &str = "U";
 
 /// Returns the code of the test of each OBX of `message`, in message order.
-pub(in crate::hl7v2) fn codes(message: &Message) -> Vec<&str> {
+pub(super) fn codes(message: &Message) -> Vec<&str> {
     message
         .segments()
         .iter()
         .filter(|segment| segment.id() == "OBX")
         .map(code)
+        .collect()
+}
+
+/// Whether each OBX of `message` is taken back without its value, in message
+/// order.
+pub(super) fn taken_back_in_silence(message: &Message) -> Vec<bool> {
+    message
+        .segments()
+        .iter()
+        .filter(|segment| segment.id() == "OBX")
+        .map(|segment| {
+            Status::of(segment.text(11)) == Status::Withdraws
+                && !segment.field(5).is_some_and(Field::is_valued)
+        })
         .collect()
 }
 

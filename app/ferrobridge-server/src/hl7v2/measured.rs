@@ -67,6 +67,13 @@ impl Stated {
     }
 }
 
+/// Whether `result`, an OBX, states the minute it was measured at itself.
+pub(super) fn states_its_minute(result: &Segment, zones: &Zones<'_>) -> bool {
+    result
+        .text(14)
+        .is_some_and(|text| times::levels(text, zones).len() >= TO_THE_MINUTE)
+}
+
 /// Whether two moments agree to the coarser precision of the two.
 fn agree(one: &[String], other: &[String]) -> bool {
     let shared = one.len().min(other.len());

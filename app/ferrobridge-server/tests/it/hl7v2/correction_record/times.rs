@@ -15,10 +15,10 @@ use super::{
 };
 
 /// The glucose of a curve.
-const GLUCOSE: &str = "2345-7";
+pub(super) const GLUCOSE: &str = "2345-7";
 
 /// A curve: one test at three times under one order.
-const CURVE: Oru<'static> = Oru {
+pub(super) const CURVE: Oru<'static> = Oru {
     results: &[
         (GLUCOSE, "5.1", "F"),
         (GLUCOSE, "9.8", "F"),
@@ -55,7 +55,7 @@ impl Laboratory {
     }
 
     /// Returns the results of each standing report by the hour of its event.
-    async fn curve(&self) -> Result<Vec<(String, Vec<Analyte>)>, Box<dyn Error>> {
+    pub(super) async fn curve(&self) -> Result<Vec<(String, Vec<Analyte>)>, Box<dyn Error>> {
         self.timed()
             .await?
             .into_iter()
@@ -68,7 +68,7 @@ impl Laboratory {
 }
 
 /// A report of one glucose at `hour`.
-fn point(hour: &str, value: f64, status: &str) -> (String, Vec<Analyte>) {
+pub(super) fn point(hour: &str, value: f64, status: &str) -> (String, Vec<Analyte>) {
     (hour.to_owned(), vec![analyte(GLUCOSE, value, status)])
 }
 

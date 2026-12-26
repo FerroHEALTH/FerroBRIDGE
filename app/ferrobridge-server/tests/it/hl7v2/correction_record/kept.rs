@@ -17,7 +17,7 @@ fn analysed() -> String {
 
 impl Laboratory {
     /// Whether the status of the one report says that it was corrected.
-    async fn is_corrected(&self) -> Result<bool, Box<dyn Error>> {
+    pub(super) async fn is_corrected(&self) -> Result<bool, Box<dyn Error>> {
         let rows = self
             .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
             .await?;

@@ -16,6 +16,7 @@
 //! design.
 
 use ferrobridge_hl7v2::parse::Field;
+use ferrobridge_hl7v2::parse::Location;
 use ferrobridge_hl7v2::parse::Message;
 use fhirconnect::engine::origin::ItemId;
 use fhirconnect::engine::origin::Party;
@@ -468,6 +469,21 @@ pub(super) fn with_status(message: &Message, codes: &[&str]) -> Option<usize> {
                 .is_some_and(|status| codes.contains(&status))
         })
         .map(|(sequence, _)| sequence)
+}
+
+/// Whether `at` is in an OBX of `message` that takes a result back.
+pub(super) fn is_withdrawn(message: &Message, at: &Location) -> bool {
+    let results = message
+        .segments()
+        .iter()
+        .filter(|segment| segment.id() == "OBX");
+    at.segment == "OBX"
+        && (1_usize..).zip(results).any(|(sequence, result)| {
+            sequence == at.sequence
+                && result
+                    .text(11)
+                    .is_some_and(|status| WITHDRAWN.contains(&status))
+        })
 }
 
 /// Returns the device a device sender's result is an act of: the equipment
