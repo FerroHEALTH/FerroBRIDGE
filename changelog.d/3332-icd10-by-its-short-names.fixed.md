@@ -1,0 +1,1 @@
+- A code of ICD-10 in an HL7 v2 message that names its system `I10`, as HL7 table 0396 does, gets the address `http://hl7.org/fhir/sid/icd-10`. The quickstart runs FerroTERM 0.8.6, whose registry entry for ICD-10 is active; with 0.8.4 the name had no address (#3332).
