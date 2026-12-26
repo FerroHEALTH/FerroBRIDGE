@@ -114,8 +114,8 @@ pub enum OutboundError {
     /// The endpoint did not accept the delivery.
     #[error("the FHIR endpoint did not accept the delivery")]
     Sink(#[source] SinkError),
-    /// The endpoint took the resources of the event and refused to delete some
-    /// it was sent before, which stay there.
+    /// The endpoint refused to delete some resources it was sent before, which
+    /// stay there, and took everything else of the event.
     #[error(
         "the FHIR endpoint keeps {references}, which it refused to delete; everything else of the event was delivered"
     )]
@@ -348,8 +348,8 @@ impl Outbound {
     ///
     /// # Errors
     ///
-    /// Returns [`OutboundError::Kept`] when the endpoint took the resources and
-    /// refused a retraction. What it kept is staged as standing, so the next
+    /// Returns [`OutboundError::Kept`] when the endpoint refused a retraction and
+    /// took everything else. What it kept is staged as standing, so the next
     /// delivery of its composition retracts it again.
     async fn send(&self, delivery: Delivery) -> Result<(), OutboundError> {
         let retracted: Vec<&String> = delivery
@@ -367,21 +367,15 @@ impl Outbound {
         if (!delivery.resources.is_empty() || !retracted.is_empty())
             && let Err(refused) = self.post(&delivery.resources, &retracted).await
         {
-            if delivery.resources.is_empty() || retracted.is_empty() || !refuses(&refused) {
+            if retracted.is_empty() || !refuses(&refused) {
                 return Err(refused);
             }
             // NOTE: R4 http.html#delete lets a server refuse a delete for referential integrity, and a
-            // transaction then fails whole; a resource that was corrected never waits for that.
-            self.post(&delivery.resources, &[]).await?;
-            for reference in retracted {
-                match self.post(&[], &[reference]).await {
-                    Err(OutboundError::Sink(source)) if !source.is_transient() => {
-                        kept.insert(reference.clone());
-                        refusal = Some(source);
-                    }
-                    done => done?,
-                }
+            // transaction then fails whole; nothing else of the event waits for that.
+            if !delivery.resources.is_empty() {
+                self.post(&delivery.resources, &[]).await?;
             }
+            (kept, refusal) = self.retract_each(retracted).await?;
         }
         for (ehr_id, vo_id, mut standing) in delivery.standing {
             if !kept.is_empty() {
@@ -397,6 +391,34 @@ impl Outbound {
                 source,
             })
         })
+    }
+
+    /// Retracts each of `retracted` on its own, and returns the ones the endpoint
+    /// refused to delete with its last refusal.
+    ///
+    /// A refused one is tried again as long as others went, since one of those
+    /// may be what referred to it.
+    async fn retract_each(
+        &self,
+        mut retracted: Vec<&String>,
+    ) -> Result<(BTreeSet<String>, Option<SinkError>), OutboundError> {
+        loop {
+            let mut kept = Vec::new();
+            let mut refusal = None;
+            for reference in &retracted {
+                match self.post(&[], &[reference]).await {
+                    Err(OutboundError::Sink(source)) if !source.is_transient() => {
+                        kept.push(*reference);
+                        refusal = Some(source);
+                    }
+                    done => done?,
+                }
+            }
+            if kept.is_empty() || kept.len() == retracted.len() {
+                return Ok((kept.into_iter().cloned().collect(), refusal));
+            }
+            retracted = kept;
+        }
     }
 
     /// Posts the Bundle that writes `resources` and retracts `retracted`.

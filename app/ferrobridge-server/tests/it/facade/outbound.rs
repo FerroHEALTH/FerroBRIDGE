@@ -648,3 +648,86 @@ async fn a_copy_the_endpoint_will_not_delete_never_holds_back_what_was_corrected
     assert_eq!(vec![stands], lane.recorded().await?);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_deleted_report_takes_away_every_result_the_endpoint_lets_go()
+-> Result<(), Box<dyn Error>> {
+    // R4 http.html#delete, as above: the event deletes alone, one result is referred to by
+    // something else there, and a medication by the order that goes in the same event.
+    let harness = harness().await;
+    create_one(&harness).await?;
+    let Some(lane) = lane(harness, 200).await? else {
+        return Ok(());
+    };
+    let (medication, order) = ("Medication/m", "MedicationRequest/r");
+    let (referred, other) = ("Observation/referred", "Observation/other");
+    sqlx::query(
+        "INSERT INTO outbound_delivered (versioned_object_id, ehr_id, refs) VALUES ($1, $2, $3)",
+    )
+    .bind(CONTAINER)
+    .bind(EHR_ID)
+    .bind(
+        [medication, order, other, referred]
+            .map(str::to_owned)
+            .to_vec(),
+    )
+    .execute(lane.term.pool())
+    .await?;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path(format!(
+            "/ehr/{EHR_ID}/composition/{CONTAINER}"
+        )))
+        .respond_with(ResponseTemplate::new(204))
+        .with_priority(1)
+        .mount(&lane.harness.cdr)
+        .await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/fhir"))
+        .and(matchers::body_string_contains(referred))
+        .respond_with(ResponseTemplate::new(409))
+        .with_priority(1)
+        .mount(&lane.endpoint)
+        .await;
+    // The medication is refused once, while its order still stands.
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/fhir"))
+        .and(matchers::body_string_contains(medication))
+        .respond_with(ResponseTemplate::new(409))
+        .up_to_n_times(1)
+        .with_priority(2)
+        .mount(&lane.endpoint)
+        .await;
+
+    let error = lane
+        .outbound
+        .process(&event(2, "523", false)?)
+        .await
+        .expect_err("a result that stays is told");
+    assert_eq!(Failure::Poisoned, error.failure(), "{error}");
+    let told = chain(&error);
+    assert!(told.contains(referred), "it names what stays: {told}");
+    for gone in [medication, order, other] {
+        assert!(!told.contains(gone), "and not {gone}: {told}");
+    }
+    let sent: Vec<Vec<String>> = bundles(&lane.endpoint)
+        .await
+        .iter()
+        .map(|bundle| requests(bundle).into_iter().map(|(_, url)| url).collect())
+        .collect();
+    assert_eq!(
+        vec![
+            vec![medication, order, other, referred],
+            vec![medication],
+            vec![order],
+            vec![other],
+            vec![referred],
+            vec![medication],
+            vec![referred],
+            vec![referred],
+        ],
+        sent
+    );
+    lane.commit().await?;
+    assert_eq!(vec![referred.to_owned()], lane.recorded().await?);
+    Ok(())
+}

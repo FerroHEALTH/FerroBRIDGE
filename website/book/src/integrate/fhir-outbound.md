@@ -80,11 +80,13 @@ sequenceDiagram
   the dead-letter store, where the operator API and the console can inspect
   it and retry or discard it.
 - **A deletion the endpoint refuses** (a server may answer `409` for a resource that
-  something still refers to) never holds back what was corrected. The lane sends the
-  resources of the event without the deletions, and then each deletion on its own. When one
-  is refused again, the event is parked, and its cause names each resource that stays at the
-  endpoint. Remove what refers to it there, then retry the event; the next version of the
-  composition tries the deletion again too.
+  something still refers to) never holds back anything else of the event. The lane sends
+  the resources of the event without the deletions, and then each deletion on its own, also when
+  the event has deletions alone. When one is refused again, the event is parked, and its cause
+  names each resource that stays at the endpoint. Remove what refers to it there, then retry the
+  event; the next version of the composition tries the deletion again too. An endpoint that
+  refuses a deletion with a `5xx` counts as one that did not answer, so the corrected resources
+  wait with it ([#3399](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3399)).
 - **Nothing missed goes unsaid:** when the reference CDR [removed events the
   lane had not read](change-feed.md#when-events-were-removed-unread), the lane
   delivers what was committed since and retracts what was deleted.
