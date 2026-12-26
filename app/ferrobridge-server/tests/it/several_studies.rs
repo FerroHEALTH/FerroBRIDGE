@@ -28,7 +28,7 @@ use fhirconnect::engine::traverse::to_openehr;
 use openehr_mapping_core::composition::CanonicalDocument as _;
 use serde_json::json;
 
-use crate::one_place::shipped;
+use crate::one_place::shipped_but;
 
 /// The context of an imaging report.
 const CONTEXT: &str = "ferrobridge_eu_imaging.context";
@@ -76,7 +76,7 @@ async fn run(
             )
         })
         .collect();
-    let programs = shipped().await?;
+    let programs = shipped_but("laboratory").await?;
     let program = programs
         .programs()
         .iter()

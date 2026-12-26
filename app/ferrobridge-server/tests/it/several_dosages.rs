@@ -25,7 +25,7 @@ use fhirconnect::engine::traverse::to_openehr;
 use fhirconnect::operations::programs::ProgramSet;
 use serde_json::json;
 
-use crate::one_place::shipped;
+use crate::one_place::shipped_but;
 
 /// The instant every run is stamped with.
 const NOW: &str = "2026-10-01T09:00:00Z";
@@ -149,7 +149,7 @@ fn run(
 #[tokio::test]
 async fn a_route_of_one_dosage_never_stands_beside_the_words_of_another()
 -> Result<(), Box<dyn Error>> {
-    let programs = shipped().await?;
+    let programs = shipped_but("laboratory").await?;
     let route = json!({ "route": { "text": "Oral" } });
     let oral = json!({ "text": "1 tablet", "route": { "text": "Oral" } });
     let words = json!({ "text": "Apply at night" });
@@ -175,7 +175,7 @@ async fn a_route_of_one_dosage_never_stands_beside_the_words_of_another()
 #[tokio::test]
 async fn a_tablet_by_mouth_and_an_ointment_at_night_are_never_stored() -> Result<(), Box<dyn Error>>
 {
-    let programs = shipped().await?;
+    let programs = shipped_but("laboratory").await?;
     let oral = json!({ "text": "1 tablet", "route": { "text": "Oral" } });
     let bare = json!({ "text": "Apply at night" });
     for case in &CASES {
@@ -195,7 +195,7 @@ async fn a_tablet_by_mouth_and_an_ointment_at_night_are_never_stored() -> Result
 
 #[tokio::test]
 async fn dosages_that_agree_on_the_route_are_no_mixture() -> Result<(), Box<dyn Error>> {
-    let programs = shipped().await?;
+    let programs = shipped_but("laboratory").await?;
     let step = json!({ "text": "One tablet a day", "route": { "text": "Oral" } });
     for case in &CASES {
         // The summary is read only, so only this refusal is asked of it.

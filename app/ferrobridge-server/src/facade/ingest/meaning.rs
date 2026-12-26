@@ -82,11 +82,20 @@ pub(crate) async fn not_kept(
     }
 }
 
-/// Returns a loss for each of `missing` that the composition only leaves out.
-pub(crate) fn details(missing: &[Missing]) -> impl Iterator<Item = Warning> + '_ {
+/// Returns a loss for each of `missing` that the composition only leaves out and
+/// that no warning of the run, `told`, names already.
+pub(crate) fn details<'a>(
+    missing: &'a [Missing],
+    told: &'a [Warning],
+) -> impl Iterator<Item = Warning> + 'a {
+    let named = |path: &str| {
+        told.iter().any(|warning| {
+            matches!(*warning.loss(), Loss::NotStored) && warning.location().fhir() == Some(path)
+        })
+    };
     missing
         .iter()
-        .filter(|missing| missing.weight() == Weight::Detail)
+        .filter(move |missing| missing.weight() == Weight::Detail && !named(missing.path()))
         .map(|missing| {
             Warning::new(
                 Loss::NotStored,

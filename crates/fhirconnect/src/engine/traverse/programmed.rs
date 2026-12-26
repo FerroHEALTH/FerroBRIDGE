@@ -51,6 +51,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
         ports: &[Port],
     ) -> Result<Vec<Binding>, EngineError> {
         if let Some(taken) = self.chosen(mapping, code, inputs)? {
+            for input in inputs.iter().filter(|input| !taken.contains(input)) {
+                let location = self.locate(mapping, input);
+                self.warnings.push(Warning::new(Loss::NotStored, location));
+            }
             return self.values(mapping, parent, &taken);
         }
         if self.seams.functions().takes_whole_list(code) {
@@ -63,8 +67,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     self.arrives(mapping.name(), mapping.fhir(), (input, &binding.elements));
                     if let Some(target) = mapping.fhir()
                         && let Some(element) = self.fhir_element(mapping, target, input)?
+                        && self.programmed_in(mapping, code, ports, &element, binding)?
                     {
-                        self.programmed_in(mapping, code, ports, &element, binding)?;
+                        self.takes(mapping, input, &[]);
                     }
                     self.arrivals.end();
                 }
@@ -170,14 +175,35 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 }
             }
             let entries = Value::Array(entries.clone());
-            self.programmed_in(mapping, code, ports, &entries, binding)?;
+            if self.programmed_in(mapping, code, ports, &entries, binding)? {
+                for input in inputs {
+                    self.takes(mapping, input, members);
+                }
+            }
             self.arrivals.end();
         }
         Ok(bindings)
     }
 
-    /// Runs the function over one FHIR element and writes each port it
-    /// returns.
+    /// Records as read the element at `input` that a function wrote something
+    /// of, or its `members` alone when the function reads no other.
+    fn takes(&mut self, mapping: &Mapping, input: &Occurrence, members: &[&str]) {
+        let location = self.locate(mapping, input);
+        let Some(path) = location.fhir().map(String::from) else {
+            return;
+        };
+        if members.is_empty() {
+            self.reads.push(location);
+            return;
+        }
+        for member in members {
+            self.reads
+                .push(location.clone().with_fhir(format!("{path}.{member}")));
+        }
+    }
+
+    /// Runs the function over one FHIR element, writes each port it returns and
+    /// says whether it returned anything.
     fn programmed_in(
         &mut self,
         mapping: &Mapping,
@@ -185,21 +211,23 @@ impl<T: Table + ?Sized> Run<'_, T> {
         ports: &[Port],
         element: &Value,
         binding: &Binding,
-    ) -> Result<(), EngineError> {
+    ) -> Result<bool, EngineError> {
         if self.seams.functions().writes_subject(code) {
             let offered = self
                 .seams
                 .functions()
                 .to_subject(code, element)
                 .map_err(|source| refusal(mapping, code, source))?;
+            let any = !offered.is_empty();
             self.subject.extend(offered);
-            return Ok(());
+            return Ok(any);
         }
         let produced = self
             .seams
             .functions()
             .to_openehr(code, element)
             .map_err(|source| refusal(mapping, code, source))?;
+        let mut wrote = false;
         for (name, data) in produced.ports() {
             let port = ports
                 .iter()
@@ -257,9 +285,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     from: self.arrivals.now(),
                 };
                 self.store(mapping.name(), written)?;
+                wrote = true;
             }
         }
-        Ok(())
+        Ok(wrote)
     }
 
     /// Reads the values at the function's ports for one input instance and

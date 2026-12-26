@@ -563,3 +563,60 @@ async fn a_refused_membership_check_fails_the_translation() {
         "{refused:?}"
     );
 }
+
+#[tokio::test]
+async fn a_name_the_server_registers_becomes_its_address_with_a_version_of_its_form() -> TestResult
+{
+    let terminology = scripted(Script::Registry(&[("SITE-CODES", LOCAL)]));
+    let mut translator = Translator::new(&terminology, &TARGETS);
+    let mut recorded = coding("SITE-CODES", "L-1");
+    recorded.version = Some("2026".into());
+    let translated = translator
+        .translate(&allergy(vec![recorded]), preferred)
+        .await?;
+    assert_eq!(codes(&translated), [pair(LOCAL, "L-1")]);
+    let json = serde_json::to_value(&translated)?;
+    assert_eq!(json["code"]["coding"][0]["version"], "2026");
+    assert_eq!(translator.unregistered(), Vec::<String>::new());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_name_registered_nowhere_or_twice_stays_and_is_answered() -> TestResult {
+    let terminology = scripted(Script::Registry(&[("TWICE", LOCAL), ("TWICE", PREFERRED)]));
+    let mut translator = Translator::new(&terminology, &TARGETS);
+    let recorded = allergy(vec![coding("NOWHERE", "L-1"), coding("TWICE", "L-2")]);
+    let translated = translator.translate(&recorded, preferred).await?;
+    assert_eq!(translated, recorded, "a code keeps the name it came with");
+    assert_eq!(translator.unregistered(), ["NOWHERE", "TWICE"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn with_no_server_a_name_is_answered_as_unregistered() -> TestResult {
+    let terminology = Terminology::none();
+    let mut translator = Translator::new(&terminology, &TARGETS);
+    let recorded = allergy(vec![coding("SITE-CODES", "L-1")]);
+    assert_eq!(translator.translate(&recorded, preferred).await?, recorded);
+    assert_eq!(translator.unregistered(), ["SITE-CODES"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_registry_that_refuses_fails_the_translation() {
+    let terminology = scripted(Script::Refuse(StatusCode::SERVICE_UNAVAILABLE));
+    let mut translator = Translator::new(&terminology, &TARGETS);
+    let refused = translator
+        .translate(&allergy(vec![coding("SITE-CODES", "L-1")]), preferred)
+        .await;
+    assert!(
+        matches!(
+            refused,
+            Err(TranslationError::Terminology(TerminologyError::Status {
+                operation: Operation::Registry,
+                ..
+            }))
+        ),
+        "{refused:?}"
+    );
+}

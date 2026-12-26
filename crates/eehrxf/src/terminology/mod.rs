@@ -19,7 +19,7 @@
 //!   systems the rules prefer by default;
 //! - `local` (feature `openehr`): the archetype-local terms of an
 //!   operational template, by which a `local` code is rendered;
-//! - `system` (feature `openehr`): the FHIR `Coding.system` an openEHR
+//! - [`system`]: the FHIR `Coding.system` an openEHR
 //!   terminology id is written as, and none for an id with no known system;
 //! - `withheld` (feature `openehr`): a term mapping a FHIRconnect run wrote
 //!   as no coding, read back so the narrative carries it;
@@ -48,7 +48,6 @@ pub mod ehn;
 pub mod expansion;
 #[cfg(feature = "openehr")]
 pub mod local;
-#[cfg(feature = "openehr")]
 pub mod system;
 #[cfg(feature = "openehr")]
 pub mod transcode;
@@ -168,6 +167,17 @@ pub trait TerminologyServer: fmt::Debug + Send + Sync {
         value_set: &str,
         concept: &Candidate,
     ) -> Result<bool, TerminologyError>;
+
+    /// Searches the server's registry of code systems for `name`, a short
+    /// name such as an openEHR terminology id, answering the address of every
+    /// code system registered under exactly that name
+    /// (<https://hl7.org/fhir/R4/namingsystem.html#search>), and none for a
+    /// server that keeps no registry.
+    ///
+    /// # Errors
+    ///
+    /// A [`TerminologyError`] for a call that gives no answer.
+    async fn systems_named(&self, name: &str) -> Result<Vec<String>, TerminologyError>;
 }
 
 /// A terminology operation, named in every refusal.
@@ -179,6 +189,8 @@ pub enum Operation {
     Lookup,
     /// `ValueSet/$validate-code`.
     ValidateCode,
+    /// The `NamingSystem` search.
+    Registry,
 }
 
 impl Operation {
@@ -190,6 +202,7 @@ impl Operation {
             Self::Translate => "ConceptMap/$translate",
             Self::Lookup => "CodeSystem/$lookup",
             Self::ValidateCode => "ValueSet/$validate-code",
+            Self::Registry => "NamingSystem",
         }
     }
 }
@@ -370,6 +383,28 @@ impl Terminology {
             })
     }
 
+    /// Returns the address of the code system `name` names, a short name such
+    /// as an openEHR terminology id: the one a published text gives
+    /// ([`system::known`]), or else the one the server registers for it.
+    ///
+    /// `None` is a name with no address: no server is configured, none is
+    /// registered, or several are and the name does not say which. `local` is
+    /// never asked, since it names the archetype a code is defined in.
+    ///
+    /// # Errors
+    ///
+    /// The server's [`TerminologyError`] for a call that gives no answer.
+    pub async fn system_named(&self, name: &str) -> Result<Option<String>, TerminologyError> {
+        if let Some(uri) = system::known(name) {
+            return Ok(Some(uri));
+        }
+        let Some(server) = self.server.as_deref().filter(|_| name != "local") else {
+            return Ok(None);
+        };
+        let mut found = server.systems_named(name).await?;
+        Ok(found.pop().filter(|_| found.is_empty()))
+    }
+
     /// Asks with `$validate-code` whether `concept` is in the value set
     /// `value_set`.
     ///
@@ -386,6 +421,15 @@ impl Terminology {
         let server = self.ask(Operation::ValidateCode)?;
         server.validate_code(value_set, concept).await
     }
+}
+
+/// An element the R4 element table does not describe, at the location it
+/// names.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{location} is an element the R4 element table does not describe")]
+pub struct Unwalkable {
+    /// The element path.
+    pub location: String,
 }
 
 /// A concept a value set is asked about.
