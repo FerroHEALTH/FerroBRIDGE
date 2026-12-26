@@ -155,6 +155,10 @@ pub(crate) fn pseudonym_answer(domain: &str, pseudonym: &str) -> wiremock::Respo
 /// Returns the identity source's answer after a merge: the person has the
 /// pseudonym `current` in `domain`, and had `before` (`PIXm` 3.1.0
 /// §2:3.83.4.2.2.1).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
 pub(crate) fn merged_answer(
     domain: &str,
     (current, before): (&str, &str),

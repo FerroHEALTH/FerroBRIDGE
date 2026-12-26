@@ -206,7 +206,7 @@ async fn a_new_result_after_a_merge_is_the_survivors_and_is_remembered()
     let reports = laboratory.record_of(NOW).await?;
     assert_eq!(2, reports.len(), "{reports:?}");
     assert!(reports.contains(&(String::from("2"), whole)), "{reports:?}");
-    assert!(laboratory.record_of(OLD).await?.is_empty());
+    assert_eq!(0, laboratory.record_of(OLD).await?.len());
     Ok(())
 }
 

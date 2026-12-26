@@ -104,7 +104,7 @@ impl Ingest<'_> {
     /// # Errors
     ///
     /// Returns a `409` when it is no EHR of `person` and when it is two, and
-    /// the refusals of [`Ingest::ehrs_of`].
+    /// the refusals of `Ingest::ehrs_of`.
     pub(super) async fn changed_in(
         &self,
         person: &Person,

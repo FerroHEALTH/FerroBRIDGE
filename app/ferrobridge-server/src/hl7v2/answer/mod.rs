@@ -663,10 +663,13 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
     }
     // NOTE: HL7 v2.5.1 §2.9.2.2: nothing is wrong with the message, so AR, and the sender keeps
     // it and sends it again.
-    match refused.cause() {
-        Some(Cause::AwaitsDecision) => return rejected(AWAITS_DECISION),
-        Some(Cause::MergedWithoutRecord) => return rejected(MERGED_WITHOUT_RECORD),
-        _ => {}
+    let waits = match refused.cause() {
+        Some(Cause::AwaitsDecision) => Some(AWAITS_DECISION),
+        Some(Cause::MergedWithoutRecord) => Some(MERGED_WITHOUT_RECORD),
+        _ => None,
+    };
+    if let Some(text) = waits {
+        return one(Code::Reject, None, ErrorCode::Application, text.to_owned());
     }
     if refused.number_reused() {
         let text = refused
