@@ -12,9 +12,12 @@
 //! does not cover. The cursor moves only forward and only over events the
 //! consumer finished: a failed read, a refused write or a consumer failure
 //! leaves it where it was, and the event is read again (delivery is at least
-//! once). No specification governs this: our own design.
+//! once). Events the CDR removed before the reader read them are made up for
+//! first ([`crate::change_feed::missed`]). No specification governs this: our
+//! own design.
 
 mod lead;
+mod make_up;
 mod park;
 
 use std::collections::BTreeMap;
@@ -24,7 +27,9 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 
+use crate::cdr::ids::EhrId;
 use crate::change_feed::ChangeFeed;
+use crate::change_feed::Domain;
 use crate::change_feed::Event;
 use crate::change_feed::FeedError;
 use crate::change_feed::Ledger;
@@ -35,6 +40,7 @@ use crate::change_feed::Stream;
 use crate::change_feed::dead_letter::DeadLetterError;
 use crate::change_feed::dead_letter::DeadLetters;
 use crate::change_feed::health::Following;
+use crate::change_feed::missed::{Gaps, Missed};
 use crate::retry::{Backoff, Failure, Waits};
 use crate::store::lease::Leader;
 use crate::store::lease::Leadership;
@@ -77,6 +83,59 @@ impl ConsumerError {
     }
 }
 
+/// One composition a consumer holds something of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    /// The EHR it is in.
+    pub ehr_id: EhrId,
+    /// Its versioned object.
+    pub composition: uuid::Uuid,
+    /// Whether what is held stays when the composition is deleted, and goes
+    /// only with an erasure.
+    pub outlives_deletion: bool,
+}
+
+/// One page of the compositions a consumer holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HeldPage {
+    /// The compositions.
+    pub compositions: Vec<Held>,
+    /// What the next page is asked for with, `None` after the last one.
+    pub next: Option<String>,
+}
+
+impl HeldPage {
+    /// Returns the page of `rows`, each the EHR and the versioned object, in
+    /// the order they are paged in, going on after the last one when the page
+    /// is full.
+    ///
+    /// # Errors
+    /// Returns [`ConsumerError`] when a row names no EHR or no UUID.
+    pub fn of(rows: &[(String, String)], outlives_deletion: bool) -> Result<Self, ConsumerError> {
+        let mut compositions = Vec::with_capacity(rows.len());
+        for (ehr_id, composition) in rows {
+            compositions.push(Held {
+                ehr_id: EhrId::new(ehr_id).map_err(ConsumerError::poisoned)?,
+                composition: composition
+                    .parse()
+                    .map_err(|refused: uuid::Error| ConsumerError::poisoned(refused))?,
+                outlives_deletion,
+            });
+        }
+        let full = u32::try_from(rows.len()).is_ok_and(|read| read >= HELD_PAGE);
+        Ok(Self {
+            compositions,
+            next: rows
+                .last()
+                .filter(|_| full)
+                .map(|(_, composition)| composition.clone()),
+        })
+    }
+}
+
+/// How many compositions one page of `Consumer::held` names at most.
+pub const HELD_PAGE: u32 = 100;
+
 /// What one feed consumer does with each event, in `seq` order.
 #[async_trait::async_trait]
 pub trait Consumer: std::fmt::Debug + Send + Sync {
@@ -111,6 +170,28 @@ pub trait Consumer: std::fmt::Debug + Send + Sync {
     /// Returns [`ConsumerError`] when the shared work did not finish; the
     /// pass then acknowledges nothing, so its events are offered again.
     async fn settle(&self) -> Result<(), ConsumerError> {
+        Ok(())
+    }
+
+    /// Returns the compositions the consumer holds something of, at most
+    /// [`HELD_PAGE`] after the page `after` ended at, so a deletion or an
+    /// erasure whose event was missed is still found; none for a consumer
+    /// that keeps nothing.
+    ///
+    /// # Errors
+    /// Returns [`ConsumerError`] when what is held cannot be read.
+    async fn held(&self, _after: Option<&str>) -> Result<HeldPage, ConsumerError> {
+        Ok(HeldPage::default())
+    }
+
+    /// Hears of the events `missed` names, once every version the record
+    /// still shows was offered again. A consumer that passes events on tells
+    /// its own receivers here.
+    ///
+    /// # Errors
+    /// Returns [`ConsumerError`] when the consumer could not pass it on; it
+    /// is then told again.
+    async fn missed(&self, _missed: &Missed) -> Result<(), ConsumerError> {
         Ok(())
     }
 }
@@ -170,6 +251,11 @@ pub struct Cursor {
     /// The positions this follower charged a poisoned pass to, forgotten
     /// once the event finishes.
     charged: Vec<Position>,
+    /// Where the events the CDR removed unread are made up for; without it a
+    /// `410` fails the pass.
+    gaps: Option<Gaps>,
+    /// The gap this follower is making up for.
+    making_up: Option<Box<make_up::MakingUp>>,
 }
 
 impl Cursor {
@@ -180,7 +266,23 @@ impl Cursor {
             acknowledged: BTreeMap::new(),
             parking: Some(parking),
             charged: Vec::new(),
+            gaps: None,
+            making_up: None,
         }
+    }
+
+    /// Returns this cursor making up for missed events through `gaps`, or
+    /// failing the pass that meets a `410` without.
+    #[must_use]
+    pub fn with_gaps(mut self, gaps: Option<Gaps>) -> Self {
+        self.gaps = gaps;
+        self
+    }
+
+    /// Returns the line naming the gap this follower is making up for.
+    #[must_use]
+    pub fn missed(&self) -> Option<String> {
+        self.making_up.as_ref().map(|making| making.line())
     }
 
     /// Returns the last event this follower acknowledged in `stream`.
@@ -225,6 +327,14 @@ pub enum PassError {
         #[source]
         source: ConsumerError,
     },
+    /// The CDR did not say what became of a composition the consumer holds,
+    /// so the gap in the feed stays open.
+    #[error("the CDR did not say what became of the compositions the consumer holds")]
+    Unsaid {
+        /// Why.
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
     /// A retried parked event met a transient failure; it stays parked
     /// with its retry pending.
     #[error("the replay of parked event {id} was not finished")]
@@ -265,11 +375,16 @@ pub enum PassError {
 /// bound the event is parked with its cause and counts as finished, below it
 /// the pass stops there. A transient failure is never charged.
 ///
+/// With [`Gaps`], a feed that answers that events were removed unread opens a
+/// gap. Each pass then takes one step of making up for it, reading the record
+/// and never the feed, until the gap is closed and acknowledged.
+///
 /// # Errors
 /// Returns [`PassError::Feed`] when the page cannot be read, the cursor
 /// write is refused (a lost lease included) or an acknowledgement is refused, [`PassError::Unordered`] for a page out of
 /// order, [`PassError::Replay`] for a replay that met a transient failure,
-/// [`PassError::DeadLetter`] when the store refuses, and
+/// [`PassError::DeadLetter`] when the store refuses, [`PassError::Unsaid`]
+/// when the CDR does not say what became of a held composition, and
 /// [`PassError::Consumer`] for the first event the consumer did not finish,
 /// after the prefix before it was acknowledged.
 pub async fn pass(
@@ -280,12 +395,31 @@ pub async fn pass(
     cursor: &mut Cursor,
     term: &Term,
 ) -> Result<Pass, PassError> {
+    if cursor.making_up.is_some() {
+        return make_up::step(feed, reader, consumer, page_size, cursor, term).await;
+    }
+    match offer(feed, reader, consumer, page_size, cursor, term).await {
+        Err(error) => make_up::found(error, consumer, cursor, term).await,
+        done => done,
+    }
+}
+
+/// Offers `consumer` the next page of `feed` and settles what it finished, as
+/// [`pass`] describes.
+async fn offer(
+    feed: &dyn ChangeFeed,
+    reader: &ReaderName,
+    consumer: &dyn Consumer,
+    page_size: PageSize,
+    cursor: &mut Cursor,
+    term: &Term,
+) -> Result<Pass, PassError> {
     consumer.discard();
+    let page = feed.page(reader, page_size).await?;
     let replayed = match cursor.parking.clone() {
         Some(parking) => park::replay(&parking.store, term, reader, consumer).await?,
         None => Vec::new(),
     };
-    let page = feed.page(reader, page_size).await?;
     let mut previous: BTreeMap<Stream, &Position> = cursor
         .acknowledged
         .iter()
@@ -344,6 +478,11 @@ pub async fn pass(
     for last in finished.values() {
         feed.record(&mut ledger, reader, last).await?;
     }
+    if cursor.gaps.is_some() {
+        for (domain, at) in handled(&page.events, &finished) {
+            Gaps::handled(ledger.connection().await?, reader, domain, at).await?;
+        }
+    }
     if let Some(parking) = cursor.parking.as_ref()
         && !replayed.is_empty()
     {
@@ -369,6 +508,29 @@ pub async fn pass(
     }
 }
 
+/// Returns the latest commit instant in each outbox among the `events` that
+/// lie at or before the last position `finished` holds for it.
+fn handled(
+    events: &[Event],
+    finished: &BTreeMap<Stream, &Position>,
+) -> BTreeMap<Domain, jiff::Timestamp> {
+    let mut latest = BTreeMap::new();
+    for event in events {
+        let (Position::Outbox { domain, .. }, Some(at)) = (&event.position, event.committed_at)
+        else {
+            continue;
+        };
+        let done = finished
+            .get(&event.position.stream())
+            .is_some_and(|last| !event.position.follows(last));
+        if done {
+            let held = latest.entry(*domain).or_insert(at);
+            *held = at.max(*held);
+        }
+    }
+    latest
+}
+
 /// What a follower needs besides its feed and its consumer.
 #[derive(Debug, Clone)]
 pub struct Lane {
@@ -381,6 +543,9 @@ pub struct Lane {
     /// The change feed's switch in the `general` register, when the bridge
     /// keeps one; a follower switched off reads nothing and moves no cursor.
     pub switches: Option<crate::settings::general::Switches>,
+    /// Where events the CDR removed unread are made up for, for a source that
+    /// can answer so.
+    pub gaps: Option<Gaps>,
 }
 
 /// Follows the feed of `reader` with `consumer` while this replica leads the
@@ -406,7 +571,8 @@ pub async fn follow(
     let mut cursor = lane
         .parking
         .clone()
-        .map_or_else(Cursor::default, Cursor::parking);
+        .map_or_else(Cursor::default, Cursor::parking)
+        .with_gaps(lane.gaps.clone());
     let mut waits = Waits::new(lane.polling.backoff);
     let mut leader = Leader::new(leadership);
     tracing::info!(consumer = consumer.name(), reader = %reader, "following the change feed");

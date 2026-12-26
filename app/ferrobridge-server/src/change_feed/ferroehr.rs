@@ -13,7 +13,10 @@
 //! that outbox's prune back. A `200` page lists the events after the
 //! reader's cursor in `seq` order; a `204` acknowledgement moves the cursor;
 //! a `404` names an unknown or inactive reader and a `409` an
-//! acknowledgement below the cursor or above the last event. An erasure
+//! acknowledgement below the cursor or above the last event. A `410` says
+//! that the outbox's retention removed events the reader had not read; it
+//! names the highest one as `pruned_through`, and stands until the reader
+//! acknowledges that number. An erasure
 //! tombstone (`"event": "erase"`) names what was erased and carries no
 //! contribution and no commit instant.
 
@@ -96,6 +99,19 @@ impl FerroEhrFeed {
                 upstream: Box::new(upstream),
             });
         }
+        if status == StatusCode::GONE {
+            let gone: Gone =
+                serde_json::from_str(&upstream.body()).map_err(|source| FeedError::Malformed {
+                    reason: String::from("the 410 names no pruned_through"),
+                    source: Some(source),
+                })?;
+            return Err(FeedError::Missed {
+                reader: reader.clone(),
+                domain,
+                pruned_through: Seq::new(gone.pruned_through),
+                upstream: Box::new(upstream),
+            });
+        }
         if status != StatusCode::OK {
             return Err(FeedError::Undocumented {
                 status,
@@ -174,6 +190,13 @@ impl ChangeFeed for FerroEhrFeed {
             upstream: Box::new(upstream),
         })
     }
+}
+
+/// The member of a `410` the adapter reads.
+#[derive(Debug, Deserialize)]
+struct Gone {
+    /// The highest sequence number the outbox's retention removed.
+    pruned_through: u64,
 }
 
 /// The page body.

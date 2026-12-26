@@ -24,6 +24,8 @@ use crate::facade::context::Context;
 use crate::facade::engine::Composer;
 use ferrohealth_smart::resource::Access;
 use ferrohealth_smart::scope::Permission;
+use fhir_types::r4::operation_outcome::OperationOutcome;
+use fhirconnect::engine::outcome::Warning;
 use fhirconnect::operations::issues;
 use fhirconnect::resolve::program::binding::TemplateId;
 use http::HeaderMap;
@@ -293,6 +295,17 @@ async fn resend(
     answer(facade, program, &written, headers, StatusCode::OK).await
 }
 
+/// Returns the outcome that names the committed `version` and each of `losses`.
+pub(crate) fn committed(version: &ObjectVersionId, losses: &[Warning]) -> OperationOutcome {
+    let mut reported = outcome::outcome(&[Issue::information(IssueType::Informational)
+        .diagnosing(format!(
+            "the resource is committed as version {}",
+            version.value()
+        ))]);
+    reported.issue.extend(losses.iter().map(issues::of_warning));
+    reported
+}
+
 /// Answers one committed write, honouring `Prefer`.
 ///
 /// `return=OperationOutcome` asks for "an `OperationOutcome` resource containing
@@ -327,14 +340,7 @@ async fn answer(
     match media::Prefer::of(headers) {
         media::Prefer::Minimal => Ok(reply::minimal(status, &response_headers)),
         media::Prefer::Outcome => {
-            let mut reported = outcome::outcome(&[Issue::information(IssueType::Informational)
-                .diagnosing(format!(
-                    "the resource is committed as version {}",
-                    written.version.value()
-                ))]);
-            reported
-                .issue
-                .extend(written.losses.iter().map(issues::of_warning));
+            let reported = committed(&written.version, &written.losses);
             Ok(reply::built(status, &reported, &response_headers))
         }
         media::Prefer::Representation => {

@@ -178,7 +178,11 @@ so neither holds back the CDR's pruning. Any CDR may serve the same contract:
   inactive reader;
 - `POST {url}/admin/outbox/{reader}/ack?domain=<clinical|party>` with
   `{"last_seq": <n>}` answers `204` and moves that outbox's cursor, and `409`
-  when `n` lies below the cursor or above the last event.
+  when `n` lies below the cursor or above the last event;
+- a read answers `410` with `pruned_through` when the CDR removed events the
+  reader had not read, until the reader acknowledges that number. FerroEHR
+  answers so from 6.0.0-rc17 on ([when events were removed
+  unread](#when-events-were-removed-unread)).
 
 Each event carries the contribution, the EHR (`null` in the party outbox),
 the commit instant and one entry per changed versioned object (`vo_id`,
@@ -196,4 +200,77 @@ erasures. The reader names come from the CDR's own configuration
 (`[outbox] readers` on FerroEHR), and the `[cdr]` credentials need the scope
 the CDR names for the outbox routes (`__ferroehr.outbox` on FerroEHR). The
 CDR leaves out the events of an EHR under a restriction and serves them once
-the restriction is lifted, as long as the cursor has not passed them.
+the restriction is lifted; before 6.0.0-rc17, FerroEHR does so only as long as
+the cursor has not passed them.
+
+An event can arrive after the event of a later version of the same object,
+because FerroEHR serves a version it had withheld once the reader may read
+it. The OMOP load and the outbound FHIR lane always read the latest version
+from the CDR, so the order changes nothing for them. A subscriber of the
+[events lane](events.md) compares `sys_version`.
+
+### When events were removed unread
+
+The CDR keeps an event for a limited time (`[record.change_feed] retention`
+on FerroEHR, 42 days by default). A reader that was away for longer, or whose
+grant had ended, misses the events removed meanwhile, and the CDR says so with
+a `410`. FerroBRIDGE makes up for them by itself, in this order:
+
+1. **It reads the record.** Every composition version committed since the last
+   event the reader finished is read with the query of the
+   [AQL source](#the-aql-source-source--aql) and offered to the consumer. The
+   read starts a day before that event, so a commit that was slow is read
+   too. A reader that finished no event since the upgrade to this release has
+   no such instant, and the record is read whole.
+2. **It checks what the consumer holds.** A deletion leaves nothing for that
+   query to read, so FerroBRIDGE asks the CDR for each composition the OMOP
+   load or the outbound FHIR lane holds, and for each one it keeps a patient
+   number of. A deleted one is removed as its event would have done.
+3. **It tells the subscribers.** The events lane publishes that events were
+   [missed](events.md#missed-events).
+4. **It acknowledges `pruned_through`,** and the feed goes on.
+
+```mermaid
+sequenceDiagram
+    participant B as FerroBRIDGE (leader of the reader)
+    participant C as CDR
+    participant S as State store
+    B->>C: read the feed
+    C-->>B: 410, pruned_through 40
+    B->>S: open the gap
+    loop until nothing is left
+        B->>C: versions committed since (AQL)
+        B->>S: how far it came
+    end
+    B->>C: the compositions the consumer holds: still there?
+    B->>C: acknowledge 40
+    B->>S: close the gap
+```
+
+How far it came is kept in the state store, so a restart, or another replica
+that takes the reader over, goes on from there. A failure on the way leaves
+the gap open, and the step is tried again. A second `410` is made up for in
+the same way.
+
+**What you see.** While it makes up for a gap, the consumer's health indicator
+is `degraded` with a line such as `the CDR removed clinical events through seq
+40 before this reader read them; the record is read again from
+2026-11-01T10:00:00Z`. The log has the same line. Once the gap is closed, the
+indicator is `up`, and the line stays the consumer's last failure on the Events
+page and in `GET /operator/events` until another failure or a restart.
+
+**What you may have to decide.** The CDR answers `404` for a record that was
+erased and for one your client may not read, so FerroBRIDGE cannot tell which
+it is. It parks such a record in the
+[dead-letter store](#poisoned-events-and-the-dead-letter-store), and the
+failures queue shows it. **Retry** when it was erased: what FerroBRIDGE holds
+of it is then removed. **Discard** when it is restricted: it stays. FerroEHR's
+EHR existence check (`GET {url}/admin/ehr-existence`), which your privacy
+function may call, says which of the two holds.
+
+Two things cannot be made up for from here. A change of an `EHR_STATUS`, a
+folder or a demographic object is not read again; only the events lane
+passes those on, and it tells its subscribers that they may have missed one. A
+version under a restriction is not in the answer to the query either, and
+FerroEHR does not serve it later when its event was removed unread. To avoid
+both, keep the retention longer than the longest time the bridge may be down.

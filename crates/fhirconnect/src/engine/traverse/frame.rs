@@ -181,7 +181,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
     /// Refuses a run in which one entry of a list lost a value to another.
     ///
-    /// A party has no outcome that names what it lost, so its run refuses.
+    /// A party is the record of a person, so its run refuses such a list.
     ///
     /// # Errors
     ///

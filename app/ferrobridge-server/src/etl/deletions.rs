@@ -184,21 +184,20 @@ pub fn existence_query(ids: &[&HierObjectId]) -> AdhocQueryExecute {
     }
 }
 
-/// Returns the versioned object ids of `candidates` the CDR still holds a
+/// Returns the versioned object ids of `candidates` the CDR still answers a
 /// composition for at its latest version.
 ///
 /// # Errors
 ///
 /// Returns [`QueryPageError`] when the CDR refuses the query or does not
 /// answer it.
-async fn present(
+pub(crate) async fn present(
     cdr: &CdrClient,
-    candidates: &[Committed],
+    candidates: &[&HierObjectId],
 ) -> Result<BTreeSet<String>, QueryPageError> {
     let mut found = BTreeSet::new();
-    for chunk in candidates.chunks(EXISTENCE_BATCH) {
-        let ids: Vec<&HierObjectId> = chunk.iter().map(Committed::versioned_object_uid).collect();
-        let rows = cdr.query_aql_result(&existence_query(&ids)).await?;
+    for ids in candidates.chunks(EXISTENCE_BATCH) {
+        let rows = cdr.query_aql_result(&existence_query(ids)).await?;
         // NOTE: no specification governs this: our own design; a row that names no id
         // proves nothing extant, so its composition is read like any unanswered one.
         found.extend(
@@ -245,7 +244,11 @@ pub(super) async fn sweep(
                     .contains(committed.versioned_object_uid().value())
             })
             .collect();
-        let found = present(cdr, &candidates)
+        let ids: Vec<&HierObjectId> = candidates
+            .iter()
+            .map(Committed::versioned_object_uid)
+            .collect();
+        let found = present(cdr, &ids)
             .await
             .map_err(|source| RunError::Presence(Box::new(source)))?;
         report.deletions.checked = report

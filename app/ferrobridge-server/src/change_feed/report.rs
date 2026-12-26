@@ -12,6 +12,7 @@
 
 use ferrobridge_operator_api::events as document;
 
+use crate::change_feed::Domain;
 use crate::change_feed::Position;
 use crate::change_feed::ReaderName;
 use crate::change_feed::Source;
@@ -141,7 +142,7 @@ impl Report {
             state: match status.state {
                 State::Starting => document::State::Starting,
                 State::Standby => document::State::Standby,
-                State::Following => document::State::Following,
+                State::Following | State::MakingUp(_) => document::State::Following,
                 State::Stalled(_) => document::State::Stalled,
                 State::SwitchedOff => document::State::SwitchedOff,
             },
@@ -203,6 +204,11 @@ fn position(position: &Position) -> document::Position {
         Position::Outbox { domain, seq } => document::Position {
             stream: domain.as_str().to_owned(),
             at: seq.to_string(),
+            versions_at_instant: None,
+        },
+        Position::Unanswered { through, .. } => document::Position {
+            stream: String::from(Domain::Clinical.as_str()),
+            at: through.to_string(),
             versions_at_instant: None,
         },
         Position::Committed(committed) => document::Position {
