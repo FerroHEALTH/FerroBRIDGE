@@ -19,6 +19,7 @@ mod party;
 mod record;
 mod reference_identifier;
 mod sectioned;
+mod shipped_laboratory;
 mod two_roots;
 mod wire;
 

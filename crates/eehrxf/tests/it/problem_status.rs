@@ -328,6 +328,41 @@ fn element(node: &str, value: &Value) -> Value {
     })
 }
 
+/// Returns `problem` with a structured body site, the wrist, on `side`, one of
+/// the archetype's codes with its words (`anatomical_location.v1` `at0002`).
+pub(crate) fn on_the_wrist(
+    mut problem: Value,
+    (code, side): (&str, &str),
+) -> Result<Value, &'static str> {
+    problem["data"]["items"]
+        .as_array_mut()
+        .ok_or("the items")?
+        .push(json!({
+            "_type": "CLUSTER", "name": { "_type": "DV_TEXT", "value": "Structured body site" },
+            "archetype_node_id": "openEHR-EHR-CLUSTER.anatomical_location.v1",
+            "archetype_details": {
+                "_type": "ARCHETYPED",
+                "archetype_id": {
+                    "_type": "ARCHETYPE_ID",
+                    "value": "openEHR-EHR-CLUSTER.anatomical_location.v1"
+                },
+                "rm_version": "1.1.0"
+            },
+            "items": [
+                element("at0001", &json!({ "_type": "DV_TEXT", "value": "Wrist" })),
+                element("at0002", &local(code, side))
+            ]
+        }));
+    Ok(problem)
+}
+
+/// The sides of the body a structured site names.
+pub(crate) const SIDES: [(&str, &str); 3] = [
+    ("at0003", "Left"),
+    ("at0004", "Right"),
+    ("at0083", "Right and left"),
+];
+
 impl Case {
     /// Returns `problem`, a `problem_diagnosis.v1`, with what the case records.
     pub(crate) fn recorded(&self, mut problem: Value) -> Result<Value, &'static str> {

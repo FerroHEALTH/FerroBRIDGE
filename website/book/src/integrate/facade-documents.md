@@ -161,6 +161,10 @@ from the latest information the CDR holds. Name the patient in one of two ways:
   the eHealth Network Guidelines on Patient Summary is asked of the
   terminology server's `ConceptMap/$translate`, and every `equivalent` or
   `equal` match is added beside the recorded code.
+- A code system the record keeps under a short name, such as an openEHR
+  terminology id, goes out by the address the terminology server registers for
+  that name (`NamingSystem` search). SNOMED CT, LOINC and ICD-10 need no server.
+  A name nobody registers stays as recorded, and the section's narrative says so.
 - The project feeds the problems, the allergies and intolerances, the
   medication summary, the history of procedures, the medical devices and the
   immunisations, which covers every section either form requires.
@@ -268,6 +272,14 @@ remission": an illness that came back after a remission is a current one. The da
 leaves as `abatementDateTime` beside `inactive`, `resolved` or `remission` alone
 (FHIR R4 `Condition`, `con-4`). openEHR and FHIR leave the order open, so it is
 FerroBRIDGE's own.
+
+**The side of a body site.** When the record holds the site of a problem in parts,
+`Condition.bodySite` tells every part in its `text`, the side first after the
+name: "Wrist, Left". A `coding` beside it is the code of the site alone, so read
+the text. A `bodySite` a client sends is stored as one simple site, since it does
+not say which of its words is the side. The variant, the cause and the clinical
+description of a diagnosis have no place in the `Condition`; the summary and the
+discharge report name them as left out.
 
 A create of these resources through the set is checked value by value against
 the reference CDR. These are not kept yet:
