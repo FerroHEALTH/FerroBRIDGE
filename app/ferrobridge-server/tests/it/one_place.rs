@@ -268,16 +268,6 @@ const KNOWN: &[&str] = &[
     "ferrobridge_hl7v2_laboratory.context: orderNumbers.filler takes DiagnosticReport.identifier into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/protocol[at0004]/items[at0094]/items[at0063] (one is chosen by a condition)",
     "ferrobridge_hl7v2_laboratory.context: orderNumbers.placer takes DiagnosticReport.identifier into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/protocol[at0004]/items[at0094]/items[at0062] (one is chosen by a condition)",
     "ferrobridge_hl7v2_visit.context: place takes Encounter.location into /context/location",
-    // Names of a person, which #3251 keeps.
-    "ferrobridge_ehds_health_professional.context: name.familyName takes Practitioner.name into /identities[id4]/details[id5]/items[id8]/value",
-    "ferrobridge_ehds_health_professional.context: name.fullName takes Practitioner.name into /identities[id4]/details[id5]/items[id6]/value",
-    "ferrobridge_ehds_health_professional.context: name.givenName takes Practitioner.name.given into /identities[id4]/details[id5]/items[id7]/value",
-    "ferrobridge_ehds_patient.context: name.familyName takes Patient.name into /identities[id6]/details[id7]/items[id10]/value",
-    "ferrobridge_ehds_patient.context: name.fullName takes Patient.name into /identities[id6]/details[id7]/items[id8]/value",
-    "ferrobridge_ehds_patient.context: name.givenName takes Patient.name.given into /identities[id6]/details[id7]/items[id9]/value",
-    "ferrobridge_ehds_related_person.context: name.familyName takes RelatedPerson.name into /identities[id5]/details[id6]/items[id9]/value",
-    "ferrobridge_ehds_related_person.context: name.fullName takes RelatedPerson.name into /identities[id5]/details[id6]/items[id7]/value",
-    "ferrobridge_ehds_related_person.context: name.givenName takes RelatedPerson.name.given into /identities[id5]/details[id6]/items[id8]/value",
     // Several of what the record holds one of, such as a composer, a time or a condition of the
     // specimen: refused.
     "ferrobridge_ehds_device_use.context: details.device.deviceName.name takes Device.deviceName into /content[openEHR-EHR-SECTION.adhoc.v1,'Medical devices']/items[openEHR-EHR-EVALUATION.device_summary.v0]/data[at0001]/items[at0022]/items[at0007]/value",
