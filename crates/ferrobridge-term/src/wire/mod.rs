@@ -378,6 +378,18 @@ pub(crate) fn systems(
     dispatch!(version, systems(body, kind, value))
 }
 
+/// Returns the unique ids other than a `uri` of every `NamingSystem` of `kind`
+/// the `searchset` `body` carries under the unique id `value`.
+#[cfg(feature = "client")]
+pub(crate) fn names(
+    version: WireVersion,
+    body: &str,
+    kind: &str,
+    value: &str,
+) -> Result<Vec<String>, BodyError> {
+    dispatch!(version, names(body, kind, value))
+}
+
 /// Returns the page of value sets the `searchset` `body` answered at `url`
 /// carries.
 #[cfg(feature = "client")]

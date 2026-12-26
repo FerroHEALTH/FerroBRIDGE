@@ -273,13 +273,26 @@ leaves as `abatementDateTime` beside `inactive`, `resolved` or `remission` alone
 (FHIR R4 `Condition`, `con-4`). openEHR and FHIR leave the order open, so it is
 FerroBRIDGE's own.
 
-**The side of a body site.** When the record holds the site of a problem in parts,
-`Condition.bodySite` tells every part in its `text`, the side first after the
-name: "Wrist, Left". A `coding` beside it is the code of the site alone, so read
-the text. A `bodySite` a client sends is stored as one simple site, since it does
-not say which of its words is the side. The variant, the cause and the clinical
+**The side of a body site.** When the record holds the site of a problem, a
+procedure or a device in parts, `bodySite` tells every part in its `text`, the
+side first after the name: "Wrist, Left". A `coding` beside it is the code of the
+site alone, so read the text. A `bodySite` a client sends is stored as one simple
+site, since it does not say which of its words is the side. A `Condition` and a
+`Procedure` have a list, and the sites with parts stand first in it. A
+`DeviceUseStatement` has one `bodySite`, so its text names every site the record
+holds, "Left hip; Hip" or "Hip, Left; Hip, Right", and more than one has no
+`coding`. The variant, the cause and the clinical
 description of a diagnosis have no place in the `Condition`; the summary and the
 discharge report name them as left out.
+
+**A `BodyStructure`** tells the same parts apart, in the extension
+`includedStructure` of `bodyStructure-eu-core`: the site is its `structure`, the
+side its `laterality` (SNOMED CT left, right, or right and left), the specific
+site and the aspect each a `qualifier`, and the anatomical line a
+`landmarkDescription`. The side is read from its code when a client sends one; a
+`qualifier` and a landmark are not stored. A `BodyStructure` with more than one
+`includedStructure` is refused: the record holds one site there, and the side of
+one would stand beside the name of another.
 
 A create of these resources through the set is checked value by value against
 the reference CDR. These are not kept yet:

@@ -535,6 +535,10 @@ pub const EPS: Project = Project {
             "eps",
             "ferrobridge_adverse_reaction_risk.v2.AllergyIntolerance.yml"
         ),
+        shipped!(
+            "eps",
+            "ferrobridge_adverse_reaction_event.v1.AllergyIntolerance.yml"
+        ),
         shipped!("eps", "ferrobridge_eu_eps_procedures.context.yml"),
         shipped!("eps", "ferrobridge_eu_eps_procedures_section.yml"),
         shipped!("eps", "ferrobridge_procedure.v1.Procedure.yml"),
@@ -699,8 +703,25 @@ pub const TEST_REPORT: Project = Project {
         shipped!("test-report", "ferrobridge_ecg_report.context.yml"),
         shipped!("test-report", "ferrobridge_ecg_result.v1.yml"),
     ],
-    accounted: &[],
-    followed: &[],
+    // NOTE: no specification governs this: our own design; the elements that say what was found, by whom
+    // and how sure it is, so a reader of the composition learns of each one it does not hold.
+    accounted: &[
+        "DiagnosticReport.modifierExtension",
+        "DiagnosticReport.basedOn",
+        "DiagnosticReport.status",
+        "DiagnosticReport.encounter",
+        "DiagnosticReport.issued",
+        "DiagnosticReport.performer",
+        "DiagnosticReport.resultsInterpreter",
+        "DiagnosticReport.specimen",
+        "DiagnosticReport.result",
+        "DiagnosticReport.imagingStudy",
+        "DiagnosticReport.media",
+        "DiagnosticReport.conclusion",
+        "DiagnosticReport.conclusionCode",
+        "DiagnosticReport.presentedForm",
+    ],
+    followed: &["DiagnosticReport.result"],
     left_out: &[],
     slices: &[],
     parents: &[],
@@ -787,6 +808,10 @@ pub const ANNEX_X: Project = Project {
         shipped!(
             "annex-x",
             "ferrobridge_adverse_reaction_risk.v2.AllergyIntolerance.yml"
+        ),
+        shipped!(
+            "annex-x",
+            "ferrobridge_adverse_reaction_event.v1.AllergyIntolerance.yml"
         ),
         shipped!("annex-x", "ferrobridge_ehds_condition.context.yml"),
         shipped!("annex-x", "ferrobridge_problem_diagnosis.v1.Condition.yml"),

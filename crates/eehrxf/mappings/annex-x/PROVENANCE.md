@@ -3,7 +3,7 @@
 
 # Provenance of the Annex X project
 
-Ten mapping files of this project are copies of files of the
+Eleven mapping files of this project are copies of files of the
 FHIRconnect mapping library, and keep its licence. Every other file here is
 FerroBRIDGE's own design under the Business Source License 1.1.
 
@@ -17,6 +17,7 @@ FerroBRIDGE's own design under the Business Source License 1.1.
 
 | File | Derived from | Licence |
 |---|---|---|
+| `ferrobridge_adverse_reaction_event.v1.AllergyIntolerance.yml` | `model/cluster/org.openehr/adverse_reaction_event.v1.yml` | Apache-2.0 |
 | `ferrobridge_adverse_reaction_risk.v2.AllergyIntolerance.yml` | `model/evaluation/org.openehr/adverse_reaction_risk.v2.yml` | Apache-2.0 |
 | `ferrobridge_laboratory_test_analyte.v1.yml` | `model/cluster/org.openehr/laboratory_test_analyte.v1.yml` | Apache-2.0 |
 | `ferrobridge_laboratory_test_result.v1.yml` | `model/observation/org.openehr/laboratory_test_result.v1.yml` and `projects/org.highmed/KDS/laborbericht/KDS_laborbericht.yml` | Apache-2.0 |

@@ -16,7 +16,6 @@ use fhir_types::schema::ValueKind;
 use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::absent::absent_element;
 use crate::engine::condition;
-use crate::engine::condition::Verdict;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
 use crate::engine::outcome::SkipReason;
@@ -27,7 +26,6 @@ use crate::engine::rm::carried::Carried;
 use crate::model::ast::keyword::Direction;
 use crate::resolve::program::manual::Manual;
 use crate::resolve::program::mapping::Mapping;
-use crate::resolve::program::target::Attachment;
 use crate::resolve::program::target::FhirTarget;
 use crate::resolve::program::target::OpenehrTarget;
 use crate::resolve::program::target::Target;
@@ -151,10 +149,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
     /// Returns whether the input-side conditions admit a manual entry.
     ///
-    /// Going out of openEHR the entry's `openehrCondition` is evaluated at the
-    /// instance the mapping bound, the rule a mapping's own condition follows
-    /// (`basics/Conditions.adoc`, "conditions are always applied on the input
-    /// data").
+    /// Either condition is evaluated at the instance the mapping bound, the
+    /// rule a mapping's own condition follows (`basics/Conditions.adoc`,
+    /// "conditions are always applied on the input data").
     fn manual_admits(
         &self,
         mapping: &Mapping,
@@ -169,20 +166,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             return Ok(true);
         };
         match self.direction {
-            Direction::FhirToOpenehr => {
-                // NOTE: Conditions.adoc §targetRoot: a condition on the element the mapping is
-                // bound to is about that entry, so the use of one name says nothing of another.
-                let attached = gate.attachment() == Attachment::Element;
-                condition::evaluate(self.table, self.condition_document(gate), gate, attached)
-                    .map(|verdict| match verdict {
-                        Verdict::Gate(passed) => passed,
-                        Verdict::Filter(admitted) => admitted.contains(&binding.fhir),
-                    })
-                    .map_err(|source| EngineError::Condition {
-                        mapping: String::from(mapping.name()),
-                        source: Box::new(source),
-                    })
-            }
+            Direction::FhirToOpenehr => self.fhir_holds(mapping.name(), gate, binding),
             Direction::OpenehrToFhir => {
                 // NOTE: manual.adoc: an entry's fixed FHIR values stand for the code its
                 // `openehrCondition` matched, so the element it read is carried when it holds.

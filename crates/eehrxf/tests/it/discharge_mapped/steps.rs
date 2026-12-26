@@ -15,6 +15,7 @@ use fhirconnect::engine::context::CallContext;
 use super::{
     composition_of, mapping, of_type, only, procedure, reference, section_entries, settings,
 };
+use crate::problem_status::{SIDES, wrist};
 use crate::procedure_steps::{STEPS, at_step, item, without_step};
 
 #[test]
@@ -93,5 +94,34 @@ fn a_stopped_operation_keeps_its_reasons_and_its_times_apart() -> Result<(), Box
         "2026-10-15T08:00:00Z",
         procedure["performedPeriod"]["start"]
     );
+    Ok(())
+}
+
+#[test]
+fn an_operation_of_the_report_keeps_the_side_of_its_body_site() -> Result<(), Box<dyn Error>> {
+    let mapping = mapping()?;
+    for side in SIDES {
+        let operation = at_step(
+            &procedure(),
+            ("at0043", "532", "Procedure completed"),
+            &[wrist(side)],
+        )?;
+        let run = mapping.to_fhir_with(
+            &composition_of(&[("Significant procedures", &[operation.to_string()])]),
+            &settings(),
+            CallContext::new().with_patient(reference("Patient/synthetic-patient")),
+        )?;
+        let procedure = only(run.bundle(), "Procedure")?;
+        let told: Vec<&str> = procedure["bodySite"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|site| site["text"].as_str())
+            .collect();
+        assert!(
+            told.contains(&format!("Wrist, {}", side.1).as_str()),
+            "{procedure}"
+        );
+    }
     Ok(())
 }
