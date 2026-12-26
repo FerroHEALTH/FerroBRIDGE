@@ -217,7 +217,13 @@ fn composition_row(index: usize) -> serde_json::Value {
     let uid = COMPOSITIONS_UIDS[index];
     let composition: serde_json::Value =
         serde_json::from_str(MINIMAL_EVALUATION_COMPOSITION).expect("the fixture parses");
-    json!([EHR, uid, format!("{uid}::ferrobridge.test::1"), composition])
+    json!([
+        EHR,
+        uid,
+        format!("{uid}::ferrobridge.test::1"),
+        composition,
+        "532"
+    ])
 }
 
 /// Starts PostgreSQL with the CDM and bridge schemas, and a CDR stub
@@ -231,14 +237,16 @@ async fn harness() -> Result<Harness, Box<dyn Error>> {
                 "encounter-1",
                 "2026-06-14T09:00:00+02:00",
                 "2026-06-14T10:00:00+02:00",
-                "visit-1::synthetic.cdr::1"
+                "visit-1::synthetic.cdr::1",
+                "532"
             ]),
             json!([
                 EHR,
                 "encounter-1",
                 "2026-06-13T08:00:00+02:00",
                 "2026-06-16T12:00:00+02:00",
-                "visit-2::synthetic.cdr::1"
+                "visit-2::synthetic.cdr::1",
+                "532"
             ]),
         ],
     )

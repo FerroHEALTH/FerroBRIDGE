@@ -6,10 +6,12 @@
 //! delivers the resources to a configured FHIR endpoint.
 //!
 //! An event names the compositions a contribution changed. For each one the
-//! lane reads the latest version over ITS-REST 1.1.0 `composition_get` and
+//! lane reads the version that is given out ([`crate::cdr::drafts`]) and
 //! maps it as the facade's read does (`facade::emit`),
 //! each resource carrying its `id`, `meta.versionId` and `meta.source`. A
-//! `204` (a deletion) and an erasure retract every resource the composition
+//! draft with no finished version below it sends nothing: its event waits for
+//! the version its author finishes. A deletion, such a draft and an erasure
+//! retract every resource the composition
 //! was last delivered as, and an update retracts the ones its new version no
 //! longer maps to, from the record [`delivered`] keeps. The event's resources
 //! travel as one `transaction` Bundle ([`sink`]): a `PUT` per resource and a
@@ -32,12 +34,11 @@ use fhir_types::codec::Object;
 use fhir_types::codec::Value;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
-use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
-use openehr_its::rest::generated::ehr::client::CompositionGetOutcome;
-use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::cdr::CdrClient;
-use crate::cdr::error::CdrError;
+use crate::cdr::drafts::DraftError;
+use crate::cdr::drafts::Finished;
+use crate::cdr::held::Stored;
 use crate::cdr::ids::EhrId;
 use crate::change_feed::Event;
 use crate::change_feed::Ledger;
@@ -73,15 +74,9 @@ pub struct Settings {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum OutboundError {
-    /// The CDR did not answer the composition read.
+    /// The version to send could not be read.
     #[error("the CDR did not answer the composition read")]
-    Cdr(#[source] CdrError),
-    /// The composition answer is no canonical composition.
-    #[error("the CDR's composition answer is no canonical composition")]
-    Body(#[source] openehr_its::json::JsonParseError),
-    /// The composition answer names no version in its `ETag`.
-    #[error("the CDR's composition answer names no version")]
-    NoVersion,
+    Version(#[source] DraftError),
     /// The event names an identifier that is no openEHR identifier.
     #[error("the {what} `{value}` is no openEHR identifier")]
     Identifier {
@@ -136,14 +131,13 @@ pub enum OutboundError {
 /// transient.
 fn failure(error: OutboundError) -> ConsumerError {
     let transient = match &error {
-        OutboundError::Cdr(_) | OutboundError::Delivered(_) | OutboundError::Identity(_) => true,
+        OutboundError::Version(unread) => unread.is_transient(),
+        OutboundError::Delivered(_) | OutboundError::Identity(_) => true,
         OutboundError::Sink(sink) => sink.is_transient(),
         OutboundError::Mapping { status, .. } => {
             status.is_server_error() && *status != StatusCode::INTERNAL_SERVER_ERROR
         }
         OutboundError::Encode(_)
-        | OutboundError::Body(_)
-        | OutboundError::NoVersion
         | OutboundError::Identifier { .. }
         | OutboundError::NoSubject { .. }
         | OutboundError::Kept { .. } => false,
@@ -210,42 +204,28 @@ impl Outbound {
         self
     }
 
-    /// Adds what the latest version of the composition `container` of `ehr`
-    /// delivers to `delivery`.
+    /// Adds what the composition `container` of `ehr` delivers to `delivery`.
     async fn composition(
         &self,
         delivery: &mut Delivery,
         ehr: &EhrId,
         container: &HierObjectId,
     ) -> Result<(), OutboundError> {
-        let answered = self
-            .cdr
-            .composition(ehr, &UidBasedId::HierObjectId(container.clone()), None)
-            .await
-            .map_err(OutboundError::Cdr)?;
-        let headers = match answered.outcome {
-            CompositionGetOutcome::Ok { headers, .. } => headers,
-            CompositionGetOutcome::NoContent => {
+        let finished = self.cdr.finished_version(NAME, ehr, container).await;
+        let stored = match finished.map_err(OutboundError::Version)? {
+            Finished::Version(stored) => stored,
+            Finished::Nothing => {
                 return self
                     .retract(delivery, ehr.as_str(), container.value())
                     .await;
             }
-            CompositionGetOutcome::NotFound { .. } => {
-                tracing::debug!(
-                    lane = NAME,
-                    composition = container.value(),
-                    "the CDR knows no such composition; nothing is emitted for it"
-                );
-                return Ok(());
-            }
+            Finished::Unknown => return Ok(()),
         };
-        let version =
-            crate::cdr::optional_version_from_etag("composition_get", headers.etag.as_deref())
-                .map_err(OutboundError::Cdr)?
-                .ok_or(OutboundError::NoVersion)?;
-        let composition: Composition =
-            openehr_its::json::from_canonical_json(&answered.upstream.body())
-                .map_err(OutboundError::Body)?;
+        let Stored {
+            uid: version,
+            composition,
+            ..
+        } = *stored;
         // NOTE: no specification governs this: our own design; a resource of an EHR no subject
         // is bound to could not be attributed to its patient at the endpoint, so none is sent.
         if self

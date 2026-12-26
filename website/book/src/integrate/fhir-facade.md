@@ -319,6 +319,89 @@ To find an entry that is no longer in the latest version of its composition, wri
 FHIRconnect 1.0.0 does not mention the subject of an entry, so what each way out
 answers is FerroBRIDGE's own design.
 
+## When the record holds more
+
+A record can hold what a resource has no place for. The resource then has the tag
+`SUBSETTED` (system `http://terminology.hl7.org/CodeSystem/v3-ObservationValue`) in
+`meta.tag`. FHIR R4 defines the tag for a resource "that only contains a subset of
+the data" (`http.html` §3.1.0.2). A resource without it carries everything its entry
+holds.
+
+To see what is missing, read the extensions of the tag:
+
+| Extension | What it says |
+|---|---|
+| `https://ferrobridge.eu/fhir/StructureDefinition/not-carried` | the openEHR path of one element the resource does not carry, never its value |
+| `https://ferrobridge.eu/fhir/StructureDefinition/later-draft` | an unfinished version stands above the one you read |
+
+To read the value itself, ask the openEHR server for the version in `meta.source`.
+A search also has an `OperationOutcome` entry that counts the tagged resources of
+the page.
+
+A status in words is no code, and it is written out all the same. "Refuted" in words
+stands in `verificationStatus.text`. Where FHIR takes a code or a date alone, as for
+`criticality` and `lastOccurrence`, the element has a data-absent-reason, the words
+stand in the extension
+`https://ferrobridge.eu/fhir/StructureDefinition/recorded-value`, and a `note` quotes
+them. No specification governs these forms: our own design.
+
+## Drafts
+
+A clinician can save a composition before it is finished. openEHR marks such a
+version `incomplete`, and it may lack fields that are mandatory in a finished one
+(RM 1.1.0 Common, Version Lifecycle). A version marked `abandoned` is a draft that
+was given up. No draft leaves the bridge as a finished document.
+
+**The last finished version is what you get.** While a draft stands over it, every
+way out gives the finished version below. If that version was deleted before the
+draft began, nothing from before the deletion comes back.
+
+**An `abandoned` draft with no finished version goes out as nothing.** Nobody will
+finish it, so a read answers `404` with the reason.
+
+A composition whose author is still writing its first version goes out like this:
+
+| Way out | What you get |
+|---|---|
+| read and vread of a `Composition`, a `DiagnosticReport` or an `Observation` | the resource with the status `preliminary` |
+| read and vread of a `CarePlan`, a `MedicationRequest` or a `ServiceRequest` | the resource with the status `draft` |
+| read and vread of any other type | `404` with the issue code `suppressed` and the reason |
+| search | the same types with the same status; the others are left out, and an `OperationOutcome` entry says how many compositions were drafts |
+| `Composition/$document` | the document, its Composition with the status `preliminary` |
+| `Patient/$summary` | the entry is not listed, and its section says how many entries are in a draft |
+| `DocumentReference` and `List` | the document is left out and counted in a warning |
+| the OMOP load | nothing is loaded, and the report counts the draft under `left_out` |
+| an outgoing event | nothing is sent until the author finishes the version |
+
+**Nothing changes a composition while a draft is on top.** The bridge commits
+finished versions, so a change would finish the draft in its author's place. An
+update, a transaction with one and a withdrawal answer `409`. An HL7 v2 message
+that changes or cancels a stored composition is answered `AE`, and it stands under
+Failures with the reason `draft-open`. A composition in the wrong record is not
+moved while its draft is open.
+
+To let changes through again, do one of these in the application that wrote the
+draft:
+
+- Finish the draft: store it as a `complete` version.
+- Store the content of the last finished version again as a `complete` version. An
+  `abandoned` draft needs a step in between, because openEHR has no way from
+  `abandoned` to `complete`: store that content as `incomplete` first, and then as
+  `complete`.
+
+Do not delete the draft to get past it. openEHR cannot delete one version: a
+deletion takes the whole composition out of the record, the finished version with
+it, and no reader gets that version any more.
+
+A read asks the CDR once: the version carries its state and its commit time. A
+search asks one more query for each search declaration of the type, which names
+the drafts within the patients it searches. Without it, a draft from which the
+searched code was removed would hide the finished entry. A search that meets more
+than 500 drafts says so; name a patient to have each one looked at.
+
+An `inactive` version was finished once and is no draft, so it goes out as it is.
+Which version each way out gives is FerroBRIDGE's own design.
+
 ## Provenance
 
 Every composition the facade commits carries a `FEEDER_AUDIT`, which is the

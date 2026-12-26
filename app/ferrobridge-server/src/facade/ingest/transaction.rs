@@ -10,7 +10,6 @@ use fhir_types::codec::Value;
 use fhirconnect::engine::subject::SubjectIdentifier;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
-use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
 use openehr_its::rest::generated::common::UpdateVersion;
 use openehr_its::rest::generated::ehr::NewContribution;
 use openehr_its::rest::generated::ehr::Versionable;
@@ -564,16 +563,7 @@ impl Ingest<'_> {
                         .at(entry.full_url.clone()),
                 ));
             }
-            let (latest, standing) = self
-                .read(ehr_id, &UidBasedId::HierObjectId(container.clone()))
-                .await?;
-            let latest = latest.ok_or_else(|| {
-                Refused::new(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Issue::error(IssueType::Exception)
-                        .diagnosing("the CDR answered a composition with no ETag"),
-                )
-            })?;
+            let (latest, standing) = self.latest(ehr_id, &container).await?;
             let revision = Revision {
                 ehr_id,
                 container: &container,

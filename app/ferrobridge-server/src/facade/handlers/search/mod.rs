@@ -19,6 +19,7 @@
     reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
 )]
 
+mod drafts;
 mod entry;
 pub(crate) mod form;
 pub(crate) mod identifier;
@@ -55,6 +56,7 @@ use crate::facade::handlers::search::rows::matched;
 use crate::facade::handlers::search::total::Accuracy;
 use crate::facade::handlers::search::total::count_all;
 use crate::facade::handlers::search::total::total_of;
+use crate::facade::handlers::subset;
 use crate::facade::handlers::write;
 use crate::facade::media;
 use crate::facade::orders::Orders;
@@ -171,8 +173,10 @@ pub(crate) async fn search(
     let start = start_of(
         &criteria,
         &fingerprint,
+        // One plan for each declaration, and one for the versions it reads by name.
         declarations
             .len()
+            .saturating_mul(2)
             .saturating_add(usize::from(lead.is_some())),
     )?;
     let client = facade.client_for(headers, access).await?;
@@ -194,6 +198,7 @@ pub(crate) async fn search(
         &session,
     )
     .await?;
+    let (plans, met) = drafts::beside_drafts(&client, plans).await?;
     let limits = facade.search_limits();
     let page_size = criteria
         .count
@@ -214,7 +219,7 @@ pub(crate) async fn search(
         (&criteria, &names),
         (page_size, &fingerprint),
         answered,
-        patients.caveat(),
+        (patients.caveat(), met.issues(resource_type)),
     )
 }
 
@@ -229,7 +234,7 @@ fn page_reply(
     (criteria, names): (&Criteria, &Names),
     (page_size, fingerprint): (u32, &str),
     (page, total): (Page, Option<u64>),
-    caveat: Option<&'static str>,
+    (caveat, drafts): (Option<&'static str>, Vec<Issue>),
 ) -> Result<Response, Refusal> {
     let Page {
         matches,
@@ -242,6 +247,15 @@ fn page_reply(
     outcome.extend(caveat.map(|caveat| Issue::warning(IssueType::Incomplete).diagnosing(caveat)));
     outcome.extend(names.issues());
     outcome.extend(issues::not_admitted_issue(resource_type, not_admitted));
+    let subsetted = matches
+        .iter()
+        .filter(|found| subset::is_marked(&found.resource))
+        .count();
+    outcome.extend(issues::subsetted_issue(subsetted));
+    // NOTE: R4 search.html §3.1.1.5.3: a count alone answers a Bundle.total and no entries.
+    if !criteria.summary_count && page_size > 0 {
+        outcome.extend(drafts);
+    }
     let self_cursor = criteria.cursor.as_deref();
     let envelope = bundle::Envelope {
         id: &uuid::Uuid::new_v4().to_string(),
@@ -335,6 +349,7 @@ async fn answer(
 }
 
 /// One declaration with the query the request makes of it.
+#[derive(Clone)]
 struct Plan<'a> {
     /// The declaration.
     declared: &'a Declared,
@@ -347,6 +362,11 @@ struct Plan<'a> {
     named: Vec<BTreeSet<String>>,
     /// The conditions, or `None` when it can match nothing.
     conditions: Option<Conditions>,
+    /// The conditions before any criterion on the content, or `None` when it
+    /// can match nothing.
+    scope: Option<Conditions>,
+    /// The versions among those it reads that are drafts, by uid.
+    unfinished: BTreeSet<String>,
     /// The `ORDER BY`.
     order: Vec<OrderKey>,
     /// The `_include`s of the request.
@@ -396,7 +416,12 @@ async fn plans_of<'a>(
         let templates = held.get(mapped).map_or(&[][..], Vec::as_slice);
         let conditions = plan::conditions((declared, templates), criteria, resolved, names)
             .map_err(|error| reply::refusal(StatusCode::BAD_REQUEST, error.issue()))?;
+        let scope = conditions
+            .as_ref()
+            .and_then(|_| plan::scope((declared, templates), resolved));
         plans.push(Plan {
+            scope,
+            unfinished: BTreeSet::new(),
             declared,
             program: program_of(facade, declared)?,
             conditions,
@@ -883,17 +908,20 @@ pub(crate) async fn every_row(
 ) -> Result<Vec<ResultSetRow>, Refusal> {
     futures_util::TryStreamExt::try_collect(client.query_aql_keyset_rows(request, keyset, page))
         .await
-        .map_err(|error| match error {
-            KeysetError::Page(QueryPageError::Refused(upstream)) => {
-                write::refuse(&status::of_query_refusal(&upstream))
-            }
-            KeysetError::Page(QueryPageError::Call(error)) => {
-                write::refuse(&status::of_client_error(&error))
-            }
-            unpageable @ KeysetError::Unpageable { .. } => {
-                malformed_answer(&unpageable.to_string())
-            }
-        })
+        .map_err(keyset_refusal)
+}
+
+/// Returns the refusal the status table gives a query read page by page.
+pub(crate) fn keyset_refusal(error: KeysetError) -> Refusal {
+    match error {
+        KeysetError::Page(QueryPageError::Refused(upstream)) => {
+            write::refuse(&status::of_query_refusal(&upstream))
+        }
+        KeysetError::Page(QueryPageError::Call(error)) => {
+            write::refuse(&status::of_client_error(&error))
+        }
+        unpageable @ KeysetError::Unpageable { .. } => malformed_answer(&unpageable.to_string()),
+    }
 }
 
 /// Returns, for each `_id` occurrence of `criteria`, the logical ids it

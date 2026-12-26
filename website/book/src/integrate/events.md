@@ -35,6 +35,12 @@ The message carries identifiers and provenance, never clinical content. A
 consumer that needs the content reads it from the CDR's REST API with its own
 credentials, for example `GET /ehr/{ehr_id}/composition/{vo_id}`.
 
+A message says that a version was committed, and a [draft](fhir-facade.md#drafts)
+is a version too. A consumer that must not act on a draft reads
+`lifecycle_state` from
+`GET /ehr/{ehr_id}/versioned_composition/{vo_id}/version`, or reads the resource
+through the facade, which gives the finished version.
+
 ## Routing keys and queues
 
 Every message is published under a three-word routing key:

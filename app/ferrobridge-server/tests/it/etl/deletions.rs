@@ -223,6 +223,111 @@ async fn loaded_then_third_missing() -> Result<Harness, Box<dyn Error>> {
     Ok(harness)
 }
 
+/// Answers the query of the versions below a draft with `versions`, each with
+/// its lifecycle state.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn versions(cdr: &MockServer, versions: &[(&str, &str)]) {
+    let rows: Vec<serde_json::Value> = versions
+        .iter()
+        .map(|(version, state)| json!([version, state]))
+        .collect();
+    Mock::given(method("POST"))
+        .and(path("/query/aql"))
+        .and(body_string_contains("WHERE vo/uid/value MATCHES"))
+        .and(body_string_contains("AS lifecycle_state"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "rows": rows })))
+        .with_priority(1)
+        .mount(cdr)
+        .await;
+}
+
+/// Returns the row of the composition `index` as a draft at version two.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn draft_row(index: usize) -> serde_json::Value {
+    let mut row = composition_row(index);
+    row[2] = format!("{}::ferrobridge.test::2", COMPOSITIONS_UIDS[index]).into();
+    row[4] = "553".into();
+    row
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_draft_is_never_loaded_and_the_finished_version_below_it_is() -> Result<(), Box<dyn Error>>
+{
+    // openEHR RM Common, §Version Lifecycle; what a load does with a draft is our own design
+    // (#3248).
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut harness = harness().await?;
+    let (one, two) = (
+        format!("{}::ferrobridge.test::1", COMPOSITIONS_UIDS[1]),
+        format!("{}::ferrobridge.test::2", COMPOSITIONS_UIDS[1]),
+    );
+    // The first is finished, the second a draft over version one, the third a draft alone.
+    let mut alone = composition_row(2);
+    alone[4] = "553".into();
+    query_answers(&harness.cdr, vec![composition_row(0), draft_row(1), alone]).await;
+    versions(&harness.cdr, &[(&one, "532"), (&two, "553")]).await;
+    Mock::given(method("POST"))
+        .and(path("/query/aql"))
+        .and(body_string_contains(
+            "v/uid/value MATCHES {$keyset_version_0}",
+        ))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "rows": [composition_row(1)] })),
+        )
+        .with_priority(1)
+        .mount(&harness.cdr)
+        .await;
+    let report = run_under(&mut harness, DeletionPolicy::Remove, "run-1").await??;
+    assert_eq!(2, report.compositions.committed, "{report}");
+    assert_eq!(0, report.compositions.refused, "{report}");
+    assert_eq!(
+        vec![1],
+        report.left_out.values().copied().collect::<Vec<u64>>(),
+        "the draft alone is counted: {report}"
+    );
+    assert!(
+        report
+            .left_out
+            .keys()
+            .all(|reason| reason.contains("a draft its author has not finished")),
+        "{report}"
+    );
+    assert_eq!(0, third_rows(&harness).await?, "nothing of it is loaded");
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_rows_of_a_draft_an_earlier_run_loaded_are_removed() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut harness = loaded_then_third_missing().await?;
+    assert_ne!(0, third_rows(&harness).await?);
+    let mut alone = composition_row(2);
+    alone[4] = "553".into();
+    query_answers(
+        &harness.cdr,
+        vec![composition_row(0), composition_row(1), alone],
+    )
+    .await;
+    let report = run_under(&mut harness, DeletionPolicy::Remove, "run-2").await??;
+    assert_eq!(1, report.deletions.removed.len(), "{report}");
+    assert_eq!(0, third_rows(&harness).await?);
+    Ok(())
+}
+
 /// Returns the side table rows of the third composition.
 async fn third_rows(harness: &Harness) -> Result<i64, Box<dyn Error>> {
     count(

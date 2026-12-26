@@ -14,10 +14,8 @@ use std::collections::BTreeMap;
 
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
-use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
 use openehr_its::rest::generated::common::UpdateVersion;
 use openehr_its::rest::generated::ehr::Versionable;
-use openehr_its::rest::generated::ehr::client::CompositionGetOutcome;
 use openehr_term::codes::VersionLifecycleState;
 
 use http::StatusCode;
@@ -27,15 +25,12 @@ use crate::cdr::ids::EhrId;
 use crate::facade::commit;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
-use crate::facade::status;
 use crate::identity::store::NumbersOf;
 
 use super::Cause;
 use super::Ingest;
 use super::Refused;
-use super::refusal::cdr_refusal;
 use super::refusal::store_refusal;
-use super::refusal::upstream_refusal;
 
 /// What withdrawing compositions committed.
 #[derive(Debug, Clone, PartialEq)]
@@ -145,7 +140,8 @@ impl Ingest<'_> {
     }
 
     /// Returns the latest version of each composition `containers` name, each
-    /// once, leaving out one the CDR reports deleted.
+    /// once, leaving out one the CDR reports deleted. A draft refuses the
+    /// withdrawal: its author is still writing.
     pub(super) async fn standing_versions(
         &self,
         ehr_id: &EhrId,
@@ -160,37 +156,8 @@ impl Ingest<'_> {
                 continue;
             }
             self.decided(container).await?;
-            let uid = UidBasedId::HierObjectId(container.clone());
-            let answered = self
-                .client
-                .composition(ehr_id, &uid, None)
-                .await
-                .map_err(|error| cdr_refusal(&error))?;
-            match answered.outcome {
-                CompositionGetOutcome::Ok { headers, .. } => {
-                    let version = crate::cdr::optional_version_from_etag(
-                        "composition_get",
-                        headers.etag.as_deref(),
-                    )
-                    .map_err(|error| cdr_refusal(&error))?
-                    .ok_or_else(|| {
-                        Refused::new(
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            Issue::error(IssueType::Exception)
-                                .diagnosing("the CDR answered a composition with no ETag"),
-                        )
-                    })?;
-                    versions.push(version);
-                }
-                CompositionGetOutcome::NoContent => {}
-                CompositionGetOutcome::NotFound { body } => {
-                    return Err(upstream_refusal(
-                        status::NOT_FOUND,
-                        StatusCode::NOT_FOUND,
-                        &body,
-                    ));
-                }
-            }
+            let standing = self.finished(ehr_id, container).await?;
+            versions.extend(standing.map(|stored| stored.uid));
         }
         Ok(versions)
     }

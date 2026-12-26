@@ -193,6 +193,9 @@ pub enum Why {
     /// It is a procedure that is planned, requested, scheduled or postponed,
     /// so it is none the patient underwent.
     Planned,
+    /// It stands in a draft its author has not finished, with no finished
+    /// version below it (RM Release-1.1.0 Common, §Version Lifecycle).
+    Draft,
     /// It is a problem the record marks as refuted, so it is none of the
     /// patient's.
     Refuted,
@@ -357,6 +360,41 @@ pub struct Gathered {
     pub exclusions: Vec<Exclusion>,
 }
 
+impl Gathered {
+    /// Names every entry of `drafts`, compositions their authors have not
+    /// finished, as not listed: none of it is mapped, and each section says how
+    /// many it leaves out.
+    pub fn leave_out(&mut self, drafts: &[Value]) {
+        for draft in drafts {
+            let held = gather(std::slice::from_ref(draft));
+            let entries = held
+                .runs
+                .into_iter()
+                .flat_map(|run| run.entries)
+                .map(|(home, archetype)| (home.slice, archetype));
+            let unplaced = held
+                .unplaced
+                .into_iter()
+                .map(|entry| (entry.slice, entry.archetype));
+            let stated = held
+                .exclusions
+                .into_iter()
+                .map(|stated| (stated.slice, EXCLUSION.to_owned()));
+            self.unplaced
+                .extend(
+                    entries
+                        .chain(unplaced)
+                        .chain(stated)
+                        .map(|(slice, archetype)| Unplaced {
+                            slice,
+                            archetype,
+                            why: Why::Draft,
+                        }),
+                );
+        }
+    }
+}
+
 /// Gathers the entries a patient summary lists from `compositions`, every
 /// current composition of one record in canonical JSON.
 ///
@@ -519,6 +557,13 @@ pub fn lines(unplaced: &[Unplaced]) -> Vec<String> {
         lines.push(format!(
             "{} in the record as planned and not as performed, and not in this summary.",
             counted(planned, "procedure is", "procedures are")
+        ));
+    }
+    let drafts = count(&[Why::Draft]);
+    if drafts > 0 {
+        lines.push(format!(
+            "{} in a draft its author has not finished, and not in this summary.",
+            counted(drafts, "entry is", "entries are")
         ));
     }
     let refuted = count(&[Why::Refuted]);

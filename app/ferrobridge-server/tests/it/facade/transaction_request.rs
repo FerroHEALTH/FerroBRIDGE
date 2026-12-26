@@ -211,6 +211,45 @@ async fn a_put_entry_updates_the_resource_its_url_names_in_one_contribution()
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
+async fn a_put_entry_over_a_draft_refuses_the_bundle_and_writes_nothing()
+-> Result<(), Box<dyn Error>> {
+    // openEHR RM 1.1.0 Common, §Version Lifecycle: an update commits a complete
+    // version, which would finish the draft in its author's place (#3248).
+    let (harness, id) = created().await?;
+    super::stub::version_mock(
+        "version",
+        (
+            super::VERSION_TWO,
+            super::stub::INCOMPLETE,
+            super::stub::COMMITTED,
+        ),
+        Some(&harness.composition()),
+    )
+    .with_priority(1)
+    .mount(&harness.cdr)
+    .await;
+    let contributions = format!("/ehr/{EHR_ID}/contribution");
+    let before = harness.received("POST", &contributions).await;
+    let bundle = bundle_of(&[(
+        serde_json::json!({ "method": "PUT", "url": format!("Condition/{id}") }),
+        Some(named(revised_condition(), &id)),
+    )]);
+    let (status, body) = post_transaction(&harness, &bundle).await?;
+    assert_eq!(StatusCode::CONFLICT, status, "{body}");
+    assert!(
+        body.to_string()
+            .contains("a draft of this composition is open"),
+        "{body}"
+    );
+    assert_eq!(before, harness.received("POST", &contributions).await);
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_put_entry_of_an_id_no_mapping_knows_refuses_the_bundle() -> Result<(), Box<dyn Error>> {
     // `updateCreate` is false, so the update of an unknown id is a 404, as the
     // single update answers it (http.html#update, §3.1.0.4).

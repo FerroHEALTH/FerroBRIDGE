@@ -491,6 +491,51 @@ async fn binary_read_is_neither_claimed_nor_served() -> Result<(), Box<dyn Error
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_document_only_a_draft_holds_is_left_out_and_named() -> Result<(), Box<dyn Error>> {
+    // ITI TF-2: 3.67.4.2.2: the answer is 200 with the warnings in an
+    // OperationOutcome; that a draft is one of them is our own design (#3248).
+    let harness = responder().await?;
+    let (_, bundle) = get(
+        &harness,
+        &format!("/fhir/DocumentReference?patient={SUBJECT}"),
+    )
+    .await?;
+    let id = matched(&bundle)[0]["id"]
+        .as_str()
+        .ok_or("the description has an id")?
+        .to_owned();
+    let stored = composition(&harness, "ferrobridge_mhd.context");
+    harness.cdr.reset().await;
+    super::stub::mount_drafts(&harness.cdr, &[VERSION_ONE], 1).await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/query/aql"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({"q": "synthetic", "rows": []})),
+        )
+        .mount(&harness.cdr)
+        .await;
+    super::drafts::mount_draft(&harness, VERSION_ONE, super::stub::INCOMPLETE, &stored).await;
+    for kind in ["DocumentReference", "List"] {
+        let (status, body) = get(&harness, &format!("/fhir/{kind}?patient={SUBJECT}")).await?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+        assert!(matched(&body).is_empty(), "{body}");
+        assert!(
+            body.to_string().contains("1 documents are not given"),
+            "{body}"
+        );
+    }
+    let (status, body) = get(&harness, &format!("/fhir/DocumentReference/{id}")).await?;
+    assert_eq!(StatusCode::NOT_FOUND, status, "{body}");
+    assert_eq!("suppressed", body["issue"][0]["code"], "{body}");
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_composition_with_no_category_is_left_out_of_a_search_and_named()
 -> Result<(), Box<dyn Error>> {
     // Draft EEHRxF Annex III Table 1: documentCategory is required; ITI TF-2: 3.67.4.2.2 answers

@@ -90,7 +90,13 @@ fn tie_row(uid: &str, start: &str, facility: Option<&str>) -> serde_json::Value 
         composition["context"]["health_care_facility"] =
             json!({"_type": "PARTY_IDENTIFIED", "name": facility});
     }
-    json!([EHR, uid, format!("{uid}::ferrobridge.test::1"), composition])
+    json!([
+        EHR,
+        uid,
+        format!("{uid}::ferrobridge.test::1"),
+        composition,
+        "532"
+    ])
 }
 
 #[tokio::test]
@@ -112,14 +118,16 @@ async fn each_composition_is_tied_to_the_visit_whose_window_contains_it()
                 "ward-a",
                 "2026-06-13T08:00:00+02:00",
                 "2026-06-16T12:00:00+02:00",
-                "visit-3::synthetic.cdr::1"
+                "visit-3::synthetic.cdr::1",
+                "532"
             ]),
             json!([
                 EHR,
                 "ward-b",
                 "2026-06-15T08:00:00+02:00",
                 "2026-06-15T18:00:00+02:00",
-                "visit-4::synthetic.cdr::1"
+                "visit-4::synthetic.cdr::1",
+                "532"
             ]),
         ],
     )

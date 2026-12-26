@@ -26,19 +26,24 @@ use openehr_its::rest::generated::query::AdhocQueryExecute;
 use super::bad_gateway;
 use super::internal;
 use crate::cdr::CdrClient;
+use crate::cdr::drafts::drafts_in;
+use crate::cdr::drafts::finished_below;
 use crate::cdr::ids::EhrId;
 use crate::cdr::query::PageSize;
+use crate::facade::draft;
 use crate::facade::handlers::write;
 use crate::facade::reply::Refusal;
 use crate::facade::status;
 
-/// The current compositions of one EHR that hold an entry of the classes a
-/// summary lists.
+/// The current compositions of one EHR that are no draft and hold an entry of
+/// the classes a summary lists.
 // NOTE: AQL 1.1.0 §6 `versionPredicate`: under `VERSION [LATEST_VERSION]` no superseded or deleted
 // version is read.
 const QUERY: &str = "SELECT DISTINCT v/uid/value AS version_uid FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
 CONTAINS (EVALUATION x OR INSTRUCTION y OR ACTION z) \
 WHERE e/ehr_id/value = $ehr_id \
+AND v/lifecycle_state/defining_code/code_string != '553' \
+AND v/lifecycle_state/defining_code/code_string != '801' \
 ORDER BY v/uid/value";
 
 /// The rows one page of [`QUERY`] asks for.
@@ -47,18 +52,24 @@ const PAGE: u32 = 500;
 /// How many compositions are read at one time.
 const READS_IN_FLIGHT: usize = 8;
 
-/// Returns the canonical JSON of every composition of the EHR `ehr_id` a
-/// summary can list an entry of, each recorded as read, in the order of their
-/// version uids.
+/// What one EHR holds for a summary, in canonical JSON.
+pub(super) struct Record {
+    /// Every composition a summary can list an entry of, the finished version
+    /// below a draft among them.
+    pub(super) compositions: Vec<serde_json::Value>,
+    /// The drafts with no finished version below them, which the summary
+    /// names and does not list.
+    pub(super) drafts: Vec<serde_json::Value>,
+}
+
+/// Returns what the EHR `ehr_id` holds for a summary, each composition
+/// recorded as read.
 ///
 /// # Errors
 ///
 /// The refusal of a query or a read the CDR refuses, and the `502` of a row
 /// with no version uid.
-pub(super) async fn compositions(
-    client: &CdrClient,
-    ehr_id: &EhrId,
-) -> Result<Vec<serde_json::Value>, Refusal> {
+pub(super) async fn compositions(client: &CdrClient, ehr_id: &EhrId) -> Result<Record, Refusal> {
     let request = AdhocQueryExecute {
         q: QUERY.to_owned(),
         offset: None,
@@ -72,7 +83,17 @@ pub(super) async fn compositions(
     let page = PageSize::new(PAGE).map_err(|error| internal(error.to_string()))?;
     let keyset = crate::aql::keyset_of("patient summary query", QUERY)
         .map_err(|error| internal(error.to_string()))?;
-    let rows = crate::facade::handlers::search::every_row(client, request, &keyset, page).await?;
+    let (rows, drafts) = tokio::try_join!(
+        crate::facade::handlers::search::every_row(client, request, &keyset, page),
+        async {
+            drafts_in(client, ehr_id, None)
+                .await
+                .map_err(draft::refusal)
+        },
+    )?;
+    let mut below = finished_below(client, &drafts)
+        .await
+        .map_err(draft::refusal)?;
     let mut versions = Vec::with_capacity(rows.len());
     for row in rows {
         let version = row
@@ -82,6 +103,26 @@ pub(super) async fn compositions(
             .ok_or_else(|| bad_gateway("the CDR answered a row with no version uid"))?;
         versions.push(version);
     }
+    let mut alone = Vec::new();
+    for one in drafts {
+        match below.remove(one.value()) {
+            Some(finished) => versions.push(finished),
+            None => alone.push(one),
+        }
+    }
+    Ok(Record {
+        compositions: read_all(client, ehr_id, versions).await?,
+        drafts: read_all(client, ehr_id, alone).await?,
+    })
+}
+
+/// Reads each of `versions` of the EHR `ehr_id`, in their order, without the
+/// ones deleted meanwhile.
+async fn read_all(
+    client: &CdrClient,
+    ehr_id: &EhrId,
+    versions: Vec<ObjectVersionId>,
+) -> Result<Vec<serde_json::Value>, Refusal> {
     // NOTE: no specification governs this: our own design; each read owns its inputs, so the
     // request's future stays `Send`.
     let reads: Vec<_> = versions
@@ -130,6 +171,14 @@ async fn read(
 #[cfg(test)]
 mod tests {
     use super::QUERY;
+
+    #[test]
+    fn the_summary_query_leaves_every_draft_out() {
+        for state in crate::cdr::drafts::DRAFT {
+            let clause = format!("code_string != '{}'", state.code());
+            assert!(QUERY.contains(&clause), "{QUERY}");
+        }
+    }
 
     #[test]
     fn the_summary_query_pages_past_the_last_version_uid() {

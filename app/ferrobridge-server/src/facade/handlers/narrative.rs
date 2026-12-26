@@ -24,16 +24,14 @@ use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Warning;
 use openehr_mapping_core::composition::CanonicalComposition;
 
+use crate::facade::handlers::subset::RECORDED;
+
 /// The scope code of an advance directive (R4 `consentscope`, `adr`).
 const ADVANCE_DIRECTIVE: &str = "adr";
 
 /// The LOINC code every advance directive carries, "Advance healthcare
 /// directives", which says nothing of its kind.
 const ANY_DIRECTIVE: &str = "42348-3";
-
-/// The extension of a coded element that holds what the record says when no
-/// code of R4 says it.
-const STATUS: &str = "https://ferrobridge.eu/fhir/StructureDefinition/recorded-value";
 
 /// The archetype of an advance directive, any minor version of it.
 const ARCHETYPE: &str = "openEHR-EHR-EVALUATION.advance_care_directive.";
@@ -74,7 +72,7 @@ pub(crate) fn fill(body: &mut Object, composition: &CanonicalComposition, losses
     if body.get("text").is_some() || !is_directive(body) {
         return;
     }
-    let mut lines: Vec<String> = texts(body.get("_status").and_then(|status| status.get("extension")), STATUS)
+    let mut lines: Vec<String> = texts(body.get("_status").and_then(|status| status.get("extension")), RECORDED)
         .map(|status| {
             format!(
                 "Status in the record: {status}. The record does not say in a code whether this directive holds."

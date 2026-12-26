@@ -166,6 +166,22 @@ mappings:
                 operator: "one of"
                 criteria: "resolved"
 
+  # NOTE: CKM adverse_reaction_risk.v2 at0130 and at0063 take a text beside their codes. R4 makes both
+  # statuses modifiers, so one no row above takes goes out in the words of the record (#3218).
+  - name: "activeInactiveInWords"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.clinicalStatus"
+      openehr: "$archetype/data[at0001]/items[at0130]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0130]/defining_code/code_string"
+      operator: "not of"
+      criterias:
+        - "at0131"
+        - "at0132"
+        - "resolved"
+
   - name: "verificationStatus"
     with:
       fhir: "$resource.verificationStatus"
@@ -256,6 +272,20 @@ mappings:
                 operator: "one of"
                 criteria: "at0066"
 
+  - name: "verificationInWords"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.verificationStatus"
+      openehr: "$archetype/data[at0001]/items[at0063]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0063]/defining_code/code_string"
+      operator: "not of"
+      criterias:
+        - "at0064"
+        - "at0065"
+        - "at0066"
+
   - name: "criticality"
     with:
       fhir: "$resource.criticality"
@@ -327,6 +357,43 @@ mappings:
           targetAttribute: "defining_code/code_string"
           operator: "one of"
           criteria: "at0124"
+
+  # NOTE: FHIR R4 extension-data-absent-reason.html: a criticality or a time in words is no code and
+  # no date of R4, so the value is absent and what the record says stands beside it (#3218).
+  - name: "criticalityNotRead"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.criticality.extension"
+      openehr: "$archetype/data[at0001]/items[at0101]/value"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "url"
+            value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+          - path: "valueCode"
+            value: "unknown"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "not of"
+          criterias:
+            - "at0102"
+            - "at0103"
+            - "at0124"
+
+  - name: "criticalityRecorded"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.criticality.extension('https://ferrobridge.eu/fhir/StructureDefinition/recorded-value').value.as(CodeableConcept)"
+      openehr: "$archetype/data[at0001]/items[at0101]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0101]/value/defining_code/code_string"
+      operator: "not of"
+      criterias:
+        - "at0102"
+        - "at0103"
+        - "at0124"
 
   # The archetype holds one category and R4 allows several, so an allergy with several has none
   # here: one of them alone would be wrong. `code` says what the allergy is to.
@@ -425,7 +492,8 @@ mappings:
           operator: "one of"
           criteria: "biologic"
 
-  # R4 lastOccurrence is a dateTime, so an age, an interval or a text at at0117 has no element.
+  # R4 lastOccurrence is a dateTime. A text at at0117 stands in an extension of it below, and an age
+  # or an interval is named as not carried.
   - name: "lastOccurrence"
     with:
       fhir: "$resource.lastOccurrence"
@@ -435,6 +503,35 @@ mappings:
       targetAttribute: "data[at0001]/items[at0117]"
       operator: "type"
       criteria: "DV_DATE_TIME"
+
+  - name: "lastOccurrenceNotRead"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.lastOccurrence.extension"
+      openehr: "$archetype/data[at0001]/items[at0117]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0117]"
+      operator: "type"
+      criteria: "DV_TEXT"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "url"
+            value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+          - path: "valueCode"
+            value: "unknown"
+
+  - name: "lastOccurrenceRecorded"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.lastOccurrence.extension('https://ferrobridge.eu/fhir/StructureDefinition/recorded-value').value.as(CodeableConcept)"
+      openehr: "$archetype/data[at0001]/items[at0117]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0117]"
+      operator: "type"
+      criteria: "DV_TEXT"
 
   - name: "onsetDateTime"
     with:

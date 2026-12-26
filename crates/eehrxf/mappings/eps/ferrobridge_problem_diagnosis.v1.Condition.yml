@@ -294,6 +294,55 @@ mappings:
                   - "at0018"
                   - "at0076"
 
+        # A certainty in words, or in a code of another terminology, may say "refuted", so it goes out as
+        # the record has it (#3218). One that stands beside another part is named as not carried.
+        - name: "certaintyInWords"
+          with:
+            fhir: "$resource"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]"
+            operator: "empty"
+          followedBy:
+            mappings:
+              - name: "words"
+                with:
+                  fhir: "verificationStatus"
+                  openehr: "$archetype/data[at0001]/items[at0073]"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttribute: "data[at0001]/items[at0073]/defining_code/code_string"
+                  operator: "not of"
+                  criterias:
+                    - "at0074"
+                    - "at0075"
+                    - "at0076"
+
+        - name: "diagnosticStatusInWords"
+          with:
+            fhir: "$resource"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "data[at0001]/items[at0073]"
+            operator: "empty"
+          followedBy:
+            mappings:
+              - name: "words"
+                with:
+                  fhir: "verificationStatus"
+                  openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
+                  operator: "not of"
+                  criterias:
+                    - "at0016"
+                    - "at0017"
+                    - "at0018"
+                    - "at0088"
+
         # The clinical status, the first of these rows that holds. A stated status wins over a date, since
         # CKM problem_diagnosis.v1 at0030 is the date "of resolution or remission": a cancer that relapsed
         # after a dated remission is a current one. FHIR R4 makes recurrence and relapse children of

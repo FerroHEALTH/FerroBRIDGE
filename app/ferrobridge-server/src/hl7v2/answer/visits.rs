@@ -6,7 +6,7 @@
 use ferrobridge_hl7v2::ack::{Code, Error};
 use ferrobridge_hl7v2::parse::ErrorCode;
 
-use super::{of_refusal, one};
+use super::{of_refusal, one, reason_of_refusal};
 use crate::hl7v2::visit::plan::Refusal;
 use crate::hl7v2::visit::read::Unreadable;
 use crate::hl7v2::visit::stored;
@@ -59,6 +59,7 @@ pub(super) fn reason_of_visit(fault: &stored::Fault) -> Option<(&'static str, &'
             "visit-of-another-patient",
             "the visit of this number is stored for another patient: check the patient at the sender",
         )),
-        stored::Fault::Contended | stored::Fault::State(_) | stored::Fault::Record(_) => None,
+        stored::Fault::Record(refused) => reason_of_refusal(refused),
+        stored::Fault::Contended | stored::Fault::State(_) => None,
     }
 }

@@ -434,3 +434,94 @@ async fn a_last_reaction_recorded_as_no_date_is_left_out_and_the_allergy_read()
     }
     Ok(())
 }
+
+/// Returns a stored allergy whose element `code` holds the text `words`.
+fn worded(harness: &Harness, code: &str, words: &str) -> Result<serde_json::Value, Box<dyn Error>> {
+    let mut stored = harness.composition_under(CONTEXT, &allergy(json!({})));
+    let items = stored
+        .pointer_mut("/content/0/items/0/data/items")
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or("the risk's items")?;
+    items.retain(|item| item["archetype_node_id"] != code);
+    items.push(json!({
+        "_type": "ELEMENT",
+        "name": { "_type": "DV_TEXT", "value": "A synthetic name" },
+        "archetype_node_id": code,
+        "value": { "_type": "DV_TEXT", "value": words }
+    }));
+    Ok(stored)
+}
+
+#[tokio::test]
+async fn a_status_in_words_goes_out_in_the_words_of_the_record() -> Result<(), Box<dyn Error>> {
+    // CKM adverse_reaction_risk.v2 at0063 and at0130 take a text beside their codes (#3218).
+    let harness = annex_x().await?;
+    for (code, element, words) in [
+        ("at0063", "verificationStatus", "Refuted"),
+        ("at0130", "clinicalStatus", "Resolved"),
+    ] {
+        let back = read_back(&harness, worded(&harness, code, words)?)?;
+        assert_eq!(words, back[element]["text"], "{back}");
+        assert!(back[element]["coding"].is_null(), "no code says it: {back}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_value_in_words_stands_beside_the_code_or_the_date_it_is_none_of()
+-> Result<(), Box<dyn Error>> {
+    const ABSENT: &str = "http://hl7.org/fhir/StructureDefinition/data-absent-reason";
+    const RECORDED: &str = "https://ferrobridge.eu/fhir/StructureDefinition/recorded-value";
+    let harness = annex_x().await?;
+    for (code, element, words) in [
+        ("at0101", "criticality", "Severe"),
+        ("at0117", "lastOccurrence", "At the age of twelve"),
+    ] {
+        let back = read_back(&harness, worded(&harness, code, words)?)?;
+        assert!(back[element].is_null(), "{back}");
+        let extensions = back[format!("_{element}")]["extension"]
+            .as_array()
+            .ok_or_else(|| format!("the element says why: {back}"))?;
+        let held = |url: &str| extensions.iter().find(|held| held["url"] == url);
+        assert_eq!(
+            Some("unknown"),
+            held(ABSENT).and_then(|held| held["valueCode"].as_str()),
+            "{back}"
+        );
+        assert_eq!(
+            Some(words),
+            held(RECORDED).and_then(|held| held["valueCodeableConcept"]["text"].as_str()),
+            "{back}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_coded_status_has_no_words_beside_it() -> Result<(), Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let sent = allergy(json!({
+        "clinicalStatus": { "coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
+            "code": "resolved"
+        }]},
+        "verificationStatus": { "coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification",
+            "code": "refuted"
+        }]},
+        "criticality": "high",
+        "lastOccurrence": "2024-05-04T09:30:00Z"
+    }));
+    let back = read_back(&harness, harness.composition_under(CONTEXT, &sent))?;
+    for (element, code) in [
+        ("clinicalStatus", "resolved"),
+        ("verificationStatus", "refuted"),
+    ] {
+        assert_eq!(code, back[element]["coding"][0]["code"], "{back}");
+        assert!(back[element]["text"].is_null(), "{back}");
+    }
+    assert_eq!("high", back["criticality"], "{back}");
+    assert!(back["_criticality"].is_null(), "{back}");
+    assert!(back["_lastOccurrence"].is_null(), "{back}");
+    Ok(())
+}

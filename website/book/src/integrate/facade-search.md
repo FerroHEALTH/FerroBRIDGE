@@ -101,7 +101,9 @@ through that parameter's R4 expression, each once with
 The facade writes the query itself:
 `SELECT e/ehr_id/value, v/uid/value, c FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c`,
 restricted to the context's template through
-`c/archetype_details/template_id/value`. Each occurrence of a parameter read
+`c/archetype_details/template_id/value`, and to versions that are no
+[draft](fhir-facade.md#drafts). One more query names the drafts, and the finished
+versions below them are read by their uid. Each occurrence of a parameter read
 under a node binds that node in the `FROM`, as
 `CONTAINS EVALUATION n0[openEHR-EHR-EVALUATION.problem_diagnosis.v1]`, so
 the conditions of one occurrence read one node, while a repeated parameter

@@ -35,6 +35,7 @@ use crate::facade::Facade;
 use crate::facade::engine;
 use crate::facade::handlers::complete;
 use crate::facade::handlers::narrative;
+use crate::facade::handlers::subset;
 use crate::facade::ingest::Refused;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
@@ -109,6 +110,9 @@ pub(crate) struct Origin<'a> {
     /// What became of the order the entry is; nothing is known of it unless
     /// `Origin::ordered` says so.
     pub(crate) order: &'a Standing,
+    /// Whether the version is a draft, so no resource of it is called
+    /// finished.
+    pub(crate) draft: bool,
 }
 
 /// The standing of an entry whose record nobody asked.
@@ -140,6 +144,7 @@ impl<'a> Origin<'a> {
             demographics: facade.demographics(),
             standing: None,
             order: UNASKED,
+            draft: false,
         }
     }
 
@@ -147,6 +152,14 @@ impl<'a> Origin<'a> {
     #[must_use]
     pub(crate) const fn ordered(mut self, order: &'a Standing) -> Self {
         self.order = order;
+        self
+    }
+
+    /// Returns this origin for a version that is a draft when `draft` says
+    /// so ([`crate::facade::draft`]).
+    #[must_use]
+    pub(crate) const fn of_draft(mut self, draft: bool) -> Self {
+        self.draft = draft;
         self
     }
 
@@ -504,6 +517,11 @@ fn decorate(
         );
     }
     body.insert(String::from("meta"), Value::Object(meta));
+    subset::quote(&mut body, resource_type);
+    subset::mark(&mut body, &warnings);
+    if origin.draft {
+        crate::facade::draft::mark(&mut body, resource_type);
+    }
     let absent = complete::absent_required(&body, resource_type);
     if !absent.is_empty() {
         tracing::error!(

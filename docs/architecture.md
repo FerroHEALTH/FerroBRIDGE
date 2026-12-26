@@ -1101,10 +1101,22 @@ expression is a load error: the reference CDR's connector let `where()` and
   itself as its one entry, under the path `/`. The document answers in FHIR
   XML when asked, as MHD Retrieve Document [ITI-68] requires (ITI TF-2:
   3.68.4.1.3).
+- **A draft never leaves as finished (#3248).** A version in the state
+  `incomplete` or `abandoned` (openEHR RM 1.1.0 Common, §Version Lifecycle) gives
+  way to the nearest version below it that is neither, on every way out
+  (`cdr::drafts`); a gap in the trunk's numbers is a deletion and ends the
+  search. A draft alone goes out as a type whose R4 `status` has `preliminary`
+  or `draft` (`facade::draft`), and is held back and named otherwise; an abandoned one is
+  held back always. The state comes with
+  the version read; a search adds one query per declaration that names the
+  drafts in its scope. Every change of a stored composition reads the version
+  it follows in one place (`Ingest::latest`), which refuses a draft with a
+  `409`, and so does the move of a misfiled composition. No specification
+  says which version such an answer takes: our own design.
 - **The facade is the IHE MHD 4.2.3 Document Responder behind `[facade.mhd]`.**
   ITI-66, ITI-67 and ITI-68 are each Required (ITI TF-1: Table 33.1-1). A
   `DocumentReference` is the `eehrxf` Annex III description of the document
-  `$document` assembles from the latest version of a composition of a
+  `$document` assembles from the version given of a composition of a
   Composition context, under the Composition's id, its
   `content.attachment.url` the `$document` URL. A `List` is a SubmissionSet,
   one per CONTRIBUTION that committed such a version, our own design. Every
@@ -1163,7 +1175,7 @@ expression is a load error: the reference CDR's connector let `where()` and
   parameters, each with the node it is read under (an RM class and an
   archetype id) and a path relative to it, and a configured total order; the
   facade writes the `SELECT`, the `FROM EHR e CONTAINS VERSION
-  v[LATEST_VERSION] CONTAINS COMPOSITION c`, one `CONTAINS <CLASS>
+  v[LATEST_VERSION] CONTAINS COMPOSITION c` without the drafts, one `CONTAINS <CLASS>
   n<i>[<archetype>]` per parameter occurrence read under a node, and the
   template condition itself, so the paths of one occurrence read one node
   (a token's code and system are one coded value's, #526) and a declaration

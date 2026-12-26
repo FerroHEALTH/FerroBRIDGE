@@ -456,6 +456,7 @@ async fn gathered(
     person: &Person,
 ) -> Result<Gathered, Refusal> {
     let mut compositions = Vec::new();
+    let mut drafts = Vec::new();
     for pseudonym in person.pseudonyms() {
         let held = ehr::known(client, facade.store(), pseudonym)
             .await
@@ -464,10 +465,14 @@ async fn gathered(
         // empty record, which says nothing about what the patient has.
         if let Some(ehr) = held {
             crate::cdr::reach::opened(&ehr);
-            compositions.extend(record::compositions(client, &ehr).await?);
+            let record = record::compositions(client, &ehr).await?;
+            compositions.extend(record.compositions);
+            drafts.extend(record.drafts);
         }
     }
-    Ok(eehrxf::record::gather(&compositions))
+    let mut gathered = eehrxf::record::gather(&compositions);
+    gathered.leave_out(&drafts);
+    Ok(gathered)
 }
 
 /// The inputs of one call.

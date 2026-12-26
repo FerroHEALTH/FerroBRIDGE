@@ -158,6 +158,7 @@ mod consent;
 mod devices;
 mod directive;
 mod dose;
+mod drafts;
 mod endpoint;
 mod filled;
 mod groups;
