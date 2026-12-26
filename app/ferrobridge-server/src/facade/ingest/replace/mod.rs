@@ -76,6 +76,8 @@ pub(super) struct Sent<'a> {
     pub(super) built: &'a CanonicalComposition,
     /// The elements of it that composition holds, each with its place there.
     pub(super) arrived: &'a [Arrival],
+    /// Whether its place of care only fills in one the record does not state.
+    pub(super) place_filled: bool,
 }
 
 /// An entry that is only a part of an entry of a standing composition, such as
@@ -279,7 +281,7 @@ impl Ingest<'_> {
             ..sent
         };
         let mapped = Mapped::of(program.program());
-        let unsaid = self.unsaid(&mapped, &standing, sent.built);
+        let unsaid = self.unsaid(&mapped, &standing, (sent.built, sent.place_filled));
         let next = next(
             program,
             &self.settings.system_id,
@@ -329,7 +331,7 @@ impl Ingest<'_> {
             built: named.as_ref().unwrap_or(sent.built),
             ..sent
         };
-        let unsaid = self.unsaid(&mapped, standing, sent.built);
+        let unsaid = self.unsaid(&mapped, standing, (sent.built, sent.place_filled));
         if !unstated(&mapped, standing, &unsaid).is_empty() {
             return Ok(None);
         }
@@ -360,18 +362,22 @@ impl Ingest<'_> {
     /// filled in. Who sends a write over FHIR, and who a message names for another
     /// reason, such as who ordered a test, take the place only of an author nobody
     /// stated ([`unauthored`]), and the commit audit names who sent it. The place of care is the one an HL7 v2 message names;
-    /// who registers a write over FHIR is no place of care.
+    /// who registers a write over FHIR is no place of care. Nor is
+    /// the sender of a message, so where `place_filled` says that nothing else named
+    /// one, the place the record states stays.
     fn unsaid(
         &self,
         mapped: &Mapped,
         standing: &CanonicalComposition,
-        built: &CanonicalComposition,
+        (built, place_filled): (&CanonicalComposition, bool),
     ) -> BTreeSet<String> {
         let mut unsaid = defaulted(built);
         if !names_bridge(built) && unauthored(standing) && !mapped.writes(COMPOSER) {
             unsaid.remove(COMPOSER);
         }
-        if !self.registered {
+        if place_filled {
+            unsaid.insert(String::from(FACILITY));
+        } else if !self.registered {
             unsaid.remove(FACILITY);
         } else if built.value().pointer(FACILITY).is_none() {
             unsaid.insert(String::from(FACILITY));

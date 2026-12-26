@@ -249,7 +249,7 @@ fn addition(stood: &[Value], told: &Value) -> Option<Value> {
 
 /// The resolution of a comparison, which asks nobody: the patient of what
 /// stands was asked for before.
-struct Asked;
+pub(super) struct Asked;
 
 #[async_trait::async_trait]
 impl Resolve for Asked {

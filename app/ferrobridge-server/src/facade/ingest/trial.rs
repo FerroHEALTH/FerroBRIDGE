@@ -20,6 +20,7 @@ use super::refusal::ehr_refusal;
 use super::transaction::committable;
 use super::{Ingest, Partition, Pending, Provenance, Refused, Skipped, UnmappedEntries};
 use crate::cdr::ids::EhrId;
+use crate::facade::ingest::arrived::Arrived;
 use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::patients;
 use crate::identity::ehr::{self, Policy};
@@ -81,6 +82,8 @@ pub struct Trial {
     pub skipped: Vec<Skipped>,
     /// The refusal a delivery ends in.
     pub refused: Option<Refused>,
+    /// What the compositions would hold of the Bundle.
+    pub arrived: Arrived,
 }
 
 /// What the identity source answered about one subject.
@@ -170,6 +173,7 @@ impl Ingest<'_> {
             .judge(&mut partition, (provenance, entries), &mut trial)
             .await
             .err();
+        trial.arrived = Arrived::of(&partition.mapped, entries, &self.matched);
         for mapped in &partition.mapped {
             match serde_json::to_string(mapped.built.value()) {
                 Ok(composition) => trial.entries.push(Tried {

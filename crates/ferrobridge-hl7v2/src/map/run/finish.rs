@@ -5,6 +5,7 @@
 //! required-element pass, and the Bundle assembled.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use ferrobridge_term::request::Translation;
 use fhir_types::codec::{Json, Value};
@@ -14,6 +15,7 @@ use fhirconnect::tree::element::{Move, resolve};
 use fhirconnect::tree::path::FhirPath;
 use fhirconnect::tree::write::write;
 
+use crate::map::carried::Carried;
 use crate::map::constraint;
 use crate::map::run::dangling::{Unlinked, unlink};
 use crate::map::run::dose;
@@ -35,6 +37,10 @@ type Entered = (String, String, Value);
 
 /// Where the first value of each entry came from, in entry order.
 type Origins = Vec<Option<Location>>;
+
+/// A finished run: the Bundle, where its entries came from, the element each
+/// field went to, and the outcomes.
+type Finished = (Value, Origins, Vec<Carried>, Vec<Outcome>);
 
 impl Run<'_> {
     /// Asks the translator for every recorded translation, in one request.
@@ -188,13 +194,13 @@ impl Run<'_> {
     }
 
     /// Applies every write and assembles the Bundle, with the place each entry's
-    /// first value came from.
+    /// first value came from and the element each field went to.
     ///
     /// # Errors
     ///
     /// Returns [`MapError::NoMessageHeader`] when the Bundle is a `message`
     /// and no complete `MessageHeader` enters it.
-    pub(in crate::map) fn finish(mut self) -> Result<(Value, Origins, Vec<Outcome>), MapError> {
+    pub(in crate::map) fn finish(mut self) -> Result<Finished, MapError> {
         let (envelope, mut entries) = self.documents();
         entries.sort_by_key(|((type_name, _, _), _)| type_name != "MessageHeader");
         let mut bundle = envelope.unwrap_or_else(|| document_of("Bundle"));
@@ -222,7 +228,7 @@ impl Run<'_> {
         }
         let (entries, origins) = entries.into_iter().unzip();
         enter(&mut bundle, entries, &mut self.outcomes);
-        Ok((bundle, origins, self.outcomes))
+        Ok((bundle, origins, self.carried, self.outcomes))
     }
 
     /// Removes every reference a kept entry holds to a resource left out of
@@ -352,6 +358,7 @@ impl Run<'_> {
         let mut lengths: BTreeMap<(Vec<usize>, String), usize> = BTreeMap::new();
         let mut written: BTreeSet<(String, Vec<usize>)> = BTreeSet::new();
         let mut chosen: BTreeMap<(String, Vec<usize>), String> = BTreeMap::new();
+        let full_url: Arc<str> = Arc::from(resource.full_url.as_str());
         for pending in &resource.writes {
             let Some(value) = self.settle(&pending.value) else {
                 continue;
@@ -419,6 +426,15 @@ impl Run<'_> {
                     written.insert(leaf);
                     chosen.extend(taken);
                     values.extend(landed(resource, pending));
+                    if let Some(field) = pending.at.field {
+                        self.carried.push(Carried {
+                            segment: pending.at.segment.clone(),
+                            sequence: pending.at.sequence,
+                            field,
+                            full_url: Arc::clone(&full_url),
+                            path: format!("{}{prefix}", resource.type_name),
+                        });
+                    }
                     if cut {
                         self.outcomes.push(Outcome::ValueLost {
                             at: pending.at.clone(),

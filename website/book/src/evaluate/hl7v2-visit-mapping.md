@@ -38,8 +38,10 @@ archetypes of the openEHR Clinical Knowledge Manager.
 
 - A FHIR read of the visit names each doctor and not the part they take. The
   composition has it.
-- The hospital service (PV1-10) and the discharge disposition (PV1-36) are not
-  stored. No published archetype has a place for them.
+- The hospital service (PV1-10), the discharge disposition (PV1-36) and the other fields
+  of PV1 and PV2 have no place as data. The composition keeps both segments as they were
+  sent, and the sender is told
+  ([what the record does not hold](../operate/hl7v2-face.md#what-the-record-does-not-hold)).
 - The cause of a death is not stored, since the message has none.
 - The patient's name and birth date are not in the composition. The patient index
   has them.

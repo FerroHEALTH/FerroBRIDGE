@@ -40,6 +40,7 @@ use std::sync::Arc;
 
 use fhir_types::codec::Value;
 
+use crate::map::carried::Carried;
 use crate::map::condition::{self, Operand, Probe};
 use crate::map::encapsulated::MediaTypes;
 use crate::map::maps::{Maps, TableGroup};
@@ -435,6 +436,8 @@ pub(in crate::map) struct Run<'a> {
     /// The lines of a document's text that stand in the attachment an earlier
     /// OBX began.
     joined: Vec<lost::Landed>,
+    /// The elements each field was written to.
+    carried: Vec<Carried>,
     /// The media types the site gives the names its sender writes.
     types: MediaTypes,
     /// The reports the run made, until what they hold is referred to.
@@ -463,6 +466,7 @@ impl<'a> Run<'a> {
             applied: BTreeSet::new(),
             pushed: 0,
             joined: Vec::new(),
+            carried: Vec::new(),
             types: MediaTypes::default(),
             reports: Vec::new(),
             findings: Vec::new(),

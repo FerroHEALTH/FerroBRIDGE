@@ -20,7 +20,7 @@ use crate::config::hl7v2::Sender;
 use crate::facade::engine::Attribution;
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::author::{About, Authors, about, authors, is_mapped};
-use crate::hl7v2::origin;
+use crate::hl7v2::origin::{self, Facility};
 use crate::sources::document::{Mllp, Origin};
 
 /// Who is responsible for a message's compositions.
@@ -98,8 +98,10 @@ pub(super) fn responsible(
                 .collect();
             let device = device.and_then(|issuer| origin::device(message, &segments, issuer));
             let named = device.as_ref().and_then(|device| device.id.as_ref());
+            let facility = facility_of(&one.places);
             let attribution = Attribution {
-                facility: facility_of(&one.places).map(|facility| facility.party),
+                place_filled: facility.as_ref().is_some_and(Facility::only_sent),
+                facility: facility.map(|facility| facility.party),
                 provider: origin::performing_organisation(&segments),
                 originating: named.map(|id| id.id.clone()),
                 composer: device.or_else(|| composers.remove(one.url)),

@@ -296,7 +296,7 @@ fn named(mappings: &[Mapping], kind: Option<&'static Kind>, stored: &mut BTreeSe
 }
 
 /// Returns `path` without the index of any occurrence.
-fn without_indexes(path: &str) -> String {
+pub(super) fn without_indexes(path: &str) -> String {
     let mut plain = String::with_capacity(path.len());
     let mut inside = false;
     for character in path.chars() {
