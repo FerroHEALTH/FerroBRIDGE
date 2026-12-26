@@ -447,7 +447,7 @@ fn a_planned_procedure_is_counted_and_one_performed_is_listed() -> Result<(), Bo
         ("at0047", "245", "Procedure performed"),
         &[],
     )?;
-    let own = serde_json::from_str(&composition(&[super::eps_mapped::section(
+    let own = serde_json::from_str(&composition(&[section(
         PROCEDURES,
         &[planned.to_string(), performed.to_string()],
     )]))?;
