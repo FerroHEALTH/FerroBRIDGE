@@ -87,6 +87,11 @@ async fn a_status_the_record_would_contradict_is_refused_by_name() -> Result<(),
             body.to_string().contains(&format!("`{status}`")),
             "{status}: {body}"
         );
+        assert_eq!(
+            status == "finished",
+            body.to_string().contains("Send `period.end`"),
+            "a visit without an end is told what to send: {body}"
+        );
     }
     Ok(())
 }

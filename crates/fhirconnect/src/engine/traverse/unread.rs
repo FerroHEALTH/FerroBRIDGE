@@ -151,8 +151,12 @@ pub(super) fn unread(
 /// record that says a thing is not known says something.
 fn held_instance(key: &str, root: Option<&str>, pinned: &[u32]) -> Option<Instance> {
     // An RM attribute is a segment that opens with `_`, and most keys of an audit hold one.
-    if key.contains("/_") {
-        return None;
+    // The null flavour of an element is the one that says something of the element itself.
+    if let Some(at) = key.find("/_") {
+        let attribute = key.get(at.saturating_add(1)..).unwrap_or_default();
+        if attribute.split(['/', '|', ':']).next() != Some(NOT_KNOWN) {
+            return None;
+        }
     }
     // NOTE: a key that does not parse as a node path is a context or an RM attribute of
     // the FLAT vocabulary, which carries no archetype element, so it is legitimately skipped.

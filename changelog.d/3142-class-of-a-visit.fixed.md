@@ -9,3 +9,7 @@
   `ferrobridge_ehds_record`, or turn on `[mappings] store_templates`. Records under `v1.0.0` stay, and are
   found and read. **To check:** a visit or an administration that an earlier release stored over FHIR has
   the setting 228 or 232 made of its class, and goes out without a class or category now (#3142).
+  **How to look:** ask the record with AQL for the compositions of the templates
+  `openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.0.0` and `ferrobridge_ehds_administration.v1.0.0`
+  whose `context/setting/defining_code/code_string` is 228 or 232, and send each visit again with its
+  class.
