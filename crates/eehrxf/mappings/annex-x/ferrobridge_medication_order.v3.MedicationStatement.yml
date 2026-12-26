@@ -124,10 +124,15 @@ mappings:
         # NOTE: CKM INSTRUCTION.medication_order.v3 at0009 is the "Complete narrative description
         # about how the ordered item is to be used", so it holds the text of every step in order.
         - name: "directions"
-          unidirectional: "fhir->openehr"
           with:
             fhir: "dosage"
             openehr: "description[at0002]/items[at0009]"
+          # Closed on the way out, where "text" below writes the directions into their dosage: this holds
+          # only when there are none. A `unidirectional` marker would be told as a loss on every read.
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "activities[at0001]/description[at0002]/items[at0009]"
+            operator: "empty"
           mappingCode: "dosageTexts"
 
         - name: "dosage"

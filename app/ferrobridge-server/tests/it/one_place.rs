@@ -145,9 +145,12 @@ fn narrows(context: &str, mappings: &[Mapping], bound: &Bound, found: &mut BTree
     }
 }
 
-/// Loads every shipped set, each program with its template.
-pub(crate) async fn shipped() -> Result<ProgramSet, Box<dyn Error>> {
-    let sets: Vec<Shipped> = Shipped::all().collect();
+/// Loads every shipped set but `apart`, each program with its template.
+///
+/// `annex-x` and `laboratory` both map the laboratory profiles of HL7 Europe,
+/// so a server runs one of the two.
+pub(crate) async fn shipped_but(apart: &str) -> Result<ProgramSet, Box<dyn Error>> {
+    let sets: Vec<Shipped> = Shipped::all().filter(|set| set.name() != apart).collect();
     let templates = tempfile::tempdir()?;
     std::fs::write(
         templates.path().join("diagnose.opt"),
@@ -165,20 +168,22 @@ pub(crate) async fn shipped() -> Result<ProgramSet, Box<dyn Error>> {
 
 #[tokio::test]
 async fn no_new_list_of_a_shipped_set_ends_in_one_value() -> Result<(), Box<dyn Error>> {
-    let programs = shipped().await?;
     let mut found = BTreeSet::new();
-    for program in programs.programs() {
-        let root = program.inbound_root();
-        let bound = Bound {
-            axes: root.axes().len(),
-            ..Bound::default()
-        };
-        narrows(
-            program.context().as_str(),
-            root.mappings(),
-            &bound,
-            &mut found,
-        );
+    for apart in ["annex-x", "laboratory"] {
+        let programs = shipped_but(apart).await?;
+        for program in programs.programs() {
+            let root = program.inbound_root();
+            let bound = Bound {
+                axes: root.axes().len(),
+                ..Bound::default()
+            };
+            narrows(
+                program.context().as_str(),
+                root.mappings(),
+                &bound,
+                &mut found,
+            );
+        }
     }
     for line in &found {
         println!("NARROW {line}");

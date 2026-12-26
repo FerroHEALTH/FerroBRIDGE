@@ -231,7 +231,6 @@ mappings:
   # A range in words alone has no bounds a quantity could hold, so it stays the text the sender
   # wrote. at0004 occurs once and holds the flags.
   - name: "rangeWithoutLow"
-    unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.referenceRange"
       openehr: "$archetype"
@@ -240,6 +239,14 @@ mappings:
       targetRoot: "$resource.referenceRange"
       targetAttribute: "low"
       operator: "empty"
+    # Closed on the way out, where "comment" writes the words of at0003: at0000 is the code of the
+    # analyte and no status, so this never holds. A `unidirectional` marker would be told as a loss
+    # on every read.
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "items[at0005]/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0000"
     followedBy:
       mappings:
         - name: "withoutHigh"

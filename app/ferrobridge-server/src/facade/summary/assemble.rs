@@ -228,6 +228,12 @@ pub(super) async fn assemble(
             "a patient summary holds bound concepts the terminology server maps into no bound system"
         );
     }
+    if !translator.unregistered().is_empty() {
+        tracing::warn!(
+            unregistered = translator.unregistered().len(),
+            "a patient summary holds codes of a code system the terminology server registers no address for"
+        );
+    }
     let fed = fed_slices();
     for slot in inputs.form.slots {
         let said = Said {
@@ -280,6 +286,7 @@ async fn mapped(
             Err(refused) => return Err(AssemblyError::Mapping(refused)),
         };
     let held = answer.bundle();
+    let known = translator.unregistered().len();
     let listed = held.entry.iter().any(|entry| {
         matches!(&entry.resource, Some(Resource::Composition(composition))
             if composition.section.iter().any(|section| !section.entry.is_empty()))
@@ -303,7 +310,9 @@ async fn mapped(
             ..BundleEntry::default()
         });
     }
-    let (lines, unread) = narrated(&warnings);
+    let (mut lines, unread) = narrated(&warnings);
+    let names: BTreeSet<&String> = translator.unregistered().iter().skip(known).collect();
+    lines.extend(names.into_iter().map(|name| unaddressed(name)));
     Ok(Some(Ran {
         bundle: Bundle {
             entry,
@@ -489,6 +498,12 @@ fn narrated(warnings: &[fhirconnect::engine::outcome::Warning]) -> (Vec<String>,
         }
     }
     (lines, unread)
+}
+
+/// The narrative line for the code system `name`, whose codes this summary
+/// gives with no address, since the terminology server registers none.
+fn unaddressed(name: &str) -> String {
+    format!("The code system {name} has no known address, so its codes carry the name alone.")
 }
 
 /// Whether a coding of `system` needs no translation: a preferred system of
