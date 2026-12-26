@@ -643,7 +643,7 @@ async fn stored_as_one(set: Set, (first, second): (&str, &str)) -> Result<(), Bo
         send(&running, second).await
     });
     for answer in [one?, other?] {
-        assert_eq!((String::from("AA"), Vec::new()), answer);
+        assert_eq!((String::from("AA"), Vec::new()), answer, "both are taken");
     }
     assert_eq!(vec![1], stored(&running).await?, "stored once");
     running.stop().await
