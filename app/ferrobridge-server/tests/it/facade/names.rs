@@ -187,11 +187,9 @@ async fn searched_as_read(
     let coding = &body["code"]["coding"][0];
     let system = coding["system"].as_str().ok_or("the read gives a system")?;
     let code = coding["code"].as_str().ok_or("the read gives a code")?;
-    super::search::mount_rows(
-        &harness.cdr,
-        &[super::search::row(VERSION_ONE, &kept_under(harness, name)?)],
-    )
-    .await;
+    let held = kept_under(harness, name)?;
+    let row = super::search::node_row(VERSION_ONE, &held, &super::search::diagnosis(&held));
+    super::search::mount_rows(&harness.cdr, &[row]).await;
     let (status, found) = call(
         harness.app(),
         Request::get(format!("/fhir/Condition?code={system}%7C{code}")).body(Body::empty())?,
