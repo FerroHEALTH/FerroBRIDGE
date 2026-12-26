@@ -267,15 +267,12 @@ async fn an_update_of_one_of_two_devices_is_refused_and_writes_nothing()
         .iter()
         .filter_map(|held| held["resource"]["id"].as_str().map(str::to_owned))
         .collect();
-    // The second is a resource the split creates, which the identity map binds to the first.
-    let refusals = [
-        StatusCode::UNPROCESSABLE_ENTITY,
-        StatusCode::METHOD_NOT_ALLOWED,
-    ];
-    assert_eq!(refusals.len(), ids.len(), "{body}");
-    for (id, refusal) in ids.iter().zip(refusals) {
+    // Each of the two has an id of its own, made of what it holds, which the identity map binds
+    // to the entry.
+    assert_eq!(2, ids.len(), "{body}");
+    for id in &ids {
         let (status, answer) = sent(&harness, &corrected(id)).await?;
-        assert_eq!(refusal, status, "{answer}");
+        assert_eq!(StatusCode::METHOD_NOT_ALLOWED, status, "{answer}");
         let why = answer["issue"][0]["diagnostics"].as_str();
         assert!(
             why.is_some_and(|why| why.contains("nothing is changed")),

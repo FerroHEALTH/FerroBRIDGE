@@ -58,6 +58,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
         {
             request = request.with_composition(uid);
         }
+        if let Some(ref part) = self.part {
+            request = request.with_part(part.clone());
+        }
         request
     }
 
@@ -287,6 +290,22 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// Creates one referenced resource, and references it from the current
     /// one.
     fn create_reference(
+        &mut self,
+        mapping: &Mapping,
+        resource: &ResourceType,
+        mappings: &[Mapping],
+        binding: &Binding,
+    ) -> Result<(), EngineError> {
+        let part = self.climbed_from(mapping.name(), mappings, binding)?;
+        let above = self.part.clone();
+        self.part = part.or_else(|| above.clone());
+        let created = self.create_part(mapping, resource, mappings, binding);
+        self.part = above;
+        created
+    }
+
+    /// Creates one referenced resource of the part the run stands at.
+    fn create_part(
         &mut self,
         mapping: &Mapping,
         resource: &ResourceType,

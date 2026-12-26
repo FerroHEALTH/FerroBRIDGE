@@ -21,6 +21,18 @@ spec:
   fhirConfig:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/MedicationStatement
 
+# NOTE: CKM INSTRUCTION.medication_order.v3: "Multiple orders can be represented as separate
+# activities within this single archetype instance", so each activity is a resource of its own
+# (FHIRconnect HierarchyMappings.adoc, §split).
+preprocessor:
+  hierarchy:
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/activities[at0001]"
+    split:
+      fhir:
+        create: "resource"
+
 mappings:
   # NOTE: CKM INSTRUCTION.medication_order.v3 at0112 holds the order status, for "representing a
   # FHIR Medication statement"; R4 requires a status, so an order without one is `unknown`.

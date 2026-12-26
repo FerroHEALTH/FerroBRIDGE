@@ -780,11 +780,13 @@ fn a_prescription_that_is_not_to_be_carried_out_is_refused() -> Result<(), Box<d
         let refused = round_trip(REQUEST, &turned)
             .expect_err("a record without the element would hold an order");
         let named = format!("MedicationRequest.{name}");
-        let mut causes = core::iter::successors(Some(&*refused as &dyn Error), |one| one.source());
-        assert!(
-            causes.any(|cause| cause.to_string().contains(&named)),
-            "{refused:?}"
-        );
+        let mut told = refused.to_string();
+        let mut cause = refused.source();
+        while let Some(one) = cause {
+            told = format!("{told}: {one}");
+            cause = one.source();
+        }
+        assert!(told.contains(&named), "{told}");
     }
     Ok(())
 }

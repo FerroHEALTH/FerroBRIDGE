@@ -233,7 +233,7 @@ impl Mapping {
         original: &str,
         settings: &Settings,
     ) -> Result<ReceivedComposition, ReceiveMappingError> {
-        let (transformed, left_out) = self.run(bundle, settings)?;
+        let (transformed, left_out) = self.run_standing(bundle, settings)?;
         whole(transformed.displaced())?;
         let received: Value = serde_json::from_str(original)
             .map_err(|source| ReceiveMappingError::Original { source })?;
@@ -333,7 +333,7 @@ impl Mapping {
 
     /// Runs `$toopenehr` over `bundle`, leaving out each medicine the
     /// composition would hold under the opposite meaning.
-    fn run(
+    fn run_standing(
         &self,
         bundle: &Bundle,
         settings: &Settings,

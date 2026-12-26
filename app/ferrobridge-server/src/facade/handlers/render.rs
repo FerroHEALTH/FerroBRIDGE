@@ -23,6 +23,7 @@ use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::SkipReason;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::seam::identity::DerivedIdentity;
+use fhirconnect::engine::traverse::occurrence::split_into;
 use fhirconnect::resolve::program::Program;
 use fhirconnect::tree::json_kind;
 use http::StatusCode;
@@ -180,8 +181,9 @@ impl<'a> Origin<'a> {
 ///
 /// # Errors
 ///
-/// The engine's refusal, and the `500` of [`complete::refusal`] naming every
-/// required element neither the mapping nor the binding supplies.
+/// The `404` of an entry that gives several resources, each under an id of its
+/// own, the engine's refusal, and the `500` of [`complete::refusal`] naming
+/// every required element neither the mapping nor the binding supplies.
 pub(crate) async fn render(
     program: &Program,
     index: &WebTemplateIndex,
@@ -193,6 +195,16 @@ pub(crate) async fn render(
     let (value, _created, warnings) =
         produce(program, index, composition, &origin, session).await?;
     let body = resource_object(value, resource_type)?;
+    if part_id(program, index, composition, &body)?.is_some() {
+        return Err(Refused::new(
+            StatusCode::NOT_FOUND,
+            Issue::error(IssueType::NotFound).diagnosing(format!(
+                "{resource_type}/{} names an entry of the record that holds several resources, such \
+                 as the medicines of one order, and each has an id of its own; search for them",
+                origin.id
+            )),
+        ));
+    }
     decorate(
         body,
         resource_type,
@@ -203,12 +215,35 @@ pub(crate) async fn render(
     )
 }
 
+/// Returns the id the run gave `body`, the entry's own resource, when the entry
+/// `composition` is narrowed to gives several, and `None` when it gives one.
+///
+/// The engine names each part of an entry by what it holds
+/// ([`fhirconnect::engine::seam::identity::IdentityRequest::with_part`]), so an
+/// id never comes to mean another part. The entry's own id then names none of
+/// them (no specification governs this: our own design).
+fn part_id(
+    program: &Program,
+    index: &WebTemplateIndex,
+    composition: &CanonicalComposition,
+    body: &Object,
+) -> Result<Option<FhirResourceId>, Refused> {
+    let several = split_into(program, index, composition)
+        .map_err(|error| Refused::of_answer(&status::of_outbound_refusal(&error)))?;
+    body.get("id")
+        .and_then(Value::as_str)
+        .filter(|_| several > 1)
+        .map(|id| created_id(id, program.resource().as_str()))
+        .transpose()
+}
+
 /// Returns the resource of type `resource_type` and id `id` the outbound run
 /// over `composition` creates, decorated as [`render`] decorates the entry's
 /// own resource.
 ///
-/// The created resource claims no profile, because the context maps the
-/// parent's (no specification governs this: our own design).
+/// A part of an entry claims the profile of the context, as the entry's own
+/// resource does. Any other created resource claims none, because the context
+/// maps the parent's (no specification governs this: our own design).
 ///
 /// # Errors
 ///
@@ -223,9 +258,11 @@ pub(crate) async fn render_created(
     session: &Session<'_>,
 ) -> Result<Rendered, Refused> {
     let (resource_type, id) = target;
-    let (_value, created, warnings) =
-        produce(program, index, composition, &origin, session).await?;
-    let found = created.into_iter().find(|resource| {
+    let (value, created, warnings) = produce(program, index, composition, &origin, session).await?;
+    let own = resource_object(value, program.resource().as_str())?;
+    let several = part_id(program, index, composition, &own)?.is_some();
+    let first = several.then_some(Value::Object(own));
+    let found = first.into_iter().chain(created).find(|resource| {
         resource.get("resourceType").and_then(Value::as_str) == Some(resource_type)
             && resource.get("id").and_then(Value::as_str) == Some(id.as_str())
     });
@@ -233,11 +270,14 @@ pub(crate) async fn render_created(
         return Err(Refused::new(
             StatusCode::NOT_FOUND,
             Issue::error(IssueType::NotFound).diagnosing(format!(
-                "{resource_type}/{id} names a resource the composition version no longer creates"
+                "{resource_type}/{id} names a resource the composition version no longer gives: it was \
+                 changed or removed; a search answers the resources of now"
             )),
         ));
     };
-    decorate(body, resource_type, id, &origin, None, warnings)
+    let profile = (several && resource_type == program.resource().as_str())
+        .then(|| program.profile().url().as_str());
+    decorate(body, resource_type, id, &origin, profile, warnings)
 }
 
 /// What one outbound run answers a search with.
@@ -274,7 +314,7 @@ pub(crate) async fn render_units(
     let resource_type = program.resource().as_str();
     let (own, created) = produce_own(program, index, composition, &origin, session).await?;
     let mut units = Units {
-        own: vec![(origin.id.clone(), own)],
+        own: vec![own],
         others: Vec::new(),
     };
     for resource in created {
@@ -290,7 +330,8 @@ pub(crate) async fn render_units(
         };
         let text = body.get("id").and_then(Value::as_str).unwrap_or_default();
         let id = created_id(text, &created_type)?;
-        let rendered = decorate(body, &created_type, &id, &origin, None, Vec::new())?;
+        let profile = (created_type == resource_type).then(|| program.profile().url().as_str());
+        let rendered = decorate(body, &created_type, &id, &origin, profile, Vec::new())?;
         if created_type == resource_type {
             units.own.push((id, rendered));
         } else {
@@ -301,26 +342,28 @@ pub(crate) async fn render_units(
 }
 
 /// Runs the outbound mapping of `composition` and returns its own resource,
-/// decorated with its identity and profile, and the resources it created.
+/// decorated with its identity and profile, with the id it answers under, and
+/// the resources it created.
 async fn produce_own(
     program: &Program,
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
     origin: &Origin<'_>,
     session: &Session<'_>,
-) -> Result<(Rendered, Vec<Value>), Refused> {
+) -> Result<((FhirResourceId, Rendered), Vec<Value>), Refused> {
     let resource_type = program.resource().as_str();
     let (value, created, warnings) = produce(program, index, composition, origin, session).await?;
     let body = resource_object(value, resource_type)?;
+    let id = part_id(program, index, composition, &body)?.unwrap_or_else(|| origin.id.clone());
     let own = decorate(
         body,
         resource_type,
-        origin.id,
+        &id,
         origin,
         Some(program.profile().url().as_str()),
         warnings,
     )?;
-    Ok((own, created))
+    Ok(((id, own), created))
 }
 
 /// Reads the id of a resource the run created as a `kind`, a `500` when it
@@ -352,7 +395,7 @@ pub(crate) async fn render_document(
     origin: Origin<'_>,
     session: &Session<'_>,
 ) -> Result<(Rendered, Vec<Rendered>), Refused> {
-    let (own, created) = produce_own(program, index, composition, &origin, session).await?;
+    let ((_id, own), created) = produce_own(program, index, composition, &origin, session).await?;
     let mut parts = Vec::with_capacity(created.len());
     for resource in created {
         let Value::Object(body) = resource else {
@@ -365,7 +408,9 @@ pub(crate) async fn render_document(
             .to_owned();
         let text = body.get("id").and_then(Value::as_str).unwrap_or_default();
         let id = created_id(text, &kind)?;
-        parts.push(decorate(body, &kind, &id, &origin, None, Vec::new())?);
+        let profile =
+            (kind == program.resource().as_str()).then(|| program.profile().url().as_str());
+        parts.push(decorate(body, &kind, &id, &origin, profile, Vec::new())?);
     }
     Ok((own, parts))
 }

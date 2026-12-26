@@ -3,6 +3,8 @@
 
 //! The `hierarchy.split` groups, each run with its axes pinned.
 
+use std::collections::BTreeMap;
+
 use openehr_mapping_core::composition::FlatIndex;
 use openehr_mapping_core::composition::PositionError;
 use openehr_mapping_core::composition::RmPosition;
@@ -71,8 +73,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// whole mapping set runs once per group with the split node pinned to
     /// the group's occurrence, so content outside the node reaches every
     /// resource. The first group fills the run's own resource and every
-    /// further one is a created resource with an id from the identity sink.
-    /// A split with no `unique` key makes every occurrence its own group.
+    /// further one is a created resource. Where there are several, each takes an
+    /// id from the identity sink made of what its instances hold
+    /// ([`super::parts`]), the first one too, so no id comes to mean another
+    /// group when one is gone. A split with no `unique` key makes every
+    /// occurrence its own group.
     fn split_resources(
         &mut self,
         mappings: &[Mapping],
@@ -105,26 +110,43 @@ impl<T: Table + ?Sized> Run<'_, T> {
         }
         let base = self.fhir.clone();
         let start = self.warnings.len();
+        let several = groups.len() > 1;
+        let mut seen: BTreeMap<String, u32> = BTreeMap::new();
         for (index, (tuple, members)) in groups.into_iter().enumerate() {
-            if index == 0 {
-                self.run_pinned(mappings, parent, with, &members)?;
-                continue;
+            let above = self.part.clone();
+            let mut among_equal = 0;
+            if several {
+                let part = self.part_of(model, with.node(), &members)?;
+                let count = seen.entry(part.clone()).or_insert(0);
+                *count = count.saturating_add(1);
+                among_equal = *count;
+                self.part = Some(part);
             }
-            let outer = core::mem::replace(&mut self.fhir, base.clone());
-            let counters = core::mem::take(&mut self.counters);
-            let ran = self.run_pinned(mappings, parent, with, &members);
-            self.counters = counters;
-            let mut created = core::mem::replace(&mut self.fhir, outer);
-            ran?;
-            let occurrence = members.first().map_or_default(|positions| {
-                positions.iter().map(|position| position.get()).collect()
+            let outer = (index > 0).then(|| {
+                (
+                    core::mem::replace(&mut self.fhir, base.clone()),
+                    core::mem::take(&mut self.counters),
+                )
             });
+            let ran = self.run_pinned(mappings, parent, with, &members);
             let request = self
                 .identity_request(self.program.resource().as_str(), model)
-                .with_occurrence(occurrence)
+                .with_occurrence(vec![among_equal])
                 .with_unique(tuple);
-            self.identify(model, &mut created, &request)?;
-            self.created.push(created);
+            self.part = above;
+            let mut own = core::mem::replace(&mut self.fhir, base.clone());
+            if ran.is_ok() && several {
+                self.identify(model, &mut own, &request)?;
+            }
+            if let Some((first, counters)) = outer {
+                self.fhir = first;
+                self.counters = counters;
+                ran?;
+                self.created.push(own);
+            } else {
+                self.fhir = own;
+                ran?;
+            }
         }
         self.settle_split_warnings(start);
         Ok(())

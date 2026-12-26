@@ -27,6 +27,7 @@ use crate::engine::rm::carried::Carried;
 use crate::model::ast::keyword::Direction;
 use crate::resolve::derive;
 use crate::resolve::program::SLOT_DEPTH_LIMIT;
+use crate::resolve::program::hierarchy::Hierarchy;
 use crate::resolve::program::hierarchy::Preprocessor;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::mapping::Method;
@@ -758,12 +759,15 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     .find(|preprocessor| preprocessor.model() == model)
                     .and_then(Preprocessor::hierarchy);
                 self.chain.push(name);
-                for binding in admitted {
-                    self.arrivals.enter(mapping.name(), &binding.fhir);
-                    let ran = self.split_or_run(mappings, hierarchy, model.as_str(), binding);
-                    self.arrivals.leave();
-                    ran?;
-                }
+                // NOTE: HierarchyMappings.adoc §split, "cloning the composition with one event each": a
+                // row on one instance below the slotted node keeps the slotted file at that instance.
+                let held = self.pins.clone();
+                self.pins.extend(Self::below(mapping, parent));
+                let ran = admitted.into_iter().try_for_each(|binding| {
+                    self.slotted(mapping, (mappings, hierarchy), model.as_str(), binding)
+                });
+                self.pins = held;
+                ran?;
                 self.chain.pop();
                 Ok(bindings)
             }
@@ -787,6 +791,36 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 self.participation(mapping, parent, inputs, function)
             }
         }
+    }
+
+    /// Runs a slotted file under one binding of its slot.
+    fn slotted(
+        &mut self,
+        mapping: &Mapping,
+        (mappings, hierarchy): (&[Mapping], Option<&Hierarchy>),
+        model: &str,
+        binding: &Binding,
+    ) -> Result<(), EngineError> {
+        self.arrivals.enter(mapping.name(), &binding.fhir);
+        let ran = self.split_or_run(mappings, hierarchy, model, binding);
+        self.arrivals.leave();
+        ran
+    }
+
+    /// Returns the instances `parent` holds of the repeating nodes below the
+    /// node a slot row climbs to, none where it does not climb.
+    pub(super) fn below(mapping: &Mapping, parent: &Binding) -> Vec<(FlatId, RmPosition)> {
+        let Some(target) = mapping.openehr() else {
+            return Vec::new();
+        };
+        let within = format!("{}/", target.node().flat_id().as_str());
+        parent
+            .axes
+            .iter()
+            .cloned()
+            .zip(parent.openehr.iter().copied())
+            .filter(|(axis, _)| axis.as_str().starts_with(&within))
+            .collect()
     }
 
     /// Returns whether every preprocessor gate of a slotted file admits the

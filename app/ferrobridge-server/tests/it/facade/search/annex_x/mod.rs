@@ -162,6 +162,7 @@ mod endpoint;
 mod filled;
 mod groups;
 mod measured;
+mod medicines;
 mod names;
 mod once;
 mod orders;

@@ -39,6 +39,7 @@ pub mod links;
 pub mod manual;
 pub mod occurrence;
 mod others;
+mod parts;
 pub mod party;
 pub mod place;
 pub mod programmed;
@@ -716,6 +717,9 @@ struct Run<'a, T: Table + ?Sized> {
     pins: Vec<(FlatId, RmPosition)>,
     /// The entries about somebody else, which no mapping reads.
     others: Others,
+    /// The digest of the part of an entry the run makes a resource of now, when
+    /// the entry has several.
+    part: Option<String>,
     /// The FHIR element a split out of FHIR fixes, as its repeating axes and
     /// its occurrence.
     fhir_pin: Option<(Vec<String>, Occurrence)>,
@@ -814,6 +818,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             pins: Vec::new(),
             others: Others::default(),
             fhir_pin: None,
+            part: None,
             translations: BTreeMap::new(),
             subject: Vec::new(),
             intervals: Vec::new(),

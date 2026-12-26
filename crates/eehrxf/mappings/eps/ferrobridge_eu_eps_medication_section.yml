@@ -41,11 +41,14 @@ mappings:
           - path: "code"
             value: "10160-0"
 
+  # NOTE: CKM INSTRUCTION.medication_order.v3: "Multiple orders can be represented as separate
+  # activities within this single archetype instance", so each activity is an entry of its own.
   - name: "orders"
     extension: "add"
     with:
       fhir: "entry"
-      openehr: "$archetype/items[openEHR-EHR-INSTRUCTION.medication_order.v3]"
+      openehr: "$archetype/items[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]"
+      type: "NONE"
     followedBy:
       mappings:
         - name: "order"
@@ -67,7 +70,7 @@ mappings:
               - name: "medicationOrder"
                 with:
                   fhir: "$fhirRoot"
-                  openehr: "$openehrRoot"
+                  openehr: "$openehrRoot/.."
                 slotArchetype: "INSTRUCTION.medication_order.v3.MedicationStatement"
 
   - name: "actions"

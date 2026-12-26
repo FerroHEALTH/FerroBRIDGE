@@ -620,6 +620,88 @@ fn the_dispense_is_recorded_at_the_dispensed_careflow_step() -> Result<(), Box<d
     Ok(())
 }
 
+#[test]
+fn each_medicine_of_an_order_is_a_request_of_its_own() -> Result<(), Box<dyn Error>> {
+    // CKM INSTRUCTION.medication_order.v3: "Multiple orders can be represented
+    // as separate activities within this single archetype instance".
+    const NOTES: [&str; 3] = ["The first medicine", "The second", "The third"];
+    let (program, index) = program(REQUEST)?;
+    let bundle = BundleReferences::new(
+        vec![(
+            Some(String::from("Medication/synthetic-product")),
+            Value::from_serde_json(medication()),
+        )],
+        &NoReferences,
+    );
+    let order = to_openehr(
+        &program,
+        &SCHEMAS,
+        &index,
+        &Value::from_serde_json(request()),
+        &Seams::default()
+            .with_functions(&Library)
+            .with_references(&bundle),
+        &laws::defaults(),
+        &CallContext::new(),
+    )?;
+    let mut composition = order.value().value().clone();
+    let instruction = composition["content"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .find(|entry| entry["_type"] == "INSTRUCTION")
+        .ok_or("the composition holds the order")?;
+    let one = instruction["activities"][0].clone();
+    let mut activities = Vec::new();
+    for note in NOTES {
+        let mut activity = one.clone();
+        let comment = activity["description"]["items"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+            .find(|item| item["archetype_node_id"] == "at0167")
+            .ok_or("the order holds its comment")?;
+        comment["value"]["value"] = serde_json::json!(note);
+        activities.push(activity);
+    }
+    instruction["activities"] = serde_json::json!(activities);
+    let composition = openehr_mapping_core::composition::CanonicalComposition::new(
+        composition,
+        order.value().template_id(),
+        order.value().generation(),
+    );
+    let back = to_fhir(
+        &program,
+        &SCHEMAS,
+        &index,
+        &composition,
+        &Seams::default().with_functions(&Library),
+        &CallContext::new(),
+    )?;
+    let mut found = Vec::new();
+    for resource in std::iter::once(back.value()).chain(back.created()) {
+        let resource = resource.to_serde_json(&mut fhir_types::codec::Path::root("Resource"))?;
+        if resource["resourceType"] != "MedicationRequest" {
+            continue;
+        }
+        for element in ["note", "dosageInstruction"] {
+            assert_eq!(
+                Some(1),
+                resource[element].as_array().map(Vec::len),
+                "nothing of another medicine: {resource}"
+            );
+        }
+        found.push(
+            resource["note"][0]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+        );
+    }
+    assert_eq!(NOTES.to_vec(), found);
+    Ok(())
+}
+
 // FHIRconnect 1.0.0 context-mappings.adoc §Start: the run begins at the start archetype, and
 // rest-api.adoc §$tofhir answers "one or more FHIR resources", so a composition holding an order
 // and no dispense action maps no dispense: the run refuses as not applicable.

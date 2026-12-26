@@ -32,6 +32,7 @@ pub struct IdentityRequest {
     mapping: String,
     occurrence: Vec<u32>,
     unique: Vec<String>,
+    part: Option<String>,
 }
 
 impl IdentityRequest {
@@ -51,6 +52,7 @@ impl IdentityRequest {
             mapping: mapping.into(),
             occurrence: Vec::new(),
             unique: Vec::new(),
+            part: None,
         }
     }
 
@@ -81,6 +83,17 @@ impl IdentityRequest {
     #[must_use]
     pub fn with_unique(mut self, unique: Vec<String>) -> Self {
         self.unique = unique;
+        self
+    }
+
+    /// Returns this request for a resource made from one part of an entry that
+    /// has several, `part` the digest of what the part holds.
+    ///
+    /// An id made of a part's place in the list would come to mean another part
+    /// once one is removed; an id made of its content never does.
+    #[must_use]
+    pub fn with_part(mut self, part: impl Into<String>) -> Self {
+        self.part = Some(part.into());
         self
     }
 
@@ -118,6 +131,13 @@ impl IdentityRequest {
     #[must_use]
     pub fn occurrence(&self) -> &[u32] {
         &self.occurrence
+    }
+
+    /// Returns the digest of the part of an entry the resource is made from,
+    /// when the entry has several.
+    #[must_use]
+    pub fn part(&self) -> Option<&str> {
+        self.part.as_deref()
     }
 
     /// Returns the `unique` values of a split, in declaration order.
@@ -274,6 +294,10 @@ impl IdentitySink for DerivedIdentity {
         frame(b"unique");
         for value in &request.unique {
             frame(value.as_bytes());
+        }
+        if let Some(ref part) = request.part {
+            frame(b"part");
+            frame(part.as_bytes());
         }
         let mut id = String::with_capacity(64);
         for byte in digest.finish() {
