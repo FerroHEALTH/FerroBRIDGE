@@ -132,6 +132,10 @@ pub(super) fn nothing_mapped<P>(partition: &Partition<P>) -> Refused {
                     skipped.resource_type,
                     profiles.join(", ")
                 ),
+                SkipReason::ReadOnly => format!(
+                    "the mapping for {} derives it from the record and writes nothing into openEHR",
+                    skipped.resource_type
+                ),
             };
             issues.push(
                 Issue::error(IssueType::NotSupported)
@@ -370,6 +374,16 @@ impl Ingest<'_> {
         };
         if let Err(refused) = self.programs.ready(program) {
             return Ok(Mapping::Held(refused));
+        }
+        if let Some(issue) = super::only_reads(program) {
+            return Ok(Mapping::Unmapped(
+                Skipped {
+                    full_url: String::from(full_url),
+                    resource_type: String::from(inbound.resource_type()),
+                    reason: SkipReason::ReadOnly,
+                },
+                issue.at(String::from(full_url)),
+            ));
         }
         let link = &self.settings.subject;
         let subject = match local_subject(&inbound, locals, link) {

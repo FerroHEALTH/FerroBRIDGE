@@ -253,6 +253,12 @@ fn untaken(skipped: &Skipped) -> Loss {
             SkipReason::NoProgramForProfiles { profiles } => {
                 format!("no mapping takes the profile {}", profiles.join(", "))
             }
+            SkipReason::ReadOnly => {
+                format!(
+                    "the mapping of {} only reads the record",
+                    skipped.resource_type
+                )
+            }
         },
     }
 }
