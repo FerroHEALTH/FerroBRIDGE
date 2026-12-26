@@ -12,6 +12,7 @@
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::OriginalContent;
 
+use crate::facade::engine::Composer;
 use crate::identity::ExternalResourceId;
 use crate::identity::IdError;
 use crate::identity::subject::Subject;
@@ -95,6 +96,8 @@ pub struct Inbound {
     profiles: Vec<String>,
     /// Content of the source beside the document, kept as it was written.
     original_content: Option<OriginalContent>,
+    /// Whom the message the resource came in names as responsible for it.
+    author: Option<Composer>,
 }
 
 impl Inbound {
@@ -178,6 +181,7 @@ impl Inbound {
             version_id,
             profiles,
             original_content: None,
+            author: None,
         })
     }
 
@@ -214,6 +218,20 @@ impl Inbound {
     #[must_use]
     pub const fn original_content(&self) -> Option<&OriginalContent> {
         self.original_content.as_ref()
+    }
+
+    /// Returns this resource with `author` as whom its message names as
+    /// responsible for it.
+    #[must_use]
+    pub fn authored(self, author: Option<Composer>) -> Self {
+        Self { author, ..self }
+    }
+
+    /// Returns whom the message the resource came in names as responsible for
+    /// it.
+    #[must_use]
+    pub const fn author(&self) -> Option<&Composer> {
+        self.author.as_ref()
     }
 
     /// Returns the document as the codec read it.

@@ -30,6 +30,45 @@ async fn run(event: &str, version: &str, segments: &[&str]) -> Mapped {
     translated(&fixtures::message(&bytes), support::shipped()).await
 }
 
+// An application finds the order of a resource by the segment that opened it.
+#[tokio::test]
+async fn each_entry_names_the_segment_it_came_from() {
+    let mapped = run(
+        "ORU^R01^ORU_R01",
+        "2.5.1",
+        &[
+            &order("PLC-1", "FIL-1", "A"),
+            "OBX|1|NM|A1^One^L||1|mmol/L|||||F",
+            "OBX|2|NM|A2^Two^L||2|mmol/L|||||F",
+            &order("PLC-2", "FIL-2", "B"),
+            "OBX|1|NM|B1^Three^L||3|mmol/L|||||F",
+        ],
+    )
+    .await;
+    let entries = entries(mapped.bundle());
+    assert_eq!(entries.len(), mapped.origins().len());
+    let of = |kind: &str| -> Vec<(String, usize)> {
+        entries
+            .iter()
+            .zip(mapped.origins())
+            .filter(|(entry, _)| {
+                entry
+                    .get("resource")
+                    .and_then(|resource| text(resource, "resourceType"))
+                    == Some(kind)
+            })
+            .filter_map(|(_, origin)| origin.as_ref())
+            .map(|origin| (origin.segment.to_string(), origin.sequence))
+            .collect()
+    };
+    let at = |id: &str, places: &[usize]| -> Vec<(String, usize)> {
+        places.iter().map(|place| (id.to_owned(), *place)).collect()
+    };
+    assert_eq!(at("MSH", &[1]), of("MessageHeader"));
+    assert_eq!(at("OBR", &[1, 2]), of("DiagnosticReport"));
+    assert_eq!(at("OBX", &[1, 2, 3]), of("Observation"));
+}
+
 /// An OBR of the order `placer` and `filler` for the test `code`, final.
 fn order(placer: &str, filler: &str, code: &str) -> String {
     format!("OBR|1|{placer}|{filler}|{code}^Panel^L{}F", "|".repeat(21))

@@ -9,6 +9,7 @@
 use std::error::Error;
 use std::path::Path;
 
+use openehr_mapping_core::composition::filled::Stated;
 use wiremock::ResponseTemplate;
 
 use super::{Running, face_settings, route, segments};
@@ -385,4 +386,110 @@ async fn a_message_without_a_time_is_never_read_with_the_time_it_was_received()
     };
     assert_eq!(None, one.pointer("/context/period"), "{one}");
     Ok(())
+}
+
+/// Who wrote it (TXA-9) is its author. Who performed what it describes (TXA-5), who ordered that
+/// (ORC-12) and who keyed it in (EVN-5) did not write it, HL7 v2.5.1 §9.6.1.5 and §9.6.1.9.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn who_wrote_a_letter_is_its_author_and_who_stands_in_is_not() -> Result<(), Box<dyn Error>> {
+    const WRITER: &str = "||||DR-2^Writer^Wim^^^^^^NORTHLAB";
+    const PERFORMER: &str = "DR-1^Dokter^Dana^^^^^^NORTHLAB||||";
+    const ORDER: &str = "ORC|RE||F-1|||||||||DR-7^Orderer^Olga^^^^^^NORTHLAB";
+    let request = |number| format!("OBR|{number}||F-{number}|A^Consult^L");
+    let one = format!("{ORDER}\r{}\r", request(1));
+    let another = ORDER.replace("F-1", "F-2");
+    let several = format!("{one}{another}\r{}\r", request(2));
+    for (people, orders, name, stated) in [
+        (WRITER, one.as_str(), "Wim Writer", true),
+        (WRITER, several.as_str(), "Wim Writer", true),
+        (PERFORMER, one.as_str(), "Dana Dokter", false),
+        ("||||", one.as_str(), "Olga Orderer", false),
+        ("||||", several.as_str(), "Olive Operator", false),
+    ] {
+        let message =
+            String::from_utf8(mdm(people, &["OBX|1|TX|1^Findings^L||Seen today.||||||F"]))?
+                .replace(
+                    "EVN||20260925100000+0200",
+                    "EVN||20260925100000+0200|||OP-1^Operator^Olive^^^^^^NORTHLAB",
+                )
+                .replace("TXA|1|", &format!("{orders}TXA|1|"));
+        let running = start(&[]).await?;
+        let ack = running.send(message.as_bytes()).await?;
+        assert_eq!(
+            vec![String::from("MSA|AA|MSG-DOC-0001")],
+            segments(&ack, "MSA"),
+            "{message}: {ack}"
+        );
+        let taken: serde_json::Value = serde_json::from_str(&committed(&running).await?)?;
+        let composition = &taken["versions"][0]["data"];
+        assert_eq!(
+            Some(name),
+            composition["composer"]["name"].as_str(),
+            "{message}"
+        );
+        assert_eq!(
+            stated,
+            Stated::of(composition).value().get("composer").is_some(),
+            "{message}: {composition}"
+        );
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+/// The openEHR Reference Model requires a start, so the moment of receipt stands there and the
+/// record says that nobody stated it, as the sender is told.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_letter_without_a_time_names_its_start_as_filled_in() -> Result<(), Box<dyn Error>> {
+    let content = ["OBX|1|TX|1^Findings^L||Seen today.||||||F"];
+    let dated = String::from_utf8(mdm("||||DR-2^Writer^Wim^^^^^^NORTHLAB", &content))?;
+    let undated = dated.replace("|20260925095000+0200|", "||");
+    for (message, stated) in [(dated, true), (undated, false)] {
+        let running = start(&[]).await?;
+        let ack = running.send(message.as_bytes()).await?;
+        let warned = segments(&ack, "ERR")
+            .iter()
+            .any(|warning| warning.contains("TXA^1^4") && warning.contains("|W|"));
+        assert_eq!(!stated, warned, "{ack}");
+        let taken: serde_json::Value = serde_json::from_str(&committed(&running).await?)?;
+        let composition = &taken["versions"][0]["data"];
+        assert!(composition["context"]["start_time"]["value"].is_string());
+        assert_eq!(
+            stated,
+            Stated::start_in(composition).is_some(),
+            "{composition}"
+        );
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_letter_whose_time_is_none_is_refused_at_its_field() -> Result<(), Box<dyn Error>> {
+    let content = ["OBX|1|TX|1^Findings^L||Seen today.||||||F"];
+    let message = String::from_utf8(mdm("||||DR-2^Writer^Wim^^^^^^NORTHLAB", &content))?
+        .replace("|20260925095000+0200|", "|20261325095000+0200|");
+    let running = start(&[]).await?;
+    let ack = running.send(message.as_bytes()).await?;
+    assert_eq!(
+        vec![String::from("MSA|AE|MSG-DOC-0001")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    assert!(
+        segments(&ack, "ERR")
+            .iter()
+            .any(|error| error.contains("TXA^1^4") && error.contains("|102")),
+        "{ack}"
+    );
+    assert_eq!(0, running.contributions().await, "nothing is stored");
+    running.stop().await
 }

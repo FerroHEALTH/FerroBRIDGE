@@ -365,7 +365,7 @@ impl Ingest<'_> {
         built: &CanonicalComposition,
     ) -> BTreeSet<String> {
         let mut unsaid = defaulted(built);
-        if self.composer.is_some() && unauthored(standing) && !mapped.writes(COMPOSER) {
+        if !names_bridge(built) && unauthored(standing) && !mapped.writes(COMPOSER) {
             unsaid.remove(COMPOSER);
         }
         if !self.registered {
@@ -414,11 +414,14 @@ fn part(target: &Entry, standing: &CanonicalComposition) -> bool {
 // NOTE: no specification governs this: our own design; a caller and who ordered a test are
 // filled in too, and each stays until somebody states an author, so the name counts too.
 fn unauthored(composition: &CanonicalComposition) -> bool {
-    let name = composition
-        .value()
-        .pointer("/composer/name")
-        .and_then(|name| name.as_str());
-    name == Some(engine::COMPOSER) && defaulted(composition).contains(COMPOSER)
+    names_bridge(composition) && defaulted(composition).contains(COMPOSER)
+}
+
+/// Whether the composer of `composition` is the bridge itself, as when nobody is
+/// known.
+fn names_bridge(composition: &CanonicalComposition) -> bool {
+    let name = composition.value().pointer("/composer/name");
+    name.and_then(|name| name.as_str()) == Some(engine::COMPOSER)
 }
 
 /// Whether the bridge named `system_id` wrote `composition`, which its

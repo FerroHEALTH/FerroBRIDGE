@@ -37,12 +37,12 @@ patient, and never as one that was.
 
 | In the message | In the composition |
 |---|---|
-| When (RXA-3) | The time of the action |
+| When (RXA-3) | The time of the action, and the start of the context. Without one both hold the moment of receipt, the `feeder_audit` names them as filled in, and the `AA` warns |
 | The vaccine (RXA-5) | Medication item |
 | The dose (RXA-6, RXA-7) | Dose; an amount without a unit is the Dose description, in the words of the message. 999 without a unit means that the amount is not known, so no dose is stored |
 | The batch, its expiry and the maker (RXA-15, RXA-16, RXA-17) | Batch ID, Expiry and Manufacturer |
 | The route and the place on the body (RXR-1, RXR-2) | Route and Body site |
-| Who gave it (RXA-10) | A participation of the action, as `performer` |
+| Who gave it (RXA-10) | A participation of the action, as `performer`, and the composer. Of a vaccination told from history they only fill in the composer |
 | Why it was not given (RXA-18) | Reason |
 | What it was given for (RXA-19) | Clinical indication |
 | A vaccination told from history, or a note (RXA-9) | Comment: a source with its code, a note as a text. A note that stands beside a source is kept as text, with the whole RXA, in `feeder_audit/original_content`, and the Comment of the report says that there is one |

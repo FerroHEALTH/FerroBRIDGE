@@ -485,7 +485,11 @@ fn an_event_without_a_time_beside_one_with_a_time_is_the_filled_one() -> Result<
         at: HANDLED,
     };
     let held = index.fill_times(built, &unstated, HANDLED, bridge)?;
-    assert_eq!(held, index.accept(held.value().clone())?, "its audits are valid");
+    assert_eq!(
+        held,
+        index.accept(held.value().clone())?,
+        "its audits are valid"
+    );
     let at = |pointer: &str| held.value().pointer(&format!("{pointer}/value")).cloned();
     assert_eq!(at(&event(0)), Some(json!(STATED)));
     assert_eq!(at(&event(1)), Some(json!(HANDLED)));

@@ -25,6 +25,7 @@ use ferrobridge_server::terminology::Translator;
 use ferrobridge_testkit::containers;
 use http::{Request, StatusCode};
 use ihe_atna::user::OnBehalfOf;
+use openehr_mapping_core::composition::filled::Stated;
 use serde_json::{Value, json};
 
 use super::{
@@ -308,6 +309,50 @@ async fn a_signed_letter_is_the_next_version_of_the_dictated_one() -> Result<(),
     let (third, status, _) = record.letter().await?;
     assert_eq!(vec!["LA"], status);
     assert!(third.ends_with("::3"), "{third}");
+    record.serving.stop().await
+}
+
+/// What was filled in gives way to what the signed letter states. A time that is
+/// stated is never replaced by one nobody stated: the letter that leaves it out is
+/// refused and the one that stands is unchanged.
+#[tokio::test]
+async fn a_signed_letter_states_what_the_dictated_one_left_open() -> Result<(), Box<dyn Error>> {
+    const TIME: &str = "20261204095000+0100";
+    let Some(record) = Record::open(DOCUMENTS).await? else {
+        return Ok(());
+    };
+    let written = |letter: String| {
+        letter.replace(
+            "NORTHLAB|||||||DOC",
+            "NORTHLAB||||DR-2^Writer^Wim^^^^^^NORTHLAB|||DOC",
+        )
+    };
+    let letter = |control, status| mdm(control, ("DOC-0087", "", status), &[LETTER]);
+    record
+        .send("AA", &letter("M-1", "DI").replace(TIME, ""))
+        .await?;
+    let stands: Value = serde_json::from_str(&record.letter().await?.2)?;
+    assert_eq!(None, Stated::start_in(&stands), "{stands}");
+    assert_eq!(None, Stated::of(&stands).value().get("composer"));
+    record.send("AA", &written(letter("M-2", "PA"))).await?;
+    let (version, _, text) = record.letter().await?;
+    let stands: Value = serde_json::from_str(&text)?;
+    assert!(Stated::start_in(&stands).is_some(), "{stands}");
+    assert!(!text.contains("names no time"), "{stands}");
+    let author = |held: &Value| held["composer"]["name"].as_str().map(str::to_owned);
+    assert_eq!(Some("Wim Writer"), author(&stands).as_deref());
+    assert!(Stated::of(&stands).value().get("composer").is_some());
+    record
+        .send("AE", &letter("M-3", "AU").replace(TIME, ""))
+        .await?;
+    assert_eq!(version, record.letter().await?.0, "it is unchanged");
+    record.send("AA", &letter("M-4", "AU")).await?;
+    let signed: Value = serde_json::from_str(&record.letter().await?.2)?;
+    assert_eq!(Some("Wim Writer"), author(&signed).as_deref());
+    assert!(
+        Stated::of(&signed).value().get("composer").is_some(),
+        "who performed the activity takes no stated author away: {signed}"
+    );
     record.serving.stop().await
 }
 

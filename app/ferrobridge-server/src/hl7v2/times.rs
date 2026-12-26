@@ -11,17 +11,42 @@
 //! takes the offset from before the gap. HL7 has no rule for either, so that
 //! it is this one is our own design.
 
+use std::collections::BTreeMap;
+
+use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::map::Outcome;
 use ferrobridge_hl7v2::map::convert::{self, ConvertError};
 use ferrobridge_hl7v2::map::zone::{LocalOffset, LocalZone, Occurrence, Zones};
-use ferrobridge_hl7v2::parse::{Location, Message};
+use ferrobridge_hl7v2::parse::{ErrorCode, Field, Location, Message};
 use jiff::Timestamp;
-use jiff::civil::DateTime;
+use jiff::civil::{Date, DateTime};
 use jiff::tz::{AmbiguousOffset, Offset, TimeZone};
 
 /// The fields that say when a result was: OBX-14, the time of the
 /// observation, and OBX-19, the time of its analysis.
 const RESULT_TIMES: [usize; 2] = [14, 19];
+
+/// The fields that say when a result was measured or its specimen taken, when a
+/// vaccination was given and when a document was made or written, by
+/// segment, with the components that are a time: SPM-17 is a range.
+const TIMED: [(&str, usize, &[usize]); 7] = [
+    ("OBX", 14, &[1]),
+    ("OBR", 7, &[1]),
+    ("OBR", 8, &[1]),
+    ("SPM", 17, &[1, 2]),
+    ("RXA", 3, &[1]),
+    ("TXA", 4, &[1]),
+    ("TXA", 6, &[1]),
+];
+
+/// What a person has to do about a time without a zone.
+const NO_TIME_ZONE: &str = "a time of the message names no time zone, and the source of this sender names none either: set its time_zone, such as Europe/Amsterdam, then send the message again";
+
+/// What a person has to do about a result from after its own message.
+const RESULT_AHEAD: &str = "a result is dated after the message that brings it: correct the clock of the device or the time_zone of the source, then send the message again";
+
+/// What a person has to do about a time that is none.
+const UNREADABLE: &str = "this field says when a result was measured, its specimen taken, a vaccination given or a document made, and it holds no date or time that exists, so nothing of the message is stored: correct it at the sender, or leave it empty, then send the message again";
 
 /// Why the times of a message refuse it, with the place of the first one.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +56,41 @@ pub enum Fault {
     NoZone(Location),
     /// The result time lies after the message's own time.
     Ahead(Location),
+    /// The time of a result, a specimen, a vaccination or a document is there and
+    /// is no time.
+    Unreadable(Location),
+}
+
+impl Fault {
+    /// Returns the reason code and the reason the message enters the failures
+    /// queue with.
+    #[must_use]
+    pub const fn reason(&self) -> (&'static str, &'static str) {
+        match self {
+            Self::NoZone(_) => ("time-zone-missing", NO_TIME_ZONE),
+            Self::Ahead(_) => ("result-time-after-message", RESULT_AHEAD),
+            Self::Unreadable(_) => ("time-unreadable", UNREADABLE),
+        }
+    }
+
+    /// Returns the acknowledgment code and the `ERR` the fault owes.
+    // NOTE: HL7 v2.5.1 §2.9.2.2: without a zone the setting is missing and not the message's
+    // content, so AR, and the sender keeps the message and sends it again.
+    #[must_use]
+    pub fn answer(&self) -> (Code, Vec<Error>) {
+        let (code, at, error) = match self {
+            Self::NoZone(at) => (Code::Reject, at, ErrorCode::Application),
+            Self::Ahead(at) => (Code::Error, at, ErrorCode::Application),
+            Self::Unreadable(at) => (Code::Error, at, ErrorCode::DataType),
+        };
+        let error = Error {
+            severity: Severity::Error,
+            location: Some(at.clone()),
+            code: error,
+            text: String::from(self.reason().1),
+        };
+        (code, vec![error])
+    }
 }
 
 /// The time zone of a sender, from the IANA time zone database.
@@ -93,6 +153,67 @@ pub fn without_zone(outcomes: &[Outcome]) -> Option<Location> {
         } => Some(at.clone()),
         _ => None,
     })
+}
+
+/// Returns where the first of the `TIMED` fields is that holds something and
+/// is no time.
+///
+/// A time that lacks only its zone is one ([`without_zone`]), and an empty
+/// field says nothing. An OBX beside a vaccination or in a document is no result,
+/// and nothing reads its time.
+#[must_use]
+pub fn unreadable(message: &Message) -> Option<Location> {
+    let holds = |id: &str| message.segments().iter().any(|segment| segment.id() == id);
+    let results = !holds("RXA") && !holds("TXA");
+    let mut counted: BTreeMap<&str, usize> = BTreeMap::new();
+    message.segments().iter().find_map(|segment| {
+        let sequence = counted.entry(segment.id()).or_default();
+        *sequence = sequence.saturating_add(1);
+        let (_, position, _) = TIMED.iter().find(|(id, position, parts)| {
+            let field = segment
+                .field(*position)
+                .filter(|_| *id == segment.id() && (results || *id != "OBX"));
+            field.is_some_and(|field| !is_readable(field, parts))
+        })?;
+        Some(Location::segment(segment.id(), *sequence).with_field(*position))
+    })
+}
+
+/// Whether `field` is empty or holds a time in one of its components `parts`
+/// and nothing else in any of them.
+fn is_readable(field: &Field, parts: &[usize]) -> bool {
+    let mut filled = field.repetitions().iter().filter(|one| one.is_valued());
+    filled.all(|one| {
+        let mut held = parts
+            .iter()
+            .filter_map(|part| one.component(*part))
+            .filter(|part| part.is_valued())
+            .peekable();
+        held.peek().is_some() && held.all(|part| part.subcomponent(1).is_some_and(is_time))
+    })
+}
+
+/// Whether the time stamp `text` is of the form of HL7 and names a date, and a
+/// time of the day when it has one, that exists.
+fn is_time(text: &str) -> bool {
+    let zoned = text.contains(['+', '-']);
+    let text = if digits(text) > 8 && !zoned {
+        format!("{text}+0000")
+    } else {
+        text.to_owned()
+    };
+    let Ok(converted) = convert::primitive("dateTime", &text) else {
+        return false;
+    };
+    let Some(converted) = converted.as_str() else {
+        return false;
+    };
+    match converted.len() {
+        4 => format!("{converted}-01-01").parse::<Date>().is_ok(),
+        7 => format!("{converted}-01").parse::<Date>().is_ok(),
+        10 => converted.parse::<Date>().is_ok(),
+        _ => converted.parse::<Timestamp>().is_ok(),
+    }
 }
 
 /// Returns the instant the time stamp `text` names in `zones`.

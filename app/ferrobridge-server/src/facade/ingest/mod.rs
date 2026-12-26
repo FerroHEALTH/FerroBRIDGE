@@ -577,6 +577,9 @@ pub struct Ingest<'a> {
     provider: Option<Party>,
     /// The composer every composition names, when the face named one.
     composer: Option<Composer>,
+    /// The composer of what each Bundle entry becomes, by its `fullUrl`, when
+    /// the face named one for it alone.
+    authors: BTreeMap<String, Composer>,
     /// Whom the identity source is asked for on behalf of.
     on_behalf: ihe_atna::user::OnBehalfOf,
     /// The positions of the Bundle entries a conditional create already
@@ -631,6 +634,7 @@ impl<'a> Ingest<'a> {
             registered: false,
             provider: None,
             composer: None,
+            authors: BTreeMap::new(),
             on_behalf: ihe_atna::user::OnBehalfOf::System,
             matched: BTreeSet::new(),
             updates: BTreeMap::new(),
@@ -770,6 +774,14 @@ impl<'a> Ingest<'a> {
     #[must_use]
     pub fn with_composer(mut self, composer: Composer) -> Self {
         self.composer = Some(composer);
+        self
+    }
+
+    /// Returns this ingest naming, as [`Self::with_composer`] does, the composer
+    /// `authors` holds for a Bundle entry by its `fullUrl`.
+    #[must_use]
+    pub fn with_authors(mut self, authors: BTreeMap<String, Composer>) -> Self {
+        self.authors = authors;
         self
     }
 

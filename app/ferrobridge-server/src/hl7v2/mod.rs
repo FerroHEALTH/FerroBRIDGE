@@ -28,6 +28,7 @@
 //! acknowledgment code, nothing of its content.
 
 pub mod answer;
+pub mod author;
 pub mod authorities;
 pub mod beside;
 mod collection;
@@ -44,6 +45,7 @@ pub mod groups;
 pub mod intake;
 mod kept;
 pub mod known;
+mod layout;
 mod measured;
 pub mod messages;
 pub mod number;

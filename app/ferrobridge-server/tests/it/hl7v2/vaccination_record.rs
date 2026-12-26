@@ -16,6 +16,7 @@
 use std::error::Error;
 use std::path::Path;
 
+use openehr_mapping_core::composition::filled::Stated;
 use serde_json::{Value, json};
 use wiremock::ResponseTemplate;
 
@@ -47,6 +48,41 @@ async fn stored(vaccination: &[&str]) -> Result<Value, Box<dyn Error>> {
 /// Sends the message of [`stored`], and returns its answer beside the
 /// composition.
 async fn answered(vaccination: &[&str]) -> Result<(Value, String), Box<dyn Error>> {
+    let (taken, ack) = taken(&[&["ORC|RE||V-1"], vaccination].concat()).await?;
+    match taken.as_slice() {
+        [one] => Ok((one.clone(), ack)),
+        _ => Err(format!("not one version: {taken:?}").into()),
+    }
+}
+
+/// Sends a message of `orders`, each an ORC and what follows it, and returns the
+/// compositions the CDR took for it, with its answer.
+async fn taken(orders: &[&str]) -> Result<(Vec<Value>, String), Box<dyn Error>> {
+    let (running, message) = started(orders).await?;
+    let ack = running.send(&message).await?;
+    assert_eq!(
+        vec![String::from("MSA|AA|VAX-1")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    let bodies = running
+        .requests("POST", &format!("/ehr/{EHR_ID}/contribution"))
+        .await;
+    let [body] = bodies.as_slice() else {
+        return Err(format!("{} contributions, not one", bodies.len()).into());
+    };
+    let taken: Value = serde_json::from_slice(body)?;
+    running.stop().await?;
+    let versions = taken["versions"].as_array().ok_or("versions")?;
+    Ok((
+        versions.iter().map(|one| one["data"].clone()).collect(),
+        ack,
+    ))
+}
+
+/// Starts the face over the shipped vaccination set, and returns it with the
+/// message of `orders`.
+async fn started(orders: &[&str]) -> Result<(Running, Vec<u8>), Box<dyn Error>> {
     let mut lane = face_settings(false);
     let source = lane.source();
     source["routes"] = json!([route("VAX", "NORTHLAB", Some(super::NORTHLAB_SUBJECT), &[])]);
@@ -64,32 +100,14 @@ async fn answered(vaccination: &[&str]) -> Result<(Value, String), Box<dyn Error
     for segment in [
         "MSH|^~\\&|VAX|NORTHLAB|EHR|SOUTHCLINIC|20261204100000+0100||VXU^V04^VXU_V04|VAX-1|P|2.5.1",
         "PID|1||synthetic-subject-0001^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M",
-        "ORC|RE||V-1",
     ]
     .into_iter()
-    .chain(vaccination.iter().copied())
+    .chain(orders.iter().copied())
     {
         message.extend_from_slice(segment.as_bytes());
         message.push(b'\r');
     }
-    let ack = running.send(&message).await?;
-    assert_eq!(
-        vec![String::from("MSA|AA|VAX-1")],
-        segments(&ack, "MSA"),
-        "{ack}"
-    );
-    let bodies = running
-        .requests("POST", &format!("/ehr/{EHR_ID}/contribution"))
-        .await;
-    let [body] = bodies.as_slice() else {
-        return Err(format!("{} contributions, not one", bodies.len()).into());
-    };
-    let taken: Value = serde_json::from_slice(body)?;
-    running.stop().await?;
-    match taken["versions"].as_array().map(Vec::as_slice) {
-        Some([version]) => Ok((version["data"].clone(), ack)),
-        _ => Err(format!("not one version: {taken}").into()),
-    }
+    Ok((running, message))
 }
 
 #[tokio::test]
@@ -255,4 +273,140 @@ async fn a_note_beside_the_source_of_a_vaccination_is_kept_word_for_word()
         "{information}"
     );
     Ok(())
+}
+
+/// The one administered on the fourth of December, with `who` from RXA-9 on.
+fn given(who: &str) -> String {
+    format!(
+        "RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|0.5|mL^mL^UCUM||{who}"
+    )
+}
+
+/// Who gave it wrote it; who ordered it, who observed something beside it and who gave one that is
+/// only told from history did not. HL7 v2.5.1 §4.14.7.10 and §4.5.1.12 say who each is.
+#[tokio::test]
+async fn who_gave_a_vaccination_is_its_author_and_who_ordered_it_is_not()
+-> Result<(), Box<dyn Error>> {
+    const ORDER: &str = "ORC|RE||V-1|||||||||DR-7^Orderer^Olga^^^^^^NORTHLAB";
+    const NURSE: &str = "N-1^Nurse^Nora^^^^^^NORTHLAB";
+    const BESIDE: &str =
+        "OBX|1|CE|A-1^Paid by^L||P^Self^L||||||F|||||DR-9^Observer^Otto^^^^^^NORTHLAB";
+    let seen = "00^New immunization record^NIP001";
+    let told = "01^Historical information^NIP001";
+    for (administration, composer, stated) in [
+        (given(&format!("{seen}|{NURSE}")), "Nora Nurse", true),
+        (given(seen), "Olga Orderer", false),
+        (given(&format!("{told}|{NURSE}")), "Nora Nurse", false),
+    ] {
+        let (compositions, _) = taken(&[ORDER, &administration, BESIDE]).await?;
+        let [composition] = compositions.as_slice() else {
+            return Err(format!("{} vaccinations, not one", compositions.len()).into());
+        };
+        assert_eq!(
+            Some(composer),
+            composition["composer"]["name"].as_str(),
+            "{administration}"
+        );
+        assert_eq!(
+            stated,
+            Stated::of(composition).value().get("composer").is_some(),
+            "{administration}: {composition}"
+        );
+    }
+    Ok(())
+}
+
+/// The observations leave the Bundle, so what each vaccination was written from cannot be told by
+/// its place there.
+#[tokio::test]
+async fn each_vaccination_of_a_list_names_who_gave_it() -> Result<(), Box<dyn Error>> {
+    let seen = "00^New immunization record^NIP001";
+    let first = given(&format!("{seen}|N-1^Nurse^Nora^^^^^^NORTHLAB"));
+    let second = given(&format!("{seen}|N-2^Nurse^Nils^^^^^^NORTHLAB")).replace(
+        "141^Influenza, seasonal, injectable",
+        "133^Pneumococcal conjugate",
+    );
+    let third = given(seen).replace("141^Influenza, seasonal, injectable", "115^Tdap");
+    let beside = "OBX|1|CE|A-1^Paid by^L||P^Self^L||||||F";
+    let (compositions, _) = taken(&[
+        "ORC|RE||V-1",
+        &first,
+        beside,
+        "ORC|RE||V-2",
+        &second,
+        beside,
+        "ORC|RE||V-3",
+        &third,
+    ])
+    .await?;
+    let mut named: Vec<(&str, bool)> = Vec::new();
+    for (composition, vaccine) in compositions.iter().zip(["141", "133", "115"]) {
+        assert!(
+            composition["content"]
+                .to_string()
+                .contains(&format!("\"{vaccine}\"")),
+            "{composition}"
+        );
+        let name = composition["composer"]["name"].as_str().ok_or("a name")?;
+        let stated = Stated::of(composition).value().get("composer").is_some();
+        named.push((name, stated));
+    }
+    assert_eq!(
+        vec![
+            ("Nora Nurse", true),
+            ("Nils Nurse", true),
+            ("FerroBRIDGE", false)
+        ],
+        named
+    );
+    Ok(())
+}
+
+/// The openEHR Reference Model requires a time, so the moment of receipt stands there and the
+/// record says that nobody stated it.
+#[tokio::test]
+async fn a_vaccination_without_a_time_is_stored_as_one_whose_time_is_not_stated()
+-> Result<(), Box<dyn Error>> {
+    let undated = given("00^New immunization record^NIP001").replace("20261204080000+0100", "");
+    let (composition, ack) = answered(&[&undated]).await?;
+    let warnings = segments(&ack, "ERR");
+    assert!(
+        warnings
+            .iter()
+            .any(|warning| warning.contains("RXA^1^3") && warning.contains("|W|")),
+        "{ack}"
+    );
+    assert_eq!(None, Stated::start_in(&composition), "{composition}");
+    let stated = Stated::of(&composition);
+    let action = &stated.value()["content"][0];
+    assert_eq!(Some("ACTION"), action["_type"].as_str(), "{composition}");
+    assert_eq!(None, action.get("time"), "{composition}");
+    let dated = stored(&[&given("00^New immunization record^NIP001")]).await?;
+    assert!(Stated::start_in(&dated).is_some(), "{dated}");
+    let stated = Stated::of(&dated);
+    assert!(
+        stated.value()["content"][0].get("time").is_some(),
+        "{dated}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_vaccination_whose_time_is_none_is_refused_at_its_field() -> Result<(), Box<dyn Error>> {
+    let month = given("00^New immunization record^NIP001").replace("20261204", "20261304");
+    let (running, message) = started(&["ORC|RE||V-1", &month]).await?;
+    let ack = running.send(&message).await?;
+    assert_eq!(
+        vec![String::from("MSA|AE|VAX-1")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    assert!(
+        segments(&ack, "ERR")
+            .iter()
+            .any(|error| error.contains("RXA^1^3") && error.contains("|102")),
+        "{ack}"
+    );
+    assert_eq!(0, running.contributions().await, "nothing is stored");
+    running.stop().await
 }

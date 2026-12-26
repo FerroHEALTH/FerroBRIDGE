@@ -221,6 +221,7 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     };
     let untimed = tally.untimed.then_some(answer::UNTIMED);
     let notes = tally.notes.iter();
+    let others = tally.other_observers.iter();
     [
         ("PV1[1]-19", tally.visit_unkept),
         ("OBR[1]-7", untimed),
@@ -229,6 +230,7 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     ]
     .into_iter()
     .filter_map(|(at, what)| Some(loss(at.to_owned(), what?)))
+    .chain(others.map(|at| loss(at.to_string(), answer::ANOTHER_OBSERVER)))
     .chain(notes.map(|(at, note)| loss(at.to_string(), known::answer::text(*note))))
     .collect()
 }

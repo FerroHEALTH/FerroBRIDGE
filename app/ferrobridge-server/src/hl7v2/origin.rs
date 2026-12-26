@@ -17,12 +17,14 @@
 
 use ferrobridge_hl7v2::parse::Field;
 use ferrobridge_hl7v2::parse::Message;
+use ferrobridge_hl7v2::parse::Segment;
 use fhirconnect::engine::origin::ItemId;
 use fhirconnect::engine::origin::Party;
 use fhirconnect::engine::traverse::defaults::ComposerId;
 
 use crate::config::hl7v2::Sender;
 use crate::facade::engine::Composer;
+use crate::hl7v2::author::Authors;
 
 /// The HL7 table 0203 code of a placer identifier.
 const PLACER: &str = "PLAC";
@@ -372,6 +374,13 @@ const XCN: &str = "XCN";
 /// code (XCN.13) its type, `XCN` when the message names none.
 #[must_use]
 pub fn clinician(message: &Message) -> Option<Composer> {
+    let segments: Vec<&Segment> = message.segments().iter().collect();
+    clinician_of(message, &segments)
+}
+
+/// Returns the clinician `segments`, some of those of `message`, name, as
+/// [`clinician`] reads the whole of it.
+pub(super) fn clinician_of(message: &Message, segments: &[&Segment]) -> Option<Composer> {
     let order = message
         .message_type(1)
         .is_some_and(|code| ORDERS.contains(&code));
@@ -380,8 +389,7 @@ pub fn clinician(message: &Message) -> Option<Composer> {
         .iter()
         .filter(|(id, _)| results || *id != "OBX")
         .find_map(|(id, position)| {
-            let named = message
-                .segments()
+            let named = segments
                 .iter()
                 .filter(|segment| segment.id() == *id)
                 .filter_map(|segment| segment.field(*position)?.repetitions().first())
@@ -576,7 +584,9 @@ pub fn carries_results(message: &Message) -> bool {
 pub struct Responsible {
     /// The health care facility the message names.
     pub facility: Option<Facility>,
-    /// The composer: the clinician the message names, or the device.
+    /// The clinicians its compositions name, none for a device.
+    pub authors: Authors,
+    /// The composer of every composition: the device, when its sender is one.
     pub composer: Option<Composer>,
     /// The device the message is an act of, when its sender is a device.
     pub device_id: Option<String>,

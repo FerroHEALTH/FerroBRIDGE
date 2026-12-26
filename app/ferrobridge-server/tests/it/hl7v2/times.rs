@@ -7,6 +7,10 @@
 
 use std::error::Error;
 
+use ferrobridge_hl7v2::decode::Charset;
+use ferrobridge_hl7v2::parse::Location;
+use ferrobridge_hl7v2::parse::lex::lex;
+use ferrobridge_server::hl7v2::times::unreadable;
 use wiremock::ResponseTemplate;
 
 use super::{CONTROL_ID, Running, face_settings, oru_r01, segments};
@@ -80,5 +84,156 @@ async fn a_result_from_after_its_own_message_is_refused() -> Result<(), Box<dyn 
         }
         running.stop().await?;
     }
+    Ok(())
+}
+
+/// Returns the ORU^R01 of [`CONTROL_ID`] with `from` replaced by `to`.
+fn edited(from: &str, to: &str) -> Result<String, Box<dyn Error>> {
+    let text = String::from_utf8(oru_r01(CONTROL_ID))?;
+    assert!(text.contains(from), "the fixture has {from}");
+    Ok(text.replacen(from, to, 1))
+}
+
+/// The OBX-14 of the fixture.
+const OBSERVED: &str = "20260925130000+0200";
+
+/// The OBR-7 of the fixture.
+const ORDERED: &str = "20260925120000+0200";
+
+/// A message whose specimen was `taken` (SPM-17).
+fn with_specimen(taken: &str) -> Result<String, Box<dyn Error>> {
+    let mut text = String::from_utf8(oru_r01(CONTROL_ID))?;
+    text.push_str("SPM|1|SPC-1||BLD^Whole blood^HL70487|||||||||||||");
+    text.push_str(taken);
+    text.push('\r');
+    Ok(text)
+}
+
+/// Asserts that `message` is answered `AE` as a data type error at `field`, in a
+/// trial and on delivery alike, and that nothing of it is stored.
+async fn is_unreadable_at(field: &str, message: &str) -> Result<(), Box<dyn Error>> {
+    let running = start(None).await?;
+    let source = super::trial::source(&face_settings(true), true)?;
+    super::trial::refused_alike(&running, &source, message.as_bytes()).await?;
+    let ack = running.send(message.as_bytes()).await?;
+    assert_eq!(
+        vec![format!("MSA|AE|{CONTROL_ID}")],
+        segments(&ack, "MSA"),
+        "{message}: {ack}"
+    );
+    let errors = segments(&ack, "ERR");
+    let [error] = errors.as_slice() else {
+        return Err(format!("one error for {message}: {ack}").into());
+    };
+    assert!(
+        error.starts_with(&format!("ERR||{field}|102")),
+        "{message}: {ack}"
+    );
+    assert_eq!(0, running.contributions().await, "{message}");
+    running.stop().await
+}
+
+#[tokio::test]
+async fn a_time_of_a_result_that_is_no_time_is_refused() -> Result<(), Box<dyn Error>> {
+    for time in [
+        "20261301090000",
+        "20261301090000+0100",
+        "20260230",
+        "20260925250000",
+        "2026092513000",
+        "this morning",
+        "^D",
+    ] {
+        is_unreadable_at("OBX^1^14", &edited(OBSERVED, time)?).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_time_of_an_order_that_is_no_time_is_refused() -> Result<(), Box<dyn Error>> {
+    is_unreadable_at("OBR^1^7", &edited(ORDERED, "20261301090000")?).await
+}
+
+#[tokio::test]
+async fn an_end_of_a_collection_that_is_no_time_is_refused() -> Result<(), Box<dyn Error>> {
+    let end = edited("+0200|||||||||DR-1", "+0200|20261301090000||||||||DR-1")?;
+    is_unreadable_at("OBR^1^8", &end).await
+}
+
+#[tokio::test]
+async fn a_time_of_a_specimen_that_is_no_time_is_refused() -> Result<(), Box<dyn Error>> {
+    for taken in [
+        "20261301090000",
+        "20260925120000+0200^20261301090000",
+        "^20261301090000",
+    ] {
+        is_unreadable_at("SPM^1^17", &with_specimen(taken)?).await?;
+    }
+    Ok(())
+}
+
+// NOTE: HL7 v2.5.1 §2.5.3: `""` says that there is no value, as an empty field gives none.
+#[tokio::test]
+async fn a_result_without_a_time_of_its_own_is_taken() -> Result<(), Box<dyn Error>> {
+    for message in [
+        edited(OBSERVED, "")?,
+        edited(OBSERVED, "\"\"")?,
+        with_specimen("")?,
+        with_specimen("20260925120000+0200")?,
+        edited(OBSERVED, "2026092513+0200")?,
+    ] {
+        let running = start(None).await?;
+        let ack = running.send(message.as_bytes()).await?;
+        assert_eq!(
+            vec![format!("MSA|AA|{CONTROL_ID}")],
+            segments(&ack, "MSA"),
+            "{message}: {ack}"
+        );
+        assert_eq!(1, running.contributions().await, "{message}");
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+// A missing zone is the setting of the source, and a time that is none stays none with one.
+#[tokio::test]
+async fn a_time_that_is_none_is_the_fault_before_a_missing_zone() -> Result<(), Box<dyn Error>> {
+    let running = start(None).await?;
+    let ack = running.send(&without_offsets("20261301090000")?).await?;
+    assert_eq!(
+        vec![format!("MSA|AE|{CONTROL_ID}")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    assert!(ack.contains("OBX^1^14"), "{ack}");
+    running.stop().await
+}
+
+// NOTE: HL7 v2.5.1 §2.A.75 `TS` and §2.A.22 `DTM`: a time is given to any precision from the year on.
+#[test]
+fn a_time_of_every_precision_is_one() -> Result<(), Box<dyn Error>> {
+    for time in [
+        "",
+        "2026",
+        "202609",
+        "20260925",
+        "2026092513",
+        "202609251300",
+        "20260925130000",
+        "20260925130000.1234",
+        "20260925130000.1234-0330",
+        "20280229",
+    ] {
+        let text = edited(OBSERVED, time)?;
+        let message = lex(&text, Charset::Ascii)?.message;
+        assert_eq!(None, unreadable(&message), "{time}");
+    }
+    let text = edited(OBSERVED, "20260229")?;
+    let message = lex(&text, Charset::Ascii)?.message;
+    assert_eq!(
+        Some(Location::segment("OBX", 1).with_field(14)),
+        unreadable(&message),
+        "a day that does not exist"
+    );
     Ok(())
 }

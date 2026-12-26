@@ -31,6 +31,8 @@ pub struct Tally {
     pub specimen_unkept: Option<&'static str>,
     /// Whether a report has results whose time nobody states.
     pub untimed: bool,
+    /// Each OBX-16 that names another person than the author of its report.
+    pub other_observers: Vec<Location>,
     /// What the message says of a report that stands and the record does not
     /// take in, as its sender is told it.
     pub left_out: Option<String>,

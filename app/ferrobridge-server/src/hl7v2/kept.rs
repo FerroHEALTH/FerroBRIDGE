@@ -108,6 +108,7 @@ pub(super) fn attributed<'a>(
 ) -> Ingest<'a> {
     let origin::Responsible {
         facility,
+        authors,
         composer,
         device_id,
     } = responsible;
@@ -122,7 +123,8 @@ pub(super) fn attributed<'a>(
         .with_parties(
             facility.map(|facility| facility.party),
             origin::performing_organisation(message),
-        );
+        )
+        .with_authors(authors.by_entry);
     if let Some(composer) = composer {
         ingest = ingest.with_composer(composer);
     }

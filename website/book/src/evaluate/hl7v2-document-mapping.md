@@ -50,7 +50,7 @@ number (TXA-12) is refused
 | The file name (TXA-16) | Identifier of each part |
 | When the activity took place (TXA-4), else when it was written (TXA-6) | The start of the context |
 | When it was written (TXA-6) | Created |
-| Who wrote it (TXA-9), else who performed the activity (TXA-5) | Composer |
+| Who wrote it (TXA-9) | Composer. Without one, who performed the activity (TXA-5) or who ordered it fills it in, and the `feeder_audit` says that nobody stated the author |
 | Its completion, availability and confidentiality (TXA-17, -19 and -18) | Status, one for each, with the code of the message |
 | A file (OBX of type `ED`) | A media file with the bytes the sender encoded |
 | Text (OBX of type `TX`, `FT` or `ST`) | A media file of plain text |
@@ -98,7 +98,8 @@ a document is stored as well, and who may read it is for the CDR's own access co
 The set reads a document back as a `DocumentReference`, with its type, its files, when
 they were made and the code of each status. The file name (TXA-16) stays in the record.
 A message with neither TXA-4 nor TXA-6 names no time: the Comment of the report says so,
-and the time of receipt is never given out as the time of the document. One that is authenticated or legally
+the `feeder_audit` names the start as filled in, the `AA` warns, and the time of receipt is
+never given out as the time of the document. One that is authenticated or legally
 authenticated (TXA-17 `AU`, `LA`) has the `docStatus` `final`. Any other, such as one that
 is dictated or not finished, is `preliminary`, so no letter reads as signed before it is.
 

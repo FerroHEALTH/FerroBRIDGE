@@ -101,6 +101,10 @@ impl From<StoreError> for Unsettled {
 pub enum Note {
     /// The document has no number, so nothing says whether it came before.
     Unnumbered,
+    /// The message names no time for the document.
+    UndatedDocument,
+    /// The message names no time for the vaccination.
+    Undated,
     /// The document names a parent, which stays as it is.
     Parent,
     /// The number of the document names one of another patient too.
@@ -336,7 +340,7 @@ impl<'f> Settling<'f> {
             _ => BTreeMap::new(),
         };
         let doses: Vec<Dose> = held.values().map(|(dose, _)| dose.clone()).collect();
-        for (one, (position, url, _)) in said.iter().zip(&entries) {
+        for (one, (position, url, resource)) in said.iter().zip(&entries) {
             let twice = self.doses.iter().any(|new| {
                 new.record.number == one.dose.number && new.record.content == one.dose.content
             });
@@ -371,6 +375,10 @@ impl<'f> Settling<'f> {
                     Doubt::Told => (rxa.with_field(9), Note::Told),
                     Doubt::Number => (shown(one, Sign::Number), Note::Unsure),
                 });
+            }
+            if resource.get("_occurrenceDateTime").is_some() {
+                let at = Location::segment("RXA", one.sequence).with_field(3);
+                self.notes.push((at, Note::Undated));
             }
             self.doses.push(New {
                 url: (*url).to_owned(),

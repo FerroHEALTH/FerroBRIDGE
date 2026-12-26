@@ -13,6 +13,7 @@ use std::cmp::Ordering;
 
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Location, Message};
+use fhir_types::codec::Value;
 
 use super::{
     About, New, Note, Refusal, Settling, Stands, Unsettled, Why, answer, ehr_of, first, row, stands,
@@ -36,6 +37,9 @@ const TXA: &str = "TXA";
 
 /// The unique document number in it.
 const NUMBER: usize = 12;
+
+/// When the activity it describes took place.
+const ACTIVITY: usize = 4;
 
 /// The number of its parent document.
 const PARENT: usize = 13;
@@ -116,6 +120,15 @@ fn said(store: &dyn Store, message: &Message, zones: &Zones<'_>) -> Document {
     }
 }
 
+/// Whether `document`, the resource of a letter, has the time its composition
+/// starts at.
+fn names_time(document: &Value) -> bool {
+    let period = document
+        .get("context")
+        .and_then(|context| context.get("period"));
+    period.is_some_and(|period| period.get("start").is_some())
+}
+
 impl<'f> Settling<'f> {
     /// Holds the document of the message against the one stored under its
     /// number for the same patient.
@@ -132,7 +145,8 @@ impl<'f> Settling<'f> {
         run: Run,
     ) -> Result<(), Unsettled> {
         let entries = of_kind(bundle, DOCUMENT);
-        let (Some(header), Some((position, url, _))) = (first(message, TXA), entries.first())
+        let (Some(header), Some((position, url, resource))) =
+            (first(message, TXA), entries.first())
         else {
             return Ok(());
         };
@@ -141,9 +155,15 @@ impl<'f> Settling<'f> {
             let at = Location::segment(TXA, 1).with_field(PARENT);
             self.notes.push((at, Note::Parent));
         }
+        let undated = !names_time(resource);
+        let undated = undated.then(|| {
+            let at = Location::segment(TXA, 1).with_field(ACTIVITY);
+            (at, Note::UndatedDocument)
+        });
         let at = Location::segment(TXA, 1).with_field(NUMBER);
         let Some((issuer, number)) = number(header, NUMBER, sender) else {
             self.notes.push((at, Note::Unnumbered));
+            self.notes.extend(undated);
             return Ok(());
         };
         let key = Key::of::<Documents>(facade.store(), issuer, number);
@@ -191,6 +211,7 @@ impl<'f> Settling<'f> {
                 composition: None,
             });
         }
+        self.notes.extend(undated);
         let url = (*url).to_owned();
         self.document = Some((key, New { url, record }));
         Ok(())

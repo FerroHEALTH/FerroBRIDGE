@@ -558,6 +558,29 @@ async fn a_vaccination_that_cannot_be_compared_is_stored_and_the_sender_is_told(
     running.stop().await
 }
 
+#[tokio::test]
+async fn a_vaccination_without_a_time_is_stored_once() -> Result<(), Box<dyn Error>> {
+    let undated = INFLUENZA.replace(time_of(INFLUENZA)?, "");
+    let running = start(VACCINATIONS).await?;
+    let (code, warnings) = send(&running, &vxu("M-1", &[("V-1", &[&undated])])).await?;
+    assert_eq!("AA", code, "{warnings:?}");
+    assert!(
+        warnings
+            .iter()
+            .any(|one| one.contains("RXA^1^3") && one.contains("|W|")),
+        "{warnings:?}"
+    );
+    let again = send(&running, &vxu("M-2", &[("V-1", &[&undated])])).await?;
+    assert_eq!((String::from("AA"), Vec::new()), again);
+    assert_eq!(vec![1], stored(&running).await?);
+    running.stop().await
+}
+
+/// The time of `administration`, its RXA-3.
+fn time_of(administration: &str) -> Result<&str, Box<dyn Error>> {
+    Ok(administration.split('|').nth(3).ok_or("RXA-3")?)
+}
+
 /// The guide of the CDC gives every vaccination that was not given the number `9999`.
 #[tokio::test]
 async fn two_vaccinations_that_were_not_given_share_a_number() -> Result<(), Box<dyn Error>> {

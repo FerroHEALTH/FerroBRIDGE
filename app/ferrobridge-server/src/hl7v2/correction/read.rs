@@ -7,7 +7,8 @@
 //! The OBX segments after an OBR are its results (HL7 v2.5.1 §7.3.1), and the
 //! ones with one observation identifier and sub-ID are one result, which "is
 //! replaced or deleted as a unit" (§7.4.2.11). The same test measured at another
-//! time (OBX-14) is another result.
+//! time (OBX-14) is another result. In a report by specimen the OBX segments
+//! between a specimen and its first OBR are of the specimen, and of no order.
 
 use std::collections::BTreeSet;
 
@@ -16,6 +17,7 @@ use ferrobridge_hl7v2::parse::{Field, Message, Segment};
 use jiff::Timestamp;
 
 use super::plan::{Said, Status};
+use crate::hl7v2::layout::Layout;
 use crate::hl7v2::measured::{Stated, stated};
 use crate::hl7v2::said::{component, digest, named, number};
 use crate::hl7v2::times;
@@ -99,10 +101,17 @@ pub fn orders<'a>(
     let mut orders: Vec<Order<'a>> = Vec::new();
     let mut control: Option<&'a Segment> = None;
     let measured = stated(message, zones);
+    let layout = Layout::of(message);
     let (mut requests, mut results) = (0_usize, 0_usize);
     let mut open = false;
     for (index, segment) in segments.iter().enumerate() {
         match segment.id() {
+            "ORC" if layout.control_follows => {
+                if let Some(order) = orders.last_mut().filter(|_| open) {
+                    order.number = order.number.or_else(|| number(segment, 3, sender));
+                }
+            }
+            "SPM" if layout.specimen_leads => open = false,
             "ORC" => {
                 control = Some(segment);
                 open = false;
@@ -279,4 +288,81 @@ fn code(result: &Segment) -> &str {
     component(result, 3, 1)
         .or_else(|| component(result, 3, 2))
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrobridge_hl7v2::decode::Charset;
+    use ferrobridge_hl7v2::map::zone::Zones;
+    use ferrobridge_hl7v2::parse::lex::lex;
+
+    use super::orders;
+    use crate::identity::store::MemoryStore;
+
+    /// The number of each order of a message of `kind`, with its OBX segments.
+    fn read(kind: &str, segments: &[&str]) -> Vec<(Option<String>, Vec<usize>)> {
+        let head = format!("MSH|^~\\&|LAB|NORTHLAB|||20260925150000+0000||{kind}|1|P|2.5.1");
+        let text = [&[head.as_str()], segments].concat().join("\r") + "\r";
+        let message = lex(&text, Charset::Ascii)
+            .expect("the message lexes")
+            .message;
+        let store = MemoryStore::default();
+        let zones = Zones::of(&message, None);
+        orders(&message, ("LAB", "NORTHLAB"), &store, &zones)
+            .iter()
+            .map(|order| {
+                let number = order.number.map(|(_, number)| number.to_owned());
+                let places = order.units.iter().flat_map(|unit| unit.segments.clone());
+                (number, places.collect())
+            })
+            .collect()
+    }
+
+    // NOTE: HL7 v2.5.1 §7.3: the ORC of OUL_R22 stands after its OBR, and the OBX segments behind an
+    // SPM are of the specimen.
+    #[test]
+    fn a_report_by_specimen_has_its_results_and_the_number_of_its_own_orc() {
+        assert_eq!(
+            vec![
+                (Some(String::from("F-1")), vec![2]),
+                (Some(String::from("F-2")), vec![4]),
+            ],
+            read(
+                "OUL^R22^OUL_R22",
+                &[
+                    "SPM|1|S-1",
+                    "OBX|1|NM|3141-9^Volume^LN||5|mL|||||F",
+                    "OBR|1|||A^Panel^L",
+                    "ORC|RE||F-1",
+                    "OBX|1|NM|1111-1^One^LN||1|mmol/L|||||F",
+                    "SPM|2|S-2",
+                    "OBX|1|NM|3141-9^Volume^LN||6|mL|||||F",
+                    "OBR|2||F-2|B^Panel^L",
+                    "ORC|RE||F-9",
+                    "OBX|1|NM|2222-2^Two^LN||2|mmol/L|||||F",
+                ],
+            )
+        );
+    }
+
+    #[test]
+    fn the_orc_of_a_report_by_order_is_of_the_obr_after_it() {
+        assert_eq!(
+            vec![
+                (Some(String::from("F-1")), vec![1]),
+                (Some(String::from("F-2")), vec![2]),
+            ],
+            read(
+                "ORU^R01^ORU_R01",
+                &[
+                    "ORC|RE||F-1",
+                    "OBR|1|||A^Panel^L",
+                    "OBX|1|NM|1111-1^One^LN||1|mmol/L|||||F",
+                    "ORC|RE||F-2",
+                    "OBR|2|||B^Panel^L",
+                    "OBX|1|NM|2222-2^Two^LN||2|mmol/L|||||F",
+                ],
+            )
+        );
+    }
 }

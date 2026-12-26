@@ -853,6 +853,7 @@ pub struct ClockChange {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mapped {
     bundle: Value,
+    origins: Vec<Option<Location>>,
     outcomes: Vec<Outcome>,
     clock_changes: Vec<ClockChange>,
     translations: usize,
@@ -864,6 +865,13 @@ impl Mapped {
     #[must_use]
     pub const fn bundle(&self) -> &Value {
         &self.bundle
+    }
+
+    /// Returns where the first value of each entry of the Bundle came from, in
+    /// entry order: the segment that opened the resource.
+    #[must_use]
+    pub fn origins(&self) -> &[Option<Location>] {
+        &self.origins
     }
 
     /// Returns the Bundle, consuming the result.
@@ -965,9 +973,10 @@ pub async fn map<'a>(
     run.register(terminology).await?;
     let applied = run.take_applied();
     let clock_changes = run.take_clock_changes();
-    let (bundle, outcomes) = run.finish()?;
+    let (bundle, origins, outcomes) = run.finish()?;
     Ok(Mapped {
         bundle,
+        origins,
         outcomes,
         clock_changes,
         translations,

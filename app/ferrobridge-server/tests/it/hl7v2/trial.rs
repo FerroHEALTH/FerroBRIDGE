@@ -34,7 +34,7 @@ pub(super) fn source(lane: &Lane, enabled: bool) -> Result<Arc<Source>, Box<dyn 
 }
 
 /// Tries `message` on `running` as one of `source`.
-async fn tried(
+pub(super) async fn tried(
     running: &Running,
     source: &Arc<Source>,
     message: &[u8],

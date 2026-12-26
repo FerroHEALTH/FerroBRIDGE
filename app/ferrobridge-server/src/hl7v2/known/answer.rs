@@ -68,6 +68,12 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
         Note::Told => {
             "this vaccination is stored, and the record holds one of the same vaccine and day: one of the two is told from history (RXA-9) and the other is not, so look whether they are one"
         }
+        Note::UndatedDocument => {
+            "no time says when this document was made (TXA-4, TXA-6): it is stored as one whose time is not stated"
+        }
+        Note::Undated => {
+            "no time says when this vaccination was given (RXA-3): it is stored as one whose time is not stated"
+        }
         Note::Unnumbered => {
             "this document has no number (TXA-12), so it could not be compared with the ones stored before: sent again, it is stored again"
         }
