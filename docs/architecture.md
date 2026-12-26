@@ -3039,8 +3039,9 @@ row for each patient number (`placed`, kind `death`) keeps every statement that
 stands, by the digest of its visit, with its times, and the visit follows the same
 decision. An ITI-104 revision brings the whole `Patient`, so a message that leaves
 the death out is handed on with the one that stands. The row also names which other
-details the index was given, never their values, and a message that leaves one out is
-not handed on and is listed. The face
+details the index was given, never their values, and holds the death it was last
+given. A message that leaves a detail out is handed on only when the death that stands
+is another than that one, and is listed either way. The face
 answers `AA` only after the store commits and `AE` when it cannot, so the
 sender sends the message again. The trigger set and the storage rule are
 our own design.

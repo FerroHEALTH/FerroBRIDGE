@@ -189,3 +189,23 @@ fn a_statement_without_a_time_takes_no_time_away() {
     apply(&mut record, deleted, Dated::Deleted);
     assert_eq!((None, true), (record.time(), record.dead()));
 }
+
+#[test]
+fn an_update_that_leaves_a_standing_death_out_says_so_and_changes_nothing() {
+    let silent = (Some(Trigger::Update), "one", 14, Said::Nothing);
+    assert_eq!((Outcome::Omitted, true), run(&[DIED, silent]));
+    assert_eq!((Outcome::AsSaid, false), run(&[DIED, CANCEL, silent]));
+    assert_eq!(None, Outcome::Omitted.listed(), "nobody has to look");
+}
+
+#[test]
+fn a_debug_rendering_shows_no_time_of_a_death() {
+    let time = "2026-03-01T11:55:00Z";
+    let dated = Dated::At(String::from(time));
+    assert!(!format!("{dated:?}").contains(time));
+    let mut record = DeathRecord::default();
+    apply(&mut record, DIED, dated);
+    record.given = record.death();
+    let shown = format!("{record:?}");
+    assert!(record.given.is_some() && !shown.contains(time), "{shown}");
+}

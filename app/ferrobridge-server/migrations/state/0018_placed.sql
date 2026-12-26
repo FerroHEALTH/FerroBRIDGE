@@ -8,9 +8,11 @@
 -- as its HMAC-SHA-256 under the [state.seal] lookup key, framed with who issued
 -- it. The state names the resource it was stored as, whose binding names the
 -- composition by its versioned_object_uid, and holds digests and times: when
--- messages were made and, for a visit, when they say it began, moved and ended. It
--- also says which message had the last word about the death of a patient. It holds
--- no number, no patient and no other value of a message.
+-- messages were made and, for a visit, when they say it began, moved and ended. For
+-- the death of a patient it holds who states it (the digest of a visit, or another
+-- message), when, the time of the death, the death the patient index was last given,
+-- and the names of the details that index was given. It holds no number, no name, no
+-- birth date and no sex.
 --
 -- No specification governs the storage: our own design.
 

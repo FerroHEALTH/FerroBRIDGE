@@ -71,6 +71,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   rows that every earlier release wrote wrongly.
 - [A key for the patient numbers](#a-key-for-the-patient-numbers-0044): 0.0.44 needs one
   more key before the FHIR facade or the HL7 v2 face starts.
+- [Patients who have died](#patients-who-have-died-0044): after the upgrade to 0.0.44,
+  HL7 v2 senders state each death once more.
 
 ### A key for the patient numbers (0.0.44)
 
@@ -95,6 +97,19 @@ With the state store of the compose file, download the new `compose.yaml` and na
 it makes, `key_file = "/run/state/numbers_key"`.
 
 A composition stored before the upgrade has no number, and the bridge never guesses one.
+
+### Patients who have died (0.0.44)
+
+This is for a bridge that hands the patients of HL7 v2 senders on to a patient index.
+
+After the upgrade, send an A31 or A08 with PID-5, PID-7, PID-8, PID-29 and PID-30 once
+for every patient who has died, and with PID-24 and PID-25 when you use them.
+
+The patient index is updated as a whole. From 0.0.44 the bridge remembers which death it
+handed on, and sends it along with a later message that leaves PID-29 and PID-30 out. It
+does not know what it handed on before the upgrade. Until a message states the death
+again, an A08 without PID-29 and PID-30 makes the patient read as alive in the index, and
+nobody is warned.
 
 ### Filling an OMOP database again (0.0.44)
 

@@ -39,6 +39,8 @@ pub enum Outcome {
     Cancelled,
     /// The patient is not dead any more, and another visit still holds the death.
     InVisit,
+    /// The message says nothing of a death that stands, so the patient stays dead.
+    Omitted,
 }
 
 impl Outcome {
@@ -59,7 +61,7 @@ impl Outcome {
                 "death-in-visit",
                 "the message says that the patient is not dead, and a visit it does not name still holds the death: send PID-30 N in an A08 of that visit",
             )),
-            Self::AsSaid | Self::Gone | Self::Unknown | Self::Cancelled => None,
+            Self::AsSaid | Self::Gone | Self::Unknown | Self::Cancelled | Self::Omitted => None,
         }
     }
 
@@ -69,6 +71,8 @@ impl Outcome {
         let at = Location::segment("PID", 1).with_field(intake::PID_30);
         if self == Self::Cancelled {
             tally.notices.push((at, CANCELLED));
+        } else if self == Self::Omitted {
+            tally.notices.push((at, OMITTED));
         } else if let Some(reason) = self.listed() {
             list(at, reason, key, tally);
         }
@@ -77,6 +81,9 @@ impl Outcome {
 
 /// What the sender is told of a death whose discharge was cancelled already.
 const CANCELLED: &str = "a later message cancelled this discharge, so the death it states is not stored: if the patient did die, send it in an A08 or a new A03";
+
+/// What the sender is told of a death that stands and the message leaves out.
+const OMITTED: &str = "the message does not say that the patient died, and the patient stays recorded as dead, since a field that is left out changes nothing: if the patient lives, send N or the explicit null in PID-30";
 
 /// Notes in `tally` the `reason` a person should look at the patient, with the field
 /// `at` that says it, under `key` in the queue.
@@ -121,7 +128,9 @@ pub fn said(message: &Message) -> Said {
 }
 
 /// What a message says of the time of the death.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Its `Debug` hides the time.
+#[derive(Clone, PartialEq, Eq)]
 pub enum Dated {
     /// Nothing, so a time stated before stays.
     Unsaid,
@@ -129,6 +138,16 @@ pub enum Dated {
     Deleted,
     /// The patient died then, a FHIR `dateTime`.
     At(String),
+}
+
+impl std::fmt::Debug for Dated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Unsaid => "Unsaid",
+            Self::Deleted => "Deleted",
+            Self::At(_) => "At(..)",
+        })
+    }
 }
 
 /// What a message is about.
@@ -214,6 +233,7 @@ pub fn decide(record: &mut DeathRecord, about: &About, word: Word) -> Outcome {
                 Outcome::AsSaid
             }
         }
+        (Said::Nothing, _) if record.dead() => Outcome::Omitted,
         (Said::Nothing, _) => Outcome::AsSaid,
     }
 }

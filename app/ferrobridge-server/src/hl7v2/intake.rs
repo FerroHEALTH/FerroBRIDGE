@@ -24,7 +24,7 @@ use ferrobridge_hl7v2::parse::{Field, Message, Segment};
 use fhir_types::codec::{Object, Value};
 
 use crate::hl7v2::times;
-use crate::identity::death::Detail;
+use crate::identity::death::{Death, Detail};
 use crate::identity::message::MessageKey;
 use crate::identity::subject::identifiers_of;
 use crate::identity_source::domains::Domains;
@@ -83,7 +83,9 @@ pub enum Trigger {
 
 /// One patient event of a message: the identifier system it is stored
 /// under as the tenant, the event and the minimised record it carries.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Its `Debug` hides all three, since each names or describes the patient.
+#[derive(Clone, PartialEq, Eq)]
 pub struct PatientEvent {
     /// The identifier system of the patient's identifier.
     pub tenant: String,
@@ -102,6 +104,12 @@ pub enum Given {
     Deleted,
     /// Nothing the maps could read.
     Nothing,
+}
+
+impl std::fmt::Debug for PatientEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PatientEvent(..)")
+    }
 }
 
 impl PatientEvent {
@@ -131,19 +139,25 @@ impl PatientEvent {
     }
 
     /// Writes into this record the death that `stands`, at its time when one is
-    /// known. The time the message itself states stays.
-    pub fn state_death(&mut self, stands: Option<&str>) {
-        if self.died_at().is_some() {
-            return;
-        }
+    /// known. Without one, a death that a newer message took back leaves the record,
+    /// and a statement that the patient is not dead stays.
+    pub fn follow(&mut self, stands: Option<&Death>) {
         let Value::Object(patient) = &mut self.patient else {
             return;
         };
-        patient.remove(DECEASED);
+        patient.remove(DECEASED_AT);
+        if stands.is_some() || patient.get(DECEASED) == Some(&Value::Bool(true)) {
+            patient.remove(DECEASED);
+        }
         match stands {
-            Some(time) => patient.insert(String::from(DECEASED_AT), Value::String(time.to_owned())),
-            None => patient.insert(String::from(DECEASED), Value::Bool(true)),
-        };
+            Some(Death { time: Some(time) }) => {
+                patient.insert(String::from(DECEASED_AT), Value::String(time.clone()));
+            }
+            Some(Death { time: None }) => {
+                patient.insert(String::from(DECEASED), Value::Bool(true));
+            }
+            None => {}
+        }
     }
 }
 

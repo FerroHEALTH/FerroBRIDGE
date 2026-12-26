@@ -67,11 +67,11 @@ pub(super) enum Registration {
     NoIntake,
     /// The intake stored the event, or would store it in a trial.
     Stored,
-    /// The index was given a detail of the patient that the message leaves out, so
-    /// nothing is handed on to it.
+    /// The index was given a detail of the patient that the message leaves out, and
+    /// holds the death that stands, so nothing is handed on to it.
     Withheld,
-    /// The intake stored the death a discharge states. The visit it ends has no
-    /// place yet, so the discharge itself is still to be taken.
+    /// The intake stored the death that stands, or its end, as a message about a
+    /// visit leaves it. What the message does to the visit is still to be taken.
     Death,
 }
 

@@ -14,6 +14,7 @@ use std::error::Error;
 use std::sync::Arc;
 
 use ferrobridge_operator_api::sources::{Kind, Write};
+use ferrobridge_server::failures::queue::{Filter, Queue};
 use ferrobridge_server::inbound::store::{InboxStore, WorkKey};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -33,6 +34,8 @@ struct Desk {
     running: Running,
     /// The intake.
     inbox: InboxStore,
+    /// What a person has to look at.
+    queue: Arc<Queue>,
     /// The state store and its secrets, held so they stay.
     _state: Box<dyn std::any::Any + Send>,
 }
@@ -69,10 +72,16 @@ impl Desk {
         };
         crate::inbound::store::create(&sources, &write).await?;
         let inbox = InboxStore::new(store.pool().clone()).with_seal(store.seal().cloned());
+        let queue = Arc::new(Queue::new(store.pool().clone()));
         let lookup =
             wiremock::ResponseTemplate::new(200).set_body_string(crate::facade::ehr_body());
         let running = Box::pin(Running::start_wired(
-            (super::listeners(), sources, Some(inbox.clone()), None),
+            (
+                super::listeners(),
+                sources,
+                Some(inbox.clone()),
+                Some(Arc::clone(&queue)),
+            ),
             lookup,
             None,
             ferrobridge_testkit::fixtures::DIAGNOSE_OPT,
@@ -81,6 +90,7 @@ impl Desk {
         Ok(Some(Self {
             running,
             inbox,
+            queue,
             _state: Box::new((postgres, store, secrets)),
         }))
     }
@@ -110,6 +120,16 @@ impl Desk {
         self.running.send(message.as_bytes()).await
     }
 
+    /// Returns whether a person is asked to look for the reason `code`.
+    async fn listed(&self, code: &str) -> Result<bool, Box<dyn Error>> {
+        let filter = Filter {
+            limit: 50,
+            ..Filter::default()
+        };
+        let page = self.queue.page(&filter).await?;
+        Ok(page.failures.iter().any(|one| one.reason_code == code))
+    }
+
     /// Returns the record the newest event of the patient carries, with how many
     /// events moved the patient.
     async fn handed(&self) -> Result<(i64, Value), Box<dyn Error>> {
@@ -137,6 +157,18 @@ const UPDATE: Adt<'static> = Adt {
     died: "",
 };
 
+/// PID-7 and PID-8 of a message that leaves the birth date out.
+const UNBORN: &str = "|M";
+
+/// Returns how many warnings of `ack` name field `field` of the PID.
+fn warned(ack: &str, field: usize) -> usize {
+    let at = format!("ERR||PID^1^{field}|");
+    segments(ack, "ERR")
+        .iter()
+        .filter(|err| err.starts_with(&at) && err.contains("|W|"))
+        .count()
+}
+
 /// The discharge that states the death.
 fn discharge(died: &str) -> Adt<'_> {
     Adt {
@@ -155,6 +187,7 @@ async fn an_update_that_leaves_the_death_out_hands_it_on() -> Result<(), Box<dyn
     desk.send(discharge(&format!("{DIED}|Y"))).await?;
     let ack = desk.send(UPDATE).await?;
     assert_eq!(vec!["MSA|AA|MSG-20"], segments(&ack, "MSA"), "{ack}");
+    assert_eq!(1, warned(&ack, 30), "the patient stays dead: {ack}");
     let (events, patient) = desk.handed().await?;
     assert_eq!(2, events, "both messages are handed on");
     assert_eq!(json!(DIED_AT), patient["deceasedDateTime"], "{patient}");
@@ -171,7 +204,8 @@ async fn an_update_that_leaves_the_death_out_hands_it_on() -> Result<(), Box<dyn
         minute: 40,
         ..UPDATE
     };
-    desk.send(after).await?;
+    let ack = desk.send(after).await?;
+    assert_eq!(0, warned(&ack, 30), "nobody is dead: {ack}");
     let (_, patient) = desk.handed().await?;
     assert_eq!(Value::Null, patient["deceasedBoolean"], "{patient}");
     desk.running.stop().await
@@ -246,6 +280,128 @@ async fn a_death_an_older_message_states_is_for_a_person() -> Result<(), Box<dyn
     };
     desk.send(next).await?;
     let (_, patient) = desk.handed().await?;
+    assert_eq!(json!(true), patient["deceasedBoolean"], "{patient}");
+    desk.running.stop().await
+}
+
+#[tokio::test]
+async fn a_death_reaches_the_index_without_the_birth_date() -> Result<(), Box<dyn Error>> {
+    let Some(desk) = Desk::open().await? else {
+        return Ok(());
+    };
+    let known = Adt {
+        minute: 5,
+        ..UPDATE
+    };
+    desk.send(known).await?;
+    let dead = Adt {
+        born: UNBORN,
+        ..discharge("|Y")
+    };
+    desk.send(dead).await?;
+    assert!(desk.listed("patient-detail-lost").await?, "a person looks");
+    let (events, patient) = desk.handed().await?;
+    assert_eq!(2, events, "the death is handed on");
+    assert_eq!(json!(true), patient["deceasedBoolean"], "{patient}");
+    assert_eq!(Value::Null, patient["birthDate"], "{patient}");
+    let without = Adt {
+        born: UNBORN,
+        ..UPDATE
+    };
+    let ack = desk.send(without).await?;
+    assert_eq!(0, warned(&ack, 7), "the index holds none to lose: {ack}");
+    let (_, patient) = desk.handed().await?;
+    assert_eq!(json!(true), patient["deceasedBoolean"], "{patient}");
+    desk.running.stop().await
+}
+
+#[tokio::test]
+async fn a_denied_death_leaves_the_index_without_the_birth_date() -> Result<(), Box<dyn Error>> {
+    let Some(desk) = Desk::open().await? else {
+        return Ok(());
+    };
+    desk.send(discharge("|Y")).await?;
+    let denied = Adt {
+        born: UNBORN,
+        died: "|N",
+        ..UPDATE
+    };
+    let ack = desk.send(denied).await?;
+    assert_eq!(1, warned(&ack, 7), "the lost field is named: {ack}");
+    let (events, patient) = desk.handed().await?;
+    assert!(desk.listed("patient-detail-lost").await?, "a person looks");
+    assert_eq!(2, events, "the end of the death is handed on");
+    assert_eq!(json!(false), patient["deceasedBoolean"], "{patient}");
+    desk.running.stop().await
+}
+
+#[tokio::test]
+async fn a_silent_cancel_takes_the_death_back_without_the_birth_date() -> Result<(), Box<dyn Error>>
+{
+    let Some(desk) = Desk::open().await? else {
+        return Ok(());
+    };
+    desk.send(discharge(&format!("{DIED}|Y"))).await?;
+    let cancel = Adt {
+        event: "A13",
+        born: UNBORN,
+        ..UPDATE
+    };
+    desk.send(cancel).await?;
+    assert!(desk.listed("patient-detail-lost").await?, "a person looks");
+    assert!(desk.listed("death-taken-back").await?, "and at the death");
+    let (events, patient) = desk.handed().await?;
+    assert_eq!(2, events, "the cancel is handed on");
+    assert_eq!(Value::Null, patient["deceasedDateTime"], "{patient}");
+    assert_eq!(Value::Null, patient["deceasedBoolean"], "{patient}");
+    desk.running.stop().await
+}
+
+#[tokio::test]
+async fn a_death_the_index_holds_already_costs_no_birth_date() -> Result<(), Box<dyn Error>> {
+    let Some(desk) = Desk::open().await? else {
+        return Ok(());
+    };
+    desk.send(discharge("|Y")).await?;
+    let again = Adt {
+        born: UNBORN,
+        died: "|Y",
+        ..UPDATE
+    };
+    let ack = desk.send(again).await?;
+    assert_eq!(1, warned(&ack, 7), "the field is named: {ack}");
+    assert!(desk.listed("patient-not-updated").await?, "a person looks");
+    assert!(
+        !desk.listed("patient-detail-lost").await?,
+        "nothing is lost"
+    );
+    let (events, patient) = desk.handed().await?;
+    assert_eq!(1, events, "the index keeps what it holds");
+    assert_eq!(json!("1980-01-01"), patient["birthDate"], "{patient}");
+    desk.running.stop().await
+}
+
+#[tokio::test]
+async fn a_death_the_index_did_not_take_goes_with_the_next_message() -> Result<(), Box<dyn Error>> {
+    let Some(desk) = Desk::open().await? else {
+        return Ok(());
+    };
+    desk.send(UPDATE).await?;
+    let late = Adt {
+        event: "A08",
+        ..discharge("|Y")
+    };
+    desk.send(late).await?;
+    desk.send(late).await?;
+    let next = Adt {
+        minute: 30,
+        born: UNBORN,
+        ..UPDATE
+    };
+    let ack = desk.send(next).await?;
+    assert_eq!(1, warned(&ack, 7), "the lost field is named: {ack}");
+    let (events, patient) = desk.handed().await?;
+    assert_eq!(2, events, "a death not taken counts as not given");
     assert_eq!(json!(true), patient["deceasedBoolean"], "{patient}");
     desk.running.stop().await
 }

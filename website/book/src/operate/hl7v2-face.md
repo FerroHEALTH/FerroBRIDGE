@@ -341,11 +341,19 @@ the patient with the identity source and ensure its one EHR
   in an A08 of that visit too.
 - **A field that is left out takes nothing away in the patient index** (HL7 v2.4
   §2.7), although the index is updated as a whole:
-  - A death that stands goes along with a message that does not name it.
+  - A death that stands goes along with a message that does not name it. An A01, A04,
+    A05, A08, A28 or A31 that leaves it out is answered with a warning at PID-30 that
+    the patient stays recorded as dead. If the patient lives, send `N` or `""` in
+    PID-30.
   - The bridge keeps no name, birth date, sex or birth order. When a message leaves
     out one the index was given (PID-5, PID-7, PID-8, PID-24 and PID-25), nothing of
     it is handed on. It is answered `AA` with a warning at the field and listed as
     `patient-not-updated`. Let a sender always fill these fields.
+  - A death, or its end, that the index was not given yet is handed on all the same,
+    since a wrong death is worse there than a missing detail. The index then no longer
+    holds the detail the message leaves out. The message is listed as
+    `patient-detail-lost`, and an `AA` carries a warning at the field. Send an A08 with
+    all of them.
   - `""` does delete the value.
   - The bridge knows what the index holds only from the messages it handed on itself.
 - A40 and A47 store the source's merge statement: the prior identifier in
@@ -462,11 +470,12 @@ A message that does not fit its visit is refused, and is listed under **Failures
 | `death-taken-back` | A cancelled discharge that alone stated the death, which is gone with it. |
 | `death-in-visit` | A patient who is not dead, while another visit holds the death. |
 | `death-not-in-index` | A death, or its end, in a message older than one the patient index took. |
-| `patient-not-updated` | A message that leaves out a detail the patient index holds. |
+| `patient-not-updated` | A message that leaves out a detail the patient index holds. Nothing of it was handed on. |
+| `patient-detail-lost` | A death, or its end, that went to the patient index without a detail the message leaves out. The index no longer holds that detail. |
 | `visit-not-in-record` | The composition was removed from the record |
 | `visit-of-another-patient` | A cancel of a visit that belongs to another patient |
 
-What the last five say of the patient holds when the rest of the message is refused too.
+What the rows of a death and of the patient index say of the patient holds when the rest of the message is refused too.
 
 When two messages about one visit arrive at the same moment, one is answered `AR`
 and the sender sends it again.

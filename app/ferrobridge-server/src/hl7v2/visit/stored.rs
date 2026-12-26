@@ -341,7 +341,11 @@ fn agreed(outcome: Outcome, said: &mut read::Said, record: Option<&VisitRecord>)
         }
         // The visit holds a death, and nothing says that the cancelled discharge told it.
         Outcome::Unknown if holds => return Outcome::StillStated,
-        Outcome::AsSaid | Outcome::StillStated | Outcome::Unknown | Outcome::InVisit => {}
+        Outcome::AsSaid
+        | Outcome::StillStated
+        | Outcome::Unknown
+        | Outcome::InVisit
+        | Outcome::Omitted => {}
     }
     outcome
 }

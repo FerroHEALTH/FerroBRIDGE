@@ -8,6 +8,7 @@
 use ferrobridge_hl7v2::decode::{self, Charset};
 use ferrobridge_hl7v2::parse::Message;
 use ferrobridge_server::hl7v2::intake::{Trigger, Unidentified, events, trigger};
+use ferrobridge_server::identity::death::Death;
 use ferrobridge_server::identity::message::{MessageKey, MessageSender};
 use ferrobridge_server::identity_source::domains::Domains;
 use fhir_types::codec::Value;
@@ -653,6 +654,30 @@ fn a_cancelled_discharge_hands_the_patient_on_without_a_death()
     let told = record(&stating("A13", "19920304", "", ""), Trigger::Death)?;
     assert_eq!(None, told.get("deceasedBoolean"), "nobody said they live");
     assert_eq!(None, told.get("deceasedDateTime"));
+    Ok(())
+}
+
+/// A death a newer message took back leaves the record of an older one.
+#[test]
+fn a_record_follows_the_death_that_stands_and_its_debug_names_nobody()
+-> Result<(), Box<dyn std::error::Error>> {
+    let died = stating("A03", "19920304", "20260925080000+0200", "Y");
+    let mut stored = events(
+        &died,
+        &bundle(&["PAT-0002"]),
+        (Trigger::Death, &domains()),
+        &key(1),
+    )?;
+    let patient = stored.first_mut().ok_or("one event")?;
+    assert_eq!("PatientEvent(..)", format!("{patient:?}"));
+    patient.follow(Some(&Death { time: None }));
+    assert_eq!(None, patient.died_at());
+    assert_eq!(
+        Some(&Value::Bool(true)),
+        patient.patient.get("deceasedBoolean")
+    );
+    patient.follow(None);
+    assert!(patient.patient.get("deceasedBoolean").is_none());
     Ok(())
 }
 

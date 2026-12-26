@@ -5,11 +5,11 @@
 //!
 //! A cancelled discharge (A13) takes back what its discharge said, a death
 //! included, and nothing another message said. So a row keeps for the number of a
-//! patient every statement of a death that stands. It also keeps which details the
-//! index was given, since the index is updated as a whole and a message that leaves
-//! one out must not remove it.
+//! patient every statement of a death that stands. It also keeps which details and
+//! which death the index was given, since the index is updated as a whole: a message
+//! that leaves a detail out goes to it only when the death that stands is another.
 //!
-//! The row holds digests, times and the names of details: no number, no name, no
+//! The row holds digests, times, the time of a death and the names of details: no number, no name, no
 //! birth date and no sex. No specification governs it: our own design.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,7 +30,9 @@ pub enum By {
 }
 
 /// A statement that the patient died, which nobody took back.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// Its `Debug` hides the time of the death.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Statement {
     /// When the newest message that makes it was recorded.
@@ -39,6 +41,31 @@ pub struct Statement {
     pub by: By,
     /// When the patient died, a FHIR `dateTime`, `None` when it does not say.
     pub time: Option<String>,
+}
+
+impl std::fmt::Debug for Statement {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Statement")
+            .field("at", &self.at)
+            .field("by", &self.by)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A death as the patient index is given it.
+///
+/// Its `Debug` hides the time of the death.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Death {
+    /// When the patient died, a FHIR `dateTime`, `None` when nobody says.
+    pub time: Option<String>,
+}
+
+impl std::fmt::Debug for Death {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Death(..)")
+    }
 }
 
 /// What the messages about one visit last said of a death.
@@ -83,6 +110,9 @@ pub struct DeathRecord {
     pub visits: BTreeMap<Digest, InVisit>,
     /// The details the index was given and holds.
     pub handed: BTreeSet<Detail>,
+    /// The death the index was last given, `None` when it was given none. A message
+    /// the index did not take, since it had a newer one, gave it nothing.
+    pub given: Option<Death>,
 }
 
 impl DeathRecord {
@@ -101,6 +131,14 @@ impl DeathRecord {
             .max_by_key(|one| one.at)?
             .time
             .as_deref()
+    }
+
+    /// Returns the death that stands, `None` when nobody says that the patient died.
+    #[must_use]
+    pub fn death(&self) -> Option<Death> {
+        self.dead().then(|| Death {
+            time: self.time().map(str::to_owned),
+        })
     }
 }
 
