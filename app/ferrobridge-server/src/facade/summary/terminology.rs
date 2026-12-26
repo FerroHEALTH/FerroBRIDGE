@@ -44,6 +44,28 @@ impl Server {
     pub const fn new(client: Client) -> Self {
         Self { client }
     }
+
+    /// Returns the names the server registers for the code system of the
+    /// address `uri`, none when it keeps no registry.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a search the server did not answer.
+    pub async fn names_registered(&self, uri: &str) -> Result<Vec<String>, TerminologyError> {
+        registry(self.client.code_system_names(uri).await)
+    }
+}
+
+/// Returns what a search of the registry `answered`, nothing for a server that
+/// keeps none.
+fn registry(answered: Result<Vec<String>, TermError>) -> Result<Vec<String>, TerminologyError> {
+    match answered {
+        Ok(found) => Ok(found),
+        // NOTE: FHIR R4 http.html, create: 404 says "resource type not supported", so this
+        // server keeps no registry of code systems.
+        Err(error) if error.upstream_status() == Some(StatusCode::NOT_FOUND) => Ok(Vec::new()),
+        Err(error) => Err(refusal(Operation::Registry, error)),
+    }
 }
 
 #[async_trait]
@@ -153,13 +175,7 @@ impl TerminologyServer for Server {
     }
 
     async fn systems_named(&self, name: &str) -> Result<Vec<String>, TerminologyError> {
-        match self.client.code_systems(name).await {
-            Ok(systems) => Ok(systems),
-            // NOTE: FHIR R4 http.html, create: 404 says "resource type not supported", so this
-            // server keeps no registry of code systems.
-            Err(error) if error.upstream_status() == Some(StatusCode::NOT_FOUND) => Ok(Vec::new()),
-            Err(error) => Err(refusal(Operation::Registry, error)),
-        }
+        registry(self.client.code_systems(name).await)
     }
 }
 

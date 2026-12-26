@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# A FerroBRIDGE-authored model mapping that writes each entry of the repeating
+# Condition.note into one place: its time and its text go to two nodes of the
+# same item tree, so two notes share both.
+grammar: FHIRConnect/v1.0.0
+type: model
+metadata:
+  name: ferrobridge_shared_place
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+  openEhrConfig:
+    archetype: openEHR-EHR-EVALUATION.problem_diagnosis.v1
+  fhirConfig:
+    structureDefinition: http://hl7.org/fhir/StructureDefinition/Condition
+
+mappings:
+  - name: "problemName"
+    with:
+      fhir: "$resource.code.text"
+      openehr: "$archetype/data[at0001]/items[at0002]"
+
+  - name: "note"
+    with:
+      fhir: "$resource.note"
+      openehr: "$archetype/data[at0001]"
+      type: "NONE"
+    followedBy:
+      mappings:
+        - name: "noteTime"
+          with:
+            fhir: "time"
+            openehr: "items[at0077]"
+        - name: "noteText"
+          with:
+            fhir: "text"
+            openehr: "items[at0069]"

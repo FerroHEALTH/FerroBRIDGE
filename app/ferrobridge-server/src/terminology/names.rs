@@ -66,6 +66,42 @@ impl Session<'_> {
             .count())
     }
 
+    /// Returns every name the terminology server registers for the code system
+    /// of the address `uri` that a read answers as `uri`, `None` with no
+    /// terminology server to ask.
+    ///
+    /// A name the server registers for several addresses stands for none
+    /// ([`Session::address`]), so it is not among them.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a search the server did not answer.
+    pub(crate) async fn names_of(
+        &self,
+        uri: &str,
+    ) -> Result<Option<Vec<String>>, TerminologyError> {
+        let Some(client) = self.client else {
+            return Ok(None);
+        };
+        if let Some(held) = self
+            .cache
+            .and_then(|cache| cache.names_of(uri, Instant::now()))
+        {
+            return Ok(Some(held));
+        }
+        let registered = Server::new(client.clone()).names_registered(uri).await?;
+        let mut kept = Vec::with_capacity(registered.len());
+        for name in registered {
+            if self.system_named(&name).await?.as_deref() == Some(uri) {
+                kept.push(name);
+            }
+        }
+        if let Some(cache) = self.cache {
+            cache.put_names(uri, &kept, Instant::now());
+        }
+        Ok(Some(kept))
+    }
+
     /// Returns the address of the code system `name` names, from this
     /// session, the shared cache or the server, in that order.
     async fn system_named(&self, name: &str) -> Result<Option<String>, TerminologyError> {

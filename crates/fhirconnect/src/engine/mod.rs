@@ -71,6 +71,8 @@ pub mod rm;
 
 pub mod seam;
 
+mod shared;
+
 pub mod subject;
 
 pub mod terminology;

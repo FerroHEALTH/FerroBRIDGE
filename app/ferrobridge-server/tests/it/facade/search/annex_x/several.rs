@@ -68,6 +68,48 @@ async fn a_course_that_is_reduced_keeps_every_step() -> Result<(), Box<dyn Error
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
+async fn a_route_of_one_dosage_is_never_the_route_of_both() -> Result<(), Box<dyn Error>> {
+    // The order has one text and one route for all its dosages, so "apply at
+    // night" would read as oral.
+    let oral = serde_json::json!({ "text": "1 tablet", "route": { "text": "Oral" } });
+    let bare = serde_json::json!({ "text": "Apply at night" });
+    for dosages in [[oral.clone(), bare.clone()], [bare, oral]] {
+        let group = with("EHDSMedicationUse", &[("dosage", dosages.into())])?;
+        let refused = lost(group.context, group.resource).await;
+        let error = refused.err().ok_or("the write is refused")?;
+        assert!(
+            matches!(
+                error.downcast_ref(),
+                Some(fhirconnect::engine::traverse::error::EngineError::SeveralInOne { .. })
+            ),
+            "{error}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn dose_steps_by_one_route_keep_it() -> Result<(), Box<dyn Error>> {
+    let step = |text: &str| serde_json::json!({ "text": text, "route": { "text": "Oral" } });
+    let steps = serde_json::json!([step("40 mg once a day"), step("then 20 mg once a day")]);
+    let read = serve(&with("EHDSMedicationUse", &[("dosage", steps)])?).await?;
+    assert_eq!(
+        "40 mg once a day\nthen 20 mg once a day", read["dosage"][0]["text"],
+        "{read}"
+    );
+    assert_eq!("Oral", read["dosage"][0]["route"]["text"], "{read}");
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn every_note_of_a_resource_is_kept_in_its_order() -> Result<(), Box<dyn Error>> {
     let mut failed = Vec::new();
     for name in NOTED {
@@ -187,7 +229,7 @@ async fn several_flags_where_the_template_holds_one_code_refuse() -> Result<(), 
         assert!(
             refused.as_ref().is_err_and(|error| error
                 .to_string()
-                .starts_with("interpretation: several entries of a list")),
+                .starts_with("interpretation: Observation.interpretation[0] and Observation.interpretation[1]")),
             "{refused:?}"
         );
     }

@@ -21,6 +21,7 @@ use crate::model::ast::keyword::Direction;
 use crate::resolve::derive;
 use crate::resolve::program::mapping::Derived;
 use crate::resolve::program::mapping::Mapping;
+use crate::resolve::program::mapping::Method;
 use crate::resolve::program::mapping::Pairing;
 use crate::resolve::program::target::FhirTarget;
 use crate::resolve::program::target::ListAxis;
@@ -341,7 +342,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 count: inputs.len(),
             });
         }
-        if placement.lossy() {
+        let joins = self.direction == Direction::OpenehrToFhir
+            && matches!(*mapping.method(), Method::Programmed { ref code, .. }
+                if self.seams.functions().joins(code));
+        if placement.lossy() && !joins {
             let location = self.locate(mapping, &parent.fhir);
             self.warnings.push(Warning::new(
                 Loss::LastOfMany {
@@ -355,6 +359,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
         for (position, input) in inputs.iter().enumerate() {
             let taken = placement.slots().get(position).copied().flatten();
             bindings.push(self.bind(mapping, parent, input, &axes, taken)?);
+        }
+        if placement.lossy() && self.direction == Direction::FhirToOpenehr {
+            self.shares(mapping, inputs, &bindings);
         }
         Ok(bindings)
     }

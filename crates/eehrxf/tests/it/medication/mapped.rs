@@ -49,10 +49,10 @@ use super::fixtures::profiles;
 use crate::support::emit;
 
 /// The request context of FerroBRIDGE's MPD project.
-const REQUEST: &str = "ferrobridge_eu_mpd_request.context";
+pub(super) const REQUEST: &str = "ferrobridge_eu_mpd_request.context";
 
 /// The dispense context of FerroBRIDGE's MPD project.
-const DISPENSE: &str = "ferrobridge_eu_mpd_dispense.context";
+pub(super) const DISPENSE: &str = "ferrobridge_eu_mpd_dispense.context";
 
 /// The base the written collections name their entries under, in the
 /// `example.org` domain RFC 6761 §6.5 reserves.
@@ -94,7 +94,7 @@ fn template() -> Result<TemplateSource, Box<dyn Error>> {
 
 /// The mapping of the one context `context`, compiled from the embedded
 /// project.
-fn mapping(context: &str) -> Result<Mapping, Box<dyn Error>> {
+pub(super) fn mapping(context: &str) -> Result<Mapping, Box<dyn Error>> {
     Ok(Mapping::compile_project(
         &template()?,
         &MPD.with_context(context)?,
@@ -138,7 +138,7 @@ fn medication() -> serde_json::Value {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn request() -> serde_json::Value {
+pub(super) fn request() -> serde_json::Value {
     // DV_DURATION.adoc gives a Duration's `unit` no openEHR row, so a duration carries none.
     serde_json::json!({
         "resourceType": "MedicationRequest",
@@ -184,7 +184,7 @@ fn request() -> serde_json::Value {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn dispense() -> serde_json::Value {
+pub(super) fn dispense() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "MedicationDispense",
         "meta": {"profile": ["http://hl7.eu/fhir/mpd/StructureDefinition/MedicationDispense-eu-mpd"]},
@@ -233,7 +233,7 @@ fn collection(resource: &serde_json::Value) -> String {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn round_trip(
+pub(super) fn round_trip(
     context: &str,
     resource: &serde_json::Value,
 ) -> Result<(String, Vec<Object>), Box<dyn Error>> {
@@ -251,20 +251,24 @@ fn round_trip_through(
     resource: &serde_json::Value,
 ) -> Result<(String, Vec<Object>), Box<dyn Error>> {
     let (composition, committed) = held(mapping, resource)?;
+    Ok((composition, read_back(mapping, &committed)?))
+}
+
+/// Returns the resources `mapping` writes of the composition `committed`.
+pub(super) fn read_back(mapping: &Mapping, committed: &str) -> Result<Vec<Object>, Box<dyn Error>> {
     // FHIRconnect 1.0.0 `$tofhir` context: the caller names the patient the record is of.
     let context = CallContext::new().with_patient(Reference {
         reference: Some("Patient/synthetic-patient".into()),
         ..Reference::default()
     });
-    let answer = mapping.to_fhir_with(&committed, &settings(), context)?;
-    let resources = answer
+    let answer = mapping.to_fhir_with(committed, &settings(), context)?;
+    Ok(answer
         .bundle()
         .entry
         .iter()
         .filter_map(|entry| entry.resource.as_ref())
         .map(Json::to_json)
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok((composition, resources))
+        .collect::<Result<Vec<_>, _>>()?)
 }
 
 /// Receives `resource` through `context`, maps the composition back out and
@@ -307,7 +311,7 @@ const ACTIVITY: &str = "activities[at0001]";
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn held(
+pub(super) fn held(
     mapping: &Mapping,
     resource: &serde_json::Value,
 ) -> Result<(String, String), Box<dyn Error>> {
@@ -354,7 +358,10 @@ fn committed(composition: &str) -> Result<String, Box<dyn Error>> {
 }
 
 /// The one resource of type `name` among `resources`.
-fn the_one<'a>(resources: &'a [Object], name: &str) -> Result<&'a Object, Box<dyn Error>> {
+pub(super) fn the_one<'a>(
+    resources: &'a [Object],
+    name: &str,
+) -> Result<&'a Object, Box<dyn Error>> {
     let found: Vec<&Object> = resources
         .iter()
         .filter(|object| {
@@ -371,7 +378,7 @@ fn the_one<'a>(resources: &'a [Object], name: &str) -> Result<&'a Object, Box<dy
 }
 
 /// The FHIR JSON text of `object`.
-fn text(object: &Object) -> Result<String, Box<dyn Error>> {
+pub(super) fn text(object: &Object) -> Result<String, Box<dyn Error>> {
     Ok(fhir_types::codec::Value::Object(object.clone())
         .to_serde_json(&mut fhir_types::codec::Path::root("Resource"))?
         .to_string())

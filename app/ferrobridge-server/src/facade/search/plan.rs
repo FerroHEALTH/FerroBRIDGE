@@ -12,8 +12,6 @@
 //! Every other parameter becomes one `WHERE` condition over the declaration's
 //! paths, its values bound as AQL parameters.
 
-use eehrxf::terminology::system::OPENEHR_NAMES;
-
 use crate::cdr::ids::EhrId;
 use crate::cdr::versions::reads;
 use crate::facade::search::Declared;
@@ -26,6 +24,7 @@ use crate::facade::search::criteria::Filter;
 use crate::facade::search::criteria::Test;
 use crate::facade::search::declaration::Parameter;
 use crate::facade::search::declaration::ParameterType;
+use crate::facade::search::names::Names;
 use crate::identity::record::CompositionBinding;
 use fhir_search::date::DateValue;
 use fhir_search::prefix::Prefix;
@@ -47,6 +46,8 @@ pub struct Resolved {
 /// versions of its template ([`crate::cdr::CdrClient::versions`]), or `None` when the
 /// identity map already shows it can match nothing.
 ///
+/// A code system is looked for under each of its `names`.
+///
 /// # Errors
 ///
 /// Returns [`CriteriaError::Unsupported`] for a token value naming a system
@@ -55,6 +56,7 @@ pub fn conditions(
     (declared, templates): (&Declared, &[String]),
     criteria: &Criteria,
     resolved: &Resolved,
+    names: &Names,
 ) -> Result<Option<Conditions>, CriteriaError> {
     let mut conditions = Conditions::over(declared.template_id(), templates);
     for ehrs in &resolved.ehrs {
@@ -105,7 +107,7 @@ pub fn conditions(
                 }
             }
         }
-        let clause = condition(&mut conditions, filter, parameter)?;
+        let clause = condition(&mut conditions, filter, parameter, names)?;
         conditions.push(clause);
     }
     Ok(Some(conditions))
@@ -153,6 +155,7 @@ fn condition(
     conditions: &mut Conditions,
     filter: &Filter,
     parameter: &Parameter,
+    names: &Names,
 ) -> Result<WhereExpr, CriteriaError> {
     let alias = conditions.alias(parameter.node());
     let path = parameter
@@ -164,7 +167,14 @@ fn condition(
     let alternatives: Vec<WhereExpr> = match (&filter.test, parameter.kind()) {
         (Test::Token(values), ParameterType::Token) => values
             .iter()
-            .map(|token| token_condition(conditions, token, (parameter, &alias), &filter.name))
+            .map(|token| {
+                token_condition(
+                    conditions,
+                    token,
+                    (parameter, &alias),
+                    (&filter.name, names),
+                )
+            })
             .collect::<Result<Vec<Vec<WhereExpr>>, CriteriaError>>()?
             .into_iter()
             .flatten()
@@ -215,13 +225,13 @@ fn token_condition(
     conditions: &mut Conditions,
     token: &Token,
     (parameter, alias): (&Parameter, &str),
-    name: &str,
+    (name, names): (&str, &Names),
 ) -> Result<Vec<WhereExpr>, CriteriaError> {
     // NOTE: FHIRconnect CODE_PHRASE.adoc writes `Coding.system` as the terminology id, and
-    // a record other systems wrote names its own: the name openEHR gives the system, and
-    // the one of the declaration's `systems` table.
-    let named: Vec<String> = match token.system() {
-        System::Is(uri) => names_of(uri, parameter)
+    // a record other systems wrote names its own, which [`Names`] holds.
+    let terminologies: Vec<String> = match token.system() {
+        System::Is(uri) => names
+            .of(uri, parameter)
             .into_iter()
             .map(|terminology| conditions.bind(terminology))
             .collect(),
@@ -244,7 +254,7 @@ fn token_condition(
         System::Absent => parts.push(aql::not(aql::exists(system()?))),
         System::Is(_) => {
             let path = system()?;
-            parts.extend(aql::any(named.iter().map(|terminology| {
+            parts.extend(aql::any(terminologies.iter().map(|terminology| {
                 aql::compare(path.clone(), CompOp::Eq, terminology)
             })));
         }
@@ -265,12 +275,14 @@ fn token_condition(
                 .mapped_code(alias, None)
                 .map(|path| aql::compare(path, CompOp::Eq, code)),
         ),
-        (System::Is(_), Some(code)) => held.extend(named.iter().filter_map(|terminology| {
-            parameter
-                .mapped_code(alias, Some(terminology))
-                .map(|path| aql::compare(path, CompOp::Eq, code))
-        })),
-        (System::Is(_), None) => held.extend(named.iter().filter_map(|terminology| {
+        (System::Is(_), Some(code)) => {
+            held.extend(terminologies.iter().filter_map(|terminology| {
+                parameter
+                    .mapped_code(alias, Some(terminology))
+                    .map(|path| aql::compare(path, CompOp::Eq, code))
+            }));
+        }
+        (System::Is(_), None) => held.extend(terminologies.iter().filter_map(|terminology| {
             parameter
                 .mapped_system(alias)
                 .map(|path| aql::compare(path, CompOp::Eq, terminology))
@@ -284,24 +296,6 @@ fn token_condition(
         });
     }
     Ok(held)
-}
-
-/// Returns every terminology id a record may keep a code of `uri` under: the
-/// address itself, the name the declaration of `parameter` gives, and the name
-/// openEHR gives the system ([`OPENEHR_NAMES`]), each once.
-fn names_of<'a>(uri: &'a str, parameter: &'a Parameter) -> Vec<&'a str> {
-    let mut names = vec![uri];
-    let declared = parameter.systems().get(uri).map(String::as_str);
-    let published = OPENEHR_NAMES
-        .iter()
-        .filter(|(_, address)| *address == uri)
-        .map(|(name, _)| *name);
-    for name in declared.into_iter().chain(published) {
-        if !names.contains(&name) {
-            names.push(name);
-        }
-    }
-    names
 }
 
 /// Returns the condition of one date value over `path`.

@@ -304,6 +304,7 @@ pub fn to_openehr<T: Table + ?Sized>(
     }
     let filled_with = latest.map_or(defaults.start_time.as_str(), |latest| latest.time);
     run.whole_program()?;
+    run.settle()?;
     let mut defaulted = run.apply_defaults(defaults, filled_with)?;
     let unplaced = run.place_facility(defaults, &mut defaulted)?;
     if let Some(origin) = defaults.origin() {
