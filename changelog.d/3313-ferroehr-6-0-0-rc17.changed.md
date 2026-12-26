@@ -1,0 +1,1 @@
+- The HL7 v2 quickstart (`compose.quickstart.yaml`) runs FerroEHR 6.0.0-rc17, whose database image moves with it. Make a backup first when you keep data in it: the first start brings a store of 6.0.0-rc16 up to date.
