@@ -356,22 +356,28 @@ async fn an_update_that_changes_the_time_all_entries_share_is_refused() -> Resul
 
     let mut sent = resource(&group_medication_use());
     sent["id"] = serde_json::json!(id);
-    sent["dateAsserted"] = serde_json::json!("2020-01-01T08:00:00Z");
     let path = format!("/MedicationStatement/{id}");
-    let (status, body) = send(&facade, "PUT", &path, &sent).await?;
-    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
-    assert_eq!(
-        Some("not-supported"),
-        body["issue"][0]["code"].as_str(),
-        "{body}"
-    );
-    assert!(
-        body["issue"][0]["diagnostics"]
-            .as_str()
-            .is_some_and(|said| said.contains("MedicationStatement.dateAsserted")),
-        "{body}"
-    );
-    assert_eq!(stood, composition(&address).await?, "nothing is written");
+    for asserted in [Some("2020-01-01T08:00:00Z"), None] {
+        if let Some(asserted) = asserted {
+            sent["dateAsserted"] = serde_json::json!(asserted);
+        } else {
+            sent.as_object_mut().map(|sent| sent.remove("dateAsserted"));
+        }
+        let (status, body) = send(&facade, "PUT", &path, &sent).await?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+        assert_eq!(
+            Some("not-supported"),
+            body["issue"][0]["code"].as_str(),
+            "{body}"
+        );
+        assert!(
+            body["issue"][0]["diagnostics"]
+                .as_str()
+                .is_some_and(|said| said.contains("MedicationStatement.dateAsserted")),
+            "{body}"
+        );
+        assert_eq!(stood, composition(&address).await?, "nothing is written");
+    }
     Ok(())
 }
 
@@ -465,6 +471,8 @@ async fn each_of_two_medicines_is_updated_where_it_stands() -> Result<(), Box<dy
         let dosage = format!("Changed at place {place}");
         sent["id"] = serde_json::json!(id);
         sent["dosage"][0]["text"] = serde_json::json!(dosage);
+        // The composition's start is the date of each medicine in it, so it goes back as given.
+        sent["dateAsserted"] = medicine["dateAsserted"].clone();
         let path = format!("/MedicationStatement/{id}");
         let (status, body) = send(&facade, "PUT", &path, &sent).await?;
         assert_eq!(StatusCode::OK, status, "{body}");

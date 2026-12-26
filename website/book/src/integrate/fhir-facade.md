@@ -465,9 +465,18 @@ not know is a `404`: the facade does not upsert, and the
 
 An update changes the entry of the resource it names. Everything else in the
 composition stays: other entries, the author, the setting and the participants.
-An update that would change what the whole composition shares, such as its start
-time, is refused with `422` and names the element, when the composition holds
-other content or comes from another application.
+An update that would change or take away what that other content shares, such as
+the start time or the author, is refused with `422`, names the element and
+writes nothing. Send that value as the server gives it, or change it in the
+application that wrote the record. The same moment in another time zone is no
+change.
+
+When the composition holds nothing but that entry, the update is applied whole,
+whichever application wrote it: with the time, the status, the identifier and
+the author as sent. The parts of its context that the update does not say stay,
+such as the participants and the setting. openEHR has no composition without a
+start and an author, so an update that leaves one of them out keeps the standing
+one.
 
 A conditional update, `PUT /fhir/{type}?[search parameters]`, finds the
 resource by the `_id` or `identifier` search the conditional create takes and
