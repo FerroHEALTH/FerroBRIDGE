@@ -190,7 +190,7 @@ async fn no_new_list_of_a_shipped_set_ends_in_one_value() -> Result<(), Box<dyn 
 
 /// Each place a shipped set lets a list end in one value, and what becomes of a
 /// second one there.
-const KNOWN: [&str; 76] = [
+const KNOWN: [&str; 67] = [
     // A code of one named system: a condition takes that coding, and one of another system writes
     // nothing.
     "ferrobridge_ehds_allergy_intolerance.context: activeInactive.activeInactiveAllergies takes AllergyIntolerance.clinicalStatus.coding into /content[openEHR-EHR-SECTION.adhoc.v1,'Allergies and intolerances']/items[openEHR-EHR-EVALUATION.adverse_reaction_risk.v2]/data[at0001]/items[at0130]/value",
@@ -252,16 +252,6 @@ const KNOWN: [&str; 76] = [
     "ferrobridge_hl7v2_laboratory.context: orderNumbers.filler takes DiagnosticReport.identifier into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/protocol[at0004]/items[at0094]/items[at0063] (one is chosen by a condition)",
     "ferrobridge_hl7v2_laboratory.context: orderNumbers.placer takes DiagnosticReport.identifier into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/protocol[at0004]/items[at0094]/items[at0062] (one is chosen by a condition)",
     "ferrobridge_hl7v2_visit.context: place takes Encounter.location into /context/location",
-    // Names of a person, which #3251 keeps.
-    "ferrobridge_ehds_health_professional.context: name.familyName takes Practitioner.name into /identities[id4]/details[id5]/items[id8]/value",
-    "ferrobridge_ehds_health_professional.context: name.fullName takes Practitioner.name into /identities[id4]/details[id5]/items[id6]/value",
-    "ferrobridge_ehds_health_professional.context: name.givenName takes Practitioner.name.given into /identities[id4]/details[id5]/items[id7]/value",
-    "ferrobridge_ehds_patient.context: name.familyName takes Patient.name into /identities[id6]/details[id7]/items[id10]/value",
-    "ferrobridge_ehds_patient.context: name.fullName takes Patient.name into /identities[id6]/details[id7]/items[id8]/value",
-    "ferrobridge_ehds_patient.context: name.givenName takes Patient.name.given into /identities[id6]/details[id7]/items[id9]/value",
-    "ferrobridge_ehds_related_person.context: name.familyName takes RelatedPerson.name into /identities[id5]/details[id6]/items[id9]/value",
-    "ferrobridge_ehds_related_person.context: name.fullName takes RelatedPerson.name into /identities[id5]/details[id6]/items[id7]/value",
-    "ferrobridge_ehds_related_person.context: name.givenName takes RelatedPerson.name.given into /identities[id5]/details[id6]/items[id8]/value",
     // Several of what the record holds one of, such as a composer, a time or a condition of the
     // specimen: refused.
     "ferrobridge_ehds_diagnostic_report.context: basedOn.orderIdentifier takes DiagnosticReport.basedOn into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/protocol[at0004]/items[at0094]/items[at0063,'Auftrags-ID des empfangenden Systems']",

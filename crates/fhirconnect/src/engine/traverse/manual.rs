@@ -16,6 +16,7 @@ use fhir_types::schema::ValueKind;
 use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::absent::absent_element;
 use crate::engine::condition;
+use crate::engine::condition::Verdict;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
 use crate::engine::outcome::SkipReason;
@@ -26,6 +27,7 @@ use crate::engine::rm::carried::Carried;
 use crate::model::ast::keyword::Direction;
 use crate::resolve::program::manual::Manual;
 use crate::resolve::program::mapping::Mapping;
+use crate::resolve::program::target::Attachment;
 use crate::resolve::program::target::FhirTarget;
 use crate::resolve::program::target::OpenehrTarget;
 use crate::resolve::program::target::Target;
@@ -139,8 +141,14 @@ impl<T: Table + ?Sized> Run<'_, T> {
         };
         match self.direction {
             Direction::FhirToOpenehr => {
-                condition::evaluate(self.table, self.condition_document(gate), gate, false)
-                    .map(|verdict| verdict.admits_any())
+                // NOTE: Conditions.adoc §targetRoot: a condition on the element the mapping is
+                // bound to is about that entry, so the use of one name says nothing of another.
+                let attached = gate.attachment() == Attachment::Element;
+                condition::evaluate(self.table, self.condition_document(gate), gate, attached)
+                    .map(|verdict| match verdict {
+                        Verdict::Gate(passed) => passed,
+                        Verdict::Filter(admitted) => admitted.contains(&binding.fhir),
+                    })
                     .map_err(|source| EngineError::Condition {
                         mapping: String::from(mapping.name()),
                         source: Box::new(source),

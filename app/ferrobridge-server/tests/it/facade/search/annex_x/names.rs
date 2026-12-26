@@ -1,10 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! A person with two names, where the `PERSON` definition has one place for a
-//! name: the given name of one never stands beside the family name of the
-//! other, and neither is lost unsaid. No specification governs the refusal: our
-//! own design.
+//! Every name of a person: each stands in a `PARTY_IDENTITY` of its own, named
+//! by its usage (RM Demographic IM, the `PARTY` class; FHIR R4 `HumanName.use`),
+//! and the maiden name is never the first one.
 
 use std::error::Error;
 
@@ -16,6 +15,9 @@ use http::Request;
 use http::StatusCode;
 use http::header;
 use openehr_mapping_core::party::CanonicalParty;
+use wiremock::Mock;
+use wiremock::ResponseTemplate;
+use wiremock::matchers;
 
 use super::super::super::call;
 use super::BASE;
@@ -74,18 +76,66 @@ fn names() -> [serde_json::Value; 2] {
     ]
 }
 
+/// Maps `names` of a synthetic person into openEHR and back, and returns the
+/// identities of the party and the names that came out.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn both_ways(
+    of: (&str, &str),
+    names: serde_json::Value,
+) -> Result<(Vec<serde_json::Value>, serde_json::Value), Box<dyn Error>> {
+    let party = person(of, &[("name", names)]).await??;
+    let held = party.value()["identities"]
+        .as_array()
+        .cloned()
+        .ok_or("the party holds identities")?;
+    let harness = annex_x().await?;
+    let loaded = harness
+        .facade
+        .programs()
+        .by_context(of.0)
+        .cloned()
+        .ok_or("the context compiled")?;
+    let read = ferrobridge_server::facade::engine::party_outbound(
+        loaded.program(),
+        loaded.index(),
+        &party,
+        &NoTerminology,
+        &IssuerDemographics::new(crate::facade::BASE_URL)?,
+    )?
+    .into_value();
+    Ok((held, serde_json::to_value(&read)?["name"].clone()))
+}
+
+/// The extension that says what a name with no `use` of its own is used for.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn usage(words: &str) -> serde_json::Value {
+    serde_json::json!([{
+        "url": "https://ferrobridge.eu/fhir/StructureDefinition/name-usage",
+        "valueString": words
+    }])
+}
+
 #[tokio::test]
-async fn two_names_of_a_person_are_never_one() -> Result<(), Box<dyn Error>> {
+async fn a_maiden_name_is_kept_beside_the_name_in_use_and_never_goes_out_first()
+-> Result<(), Box<dyn Error>> {
     let [current, maiden] = names();
     for of in PERSONS {
         for sent in [[&current, &maiden], [&maiden, &current]] {
-            let sent = serde_json::json!(sent);
-            let mapped = person(of, &[("name", sent.clone())]).await?;
-            let Err(EngineError::SeveralInOne { elements, .. }) = mapped else {
-                return Err(format!("{sent}: {mapped:?}").into());
-            };
-            let kind = of.1;
-            assert_eq!(format!("{kind}.name[0] and {kind}.name[1]"), elements);
+            let (held, read) = both_ways(of, serde_json::json!(sent)).await?;
+            assert_eq!(2, held.len(), "{}: {held:?}", of.1);
+            assert_eq!("Legal name", held[0]["name"]["value"], "{}", of.1);
+            assert_eq!("Maiden name", held[1]["name"]["value"], "{}", of.1);
+            assert!(
+                !held[1].to_string().contains("Anna"),
+                "no part of one name stands in the other: {held:?}"
+            );
+            assert_eq!(serde_json::json!([current, maiden]), read, "{}", of.1);
         }
     }
     Ok(())
@@ -96,8 +146,136 @@ async fn two_names_of_a_person_are_never_one() -> Result<(), Box<dyn Error>> {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn a_patient_with_two_names_is_refused_and_nothing_is_sent() -> Result<(), Box<dyn Error>> {
+async fn each_use_of_a_name_goes_both_ways() -> Result<(), Box<dyn Error>> {
+    for (code, words, at) in [
+        ("usual", "Reporting name", Some("at20")),
+        ("official", "Legal name", Some("at24")),
+        ("temp", "Newborn name", Some("at21")),
+        ("maiden", "Maiden name", Some("at23")),
+        ("nickname", "Nickname", None),
+        ("anonymous", "Anonymous name", None),
+        ("old", "Old name", None),
+    ] {
+        let sent = serde_json::json!([{ "use": code, "family": "Müller", "given": ["Anna"] }]);
+        for of in PERSONS {
+            let (held, read) = both_ways(of, sent.clone()).await?;
+            assert_eq!(words, held[0]["name"]["value"], "{} {code}", of.1);
+            // The related person's definition has no value set for the usage.
+            let coded = at.filter(|_| of.1 != "RelatedPerson");
+            assert_eq!(
+                coded,
+                held[0]["name"]["defining_code"]["code_string"].as_str(),
+                "{} {code}",
+                of.1
+            );
+            assert_eq!(sent, read, "{} {code}", of.1);
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn two_names_in_use_each_keep_their_own_use() -> Result<(), Box<dyn Error>> {
+    let sent = serde_json::json!([
+        { "use": "usual", "family": "Müller", "given": ["Anna"] },
+        { "use": "official", "family": "Müller", "given": ["Annegret"] }
+    ]);
+    for of in PERSONS {
+        let (_, read) = both_ways(of, sent.clone()).await?;
+        assert_eq!(sent, read, "{}", of.1);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_usage_fhir_has_no_code_for_goes_out_with_its_words_and_after_the_name_in_use()
+-> Result<(), Box<dyn Error>> {
+    for words in ["Professional or business name", "Other name"] {
+        let other = serde_json::json!({
+            "extension": usage(words), "family": "Weber", "given": ["Anna"]
+        });
+        let current = serde_json::json!({ "family": "Müller", "given": ["Anna"] });
+        for of in PERSONS {
+            let (held, read) = both_ways(of, serde_json::json!([other, current])).await?;
+            assert_eq!(words, held[1]["name"]["value"], "{}", of.1);
+            assert_eq!(serde_json::json!([current, other]), read, "{}", of.1);
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn several_given_names_keep_their_order() -> Result<(), Box<dyn Error>> {
+    let sent = serde_json::json!([{ "family": "Müller", "given": ["Anna", "Maria"] }]);
+    for of in PERSONS {
+        let (held, read) = both_ways(of, sent.clone()).await?;
+        assert!(held[0].to_string().contains("Anna Maria"), "{held:?}");
+        assert_eq!(sent, read, "{}", of.1);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_person_with_one_name_is_kept_as_before() -> Result<(), Box<dyn Error>> {
+    let sent = serde_json::json!([{
+        "text": "Anna Müller", "family": "Müller", "given": ["Anna"]
+    }]);
+    for of in PERSONS {
+        let (held, read) = both_ways(of, sent.clone()).await?;
+        assert_eq!(1, held.len(), "{}", of.1);
+        assert_eq!(None, held[0]["name"].get("defining_code"), "{}", of.1);
+        assert_eq!(sent, read, "{}", of.1);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_title_sent_without_a_text_stands_in_the_full_name() -> Result<(), Box<dyn Error>> {
+    let sent = serde_json::json!([{
+        "family": "Müller", "given": ["Anna"], "prefix": ["Dr."], "suffix": ["MSc"]
+    }]);
+    for of in PERSONS {
+        let (_, read) = both_ways(of, sent.clone()).await?;
+        assert_eq!("Dr. Anna Müller MSc", read[0]["text"], "{}", of.1);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_cdr_that_holds_one_name_refuses_the_second_and_the_answer_says_so()
+-> Result<(), Box<dyn Error>> {
     let harness = annex_x().await?;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/demographic/person"))
+        .respond_with(ResponseTemplate::new(422).set_body_json(serde_json::json!({
+            "message": "too many occurrences: found 2, expected at most 1"
+        })))
+        .mount(&harness.cdr)
+        .await;
     let patient = serde_json::json!({
         "resourceType": "Patient",
         "meta": { "profile": [format!("{BASE}/patient-eu-core")] },
@@ -119,18 +297,13 @@ async fn a_patient_with_two_names_is_refused_and_nothing_is_sent() -> Result<(),
     )
     .await?;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
-    let said = body.to_string();
-    assert!(
-        said.contains("Patient.name[0] and Patient.name[1]"),
-        "{said}"
-    );
     let requests = harness.cdr.received_requests().await.unwrap_or_default();
-    assert!(
-        requests
-            .iter()
-            .all(|request| request.url.path() != "/demographic/person"),
-        "no person is sent"
-    );
+    let sent = requests
+        .iter()
+        .find(|request| request.url.path() == "/demographic/person")
+        .ok_or("the person is sent")?;
+    let sent: serde_json::Value = serde_json::from_slice(&sent.body)?;
+    assert_eq!(Some(2), sent["identities"].as_array().map(Vec::len));
     Ok(())
 }
 

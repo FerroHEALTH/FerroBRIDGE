@@ -75,10 +75,9 @@ them. Three things stand between them and a first result
   with `[cdr] demographic` on, a `Patient`, `Practitioner` or `RelatedPerson`
   sent with several names could be stored with the given name of one and the
   family name of another: "Anna Müller" with the maiden name "Schmidt" became
-  "Anna Schmidt". The next release refuses such a write, because the definition
-  holds one name
-  ([#3251](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3251) is about
-  keeping each). Compare every person the source holds more than one `name` for.
+  "Anna Schmidt". The next release keeps each name on its own, with what
+  it is used for
+  ([#3251](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3251)). Compare every person the source holds more than one `name` for.
 
 ### Find an entry made of two dosages
 

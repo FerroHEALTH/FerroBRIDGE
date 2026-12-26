@@ -1,0 +1,58 @@
+{
+  "resourceType": "StructureDefinition",
+  "id": "name-usage",
+  "url": "https://ferrobridge.eu/fhir/StructureDefinition/name-usage",
+  "version": "1.0.0",
+  "name": "NameUsage",
+  "title": "What a name is used for",
+  "status": "active",
+  "experimental": false,
+  "date": "2026-12-26",
+  "publisher": "Cadasto B.V.",
+  "description": "What a name of a person is used for, in the words of the openEHR PERSON definition that holds it, where HumanName.use has no code for it: a professional or business name, or another name. Such a name is not the one in use.",
+  "copyright": "Cadasto B.V., under the MIT License or the Apache License 2.0.",
+  "fhirVersion": "4.0.1",
+  "kind": "complex-type",
+  "abstract": false,
+  "context": [
+    {
+      "type": "element",
+      "expression": "HumanName"
+    }
+  ],
+  "type": "Extension",
+  "baseDefinition": "http://hl7.org/fhir/StructureDefinition/Extension",
+  "derivation": "constraint",
+  "differential": {
+    "element": [
+      {
+        "id": "Extension",
+        "path": "Extension",
+        "short": "What the name is used for",
+        "min": 0,
+        "max": "1"
+      },
+      {
+        "id": "Extension.extension",
+        "path": "Extension.extension",
+        "max": "0"
+      },
+      {
+        "id": "Extension.url",
+        "path": "Extension.url",
+        "fixedUri": "https://ferrobridge.eu/fhir/StructureDefinition/name-usage"
+      },
+      {
+        "id": "Extension.value[x]",
+        "path": "Extension.value[x]",
+        "short": "The words of the definition",
+        "min": 1,
+        "type": [
+          {
+            "code": "string"
+          }
+        ]
+      }
+    ]
+  }
+}
