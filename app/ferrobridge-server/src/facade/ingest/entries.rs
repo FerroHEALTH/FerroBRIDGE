@@ -337,12 +337,9 @@ impl Ingest<'_> {
         })?;
         let inbound = if created { inbound.created() } else { inbound };
         if !self.programs.supports(inbound.resource_type()) {
-            return Ok(Mapping::Unmapped(
-                Skipped {
-                    full_url: String::from(full_url),
-                    resource_type: String::from(inbound.resource_type()),
-                    reason: SkipReason::NoProgramForType,
-                },
+            return Ok(untaken(
+                (full_url, &inbound),
+                SkipReason::NoProgramForType,
                 Issue::error(IssueType::NotSupported)
                     .diagnosing(format!(
                         "no loaded mapping answers for {}",
@@ -358,13 +355,10 @@ impl Ingest<'_> {
                     .diagnosing(error.to_string())
                     .at(String::from(full_url));
                 return match error {
-                    SelectError::NoMatch { .. } => Ok(Mapping::Unmapped(
-                        Skipped {
-                            full_url: String::from(full_url),
-                            resource_type: String::from(inbound.resource_type()),
-                            reason: SkipReason::NoProgramForProfiles {
-                                profiles: inbound.profiles().to_vec(),
-                            },
+                    SelectError::NoMatch { .. } => Ok(untaken(
+                        (full_url, &inbound),
+                        SkipReason::NoProgramForProfiles {
+                            profiles: inbound.profiles().to_vec(),
                         },
                         issue,
                     )),
@@ -376,12 +370,9 @@ impl Ingest<'_> {
             return Ok(Mapping::Held(refused));
         }
         if let Some(issue) = super::only_reads(program) {
-            return Ok(Mapping::Unmapped(
-                Skipped {
-                    full_url: String::from(full_url),
-                    resource_type: String::from(inbound.resource_type()),
-                    reason: SkipReason::ReadOnly,
-                },
+            return Ok(untaken(
+                (full_url, &inbound),
+                SkipReason::ReadOnly,
                 issue.at(String::from(full_url)),
             ));
         }
@@ -402,6 +393,7 @@ impl Ingest<'_> {
             subject: offered,
             losses,
             arrived,
+            reached,
             missing,
         } = self
             .run_linking(program, &inbound, provenance, Some(&InBundle))
@@ -423,11 +415,28 @@ impl Ingest<'_> {
                 offered,
                 losses,
                 arrived,
+                reached,
+                nodes: Vec::new(),
+                corrects: false,
+                compared: None,
                 missing,
             }),
             subject,
         ))
     }
+}
+
+/// Returns the entry `inbound` at `full_url` as one no mapping takes into openEHR,
+/// for `reason`, with the `issue` that refuses it.
+fn untaken((full_url, inbound): (&str, &Inbound), reason: SkipReason, issue: Issue) -> Mapping {
+    Mapping::Unmapped(
+        Skipped {
+            full_url: String::from(full_url),
+            resource_type: String::from(inbound.resource_type()),
+            reason,
+        },
+        issue,
+    )
 }
 
 /// Returns `built` as the strict reader reads it, or the issue that says why it
@@ -471,6 +480,7 @@ impl Ingest<'_> {
             subject,
             losses,
             arrived,
+            reached,
             missing,
         } = self
             .run_linking(&rooted, &entry.inbound, provenance, Some(&InBundle))
@@ -493,7 +503,9 @@ impl Ingest<'_> {
         entry.losses = losses;
         entry.arrived = arrived;
         entry.missing = missing;
-        Ok(())
+        entry.reached = reached;
+        let nodes = std::mem::take(&mut entry.nodes);
+        super::nodes::stamp(entry, nodes)
     }
 }
 

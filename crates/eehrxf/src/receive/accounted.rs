@@ -29,6 +29,9 @@ use std::collections::BTreeSet;
 use fhir_types::codec::Value;
 use fhir_types::r4::operation_outcome::OperationOutcomeIssue;
 use fhir_types::r4::primitives;
+use fhir_types::r4::schema::SCHEMAS;
+use fhir_types::schema::Kind;
+use fhir_types::schema::TypeSchema;
 use fhirconnect::engine::outcome::Location;
 use fhirconnect::operations::issues::WARNING;
 use fhirconnect::operations::issues::issue;
@@ -100,9 +103,10 @@ pub(super) fn not_carried(
             let mut found = Vec::new();
             instances(resource, String::from(kind), &steps, &mut found);
             let follows = followed.contains(path);
+            let held = SCHEMAS.type_of(path);
             for (at, value) in found {
                 if !(follows && resolved.reaches_read(holder, value)) {
-                    report(&at, value, &read, &mut issues);
+                    report(&at, value, held, &read, &mut issues);
                 }
             }
         }
@@ -201,9 +205,15 @@ fn instances<'value>(
     }
 }
 
-/// Appends the issues of the instance `value` at `path` that `read` leaves
-/// unreached.
-fn report(path: &str, value: &Value, read: &[&str], issues: &mut Vec<OperationOutcomeIssue>) {
+/// Appends the issues of the instance `value` at `path`, of the type `held`,
+/// that `read` leaves unreached.
+fn report(
+    path: &str,
+    value: &Value,
+    held: Option<&'static TypeSchema>,
+    read: &[&str],
+    issues: &mut Vec<OperationOutcomeIssue>,
+) {
     if read.iter().any(|reached| within(path, reached)) {
         return;
     }
@@ -216,19 +226,39 @@ fn report(path: &str, value: &Value, read: &[&str], issues: &mut Vec<OperationOu
     match value {
         Value::Object(members) => {
             for (key, member) in members {
-                // NOTE: R4 json.html §Primitive Types: `_name` holds the id and
-                // extensions of the primitive `name`, so it is reported under it.
-                let name = key.strip_prefix('_').unwrap_or(key);
-                report(&format!("{path}.{name}"), member, read, issues);
+                let (name, inner) = element_of(held, key);
+                report(&format!("{path}.{name}"), member, inner, read, issues);
             }
         }
         Value::Array(items) => {
             for (index, item) in items.iter().enumerate() {
-                report(&format!("{path}[{index}]"), item, read, issues);
+                report(&format!("{path}[{index}]"), item, held, read, issues);
             }
         }
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
     }
+}
+
+/// Returns the FHIRPath name of the element the JSON member `key` of a `held`
+/// is, with the type it holds.
+fn element_of<'key>(
+    held: Option<&'static TypeSchema>,
+    key: &'key str,
+) -> (&'key str, Option<&'static TypeSchema>) {
+    // NOTE: R4 json.html §Primitive Types: `_name` holds the id and
+    // extensions of the primitive `name`, so it is reported under it.
+    let name = key.strip_prefix('_').unwrap_or(key);
+    let Some(member) = held.and_then(|held| held.member(key)) else {
+        return (name, None);
+    };
+    let inner = match member.kind {
+        _ if member.sibling => SCHEMAS.type_named("Element"),
+        Kind::Complex(of) => SCHEMAS.type_named(of),
+        _ => None,
+    };
+    // NOTE: R4 fhirpath.html §Polymorphism in FHIR: a choice is named without its `[x]`, so
+    // `valueAnnotation` is `value`, the name a run records its reads under.
+    (member.field.name, inner)
 }
 
 /// Returns whether the element at `path` lies at or below `ancestor`.
@@ -239,7 +269,21 @@ fn within(path: &str, ancestor: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use fhir_types::r4::schema::SCHEMAS;
+
+    use super::element_of;
     use super::within;
+
+    #[test]
+    fn a_choice_is_named_without_its_type() {
+        let extension = SCHEMAS.type_named("Extension");
+        let (name, inner) = element_of(extension, "valueAnnotation");
+        assert_eq!(name, "value");
+        assert_eq!(inner.map(|held| held.name), Some("Annotation"));
+        assert_eq!(element_of(extension, "_valueString").0, "value");
+        assert_eq!(element_of(extension, "url").0, "url");
+        assert_eq!(element_of(None, "_text").0, "text");
+    }
 
     #[test]
     fn an_element_lies_within_itself_and_its_ancestors_alone() {

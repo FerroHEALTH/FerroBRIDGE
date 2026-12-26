@@ -276,7 +276,7 @@ fn committed_entry(base: &str, entry: &Committed) -> BundleEntry {
         response: Some(BundleEntryResponse {
             status: match entry.change {
                 Some(Change::Creation) => "201 Created",
-                Some(Change::Modification) | None => "200 OK",
+                Some(Change::Modification | Change::Amendment) | None => "200 OK",
                 Some(Change::Deleted) => "204 No Content",
             }
             .into(),
