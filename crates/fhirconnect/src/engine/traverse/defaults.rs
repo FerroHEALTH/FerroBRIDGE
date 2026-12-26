@@ -28,6 +28,7 @@ pub struct Defaults {
     pub(super) facility: Option<Party>,
     pub(super) composer_id: Option<ComposerId>,
     pub(super) composer_identifiers: Vec<ItemId>,
+    pub(super) part: bool,
 }
 
 /// The identifier of a default composer: the `external_ref` the Simplified
@@ -65,6 +66,7 @@ impl Defaults {
             facility: None,
             composer_id: None,
             composer_identifiers: Vec::new(),
+            part: false,
         }
     }
 
@@ -158,6 +160,21 @@ impl Defaults {
     #[must_use]
     pub fn with_facility(mut self, facility: Party) -> Self {
         self.facility = Some(facility);
+        self
+    }
+
+    /// Returns these defaults for a run whose resource is a part of a
+    /// composition that stands, such as an analyte of a laboratory result.
+    ///
+    /// That composition holds the rest, so the run does not refuse a mandatory
+    /// node missing outside the root it writes under
+    /// ([`WebTemplateIndex::build_part`]), and what it builds is never stored as
+    /// it is. No specification governs the update of a part: our own design.
+    ///
+    /// [`WebTemplateIndex::build_part`]: openehr_mapping_core::index::WebTemplateIndex::build_part
+    #[must_use]
+    pub const fn for_a_part(mut self) -> Self {
+        self.part = true;
         self
     }
 

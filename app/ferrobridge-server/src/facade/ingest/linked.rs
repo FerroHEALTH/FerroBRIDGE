@@ -46,6 +46,7 @@ use super::Refused;
 use super::binding::Engined;
 use super::refusal::engine_refusal;
 use super::refusal::store_refusal;
+use super::replace::Part;
 
 /// The URI a probe run writes for every linked composition; the run is
 /// discarded, so it never reaches the CDR.
@@ -139,6 +140,9 @@ impl Ingest<'_> {
     /// not followed: a `link` in it that names a resource refuses, one link
     /// level per write (no specification governs this: our own design).
     ///
+    /// `part` is the one of a standing composition that `inbound` updates, when
+    /// it is no entry of its own.
+    ///
     /// # Errors
     ///
     /// Returns the [`Refused`] of the probe or the final run, of a linked
@@ -150,6 +154,7 @@ impl Ingest<'_> {
         program: &Loaded,
         inbound: &Inbound,
         provenance: &Provenance,
+        part: Option<&Part>,
     ) -> Result<Built, Refused> {
         // NOTE: ITS-REST 1.1.0 `UpdateVersion` carries no `uid`, so a linked composition's
         // id exists only after its commit, and the linking run waits for it (our own design).
@@ -162,7 +167,7 @@ impl Ingest<'_> {
             arrived,
             ..
         } = self
-            .run_linking(program, inbound, provenance, Some(&probe))
+            .run_linking(program, inbound, provenance, (Some(&probe), part))
             .await
             .map_err(|error| engine_refusal(&error))?;
         super::meaning::kept(&missing)?;
@@ -199,7 +204,7 @@ impl Ingest<'_> {
             arrived,
             ..
         } = self
-            .run_linking(program, inbound, provenance, Some(&last))
+            .run_linking(program, inbound, provenance, (Some(&last), part))
             .await
             .map_err(|error| with_committed(engine_refusal(&error), &committed))?;
         if let Some((reference, _)) = last.asked().first() {

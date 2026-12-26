@@ -307,11 +307,16 @@ pub fn to_openehr<T: Table + ?Sized>(
         ));
     }
     let (values, routed) = run.node_values()?;
-    let built = index
-        .build_composition(&values, &defaults.start_time)
-        .map_err(|source| EngineError::Build {
-            source: Box::new(source),
-        })?;
+    let part = program.inbound_root().node().filter(|_| defaults.part);
+    let built = match part {
+        Some(root) => index
+            .node_by_flat_id(root)
+            .and_then(|root| index.build_part(&values, &defaults.start_time, root)),
+        None => index.build_composition(&values, &defaults.start_time),
+    }
+    .map_err(|source| EngineError::Build {
+        source: Box::new(source),
+    })?;
     let built = run.amend_intervals(built)?;
     run.carried_whole(&built, &routed)?;
     let reached = run.reached(&built)?;

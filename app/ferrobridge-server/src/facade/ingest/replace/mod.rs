@@ -26,12 +26,14 @@ use std::collections::BTreeSet;
 use fhir_types::codec::Value;
 use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::identity::ROOT_PATH;
+use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
+use crate::facade::engine::entry::EntryError;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
@@ -72,6 +74,54 @@ pub(super) struct Sent<'a> {
     pub(super) built: &'a CanonicalComposition,
     /// The elements of it that composition holds, each with its place there.
     pub(super) arrived: &'a [Arrival],
+}
+
+/// An entry that is only a part of an entry of a standing composition, such as
+/// an analyte or a specimen of a laboratory result.
+///
+/// The resource of a part does not say what the template asks for around it,
+/// such as the name of the test. The composition that stands does.
+#[derive(Debug)]
+pub(super) struct Part {
+    /// The composition.
+    standing: CanonicalComposition,
+    /// The part of it.
+    entry: Entry,
+}
+
+impl Part {
+    /// Returns `entry` of `standing`, or nothing when it is an entry of its own
+    /// or the composition itself.
+    pub(super) fn of(standing: CanonicalComposition, entry: Entry) -> Option<Self> {
+        part(&entry, &standing).then_some(Self { standing, entry })
+    }
+
+    /// Returns the standing composition with the part of `built` in the place of
+    /// this one and no other entry of `program`, or nothing when `built` has
+    /// none.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`EngineError`] of a template that cannot answer for the
+    /// entries of `built`.
+    pub(super) fn holding(
+        &self,
+        program: &Loaded,
+        built: &CanonicalComposition,
+    ) -> Result<Option<CanonicalComposition>, EngineError> {
+        let entry = engine::entry::entry_of(program.program(), program.index(), built).map_err(
+            |error| match error {
+                EntryError::Engine(source) => source,
+                EntryError::Place(source) => EngineError::Build {
+                    source: Box::new(source),
+                },
+            },
+        )?;
+        Ok(entry
+            .and_then(|entry| entry.item(built).cloned())
+            .and_then(|item| self.entry.replaced(&self.standing, item))
+            .map(|composition| self.entry.isolate(&composition)))
+    }
 }
 
 /// How the next version of a composition came about.

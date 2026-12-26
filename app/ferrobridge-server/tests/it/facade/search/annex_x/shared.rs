@@ -39,6 +39,7 @@ use super::mount_rows;
 use crate::facade::CONTAINER;
 use crate::facade::EHR_ID;
 use crate::facade::Harness;
+use crate::facade::stub::mount_ehr;
 
 /// The archetype of the entry a third application stored beside the resource.
 const BESIDE: &str = "openEHR-EHR-EVALUATION.adverse_reaction_risk.v2";
@@ -84,7 +85,7 @@ impl Answered {
         let issue = &body["issue"][0];
         assert_eq!(Some("not-supported"), issue["code"].as_str(), "{body}");
         assert!(
-            issue["expression"][0]
+            issue["location"][0]
                 .as_str()
                 .is_some_and(|named| named.starts_with(element)),
             "{element} is named: {body}"
@@ -554,19 +555,70 @@ async fn the_only_analyte_or_specimen_is_replaced_and_the_result_keeps_its_name_
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn a_specimen_a_client_created_alone_can_be_updated() -> Result<(), Box<dyn Error>> {
+async fn a_specimen_of_a_report_this_bridge_wrote_can_be_updated() -> Result<(), Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let stood = stored(&harness, &diagnostic_report(), Holds::Own)?;
     let group = Group {
-        context: "ferrobridge_ehds_specimen.context",
         resource: contained("serum")?,
         ..group_specimen()
     };
     let archetype = group.archetype;
-    sent_back(group, Holds::Own, |specimen| {
+    sent_over(Caller::Open, harness, stood, group, |specimen| {
         specimen["note"] = serde_json::json!([{ "text": "Another note." }]);
     })
     .await?
     .replaces_the_part(archetype, "Another note.")
     .await
+}
+
+#[tokio::test]
+async fn a_specimen_alone_is_refused_since_no_result_names_its_test() -> Result<(), Box<dyn Error>>
+{
+    let harness = annex_x().await?;
+    mount_ehr(&harness.cdr).await;
+    let request = Request::post("/fhir/Specimen")
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .body(Body::from(contained("serum")?.to_string()))?;
+    let (status, body) = Caller::Open.send(&harness, "Specimen", request).await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    assert!(
+        body.to_string().contains("mandatory node is missing"),
+        "a create asks for the whole result: {body}"
+    );
+    assert_eq!(
+        0,
+        harness.received("POST", "/ehr").await,
+        "nothing is written"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_analyte_with_another_time_than_its_result_is_refused_and_named()
+-> Result<(), Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let stood = stored(&harness, &diagnostic_report(), Holds::Alone)?;
+    let group = Group {
+        resource: contained("cholesterol")?,
+        ..group_laboratory_observation()
+    };
+    let answered = sent_over(Caller::Open, harness, stood, group, |analyte| {
+        analyte["effectiveDateTime"] = serde_json::json!("2026-03-05T10:00:00+01:00");
+    })
+    .await?;
+    let body = &answered.body;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, answered.status, "{body}");
+    assert_eq!(
+        Some("Observation.effective"),
+        body["issue"][0]["location"][0].as_str(),
+        "the time belongs to the result: {body}"
+    );
+    assert_eq!(
+        0,
+        answered.harness.received("PUT", "/ehr").await,
+        "nothing is written"
+    );
+    Ok(())
 }
 
 /// The laboratory report with the status `preliminary`.

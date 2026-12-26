@@ -572,7 +572,7 @@ impl Ingest<'_> {
                 standing: &standing,
                 entry_path: &binding.entry_path,
             };
-            let rooted = writing_under(&entry.program, &revision)?;
+            let (rooted, _) = writing_under(&entry.program, &revision)?;
             if rooted.program().inbound_place() != entry.program.program().inbound_place() {
                 self.rebuild(entry, rooted, provenance).await?;
             }

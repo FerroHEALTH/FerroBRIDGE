@@ -51,6 +51,7 @@ use super::refusal::engine_refusal;
 use super::refusal::precondition_refusal;
 use super::refusal::store_refusal;
 use super::refusal::upstream_refusal;
+use super::replace::Part;
 use super::replace::Sent;
 
 impl Ingest<'_> {
@@ -112,11 +113,7 @@ impl Ingest<'_> {
             .map_err(|error| store_refusal(&error))?;
         let known = if let Some(known) = exact {
             if source.version_id().is_some() {
-                let built = self
-                    .run_linking(program, inbound, provenance, Some(&Linker::default()))
-                    .await
-                    .map_err(|error| engine_refusal(&error))?
-                    .composition;
+                let built = self.probed(program, inbound, provenance).await?.composition;
                 let standing = self.standing(&known).await?;
                 let written = match self
                     .standing_entry(program, inbound, &standing, &built)
@@ -158,10 +155,7 @@ impl Ingest<'_> {
             instant,
             arrived,
             ..
-        } = self
-            .run_linking(program, inbound, provenance, Some(&Linker::default()))
-            .await
-            .map_err(|error| engine_refusal(&error))?;
+        } = self.probed(program, inbound, provenance).await?;
         let standing = self.standing(&known).await?;
         let Some((whole, entry)) = self
             .standing_entry(program, inbound, &standing, &built)
@@ -173,10 +167,7 @@ impl Ingest<'_> {
             (built, instant, arrived)
         } else {
             let rooted = rooted_at(program, &entry)?;
-            let engined = self
-                .run_linking(&rooted, inbound, provenance, Some(&Linker::default()))
-                .await
-                .map_err(|error| engine_refusal(&error))?;
+            let engined = self.probed(&rooted, inbound, provenance).await?;
             (engined.composition, engined.instant, engined.arrived)
         };
         let sent = Sent {
@@ -193,6 +184,20 @@ impl Ingest<'_> {
             ));
         }
         Ok(Recognised::Revised(known))
+    }
+
+    /// Runs `program` over `inbound` and commits nothing: a resource it links
+    /// reads as the probe URI ([`Linker`]).
+    async fn probed(
+        &self,
+        program: &Loaded,
+        inbound: &Inbound,
+        provenance: &Provenance,
+    ) -> Result<Engined, Refused> {
+        let probe = Linker::default();
+        self.run_linking(program, inbound, provenance, (Some(&probe), None))
+            .await
+            .map_err(|error| engine_refusal(&error))
     }
 
     /// Returns the standing composition, canonical, with the entry the
@@ -298,7 +303,10 @@ impl Ingest<'_> {
             .map_err(|error| ehr_refusal(&error))?
             .id;
         let built = match linking {
-            Linking::Commit => self.build_linked(program, inbound, provenance).await?,
+            Linking::Commit => {
+                self.build_linked(program, inbound, provenance, None)
+                    .await?
+            }
             Linking::Refuse => {
                 let engined = self.build_offering(program, inbound, provenance).await?;
                 Built {
@@ -409,9 +417,11 @@ impl Ingest<'_> {
         revision: &Revision<'_>,
         provenance: &Provenance,
     ) -> Result<Written, Refused> {
-        let program = &writing_under(program, revision)?;
-        let linked = self.build_linked(program, inbound, provenance).await?;
-        self.revise(inbound, program, revision, &linked)
+        let (program, part) = writing_under(program, revision)?;
+        let linked = self
+            .build_linked(&program, inbound, provenance, part.as_ref())
+            .await?;
+        self.revise(inbound, &program, revision, &linked)
             .await
             .map(|written| written.with_losses(linked.losses))
             .map_err(|refused| with_committed(refused, &linked.committed))
@@ -550,7 +560,8 @@ pub(super) fn rooted_at(program: &Loaded, entry: &engine::entry::Entry) -> Resul
 }
 
 /// Returns `program` taken to write under the root the entry `revision`
-/// names sits under in the standing composition ([`rooted_at`]).
+/// names sits under in the standing composition ([`rooted_at`]), with the
+/// entry when it is only a part of a larger one.
 ///
 /// A standing composition that no longer holds the entry answers `program`
 /// as it is, and `Ingest::replaced` refuses the update with its `404`.
@@ -560,12 +571,15 @@ pub(super) fn rooted_at(program: &Loaded, entry: &engine::entry::Entry) -> Resul
 /// Returns a [`Refused`] when the standing composition does not read back,
 /// its entries cannot be named, or the program holds no root at the entry's
 /// place.
-pub(super) fn writing_under(program: &Loaded, revision: &Revision<'_>) -> Result<Loaded, Refused> {
+pub(super) fn writing_under(
+    program: &Loaded,
+    revision: &Revision<'_>,
+) -> Result<(Loaded, Option<Part>), Refused> {
     let index = program.index();
     let standing = canonical_as(revision.standing, index.template_id(), index.generation())?;
     match engine::entry::entry_named(program.program(), index, &standing, revision.entry_path)? {
-        Some(entry) => rooted_at(program, &entry),
-        None => Ok(program.clone()),
+        Some(entry) => Ok((rooted_at(program, &entry)?, Part::of(standing, entry))),
+        None => Ok((program.clone(), None)),
     }
 }
 

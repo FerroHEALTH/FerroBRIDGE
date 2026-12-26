@@ -100,6 +100,9 @@ pub struct Recorded {
     pub facility: Option<Party>,
     /// The composer the run defaults, when the face named one.
     pub composer: Option<Composer>,
+    /// Whether the resource is a part of a composition that stands and holds
+    /// the rest ([`Defaults::for_a_part`]).
+    pub part: bool,
 }
 
 /// The composer a run defaults when no mapping sets one (RM EHR IM,
@@ -137,6 +140,7 @@ pub fn origin_of(
         origin,
         facility: None,
         composer: None,
+        part: false,
     }
 }
 
@@ -170,6 +174,9 @@ pub fn inbound_from(
         .with_language(&settings.language)
         .with_territory(&settings.territory)
         .with_origin(recorded.origin);
+    if recorded.part {
+        defaults = defaults.for_a_part();
+    }
     if let Some(facility) = recorded.facility {
         defaults = defaults.with_facility(facility);
     }

@@ -190,7 +190,7 @@ async fn a_shared_requester_known_by_name_alone_is_not_changed_or_taken_away()
         let (harness, status, body) = requested(&stood, &sent, true).await?;
         assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{sent}: {body}");
         assert!(
-            body["issue"][0]["expression"][0]
+            body["issue"][0]["location"][0]
                 .as_str()
                 .is_some_and(|named| named.starts_with("MedicationRequest.requester")),
             "{sent}: {body}"
@@ -271,7 +271,7 @@ async fn a_requester_that_is_left_out_is_refused_and_never_becomes_the_caller()
                 "{caller:?}: {body}"
             );
             assert!(
-                body["issue"][0]["expression"][0]
+                body["issue"][0]["location"][0]
                     .as_str()
                     .is_some_and(|named| named.starts_with("MedicationRequest.requester")),
                 "{caller:?}: {body}"

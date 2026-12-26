@@ -500,7 +500,10 @@ it, the record keeps the name it has and the answer is `200`.
 A body site, a specimen or an analyte can be a resource of its own and a part
 of a larger entry of the record. An update of it replaces that part alone, and
 the rest of the entry stays, such as the name and the conclusion of a laboratory
-result.
+result. The time of an analyte is the time of its result, so an update of the
+analyte that changes `effectiveDateTime` is refused with `422`. A specimen or an
+analyte cannot be created on its own, since it does not name the test, and
+updating one in a transaction is refused for the same reason.
 
 A conditional update, `PUT /fhir/{type}?[search parameters]`, finds the
 resource by the `_id` or `identifier` search the conditional create takes and
