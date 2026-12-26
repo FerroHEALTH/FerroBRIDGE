@@ -341,7 +341,10 @@ fn the_place_of_a_vaccination_comes_back_with_its_country() -> Result<(), Box<dy
     let composition = stored(&bundle(json!({
         "contained": [{"resourceType": "Location", "id": "place",
             "name": "Synthetic clinic, Ward 3", "address": {"line": ["1 Test Street"],
-                "city": "Test City", "district": "Test County", "country": "MA"}}],
+                "city": "Test City", "district": "Test County", "country": "MA"},
+            "description": "North wing",
+            "managingOrganization": {"identifier": {"system": "urn:ietf:rfc:3986",
+                "value": "urn:oid:2.999.7"}}}],
         "location": {"reference": "#place"}})))?;
     let answer = super::laboratory::to_fhir_in(
         (PROJECT, TEMPLATES, "ferrobridge_vaccination.opt"),
@@ -363,6 +366,11 @@ fn the_place_of_a_vaccination_comes_back_with_its_country() -> Result<(), Box<dy
     assert_eq!("1 Test Street", place["address"]["line"][0]);
     assert_eq!("Test City", place["address"]["city"]);
     assert_eq!("Test County", place["address"]["district"]);
+    assert_eq!("North wing", place["description"]);
+    assert_eq!(
+        json!({"system": "urn:ietf:rfc:3986", "value": "urn:oid:2.999.7"}),
+        place["managingOrganization"]["identifier"]
+    );
     assert_eq!("MA", place["address"]["country"]);
     Ok(())
 }

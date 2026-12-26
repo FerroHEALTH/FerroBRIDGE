@@ -441,13 +441,21 @@ async fn a_place_in_the_later_fields_is_one_place_with_its_address() -> Result<(
 #[tokio::test]
 async fn what_is_not_stored_of_a_place_is_named() -> Result<(), Box<dyn Error>> {
     for (earlier, place, address, name, places) in [
-        // The number of the facility, and the description of the place (PL.9).
+        // Another ward of the same clinic, and a room, which the later field does not name.
         (
-            "",
-            "Ward 3^^^Synthetic clinic&2.999.7^^^^^North wing",
+            "Ward 5^Room 1^^Synthetic clinic",
+            "Ward 3^^^Synthetic clinic",
             "",
             Some("Synthetic clinic, Ward 3"),
-            vec!["RXA^1^27^1^4^2", "RXA^1^27^1^9"],
+            vec!["RXA^1^11"],
+        ),
+        // The address of the later field is not that of the clinic the earlier one names.
+        (
+            "^^^Other clinic^^^^^9 Other Street^^Other City",
+            "",
+            "1 Test Street^^Test City",
+            None,
+            vec!["RXA^1^11"],
         ),
         // The type of the address (XAD.7).
         (
@@ -490,6 +498,93 @@ async fn what_is_not_stored_of_a_place_is_named() -> Result<(), Box<dyn Error>> 
                 "{rxa}: {warning}"
             );
         }
+    }
+    Ok(())
+}
+
+/// RXA-11 is one statement of a name and its address, so its name stands beside RXA-28 when no part
+/// of the two addresses differs, and its address beside RXA-27 when both name one facility.
+#[tokio::test]
+async fn an_earlier_field_that_agrees_completes_the_place() -> Result<(), Box<dyn Error>> {
+    let street = ("at0001", "1 Test Street");
+    let city = ("at0002", "Test City");
+    for (earlier, place, address, name) in [
+        (
+            "^^^Synthetic clinic^^^^^1 TEST STREET^^TestCity",
+            "",
+            "1 Test Street^^Test City",
+            "Synthetic clinic",
+        ),
+        (
+            "^^^Synthetic clinic^^^^^1 Test Street^^Test City",
+            "Ward 3^^^Synthetic clinic",
+            "",
+            "Synthetic clinic, Ward 3",
+        ),
+    ] {
+        let rxa = given_at(earlier, place, address);
+        let (composition, ack) = answered(&[&rxa]).await?;
+        let (names, parts) = place_of(&composition)?;
+        assert_eq!(vec![name], names, "{rxa}");
+        let parts: Vec<(&str, &str)> = parts
+            .iter()
+            .map(|(node, value)| (node.as_str(), value.as_str()))
+            .collect();
+        assert_eq!(vec![street, city], parts, "{rxa}");
+        assert!(segments(&ack, "ERR").is_empty(), "all is stored: {ack}");
+    }
+    Ok(())
+}
+
+/// PL.9 describes the place: it is the name of one that has no other, and the comment beside a name.
+/// The number of the facility (HD.2) is the identifier of the organisation.
+#[tokio::test]
+async fn a_place_keeps_its_description_and_the_number_of_its_facility() -> Result<(), Box<dyn Error>>
+{
+    for (place, name, comment, number) in [
+        (
+            "^^^^^^^^School gym, Main Street",
+            "School gym, Main Street",
+            None,
+            None,
+        ),
+        (
+            "Ward 3^^^Synthetic clinic&2.999.7&ISO^^^^^North wing",
+            "Synthetic clinic, Ward 3",
+            Some("North wing"),
+            Some("urn:oid:2.999.7"),
+        ),
+    ] {
+        let rxa = given_at("", place, "");
+        let (composition, ack) = answered(&[&rxa]).await?;
+        let (names, _) = place_of(&composition)?;
+        assert_eq!(vec![name], names, "{rxa}");
+        let organisation = element(&composition, "openEHR-EHR-CLUSTER.organisation.v1")?;
+        let (mut comments, mut numbers) = (Vec::new(), Vec::new());
+        nodes(organisation, "at0019", &mut comments);
+        nodes(organisation, "at0003", &mut numbers);
+        let comments: Vec<&str> = comments
+            .iter()
+            .filter_map(|comment| comment["value"]["value"].as_str())
+            .collect();
+        assert_eq!(comment.into_iter().collect::<Vec<_>>(), comments, "{rxa}");
+        let numbers: Vec<(&str, &str)> = numbers
+            .iter()
+            .filter_map(|held| {
+                held["value"]["_type"]
+                    .as_str()
+                    .zip(held["value"]["id"].as_str())
+            })
+            .collect();
+        assert_eq!(
+            number
+                .map(|number| ("DV_IDENTIFIER", number))
+                .into_iter()
+                .collect::<Vec<_>>(),
+            numbers,
+            "{rxa}"
+        );
+        assert!(segments(&ack, "ERR").is_empty(), "all is stored: {ack}");
     }
     Ok(())
 }

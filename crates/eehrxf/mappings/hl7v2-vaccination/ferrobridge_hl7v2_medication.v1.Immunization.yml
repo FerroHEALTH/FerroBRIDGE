@@ -340,6 +340,14 @@ mappings:
                 with:
                   fhir: "name"
                   openehr: "items[at0001]"
+              - name: "number"
+                with:
+                  fhir: "managingOrganization.identifier"
+                  openehr: "items[at0003]"
+              - name: "comment"
+                with:
+                  fhir: "description"
+                  openehr: "items[at0019]"
               - name: "address"
                 with:
                   fhir: "address"

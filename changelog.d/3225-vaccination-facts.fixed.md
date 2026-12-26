@@ -1,2 +1,2 @@
-- A vaccination of an HL7 v2 message keeps where it was given (RXA-11, or RXA-27 and RXA-28): one place with its name and its address. A part the record has no element for is named in an `ERR`.
+- A vaccination of an HL7 v2 message keeps where it was given (RXA-11, or RXA-27 and RXA-28): one place with its name, its number and its address. What is not stored of a field is named in an `ERR`.
 - A vaccination keeps its batch, its dose number and, when it was not given, the reason: over FHIR in and out, in the patient summary and in the European vaccination record.

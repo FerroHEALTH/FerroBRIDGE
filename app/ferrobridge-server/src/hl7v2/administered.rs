@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
+use ferrobridge_hl7v2::parse::{Component, Field, Location, Message, Segment};
 use fhir_types::codec::Value;
 
 use crate::hl7v2::edit::{entries_of, resource_of};
@@ -24,8 +24,12 @@ const RXA: &str = "RXA";
 /// The id of a place inside its vaccination.
 const CONTAINED: &str = "place";
 
-/// Why a part of a place is told of beside an `AA`.
-pub(super) const NOT_KEPT: &str = "the record has no element for this part of where the vaccination was given, or another field says it differently, so it is not stored";
+/// The code system of an identifier that is itself a URI
+/// (<https://hl7.org/fhir/R4/terminologies-systems.html>).
+const URI_SYSTEM: &str = "urn:ietf:rfc:3986";
+
+/// Why a field of a place is told of beside an `AA`.
+pub(super) const NOT_KEPT: &str = "not all this field says of where the vaccination was given is stored: the set stores one place, with its name, its number, a comment and its address, and another field may have said it differently";
 
 /// How the parts of one field of a place are read.
 struct Form {
@@ -33,13 +37,19 @@ struct Form {
     field: usize,
     /// The components of the name, in the order they are read in.
     name: &'static [usize],
+    /// The component that describes the place in words.
+    description: Option<usize>,
     /// The components of the address, with the element of `Address` for each.
     address: &'static [(usize, &'static str)],
 }
 
+/// The component of a place that holds its facility, an `HD`, in `LA2` and in
+/// `PL`: its name, its number and the kind of that number.
+const FACILITY: usize = 4;
+
 /// The facility, the building and its floor, then the ward, the room and the
 /// bed: the same components in `LA2` and in `PL`.
-const NAME: &[usize] = &[4, 7, 8, 1, 2, 3];
+const NAME: &[usize] = &[FACILITY, 7, 8, 1, 2, 3];
 
 /// The element of `Address` that holds each line of the street.
 const LINE: &str = "line";
@@ -48,6 +58,7 @@ const LINE: &str = "line";
 const PLACE: Form = Form {
     field: 11,
     name: NAME,
+    description: None,
     address: &[
         (9, LINE),
         (10, LINE),
@@ -62,6 +73,7 @@ const PLACE: Form = Form {
 const ADMINISTERED_AT: Form = Form {
     field: 27,
     name: NAME,
+    description: Some(9),
     address: &[],
 };
 
@@ -69,6 +81,7 @@ const ADMINISTERED_AT: Form = Form {
 const ADDRESS: Form = Form {
     field: 28,
     name: &[],
+    description: None,
     address: &[
         (1, LINE),
         (2, LINE),
@@ -81,119 +94,212 @@ const ADDRESS: Form = Form {
     ],
 };
 
-impl Form {
-    /// Returns the name `segment` gives the place in this field.
-    fn name_in(&self, segment: &Segment) -> Option<String> {
-        let place = segment.field(self.field)?.repetitions().first()?;
-        let parts: Vec<&str> = self
-            .name
+/// The number of a facility and its kind (HD.2 and HD.3).
+type Number = (String, Option<String>);
+
+/// What is said of one place, by one field or by all of them together.
+#[derive(Debug, Default)]
+struct Said {
+    /// The components of its name.
+    parts: BTreeMap<usize, String>,
+    /// The number of its facility.
+    number: Option<Number>,
+    /// The place in words.
+    description: Option<String>,
+    /// The values of each element of its address.
+    address: BTreeMap<&'static str, Vec<String>>,
+}
+
+impl Said {
+    /// Returns the name of the place: its components, or else its description.
+    fn name(&self) -> Option<String> {
+        let parts: Vec<&str> = NAME
             .iter()
-            .filter_map(|part| place.component(*part)?.subcomponent(1))
+            .filter_map(|part| self.parts.get(part).map(String::as_str))
             .collect();
-        (!parts.is_empty()).then(|| parts.join(", "))
+        if parts.is_empty() {
+            self.description.clone()
+        } else {
+            Some(parts.join(", "))
+        }
     }
 
-    /// Returns the elements of the address `segment` gives in this field.
-    fn address_in(&self, segment: &Segment) -> BTreeMap<String, Value> {
-        let mut address = BTreeMap::new();
+    /// Returns whether this place and `other` are one: their facilities have one
+    /// number, or one name when a number is missing, or the places one name when a
+    /// facility is. A place without a name is no other place.
+    fn is_one_with(&self, other: &Self) -> bool {
+        if let (Some((own, _)), Some((others, _))) = (&self.number, &other.number) {
+            return same(own, others);
+        }
+        match (self.parts.get(&FACILITY), other.parts.get(&FACILITY)) {
+            (Some(own), Some(others)) => same(own, others),
+            _ => match (self.name(), other.name()) {
+                (Some(own), Some(others)) => same(&own, &others),
+                _ => true,
+            },
+        }
+    }
+
+    /// Returns whether no element of the address that both give differs.
+    fn agrees_with(&self, other: &Self) -> bool {
+        self.address.iter().all(|(element, own)| {
+            let Some(others) = other.address.get(element) else {
+                return true;
+            };
+            let within = |some: &[String], all: &[String]| {
+                some.iter()
+                    .all(|value| all.iter().any(|held| same(held, value)))
+            };
+            within(own, others) || within(others, own) || same(&own.concat(), &others.concat())
+        })
+    }
+
+    /// Returns whether this place holds what `component`, read by `form` at
+    /// `position`, says.
+    fn holds(&self, form: &Form, position: usize, component: &Component) -> bool {
+        if form.description == Some(position) {
+            return self.description == in_words(component);
+        }
+        let named = form.name.contains(&position);
+        let element = form.address.iter().find(|(at, _)| *at == position);
+        (1..=component.subcomponents().len())
+            .filter_map(|part| Some((part, component.subcomponent(part)?)))
+            .all(|(part, value)| match (part, element) {
+                (1, None) if named => self
+                    .parts
+                    .get(&position)
+                    .is_some_and(|held| same(held, value)),
+                // The kind of a number says nothing without the number.
+                (2 | 3, None) if position == FACILITY && named => {
+                    let given = component.subcomponent(2);
+                    given.is_none_or(|given| {
+                        self.number
+                            .as_ref()
+                            .is_some_and(|(held, _)| same(held, given))
+                    })
+                }
+                (part, Some((_, element))) if part == 1 || *element == LINE => self
+                    .address
+                    .get(element)
+                    .is_some_and(|held| held.iter().any(|held| same(held, value))),
+                _ => false,
+            })
+    }
+}
+
+impl Form {
+    /// Returns what `segment` says of the place in this field.
+    fn read(&self, segment: &Segment) -> Said {
+        let mut said = Said::default();
         let Some(place) = segment
             .field(self.field)
             .and_then(|field| field.repetitions().first())
         else {
-            return address;
+            return said;
         };
-        let mut lines = Vec::new();
+        for part in self.name {
+            let Some(component) = place.component(*part) else {
+                continue;
+            };
+            if let Some(value) = component.subcomponent(1) {
+                said.parts.insert(*part, value.to_owned());
+            }
+            if *part == FACILITY {
+                said.number = component.subcomponent(2).map(|number| {
+                    (
+                        number.to_owned(),
+                        component.subcomponent(3).map(str::to_owned),
+                    )
+                });
+            }
+        }
+        said.description = self
+            .description
+            .and_then(|part| in_words(place.component(part)?));
         for (part, element) in self.address {
             let Some(component) = place.component(*part) else {
                 continue;
             };
-            if *element == LINE {
-                // A street is up to three parts of its own in the data type `SAD`.
-                lines.extend(
-                    (1..=component.subcomponents().len())
-                        .filter_map(|part| component.subcomponent(part))
-                        .map(text),
-                );
-            } else if let Some(value) = component.subcomponent(1) {
-                address.insert(String::from(*element), text(value));
+            // A street is up to three parts of its own in the data type `SAD`.
+            let parts = if *element == LINE {
+                component.subcomponents().len()
+            } else {
+                1
+            };
+            let values = (1..=parts).filter_map(|part| component.subcomponent(part));
+            for value in values {
+                said.address
+                    .entry(element)
+                    .or_default()
+                    .push(value.to_owned());
             }
         }
-        if !lines.is_empty() {
-            address.insert(String::from(LINE), Value::Array(lines));
-        }
-        address
+        said
     }
 
-    /// Returns the places in `field` of the parts that `location`, the place of
-    /// the vaccination `sequence`, does not hold: the field itself when it holds
-    /// none of them.
+    /// Returns the place in the message of what `held`, the place of the
+    /// vaccination `sequence`, does not hold of this field: the one component,
+    /// or the field for more than one and for a `held` that has nothing of it.
     fn left_out(
         &self,
         (segment, sequence): (&Segment, usize),
-        location: Option<&BTreeMap<String, Value>>,
-    ) -> Vec<Location> {
-        let Some(field) = segment.field(self.field) else {
-            return Vec::new();
-        };
+        held: Option<&Said>,
+    ) -> Option<Location> {
+        let field = segment
+            .field(self.field)
+            .filter(|field| field.is_valued())?;
         let at = Location::segment(RXA, sequence).with_field(self.field);
-        let name = self.name_in(segment);
-        let named = location
-            .and_then(|location| location.get("name"))
-            .and_then(Value::as_str)
-            .is_some_and(|held| Some(held) == name.as_deref());
-        let address = location.and_then(|location| location.get("address"));
-        let holds = |component: usize, part: usize, value: &str| {
-            if self.name.contains(&component) {
-                return named && part == 1;
-            }
-            let held = self
-                .address
-                .iter()
-                .find(|(position, _)| *position == component)
-                .and_then(|(_, element)| address?.get(element));
-            match held {
-                Some(Value::Array(lines)) => lines.iter().any(|line| line.as_str() == Some(value)),
-                Some(held) => part == 1 && held.as_str() == Some(value),
-                None => false,
-            }
+        let Some(held) = held else {
+            return Some(at);
         };
-        let mut left = Vec::new();
-        let mut kept = false;
-        for (index, component, part, value) in parts(field) {
-            if index == 1 && holds(component, part, value) {
-                kept = true;
-                continue;
-            }
-            let place = Location {
-                repetition: Some(index),
-                component: Some(component),
-                subcomponent: (part > 1).then_some(part),
-                ..at.clone()
-            };
-            left.push(place);
-        }
-        if kept || left.is_empty() {
-            left
-        } else {
-            vec![at]
+        let left: Vec<(usize, usize)> = components(field)
+            .filter(|(repetition, position, component)| {
+                *repetition > 1 || !held.holds(self, *position, component)
+            })
+            .map(|(repetition, position, _)| (repetition, position))
+            .collect();
+        match left.as_slice() {
+            [] => None,
+            [(repetition, component)] => Some(Location {
+                repetition: Some(*repetition),
+                component: Some(*component),
+                ..at
+            }),
+            _ => Some(at),
         }
     }
 }
 
-/// Returns every valued part of `field` with its repetition, its component and
-/// its subcomponent, each from one.
-fn parts(field: &Field) -> impl Iterator<Item = (usize, usize, usize, &str)> {
+/// Returns every valued component of `field` with its repetition and its
+/// position, each from one.
+fn components(field: &Field) -> impl Iterator<Item = (usize, usize, &Component)> {
     (1_usize..)
         .zip(field.repetitions())
-        .flat_map(|(index, repetition)| {
+        .flat_map(|(repetition, held)| {
             (1_usize..)
-                .zip(repetition.components())
-                .flat_map(move |(position, component)| {
-                    (1..=component.subcomponents().len()).filter_map(move |part| {
-                        Some((index, position, part, component.subcomponent(part)?))
-                    })
-                })
+                .zip(held.components())
+                .filter(|(_, component)| component.is_valued())
+                .map(move |(position, component)| (repetition, position, component))
         })
+}
+
+/// Returns the text of `component`, `None` for an empty one. A text has no
+/// parts, so a separator in it is a character the sender did not escape.
+fn in_words(component: &Component) -> Option<String> {
+    component
+        .is_valued()
+        .then(|| component.subcomponents().join("&"))
+}
+
+/// Returns whether two texts are one without their case and their spaces.
+fn same(one: &str, other: &str) -> bool {
+    let plain = |text: &str| -> String {
+        text.chars()
+            .filter(|character| !character.is_whitespace())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    plain(one) == plain(other)
 }
 
 /// Returns `value` as a text.
@@ -201,14 +307,23 @@ fn text(value: &str) -> Value {
     Value::String(String::from(value))
 }
 
+/// Returns an object of `members`.
+fn object<const N: usize>(members: [(&str, Value); N]) -> Value {
+    Value::Object(
+        members
+            .into_iter()
+            .map(|(name, value)| (String::from(name), value))
+            .collect(),
+    )
+}
+
 /// Gives each vaccination of `bundle` the one place it was given at, and
-/// returns the places in `message` of what that place does not hold.
+/// returns the places in `message` of what that place does not hold, at most
+/// one for each field.
 ///
-/// RXA-27 names the place and RXA-28 gives its address, and RXA-11 stands in for
-/// the one that says nothing. An RXA-11 that names another place than RXA-27
-/// gives it no address. The `Location` the guide's maps made is completed, and a
-/// vaccination without one gets a contained `Location`. A message whose
-/// vaccinations are not its RXA segments one by one is left as it is.
+/// The `Location` the guide's maps made is completed, and a vaccination without
+/// one gets a contained `Location`. A message whose vaccinations are not its RXA
+/// segments one by one is left as it is.
 pub(super) fn place(message: &Message, bundle: &mut Value) -> Vec<Location> {
     let administrations: Vec<(&Segment, usize)> = message
         .segments()
@@ -237,7 +352,7 @@ pub(super) fn place(message: &Message, bundle: &mut Value) -> Vec<Location> {
             .flat_map(|administration| {
                 [PLACE, ADMINISTERED_AT]
                     .into_iter()
-                    .flat_map(move |form| form.left_out(administration, None))
+                    .filter_map(move |form| form.left_out(administration, None))
             })
             .collect();
     }
@@ -248,93 +363,136 @@ pub(super) fn place(message: &Message, bundle: &mut Value) -> Vec<Location> {
         .collect();
     let mut left = Vec::new();
     for (vaccination, administration) in vaccinations.into_iter().zip(administrations) {
-        let place = told(administration.0);
+        let (said, apart) = told(administration.0);
         let Some(resource) = entries.get_mut(vaccination).and_then(resource_of) else {
             continue;
         };
-        let held = match resource.get("location") {
-            None => contain(resource, place),
+        let stored = match resource.get("location") {
+            None => {
+                contain(resource, &said);
+                true
+            }
             Some(location) => location
                 .get("reference")
                 .and_then(Value::as_str)
                 .and_then(|reference| locations.get(reference))
                 .and_then(|index| entries.get_mut(*index))
                 .and_then(resource_of)
-                .map(|location| {
-                    complete(location, place);
-                    location.clone()
-                }),
+                .map(|location| complete(location, &said))
+                .is_some(),
         };
-        for form in [PLACE, ADMINISTERED_AT, ADDRESS] {
-            left.extend(form.left_out(administration, held.as_ref()));
-        }
+        let held = stored.then_some(&said);
+        left.extend(PLACE.left_out(administration, held.filter(|_| !apart)));
+        left.extend(ADMINISTERED_AT.left_out(administration, held));
+        left.extend(ADDRESS.left_out(administration, held));
     }
     left
 }
 
-/// Returns the name and the address `segment` gives the place of its
-/// vaccination.
-fn told(segment: &Segment) -> (Option<String>, BTreeMap<String, Value>) {
-    let earlier = PLACE.name_in(segment);
-    let name = ADMINISTERED_AT.name_in(segment);
-    let mut address = ADDRESS.address_in(segment);
-    let one_place = name.is_none() || earlier.is_none() || name == earlier;
-    if address.is_empty() && one_place {
-        address = PLACE.address_in(segment);
+/// Returns the one place `segment` says its vaccination was given at, and
+/// whether RXA-11 tells of another one, of which nothing is taken.
+///
+/// RXA-27 names the place and RXA-28 gives its address, and RXA-11 stands in for
+/// the one that says nothing. RXA-11 is one statement of a name and its address,
+/// so it is of another place when either of them contradicts the later fields.
+fn told(segment: &Segment) -> (Said, bool) {
+    let earlier = PLACE.read(segment);
+    let mut said = ADMINISTERED_AT.read(segment);
+    said.address = ADDRESS.read(segment).address;
+    let apart = !earlier.is_one_with(&said) || !earlier.agrees_with(&said);
+    if !apart {
+        if said.name().is_none() {
+            said.parts = earlier.parts;
+        }
+        if said.address.is_empty() {
+            said.address = earlier.address;
+        }
+        said.number = said.number.or(earlier.number);
     }
-    (name.or(earlier), address)
+    (said, apart)
 }
 
-/// Writes into `location` the name and the elements of the address it lacks.
-fn complete(
-    location: &mut BTreeMap<String, Value>,
-    (name, address): (Option<String>, BTreeMap<String, Value>),
-) {
-    if let Some(name) = name {
-        location
-            .entry(String::from("name"))
-            .or_insert(Value::String(name));
+/// Writes into `location` what `said` tells of the place: its name, the number
+/// of its facility, its description beside a name, and the elements of the
+/// address it lacks.
+fn complete(location: &mut BTreeMap<String, Value>, said: &Said) {
+    if let Some(name) = said.name() {
+        location.insert(String::from("name"), Value::String(name));
     }
-    if address.is_empty() {
+    // A description that is the name is not said a second time.
+    location.remove("description");
+    if let Some(description) = said
+        .description
+        .as_deref()
+        .filter(|_| !said.parts.is_empty())
+    {
+        location.insert(String::from("description"), text(description));
+    }
+    if let Some(number) = &said.number {
+        location.insert(
+            String::from("managingOrganization"),
+            object([("identifier", identifier(number))]),
+        );
+    }
+    if said.address.is_empty() {
         return;
     }
     let held = location
         .entry(String::from("address"))
         .or_insert_with(|| Value::Object(BTreeMap::new()));
     if let Value::Object(held) = held {
-        for (element, value) in address {
-            held.entry(element).or_insert(value);
+        for (element, values) in &said.address {
+            let value = match values.as_slice() {
+                [value] if *element != LINE => text(value),
+                lines => Value::Array(lines.iter().map(|line| text(line)).collect()),
+            };
+            held.entry(String::from(*element)).or_insert(value);
         }
     }
 }
 
-/// Puts `place` into `vaccination` as a contained `Location` and returns it,
-/// `None` for a place with neither a name nor an address.
-fn contain(
-    vaccination: &mut BTreeMap<String, Value>,
-    place: (Option<String>, BTreeMap<String, Value>),
-) -> Option<BTreeMap<String, Value>> {
-    if place.0.is_none() && place.1.is_empty() {
-        return None;
+/// Returns the `Identifier` of the facility `number`: a URI for the kinds that
+/// have one, `ISO` and `UUID` (HL7 table 0301), and any other with its kind.
+fn identifier((number, kind): &Number) -> Value {
+    let uri = |value: String| {
+        object([
+            ("system", text(URI_SYSTEM)),
+            ("value", Value::String(value)),
+        ])
+    };
+    match kind.as_deref() {
+        Some("ISO") => uri(format!("urn:oid:{number}")),
+        Some("UUID") => uri(format!("urn:uuid:{}", number.to_lowercase())),
+        Some(kind) => object([
+            ("type", object([("text", text(kind))])),
+            ("value", text(number)),
+        ]),
+        None => object([("value", text(number))]),
+    }
+}
+
+/// Puts the place `said` tells of into `vaccination` as a contained `Location`,
+/// when it tells of one.
+fn contain(vaccination: &mut BTreeMap<String, Value>, said: &Said) {
+    if said.name().is_none() && said.number.is_none() && said.address.is_empty() {
+        return;
     }
     let mut location = BTreeMap::from([
         (String::from("resourceType"), text("Location")),
         (String::from("id"), text(CONTAINED)),
     ]);
-    complete(&mut location, place);
-    let contained = Value::Object(location.clone());
+    complete(&mut location, said);
     match vaccination.get_mut("contained") {
-        Some(Value::Array(held)) => held.push(contained),
+        Some(Value::Array(held)) => held.push(Value::Object(location)),
         _ => {
-            vaccination.insert(String::from("contained"), Value::Array(vec![contained]));
+            vaccination.insert(
+                String::from("contained"),
+                Value::Array(vec![Value::Object(location)]),
+            );
         }
     }
     vaccination.insert(
         String::from("location"),
-        Value::Object(BTreeMap::from([(
-            String::from("reference"),
-            Value::String(format!("#{CONTAINED}")),
-        )])),
+        object([("reference", Value::String(format!("#{CONTAINED}")))]),
     );
-    Some(location)
 }

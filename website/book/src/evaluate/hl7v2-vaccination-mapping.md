@@ -57,19 +57,23 @@ system the message names.
 ## Where it was given
 
 RXA-27 names the place and RXA-28 gives its address. RXA-11, the older field, stands in
-for the one that says nothing.
+for the one that says nothing. It is one statement of a name and its address, so it is
+used only when it does not contradict the later fields: no part of the two addresses
+differs, and both name the same facility. Case and spaces do not count.
 
 | In the message | In the composition |
 |---|---|
 | The facility, the building, the floor, the ward, the room and the bed (components 4, 7, 8, 1, 2 and 3 of RXA-27 or RXA-11) | The name of the organisation, in that order: `Synthetic clinic, Ward 3` |
+| The description of the place (RXA-27.9) | Comment of the organisation, or its name when nothing else names the place |
+| The number of the facility (component 4.2 of RXA-27 or RXA-11, with its kind in 4.3) | Identifier of the organisation: `urn:oid:2.999.7` for an `ISO` number |
 | The street (RXA-28.1, .2 and .19, or RXA-11.9 and .10) | Address line |
 | The city, the state, the postal code and the country (RXA-28.3 to .6, or RXA-11.11 to .14) | The same elements of the address |
 | The county (RXA-28.9) | District/County |
 
-Every other part, such as the number of the facility or the type of the address, has no
-element here. The message is then answered `AA` with one `ERR` of the severity `W`,
-warning, that names the part. The same holds for an RXA-11 that names another place than
-RXA-27: the later field counts, and nothing of the two is mixed. No specification governs
+The set has no row for any other part, such as the type of the address. The message is
+then answered `AA` with one `ERR` for the field, of the severity `W`, warning. An RXA-11
+that contradicts the later fields is not stored and is named in the same way: the bridge
+never puts the name of one place beside the address of another. No specification governs
 this: it is FerroBRIDGE's own design.
 
 ## Observations beside a vaccination
