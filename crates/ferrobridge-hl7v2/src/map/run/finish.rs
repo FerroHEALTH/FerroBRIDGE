@@ -5,6 +5,7 @@
 //! required-element pass, and the Bundle assembled.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use ferrobridge_term::request::Translation;
 use fhir_types::codec::{Json, Value};
@@ -357,6 +358,7 @@ impl Run<'_> {
         let mut lengths: BTreeMap<(Vec<usize>, String), usize> = BTreeMap::new();
         let mut written: BTreeSet<(String, Vec<usize>)> = BTreeSet::new();
         let mut chosen: BTreeMap<(String, Vec<usize>), String> = BTreeMap::new();
+        let full_url: Arc<str> = Arc::from(resource.full_url.as_str());
         for pending in &resource.writes {
             let Some(value) = self.settle(&pending.value) else {
                 continue;
@@ -426,10 +428,10 @@ impl Run<'_> {
                     values.extend(landed(resource, pending));
                     if let Some(field) = pending.at.field {
                         self.carried.push(Carried {
-                            segment: pending.at.segment.to_string(),
+                            segment: pending.at.segment.clone(),
                             sequence: pending.at.sequence,
                             field,
-                            full_url: resource.full_url.clone(),
+                            full_url: Arc::clone(&full_url),
                             path: format!("{}{prefix}", resource.type_name),
                         });
                     }
