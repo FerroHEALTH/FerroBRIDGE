@@ -765,11 +765,7 @@ fn both_contexts_round_trip_on_a_default_stack_thread() -> Result<(), Box<dyn Er
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
-fn a_prescription_that_is_not_to_be_carried_out_is_refused() -> Result<(), Box<dyn Error>> {
+fn a_prescription_that_is_not_to_be_carried_out_is_refused() {
     for (name, value) in [
         ("doNotPerform", serde_json::json!(true)),
         ("status", serde_json::json!("cancelled")),
@@ -788,5 +784,4 @@ fn a_prescription_that_is_not_to_be_carried_out_is_refused() -> Result<(), Box<d
         }
         assert!(told.contains(&named), "{told}");
     }
-    Ok(())
 }
