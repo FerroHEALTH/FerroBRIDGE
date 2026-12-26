@@ -222,6 +222,8 @@ pub struct Tally {
     pub beside: Vec<Location>,
     /// The places of the amounts that are not known, and of the units beside them.
     pub unknown_amounts: Vec<Location>,
+    /// The places of what the record does not hold of where a vaccination was given.
+    pub places: Vec<Location>,
     /// Why the visit the message tells of is not kept, when it is not.
     pub visit_unkept: Option<&'static str>,
 }

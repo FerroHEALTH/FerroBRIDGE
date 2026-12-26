@@ -340,7 +340,8 @@ fn a_note_and_a_source_come_back_as_what_they_were() -> Result<(), Box<dyn Error
 fn the_place_of_a_vaccination_comes_back_with_its_country() -> Result<(), Box<dyn Error>> {
     let composition = stored(&bundle(json!({
         "contained": [{"resourceType": "Location", "id": "place",
-            "name": "Synthetic clinic", "address": {"country": "MA"}}],
+            "name": "Synthetic clinic, Ward 3", "address": {"line": ["1 Test Street"],
+                "city": "Test City", "district": "Test County", "country": "MA"}}],
         "location": {"reference": "#place"}})))?;
     let answer = super::laboratory::to_fhir_in(
         (PROJECT, TEMPLATES, "ferrobridge_vaccination.opt"),
@@ -358,7 +359,10 @@ fn the_place_of_a_vaccination_comes_back_with_its_country() -> Result<(), Box<dy
         .map(|entry| &entry["resource"])
         .find(|resource| resource["resourceType"] == "Location")
         .ok_or_else(|| format!("a place: {answer}"))?;
-    assert_eq!("Synthetic clinic", place["name"]);
+    assert_eq!("Synthetic clinic, Ward 3", place["name"]);
+    assert_eq!("1 Test Street", place["address"]["line"][0]);
+    assert_eq!("Test City", place["address"]["city"]);
+    assert_eq!("Test County", place["address"]["district"]);
     assert_eq!("MA", place["address"]["country"]);
     Ok(())
 }

@@ -43,7 +43,7 @@ patient, and never as one that was.
 | The batch, its expiry and the maker (RXA-15, RXA-16, RXA-17) | Batch ID, Expiry and Manufacturer |
 | The route and the place on the body (RXR-1, RXR-2) | Route and Body site |
 | Who gave it (RXA-10) | A participation of the action, as `performer` |
-| Where it was given (RXA-11, or RXA-27 and RXA-28) | Organisation and its address, with the country, in the extension of the action |
+| Where it was given (RXA-11, or RXA-27 and RXA-28) | One Organisation with one address, in the extension of the action ([its parts](#where-it-was-given)) |
 | Why it was not given (RXA-18) | Reason |
 | What it was given for (RXA-19) | Clinical indication |
 | A vaccination told from history, or a note (RXA-9) | Comment: a source with its code, a note as a text. A note that stands beside a source is kept as text, with the whole RXA, in `feeder_audit/original_content`, and the Comment of the report says that there is one |
@@ -53,6 +53,24 @@ A comment with a code of the CDC table `NIP001` says that the vaccination was
 told from history, and by whom. The mapping holds no list of codes: a vaccine, a
 route, a site and a reason are stored as the sender wrote them, with the code
 system the message names.
+
+## Where it was given
+
+RXA-27 names the place and RXA-28 gives its address. RXA-11, the older field, stands in
+for the one that says nothing.
+
+| In the message | In the composition |
+|---|---|
+| The facility, the building, the floor, the ward, the room and the bed (components 4, 7, 8, 1, 2 and 3 of RXA-27 or RXA-11) | The name of the organisation, in that order: `Synthetic clinic, Ward 3` |
+| The street (RXA-28.1, .2 and .19, or RXA-11.9 and .10) | Address line |
+| The city, the state, the postal code and the country (RXA-28.3 to .6, or RXA-11.11 to .14) | The same elements of the address |
+| The county (RXA-28.9) | District/County |
+
+Every other part, such as the number of the facility or the type of the address, has no
+element here. The message is then answered `AA` with one `ERR` of the severity `W`,
+warning, that names the part. The same holds for an RXA-11 that names another place than
+RXA-27: the later field counts, and nothing of the two is mixed. No specification governs
+this: it is FerroBRIDGE's own design.
 
 ## Observations beside a vaccination
 

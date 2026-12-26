@@ -27,6 +27,7 @@
 //! counts. The usage report's window takes each message's latency and its
 //! acknowledgment code, nothing of its content.
 
+mod administered;
 pub mod answer;
 pub mod authorities;
 pub mod beside;

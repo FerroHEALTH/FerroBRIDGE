@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::map::amount::is_not_known;
-use ferrobridge_hl7v2::parse::{Field, Location, Message};
+use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 
 use crate::hl7v2::edit::{entries_of, resource_of};
@@ -28,12 +28,6 @@ const UNIT: usize = 7;
 
 /// The field of its action code.
 const ACTION_CODE: usize = 21;
-
-/// The field of where it was given.
-const PLACE: usize = 11;
-
-/// The id of the place inside its vaccination.
-const CONTAINED: &str = "place";
 
 /// What a message does to a vaccination that was sent before.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,94 +102,6 @@ pub fn unknown_amounts(message: &Message, bundle: &Value) -> Vec<Location> {
 fn expects_a_dose(vaccination: &Value) -> bool {
     vaccination.get("status").and_then(Value::as_str) != Some("not-done")
         && vaccination.get("primarySource") != Some(&Value::Bool(false))
-}
-
-/// Gives each vaccination of `bundle` the place it was given at, from RXA-11.
-///
-/// The guide has no row for the field, which later versions replace by RXA-27
-/// and RXA-28, and HL7 v2.5.1 §4.14.7.11 calls it the "administered-at
-/// location": the ward and the facility (components 1 to 8) and an address (9
-/// to 14 of the data type `LA2`). It becomes a contained `Location`. A
-/// vaccination the guide gave a place keeps that one, and a message whose
-/// vaccinations are not its RXA segments one by one is left as it is. No
-/// specification governs this: our own design.
-pub fn place(message: &Message, bundle: &mut Value) {
-    let places: Vec<Option<Value>> = message
-        .segments()
-        .iter()
-        .filter(|segment| segment.id() == RXA)
-        .map(|segment| segment.field(PLACE).and_then(location))
-        .collect();
-    let Some(entries) = entries_of(bundle) else {
-        return;
-    };
-    let vaccinations: Vec<&mut BTreeMap<String, Value>> = entries
-        .iter_mut()
-        .filter_map(resource_of)
-        .filter(|resource| {
-            resource.get("resourceType").and_then(Value::as_str) == Some("Immunization")
-        })
-        .collect();
-    if vaccinations.len() != places.len() {
-        return;
-    }
-    for (vaccination, place) in vaccinations.into_iter().zip(places) {
-        let Some(place) = place.filter(|_| !vaccination.contains_key("location")) else {
-            continue;
-        };
-        match vaccination.get_mut("contained") {
-            Some(Value::Array(contained)) => contained.push(place),
-            _ => {
-                vaccination.insert(String::from("contained"), Value::Array(vec![place]));
-            }
-        }
-        let reference = Value::String(format!("#{CONTAINED}"));
-        vaccination.insert(
-            String::from("location"),
-            Value::Object(BTreeMap::from([(String::from("reference"), reference)])),
-        );
-    }
-}
-
-/// Returns the `Location` that `field`, an administered-at location, tells of.
-fn location(field: &Field) -> Option<Value> {
-    let place = field.repetitions().first()?;
-    let part = |component| {
-        place
-            .component(component)
-            .and_then(|component| component.subcomponent(1))
-            .filter(|text| !text.is_empty())
-    };
-    let text = |text: &str| Value::String(String::from(text));
-    // The facility, the building and its floor, then the ward, the room and the bed.
-    let name: Vec<&str> = [4, 7, 8, 1, 2, 3].into_iter().filter_map(part).collect();
-    let mut address: BTreeMap<String, Value> = [
-        (11, "city"),
-        (12, "state"),
-        (13, "postalCode"),
-        (14, "country"),
-    ]
-    .into_iter()
-    .filter_map(|(component, name)| Some((String::from(name), text(part(component)?))))
-    .collect();
-    let lines: Vec<Value> = [9, 10].into_iter().filter_map(part).map(text).collect();
-    if !lines.is_empty() {
-        address.insert(String::from("line"), Value::Array(lines));
-    }
-    if name.is_empty() && address.is_empty() {
-        return None;
-    }
-    let mut location = BTreeMap::from([
-        (String::from("resourceType"), text("Location")),
-        (String::from("id"), text(CONTAINED)),
-    ]);
-    if !name.is_empty() {
-        location.insert(String::from("name"), Value::String(name.join(", ")));
-    }
-    if !address.is_empty() {
-        location.insert(String::from("address"), Value::Object(address));
-    }
-    Some(Value::Object(location))
 }
 
 /// Returns the first RXA of `message` that changes or deletes a vaccination

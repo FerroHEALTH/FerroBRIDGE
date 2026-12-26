@@ -316,7 +316,7 @@ mappings:
             openehr: "other_participations"
           participationsFunction: "performer"
 
-  # The face builds the place of RXA-11 as a contained Location.
+  # The face makes one Location of RXA-11, RXA-27 and RXA-28, with a name and an address.
   - name: "place"
     with:
       fhir: "$resource.location"
@@ -355,6 +355,10 @@ mappings:
                       with:
                         fhir: "city"
                         openehr: "items[at0002]"
+                    - name: "district"
+                      with:
+                        fhir: "district"
+                        openehr: "items[at0003]"
                     - name: "state"
                       with:
                         fhir: "state"

@@ -34,8 +34,8 @@ use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
-    Face, Routed, answer, beside, control, document, edit, failed, groups, intake, message_type_of,
-    number, origin, repeat, route_of, vaccination, wait,
+    Face, Routed, administered, answer, beside, control, document, edit, failed, groups, intake,
+    message_type_of, number, origin, repeat, route_of, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -462,8 +462,9 @@ impl Face {
     }
 
     /// Claims the profiles in `bundle`, links each resource to its subject, names
-    /// who takes part in a vaccination, and returns who is responsible for the
-    /// message's compositions, with the observations that are kept as text.
+    /// where a vaccination was given and who takes part in it, and returns who is
+    /// responsible for the message's compositions, with the observations that are
+    /// kept as text and the parts of the places that are not stored.
     ///
     /// The profiles are the source's own. A source that names none goes to the
     /// shipped HL7 v2 sets this bridge runs, so a site's mapping takes the place
@@ -479,7 +480,7 @@ impl Face {
         (bundle, mut lost): (&mut Value, Vec<Location>),
         message: &Message,
         mllp: &Mllp,
-    ) -> Result<(origin::Responsible, Beside), Settled> {
+    ) -> Result<(origin::Responsible, Beside, Vec<Location>), Settled> {
         let beside = beside::keep(message, bundle, &mut lost);
         if !lost.is_empty() {
             return Err(Settled::Lost(lost));
@@ -491,9 +492,9 @@ impl Face {
             edit::claim_profiles(bundle, &mllp.profiles);
         }
         edit::link_subjects(bundle);
-        vaccination::place(message, bundle);
+        let places = administered::place(message, bundle);
         vaccination::name_parties(bundle);
-        Ok((Self::responsible(message, mllp)?, beside))
+        Ok((Self::responsible(message, mllp)?, beside, places))
     }
 
     /// Runs one parsed message through the guide and the ingest service.
@@ -637,8 +638,9 @@ impl Face {
         let (key, event) = self
             .admitted(message, (&message_type, &control), &bundle, (routed, run))
             .await?;
-        let (responsible, beside) = self.edited((&mut bundle, lost), message, mllp)?;
+        let (responsible, beside, places) = self.edited((&mut bundle, lost), message, mllp)?;
         tally.beside = beside.told();
+        tally.places = places;
         tally.unknown_amounts = vaccination::unknown_amounts(message, &bundle);
         let visit = self
             .visit(client, message, routed, &mut bundle)
@@ -895,6 +897,9 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
             let why = "999 is read as an amount that is not known, so neither a dose nor its unit is stored";
             answer::left_aside(at.clone(), why)
         }));
+        errors.extend(
+            (tally.places.iter()).map(|at| answer::left_aside(at.clone(), administered::NOT_KEPT)),
+        );
     }
     if let Some(why) = tally.visit_unkept {
         let visit = answer::left_aside(Location::segment("PV1", 1).with_field(19), why);
