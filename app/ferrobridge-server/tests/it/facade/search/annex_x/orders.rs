@@ -57,7 +57,7 @@ fn asks_for_steps(request: &wiremock::Request) -> bool {
 }
 
 /// Starts a terminology server that holds the map from the instruction states
-/// to a request's status, as FerroTERM serves it.
+/// to a request's status, as the terminology server serves it.
 async fn states() -> MockServer {
     let server = MockServer::start().await;
     Mock::given(matchers::method("POST"))
