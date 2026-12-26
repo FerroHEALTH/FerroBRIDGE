@@ -71,6 +71,25 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   rows that every earlier release wrote wrongly.
 - [A key for the patient numbers](#a-key-for-the-patient-numbers-0044): 0.0.44 needs one
   more key before the FHIR facade or the HL7 v2 face starts.
+- [Laboratory documents with one event too many](#laboratory-documents-with-one-event-too-many-0044): 0.0.44 no
+  longer reads some documents that `$toopenehr` stored.
+
+### Laboratory documents with one event too many (0.0.44)
+
+This concerns you when you sent laboratory documents through `$toopenehr` with the
+context `ferrobridge_eu_lab_composition.context` on 0.0.16 to 0.0.43, and the section of the
+document had a code. HL7 v2 messages are not concerned.
+
+Those releases stored the code of the section as an event of its own, which nobody sent. The
+data of the laboratory is whole in the CDR, and you can still read it there. FerroBRIDGE
+refuses a record with several events under that context, since it cannot know which event holds
+the result.
+
+1. List the compositions under `ferrobridge_laborbericht.v1.0.0` with an event that has a test
+   name and no result. The list also names real panels whose results are still to come, so
+   compare each one with the document it was made from.
+2. For a document whose extra event is only the code of its section, convert the original again
+   with 0.0.44 and store the result as a new version of the same composition.
 
 ### A key for the patient numbers (0.0.44)
 
