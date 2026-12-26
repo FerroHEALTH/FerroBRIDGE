@@ -939,6 +939,7 @@ mod laboratory;
 mod laboratory_places;
 mod lost;
 mod number;
+mod own_parties;
 mod plain;
 mod processing;
 mod proofs;

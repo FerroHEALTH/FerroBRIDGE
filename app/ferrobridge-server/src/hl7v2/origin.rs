@@ -16,7 +16,9 @@
 //! design.
 
 use ferrobridge_hl7v2::parse::Field;
+use ferrobridge_hl7v2::parse::Location;
 use ferrobridge_hl7v2::parse::Message;
+use ferrobridge_hl7v2::parse::Parsed;
 use ferrobridge_hl7v2::parse::Segment;
 use fhirconnect::engine::origin::ItemId;
 use fhirconnect::engine::origin::Party;
@@ -24,7 +26,6 @@ use fhirconnect::engine::traverse::defaults::ComposerId;
 
 use crate::config::hl7v2::Sender;
 use crate::facade::engine::Composer;
-use crate::hl7v2::author::Authors;
 
 /// The HL7 table 0203 code of a placer identifier.
 const PLACER: &str = "PLAC";
@@ -117,8 +118,8 @@ pub struct Facility {
     /// The facility as the senders' list names one: its namespace id, and its
     /// universal id with its type.
     pub names: Vec<Sender>,
-    /// The segment and field it was read from.
-    pub field: (&'static str, usize),
+    /// The field it was read from.
+    pub at: Location,
 }
 
 impl Facility {
@@ -140,10 +141,11 @@ impl Facility {
     }
 }
 
-/// Returns the health care facility `message` names.
+/// Returns the health care facility the message `parsed` names for what the
+/// segments at `places` are about.
 ///
 /// It is read from the first field that names one: the assigned location's facility (PV1-3.4) or the servicing
-/// facility (PV1-39) of an encounter, the ordering facility (ORC-21) of an
+/// facility (PV1-39) of an encounter, the ordering facility (ORC-21) of its own
 /// order, and the sending facility (MSH-4) last.
 ///
 /// RM EHR IM, `EVENT_CONTEXT.health_care_facility`: "The health care facility
@@ -157,44 +159,57 @@ impl Facility {
 /// organisation identifier (XON.10) by its assigning authority (XON.6), or
 /// by `namespace_issuer` when it names none.
 #[must_use]
-pub fn facility(message: &Message, namespace_issuer: Option<&str>) -> Option<Facility> {
-    let first = |id: &str, position: usize| {
+pub fn facility(
+    parsed: &Parsed,
+    places: &[usize],
+    namespace_issuer: Option<&str>,
+) -> Option<Facility> {
+    let message = parsed.message();
+    let visit = |position: usize| {
         message
             .segments()
             .iter()
-            .find(|segment| segment.id() == id)
+            .find(|segment| segment.id() == "PV1")
             .and_then(|segment| segment.field(position))
             .and_then(|field| field.repetitions().first())
     };
-    if let Some(found) = first("PV1", 3)
+    if let Some(found) = visit(3)
         .and_then(|location| location.component(4))
         .and_then(|hd| {
             hierarchic(
                 |position| hd.subcomponent(position),
-                ("PV1", 3),
+                Location::segment("PV1", 1).with_field(3),
                 namespace_issuer,
             )
         })
     {
         return Some(found);
     }
-    if let Some(found) = first("PV1", 39).and_then(|servicing| {
+    if let Some(found) = visit(39).and_then(|servicing| {
         hierarchic(
             |position| {
                 (position == 1)
                     .then(|| servicing.component(1).and_then(|c| c.subcomponent(1)))
                     .flatten()
             },
-            ("PV1", 39),
+            Location::segment("PV1", 1).with_field(39),
             namespace_issuer,
         )
     }) {
         return Some(found);
     }
-    if let Some(found) =
-        first("ORC", 21).and_then(|xon| organisation_facility(xon, namespace_issuer))
-    {
-        return Some(found);
+    let ordering = places.iter().find_map(|place| {
+        let order = message.segments().get(*place)?;
+        let xon = order.field(21).filter(|_| order.id() == "ORC")?;
+        let (party, names) = organisation(xon.repetitions().first()?, namespace_issuer)?;
+        Some(Facility {
+            party,
+            names,
+            at: parsed.location(*place).with_field(21),
+        })
+    });
+    if ordering.is_some() {
+        return ordering;
     }
     let sending = message.header()?.field(4)?.repetitions().first()?;
     hierarchic(
@@ -203,34 +218,20 @@ pub fn facility(message: &Message, namespace_issuer: Option<&str>) -> Option<Fac
                 .component(position)
                 .and_then(|component| component.subcomponent(1))
         },
-        ("MSH", 4),
+        Location::segment("MSH", 1).with_field(4),
         namespace_issuer,
     )
 }
 
-/// Returns the performing organisation of the first result that names one
-/// (OBX-23, `XON`): its name (XON.1) and its identifier (XON.10).
+/// Returns the performing organisation of the first result among `segments` that
+/// names one (OBX-23, `XON`): its name (XON.1) and its identifier (XON.10).
 #[must_use]
-pub fn performing_organisation(message: &Message) -> Option<Party> {
-    message
-        .segments()
+pub fn performing_organisation(segments: &[&Segment]) -> Option<Party> {
+    segments
         .iter()
         .filter(|segment| segment.id() == "OBX")
         .filter_map(|segment| segment.field(23)?.repetitions().first())
         .find_map(|xon| organisation(xon, None).map(|(party, _)| party))
-}
-
-/// Returns the facility an ordering facility (ORC-21, `XON`) names.
-fn organisation_facility(
-    xon: &ferrobridge_hl7v2::parse::Repetition,
-    namespace_issuer: Option<&str>,
-) -> Option<Facility> {
-    let (party, names) = organisation(xon, namespace_issuer)?;
-    Some(Facility {
-        party,
-        names,
-        field: ("ORC", 21),
-    })
 }
 
 /// Returns the party an `XON` names, its name (XON.1) and its identifier
@@ -265,12 +266,12 @@ fn organisation(
     Some((Party { name, identifiers }, names))
 }
 
-/// Returns the facility an `HD` names through `part`, its namespace id (HD.1)
+/// Returns the facility the `HD` of the field `at` names through `part`, its namespace id (HD.1)
 /// issued by `namespace_issuer`, and its universal id (HD.2) issued by its type
 /// HD.3.
 fn hierarchic<'a>(
     part: impl Fn(usize) -> Option<&'a str>,
-    field: (&'static str, usize),
+    at: Location,
     namespace_issuer: Option<&str>,
 ) -> Option<Facility> {
     let namespace = part(1);
@@ -305,7 +306,7 @@ fn hierarchic<'a>(
             identifiers,
         },
         names,
-        field,
+        at,
     })
 }
 
@@ -553,15 +554,14 @@ pub(super) fn with_status(message: &Message, codes: &[&str]) -> Option<usize> {
         .map(|(sequence, _)| sequence)
 }
 
-/// Returns the device a device sender's result is an act of: the equipment
-/// instance (OBX-18, `EI`) of its first result, or the sending application
-/// (MSH-3) when none names one.
+/// Returns the device a device sender's result is an act of.
 ///
-/// The device is identified in `issuer`, which issues its identifier.
+/// It is the equipment instance (OBX-18, `EI`) of the first result among
+/// `segments` that names one, or the sending application (MSH-3) of `message`
+/// when none does. The device is identified in `issuer`, which issues its identifier.
 #[must_use]
-pub fn device(message: &Message, issuer: &str) -> Option<Composer> {
-    let equipment = message
-        .segments()
+pub fn device(message: &Message, segments: &[&Segment], issuer: &str) -> Option<Composer> {
+    let equipment = segments
         .iter()
         .filter(|segment| segment.id() == "OBX")
         .filter_map(|segment| segment.field(18)?.repetitions().first())
@@ -599,17 +599,4 @@ const DEVICE: &str = "device";
 pub fn carries_results(message: &Message) -> bool {
     let holds = |id: &str| message.segments().iter().any(|segment| segment.id() == id);
     holds("OBX") && !holds("RXA")
-}
-
-/// Who is responsible for a message's compositions.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Responsible {
-    /// The health care facility the message names.
-    pub facility: Option<Facility>,
-    /// The clinicians its compositions name, none for a device.
-    pub authors: Authors,
-    /// The composer of every composition: the device, when its sender is one.
-    pub composer: Option<Composer>,
-    /// The device the message is an act of, when its sender is a device.
-    pub device_id: Option<String>,
 }

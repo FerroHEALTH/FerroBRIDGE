@@ -136,7 +136,10 @@ fn received(bytes: &[u8]) -> Result<Parsed, Vec<(ErrorCode, String)>> {
         Received::Parsed(inbound) => Ok(inbound.parsed().clone()),
         Received::Answered { errors, .. } => Err(errors
             .into_iter()
-            .map(|error| (error.code, error.location.map_or_default(|at| at.erl('^'))))
+            .map(|error| {
+                let places: Vec<String> = error.locations.iter().map(|at| at.erl('^')).collect();
+                (error.code, places.join("~"))
+            })
             .collect()),
         Received::Unanswerable => Err(Vec::new()),
     }

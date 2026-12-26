@@ -58,7 +58,7 @@ pub(in crate::hl7v2) fn of_refusal(refusal: &Refusal) -> (Code, Vec<Error>) {
     let (_, text) = of_known(refusal.why);
     let error = Error {
         severity: Severity::Error,
-        location: Some(refusal.at.clone()),
+        locations: vec![refusal.at.clone()],
         code: error,
         text: String::from(text),
     };
@@ -83,7 +83,7 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
             "this vaccination is stored, and another one of the same vaccine stands beside it: one of the two does not say on which day it was given (RXA-3), so look whether they are one"
         }
         Note::Counted => {
-            "this vaccination says neither when it was given (RXA-3) nor its order number (ORC-3), and the record holds as many that say the same: it is taken as one of those and not stored again, so send its date or its number when it is another one"
+            "this says neither when the vaccination was given (RXA-3) nor its order number (ORC-3), and the record holds as many that say the same: each of these is taken as one of those and not stored again, so send the date or the number of one that is another"
         }
         Note::AnotherWriter => {
             "this document names more than one person who wrote it (TXA-9): the first is stored as its author, and this name is not stored"
@@ -103,10 +103,27 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
     }
 }
 
-/// Returns the warning beside an `AA` for each of `notes`.
+/// Returns `notes`, each with its places: the vaccinations a list holds again
+/// without a day and a number are told together, so that a list of them buries
+/// no other warning.
+pub(in crate::hl7v2) fn together(notes: &[(Location, Note)]) -> Vec<(Vec<Location>, Note)> {
+    let mut told: Vec<(Vec<Location>, Note)> = Vec::new();
+    for (at, note) in notes {
+        let counted = told
+            .iter_mut()
+            .find(|(_, one)| *note == Note::Counted && one == note);
+        match counted {
+            Some((places, _)) => places.push(at.clone()),
+            None => told.push((vec![at.clone()], *note)),
+        }
+    }
+    told
+}
+
+/// Returns the warnings beside an `AA` for `notes`.
 pub(in crate::hl7v2) fn told(notes: &[(Location, Note)]) -> Vec<Error> {
-    notes
-        .iter()
-        .map(|(at, note)| left_aside(at.clone(), text(*note)))
+    together(notes)
+        .into_iter()
+        .map(|(at, note)| left_aside(at, text(note)))
         .collect()
 }

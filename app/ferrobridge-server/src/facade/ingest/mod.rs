@@ -67,8 +67,8 @@ use crate::cdr::ids::EhrId;
 use crate::facade::Settings;
 use crate::facade::commit;
 use crate::facade::commit::Committer;
-use crate::facade::engine::Composer;
 use crate::facade::engine::entry::Entry;
+use crate::facade::engine::{Attribution, Composer};
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
@@ -580,13 +580,11 @@ pub struct Ingest<'a> {
     /// Whether [`Self::facility`] is who registers the write, which nobody sent
     /// as the place of care, so an update never replaces a standing one with it.
     registered: bool,
-    /// Who created or handled the item in the originating system.
-    provider: Option<Party>,
     /// The composer every composition names, when the face named one.
     composer: Option<Composer>,
-    /// The composer of what each Bundle entry becomes, by its `fullUrl`, when
-    /// the face named one for it alone.
-    authors: BTreeMap<String, Composer>,
+    /// What the face named for what each Bundle entry becomes alone, by its
+    /// `fullUrl`.
+    attributions: BTreeMap<String, Attribution>,
     /// Whom the identity source is asked for on behalf of.
     on_behalf: ihe_atna::user::OnBehalfOf,
     /// The positions of the Bundle entries a conditional create already
@@ -641,9 +639,8 @@ impl<'a> Ingest<'a> {
             feeder_items: Vec::new(),
             facility: None,
             registered: false,
-            provider: None,
             composer: None,
-            authors: BTreeMap::new(),
+            attributions: BTreeMap::new(),
             on_behalf: ihe_atna::user::OnBehalfOf::System,
             matched: BTreeSet::new(),
             updates: BTreeMap::new(),
@@ -740,16 +737,6 @@ impl<'a> Ingest<'a> {
         self
     }
 
-    /// Returns this ingest naming `facility` as the health care facility of
-    /// every composition no mapping gave one, and `provider` as who created or
-    /// handled the item in the originating system.
-    #[must_use]
-    pub fn with_parties(mut self, facility: Option<Party>, provider: Option<Party>) -> Self {
-        self.facility = facility;
-        self.provider = provider;
-        self
-    }
-
     /// Returns this ingest naming `provider`, the healthcare provider that
     /// registers the write, as the health care facility of every new composition
     /// no mapping gave one. An update keeps the facility that stands.
@@ -768,11 +755,11 @@ impl<'a> Ingest<'a> {
         self
     }
 
-    /// Returns this ingest naming, as [`Self::with_composer`] does, the composer
-    /// `authors` holds for a Bundle entry by its `fullUrl`.
+    /// Returns this ingest naming, in the place of what it names for all, what
+    /// `attributions` holds for a Bundle entry by its `fullUrl`.
     #[must_use]
-    pub fn with_authors(mut self, authors: BTreeMap<String, Composer>) -> Self {
-        self.authors = authors;
+    pub fn with_attributions(mut self, attributions: BTreeMap<String, Attribution>) -> Self {
+        self.attributions = attributions;
         self
     }
 

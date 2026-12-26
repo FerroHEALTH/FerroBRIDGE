@@ -158,6 +158,21 @@ impl Frame {
         self.time.is_some() && said.time.is_some() && self.is_of_another_time(said)
     }
 
+    /// Whether `said` states the time this report lacks, and nothing it names
+    /// speaks against its being of the same measurement: no other conclusion, and
+    /// no other specimen when this report names one.
+    #[must_use]
+    pub fn is_given_its_time_by(&self, said: &Self) -> bool {
+        let mut untimed = Self {
+            time: None,
+            ..said.clone()
+        };
+        if self.specimens.is_empty() {
+            untimed.specimens.clear();
+        }
+        self.time.is_none() && said.time.is_some() && self.takes(&untimed)
+    }
+
     /// Whether nothing says that `said` is of the measurement of this report: it
     /// names a specimen the report does not have, and not the time it has.
     #[must_use]
@@ -400,6 +415,25 @@ mod tests {
             let (stood, said) = (frame(stood, &[], ""), frame(said, &[], ""));
             assert_eq!(two, stood.is_at_two_times(&said), "{said:?}");
         }
+    }
+
+    #[test]
+    fn a_report_without_a_time_is_given_the_one_of_its_own_measurement() {
+        let untimed = frame("", &["A"], "normal");
+        for (said, given) in [
+            (frame("08:00", &["A"], "normal"), true),
+            (frame("08:00", &[], ""), true),
+            (frame("08:00", &["B"], "normal"), false),
+            (frame("08:00", &["A"], "abnormal"), false),
+            (frame("", &["A"], "normal"), false),
+        ] {
+            assert_eq!(given, untimed.is_given_its_time_by(&said), "{said:?}");
+        }
+        assert!(!frame("08:00", &["A"], "").is_given_its_time_by(&frame("09:00", &["A"], "")));
+        assert!(
+            frame("", &[], "").is_given_its_time_by(&frame("08:00", &["A"], "")),
+            "the time of a specimen stands with the specimen"
+        );
     }
 
     /// The frame of the specimen `A` of which `told` is said.

@@ -7,7 +7,7 @@
 //! tell them apart, and so does the device that measured. No specification
 //! governs how a receiver finds a result again: our own design.
 
-use super::plan::{self, Said, is_apart};
+use super::plan::{self, Said, is_apart, is_sent_again};
 use super::stored::{Sent, Unsettled, Why};
 use crate::identity::placed::Digest;
 use crate::identity::result::{Frame, Report, Stored};
@@ -39,6 +39,50 @@ pub(super) fn of_another_device(
     Ok(apart)
 }
 
+/// Whether the results `sent`, of which the message says `said`, are the final
+/// ones of `report` once more, now with the time that nobody stated of it.
+///
+/// Each that is of a test of the report has to be the same result. One of them
+/// that is not makes them results of their own, as a time makes any other.
+///
+/// # Errors
+///
+/// Returns the refusal of the same results that cannot give the report their
+/// time: they leave out a result, a specimen or a conclusion of it, of which
+/// nobody says the time, or something a reader judges a value by.
+pub(super) fn gives_the_time(
+    report: &Report,
+    (said, sent): (&Frame, &[Sent<'_>]),
+) -> Result<bool, Unsettled> {
+    let pairs = || {
+        sent.iter().flat_map(|one| {
+            let stood = same_test(report, &one.unit.said);
+            stood.map(move |stored| (one, stored))
+        })
+    };
+    let again = |(one, stored): (&Sent<'_>, &Stored)| is_sent_again(stored, &one.unit.said);
+    if !report.frame.is_given_its_time_by(said) || !pairs().all(again) {
+        return Ok(false);
+    }
+    let Some((first, _)) = pairs().next() else {
+        return Ok(false);
+    };
+    if let Some((one, _)) =
+        pairs().find(|(one, stored)| !stored.mark.read.is_subset(&one.unit.said.mark.read))
+    {
+        return Err(one.refused(Why::ReadsOtherwise));
+    }
+    let told = report
+        .results
+        .iter()
+        .all(|stored| sent.iter().any(|one| one.unit.said.what == stored.what));
+    if told && report.frame.is_told_by(said) {
+        Ok(true)
+    } else {
+        Err(first.refused(Why::OtherCollection))
+    }
+}
+
 /// The results of `report` that are of the test and sub-ID of `said`.
 fn same_test<'r>(report: &'r Report, said: &Said) -> impl Iterator<Item = &'r Stored> {
     let what = said.what.clone();
@@ -61,7 +105,7 @@ pub(super) const fn why(refusal: plan::Refusal) -> Why {
 /// Returns the place of the report among `known` that holds the result `sent`
 /// of the ordered `test`, `None` when none does. Of several, it is the one that
 /// takes what the message `said` of its report and that no other device
-/// measured.
+/// measured, or else the one that is this result without its time.
 ///
 /// # Errors
 ///
@@ -100,6 +144,16 @@ pub(super) fn holding(
     }
     if sent.corrects() {
         return Err(sent.refused(Why::Ambiguous));
+    }
+    if taking.is_empty() {
+        let untimed = found.iter().find(|(_, report)| {
+            report.frame.is_given_its_time_by(said)
+                && same_test(report, &sent.unit.said)
+                    .all(|stored| is_sent_again(stored, &sent.unit.said))
+        });
+        if let Some((one, _)) = untimed {
+            return Ok(Some(*one));
+        }
     }
     // One of a time none of them has is held against each.
     let beside = if taking.is_empty() { &found } else { &taking };

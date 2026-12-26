@@ -29,7 +29,7 @@ use super::trial::tried;
 mod versions;
 
 /// Who ordered a test, as an `XCN` names one.
-const DANA: &str = "DR-1^Doctor^Dana^^^^^^NORTHLAB";
+pub(super) const DANA: &str = "DR-1^Doctor^Dana^^^^^^NORTHLAB";
 /// The observer of a result.
 const OMAR: &str = "OBS-7^Observer^Omar^^^^^^NORTHLAB";
 /// The observer of another one.
@@ -45,7 +45,7 @@ fn control(provider: &str) -> String {
 
 /// An OBR of the filler number `filler`, whose ordering provider (OBR-16) is
 /// `provider`.
-fn request(filler: &str, provider: &str) -> String {
+pub(super) fn request(filler: &str, provider: &str) -> String {
     format!(
         "OBR|1|PLACED-1|{filler}|PANEL^Synthetic panel^L|||20260925120000+0200|||||||||{provider}|||||||||F"
     )
@@ -53,7 +53,7 @@ fn request(filler: &str, provider: &str) -> String {
 
 /// An OBX of the test `code` at the `minute` of one o'clock, whose responsible
 /// observer (OBX-16) is `observer`.
-fn result(code: &str, minute: &str, observer: &str) -> String {
+pub(super) fn result(code: &str, minute: &str, observer: &str) -> String {
     format!(
         "OBX|1|NM|{code}^Synthetic {code}^LN||5.4|mmol/L|||||F|||202609251{minute}+0200||{observer}"
     )
@@ -335,9 +335,10 @@ fn a_report_of_a_further_time_names_the_observer_of_its_own_results() -> Result<
     Ok(())
 }
 
-/// Where `found` has an observer who is not taken.
-fn places(found: &Authors) -> Vec<String> {
-    found.others.iter().map(ToString::to_string).collect()
+/// Where `found` has each observer who is not taken.
+fn places(found: &Authors) -> Vec<Vec<String>> {
+    let at = |one: &Vec<Location>| one.iter().map(ToString::to_string).collect();
+    found.others.iter().map(at).collect()
 }
 
 #[test]
@@ -372,8 +373,13 @@ fn every_observer_that_is_not_taken_is_found_in_every_report() -> Result<(), Box
         ],
     )?;
     assert_eq!(
-        vec!["OBX[1]-16(2)", "OBX[2]-16", "OBX[5]-16", "OBX[6]-16(2)"],
-        places(&found)
+        vec![
+            vec!["OBX[1]-16(2)", "OBX[2]-16"],
+            vec!["OBX[5]-16"],
+            vec!["OBX[6]-16(2)"]
+        ],
+        places(&found),
+        "each person once for a report, with every place that names them"
     );
     let author = |url: &str| found.by_entry.get(url).map(|author| author.name.as_str());
     assert_eq!(
@@ -392,7 +398,11 @@ fn a_second_observer_of_one_report_is_found_and_the_first_is_its_author()
 -> Result<(), Box<dyn Error>> {
     // One number is one person, whatever the name beside it says.
     let again = "OBS-7^Observer^O.^^^^^^NORTHLAB";
-    for (last, others) in [(EVA, vec!["OBX[4]-16"]), (again, vec![]), ("", vec![])] {
+    for (last, others) in [
+        (EVA, vec![vec!["OBX[4]-16"]]),
+        (again, vec![]),
+        ("", vec![]),
+    ] {
         let found = found(
             "ORU^R01^ORU_R01",
             "2.5.1",
@@ -539,9 +549,9 @@ async fn the_sender_is_told_of_every_observer_that_is_not_taken() -> Result<(), 
     let errors = segments(&ack, "ERR");
     let told: Vec<Option<&str>> = errors.iter().map(|error| error.split('|').nth(2)).collect();
     assert_eq!(
-        vec![Some("OBX^1^16^2"), Some("OBX^2^16"), Some("OBX^4^16")],
+        vec![Some("OBX^1^16^2~OBX^2^16"), Some("OBX^4^16")],
         told,
-        "{ack}"
+        "one warning for a person and a report, with every place (HL7 v2.5.1, ERR-2 repeats): {ack}"
     );
     for name in ["Omar", "Eva", "OBS-"] {
         assert!(!ack.contains(name), "no person is named: {ack}");

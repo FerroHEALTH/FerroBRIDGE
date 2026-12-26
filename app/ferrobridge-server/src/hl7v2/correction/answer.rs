@@ -93,7 +93,7 @@ pub(in crate::hl7v2) fn of_results(refusal: &Refusal) -> (Code, Vec<Error>) {
     let (_, text) = of_result(refusal.why);
     let error = Error {
         severity: Severity::Error,
-        location: Some(Location::segment(segment, sequence).with_field(field)),
+        locations: vec![Location::segment(segment, sequence).with_field(field)],
         code: error,
         text: String::from(text),
     };

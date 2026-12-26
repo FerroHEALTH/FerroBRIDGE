@@ -8,9 +8,10 @@
 use std::error::Error;
 
 use ferrobridge_hl7v2::decode::Charset;
+use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::Location;
 use ferrobridge_hl7v2::parse::lex::lex;
-use ferrobridge_server::hl7v2::times::unreadable;
+use ferrobridge_server::hl7v2::times::{ahead, unreadable};
 use wiremock::ResponseTemplate;
 
 use super::{CONTROL_ID, Running, face_settings, oru_r01, segments};
@@ -82,6 +83,60 @@ async fn a_result_from_after_its_own_message_is_refused() -> Result<(), Box<dyn 
         if code == "AE" {
             assert!(ack.contains("OBX^1^14"), "{observed}: {ack}");
         }
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+/// A year or a month alone is compared as far as it goes.
+#[tokio::test]
+async fn a_result_of_a_later_year_or_month_is_refused() -> Result<(), Box<dyn Error>> {
+    for observed in ["2027", "202610", "29991231"] {
+        let running = start(Some("Europe/Amsterdam")).await?;
+        let ack = running.send(&without_offsets(observed)?).await?;
+        assert_eq!(
+            vec![format!("MSA|AE|{CONTROL_ID}")],
+            segments(&ack, "MSA"),
+            "{observed}: {ack}"
+        );
+        assert!(ack.contains("OBX^1^14"), "{observed}: {ack}");
+        assert_eq!(0, running.contributions().await, "{observed}");
+        running.stop().await?;
+    }
+    for observed in ["2026", "202609", "2025", "202512"] {
+        let text = edited(OBSERVED, observed)?;
+        let message = lex(&text, Charset::Ascii)?.message;
+        assert_eq!(
+            None,
+            ahead(&message, &Zones::of(&message, None)),
+            "{observed}"
+        );
+    }
+    Ok(())
+}
+
+/// The time of the analysis is never that of the measurement, so the result stands without it.
+#[tokio::test]
+async fn a_time_of_an_analysis_that_is_none_is_told_at_its_field() -> Result<(), Box<dyn Error>> {
+    for (analysed, told) in [("20261301090000", true), ("20260925131500+0200", false)] {
+        let message = edited(OBSERVED, &format!("{OBSERVED}|||||{analysed}"))?;
+        let running = start(None).await?;
+        let ack = running.send(message.as_bytes()).await?;
+        assert_eq!(
+            vec![format!("MSA|AA|{CONTROL_ID}")],
+            segments(&ack, "MSA"),
+            "{analysed}: {ack}"
+        );
+        let errors = segments(&ack, "ERR");
+        let of_it = errors
+            .iter()
+            .filter(|error| error.starts_with("ERR||OBX^1^19|"));
+        assert_eq!(usize::from(told), of_it.count(), "{analysed}: {ack}");
+        assert_eq!(
+            1,
+            running.contributions().await,
+            "{analysed}: the result is stored"
+        );
         running.stop().await?;
     }
     Ok(())

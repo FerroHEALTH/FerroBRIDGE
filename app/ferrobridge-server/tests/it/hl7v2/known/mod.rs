@@ -592,6 +592,12 @@ async fn two_undated_vaccinations_that_say_the_same_are_two() -> Result<(), Box<
         ] {
             let (code, warnings) = send(&running, &message).await?;
             assert_eq!("AA", code, "{warnings:?}");
+            if message.contains("M-2") {
+                assert!(
+                    matches!(warnings.as_slice(), [one] if one.starts_with("ERR||RXA^1^3~RXA^2^3|")),
+                    "one line for the whole list: {warnings:?}"
+                );
+            }
             assert!(
                 told.is_empty()
                     || warnings

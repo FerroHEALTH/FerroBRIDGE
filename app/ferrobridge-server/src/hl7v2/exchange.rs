@@ -23,7 +23,6 @@ use fhirconnect::engine::origin::{ItemId, MessageControlId, MessageType, SourceI
 use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
 use tracing::Instrument;
 
-use crate::config::hl7v2::Sender;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::Settled;
@@ -37,12 +36,12 @@ use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
-    Face, Routed, administered, answer, author, beside, control, document, edit, failed, groups,
-    intake, known, origin, repeat, route_of, vaccination, wait,
+    Face, Routed, administered, answer, beside, control, document, edit, failed, groups, intake,
+    known, origin, parties, repeat, route_of, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
-use crate::sources::document::{Document, Mllp, Origin};
+use crate::sources::document::{Document, Mllp};
 
 /// The processing id (HL7 table 0103) of a production message.
 const PRODUCTION: &str = "P";
@@ -93,7 +92,7 @@ pub(super) struct Ready {
     /// The facade's settings under those of the source.
     settings: crate::facade::Settings,
     /// Who is responsible for its compositions.
-    responsible: origin::Responsible,
+    responsible: parties::Responsible,
     /// The observations and notes kept as text with its vaccinations.
     pub(super) beside: Beside,
     /// The identifier of the message in the bridge.
@@ -371,60 +370,6 @@ impl Face {
         }
     }
 
-    /// Returns who is responsible for the compositions of the `checked` message
-    /// `parsed`: the facility it names, the composer of each, and the device it
-    /// is an act of when its sender is a device.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Settled::Facility`] for a facility no route of the source
-    /// names, and [`Settled::NoClinician`] for a result naming no clinician
-    /// from a source that is no device.
-    fn responsible(
-        parsed: &Parsed,
-        checked: &Checked,
-        mllp: &Mllp,
-    ) -> Result<origin::Responsible, Settled> {
-        let message = parsed.message();
-        let facility = origin::facility(message, mllp.facility_identifier_issuer.as_deref());
-        let senders: Vec<Sender> = mllp
-            .routes
-            .iter()
-            .map(|route| Sender::of(&route.sending_facility))
-            .collect();
-        if let Some(facility) = facility.as_ref()
-            && !facility.listed(&senders)
-        {
-            return Err(Settled::Facility(Box::new(facility.clone())));
-        }
-        let device = match (mllp.origin, mllp.device_identifier_issuer.as_deref()) {
-            (Origin::Device, Some(issuer)) => Some(issuer),
-            _ => None,
-        };
-        let composer = device.and_then(|issuer| origin::device(message, issuer));
-        let named = match device {
-            Some(_) => composer.is_some(),
-            None => origin::clinician(message).is_some(),
-        };
-        if !named && origin::carries_results(message) {
-            return Err(Settled::NoClinician);
-        }
-        let authors = match device {
-            Some(_) => author::Authors::default(),
-            None => author::authors(parsed, &checked.bundle, &checked.origins),
-        };
-        let device_id = composer
-            .as_ref()
-            .and_then(|composer| composer.id.as_ref())
-            .map(|id| id.id.clone());
-        Ok(origin::Responsible {
-            facility,
-            authors,
-            composer,
-            device_id,
-        })
-    }
-
     /// Returns MSH-10 of `inbound` and what the guide's maps make of it,
     /// every table value translated on the terminology server.
     ///
@@ -501,13 +446,13 @@ impl Face {
     /// # Errors
     ///
     /// Returns [`Settled::Lost`] for a result whose value the run lost, and
-    /// the refusal of `Face::responsible`.
+    /// the refusal of [`parties::responsible`].
     pub(super) fn edited(
         &self,
         checked: &mut Checked,
         parsed: &Parsed,
         mllp: &Mllp,
-    ) -> Result<(origin::Responsible, Beside, Vec<Location>), Settled> {
+    ) -> Result<(parties::Responsible, Beside, Vec<Location>), Settled> {
         let beside = beside::keep(parsed.message(), &mut checked.bundle, &mut checked.lost);
         if !checked.lost.is_empty() {
             return Err(Settled::Lost(std::mem::take(&mut checked.lost)));
@@ -522,7 +467,9 @@ impl Face {
         edit::link_subjects(bundle);
         let places = administered::place(parsed.message(), bundle);
         vaccination::name_parties(bundle);
-        Ok((Self::responsible(parsed, checked, mllp)?, beside, places))
+        let written = (&checked.bundle, &checked.origins);
+        let responsible = parties::responsible(parsed, written, mllp)?;
+        Ok((responsible, beside, places))
     }
 
     /// Runs one parsed message through the guide and the ingest service.
@@ -687,9 +634,8 @@ impl Face {
         tally.beside = beside.told();
         tally.places = places;
         tally.unknown_amounts = vaccination::unknown_amounts(message, &checked.bundle);
-        tally
-            .other_observers
-            .clone_from(&responsible.authors.others);
+        tally.other_observers.clone_from(&responsible.others);
+        tally.unread_analyses = times::unread_analyses(message);
         let Checked {
             message_type,
             mut bundle,
@@ -895,15 +841,15 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
         errors.extend(answer::vaccinations::kept_as_text(&tally.beside));
         errors.extend(tally.unknown_amounts.iter().map(|at| {
             let why = "999 is read as an amount that is not known, so neither a dose nor its unit is stored";
-            answer::left_aside(at.clone(), why)
+            answer::left_aside(vec![at.clone()], why)
         }));
-        errors.extend(
-            (tally.places.iter()).map(|at| answer::left_aside(at.clone(), administered::NOT_KEPT)),
-        );
+        let places = tally.places.iter();
+        errors
+            .extend(places.map(|at| answer::left_aside(vec![at.clone()], administered::NOT_KEPT)));
         errors.extend(known::answer::told(&tally.notes));
     }
     if let Some(why) = tally.visit_unkept {
-        let visit = answer::left_aside(Location::segment("PV1", 1).with_field(19), why);
+        let visit = answer::left_aside(vec![Location::segment("PV1", 1).with_field(19)], why);
         match settled {
             _ if code == Code::Accept => errors.push(visit),
             Settled::Refused(refused) if refused.cause() == Some(Cause::NothingMapped) => {
@@ -914,19 +860,23 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
         }
     }
     if let Some(why) = tally.specimen_unkept.filter(|_| code == Code::Accept) {
-        errors.push(answer::left_aside(Location::segment("SPM", 1), why));
+        errors.push(answer::left_aside(vec![Location::segment("SPM", 1)], why));
     }
     if tally.untimed && code == Code::Accept {
         let at = Location::segment("OBR", 1).with_field(7);
-        errors.push(answer::left_aside(at, answer::UNTIMED));
+        errors.push(answer::left_aside(vec![at], answer::UNTIMED));
     }
     if code == Code::Accept {
         let others = tally.other_observers.iter().cloned();
         errors.extend(others.map(|at| answer::left_aside(at, answer::ANOTHER_OBSERVER)));
+        let unread = tally.unread_analyses.clone();
+        errors.extend(
+            (!unread.is_empty()).then(|| answer::left_aside(unread, answer::UNREAD_ANALYSIS)),
+        );
     }
     let left_out = tally.left_out.as_deref();
     if let Some(why) = left_out.filter(|_| code == Code::Accept) {
-        errors.push(answer::left_aside(Location::segment("OBR", 1), why));
+        errors.push(answer::left_aside(vec![Location::segment("OBR", 1)], why));
     }
     (code, errors)
 }
