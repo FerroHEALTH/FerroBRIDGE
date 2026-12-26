@@ -25,6 +25,8 @@ use super::reports::{answered, filler, message, started};
 use super::segments;
 use super::trial::tried;
 
+mod versions;
+
 /// Who ordered a test, as an `XCN` names one.
 const DANA: &str = "DR-1^Doctor^Dana^^^^^^NORTHLAB";
 /// The observer of a result.
@@ -56,10 +58,10 @@ fn result(code: &str, minute: &str, observer: &str) -> String {
     )
 }
 
-/// Returns `segments` parsed as a message of `kind`.
-fn parsed(kind: &str, segments: &[String]) -> Result<Parsed, Box<dyn Error>> {
+/// Returns `segments` parsed as a message of `kind` in the HL7 `version`.
+fn parsed(kind: &str, version: &str, segments: &[String]) -> Result<Parsed, Box<dyn Error>> {
     let mut text = format!(
-        "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||{kind}|MSG-1|P|2.5.1\r"
+        "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||{kind}|MSG-1|P|{version}\r"
     );
     for segment in segments {
         text.push_str(segment);
@@ -77,6 +79,7 @@ type Entry<'a> = (&'a str, Option<(&'a str, usize)>, &'a [&'a str]);
 /// Who the message of `kind` with `segments` names for each of `entries`.
 fn found(
     kind: &str,
+    version: &str,
     segments: &[String],
     entries: &[Entry<'_>],
 ) -> Result<Authors, Box<dyn Error>> {
@@ -97,7 +100,11 @@ fn found(
         })
         .collect();
     let bundle = fhir_types::codec::Value::from_serde_json(json!({"entry": resources}));
-    Ok(authors(&parsed(kind, segments)?, &bundle, &origins))
+    Ok(authors(
+        &parsed(kind, version, segments)?,
+        &bundle,
+        &origins,
+    ))
 }
 
 /// The name of a composer and whether the message states it.
@@ -109,12 +116,22 @@ fn names(
     segments: &[String],
     entries: &[(Entry<'_>, Named)],
 ) -> Result<(), Box<dyn Error>> {
+    names_in(kind, "2.5.1", segments, entries)
+}
+
+/// Asserts what [`names`] does of a message in the HL7 `version`.
+fn names_in(
+    kind: &str,
+    version: &str,
+    segments: &[String],
+    entries: &[(Entry<'_>, Named)],
+) -> Result<(), Box<dyn Error>> {
     let of: Vec<Entry<'_>> = entries.iter().map(|(entry, _)| *entry).collect();
-    let found = found(kind, segments, &of)?;
+    let found = found(kind, version, segments, &of)?;
     for ((url, _, _), expected) in entries {
         let named = found.by_entry.get(*url);
         let named = named.map(|composer| (composer.name.as_str(), composer.stated));
-        assert_eq!(*expected, named, "{kind} {url}: {segments:?}");
+        assert_eq!(*expected, named, "{kind} {version} {url}: {segments:?}");
     }
     Ok(())
 }
@@ -315,14 +332,67 @@ fn a_report_of_a_further_time_names_the_observer_of_its_own_results() -> Result<
     Ok(())
 }
 
+/// Where `found` has an observer who is not taken.
+fn places(found: &Authors) -> Vec<String> {
+    found.others.iter().map(ToString::to_string).collect()
+}
+
+#[test]
+fn every_observer_that_is_not_taken_is_found_in_every_report() -> Result<(), Box<dyn Error>> {
+    let both = format!("{OMAR}~{EVA}");
+    // Only the first of a repeated field is read as the author.
+    let second = format!("~{EVA}");
+    let found = found(
+        "ORU^R01^ORU_R01",
+        "2.5.1",
+        &[
+            request("FILLED-1", DANA),
+            result("1111-1", "30000", &both),
+            result("2222-2", "30000", EVA),
+            result("3333-3", "30000", OMAR),
+            request("FILLED-2", DANA),
+            result("4444-4", "30000", EVA),
+            result("5555-5", "30000", OMAR),
+            request("FILLED-3", DANA),
+            result("6666-6", "30000", &second),
+        ],
+        &[
+            ("first", Some(("OBR", 1)), &["K", "Na", "Cl"]),
+            ("second", Some(("OBR", 2)), &["Ca", "Mg"]),
+            ("third", Some(("OBR", 3)), &["P"]),
+            ("K", Some(("OBX", 1)), &[]),
+            ("Na", Some(("OBX", 2)), &[]),
+            ("Cl", Some(("OBX", 3)), &[]),
+            ("Ca", Some(("OBX", 4)), &[]),
+            ("Mg", Some(("OBX", 5)), &[]),
+            ("P", Some(("OBX", 6)), &[]),
+        ],
+    )?;
+    assert_eq!(
+        vec!["OBX[1]-16(2)", "OBX[2]-16", "OBX[5]-16", "OBX[6]-16(2)"],
+        places(&found)
+    );
+    let author = |url: &str| found.by_entry.get(url).map(|author| author.name.as_str());
+    assert_eq!(
+        [
+            Some("Omar Observer"),
+            Some("Eva Observer"),
+            Some("Dana Doctor")
+        ],
+        ["first", "second", "third"].map(author)
+    );
+    Ok(())
+}
+
 #[test]
 fn a_second_observer_of_one_report_is_found_and_the_first_is_its_author()
 -> Result<(), Box<dyn Error>> {
     // One number is one person, whatever the name beside it says.
     let again = "OBS-7^Observer^O.^^^^^^NORTHLAB";
-    for (last, another) in [(EVA, Some(4)), (again, None), ("", None)] {
+    for (last, others) in [(EVA, vec!["OBX[4]-16"]), (again, vec![]), ("", vec![])] {
         let found = found(
             "ORU^R01^ORU_R01",
+            "2.5.1",
             &[
                 request("FILLED-1", DANA),
                 result("1111-1", "30000", ""),
@@ -338,7 +408,7 @@ fn a_second_observer_of_one_report_is_found_and_the_first_is_its_author()
                 ("Ca", Some(("OBX", 4)), &[]),
             ],
         )?;
-        assert_eq!(another, found.another, "{last}");
+        assert_eq!(others, places(&found), "{last}");
         let author = found.by_entry.get("report").ok_or("an author")?;
         assert_eq!(
             ("Omar Observer", true),
@@ -453,13 +523,40 @@ async fn two_times_of_one_order_name_the_observer_of_each() -> Result<(), Box<dy
 }
 
 #[tokio::test]
+async fn the_sender_is_told_of_every_observer_that_is_not_taken() -> Result<(), Box<dyn Error>> {
+    let (ack, _) = answered(&[
+        request("FILLED-1", DANA),
+        result("1111-1", "30000", &format!("{OMAR}~{EVA}")),
+        result("2222-2", "30000", EVA),
+        request("FILLED-2", DANA),
+        result("3333-3", "30000", EVA),
+        result("4444-4", "30000", OMAR),
+    ])
+    .await?;
+    let errors = segments(&ack, "ERR");
+    let told: Vec<Option<&str>> = errors.iter().map(|error| error.split('|').nth(2)).collect();
+    assert_eq!(
+        vec![Some("OBX^1^16^2"), Some("OBX^2^16"), Some("OBX^4^16")],
+        told,
+        "{ack}"
+    );
+    for name in ["Omar", "Eva", "OBS-"] {
+        assert!(!ack.contains(name), "no person is named: {ack}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_trial_names_the_second_observer_of_one_report_as_a_loss() -> Result<(), Box<dyn Error>> {
     let (running, source) = started().await?;
-    let message = message(&[
-        request("FILLED-1", DANA),
-        result("1111-1", "30000", OMAR),
-        result("2222-2", "30000", EVA),
-    ]);
+    let message = message(
+        "2.5.1",
+        &[
+            request("FILLED-1", DANA),
+            result("1111-1", "30000", OMAR),
+            result("2222-2", "30000", EVA),
+        ],
+    );
     let found = tried(&running, &source, &message).await?;
     assert!(found.refused.is_none(), "{:?}", found.refused);
     let of_the_observer = found.losses.iter().filter(|loss| loss.at == "OBX[2]-16");

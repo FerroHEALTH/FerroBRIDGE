@@ -172,11 +172,11 @@ pub(super) async fn started() -> Result<(Running, Arc<Source>), Box<dyn Error>> 
     Ok((running, source))
 }
 
-/// An ORU^R01 of `orders`.
-pub(super) fn message(orders: &[String]) -> Vec<u8> {
+/// An ORU^R01 of `orders` in the HL7 `version`.
+pub(super) fn message(version: &str, orders: &[String]) -> Vec<u8> {
     let mut message = vec![
         format!(
-            "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||ORU^R01^ORU_R01|{CONTROL_ID}|P|2.5.1"
+            "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||ORU^R01^ORU_R01|{CONTROL_ID}|P|{version}"
         ),
         String::from(
             "PID|1||synthetic-subject-0001^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M",
@@ -189,8 +189,16 @@ pub(super) fn message(orders: &[String]) -> Vec<u8> {
 /// The answer to an ORU^R01 of `orders`, an `AA`, and the compositions [`stored`]
 /// gives.
 pub(super) async fn answered(orders: &[String]) -> Result<(String, Vec<Value>), Box<dyn Error>> {
+    answered_in("2.5.1", orders).await
+}
+
+/// What [`answered`] gives of a message in the HL7 `version`.
+pub(super) async fn answered_in(
+    version: &str,
+    orders: &[String],
+) -> Result<(String, Vec<Value>), Box<dyn Error>> {
     let (running, _) = started().await?;
-    let ack = running.send(&message(orders)).await?;
+    let ack = running.send(&message(version, orders)).await?;
     assert_eq!(
         vec![format!("MSA|AA|{CONTROL_ID}")],
         segments(&ack, "MSA"),

@@ -212,9 +212,9 @@ impl Unsettled {
 /// What the sender is told of results whose time nobody states.
 pub(super) const UNTIMED: &str = "no time says when these results were measured (OBX-14, OBR-7, SPM-17): they are stored as measured at a time that is not stated";
 
-/// What the sender is told of a result observed by another person than the
-/// author of its report.
-pub(super) const ANOTHER_OBSERVER: &str = "another person is responsible for this result than for the first one of its report (OBX-16): the report is stored under the first, and this name is not stored";
+/// What the sender is told of a responsible observer who is not the author of
+/// the report.
+pub(super) const ANOTHER_OBSERVER: &str = "this responsible observer (OBX-16) is another person than the one the report is stored under: this name is not stored";
 
 /// What one settled message produced, for the log.
 #[derive(Debug, Default)]
@@ -231,9 +231,8 @@ pub struct Tally {
     pub specimen_unkept: Option<&'static str>,
     /// Whether a report has results whose time nobody states.
     pub untimed: bool,
-    /// The first OBX, from one, that names another responsible observer than the
-    /// author of its report.
-    pub another_observer: Option<usize>,
+    /// Each OBX-16 that names another person than the author of its report.
+    pub other_observers: Vec<Location>,
     /// What the message says of a report that stands and the record does not
     /// take in, as its sender is told it.
     pub left_out: Option<String>,

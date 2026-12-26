@@ -6,8 +6,12 @@
 //! A message can hold several orders or reports, each in a group of its own
 //! with its ORC, its OBR and its OBX segments (HL7 v2.5.1 §4.4 and §7.3), and
 //! each can name another doctor. A composition takes its composer from the
-//! group its resource was written from and never from another one. That an
-//! order is found by the group of its ORC or OBR is our own design.
+//! group its resource was written from and never from another one.
+//!
+//! The ORC and the OBR stand side by side (`ORU_R01` to 2.7.1), the OBR in a
+//! group below the ORC (`ORM_O01`, `OML_O21`), or the ORC in one beside the OBR
+//! (`COMMON_ORDER` of `ORU_R01` and `OUL_R22` from 2.8). In each they are one
+//! order. How it is found is our own design.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,6 +29,8 @@ struct Order {
     requests: Vec<usize>,
     /// Its OBX segments.
     results: Vec<usize>,
+    /// Whether it has its ORC.
+    controlled: bool,
     /// Whether it has its OBR.
     requested: bool,
 }
@@ -69,8 +75,9 @@ impl Orders {
 
     /// Reads the segments and groups `items`, which stand in the order `outer`.
     ///
-    /// A group with an ORC or an OBR of its own is an order, but for the group
-    /// that holds the OBR of the ORC around it (`OML_O21`, `OBSERVATION_REQUEST`).
+    /// A group with an ORC or an OBR of its own is an order, unless the order
+    /// around it still lacks what the group holds: the OBR of its ORC (`OML_O21`,
+    /// `OBSERVATION_REQUEST`) or the ORC of its OBR (`ORU_R01`, `COMMON_ORDER`).
     fn enter(&mut self, items: &[Item], outer: Option<usize>) {
         let holds = |id: &str| {
             items
@@ -81,14 +88,16 @@ impl Orders {
         let mut order = outer;
         if controlled || requested {
             let awaiting = outer
-                .filter(|_| !controlled)
                 .and_then(|outer| self.each.get_mut(outer))
-                .filter(|outer| !outer.requested);
+                .filter(|outer| !(controlled && outer.controlled))
+                .filter(|outer| !(requested && outer.requested));
             if let Some(awaiting) = awaiting {
-                awaiting.requested = true;
+                awaiting.controlled |= controlled;
+                awaiting.requested |= requested;
             } else {
                 order = Some(self.each.len());
                 self.each.push(Order {
+                    controlled,
                     requested,
                     ..Order::default()
                 });
@@ -135,12 +144,13 @@ impl Orders {
 /// Who the compositions of a message name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Authors {
-    /// The composer of what the     /// The composer of what the entry with each `fullUrl` becomes. An entry
-    /// whose group names nobody is left out.
+    /// The composer of what the entry with each `fullUrl` becomes. An entry
+    /// whose order names nobody is left out.
     pub by_entry: BTreeMap<String, Composer>,
-    /// The first OBX, from one, whose responsible observer (OBX-16) is another
-    /// person than the author of its report.
-    pub another: Option<usize>,
+    /// Each responsible observer (OBX-16) who is another person than the author
+    /// of the report, in message order: the field, with the repetition when it
+    /// is not the first.
+    pub others: Vec<Location>,
 }
 
 /// Returns who the entries of `bundle` have as their composer.
@@ -164,6 +174,7 @@ pub fn authors(parsed: &Parsed, bundle: &Value, origins: &[Option<Location>]) ->
     let entries = entries.unwrap_or_default();
     let written = written(message, entries, origins);
     let mut found = Authors::default();
+    let mut others = BTreeSet::new();
     for entry in entries {
         let (Some(url), Some(resource)) = (url_of(entry), entry.get("resource")) else {
             continue;
@@ -181,13 +192,18 @@ pub fn authors(parsed: &Parsed, bundle: &Value, origins: &[Option<Location>]) ->
             .filter_map(|place| segments.get(*place))
             .chain(operators.iter().copied())
             .collect();
-        if let Some(composer) = clinician_of(message, &named) {
+        let composer = clinician_of(message, &named);
+        if is_mapped(resource) {
+            others.extend(others_than(composer.as_ref(), segments, &results));
+        }
+        if let Some(composer) = composer {
             found.by_entry.insert(url.to_owned(), composer);
         }
-        if found.another.is_none() && is_mapped(resource) {
-            found.another = another(segments, &results);
-        }
     }
+    found.others = others
+        .into_iter()
+        .map(|(place, repetition)| observer_at(segments, place, repetition))
+        .collect();
     found
 }
 
@@ -247,17 +263,38 @@ fn is_mapped(resource: &Value) -> bool {
         .is_some_and(|profiles| !profiles.is_empty())
 }
 
-/// Returns the first of `results`, by its number among the OBX of `segments`,
-/// whose responsible observer is another person than the first one they name.
-fn another(segments: &[Segment], results: &BTreeSet<usize>) -> Option<usize> {
-    let mut observers = results.iter().filter_map(|place| {
-        let observer = segments.get(*place)?.field(16)?;
-        Some((*place, observer.repetitions().first().and_then(person)?))
-    });
-    let (_, author) = observers.next()?;
-    let (place, _) = observers.find(|(_, observer)| !is_same(&author, observer))?;
-    let before = segments.iter().take(place.saturating_add(1));
-    Some(before.filter(|segment| segment.id() == "OBX").count())
+/// Returns each responsible observer of `results` who is another person than
+/// `author`: the place of the OBX among `segments`, and the repetition of its
+/// OBX-16, from one.
+fn others_than(
+    author: Option<&Composer>,
+    segments: &[Segment],
+    results: &BTreeSet<usize>,
+) -> Vec<(usize, usize)> {
+    let is_another = |observer: &Composer| !author.is_some_and(|author| is_same(author, observer));
+    let mut others = Vec::new();
+    for place in results {
+        let Some(observers) = segments.get(*place).and_then(|result| result.field(16)) else {
+            continue;
+        };
+        for (repetition, observer) in (1_usize..).zip(observers.repetitions()) {
+            if person(observer).as_ref().is_some_and(is_another) {
+                others.push((*place, repetition));
+            }
+        }
+    }
+    others
+}
+
+/// Returns where the `repetition` of OBX-16 of the one of `segments` at `place`
+/// stands, a first one by its field alone.
+fn observer_at(segments: &[Segment], place: usize, repetition: usize) -> Location {
+    let to_here = segments.iter().take(place.saturating_add(1));
+    let sequence = to_here.filter(|segment| segment.id() == "OBX").count();
+    Location {
+        repetition: Some(repetition).filter(|repetition| *repetition > 1),
+        ..Location::segment("OBX", sequence).with_field(16)
+    }
 }
 
 /// Whether two names are of one person: by their numbers when both have one.

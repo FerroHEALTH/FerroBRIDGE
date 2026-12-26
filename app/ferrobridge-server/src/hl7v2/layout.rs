@@ -1,0 +1,34 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Where the ORC and the SPM of an order stand beside its OBR.
+//!
+//! A report by order (`ORU_R01`) has the ORC before the OBR and the specimen
+//! after the results. In a report by specimen or container (`OUL_R22`,
+//! `OUL_R23`) the specimen comes first and its orders follow, and in both of
+//! those and in `OUL_R24` the ORC comes after the OBR (HL7 v2.5.1 §7.3). That
+//! holds for every version the parser has a tree of.
+
+use ferrobridge_hl7v2::parse::Message;
+
+/// How the segments of an order follow each other in a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Layout {
+    /// Whether the ORC of an order stands after its OBR.
+    pub(super) control_follows: bool,
+    /// Whether a specimen stands before the orders made of it.
+    pub(super) specimen_leads: bool,
+}
+
+impl Layout {
+    /// Returns the layout of `message`, by its type and event (MSH-9).
+    pub(super) fn of(message: &Message) -> Self {
+        let event = message
+            .message_type(2)
+            .filter(|_| message.message_type(1) == Some("OUL"));
+        Self {
+            control_follows: matches!(event, Some("R22" | "R23" | "R24")),
+            specimen_leads: matches!(event, Some("R22" | "R23")),
+        }
+    }
+}

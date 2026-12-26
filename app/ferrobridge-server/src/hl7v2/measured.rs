@@ -13,6 +13,7 @@
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Message, Segment};
 
+use crate::hl7v2::layout::Layout;
 use crate::hl7v2::times;
 
 /// How many precisions a time has that states its minute: the year, the month,
@@ -81,7 +82,7 @@ struct Order<'a> {
     request: Option<&'a Segment>,
     /// Each OBX with its place among those of the message, from one.
     results: Vec<(usize, &'a Segment)>,
-    /// Each SPM.
+    /// Each SPM, or the one the order stands below.
     specimens: Vec<&'a Segment>,
 }
 
@@ -89,23 +90,37 @@ struct Order<'a> {
 /// for one nobody states a time of.
 pub(super) fn stated(message: &Message, zones: &Zones<'_>) -> Vec<Option<Stated>> {
     let mut orders: Vec<Order<'_>> = vec![Order::default()];
+    let layout = Layout::of(message);
+    let mut specimen: Option<&Segment> = None;
     let mut sequence = 0_usize;
     for segment in message.segments() {
         // NOTE: HL7 v2.5.1 §9.5.2 has the parts of a document after its header (TXA), and they are no
         // results of the order the document is about.
-        if matches!(segment.id(), "ORC" | "OBR" | "TXA") {
+        let opens = match segment.id() {
+            "OBR" | "TXA" => true,
+            "ORC" => !layout.control_follows,
+            "SPM" => layout.specimen_leads,
+            _ => false,
+        };
+        if opens {
             orders.push(Order::default());
         }
         let Some(order) = orders.last_mut() else {
             continue;
         };
         match segment.id() {
-            "OBR" => order.request = Some(segment),
+            "OBR" => {
+                order.request = Some(segment);
+                order.specimens.extend(specimen);
+            }
             "OBX" => {
                 sequence = sequence.saturating_add(1);
                 order.results.push((sequence, segment));
             }
-            "SPM" => order.specimens.push(segment),
+            "SPM" => {
+                order.specimens.push(segment);
+                specimen = layout.specimen_leads.then_some(segment);
+            }
             _ => {}
         }
     }
@@ -184,5 +199,47 @@ fn settled<'a>(time: &'a Stated, all: &[&'a Stated]) -> &'a Stated {
             .into_iter()
             .find(|other| other.from.len() == time.from.len())
             .unwrap_or(time),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrobridge_hl7v2::decode::Charset;
+    use ferrobridge_hl7v2::map::zone::Zones;
+    use ferrobridge_hl7v2::parse::lex::lex;
+
+    use super::{Source, stated};
+
+    // The ORC of a report by specimen stands between the OBR and its results, and the specimen
+    // before the orders made of it.
+    #[test]
+    fn a_report_by_specimen_has_the_times_of_its_own_order_and_specimen() {
+        let message = [
+            "MSH|^~\\&|LAB|NORTHLAB|||20260925150000+0000||OUL^R22^OUL_R22|1|P|2.5.1",
+            "SPM|1|S-1|||||||||||||||20260925080000+0000",
+            "OBR|1||F-1|A^Panel^L|||20260925090000+0000",
+            "ORC|RE||F-1",
+            "OBX|1|NM|1111-1^One^LN||1|mmol/L|||||F",
+            "OBR|2||F-2|B^Panel^L",
+            "ORC|RE||F-2",
+            "OBX|1|NM|2222-2^Two^LN||2|mmol/L|||||F",
+            "SPM|2|S-2",
+            "OBR|3||F-3|C^Panel^L",
+            "ORC|RE||F-3",
+            "OBX|1|NM|3333-3^Three^LN||3|mmol/L|||||F",
+        ]
+        .join("\r")
+            + "\r";
+        let message = lex(&message, Charset::Ascii)
+            .expect("the message lexes")
+            .message;
+        let sources: Vec<Option<Source>> = stated(&message, &Zones::of(&message, None))
+            .iter()
+            .map(|time| time.as_ref().map(|time| time.source))
+            .collect();
+        assert_eq!(
+            vec![Some(Source::Order), Some(Source::Specimen), None],
+            sources
+        );
     }
 }

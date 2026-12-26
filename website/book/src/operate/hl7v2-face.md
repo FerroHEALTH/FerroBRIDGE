@@ -545,11 +545,13 @@ accepts again; it never stops the bridge.
    group. When its group names nobody, the composer is the operator (EVN-5), or else
    FerroBRIDGE itself, and nobody is its author.
    An ORC belongs to the first OBR after it, so each further OBR names its own ordering
-   provider in OBR-16. A letter (`MDM`) or a visit takes the names of the one order in
+   provider in OBR-16. In a report by specimen (`OUL^R22` to `OUL^R24`) the ORC stands
+   after its OBR and belongs to that one. A letter (`MDM`) or a visit takes the names of the one order in
    its message, and with several orders of none.
    A report has one author: the first responsible observer (OBX-16) among its results.
-   When another result of that report names another person, the `AA` carries an `ERR` of
-   severity `W` at that OBX-16, and the record does not hold that name. Results of
+   For each OBX-16 of that report that names another person, a repetition of the field
+   included, the `AA` carries an `ERR` of severity `W` at that place, and the record
+   does not hold that name. Results of
    another time become a report of their own, with the observer of those results.
    A message carrying a result (an `OBX`) that names nobody in these fields in any
    group is answered `AE`.

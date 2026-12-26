@@ -42,6 +42,7 @@ mod failed;
 pub mod groups;
 pub mod intake;
 mod kept;
+mod layout;
 mod measured;
 pub mod messages;
 pub mod number;

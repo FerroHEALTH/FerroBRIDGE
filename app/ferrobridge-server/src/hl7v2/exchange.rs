@@ -643,7 +643,9 @@ impl Face {
             )
             .await?;
         let responsible = self.edited(&mut checked, inbound.parsed(), mllp)?;
-        tally.another_observer = responsible.authors.another;
+        tally
+            .other_observers
+            .clone_from(&responsible.authors.others);
         let Checked {
             message_type,
             mut bundle,
@@ -930,9 +932,9 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
         let at = Location::segment("OBR", 1).with_field(7);
         errors.push(answer::left_aside(at, answer::UNTIMED));
     }
-    if let Some(sequence) = tally.another_observer.filter(|_| code == Code::Accept) {
-        let at = Location::segment("OBX", sequence).with_field(16);
-        errors.push(answer::left_aside(at, answer::ANOTHER_OBSERVER));
+    if code == Code::Accept {
+        let others = tally.other_observers.iter().cloned();
+        errors.extend(others.map(|at| answer::left_aside(at, answer::ANOTHER_OBSERVER)));
     }
     let left_out = tally.left_out.as_deref();
     if let Some(why) = left_out.filter(|_| code == Code::Accept) {
