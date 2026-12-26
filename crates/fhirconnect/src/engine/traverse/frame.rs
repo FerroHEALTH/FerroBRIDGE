@@ -17,7 +17,6 @@ use crate::engine::traverse::error::EngineError;
 use crate::model::ast::keyword::Direction;
 use crate::resolve::compile::openehr::occurrences;
 use crate::resolve::program::mapping::Mapping;
-use crate::resolve::program::mapping::Method;
 use crate::resolve::program::target::FhirTarget;
 use crate::resolve::program::target::OpenehrTarget;
 use crate::tree::Occurrence;
@@ -85,10 +84,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
             .iter()
             .map(|input| (input.clone(), self.at(mapping, input)))
             .collect();
-        let repeats =
-            mapping.openehr().is_some() && !matches!(*mapping.method(), Method::Reference { .. });
         self.arrivals
-            .share(mapping.name(), entries, (place(mapping, binding), repeats));
+            .share(mapping.name(), entries, place(mapping, binding));
     }
 
     /// Says that `mapping` makes one value of `inputs` at `binding`.
@@ -98,7 +95,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     }
 
     /// Takes out each value of one entry of a list that would stand beside a
-    /// value of another in a place the entries share.
+    /// value of another, wherever the two stand.
     ///
     /// # Errors
     ///
@@ -107,7 +104,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     pub(super) fn settle(&mut self) -> Result<(), EngineError> {
         let mut stored = Vec::with_capacity(self.written.len());
         for written in &self.written {
-            let axes = if self.arrivals.is_below(&written.positions, &written.from) {
+            let axes = if self.arrivals.is_shared(&written.from) {
                 self.index
                     .node_by_flat_id(&written.flat_id)
                     .and_then(|node| occurrences(self.index, node))

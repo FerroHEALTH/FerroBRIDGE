@@ -9,9 +9,15 @@
 //! never stands beside a value of the last one: "1 tablet, oral" and "apply at
 //! night" are not "apply at night, oral". The values that say less than the last
 //! entry does are taken out and named as displaced, for a caller that stores the
-//! composition to refuse it. An instance of a repeating node below the place,
-//! such as a route, counts as well: it does not say which entry gave it. No
-//! specification governs the record: our own design.
+//! composition to refuse it.
+//!
+//! One rule covers every list. All the values of its entries are compared,
+//! wherever they stand: a study writes its start into the event and its
+//! identifier into the protocol. An instance of a repeating node that one entry
+//! gave alone counts as one, such as a route, and it does not say which entry
+//! gave it. So the entries stay apart only where each gave instances of one
+//! repeating node and nothing beside them, such as the panels of a report, each
+//! an event. No specification governs the record: our own design.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -35,12 +41,6 @@ pub(super) struct Shared {
     pub(super) paths: Vec<At>,
     /// The place they are written into.
     pub(super) place: Place,
-    /// Whether the repeating nodes below the place are part of it.
-    ///
-    /// They are not where each entry is a resource of its own, such as the
-    /// panels of a report, or where the mapping names no node: each instance is
-    /// then a place of its own.
-    pub(super) repeats: bool,
 }
 
 /// A place that several entries of a list would have to share.
@@ -59,16 +59,29 @@ pub(super) struct Split {
 pub(super) struct Stored<'run> {
     /// The instance of each repeating node down to the value.
     pub(super) positions: &'run [RmPosition],
-    /// Those repeating nodes, outermost first, named for a value below a shared
-    /// place alone.
+    /// Those repeating nodes, outermost first, named for a value of a list whose
+    /// entries share a place alone.
     pub(super) axes: Vec<FlatId>,
     /// The elements it came from.
     pub(super) from: &'run [usize],
 }
 
-/// The entries that gave one instance of a repeating node below a shared place.
+/// The instance of each repeating node down to a value, outermost first.
+type Chain<'run> = Vec<(Option<&'run str>, RmPosition)>;
+
+/// What the entries of a list gave.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Given {
+    /// Each value outside an instance of one entry alone, by its index, with the
+    /// entries that gave it.
+    pub(super) loose: Vec<(usize, BTreeSet<usize>)>,
+    /// Each instance of a repeating node that one entry gave alone.
+    pub(super) instances: Vec<Instance>,
+}
+
+/// The entries that gave one instance of a repeating node.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Below {
+pub(super) struct Instance {
     /// The repeating node.
     axis: Option<FlatId>,
     /// The entries, those that gave an equal instance included.
@@ -158,22 +171,22 @@ impl Shared {
     /// while a value is not of all of them, or an instance of a repeating node
     /// stands beside a value of another entry.
     ///
-    /// `held` names the entries that gave each value of the place itself, and
-    /// `below` those of each instance of a repeating node below it. Instances of
-    /// one node alone are a list, and mix nothing.
+    /// `held` names the entries that gave each value outside an instance of one
+    /// entry alone, and `instances` those of each such instance. Instances of one
+    /// node alone are a list, and mix nothing.
     pub(super) fn splits(
         &self,
         joined: &[Joined],
         held: &[BTreeSet<usize>],
-        below: &[Below],
+        instances: &[Instance],
     ) -> bool {
         let all: Vec<BTreeSet<usize>> = held
             .iter()
-            .chain(below.iter().map(|instance| &instance.entries))
+            .chain(instances.iter().map(|instance| &instance.entries))
             .cloned()
             .collect();
-        let mixed = below.first().is_some_and(|first| {
-            !held.is_empty() || below.iter().any(|other| other.axis != first.axis)
+        let mixed = instances.first().is_some_and(|first| {
+            !held.is_empty() || instances.iter().any(|other| other.axis != first.axis)
         });
         (mixed && alone(&all).is_some())
             || joined
@@ -183,57 +196,90 @@ impl Shared {
     }
 }
 
-/// Returns the instances of the repeating nodes below `place` that `written`
-/// holds, with the entries that gave each, `entries` naming those of the
-/// elements a value came from.
+/// Returns what the entries of a list gave in `written`, wherever it stands.
+///
+/// `entries` names the entries that gave the value at an index of `written`,
+/// none for a value of something else. An instance of a repeating node is of one
+/// entry alone when one entry gave everything the list gave in it, so the event
+/// two studies both write into is none, while each panel's own event is one.
 ///
 /// Two entries that agree give two equal instances, each of which is then of
 /// both. `same` says whether two of `written` hold one value at one node.
-pub(super) fn below(
-    place: &Place,
+pub(super) fn given(
     written: &[Stored<'_>],
-    entries: &dyn Fn(&[usize]) -> BTreeSet<usize>,
+    entries: &dyn Fn(usize) -> BTreeSet<usize>,
     same: &dyn Fn(usize, usize) -> bool,
-) -> Vec<Below> {
-    let depth = place.positions.len();
-    let mut instances: BTreeMap<_, (Vec<usize>, BTreeSet<usize>)> = BTreeMap::new();
-    for (index, value) in written.iter().enumerate() {
-        let Some(&[at, ..]) = value.positions.strip_prefix(place.positions.as_slice()) else {
-            continue;
-        };
-        let given = entries(value.from);
-        if given.is_empty() {
-            continue;
+) -> Given {
+    let values: Vec<(usize, Chain<'_>, BTreeSet<usize>)> = written
+        .iter()
+        .enumerate()
+        .map(|(index, value)| (index, chain(value), entries(index)))
+        .filter(|(_, _, of)| !of.is_empty())
+        .collect();
+    let mut common: BTreeMap<Chain<'_>, BTreeSet<usize>> = BTreeMap::new();
+    for (_, chain, of) in &values {
+        for instance in prefixes(chain) {
+            common
+                .entry(instance.to_vec())
+                .and_modify(|held| held.retain(|entry| of.contains(entry)))
+                .or_insert_with(|| of.clone());
         }
-        let axis = value.axes.get(depth).map(FlatId::as_str);
-        let (values, of) = instances.entry((axis, at.get())).or_default();
-        values.push(index);
-        of.extend(given);
     }
-    let inner = |index: usize| {
-        written
-            .get(index)
-            .and_then(|value| value.positions.get(depth.saturating_add(1)..))
-    };
-    let equal = |one: &[usize], other: &[usize]| {
+    let mut loose = Vec::new();
+    let mut inside: BTreeMap<Chain<'_>, Vec<(usize, Chain<'_>)>> = BTreeMap::new();
+    for (index, chain, of) in &values {
+        let own = prefixes(chain)
+            .find(|&instance| common.get(instance).is_some_and(|held| !held.is_empty()));
+        if let Some(instance) = own {
+            let rest = chain.get(instance.len()..).unwrap_or_default();
+            inside
+                .entry(instance.to_vec())
+                .or_default()
+                .push((*index, rest.to_vec()));
+        } else {
+            loose.push((*index, of.clone()));
+        }
+    }
+    let axis = |instance: &Chain<'_>| instance.last().and_then(|&(axis, _)| axis.map(FlatId::new));
+    let equal = |one: &[(usize, Chain<'_>)], other: &[(usize, Chain<'_>)]| {
         one.len() == other.len()
-            && one.iter().all(|&value| {
+            && one.iter().all(|&(value, ref rest)| {
                 other
                     .iter()
-                    .any(|&held| same(value, held) && inner(value) == inner(held))
+                    .any(|&(held, ref place)| same(value, held) && rest == place)
             })
     };
-    instances
+    let instances = inside
         .iter()
-        .map(|(&(axis, _), (values, _))| Below {
-            axis: axis.map(FlatId::new),
-            entries: instances
+        .map(|(instance, values)| Instance {
+            axis: axis(instance),
+            entries: inside
                 .iter()
-                .filter(|&(&(other, _), (held, _))| other == axis && equal(values, held))
-                .flat_map(|(_, (_, of))| of.iter().copied())
+                .filter(|&(other, held)| axis(other) == axis(instance) && equal(values, held))
+                .filter_map(|(other, _)| common.get(other))
+                .flatten()
+                .copied()
                 .collect(),
         })
+        .collect();
+    Given { loose, instances }
+}
+
+/// Returns the instance of each repeating node down to `value`.
+fn chain<'run>(value: &'run Stored<'_>) -> Chain<'run> {
+    value
+        .positions
+        .iter()
+        .enumerate()
+        .map(|(depth, &at)| (value.axes.get(depth).map(FlatId::as_str), at))
         .collect()
+}
+
+/// Returns each instance `chain` passes through, the outermost first.
+fn prefixes<'a, 'run>(
+    chain: &'a [(Option<&'run str>, RmPosition)],
+) -> impl Iterator<Item = &'a [(Option<&'run str>, RmPosition)]> {
+    (1..=chain.len()).filter_map(|depth| chain.get(..depth))
 }
 
 /// Returns the entry whose values alone may stay, `None` when nothing has to
@@ -257,8 +303,8 @@ pub(super) fn alone(held: &[BTreeSet<usize>]) -> Option<usize> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::Below;
     use super::FlatId;
+    use super::Instance;
     use super::Joined;
     use super::Place;
     use super::Shared;
@@ -293,13 +339,12 @@ mod tests {
                 (None, String::from("MedicationStatement.dosage[1]")),
             ],
             place: place("/description[at0002]"),
-            repeats: true,
         }
     }
 
     /// An instance of the repeating node `axis` that `entries` gave.
-    fn instance(axis: &str, entries: &[usize]) -> Below {
-        Below {
+    fn instance(axis: &str, entries: &[usize]) -> Instance {
+        Instance {
             axis: Some(FlatId::new(axis)),
             entries: entries.iter().copied().collect(),
         }

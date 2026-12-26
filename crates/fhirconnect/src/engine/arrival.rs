@@ -22,7 +22,7 @@ use crate::engine::shared::Split;
 use crate::engine::shared::Step;
 use crate::engine::shared::Stored;
 use crate::engine::shared::alone;
-use crate::engine::shared::below;
+use crate::engine::shared::given;
 use crate::tree::Occurrence;
 
 /// One FHIR element that a written value of the composition came from.
@@ -115,15 +115,7 @@ impl Arrivals {
 
     /// Says that the mapping `name` writes each of `entries`, an occurrence of
     /// its input with where it stands in FHIR, into the one `place`.
-    ///
-    /// `repeats` says whether that place includes the repeating nodes below it
-    /// ([`Shared::repeats`]).
-    pub(super) fn share(
-        &mut self,
-        name: &str,
-        entries: Vec<(Occurrence, At)>,
-        (place, repeats): (Place, bool),
-    ) {
+    pub(super) fn share(&mut self, name: &str, entries: Vec<(Occurrence, At)>, place: Place) {
         let (occurrences, paths): (Vec<Occurrence>, Vec<At>) = entries.into_iter().unzip();
         self.shared.push(Shared {
             outer: self.steps.clone(),
@@ -133,7 +125,6 @@ impl Arrivals {
                 .collect(),
             paths,
             place,
-            repeats,
         });
     }
 
@@ -150,21 +141,18 @@ impl Arrivals {
             .collect()
     }
 
-    /// Whether a value at `positions` that the elements `from` gave stands in a
-    /// repeating node below a place several entries share.
-    pub(super) fn is_below(&self, positions: &[RmPosition], from: &[usize]) -> bool {
-        self.shared.iter().any(|shared| {
-            shared.repeats
-                && positions.len() > shared.place.positions.len()
-                && positions.starts_with(&shared.place.positions)
-                && !self.entries(shared, from).is_empty()
-        })
+    /// Whether an entry of a list whose entries share a place gave one of the
+    /// elements `from`.
+    pub(super) fn is_shared(&self, from: &[usize]) -> bool {
+        self.shared
+            .iter()
+            .any(|shared| !self.entries(shared, from).is_empty())
     }
 
     /// Returns which of `written` have to go so that no place several entries
-    /// share holds a value of one beside a value of another. The elements of
-    /// those are displaced ([`Self::held`]). `same` says whether two of
-    /// `written`, by their index, hold one value at one node.
+    /// share leaves a value of one beside a value of another, wherever the two
+    /// stand. The elements of those are displaced ([`Self::held`]). `same` says
+    /// whether two of `written`, by their index, hold one value at one node.
     ///
     /// # Errors
     ///
@@ -180,24 +168,15 @@ impl Arrivals {
         let mut gone = BTreeSet::new();
         let mut overtaken = Vec::new();
         for shared in self.shared.iter().rev() {
-            let (mut at, mut held) = (Vec::new(), Vec::new());
-            for (index, value) in written.iter().enumerate() {
-                if gone.contains(&index) || value.positions != shared.place.positions {
-                    continue;
-                }
-                let entries = self.entries(shared, value.from);
-                if !entries.is_empty() {
-                    at.push(index);
-                    held.push(entries);
-                }
-            }
-            let below = if shared.repeats {
-                let entries = |from: &[usize]| self.entries(shared, from);
-                below(&shared.place, written, &entries, same)
-            } else {
-                Vec::new()
+            let entries = |index: usize| {
+                written
+                    .get(index)
+                    .filter(|_| !gone.contains(&index))
+                    .map_or_default(|value| self.entries(shared, value.from))
             };
-            if shared.splits(&self.joined, &held, &below) {
+            let given = given(written, &entries, same);
+            let (at, held): (Vec<usize>, Vec<BTreeSet<usize>>) = given.loose.into_iter().unzip();
+            if shared.splits(&self.joined, &held, &given.instances) {
                 return Err(shared.split());
             }
             let Some(stays) = alone(&held) else {
@@ -500,17 +479,17 @@ mod tests {
         }
     }
 
-    /// Writes two entries of one list, each a text and an instance of a
-    /// repeating node, into the place both share, and settles them.
-    /// `repeats` says whether the repeating node is part of the place.
-    fn with_instances(repeats: bool) -> Result<usize, super::Split> {
+    /// Writes two entries of one list, each a time and a value in an instance of
+    /// a repeating node, and settles them. `times` says where the time of each
+    /// stands that is stored, `None` for one that is not.
+    fn with_instances(times: [Option<&[RmPosition]>; 2]) -> Result<usize, super::Split> {
         let entry = |index: usize| Occurrence::new(vec![index]);
         let mut arrivals = Arrivals::default();
         let at = |index: usize| (None, format!("DiagnosticReport.result[{index}]"));
         arrivals.share(
             "entries",
             vec![(entry(0), at(0)), (entry(1), at(1))],
-            (Place::default(), repeats),
+            Place::default(),
         );
         let mut from = Vec::new();
         for index in [0, 1] {
@@ -528,13 +507,11 @@ mod tests {
             }
             arrivals.leave();
         }
-        // Only the second entry's time stays at the place itself.
         let (first, second) = ([RmPosition::first()], [second_instance()]);
-        let written = [
-            at_place(&first, &from[1]),
-            at_place(&[], &from[2]),
-            at_place(&second, &from[3]),
-        ];
+        let mut written = vec![at_place(&first, &from[1]), at_place(&second, &from[3])];
+        for (time, from) in times.iter().zip([&from[0], &from[2]]) {
+            written.extend(time.map(|positions| at_place(positions, from)));
+        }
         arrivals
             .settle(&written, &|_, _| false)
             .map(|gone| gone.len())
@@ -547,17 +524,29 @@ mod tests {
 
     #[test]
     fn an_instance_of_one_entry_beside_a_value_of_another_is_refused() {
-        let split = with_instances(true).expect_err("the first value is of another entry");
-        assert_eq!(
-            split.elements,
-            "DiagnosticReport.result[0] and DiagnosticReport.result[1]"
-        );
+        let place: &[RmPosition] = &[];
+        for times in [[None, Some(place)], [Some(place), None]] {
+            let split = with_instances(times).expect_err("a time stands beside another's value");
+            assert_eq!(
+                split.elements,
+                "DiagnosticReport.result[0] and DiagnosticReport.result[1]"
+            );
+        }
     }
 
     #[test]
     fn several_resources_keep_their_own_instances() {
-        // The panels of a report: each member is an analyte of its own.
-        assert_eq!(with_instances(false), Ok(0));
+        // The panels of a report: each is an event with its own time.
+        let (first, second) = ([RmPosition::first()], [second_instance()]);
+        assert_eq!(with_instances([Some(&first), Some(&second)]), Ok(0));
+        assert_eq!(with_instances([None, None]), Ok(0));
+    }
+
+    #[test]
+    fn a_time_in_the_instance_of_another_entry_is_refused() {
+        // Two studies that write into one event: it is of neither alone.
+        let first = [RmPosition::first()];
+        assert!(with_instances([None, Some(&first)]).is_err());
     }
 
     /// Writes `values`, each the entry of the list that gives it, by a mapping
@@ -570,7 +559,7 @@ mod tests {
         arrivals.share(
             "dosage",
             vec![(entry(0), at(0)), (entry(1), at(1))],
-            (Place::default(), true),
+            Place::default(),
         );
         let mut written = Vec::new();
         for &(index, member) in values {
