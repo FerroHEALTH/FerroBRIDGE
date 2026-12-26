@@ -2,11 +2,15 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM EVALUATION.device_summary.v0 to the
 # HL7 Europe Patient Summary 1.0.0-ballot deviceUseStatement-eu-eps profile,
-# the draft EEHRxF Annex X data groups EHDSDeviceUse and EHDSDevice: the
-# status, the device details' start and end dates as the timing period, the
-# body site, the description and the device-eu-eps Device of the device
-# type. A current device is active and a previous one completed, both ways
-# (no specification governs the pairing: our own design).
+# the draft EEHRxF Annex X data groups EHDSDeviceUse and EHDSDevice. The
+# archetype holds one device type and the details of each device of it, so
+# each device is a statement of its own: its status, its start and end dates
+# as the timing period, its body site, the description of the use and the
+# device-eu-eps Device with its type, name and description. A current device
+# is active and a previous one completed, both ways, and a device with an end
+# date is completed (no specification governs the pairing: our own design).
+# A type the patient never had is no device in use, so the preprocessor
+# admits none.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -19,6 +23,20 @@ spec:
     archetype: openEHR-EHR-EVALUATION.device_summary.v0
   fhirConfig:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/DeviceUseStatement
+
+preprocessor:
+  openehrCondition:
+    targetRoot: "$archetype"
+    targetAttribute: "data[at0001]/items[at0002]/defining_code/code_string"
+    operator: "not of"
+    criteria: "at0003"
+  hierarchy:
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/data[at0001]/items[at0022]"
+    split:
+      fhir:
+        create: "resource"
 
 mappings:
   - name: "metaURL"
@@ -79,20 +97,139 @@ mappings:
           operator: "one of"
           criteria: "at0005"
 
-  - name: "timingStart"
+  # NOTE: FHIR R4 extension-data-absent-reason.html: device-statement-status has no code for "not known", so
+  # a device the record gives no status and no end date says that its status is unknown.
+  - name: "statusUnknown"
+    unidirectional: "openEHR->fhir"
     with:
-      fhir: "$resource.timing.as(Period).start"
-      openehr: "$archetype/data[at0001]/items[at0022]/items[at0008]"
+      fhir: "$resource.status.extension"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttributes:
+        - "data[at0001]/items[at0002]/defining_code/code_string"
+        - "data[at0001]/items[at0022]/items[at0009]"
+      operator: "empty"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "url"
+            value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+          - path: "valueCode"
+            value: "unknown"
 
-  - name: "timingEnd"
+  # NOTE: FHIR R4 extension-data-absent-reason.html: deviceUseStatement-eu-eps requires timing[x], so a
+  # device the record holds no date of writes the period `unknown` and is not left out.
+  - name: "timingUnknown"
+    unidirectional: "openEHR->fhir"
     with:
-      fhir: "$resource.timing.as(Period).end"
-      openehr: "$archetype/data[at0001]/items[at0022]/items[at0009]"
+      fhir: "$resource.timing.as(Period).extension"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttributes:
+        - "data[at0001]/items[at0022]/items[at0008]"
+        - "data[at0001]/items[at0022]/items[at0009]"
+      operator: "empty"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "url"
+            value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+          - path: "valueCode"
+            value: "unknown"
 
-  - name: "bodySite"
+  # The device details repeat (0..*), one per device, so one mapping holds them and every element of the
+  # device runs below it, in the one device the statement is about.
+  - name: "details"
     with:
-      fhir: "$resource.bodySite"
-      openehr: "$archetype/data[at0001]/items[at0022]/items[at0012]"
+      fhir: "$resource"
+      openehr: "$archetype/data[at0001]/items[at0022]"
+    followedBy:
+      mappings:
+        # The archetype gives its status to the device type and the dates to the device: one hip removed
+        # and one still there are one current type. R4 `completed`: "The device is no longer being used".
+        - name: "removed"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "$resource"
+            openehr: "$openehrRoot"
+          openehrCondition:
+            targetRoot: "$openehrRoot"
+            targetAttribute: "items[at0009]"
+            operator: "not empty"
+          manual:
+            - name: "completed"
+              fhir:
+                - path: "status"
+                  value: "completed"
+
+        - name: "timingStart"
+          with:
+            fhir: "$resource.timing.as(Period).start"
+            openehr: "items[at0008]"
+
+        - name: "timingEnd"
+          with:
+            fhir: "$resource.timing.as(Period).end"
+            openehr: "items[at0009]"
+
+        - name: "bodySite"
+          with:
+            fhir: "$resource.bodySite"
+            openehr: "items[at0012]"
+
+        - name: "device"
+          with:
+            fhir: "$resource.device"
+            openehr: "$reference"
+          reference:
+            resourceType: "Device"
+            mappings:
+              - name: "deviceProfile"
+                unidirectional: "openEHR->fhir"
+                with:
+                  fhir: "meta"
+                manual:
+                  - name: "profileUrl"
+                    fhir:
+                      - path: "profile"
+                        value: "http://hl7.eu/fhir/eps/StructureDefinition/device-eu-eps"
+
+              - name: "deviceType"
+                with:
+                  fhir: "type"
+                  openehr: "../items[at0020]"
+
+              - name: "deviceName"
+                with:
+                  fhir: "deviceName"
+                  openehr: "$openehrRoot"
+                openehrCondition:
+                  targetRoot: "$openehrRoot"
+                  targetAttribute: "items[at0007]"
+                  operator: "not empty"
+                followedBy:
+                  mappings:
+                    - name: "name"
+                      with:
+                        fhir: "name"
+                        openehr: "items[at0007]"
+                    # The archetype does not say whose name it is, which R4 device-nametype asks.
+                    - name: "type"
+                      unidirectional: "openEHR->fhir"
+                      with:
+                        fhir: "$fhirRoot"
+                      manual:
+                        - name: "other"
+                          fhir:
+                            - path: "type"
+                              value: "other"
+
+              - name: "deviceNote"
+                with:
+                  fhir: "note.text"
+                  openehr: "items[at0014]"
 
   - name: "comment"
     with:
@@ -100,10 +237,16 @@ mappings:
       openehr: "$archetype/data[at0001]/items[at0015]"
     mappingCode: "joinedTexts"
 
+  # A summary with no device details still tells of the type.
   - name: "device"
+    unidirectional: "openEHR->fhir"
     with:
       fhir: "$resource.device"
       openehr: "$reference"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0022]"
+      operator: "empty"
     reference:
       resourceType: "Device"
       mappings:

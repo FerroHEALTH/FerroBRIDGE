@@ -406,11 +406,13 @@ fn written(
         let section = Section::new(slot, vec![String::from(NOT_SUPPLIED)]);
         return Some(emptied(form, section, Empty::NotSupplied));
     }
+    // A statement about one type, such as a device the patient never had, says nothing of the others.
+    let of_all = said.exclusions.iter().any(|held| held.is_of_all());
     let mut filled = filled.unwrap_or_default();
     let beside = filled.paragraphs();
     let (opening, empty) = if !filled.entries.is_empty() {
         (Some(RECORDED), None)
-    } else if !named.is_empty() {
+    } else if !named.is_empty() || (!stated.is_empty() && !of_all) {
         (Some(NOTHING_LISTED), Some(Empty::NotListed))
     } else if stated.is_empty() {
         (Some(NOTHING_RECORDED), Some(Empty::NotRecorded))

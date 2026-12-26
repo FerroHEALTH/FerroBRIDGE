@@ -24,6 +24,7 @@
 )]
 
 mod same;
+mod stated;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -187,6 +188,9 @@ pub enum Why {
     /// Its subject is another person than the patient (RM Release-1.1.0
     /// `ENTRY.subject`), such as a relative.
     OtherSubject,
+    /// It is a procedure that is planned, requested, scheduled or postponed,
+    /// so it is none the patient underwent.
+    Planned,
     /// It is a problem the record marks as refuted, so it is none of the
     /// patient's.
     Refuted,
@@ -204,7 +208,7 @@ pub struct Unplaced {
 }
 
 /// A statement of the record that the patient has none of what a section
-/// lists.
+/// lists, or none of one type of it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Exclusion {
     /// The slice of the section it is about.
@@ -213,6 +217,8 @@ pub struct Exclusion {
     text: String,
     /// The composition that holds it.
     origin: Origin,
+    /// Whether it is about everything the section lists.
+    whole: bool,
 }
 
 impl fmt::Debug for Exclusion {
@@ -224,6 +230,13 @@ impl fmt::Debug for Exclusion {
 }
 
 impl Exclusion {
+    /// Whether the statement says that the patient has nothing at all of what
+    /// the section lists, and not only that one type is missing.
+    #[must_use]
+    pub const fn is_of_all(&self) -> bool {
+        self.whole
+    }
+
     /// The narrative line that quotes the statement with its source.
     #[must_use]
     pub fn line(&self) -> String {
@@ -429,6 +442,17 @@ fn elsewhere<'a>(
         name(&sections, Why::OtherSubject);
     } else if !mapped {
         name(&sections, Why::Unmapped);
+    } else if stated::is_planned(entry) {
+        name(&sections, Why::Planned);
+    } else if let Some(text) = stated::never_had(entry) {
+        gathered
+            .exclusions
+            .extend(sections.iter().map(|home| Exclusion {
+                slice: home.slice,
+                text: text.clone(),
+                origin: Origin::of(composition),
+                whole: false,
+            }));
     } else if is_refuted(entry) {
         name(&sections, Why::Refuted);
     } else if let [home] = *sections.as_slice() {
@@ -483,6 +507,13 @@ pub fn lines(unplaced: &[Unplaced]) -> Vec<String> {
             counted(others, "entry is", "entries are")
         ));
     }
+    let planned = count(&[Why::Planned]);
+    if planned > 0 {
+        lines.push(format!(
+            "{} in the record as planned and not as performed, and not in this summary.",
+            counted(planned, "procedure is", "procedures are")
+        ));
+    }
     let refuted = count(&[Why::Refuted]);
     if refuted > 0 {
         lines.push(format!(
@@ -525,6 +556,8 @@ fn mapped_in_place(composition: &Value, home: Option<&'static Home>, entry: &Val
     };
     home.archetypes.iter().any(|held| exact(held, archetype))
         && is_about_patient(entry)
+        && !stated::is_planned(entry)
+        && stated::never_had(entry).is_none()
         && !is_refuted(entry)
         && items(composition, "content").any(|section| {
             home_of(section) == Some(home)
@@ -705,6 +738,7 @@ fn excluded(composition: &Value, entry: &Value, archetype: &str, gathered: &mut 
                 slice: home.slice,
                 text: text.to_owned(),
                 origin: Origin::of(&Stated::of(composition)),
+                whole: true,
             });
             continue;
         }

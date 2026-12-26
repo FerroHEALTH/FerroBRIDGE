@@ -275,3 +275,43 @@ async fn a_problem_held_twice_with_no_proof_shows_both_sources() -> Result<(), B
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn a_device_type_never_had_is_quoted_and_is_no_statement_of_no_devices()
+-> Result<(), Box<dyn Error>> {
+    const DEVICE: &str = "openEHR-EHR-EVALUATION.device_summary.v0";
+    let mut never = entry(ALLERGY)?;
+    never["archetype_node_id"] = DEVICE.into();
+    never["archetype_details"]["archetype_id"]["value"] = DEVICE.into();
+    never["data"]["items"] = serde_json::json!([
+        {
+            "_type": "ELEMENT",
+            "name": { "_type": "DV_TEXT", "value": "Device type" },
+            "archetype_node_id": "at0020",
+            "value": { "_type": "DV_TEXT", "value": "Cardiac pacemaker" }
+        },
+        {
+            "_type": "ELEMENT",
+            "name": { "_type": "DV_TEXT", "value": "Status" },
+            "archetype_node_id": "at0002",
+            "value": { "_type": "DV_CODED_TEXT", "value": "Never",
+                "defining_code": { "_type": "CODE_PHRASE",
+                    "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "local" },
+                    "code_string": "at0003" } }
+        }
+    ]);
+    let Some(body) = summary_of(&[consultation(&[never])?], "").await? else {
+        return Ok(());
+    };
+    let held = section(&body, "46264-8").ok_or("the devices")?;
+    assert_eq!(
+        held["emptyReason"]["coding"][0]["code"], "unavailable",
+        "no pacemaker is not no device: {held}"
+    );
+    let narrative = narrative(&body, "46264-8")?;
+    assert!(
+        narrative.contains("Cardiac pacemaker: Never"),
+        "{narrative}"
+    );
+    Ok(())
+}

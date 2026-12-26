@@ -30,6 +30,8 @@ use crate::engine::kept::told;
 use crate::engine::origin::Origin;
 use crate::engine::origin::SourceItem;
 use crate::engine::outcome::Location;
+use crate::engine::outcome::Loss;
+use crate::engine::outcome::SkipReason;
 use crate::engine::outcome::Warning;
 use crate::engine::seam::BundleReferences;
 use crate::engine::seam::Seams;
@@ -259,7 +261,8 @@ pub fn to_fhir_with_warnings<T: Table + ?Sized>(
     }
     refuse_duplicates(&targets)?;
     for (_, _, outcome) in &occurrences {
-        warnings.extend_from_slice(outcome.warnings());
+        let told = outcome.warnings().iter().filter(|loss| !runs_inward(loss));
+        warnings.extend(told.cloned());
     }
     let source = match composition_uid(&composition) {
         Some(uid) => CompositionSource::new(template.as_str()).with_uid(uid),
@@ -287,6 +290,21 @@ pub fn to_fhir_with_warnings<T: Table + ?Sized>(
         reads: Vec::new(),
         displaced: Vec::new(),
     })
+}
+
+/// Returns whether `warning` says only that a mapping runs into openEHR alone.
+///
+/// Such a mapping loses nothing on the way out, so a reader is not told of it: an
+/// element of the composition no other mapping reads is declared as
+/// [`Loss::Unread`]. No specification governs this: our own design.
+const fn runs_inward(warning: &Warning) -> bool {
+    matches!(
+        *warning.loss(),
+        Loss::Skipped {
+            reason: SkipReason::Unidirectional,
+            ..
+        }
+    )
 }
 
 /// Refuses an answer in which two resources take one `<type>/<id>`.
