@@ -190,6 +190,14 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
                 );
             }
         }
+        for (flat_id, positions, attribute) in &self.entry_times {
+            let entry = self.index.node_by_flat_id(flat_id).map_err(refuse)?;
+            let entry = self
+                .index
+                .entry_pointer(&built, entry, positions)
+                .map_err(refuse)?;
+            stated.extend(entry.map(|entry| format!("{entry}/{attribute}")));
+        }
         let filled = built.unstated_times(&stated);
         if filled.is_empty() {
             return Ok(built);

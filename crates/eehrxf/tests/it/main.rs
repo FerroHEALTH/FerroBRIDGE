@@ -127,7 +127,7 @@ mod mappings;
 mod medication;
 #[cfg(test)]
 #[cfg(all(
-    feature = "fhir-r4",
+    feature = "openehr",
     any(feature = "laboratory", feature = "imaging", feature = "discharge")
 ))]
 mod metadata;

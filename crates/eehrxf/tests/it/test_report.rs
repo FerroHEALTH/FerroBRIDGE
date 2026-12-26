@@ -51,6 +51,7 @@ use fhirconnect::engine::traverse::defaults::Defaults;
 use fhirconnect::operations::run::Settings;
 use openehr_adl::artefact::ArchetypeRepository;
 use openehr_adl::parse::Dialect;
+use openehr_mapping_core::composition::filled::Stated;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::paths::AqlPath;
 use openehr_mapping_core::template::TemplateSource;
@@ -266,7 +267,7 @@ fn document_of(
         ..CodeableConcept::default()
     };
     document.with_metadata(DocumentMetadata::from_composition(
-        &source,
+        &Stated::of(&source),
         category,
         Some(Category::Laboratory),
     )?);

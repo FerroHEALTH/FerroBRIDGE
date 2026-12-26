@@ -12,11 +12,13 @@
 //! is the value. An `EVENT_CONTEXT` is no `LOCATABLE` and has no audit, so
 //! [`START`] is named in the one of the composition. Each node carries its own
 //! record, so it stays true when the entry is cut out, replaced or moved. A
-//! reader asks for [`CanonicalComposition::stated`] and finds no filled time in
-//! it. No specification governs the record of a filled time: our own design.
+//! reader asks for the [`Stated`] of a composition, the one door to a time in
+//! it, and finds no filled time there. No specification governs the record of a
+//! filled time: our own design.
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
+use std::fmt;
 
 use serde_json::Map;
 use serde_json::Value;
@@ -72,16 +74,89 @@ impl MandatoryTime {
         }
     }
 
+    /// Returns the value of the time in `composition`.
+    fn value<'a>(&self, composition: &'a Value) -> Option<&'a str> {
+        composition
+            .pointer(&format!("{}/value", self.pointer()))
+            .and_then(Value::as_str)
+    }
+
     /// Returns whether `composition` names the time as filled.
     fn is_filled(&self, composition: &Value) -> bool {
         let (node, name) = self.record();
-        let value = composition
-            .pointer(&format!("{}/value", self.pointer()))
-            .and_then(Value::as_str);
         composition
             .pointer(&format!("{node}/{AUDIT}"))
-            .zip(value)
+            .zip(self.value(composition))
             .is_some_and(|(audit, value)| names_filled(audit, &name, value))
+    }
+}
+
+/// Returns the times of `composition` that nobody stated.
+///
+/// A build gives every time it fills one value, the reading of its clock. A
+/// record of FerroBRIDGE 0.0.43 or earlier names its filled start alone, so a
+/// time equal to that start was filled with it: a stated one is not equal to a
+/// clock reading to the fraction of a second.
+fn filled(composition: &Value) -> Vec<MandatoryTime> {
+    let mut times = times(composition);
+    let start = times
+        .iter()
+        .find(|time| time.path == START && time.is_filled(composition))
+        .and_then(|time| time.value(composition));
+    times.retain(|time| {
+        time.is_filled(composition) || (start.is_some() && time.value(composition) == start)
+    });
+    times
+}
+
+/// A composition as a reader may take a time from it: without the times that
+/// nobody stated.
+///
+/// Every reader of a stored composition that shows, compares or loads a time
+/// goes through it, so a function that reads one takes a [`Stated`].
+#[derive(Clone, PartialEq, Eq)]
+pub struct Stated<'a>(Cow<'a, Value>);
+
+// NOTE: no specification governs this: our own design; a composition is clinical data, so
+// nothing of it reaches a log.
+impl fmt::Debug for Stated<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Stated").finish_non_exhaustive()
+    }
+}
+
+impl<'a> Stated<'a> {
+    /// Reads `composition`, canonical JSON, without its filled times.
+    #[must_use]
+    pub fn of(composition: &'a Value) -> Self {
+        let filled = filled(composition);
+        if filled.is_empty() {
+            return Self(Cow::Borrowed(composition));
+        }
+        let mut stated = composition.clone();
+        for time in filled {
+            if let Some(holder) = stated
+                .pointer_mut(&time.holder)
+                .and_then(Value::as_object_mut)
+            {
+                holder.remove(time.attribute);
+            }
+        }
+        Self(Cow::Owned(stated))
+    }
+
+    /// Returns the composition without its filled times.
+    #[must_use]
+    pub fn value(&self) -> &Value {
+        &self.0
+    }
+
+    /// Returns the start of the composition, when somebody stated it.
+    #[must_use]
+    pub fn start(&self) -> Option<&str> {
+        self.0
+            .pointer("/context/start_time/value")
+            .and_then(Value::as_str)
     }
 }
 
@@ -139,28 +214,16 @@ impl CanonicalComposition {
             .collect()
     }
 
-    /// Returns this composition without the times that were filled
-    /// ([`names_filled`]). One that names none is returned as it is.
+    /// Returns this composition as [`Stated`], for a run that needs the
+    /// template beside it. One that holds no filled time is returned as it is.
     #[must_use]
     pub fn stated(&self) -> Cow<'_, Self> {
-        let filled: Vec<MandatoryTime> = times(&self.value)
-            .into_iter()
-            .filter(|time| time.is_filled(&self.value))
-            .collect();
-        if filled.is_empty() {
-            return Cow::Borrowed(self);
-        }
-        let mut stated = self.clone();
-        for time in filled {
-            if let Some(holder) = stated
-                .value
-                .pointer_mut(&time.holder)
-                .and_then(Value::as_object_mut)
-            {
-                holder.remove(time.attribute);
+        match Stated::of(&self.value).0 {
+            Cow::Borrowed(_) => Cow::Borrowed(self),
+            Cow::Owned(value) => {
+                Cow::Owned(Self::new(value, self.template_id.clone(), self.generation))
             }
         }
-        Cow::Owned(stated)
     }
 }
 
@@ -208,22 +271,21 @@ impl WebTemplateIndex {
     }
 }
 
-/// Names the start of `merged` as filled when it is the one `standing` holds
-/// and names as filled.
+/// Names each time of `merged` as filled that holds the filled start of
+/// `standing`, the start itself among them.
 ///
 /// A later version that keeps what stands and takes the audit of a new message
-/// would lose who filled the start.
-pub fn keep_filled_start(standing: &Value, merged: &mut Value) {
-    let start = |composition: &Value| {
-        composition
-            .pointer("/context/start_time/value")
-            .and_then(Value::as_str)
-            .map(String::from)
-    };
-    let (Some(audit), Some(filled)) = (standing.get(AUDIT), start(standing)) else {
+/// would lose who filled the start, and with it the times a record of
+/// FerroBRIDGE 0.0.43 or earlier filled with the same value and does not name.
+pub fn keep_filled_times(standing: &Value, merged: &mut Value) {
+    let start = "/context/start_time/value";
+    let (Some(audit), Some(filled)) = (
+        standing.get(AUDIT),
+        standing.pointer(start).and_then(Value::as_str),
+    ) else {
         return;
     };
-    if !names_filled(audit, START, &filled) || start(merged).as_ref() != Some(&filled) {
+    if !names_filled(audit, START, filled) {
         return;
     }
     let system = |pointer: &str| audit.pointer(pointer).and_then(Value::as_str);
@@ -231,8 +293,14 @@ pub fn keep_filled_start(standing: &Value, merged: &mut Value) {
         return;
     };
     let feeder = system("/feeder_system_audit/system_id").unwrap_or(originating);
-    if let Some(merged) = merged.as_object_mut() {
-        record(merged, START, &filled, (feeder, originating));
+    for time in times(merged) {
+        if time.value(merged) != Some(filled) {
+            continue;
+        }
+        let (node, name) = time.record();
+        if let Some(node) = merged.pointer_mut(node).and_then(Value::as_object_mut) {
+            record(node, &name, filled, (feeder, originating));
+        }
     }
 }
 
@@ -408,8 +476,9 @@ mod tests {
 
     use super::MandatoryTime;
     use super::START;
+    use super::Stated;
     use super::date_time;
-    use super::keep_filled_start;
+    use super::keep_filled_times;
     use super::record;
     use super::unrecorded;
     use crate::composition::CanonicalComposition;
@@ -459,6 +528,17 @@ mod tests {
         let (node, name) = time.record();
         let node = document.pointer_mut(node).and_then(Value::as_object_mut);
         record(node.expect("the node"), &name, handled, SYSTEMS);
+    }
+
+    /// The composition as FerroBRIDGE 0.0.43 stored it: each time filled, and
+    /// the start alone named, with no time beside the name.
+    fn earlier() -> Value {
+        let mut value = composition(HANDLED, &[START], HANDLED).into_value();
+        value["feeder_audit"]["feeder_system_audit"]
+            .as_object_mut()
+            .expect("the audit")
+            .remove("time");
+        value
     }
 
     /// Every time of [`composition`], by its path.
@@ -545,16 +625,36 @@ mod tests {
     }
 
     #[test]
-    fn a_record_of_an_earlier_release_names_its_filled_start_alone() {
-        let mut value = composition(HANDLED, &[START], HANDLED).into_value();
-        value["feeder_audit"]["feeder_system_audit"]
-            .as_object_mut()
-            .expect("the audit")
-            .remove("time");
-        let held = CanonicalComposition::new(value, "synthetic", Generation::Adl14);
-        let stated = held.stated();
-        assert!(stated.value().pointer("/context/start_time").is_none());
-        assert!(stated.value().pointer("/content/0/time").is_some());
+    fn a_record_of_an_earlier_release_was_filled_wherever_it_holds_its_filled_start() {
+        let mut value = earlier();
+        value["content"][1]["time"] = date_time(STATED);
+        let stated = Stated::of(&value);
+        let left = |pointer: &str| stated.value().pointer(pointer).is_some();
+        assert_eq!(None, stated.start());
+        assert!(!left("/content/0/time"));
+        assert!(!left("/content/2/data/origin"));
+        assert!(!left("/content/2/data/events/0/time"));
+        assert!(left("/content/1/time"), "a stated time is kept");
+    }
+
+    #[test]
+    fn a_time_equal_to_a_stated_start_is_stated() {
+        let value = composition(STATED, &[], HANDLED).into_value();
+        let stated = Stated::of(&value);
+        assert_eq!(&value, stated.value());
+        assert_eq!(Some(STATED), stated.start());
+    }
+
+    #[test]
+    fn a_later_version_names_what_an_earlier_release_filled() {
+        let standing = earlier();
+        let mut merged = composition(HANDLED, &[], HANDLED).into_value();
+        merged["context"]["start_time"] = date_time(STATED);
+        keep_filled_times(&standing, &mut merged);
+        let stated = Stated::of(&merged);
+        assert_eq!(Some(STATED), stated.start());
+        assert!(stated.value().pointer("/content/0/time").is_none());
+        assert!(stated.value().pointer("/content/2/data/origin").is_none());
     }
 
     #[test]
@@ -567,7 +667,7 @@ mod tests {
     fn a_kept_start_stays_filled_under_the_audit_of_a_later_message() {
         let standing = composition(HANDLED, &[START], HANDLED).into_value();
         let mut merged = composition(HANDLED, &[START], "2026-09-26T10:00:00Z").into_value();
-        keep_filled_start(&standing, &mut merged);
+        keep_filled_times(&standing, &mut merged);
         let held = CanonicalComposition::new(merged, "synthetic", Generation::Adl14);
         assert!(
             held.stated()
@@ -581,7 +681,7 @@ mod tests {
     fn a_stated_start_stays_stated_under_the_audit_of_a_later_message() {
         let standing = composition(STATED, &[], HANDLED).into_value();
         let mut merged = composition(STATED, &[START], HANDLED).into_value();
-        keep_filled_start(&standing, &mut merged);
+        keep_filled_times(&standing, &mut merged);
         let held = CanonicalComposition::new(merged, "synthetic", Generation::Adl14);
         assert!(
             held.stated()

@@ -50,6 +50,7 @@ pub mod translate;
 mod unread;
 pub mod walk;
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use fhir_types::codec::Object;
@@ -420,6 +421,9 @@ pub fn to_fhir<T: Table + ?Sized>(
     if left_out > 0 {
         outcome.warn(left_out_of(program, left_out));
     }
+    if matches!(stated, Cow::Owned(_)) {
+        times::unknown(&mut outcome);
+    }
     Ok(outcome)
 }
 
@@ -524,11 +528,16 @@ pub fn to_fhir_each<T: Table + ?Sized>(
             context,
             &instance,
         ) {
-            Ok(outcome) => each.push(Each::Mapped {
-                occurrence,
-                path,
-                outcome: Box::new(outcome),
-            }),
+            Ok(mut outcome) => {
+                if matches!(stated, Cow::Owned(_)) {
+                    times::unknown(&mut outcome);
+                }
+                each.push(Each::Mapped {
+                    occurrence,
+                    path,
+                    outcome: Box::new(outcome),
+                });
+            }
             Err(EngineError::NotApplicable { .. }) => {
                 each.push(Each::NotApplicable { occurrence, path });
             }
@@ -670,6 +679,9 @@ struct Run<'a, T: Table + ?Sized> {
     composition: Option<&'a dyn CanonicalDocument>,
     written: Vec<Written>,
     families: Vec<NodeValue>,
+    /// The times of an entry a mapping stated: the entry, its instance and the
+    /// attribute below it.
+    entry_times: Vec<(FlatId, Vec<RmPosition>, String)>,
     /// Whether a mapping wrote `EVENT_CONTEXT.health_care_facility`.
     facility_written: bool,
     /// The defaults the run writes as `ctx/` keys.
@@ -773,6 +785,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             composition,
             written: Vec::new(),
             families: Vec::new(),
+            entry_times: Vec::new(),
             facility_written: false,
             context_keys: Vec::new(),
             expected: Vec::new(),

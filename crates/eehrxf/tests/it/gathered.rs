@@ -24,7 +24,8 @@ use eehrxf::record::{Gathered, Why, gather, lines};
 use serde_json::{Value, json};
 
 use super::eps_mapped::{
-    administered, call, composition, order, run, section_entries, settings, summary, template,
+    IMMUNISATIONS, IMMUNIZATIONS, administered, call, composition, order, run, section,
+    section_entries, settings, summary, template,
 };
 use super::eps_sections::{
     ALLERGIES_CODE, APPENDECTOMY, DEVICES_CODE, HYPERTENSION, PACEMAKER, PAST_PROBLEMS_CODE,
@@ -49,9 +50,10 @@ fn consultation(content: &[Value]) -> Result<Value, Box<dyn Error>> {
 
 /// The patient summary composition holding `entry` in its problem list.
 fn own(entry: &Value) -> Result<Value, Box<dyn Error>> {
-    Ok(serde_json::from_str(&composition(&[
-        super::eps_mapped::section(PROBLEM_LIST, &[entry.to_string()]),
-    ]))?)
+    Ok(serde_json::from_str(&composition(&[section(
+        PROBLEM_LIST,
+        &[entry.to_string()],
+    )]))?)
 }
 
 /// `entry` as JSON.
@@ -92,6 +94,87 @@ fn named(gathered: &Gathered) -> Vec<(&'static str, Why)> {
         .iter()
         .map(|held| (held.slice, held.why))
         .collect()
+}
+
+/// Gives every action below `value` the time `time`.
+fn timed(value: &mut Value, time: &Value) {
+    match value {
+        Value::Object(members) => {
+            if members.get("_type") == Some(&json!("ACTION")) {
+                members.insert(String::from("time"), time.clone());
+            }
+            members.values_mut().for_each(|member| timed(member, time));
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| timed(item, time)),
+        _ => {}
+    }
+}
+
+/// `composition` with each time in it filled at one reading of the clock, as
+/// FerroBRIDGE 0.0.43 stored it: the start alone is named.
+fn filled_throughout(mut composition: Value) -> Value {
+    let filled = json!({"_type": "DV_DATE_TIME", "value": "2026-12-26T09:15:42.318204517Z"});
+    timed(&mut composition["content"], &filled);
+    composition["context"]["start_time"] = filled;
+    composition["feeder_audit"] = json!({
+        "_type": "FEEDER_AUDIT",
+        "originating_system_audit": {"_type": "FEEDER_AUDIT_DETAILS", "system_id": "bridge"},
+        "feeder_system_item_ids": [{
+            "_type": "DV_IDENTIFIER", "issuer": "bridge", "id": "/context/start_time",
+            "type": "defaulted"
+        }],
+        "feeder_system_audit": {"_type": "FEEDER_AUDIT_DETAILS", "system_id": "bridge"}
+    });
+    composition
+}
+
+#[test]
+fn an_old_diagnosis_sent_without_a_date_shows_none() -> Result<(), Box<dyn Error>> {
+    let composition = consultation(&[parsed(&problem(HYPERTENSION))?])?;
+    for (held, line) in [
+        (
+            composition.clone(),
+            "1 entry from: Consultation, 2026-10-01.",
+        ),
+        (
+            filled_throughout(composition),
+            "1 entry from: Consultation, with no date.",
+        ),
+    ] {
+        let gathered = gather(&[held]);
+        let [run] = gathered.runs.as_slice() else {
+            return Err(format!("{} runs", gathered.runs.len()).into());
+        };
+        assert_eq!(line, run.source_line(1));
+    }
+    Ok(())
+}
+
+/// A vaccination and a procedure of an earlier release whose time was filled
+/// stay on the list, and each says that its time is not known.
+#[test]
+fn an_entry_whose_time_nobody_stated_is_listed_without_it() -> Result<(), Box<dyn Error>> {
+    let vaccinated = composition(&[section(IMMUNISATIONS, &[administered("836398006")])]);
+    for (held, code, element) in [
+        (parsed(&vaccinated)?, IMMUNIZATIONS, "occurrenceDateTime"),
+        (
+            consultation(&[parsed(&procedure(APPENDECTOMY))?])?,
+            PROCEDURES_CODE,
+            "performedDateTime",
+        ),
+    ] {
+        let entries = listed(&gather(&[filled_throughout(held)]), code)?;
+        let [resource] = entries.as_slice() else {
+            return Err(format!("{} entries under {code}", entries.len()).into());
+        };
+        assert!(resource.get(element).is_none(), "{resource}");
+        assert_eq!(
+            resource[format!("_{element}")]["extension"][0]["valueCode"],
+            "unknown",
+            "{resource}"
+        );
+    }
+    Ok(())
 }
 
 #[test]
@@ -380,7 +463,7 @@ fn a_refuted_problem_of_the_summary_template_is_counted_and_not_listed()
 -> Result<(), Box<dyn Error>> {
     let case = cases().find(|case| case.list.is_none()).ok_or("a case")?;
     let refuted = case.recorded(parsed(&problem(PNEUMONIA))?)?;
-    let held = serde_json::from_str(&composition(&[super::eps_mapped::section(
+    let held = serde_json::from_str(&composition(&[section(
         PROBLEM_LIST,
         &[refuted.to_string(), problem(HYPERTENSION)],
     )]))?;

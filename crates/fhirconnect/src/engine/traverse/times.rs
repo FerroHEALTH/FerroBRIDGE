@@ -10,9 +10,12 @@
 //! would give it the time of the result beside it, so the run refuses. No
 //! specification governs the refusal: our own design.
 
+use fhir_types::codec::Object;
 use fhir_types::codec::Value;
 
+use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::arrival::Arrival;
+use crate::engine::outcome::Outcome;
 use crate::engine::traverse::error::EngineError;
 
 /// The resource whose results share one event.
@@ -89,6 +92,58 @@ pub(super) fn own(
         return refuse(format!("{REPORT}.result.resolve().hasMember"));
     }
     Ok(())
+}
+
+/// Each resource whose time a reader requires, with the start of the name of its
+/// element and the member that holds an extension of it.
+///
+/// R4 has `Composition.date`, `Immunization.occurrence[x]` and
+/// `MedicationAdministration.effective[x]` 1..1, and the International Patient
+/// Summary 2.0.1 has `Procedure.performed[x]` 1..1 (`Procedure-uv-ips`).
+const EXPECTED: [(&str, &str, &str); 4] = [
+    ("Composition", "date", "_date"),
+    ("Immunization", "occurrence", "_occurrenceDateTime"),
+    (
+        "MedicationAdministration",
+        "effective",
+        "_effectiveDateTime",
+    ),
+    ("Procedure", "performed", "_performedDateTime"),
+];
+
+/// Says in each resource of `outcome`, the answer for a composition that names a
+/// time as filled, that its time is not known where it lacks one of
+/// [`EXPECTED`].
+///
+/// "unknown" is "The value is expected to exist but is not known"
+/// (<https://hl7.org/fhir/R4/valueset-data-absent-reason.html>).
+pub(super) fn unknown(outcome: &mut Outcome<Value>) {
+    for resource in outcome.resources_mut() {
+        let Value::Object(resource) = resource else {
+            continue;
+        };
+        let kind = resource.get("resourceType").and_then(Value::as_str);
+        let Some((_, element, member)) = EXPECTED
+            .iter()
+            .find(|(expected, _, _)| kind == Some(*expected))
+        else {
+            continue;
+        };
+        let holds = |name: &str| name.trim_start_matches('_').starts_with(element);
+        if resource.keys().any(|name| holds(name)) {
+            continue;
+        }
+        let text = |value: &str| Value::String(String::from(value));
+        let mut extension = Object::new();
+        extension.insert(String::from("url"), text(DATA_ABSENT_REASON));
+        extension.insert(String::from("valueCode"), text("unknown"));
+        let mut absent = Object::new();
+        absent.insert(
+            String::from("extension"),
+            Value::Array(vec![Value::Object(extension)]),
+        );
+        resource.insert(String::from(*member), Value::Object(absent));
+    }
 }
 
 /// Each profile that requires the time its element states (`min` 1), of the

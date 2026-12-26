@@ -110,6 +110,38 @@ async fn a_diagnosis_recorded_outside_the_summary_template_is_in_the_summary()
     Ok(())
 }
 
+/// A diagnosis sent without a date stands in a record whose start is the moment
+/// of receipt, and the summary shows no such date (#3346).
+#[tokio::test]
+async fn a_diagnosis_sent_without_a_date_shows_none() -> Result<(), Box<dyn Error>> {
+    const RECEIVED: &str = "2026-12-26T09:15:42.318204517Z";
+    let mut held = consultation(&[entry(PROBLEM)?])?;
+    held["context"]["start_time"]["value"] = RECEIVED.into();
+    held["feeder_audit"] = serde_json::json!({
+        "_type": "FEEDER_AUDIT",
+        "originating_system_audit": {"_type": "FEEDER_AUDIT_DETAILS", "system_id": "bridge"},
+        "feeder_system_item_ids": [{
+            "_type": "DV_IDENTIFIER", "issuer": "bridge", "id": "/context/start_time",
+            "type": "defaulted"
+        }],
+        "feeder_system_audit": {
+            "_type": "FEEDER_AUDIT_DETAILS", "system_id": "bridge",
+            "time": {"_type": "DV_DATE_TIME", "value": RECEIVED}
+        }
+    });
+    let Some(body) = summary_of(&[held], "").await? else {
+        return Ok(());
+    };
+    assert_eq!(1, of_kind(&body, "Condition").len());
+    let narrative = narrative(&body, "11450-4")?;
+    assert!(
+        narrative.contains("1 entry from: Consultation, with no date."),
+        "{narrative}"
+    );
+    assert!(!narrative.contains("2026-12-26"), "{narrative}");
+    Ok(())
+}
+
 /// "No known allergy" recorded as the substance of an adverse reaction risk,
 /// SNOMED CT 716186003, is an entry of the allergies: the IPS guide 2.0.1
 /// "Empty Sections and Missing Data" asks for the coded entry.

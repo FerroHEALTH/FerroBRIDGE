@@ -179,9 +179,13 @@ impl<T: Table + ?Sized> Run<'_, T> {
             .ok_or_else(|| unsupported_tail(mapping, openehr))?;
         let refuse_rm = EngineError::rm(mapping, node);
         if carried == Carried::EntryTime {
-            let key = rm::entry_time_key(class, &segments.join("/"))
+            let attribute = segments.join("/");
+            let key = rm::entry_time_key(class, &attribute)
                 .ok_or_else(|| unsupported_tail(mapping, openehr))?;
-            return self.entry_time(mapping, target, node, view, binding, key);
+            self.entry_time(mapping, target, node, view, binding, key)?;
+            self.entry_times
+                .push((node.flat_id().clone(), binding.openehr.clone(), attribute));
+            return Ok(());
         }
         if carried == Carried::Family {
             return self.convert_family(class, mapping, target, openehr, view, binding);

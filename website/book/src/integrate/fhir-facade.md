@@ -436,8 +436,12 @@ Each node carries its own record, so it stays true when another entry is added, 
 replaced. FLAT and STRUCTURED have no key for the `feeder_audit` of a history, so read the record
 as canonical JSON to see it.
 
-The sender is told of each one as `information`. An answer leaves a filled time out, and so does
-the OMOP load. A time somebody corrects in the record afterwards is no longer equal to that value,
+The sender is told of each one as `information`. An answer leaves a filled time out, and so do
+the patient summary, the description of a document and the OMOP load. Where FHIR
+or the International Patient Summary requires the element, it is there with the data-absent-reason
+`unknown` and no date: `Composition.date`, `Immunization.occurrence[x]`,
+`MedicationAdministration.effective[x]` and `Procedure.performed[x]`.
+A time somebody corrects in the record afterwards is no longer equal to that value,
 so it is answered. A new version that states the date names nothing as filled.
 
 A resource whose profile requires the date is refused without it, with the element's name:
@@ -448,9 +452,40 @@ says why the date is missing is accepted.
 A search by date compares the time the record holds. It finds a record with a filled time by the
 moment of receipt, and the resource in the answer has no date.
 
-A record written by release 0.0.43 or earlier names only its filled start. That start is left out
-as well. The filled time of an event or an action in such a record is not named, so it still reads
-back as stated. Sending the resource again names it.
+#### A record of release 0.0.43 or earlier
+
+Such a record names only its filled start. The release filled every other time with the same
+reading of its clock, to the fraction of a second, so FerroBRIDGE reads a time equal to a filled
+start as filled too. An old procedure without a date then has none in the answer.
+
+Two kinds of filled time in such a record cannot be told from a stated one, and still read back as
+the moment of receipt:
+
+- the time of an event or an action in a record whose start was stated;
+- the time of an entry that a later update replaced in a record of several entries.
+
+Sending the resource again does not always help. The same `meta.versionId` is a replay and commits
+nothing, and a procedure or a prescription without its date is now refused. Send it as a new version
+with its date, or with the data-absent-reason extension on the element.
+
+#### Reading the record from the CDR yourself
+
+An application that reads the CDR directly gets the filled times as well. Select the `feeder_audit`
+of the node with every time you read:
+
+```sql
+SELECT a/time/value AS performed, a/feeder_audit AS action_audit,
+       c/context/start_time/value AS started, c/feeder_audit AS composition_audit
+FROM EHR e CONTAINS COMPOSITION c CONTAINS ACTION a[openEHR-EHR-ACTION.procedure.v1]
+WHERE e/ehr_id/value = $ehr_id
+```
+
+`performed` is filled when `action_audit` names `/time` as `defaulted` and its
+`feeder_system_audit.time` equals `performed`. In a record of release 0.0.43 or earlier it is filled
+when it equals a `started` that `composition_audit` names.
+
+Do not sort by a filled time, show it in a trend or compute a duration with it. The offset of a
+filled event from the origin of its history says nothing about when it was measured.
 
 ## Writes
 
