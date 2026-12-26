@@ -50,12 +50,13 @@ function Retry({ run }: Readonly<{ run: Run }>) {
     );
 }
 
-/** What a finished run reports: the records it refused, the rows per table and the deletion check. */
+/** What a finished run reports: the records it refused and left out, the rows per table and the deletion check. */
 function Report({ run }: Readonly<{ run: Run }>) {
     const r = useConsoleMessages().run;
     const record = run.kind === 'fhir' ? r.resource : r.composition;
     const n = useFormat().number;
     const tables = [...new Set([...Object.keys(run.rows), ...Object.keys(run.deletions.rows)])].sort();
+    const leftOut = Object.entries(run.left_out ?? {});
     return (
         <>
             <Card>
@@ -112,6 +113,34 @@ function Report({ run }: Readonly<{ run: Run }>) {
                     )}
                 </CardContent>
             </Card>
+            {leftOut.length === 0 ? null : (
+                <Card>
+                    <CardHeader>
+                        <CardTitle>{r.leftOut}</CardTitle>
+                        <CardDescription>{r.leftOutLine}</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead>{r.reason}</TableHead>
+                                    <TableHead className="text-right">{r.records}</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {leftOut.map(([reason, count]) => (
+                                    <TableRow key={reason}>
+                                        <TableCell>{reason}</TableCell>
+                                        <TableCell oneLine className="text-right tabular-nums">
+                                            {n(count)}
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    </CardContent>
+                </Card>
+            )}
             <div className="grid gap-4 lg:grid-cols-2">
                 <Card>
                     <CardHeader>
