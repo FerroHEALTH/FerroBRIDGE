@@ -243,14 +243,15 @@ pub fn keep_composer(standing: &Value, said: &Value, merged: &mut Value) {
     let Some(audit) = merged.get_mut(AUDIT) else {
         return;
     };
-    forget(audit, COMPOSER);
     let filled = composer_is_filled(standing) && !states_composer_of(said, standing);
     let Some(stood) = standing.get(AUDIT).filter(|_| filled) else {
+        forget(audit, COMPOSER);
         return;
     };
     let originating = stood.pointer("/originating_system_audit/system_id");
     let system = stood.pointer("/feeder_system_audit/system_id");
     let Some(system_id) = system.or(originating).and_then(Value::as_str) else {
+        forget(audit, COMPOSER);
         return;
     };
     let elements = stood

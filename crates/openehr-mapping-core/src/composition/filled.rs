@@ -31,10 +31,10 @@ use crate::composition::audit::composer_is_filled;
 use crate::composition::audit::date_time;
 use crate::composition::audit::forget;
 use crate::composition::audit::forget_handling;
-use crate::composition::audit::names_filled;
 use crate::composition::audit::record_composer;
 use crate::composition::audit::record_time;
 use crate::composition::unstated;
+use crate::index::ResolvedNode;
 use crate::index::WebTemplateIndex;
 use crate::template::PathError;
 
@@ -165,6 +165,13 @@ impl WebTemplateIndex {
     /// what was built filled with `filled` ([`Self::fill_times`]). With no
     /// `handling`, so no system to name, no time is filled.
     ///
+    /// With a `part`, `values` say that node alone and another composition holds
+    /// the rest. A mandatory node the template asks for outside `part` may then be
+    /// missing, so the result is no composition to store: its node at `part` is
+    /// what the caller puts into the other one. Every other finding refuses, and so
+    /// does a mandatory node missing in `part` itself. No specification governs a
+    /// composition built in part: our own design.
+    ///
     /// The times are filled before the composition is validated, so it is
     /// validated once.
     ///
@@ -174,15 +181,20 @@ impl WebTemplateIndex {
     pub fn build_filled(
         &self,
         values: &[NodeValue],
+        part: Option<&ResolvedNode>,
         filled: &str,
         handling: Option<Handling<'_>>,
         unstated: impl FnOnce(&CanonicalComposition) -> Result<Vec<MandatoryTime>, PathError>,
     ) -> Result<CanonicalComposition, PathError> {
         let draft = self.draft_composition(values, filled)?;
         let unstated = unstated(&draft)?;
-        match handling {
-            Some(handling) => self.fill_times(draft, &unstated, filled, handling),
-            None => self.accept(draft.value),
+        let mut value = draft.into_value();
+        if let Some(handling) = handling {
+            fill(&mut value, &unstated, filled, handling);
+        }
+        match part {
+            Some(part) => self.accept_part(value, part),
+            None => self.accept(value),
         }
     }
 
@@ -207,47 +219,52 @@ impl WebTemplateIndex {
         handling: Handling<'_>,
     ) -> Result<CanonicalComposition, PathError> {
         let mut value = composition.into_value();
-        let Some(originating) = value
-            .pointer("/feeder_audit/originating_system_audit/system_id")
-            .and_then(Value::as_str)
-            .map(String::from)
-        else {
-            return self.accept(value);
-        };
-        for time in unstated {
-            if let Some(holder) = value
-                .pointer_mut(&time.holder)
-                .and_then(Value::as_object_mut)
-            {
-                holder.insert(String::from(time.attribute), date_time(filled));
-            }
-            let (node, name) = time.record();
-            if let Some(node) = value.pointer_mut(node).and_then(Value::as_object_mut) {
-                record_time(node, (&name, filled), handling, &originating);
-            }
-        }
-        record_composer(&mut value, handling);
+        fill(&mut value, unstated, filled, handling);
         self.accept(value)
     }
 }
 
+/// Fills each of `unstated` in `value` with `filled`, as
+/// [`WebTemplateIndex::fill_times`] says.
+fn fill(value: &mut Value, unstated: &[MandatoryTime], filled: &str, handling: Handling<'_>) {
+    let Some(originating) = value
+        .pointer("/feeder_audit/originating_system_audit/system_id")
+        .and_then(Value::as_str)
+        .map(String::from)
+    else {
+        return;
+    };
+    for time in unstated {
+        if let Some(holder) = value
+            .pointer_mut(&time.holder)
+            .and_then(Value::as_object_mut)
+        {
+            holder.insert(String::from(time.attribute), date_time(filled));
+        }
+        let (node, name) = time.record();
+        if let Some(node) = value.pointer_mut(node).and_then(Value::as_object_mut) {
+            record_time(node, (&name, filled), handling, &originating);
+        }
+    }
+    record_composer(value, handling);
+}
+
 /// Names each time of `merged` as filled that holds the filled start of
-/// `standing`, the start itself among them.
+/// `standing`, the start itself among them. A start `merged` has from `standing`
+/// that somebody stated is named by nothing.
 ///
 /// A later version that keeps what stands and takes the audit of a new message
 /// would lose who filled the start, and with it the times a record of
 /// FerroBRIDGE 0.0.43 or earlier filled with the same value and does not name.
 pub fn keep_filled_times(standing: &Value, merged: &mut Value) {
-    let start = "/context/start_time/value";
-    let (Some(audit), Some(filled)) = (
-        standing.get(AUDIT),
-        standing.pointer(start).and_then(Value::as_str),
-    ) else {
+    let Some((audit, filled)) = standing.get(AUDIT).zip(unstated::filled_start(standing)) else {
+        if unstated::start_of(merged) == unstated::start_of(standing)
+            && let Some(audit) = merged.get_mut(AUDIT)
+        {
+            forget(audit, START);
+        }
         return;
     };
-    if !names_filled(audit, START, filled) {
-        return;
-    }
     let system = |pointer: &str| audit.pointer(pointer).and_then(Value::as_str);
     let Some(originating) = system("/originating_system_audit/system_id") else {
         return;

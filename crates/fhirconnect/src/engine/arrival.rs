@@ -9,6 +9,7 @@
 //! not lose a value asks for its [`Arrival`]. No specification governs the
 //! record: our own design.
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use openehr_mapping_core::composition::RmPosition;
@@ -17,7 +18,7 @@ use openehr_mapping_core::index::paths::FlatId;
 use crate::engine::outcome::Location;
 use crate::engine::shared::At;
 use crate::engine::shared::Joined;
-use crate::engine::shared::Place;
+use crate::engine::shared::ListPlace;
 use crate::engine::shared::Shared;
 use crate::engine::shared::Split;
 use crate::engine::shared::Step;
@@ -26,11 +27,39 @@ use crate::engine::shared::alone;
 use crate::engine::shared::given;
 use crate::tree::Occurrence;
 
+/// One node instance of a composition a run wrote.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Place {
+    node: FlatId,
+    positions: Vec<RmPosition>,
+}
+
+impl Place {
+    /// Creates the place of the instance `positions` names of `node`, one
+    /// position for each repeating node down to it.
+    pub(super) const fn new(node: FlatId, positions: Vec<RmPosition>) -> Self {
+        Self { node, positions }
+    }
+
+    /// Returns the template node.
+    #[must_use]
+    pub const fn node(&self) -> &FlatId {
+        &self.node
+    }
+
+    /// Returns its instance, one position for each repeating node down to it.
+    #[must_use]
+    pub fn positions(&self) -> &[RmPosition] {
+        &self.positions
+    }
+}
+
 /// One FHIR element that a written value of the composition came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Arrival {
     reference: Option<String>,
     location: Location,
+    places: Vec<Place>,
 }
 
 impl Arrival {
@@ -40,6 +69,7 @@ impl Arrival {
         Self {
             reference: None,
             location: Location::default().with_fhir(path),
+            places: Vec::new(),
         }
     }
 
@@ -51,10 +81,17 @@ impl Arrival {
         self.reference.as_deref()
     }
 
-    /// Returns where the element is, and the openEHR node it went to.
+    /// Returns where the element is in its resource.
     #[must_use]
     pub const fn location(&self) -> &Location {
         &self.location
+    }
+
+    /// Returns each place of the composition that holds something of the
+    /// element.
+    #[must_use]
+    pub fn places(&self) -> &[Place] {
+        &self.places
     }
 }
 
@@ -136,8 +173,9 @@ pub(super) struct Arrivals {
     read: Vec<(Writer, Arrival)>,
     /// The elements the values stored now come from.
     now: Vec<usize>,
-    /// The elements that reached an attribute no template node holds.
-    kept: Vec<usize>,
+    /// The elements that reached an attribute no template node holds, each with
+    /// the node the attribute belongs to, if one does.
+    kept: Vec<(usize, Option<Place>)>,
     /// The elements that were stored as a whole value, each at its place.
     whole: Vec<usize>,
     /// The elements whose value another one took the place of.
@@ -167,7 +205,7 @@ impl Arrivals {
 
     /// Says that the mapping `name` writes each of `entries`, an occurrence of
     /// its input with where it stands in FHIR, into the one `place`.
-    pub(super) fn share(&mut self, name: &str, entries: Vec<(Occurrence, At)>, place: Place) {
+    pub(super) fn share(&mut self, name: &str, entries: Vec<(Occurrence, At)>, place: ListPlace) {
         let (occurrences, paths): (Vec<Occurrence>, Vec<At>) = entries.into_iter().unzip();
         self.shared.push(Shared {
             outer: self.steps.clone(),
@@ -181,7 +219,7 @@ impl Arrivals {
     }
 
     /// Says that one value at `place` is made of the entries at `paths`.
-    pub(super) fn join(&mut self, paths: Vec<At>, place: Place) {
+    pub(super) fn join(&mut self, paths: Vec<At>, place: ListPlace) {
         self.joined.push(Joined { paths, place });
     }
 
@@ -306,6 +344,7 @@ impl Arrivals {
             Arrival {
                 reference,
                 location,
+                places: Vec::new(),
             },
         ));
     }
@@ -340,9 +379,11 @@ impl Arrivals {
         self.now.clone()
     }
 
-    /// Keeps the elements named now, whatever is stored later.
-    pub(super) fn keep(&mut self) {
-        self.kept.extend_from_slice(&self.now);
+    /// Keeps the elements named now, whatever is stored later, as an attribute
+    /// of the node at `place`, `None` where no node holds the value as it is.
+    pub(super) fn keep(&mut self, place: Option<&Place>) {
+        self.kept
+            .extend(self.now.iter().map(|&at| (at, place.cloned())));
     }
 
     /// Says that the elements named now are stored as a `whole` value, or as
@@ -387,16 +428,24 @@ impl Arrivals {
         })
     }
 
-    /// Returns each element that `written` or a kept attribute holds, and each
-    /// whose value another one took the place of, both in the order the run read
-    /// them.
-    pub(super) fn held(self, written: impl Iterator<Item = usize>) -> (Vec<Arrival>, Vec<Arrival>) {
-        let held: BTreeSet<usize> = self.kept.into_iter().chain(written).collect();
+    /// Returns each element that `written` or a kept attribute holds, with every
+    /// place that holds it, and each whose value another one took the place of,
+    /// both in the order the run read them.
+    pub(super) fn held(
+        self,
+        written: impl Iterator<Item = (usize, Place)>,
+    ) -> (Vec<Arrival>, Vec<Arrival>) {
+        let mut places: BTreeMap<usize, BTreeSet<Place>> = BTreeMap::new();
+        let written = written.map(|(at, place)| (at, Some(place)));
+        for (at, place) in self.kept.into_iter().chain(written) {
+            places.entry(at).or_default().extend(place);
+        }
         let displaced: BTreeSet<usize> = self.displaced.into_iter().collect();
         let (mut arrived, mut lost) = (Vec::new(), Vec::new());
         for (at, (_, arrival)) in self.read.into_iter().enumerate() {
-            if held.contains(&at) {
-                arrived.push(arrival);
+            if let Some(places) = places.remove(&at) {
+                let places = places.into_iter().collect();
+                arrived.push(Arrival { places, ..arrival });
             } else if displaced.contains(&at) {
                 lost.push(arrival);
             }
@@ -409,16 +458,23 @@ impl Arrivals {
 mod tests {
     use openehr_mapping_core::composition::FlatIndex;
     use openehr_mapping_core::composition::RmPosition;
+    use openehr_mapping_core::index::paths::FlatId;
 
     use super::Arrivals;
+    use super::Place;
     use super::Stored;
     use crate::engine::outcome::Location;
-    use crate::engine::shared::Place;
+    use crate::engine::shared::ListPlace;
     use crate::tree::Occurrence;
+
+    /// The one instance of `node`.
+    fn place(node: &str) -> Place {
+        Place::new(FlatId::new(node), Vec::new())
+    }
 
     /// The paths of what `arrivals` holds once `written` was stored.
     fn paths(arrivals: Arrivals, written: &[usize]) -> Vec<String> {
-        let (held, _) = arrivals.held(written.iter().copied());
+        let (held, _) = arrivals.held(written.iter().map(|&at| (at, place("report/result"))));
         held.iter()
             .filter_map(|arrival| arrival.location().fhir().map(String::from))
             .collect()
@@ -520,7 +576,7 @@ mod tests {
         from.extend(arrivals.stored(false, &low));
         arrivals.end();
         arrivals.leave();
-        let (held, lost) = arrivals.held(from.into_iter());
+        let (held, lost) = arrivals.held(from.into_iter().map(|at| (at, place("report/result"))));
         let paths = |of: &[super::Arrival]| -> Vec<String> {
             of.iter()
                 .filter_map(|one| one.location().fhir().map(String::from))
@@ -549,7 +605,7 @@ mod tests {
         arrivals.share(
             "entries",
             vec![(entry(0), at(0)), (entry(1), at(1))],
-            Place::default(),
+            ListPlace::default(),
         );
         let mut from = Vec::new();
         for index in [0, 1] {
@@ -619,7 +675,7 @@ mod tests {
         arrivals.share(
             "dosage",
             vec![(entry(0), at(0)), (entry(1), at(1))],
-            Place::default(),
+            ListPlace::default(),
         );
         let mut written = Vec::new();
         for &(index, member) in values {
@@ -644,7 +700,7 @@ mod tests {
             .enumerate()
             .filter(|(index, _)| !gone.contains(index))
             .flat_map(|(_, from)| from.iter().copied());
-        let (held, lost) = arrivals.held(stays);
+        let (held, lost) = arrivals.held(stays.map(|at| (at, place("order/dosage"))));
         let paths = |of: &[super::Arrival]| -> Vec<String> {
             of.iter()
                 .filter_map(|one| one.location().fhir().map(String::from))
@@ -672,5 +728,24 @@ mod tests {
         let mut arrivals = Arrivals::default();
         let _unstored = stored(&mut arrivals, ("value", "Observation.value"), true, &[]);
         assert_eq!(paths(arrivals, &[]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_element_stored_twice_arrives_once_with_both_places() {
+        let mut arrivals = Arrivals::default();
+        arrivals.begin(
+            "time",
+            (&Occurrence::new(Vec::new()), &[]),
+            None,
+            Location::default().with_fhir("Observation.effective"),
+        );
+        arrivals.keep(Some(&place("report/context")));
+        let now = arrivals.now();
+        let (held, _) = arrivals.held(now.into_iter().map(|at| (at, place("report/result/time"))));
+        let places: Vec<&[Place]> = held.iter().map(super::Arrival::places).collect();
+        assert_eq!(
+            places,
+            [[place("report/context"), place("report/result/time")]]
+        );
     }
 }

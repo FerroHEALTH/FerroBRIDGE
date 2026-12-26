@@ -403,7 +403,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         self.reads.push(location.clone());
         self.arrivals
             .begin("latest", (&Occurrence::default(), &[]), None, location);
-        self.arrivals.keep();
+        self.arrivals.keep(None);
         self.arrivals.end();
     }
 

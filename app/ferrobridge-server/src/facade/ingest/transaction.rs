@@ -63,7 +63,7 @@ use super::refusal::ehr_refusal;
 use super::refusal::refuse_all;
 use super::refusal::store_refusal;
 use super::refusal::stored_identifier;
-use super::single::splice;
+use super::replace::Sent;
 use super::single::writing_under;
 use super::standing::compared;
 use super::withdrawal::aggregate;
@@ -572,18 +572,25 @@ impl Ingest<'_> {
                 standing: &standing,
                 entry_path: &binding.entry_path,
             };
-            let rooted = writing_under(&entry.program, &revision)?;
+            let (rooted, _) = writing_under(&entry.program, &revision)?;
             if rooted.program().inbound_place() != entry.program.program().inbound_place() {
                 self.rebuild(entry, rooted, provenance).await?;
             }
             let correction = self.corrections.get(&entry.position);
             entry.corrects = correction.is_some_and(|correction| correction.corrects);
-            let spliced = match correction.and_then(|correction| correction.part.as_ref()) {
-                Some(part) => {
-                    let standing = canonical_of(&standing, &entry.built)?;
-                    nodes::corrected(&standing, entry, part)?
-                }
-                None => splice(&entry.program, &entry.built, &revision)?,
+            let part = correction.and_then(|correction| correction.part.as_ref());
+            let spliced = if let Some(part) = part {
+                let standing = canonical_of(&standing, &entry.built)?;
+                nodes::corrected(&standing, entry, part)?
+            } else {
+                let sent = Sent {
+                    document: entry.inbound.document(),
+                    built: &entry.built,
+                    arrived: &entry.arrived,
+                };
+                Box::pin(self.replaced(&entry.program, &revision, sent))
+                    .await
+                    .map_err(|refused| refused.located(&entry.full_url))?
             };
             let changed = strict_read(&spliced)?;
             if correction.is_some() {

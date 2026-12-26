@@ -21,6 +21,7 @@ use std::sync::Mutex;
 use std::sync::PoisonError;
 
 use fhir_types::codec::Value;
+use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::linked::Linked;
 use fhirconnect::engine::linked::LinkedCompositions;
 use fhirconnect::engine::outcome::Warning;
@@ -45,6 +46,7 @@ use super::Refused;
 use super::binding::Engined;
 use super::refusal::engine_refusal;
 use super::refusal::store_refusal;
+use super::replace::Part;
 
 /// The URI a probe run writes for every linked composition; the run is
 /// discarded, so it never reaches the CDR.
@@ -122,6 +124,8 @@ pub(super) struct Built {
     pub(super) subject: Vec<SubjectIdentifier>,
     /// The losses the final run declared, in the order it took them.
     pub(super) losses: Vec<Warning>,
+    /// The elements of the resource that the composition holds.
+    pub(super) arrived: Vec<Arrival>,
 }
 
 impl Ingest<'_> {
@@ -136,6 +140,9 @@ impl Ingest<'_> {
     /// not followed: a `link` in it that names a resource refuses, one link
     /// level per write (no specification governs this: our own design).
     ///
+    /// `part` is the one of a standing composition that `inbound` updates, when
+    /// it is no entry of its own.
+    ///
     /// # Errors
     ///
     /// Returns the [`Refused`] of the probe or the final run, of a linked
@@ -147,6 +154,7 @@ impl Ingest<'_> {
         program: &Loaded,
         inbound: &Inbound,
         provenance: &Provenance,
+        part: Option<&Part>,
     ) -> Result<Built, Refused> {
         // NOTE: ITS-REST 1.1.0 `UpdateVersion` carries no `uid`, so a linked composition's
         // id exists only after its commit, and the linking run waits for it (our own design).
@@ -156,9 +164,10 @@ impl Ingest<'_> {
             subject: offered,
             losses: probed_losses,
             missing,
+            arrived,
             ..
         } = self
-            .run_linking(program, inbound, provenance, Some(&probe))
+            .run_linking(program, inbound, provenance, (Some(&probe), part))
             .await
             .map_err(|error| engine_refusal(&error))?;
         super::meaning::kept(&missing)?;
@@ -169,6 +178,7 @@ impl Ingest<'_> {
                 committed: Vec::new(),
                 subject: offered,
                 losses: probed_losses,
+                arrived,
             });
         }
         let mut answers = BTreeMap::new();
@@ -191,9 +201,10 @@ impl Ingest<'_> {
             composition,
             subject,
             losses,
+            arrived,
             ..
         } = self
-            .run_linking(program, inbound, provenance, Some(&last))
+            .run_linking(program, inbound, provenance, (Some(&last), part))
             .await
             .map_err(|error| with_committed(engine_refusal(&error), &committed))?;
         if let Some((reference, _)) = last.asked().first() {
@@ -212,6 +223,7 @@ impl Ingest<'_> {
             committed,
             subject,
             losses,
+            arrived,
         })
     }
 

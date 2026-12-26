@@ -1,0 +1,415 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What an update leaves of the composition it changes: everything but the
+//! entry of the resource it names.
+//!
+//! R4 `update` replaces one resource
+//! (<https://hl7.org/fhir/R4/http.html#update>), and a composition can hold
+//! what another application stored beside it: a medicine, an alert, its author
+//! and who took part. So what counts is whether other content shares it:
+//!
+//! - A composition that holds this one entry is the resource's own, whoever
+//!   wrote it. The update is applied whole, with the time, the status and the
+//!   author as sent, and keeps what the resource does not say ([`merge::whole`]).
+//!   One that leaves out a value that cannot be removed here is refused by name
+//!   ([`merge::unstated`]).
+//! - In one that holds more, the one entry is replaced, and an update that would
+//!   change what the others share is refused by name ([`outside`]). A resource
+//!   that is a part of an entry, such as a specimen, always shares it.
+//!
+//! No specification governs how one entry is put into a composition: our own
+//! design.
+
+use std::collections::BTreeSet;
+
+use fhir_types::codec::Value;
+use fhirconnect::engine::arrival::Arrival;
+use fhirconnect::engine::identity::ROOT_PATH;
+use fhirconnect::engine::traverse::error::EngineError;
+use http::StatusCode;
+use openehr_mapping_core::composition::CanonicalComposition;
+use openehr_mapping_core::composition::audit::COMPOSER;
+use openehr_rm::v1_2::composition::composition::Composition;
+
+use crate::facade::engine;
+use crate::facade::engine::entry::Entry;
+use crate::facade::engine::entry::EntryError;
+use crate::facade::outcome::Issue;
+use crate::facade::outcome::IssueType;
+use crate::facade::programs::Loaded;
+
+use super::Ingest;
+use super::Refused;
+use super::Revision;
+use super::binding::canonical_of;
+use super::binding::strict_read;
+use super::refusal::about_another;
+use super::refusal::not_admitted;
+
+mod merge;
+mod outside;
+
+use merge::ENTRIES;
+use merge::Mapped;
+use merge::around;
+use merge::beside;
+use merge::defaulted;
+use merge::framed;
+use merge::unstated;
+use merge::whole;
+
+/// The path of the place of care of a composition.
+const FACILITY: &str = "/context/health_care_facility";
+
+/// The resource an update sends, and what of it the composition it maps to
+/// holds.
+#[derive(Clone, Copy)]
+pub(super) struct Sent<'a> {
+    /// The resource.
+    pub(super) document: &'a Value,
+    /// The composition it maps to.
+    pub(super) built: &'a CanonicalComposition,
+    /// The elements of it that composition holds, each with its place there.
+    pub(super) arrived: &'a [Arrival],
+}
+
+/// An entry that is only a part of an entry of a standing composition, such as
+/// an analyte or a specimen of a laboratory result.
+///
+/// The resource of a part does not say what the template asks for around it,
+/// such as the name of the test. The composition that stands does.
+#[derive(Debug)]
+pub(super) struct Part {
+    /// The composition.
+    standing: CanonicalComposition,
+    /// The part of it.
+    entry: Entry,
+}
+
+impl Part {
+    /// Returns `entry` of `standing`, or nothing when it is an entry of its own
+    /// or the composition itself.
+    pub(super) fn of(standing: CanonicalComposition, entry: Entry) -> Option<Self> {
+        part(&entry, &standing).then_some(Self { standing, entry })
+    }
+
+    /// Returns the standing composition with the part of `built` in the place of
+    /// this one and no other entry of `program`, or nothing when `built` has
+    /// none.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`EngineError`] of a template that cannot answer for the
+    /// entries of `built`.
+    pub(super) fn holding(
+        &self,
+        program: &Loaded,
+        built: &CanonicalComposition,
+    ) -> Result<Option<CanonicalComposition>, EngineError> {
+        let entry = engine::entry::entry_of(program.program(), program.index(), built).map_err(
+            |error| match error {
+                EntryError::Engine(source) => source,
+                EntryError::Place(source) => EngineError::Build {
+                    source: Box::new(source),
+                },
+            },
+        )?;
+        Ok(entry
+            .and_then(|entry| entry.item(built).cloned())
+            .and_then(|item| self.entry.replaced(&self.standing, item))
+            .map(|composition| self.entry.isolate(&composition)))
+    }
+}
+
+/// How the next version of a composition came about.
+#[derive(Debug, Clone, PartialEq)]
+enum Next {
+    /// It is the composition the resource maps to, with what the resource does not
+    /// say of the standing one, which held nothing else.
+    Whole(CanonicalComposition),
+    /// It is the standing composition with the one entry replaced, which other
+    /// content shares.
+    Shared(CanonicalComposition),
+}
+
+impl Next {
+    /// Returns the composition.
+    fn into_composition(self) -> CanonicalComposition {
+        match self {
+            Self::Whole(composition) | Self::Shared(composition) => composition,
+        }
+    }
+}
+
+/// Returns the version of `standing` in which the entry `target` is the one of
+/// `sent`, for the bridge named `system_id`.
+///
+/// `unsaid` is the path of each value of the composition `sent` maps to that
+/// nobody sent.
+///
+/// # Errors
+///
+/// Returns a `422` when the resource maps to the whole composition and a
+/// section of that holds an entry the resource does not have beside its own,
+/// and when the resource maps to no entry of the program's archetype; and a
+/// `500` when the entry is not found again.
+fn next(
+    program: &Loaded,
+    system_id: &str,
+    (standing, target): (&CanonicalComposition, &Entry),
+    sent: Sent<'_>,
+    (mapped, unsaid): (&Mapped, &BTreeSet<String>),
+) -> Result<Next, Refused> {
+    let beside = beside(mapped, standing, target);
+    let entries = engine::entry::entries_of(program.program(), program.index(), standing)?;
+    if beside.is_empty() && entries.len() <= 1 && !part(target, standing) {
+        return Ok(Next::Whole(whole(mapped, standing, sent.built, unsaid)));
+    }
+    if target.identity_path() == ROOT_PATH {
+        let content = around(mapped, standing, sent.built).ok_or_else(|| {
+            Refused::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Issue::error(IssueType::NotSupported).diagnosing(format!(
+                    "a section of the composition holds {} beside what this {} says, and replacing it would take that out of the record, so nothing is changed",
+                    beside.join(", "),
+                    program.program().resource().as_str()
+                )),
+            )
+        })?;
+        return Ok(Next::Shared(framed(
+            mapped,
+            (standing, wrote(system_id, standing)),
+            (sent.built, unsaid),
+            content,
+        )));
+    }
+    let item = engine::entry::entry_of(program.program(), program.index(), sent.built)?
+        .and_then(|entry| entry.item(sent.built).cloned())
+        .ok_or_else(|| {
+            Refused::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Issue::error(IssueType::Processing)
+                    .diagnosing("the resource maps to no entry of the archetype the program maps"),
+            )
+        })?;
+    let replaced = target.replaced(standing, item).ok_or_else(|| {
+        Refused::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Issue::error(IssueType::Exception).diagnosing(format!(
+                "the entry {} is not where the composition was read to hold it, so nothing is changed",
+                target.identity_path()
+            )),
+        )
+    })?;
+    Ok(Next::Shared(replaced))
+}
+
+impl Ingest<'_> {
+    /// Returns the composition an update of one entry commits: the standing one
+    /// of `revision` with that entry replaced by the one of `sent`.
+    ///
+    /// The standing `uid` names the version the update follows, so the new
+    /// composition leaves it out, as a built one carries none (no specification
+    /// governs this: our own design).
+    ///
+    /// # Errors
+    ///
+    /// Returns a `404` when the standing version no longer holds the entry, or
+    /// when it is about somebody else than the patient ([`about_another`]) or is
+    /// no resource of the mapping ([`not_admitted`]); a `422` when the entry
+    /// answers as more than one resource ([`super::several::refuse`]); the
+    /// refusal of [`next`]; a `422` naming each element the resource would
+    /// change outside its entry, where other content shares it; and one naming
+    /// each it leaves out that the record states and that cannot be removed here
+    /// ([`unstated`]).
+    pub(super) async fn replaced(
+        &self,
+        program: &Loaded,
+        revision: &Revision<'_>,
+        sent: Sent<'_>,
+    ) -> Result<CanonicalComposition, Refused> {
+        let standing = canonical_of(revision.standing, sent.built)?;
+        let target = engine::entry::entry_named(
+            program.program(),
+            program.index(),
+            &standing,
+            revision.entry_path,
+        )?
+        .ok_or_else(|| {
+            Refused::new(
+                StatusCode::NOT_FOUND,
+                Issue::error(IssueType::NotFound).diagnosing(format!(
+                    "the composition version {} no longer holds the entry the resource names",
+                    revision.preceding.value()
+                )),
+            )
+        })?;
+        if !target.is_about_patient() {
+            return Err(about_another("the resource to update"));
+        }
+        if !target.is_admitted() {
+            return Err(not_admitted("the resource to update"));
+        }
+        super::several::refuse(program, &target, &standing)?;
+        let mapped = Mapped::of(program.program());
+        let unsaid = self.unsaid(&mapped, &standing, sent.built);
+        let next = next(
+            program,
+            &self.settings.system_id,
+            (&standing, &target),
+            sent,
+            (&mapped, &unsaid),
+        )?;
+        let left_out = unstated(&mapped, &standing, &unsaid);
+        match &next {
+            Next::Whole(_) => {
+                if !left_out.is_empty() {
+                    return Err(refused(left_out, REQUIRED));
+                }
+            }
+            Next::Shared(composition) => {
+                let mut changed = self
+                    .outside_changed(program, (&standing, composition), &target, sent)
+                    .await?;
+                changed.extend(left_out);
+                if !changed.is_empty() {
+                    return Err(refused(changed, SHARED));
+                }
+            }
+        }
+        Ok(without_uid(&next.into_composition()))
+    }
+
+    /// Returns what an update of the entry `target` of `standing` by `sent`
+    /// would commit, or nothing when it would change what the whole composition
+    /// shares or leaves out what that states and cannot be removed here. A create sent
+    /// again changes nothing, so it is held against this.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of [`next`], and a `422` when the composition is no
+    /// valid openEHR `COMPOSITION`.
+    pub(super) async fn resent(
+        &self,
+        program: &Loaded,
+        (standing, target): (&CanonicalComposition, &Entry),
+        sent: Sent<'_>,
+    ) -> Result<Option<Composition>, Refused> {
+        let mapped = Mapped::of(program.program());
+        let unsaid = self.unsaid(&mapped, standing, sent.built);
+        if !unstated(&mapped, standing, &unsaid).is_empty() {
+            return Ok(None);
+        }
+        let next = next(
+            program,
+            &self.settings.system_id,
+            (standing, target),
+            sent,
+            (&mapped, &unsaid),
+        )?;
+        if let Next::Shared(composition) = &next
+            && !self
+                .outside_changed(program, (standing, composition), target, sent)
+                .await?
+                .is_empty()
+        {
+            return Ok(None);
+        }
+        strict_read(&next.into_composition()).map(Some)
+    }
+
+    /// Returns the path of each value of `built` that nobody sent, and that of
+    /// the place of care when a request left it out.
+    ///
+    /// The author this request comes from is no word of the resource, so where a
+    /// row of `mapped` writes the author, it is not sent. Where none does, an
+    /// HL7 v2 message can state the author itself, which is then none of the values
+    /// filled in. Who sends a write over FHIR, and who a message names for another
+    /// reason, such as who ordered a test, take the place only of an author nobody
+    /// stated ([`unauthored`]), and the commit audit names who sent it. The place of care is the one an HL7 v2 message names;
+    /// who registers a write over FHIR is no place of care.
+    fn unsaid(
+        &self,
+        mapped: &Mapped,
+        standing: &CanonicalComposition,
+        built: &CanonicalComposition,
+    ) -> BTreeSet<String> {
+        let mut unsaid = defaulted(built);
+        if self.composer.is_some() && unauthored(standing) && !mapped.writes(COMPOSER) {
+            unsaid.remove(COMPOSER);
+        }
+        if !self.registered {
+            unsaid.remove(FACILITY);
+        } else if built.value().pointer(FACILITY).is_none() {
+            unsaid.insert(String::from(FACILITY));
+        }
+        unsaid
+    }
+}
+
+/// Why an update cannot change or leave out an element other content shares.
+const SHARED: &str = "belongs to the whole composition, and other content of it shares that, so an update of this resource alone cannot change it or take it away; send the value as the server gives it, or change it in the application that wrote the record";
+
+/// Why an update cannot leave out an element its composition states.
+const REQUIRED: &str = "is stated in the record and cannot be removed here, so nothing is changed; send the value as the server gives it, or another one";
+
+/// Returns the refusal of an update for each element of `elements`, for the
+/// reason `why`.
+fn refused(elements: impl IntoIterator<Item = String>, why: &str) -> Refused {
+    let elements: BTreeSet<String> = elements.into_iter().collect();
+    let issues = elements
+        .into_iter()
+        .map(|path| {
+            Issue::error(IssueType::NotSupported)
+                .diagnosing(format!("`{path}` {why}"))
+                .at(path)
+        })
+        .collect();
+    Refused::of(StatusCode::UNPROCESSABLE_ENTITY, issues)
+}
+
+/// Whether `target` is only a part of an entry of `standing`, such as an analyte
+/// or a specimen of a laboratory result.
+fn part(target: &Entry, standing: &CanonicalComposition) -> bool {
+    target.identity_path() != ROOT_PATH
+        && !target.item(standing).is_some_and(|item| {
+            item.get("_type")
+                .and_then(|class| class.as_str())
+                .is_some_and(|class| ENTRIES.contains(&class))
+        })
+}
+
+/// Whether nobody stated the author of `composition`: the bridge filled it in
+/// and named itself.
+// NOTE: no specification governs this: our own design; a caller and who ordered a test are
+// filled in too, and each stays until somebody states an author, so the name counts too.
+fn unauthored(composition: &CanonicalComposition) -> bool {
+    let name = composition
+        .value()
+        .pointer("/composer/name")
+        .and_then(|name| name.as_str());
+    name == Some(engine::COMPOSER) && defaulted(composition).contains(COMPOSER)
+}
+
+/// Whether the bridge named `system_id` wrote `composition`, which its
+/// `FEEDER_AUDIT` says ([`fhirconnect::engine::origin::Origin`]).
+fn wrote(system_id: &str, composition: &CanonicalComposition) -> bool {
+    let audit = composition.value().get("feeder_audit");
+    ["feeder_system_audit", "originating_system_audit"]
+        .iter()
+        .any(|part| {
+            audit
+                .and_then(|audit| audit.get(part)?.get("system_id")?.as_str())
+                .is_some_and(|named| named == system_id)
+        })
+}
+
+/// Returns `composition` without its `uid`.
+fn without_uid(composition: &CanonicalComposition) -> CanonicalComposition {
+    let mut value = composition.value().clone();
+    if let Some(members) = value.as_object_mut() {
+        members.remove("uid");
+    }
+    CanonicalComposition::new(value, composition.template_id(), composition.generation())
+}

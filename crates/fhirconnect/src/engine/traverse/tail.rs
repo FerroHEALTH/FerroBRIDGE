@@ -25,6 +25,7 @@ use openehr_rm::v1_2::paths::write::set_at_path;
 use openehr_rm::v1_2::typing::RmType;
 use openehr_sdt::flat::path::Segment;
 
+use crate::engine::arrival::Place;
 use crate::engine::cell;
 use crate::engine::family;
 use crate::engine::fhir::FhirValue;
@@ -107,7 +108,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 }
                 self.families
                     .extend(family::provider(node, &binding.openehr, &under, party));
-                self.arrivals.keep();
+                self.arrivals.keep(Some(&Place::new(
+                    node.flat_id().clone(),
+                    binding.openehr.clone(),
+                )));
             }
             RmValue::DateTime(ref date_time) => {
                 self.families.push(family::text(
@@ -116,7 +120,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     &under,
                     &date_time.value,
                 ));
-                self.arrivals.keep();
+                self.arrivals.keep(Some(&Place::new(
+                    node.flat_id().clone(),
+                    binding.openehr.clone(),
+                )));
             }
             _ => {
                 return Err(EngineError::rm(mapping, node)(RmError::UnknownClass {
@@ -336,7 +343,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     index: None,
                 }]),
         );
-        self.arrivals.keep();
+        self.arrivals.keep(Some(&Place::new(
+            node.flat_id().clone(),
+            binding.openehr.clone(),
+        )));
         Ok(())
     }
 

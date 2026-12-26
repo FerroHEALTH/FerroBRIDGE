@@ -55,6 +55,7 @@ use super::Update;
 use super::Written;
 use super::refusal::engine_refusal;
 use super::refusal::store_refusal;
+use super::replace::Part;
 
 /// Returns the consumed-source key of one resource: its `resourceType`, `id`
 /// and `meta.versionId`, or nothing when it has no `id`.
@@ -208,7 +209,7 @@ impl Ingest<'_> {
         provenance: &Provenance,
     ) -> Result<Engined, Refused> {
         let engined = self
-            .run_linking(program, inbound, provenance, None)
+            .run_linking(program, inbound, provenance, (None, None))
             .await
             .map_err(|error| engine_refusal(&error))?;
         super::meaning::kept(&engined.missing)?;
@@ -226,7 +227,7 @@ impl Ingest<'_> {
         inbound: &Inbound,
         provenance: &Provenance,
     ) -> Result<(CanonicalComposition, String), EngineError> {
-        self.run_linking(program, inbound, provenance, None)
+        self.run_linking(program, inbound, provenance, (None, None))
             .await
             .map(|engined| (engined.composition, engined.instant))
     }
@@ -251,6 +252,7 @@ impl Ingest<'_> {
             origin,
             facility: self.facility.clone(),
             composer: self.composer.clone(),
+            part: false,
         }
     }
 
@@ -259,12 +261,15 @@ impl Ingest<'_> {
     /// (`fhirconnect::engine::outcome::Outcome::consumed`), answering each
     /// linked composition through `linked`; with none, a `link` that names a
     /// resource refuses.
+    ///
+    /// An update of a `part` of a composition maps that part alone, and what
+    /// comes back of the resource is read where the part takes its place.
     pub(super) async fn run_linking(
         &self,
         program: &Loaded,
         inbound: &Inbound,
         provenance: &Provenance,
-        linked: Option<&dyn LinkedCompositions>,
+        (linked, part): (Option<&dyn LinkedCompositions>, Option<&Part>),
     ) -> Result<Engined, EngineError> {
         // NOTE: no specification governs this: our own design, one instant serves
         // every defaulted time of one ingest, so each resource reads the clock once.
@@ -278,7 +283,10 @@ impl Ingest<'_> {
                     inbound.document(),
                     &now,
                     self.settings,
-                    self.origin(provenance, inbound),
+                    engine::Recorded {
+                        part: part.is_some(),
+                        ..self.origin(provenance, inbound)
+                    },
                     &linking(
                         Seams::default()
                             .with_functions(&Library)
@@ -326,11 +334,16 @@ impl Ingest<'_> {
             );
             (Vec::new(), Some(unstored))
         } else {
+            let placed = match part {
+                Some(part) => part.holding(program, built.value())?,
+                None => None,
+            };
             let missing = super::meaning::not_kept(
                 (self.translator, self.demographics),
                 program,
                 inbound.document(),
                 &built,
+                placed.as_ref().unwrap_or_else(|| built.value()),
             )
             .await?;
             (missing, None)

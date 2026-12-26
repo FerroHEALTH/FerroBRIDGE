@@ -23,11 +23,13 @@
 
 use std::borrow::Cow;
 
+use fhirconnect::engine::arrival::Place;
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::engine::traverse::occurrence::occurrences;
 use fhirconnect::resolve::program::Program;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::index::WebTemplateIndex;
+use openehr_mapping_core::template::PathError;
 
 /// Where in a composition one entry a program maps sits.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +58,9 @@ pub enum EntryError {
     /// The engine could not name the occurrences of the start archetype.
     #[error("the occurrences of the program's start archetype cannot be named")]
     Engine(#[source] EngineError),
+    /// The template could not answer for a place of the composition.
+    #[error("a place of the composition cannot be read")]
+    Place(#[source] PathError),
 }
 
 impl Entry {
@@ -145,7 +150,8 @@ impl Entry {
     }
 
     /// Returns `composition` with the entry's item replaced by `item`, and
-    /// every other item and field as it stands.
+    /// every other item and field as it stands, or nothing
+    /// when the composition holds nothing where the entry was found.
     ///
     /// An update of one entry's resource replaces that entry alone, because
     /// every other entry is a resource of its own (no specification governs
@@ -155,12 +161,14 @@ impl Entry {
         &self,
         composition: &CanonicalComposition,
         item: serde_json::Value,
-    ) -> CanonicalComposition {
+    ) -> Option<CanonicalComposition> {
         let mut value = composition.value().clone();
-        if let Some(slot) = value.pointer_mut(&self.pointer) {
-            *slot = item;
-        }
-        CanonicalComposition::new(value, composition.template_id(), composition.generation())
+        *value.pointer_mut(&self.pointer)? = item;
+        Some(CanonicalComposition::new(
+            value,
+            composition.template_id(),
+            composition.generation(),
+        ))
     }
 
     /// Whether the entry's item in `composition` is `node` or holds it.
@@ -272,6 +280,22 @@ pub fn entry_named(
     Ok(entries_of(program, index, composition)?
         .into_iter()
         .find(|entry| entry.rendered == path))
+}
+
+/// Returns the value `composition` holds at `place`, where a run wrote one.
+///
+/// # Errors
+///
+/// Returns [`EntryError::Place`] when the template cannot answer for it.
+pub fn value_at(
+    index: &WebTemplateIndex,
+    composition: &CanonicalComposition,
+    place: &Place,
+) -> Result<Option<serde_json::Value>, EntryError> {
+    index
+        .node_by_flat_id(place.node())
+        .and_then(|node| index.read(composition, node, place.positions()))
+        .map_err(EntryError::Place)
 }
 
 /// Returns the archetype the start model mapping of `program` declares, the
@@ -407,10 +431,12 @@ mod tests {
     fn a_replaced_entry_leaves_every_other_item_as_it_stood() {
         let held = nested();
         let second = entry(2);
-        let replaced = second.replaced(
-            &held,
-            serde_json::json!({ "archetype_node_id": DIAGNOSIS, "n": 9 }),
-        );
+        let replaced = second
+            .replaced(
+                &held,
+                serde_json::json!({ "archetype_node_id": DIAGNOSIS, "n": 9 }),
+            )
+            .expect("the entry is there");
         let mut expected = held.value().clone();
         expected["content"][0]["items"][2]["n"] = serde_json::json!(9);
         assert_eq!(&expected, replaced.value());
@@ -460,7 +486,9 @@ mod tests {
         assert_eq!("/", root.identity_path());
         assert_eq!(Some(held.value()), root.item(&held));
         assert_eq!(held, root.isolate(&held));
-        let replaced = root.replaced(&held, serde_json::json!({"_type": "COMPOSITION"}));
+        let replaced = root
+            .replaced(&held, serde_json::json!({"_type": "COMPOSITION"}))
+            .expect("the composition is there");
         assert_eq!(
             &serde_json::json!({"_type": "COMPOSITION"}),
             replaced.value()

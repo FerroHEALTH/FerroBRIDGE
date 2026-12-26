@@ -36,8 +36,8 @@ use crate::facade::programs::Loaded;
 use crate::terminology::Direction;
 use crate::terminology::Translator;
 
-/// Returns each element of `document` that does not come back from the
-/// composition `program` built of it.
+/// Returns each element of `document` that does not come back from `held`, the
+/// composition `program` built of it, or the one it takes a place in.
 ///
 /// An element no value came from may come back all the same, so the
 /// composition is mapped back out when the program writes one of them. A
@@ -53,6 +53,7 @@ pub(crate) async fn not_kept(
     program: &Loaded,
     document: &Value,
     built: &Outcome<CanonicalComposition>,
+    held: &CanonicalComposition,
 ) -> Result<Vec<Missing>, EngineError> {
     let missing = missing(
         program.program(),
@@ -62,7 +63,7 @@ pub(crate) async fn not_kept(
     if !may_come_back(program.program(), document, &missing) {
         return Ok(missing);
     }
-    let stated = built.value().with_stated_times();
+    let stated = held.with_stated_times();
     let back = translator
         .run(Direction::ToFhir, |terminology| {
             engine::outbound(

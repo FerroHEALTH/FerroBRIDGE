@@ -11,7 +11,7 @@ use crate::engine::lens::Fallback;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Warning;
 use crate::engine::shared::At;
-use crate::engine::shared::Place;
+use crate::engine::shared::ListPlace;
 use crate::engine::shared::Split;
 use crate::engine::shared::Stored;
 use crate::engine::traverse::error::EngineError;
@@ -197,12 +197,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// `entered` names.
     fn root_writes_in(&self, entered: &Entered) -> bool {
         self.written.iter().any(|written| {
-            let below = written
-                .flat_id
-                .as_str()
-                .strip_prefix(entered.node.as_str())
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
-            below
+            written.flat_id.lies_in(&entered.node)
                 && written.positions.starts_with(&entered.positions)
                 && written.from.iter().any(|at| self.arrivals.of_the_root(*at))
         })
@@ -401,8 +396,8 @@ fn several(split: Split) -> EngineError {
 }
 
 /// Returns the place `mapping` writes into under `binding`.
-fn place(mapping: &Mapping, binding: &Binding) -> Place {
-    Place {
+fn place(mapping: &Mapping, binding: &Binding) -> ListPlace {
+    ListPlace {
         node: mapping
             .openehr()
             .map(|target| String::from(target.node().aql_path().as_str())),

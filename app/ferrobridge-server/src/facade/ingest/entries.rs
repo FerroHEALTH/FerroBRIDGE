@@ -396,7 +396,7 @@ impl Ingest<'_> {
             reached,
             missing,
         } = self
-            .run_linking(program, &inbound, provenance, Some(&InBundle))
+            .run_linking(program, &inbound, provenance, (Some(&InBundle), None))
             .await
             .map_err(|error| entry_refusal(&error, full_url))?;
         let rm = composition_of(&composition).map_err(|issue| issue.at(String::from(full_url)))?;
@@ -483,7 +483,7 @@ impl Ingest<'_> {
             reached,
             missing,
         } = self
-            .run_linking(&rooted, &entry.inbound, provenance, Some(&InBundle))
+            .run_linking(&rooted, &entry.inbound, provenance, (Some(&InBundle), None))
             .await
             .map_err(|error| {
                 let issue = entry_refusal(&error, &entry.full_url);

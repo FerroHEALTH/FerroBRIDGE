@@ -63,7 +63,7 @@ use openehr_mapping_core::composition::audit::Handling;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::paths::FlatId;
 
-use crate::engine::arrival::{Arrivals, Entered};
+use crate::engine::arrival::{Arrivals, Entered, Place};
 use crate::engine::context::CallContext;
 use crate::engine::family;
 use crate::engine::invariant;
@@ -317,27 +317,32 @@ pub fn to_openehr<T: Table + ?Sized>(
         ));
     }
     let (values, routed) = run.node_values()?;
-    let built = index
-        .build_filled(
-            &values,
-            filled_with,
-            defaults.origin().map(|origin| Handling {
-                system_id: origin.system_id(),
-                at: defaults.start_time.as_str(),
-            }),
-            |draft| run.declare_times(draft, &mut defaulted),
-        )
+    let part = program.inbound_root().node().filter(|_| defaults.part);
+    let built = part
+        .map(|root| index.node_by_flat_id(root))
+        .transpose()
+        .and_then(|part| {
+            index.build_filled(
+                &values,
+                part,
+                filled_with,
+                defaults.origin().map(|origin| Handling {
+                    system_id: origin.system_id(),
+                    at: defaults.start_time.as_str(),
+                }),
+                |draft| run.declare_times(draft, &mut defaulted),
+            )
+        })
         .map_err(|source| EngineError::Build {
             source: Box::new(source),
         })?;
     let built = run.amend_intervals(built)?;
     run.carried_whole(&built, &routed)?;
     let reached = run.reached(&built)?;
-    let (arrived, displaced) = run.arrivals.held(
-        run.written
-            .iter()
-            .flat_map(|written| written.from.iter().copied()),
-    );
+    let (arrived, displaced) = run.arrivals.held(run.written.iter().flat_map(|written| {
+        let place = || Place::new(written.flat_id.clone(), written.positions.clone());
+        written.from.iter().map(move |&at| (at, place()))
+    }));
     times::own(document, &arrived, &displaced)?;
     Ok(Outcome::new(built, run.warnings)
         .with_consumed(run.consumed)

@@ -17,6 +17,9 @@ use openehr_sdt::flat::navigate::Instance;
 use openehr_sdt::flat::path::FlatKey;
 use openehr_sdt::flat::path::MAX_INSTANCE_INDEX;
 use openehr_sdt::flat::path::Segment;
+use openehr_sdt::rm_instance::ValidationKind;
+use openehr_sdt::rm_instance::ValidationMessage;
+use openehr_sdt::rm_instance::validate_composition;
 use serde_json::Value;
 
 use crate::index::ResolvedNode;
@@ -211,13 +214,36 @@ impl WebTemplateIndex {
     /// Returns [`PathError::InvalidComposition`] when the document does not
     /// validate against the template.
     pub fn accept(&self, value: Value) -> Result<CanonicalComposition, PathError> {
-        let messages = openehr_sdt::rm_instance::validate_composition(&value, self.web_template());
-        if !messages.is_empty() {
+        let findings = validate_composition(&value, self.web_template());
+        self.accepted(value, &findings)
+    }
+
+    /// Wraps `value`, built to say the node `part` alone, where another composition
+    /// holds the mandatory nodes it leaves out elsewhere
+    /// ([`Self::build_filled`]).
+    pub(super) fn accept_part(
+        &self,
+        value: Value,
+        part: &ResolvedNode,
+    ) -> Result<CanonicalComposition, PathError> {
+        let part = part.aql_path().as_str();
+        let mut findings = validate_composition(&value, self.web_template());
+        findings.retain(|finding| !missing_beside(part, finding));
+        self.accepted(value, &findings)
+    }
+
+    /// Wraps `value`, which validation found `findings` in.
+    fn accepted(
+        &self,
+        value: Value,
+        findings: &[ValidationMessage],
+    ) -> Result<CanonicalComposition, PathError> {
+        if !findings.is_empty() {
             return Err(PathError::InvalidComposition {
                 template_id: self.template_id().to_owned(),
-                messages: messages
+                messages: findings
                     .iter()
-                    .map(|message| format!("{}: {}", message.path, message.message))
+                    .map(|finding| format!("{}: {}", finding.path, finding.message))
                     .collect(),
             });
         }
@@ -605,4 +631,58 @@ fn position_segment(path: &RmPath) -> Option<usize> {
         .iter()
         .rposition(|segment| segment.predicate.archetype_node_id.is_some())
         .or_else(|| path.segments.len().checked_sub(1))
+}
+
+/// Whether `finding` says only that a mandatory node is missing outside the
+/// node at the `aqlPath` `part`.
+fn missing_beside(part: &str, finding: &ValidationMessage) -> bool {
+    let within = finding
+        .path
+        .strip_prefix(part)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    finding.kind == ValidationKind::Required && !within
+}
+
+#[cfg(test)]
+mod tests {
+    use openehr_sdt::rm_instance::ValidationKind;
+    use openehr_sdt::rm_instance::ValidationMessage;
+
+    use super::missing_beside;
+
+    #[test]
+    fn a_part_answers_for_itself_and_for_nothing_mandatory_beside_it() {
+        const PART: &str = "/content[at0001]/items[at0002,'Analyte']";
+        for (path, kind, passes) in [
+            (
+                "/content[at0001]/items[at0005]/value",
+                ValidationKind::Required,
+                true,
+            ),
+            (
+                "/content[at0001]/items[at0002,'Analyte 2']",
+                ValidationKind::Required,
+                true,
+            ),
+            (PART, ValidationKind::Required, false),
+            (
+                "/content[at0001]/items[at0002,'Analyte']/items[at0024]/value",
+                ValidationKind::Required,
+                false,
+            ),
+            (
+                "/content[at0001]/items[at0005]/value",
+                ValidationKind::WrongType,
+                false,
+            ),
+            ("/content[0]/data", ValidationKind::Invariant, false),
+        ] {
+            let finding = ValidationMessage {
+                path: path.to_owned(),
+                message: String::from("synthetic"),
+                kind,
+            };
+            assert_eq!(passes, missing_beside(PART, &finding), "{path} {kind:?}");
+        }
+    }
 }
