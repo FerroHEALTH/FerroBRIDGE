@@ -234,6 +234,22 @@ impl Store for StateStore {
         numbers::record(&mut connection, binding, &sealed).await
     }
 
+    async fn numbered(
+        &self,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<(String, String)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT min(ehr_id), versioned_object_uid FROM composition_number \
+             WHERE $1::text IS NULL OR versioned_object_uid > $1 \
+             GROUP BY versioned_object_uid ORDER BY versioned_object_uid LIMIT $2",
+        )
+        .bind(after)
+        .bind(i64::from(limit))
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     async fn forget_numbers(&self, of: NumbersOf<'_>) -> Result<(), StoreError> {
         numbers::forget(&self.pool, &self.numbers, of).await
     }

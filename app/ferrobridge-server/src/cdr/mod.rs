@@ -385,7 +385,9 @@ impl CdrClient {
     /// No specification governs a CDR's own extension routes: our own design.
     /// The call shares the engine, the credentials, the `X-Request-Id` echo
     /// and the one renewal of a refused token with every ITS-REST call, and is
-    /// never retried, so the caller decides what each status means.
+    /// never retried, so the caller decides what each status means. A `GET`
+    /// asks for a representation as every ITS-REST read does, so a refusal
+    /// carries its details.
     ///
     /// # Errors
     /// Returns [`CdrError::Client`] when the request never reached the
@@ -401,7 +403,12 @@ impl CdrClient {
             max_attempts: 1,
             ..self.client.retry()
         };
-        let client = self.scoped_at(base, HeaderMap::new(), once, false)?;
+        let headers = if request.method() == http::Method::GET {
+            representation()
+        } else {
+            HeaderMap::new()
+        };
+        let client = self.scoped_at(base, headers, once, false)?;
         let answered = client.forward(&request, false).await;
         let upstream = client.transport().answered();
         match answered {

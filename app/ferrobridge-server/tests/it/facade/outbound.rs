@@ -275,6 +275,52 @@ async fn an_event_delivered_again_puts_the_same_resource() -> Result<(), Box<dyn
 }
 
 #[tokio::test]
+async fn an_older_version_that_arrives_last_puts_the_version_that_stands()
+-> Result<(), Box<dyn Error>> {
+    // No specification governs the feed: our own design. The lane reads the latest version
+    // whatever the event names, so the order the events arrive in changes nothing.
+    let harness = harness().await;
+    create_one(&harness).await?;
+    mount_read(&harness.cdr, VERSION_ONE, &harness.composition()).await;
+    let Some(lane) = lane(harness, 200).await? else {
+        return Ok(());
+    };
+    for (seq, version) in [(7, 2), (8, 1)] {
+        let mut arrived = event(seq, "251", false)?;
+        for changed in &mut arrived.versions {
+            changed.sys_version = Some(version);
+        }
+        lane.outbound.process(&arrived).await?;
+    }
+    let received = bundles(&lane.endpoint).await;
+    assert_eq!(2, received.len());
+    assert_eq!(received[0], received[1], "the same version both times");
+    lane.commit().await?;
+    let held = lane.outbound.held(None).await?;
+    let held: Vec<(&str, String, bool)> = held
+        .compositions
+        .iter()
+        .map(|one| {
+            (
+                one.ehr_id.as_str(),
+                one.composition.to_string(),
+                one.outlives_deletion,
+            )
+        })
+        .collect();
+    assert_eq!(vec![(EHR_ID, CONTAINER.to_owned(), false)], held);
+    assert_eq!(
+        0,
+        lane.outbound
+            .held(Some(CONTAINER))
+            .await?
+            .compositions
+            .len()
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_deleted_composition_is_retracted() -> Result<(), Box<dyn Error>> {
     let harness = harness().await;
     let id = create_one(&harness).await?;

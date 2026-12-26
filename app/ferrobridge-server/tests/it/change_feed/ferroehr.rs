@@ -19,7 +19,7 @@ use ferrobridge_server::change_feed::follow::PassError;
 use ferrobridge_server::change_feed::follow::pass;
 use http::StatusCode;
 use serde_json::json;
-use wiremock::matchers::{body_json, header_exists, method, path, query_param};
+use wiremock::matchers::{body_json, header, header_exists, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::Recording;
@@ -477,5 +477,71 @@ async fn a_page_out_of_seq_order_is_refused_before_any_event_is_offered()
         "{failed:?}"
     );
     assert_eq!(Vec::<Position>::new(), consumer.finished());
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn removed_events_are_an_error_of_their_own_and_are_never_acknowledged_unsaid()
+-> Result<(), Box<dyn Error>> {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(FEED))
+        .and(query_param("domain", "clinical"))
+        .and(header("prefer", "return=representation"))
+        .respond_with(ResponseTemplate::new(410).set_body_raw(
+            json!({ "status": 410, "pruned_through": 40, "oldest_seq": null }).to_string(),
+            "application/problem+json",
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(ACK))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let refused = pass(
+        &feed(&server)?,
+        &reader(),
+        &Recording::default(),
+        limit(),
+        &mut Cursor::default(),
+        &idle_term(),
+    )
+    .await;
+    let Err(PassError::Feed(error)) = refused else {
+        return Err("the pass has no gap to go on from".into());
+    };
+    assert_eq!(Some(StatusCode::GONE), error.status());
+    assert!(
+        matches!(&error, FeedError::Missed { domain: Domain::Clinical, pruned_through, .. }
+            if *pruned_through == Seq::new(40)),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains("through seq 40"), "{error}");
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_410_that_names_no_number_is_malformed() -> Result<(), Box<dyn Error>> {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(FEED))
+        .respond_with(ResponseTemplate::new(410).set_body_json(json!({ "status": 410 })))
+        .mount(&server)
+        .await;
+    let refused = feed(&server)?.page(&reader(), limit()).await;
+    assert!(
+        matches!(refused, Err(FeedError::Malformed { .. })),
+        "{refused:?}"
+    );
     Ok(())
 }

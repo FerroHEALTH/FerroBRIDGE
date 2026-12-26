@@ -65,6 +65,7 @@ pub(super) async fn lead(
     stop: &mut watch::Receiver<bool>,
 ) {
     cursor.acknowledged.clear();
+    cursor.making_up = None;
     let mut waits = Waits::new(lane.polling.backoff);
     let mut idle = lane.polling.idle;
     let begun = feed.begin(reader, term).await;
@@ -90,7 +91,15 @@ pub(super) async fn lead(
         let passed = pass(feed, reader, consumer, lane.polling.page_size, cursor, term).await;
         let positions: Vec<Position> = cursor.acknowledged.values().cloned().collect();
         lane.following.acknowledged(&positions);
+        let missed = cursor.missed();
         let wait = match passed {
+            // NOTE: no specification governs this: our own design; each step that ends made
+            // progress on the gap, and nothing else of the feed is read until it is closed.
+            Ok(_step) if let Some(missed) = missed.as_ref() => {
+                lane.following.making_up(missed);
+                waits.reset();
+                Duration::ZERO
+            }
             Ok(done) => {
                 lane.following.followed();
                 waits.reset();
@@ -113,7 +122,10 @@ pub(super) async fn lead(
                 break;
             }
             Err(error) => {
-                let reason = crate::indicators::reason(&error);
+                let mut reason = crate::indicators::reason(&error);
+                if let Some(missed) = missed {
+                    reason = format!("{missed}; {reason}");
+                }
                 tracing::warn!(
                     consumer = consumer.name(),
                     reader = %reader,
