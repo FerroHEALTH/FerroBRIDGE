@@ -14,5 +14,6 @@
   was a number and the next an interval, the interval had no unit and the message was refused
   with `AE`. The reference range of such a result is stored once, with its limits (#3272)
 - `ferrobridge-hl7v2` writes the start of a date range (`DR`) as a `dateTime`, so SPM-17 with one
-  moment reaches `Specimen.collection`. `openehr-mapping-core` lists the missing mandatory nodes
+  moment reaches `Specimen.collection`. (#3272)
+- Breaking: `openehr-mapping-core` 0.17.0 lists the missing mandatory nodes
   in `PathError::InvalidComposition` (#3272, #3262)

@@ -419,7 +419,7 @@ impl Ingest<'_> {
     /// # Errors
     ///
     /// Returns a [`Refused`] for a resource the program cannot map, one naming
-    /// each element it leaves out that the record has to state ([`left_out`]), a `404`
+    /// each element it leaves out that the record has to state (`left_out`), a `404`
     /// when the standing composition no longer holds the entry, a composition
     /// the strict reader refuses, every CDR refusal through the status table
     /// (a `412` carrying the latest version as its `ETag`), and an identity
