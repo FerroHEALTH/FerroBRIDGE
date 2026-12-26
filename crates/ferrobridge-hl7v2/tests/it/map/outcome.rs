@@ -3,6 +3,7 @@
 
 //! The counted outcomes and the failures of a run.
 
+use ferrobridge_hl7v2::map::encapsulated::MediaTypes;
 use ferrobridge_hl7v2::map::map;
 
 use ferrobridge_testkit::stubs::terminology;
@@ -72,6 +73,7 @@ async fn refusing(
         Some(&ferrobridge_hl7v2::map::terminology::Terminology::new(
             client,
         )),
+        &MediaTypes::default(),
     )
     .await
 }
@@ -81,9 +83,14 @@ async fn every_translation_of_a_message_goes_in_one_request() {
     let parsed = support::parsed(&fixtures::adt_a01());
     let tables = tables();
     let (server, client) = tables.serve().await;
-    let mapped = map(&parsed, support::corpus(), Some(&client))
-        .await
-        .expect("the message maps");
+    let mapped = map(
+        &parsed,
+        support::corpus(),
+        Some(&client),
+        &MediaTypes::default(),
+    )
+    .await
+    .expect("the message maps");
     let received = server.received_requests().await.unwrap_or_default();
     let translating = received
         .iter()
@@ -133,7 +140,9 @@ async fn a_z_segment_is_a_counted_outcome_of_the_mapping() {
 async fn a_table_map_with_no_terminology_server_is_a_counted_outcome() {
     let parsed = support::parsed(&fixtures::oru_r01());
     let corpus = support::corpus();
-    let mapped = map(&parsed, corpus, None).await.expect("the message maps");
+    let mapped = map(&parsed, corpus, None, &MediaTypes::default())
+        .await
+        .expect("the message maps");
     assert_eq!(mapped.translations(), 0);
     assert!(
         mapped
@@ -168,7 +177,7 @@ async fn a_refused_translation_fails_the_run_with_the_upstream_status() {
     let client = ferrobridge_hl7v2::map::terminology::Terminology::new(
         ferrobridge_term::client::Client::new(config).expect("a client"),
     );
-    let refused = map(&parsed, corpus, Some(&client)).await;
+    let refused = map(&parsed, corpus, Some(&client), &MediaTypes::default()).await;
     assert!(
         matches!(
             refused,
@@ -206,7 +215,7 @@ async fn an_stu3_terminology_client_is_refused_before_any_translation_is_sent() 
     let client = ferrobridge_hl7v2::map::terminology::Terminology::new(
         ferrobridge_term::client::Client::new(config).expect("a client"),
     );
-    let refused = map(&parsed, corpus, Some(&client)).await;
+    let refused = map(&parsed, corpus, Some(&client), &MediaTypes::default()).await;
     let Err(ferrobridge_hl7v2::map::MapError::Terminology { source, .. }) = refused else {
         panic!("an STU3 client fails the run: {refused:?}");
     };

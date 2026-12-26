@@ -662,7 +662,9 @@ their files and their templates itself, so a set needs no path:
 | `eps` | the HL7 Europe Patient Summary |
 | `euvac` | the MyHealth@EU vaccination history |
 | `hdr` | the HL7 Europe Hospital Discharge Report |
+| `hl7v2-document` | [documents over HL7 v2](../evaluate/hl7v2-document-mapping.md) |
 | `hl7v2-laboratory` | [laboratory results over HL7 v2](../evaluate/hl7v2-laboratory-mapping.md) |
+| `hl7v2-vaccination` | [vaccinations over HL7 v2](../evaluate/hl7v2-vaccination-mapping.md) |
 | `hl7v2-visit` | the visits that the ADT messages of HL7 v2 senders tell of |
 | `imaging` | the HL7 Europe Imaging Report |
 | `laboratory` | the HL7 Europe Laboratory Report |
@@ -671,12 +673,12 @@ their files and their templates itself, so a set needs no path:
 
 ```toml
 [mappings]
-shipped = ["annex-x", "hl7v2-laboratory", "hl7v2-visit"]
+shipped = ["annex-x", "hl7v2-document", "hl7v2-laboratory", "hl7v2-vaccination", "hl7v2-visit"]
 directory = "/etc/ferrobridge/mappings"
 ```
 
 With `[hl7v2]` on and neither `shipped` nor `directory` named, the `hl7v2-` sets run.
-Name them yourself when you name anything else.
+Name the ones you want yourself when you name anything else.
 
 `annex-x` serves patients, professionals, related persons and organisations
 only with `[cdr] demographic` on. Leave it off when FerroPIX, or another
@@ -880,6 +882,15 @@ identifier") and states those of the merged persons with `Identifier.use` `old`.
 does not say how the current one is told from the others, so reading `use` for it is
 our own design. More than one that is not `old` is refused. Old ones alone are read,
 and nothing is written under them.
+
+FerroEHR names the other EHR too, from 6.0.0-rc17 on. A lookup by subject answers one
+EHR and names each other one the caller may read in a `Link` header with
+`rel="related"`, and `GET {extensions}/ehr/{ehr_id}/subject` lists them in
+`other_ehrs`. After an undone merge that answer holds `under_review_since` until
+somebody decided whose the documents of that time are: show it to who opens the
+record. All three need FerroEHR's `[pix]`, by which it follows the merges of the
+patient index. Without it FerroEHR says nothing of another record. FerroBRIDGE reads
+none of them: it asks the patient index.
 
 Upgrade in this order: FerroEHR to 6.0.0-rc17, then FerroBRIDGE to v0.0.44, and
 FerroPIX to v0.0.74 right after it. FerroBRIDGE up to v0.0.43 does not find a merged

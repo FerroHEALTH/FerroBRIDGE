@@ -12,7 +12,6 @@
 //! how a receiver treats a message that is late or tells of an unknown visit is
 //! our own design.
 
-pub(super) mod answer;
 pub mod encounter;
 pub mod plan;
 pub mod read;

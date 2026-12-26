@@ -1,0 +1,398 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# An Immunization of the HL7 v2 face as one medication action (#3088). Given,
+# given in part and not given are three steps of the published archetype, so none
+# reads as another. Our own design over the published archetypes.
+grammar: FHIRConnect/v1.0.0
+type: model
+metadata:
+  name: ACTION.medication.v1.Immunization
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+  openEhrConfig:
+    archetype: openEHR-EHR-ACTION.medication.v1
+    revision: 1.6.0
+  fhirConfig:
+    structureDefinition: http://hl7.org/fhir/StructureDefinition/Immunization
+
+preprocessor:
+  fhirCondition:
+    targetRoot: "$resource" # one entered in error is no vaccination
+    targetAttribute: "status"
+    operator: "not of"
+    criteria: "entered-in-error"
+
+mappings:
+  # The archetype on at0006: "A single administration of the medication has taken place"; on
+  # at0018: "withheld and not given".
+  - name: "step"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/ism_transition"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "subpotentReason.coding.code"
+      operator: "not of"
+      criteria: "partial"
+    manual:
+      - name: "given"
+        fhir:
+          - path: "status"
+            value: "completed"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "completed"
+        openehr:
+          - path: "current_state/defining_code/terminology_id/value"
+            value: "openehr"
+          - path: "current_state/defining_code/code_string"
+            value: "245"
+          - path: "current_state/value"
+            value: "active"
+          - path: "careflow_step/defining_code/terminology_id/value"
+            value: "local"
+          - path: "careflow_step/defining_code/code_string"
+            value: "at0006"
+          - path: "careflow_step/value"
+            value: "Dose administered"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "careflow_step/defining_code/code_string"
+          operator: "one of"
+          criteria: "at0006"
+      - name: "notGiven"
+        fhir:
+          - path: "status"
+            value: "not-done"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "not-done"
+        openehr:
+          - path: "current_state/defining_code/terminology_id/value"
+            value: "openehr"
+          - path: "current_state/defining_code/code_string"
+            value: "245"
+          - path: "current_state/value"
+            value: "active"
+          - path: "careflow_step/defining_code/terminology_id/value"
+            value: "local"
+          - path: "careflow_step/defining_code/code_string"
+            value: "at0018"
+          - path: "careflow_step/value"
+            value: "Dose administration omitted"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "careflow_step/defining_code/code_string"
+          operator: "one of"
+          criteria: "at0018"
+
+  # The archetype on at0158: "An administration of a dose of the medication was started but was
+  # subsequently aborted". The face marks a dose given in part (RXA-20 `PA`) so.
+  - name: "stepInPart"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/ism_transition"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "subpotentReason.coding.code"
+      operator: "one of"
+      criteria: "partial"
+    manual:
+      - name: "givenInPart"
+        fhir:
+          - path: "status"
+            value: "completed"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "completed"
+        openehr:
+          - path: "current_state/defining_code/terminology_id/value"
+            value: "openehr"
+          - path: "current_state/defining_code/code_string"
+            value: "245"
+          - path: "current_state/value"
+            value: "active"
+          - path: "careflow_step/defining_code/terminology_id/value"
+            value: "local"
+          - path: "careflow_step/defining_code/code_string"
+            value: "at0158"
+          - path: "careflow_step/value"
+            value: "Dose administration aborted"
+
+  # NOTE: R4 immunization-subpotent-reason `partial`: "the full volume of the dose was not
+  # administered to the patient"; event-status has no code for a dose given in part.
+  - name: "stepInPartOut"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0158"
+    manual:
+      - name: "partialDose"
+        fhir:
+          - path: "status"
+            value: "completed"
+          - path: "isSubpotent"
+            value: "true"
+          - path: "subpotentReason.coding.system"
+            value: "http://terminology.hl7.org/CodeSystem/immunization-subpotent-reason"
+          - path: "subpotentReason.coding.code"
+            value: "partial"
+          - path: "subpotentReason.coding.display"
+            value: "Partial Dose"
+
+  - name: "occurrence"
+    with:
+      fhir: "$resource.occurrence.as(DateTime)"
+      openehr: "$archetype/time"
+
+  - name: "eventTime"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.occurrence.as(DateTime)"
+      openehr: "$composition/context/start_time"
+
+  # An action and a composition have to have a time, so the record says when it is none of the
+  # sender's, for who reads it without its audit.
+  - name: "noTime"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource"
+      openehr: "$composition/context/other_context[at0001]/items[at0007]"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "occurrence.as(DateTime)"
+      operator: "empty"
+    manual:
+      - name: "received"
+        openehr:
+          - path: "value"
+            value: "The message names no time for this vaccination. The time shown is the time it was received."
+
+  - name: "vaccine"
+    with:
+      fhir: "$resource.vaccineCode"
+      openehr: "$archetype/description[at0017]/items[at0020]"
+
+  - name: "dose"
+    with:
+      fhir: "$resource.doseQuantity"
+      openehr: "$archetype/description[at0017]/items[openEHR-EHR-CLUSTER.dosage.v2]/items[at0144]"
+    fhirCondition:
+      targetRoot: "$resource.doseQuantity"
+      targetAttribute: "value"
+      operator: "not empty"
+
+  # An amount the message gives no unit for is no quantity, so it stands as the archetype's "Text
+  # description of the dose".
+  - name: "doseInWords"
+    with:
+      fhir: "$resource.doseQuantity.extension('http://hl7.org/fhir/StructureDefinition/originalText').value.as(String)"
+      openehr: "$archetype/description[at0017]/items[openEHR-EHR-CLUSTER.dosage.v2]/items[at0178]"
+
+  - name: "lot"
+    with:
+      fhir: "$resource.lotNumber"
+      openehr: "$archetype/description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0150]"
+
+  - name: "maker"
+    with:
+      fhir: "$resource.manufacturer.display"
+      openehr: "$archetype/description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0151]"
+
+  - name: "expiry"
+    with:
+      fhir: "$resource.expirationDate"
+      openehr: "$archetype/description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0003]"
+
+  - name: "route"
+    with:
+      fhir: "$resource.route"
+      openehr: "$archetype/description[at0017]/items[at0140]/items[at0147]"
+
+  - name: "site"
+    with:
+      fhir: "$resource.site"
+      openehr: "$archetype/description[at0017]/items[at0140]/items[at0141]"
+
+  # NOTE: R4 Immunization.statusReason is "the reason the immunization event was not performed".
+  - name: "whyNotGiven"
+    with:
+      fhir: "$resource.statusReason"
+      openehr: "$archetype/description[at0017]/items[at0021]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0018"
+
+  - name: "indication"
+    with:
+      fhir: "$resource.reasonCode"
+      openehr: "$archetype/description[at0017]/items[at0156]"
+
+  # NOTE: HL7 v2.5.1 §4.14.7.9: RXA-9 holds notes from the provider; the archetype's Comment is
+  # "additional narrative about the activity", so a history record says so there, with its code.
+  - name: "source"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.reportOrigin"
+      openehr: "$archetype/description[at0017]/items[at0024]"
+
+  - name: "note"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.note.text"
+      openehr: "$archetype/description[at0017]/items[at0024]"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "reportOrigin"
+      operator: "empty"
+
+  # The action has one comment, and the source stands there. The face keeps the note itself in the
+  # feeder audit, so the report tells a reader that there is one.
+  - name: "noteBesideSource"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.note"
+      openehr: "$composition/context/other_context[at0001]/items[at0007]"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "reportOrigin"
+      operator: "not empty"
+    manual:
+      - name: "keptWithTheMessage"
+        openehr:
+          - path: "value"
+            value: "The sender added a note to this vaccination. It is kept with the original message, in the feeder audit."
+
+  # The way in stores a source with its code and a note as a text, so the code tells them apart.
+  - name: "sourceOut"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.reportOrigin"
+      openehr: "$archetype/description[at0017]/items[at0024]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "description[at0017]/items[at0024]/value/defining_code/code_string"
+      operator: "not empty"
+
+  - name: "toldFromHistory"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "description[at0017]/items[at0024]/value/defining_code/code_string"
+      operator: "not empty"
+    manual:
+      - name: "notThePrimarySource"
+        fhir:
+          - path: "primarySource"
+            value: "false"
+
+  - name: "noteOut"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.note.text"
+      openehr: "$archetype/description[at0017]/items[at0024]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "description[at0017]/items[at0024]/value/defining_code/code_string"
+      operator: "empty"
+
+  - name: "performer"
+    with:
+      fhir: "$resource.performer"
+      openehr: "$archetype"
+      type: "NONE"
+    fhirCondition:
+      targetRoot: "$resource.performer"
+      targetAttribute: "function.coding.code"
+      operator: "one of"
+      criteria: "AP"
+    followedBy:
+      mappings:
+        - name: "givenBy"
+          with:
+            fhir: "actor"
+            openehr: "other_participations"
+          participationsFunction: "performer"
+
+  # The face makes one Location of RXA-11, RXA-27 and RXA-28, with a name and an address.
+  - name: "place"
+    with:
+      fhir: "$resource.location"
+      openehr: "$reference"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]"
+      operator: "not empty"
+    reference:
+      resourceType: "Location"
+      mappings:
+        # The place and its address each repeat, so one mapping holds each and all it says stands in one.
+        - name: "organisation"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$archetype/protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]"
+            type: "NONE"
+          followedBy:
+            mappings:
+              - name: "name"
+                with:
+                  fhir: "name"
+                  openehr: "items[at0001]"
+              - name: "number"
+                with:
+                  fhir: "managingOrganization.identifier"
+                  openehr: "items[at0003]"
+              - name: "comment"
+                with:
+                  fhir: "description"
+                  openehr: "items[at0019]"
+              - name: "address"
+                with:
+                  fhir: "address"
+                  openehr: "items[openEHR-EHR-CLUSTER.address.v1]"
+                  type: "NONE"
+                followedBy:
+                  mappings:
+                    - name: "street"
+                      with:
+                        fhir: "line"
+                        openehr: "items[at0001]"
+                    - name: "city"
+                      with:
+                        fhir: "city"
+                        openehr: "items[at0002]"
+                    - name: "district"
+                      with:
+                        fhir: "district"
+                        openehr: "items[at0003]"
+                    - name: "state"
+                      with:
+                        fhir: "state"
+                        openehr: "items[at0004]"
+                    - name: "postalCode"
+                      with:
+                        fhir: "postalCode"
+                        openehr: "items[at0005]"
+                    - name: "country"
+                      with:
+                        fhir: "country"
+                        openehr: "items[at0006]"

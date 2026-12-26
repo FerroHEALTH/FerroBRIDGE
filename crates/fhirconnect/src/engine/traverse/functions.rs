@@ -145,6 +145,10 @@ impl Ports {
 /// §Programmed mappings), so the registry is a seam rather than a fixed list.
 /// [`crate::engine::library::Library`] is the one this crate ships; the
 /// default seam registers nothing.
+///
+/// No method has a default. A registry that wraps another one would otherwise compile
+/// without passing a new method on, and answer that the functions of the inner one do
+/// nothing special.
 pub trait MappingFunctions: fmt::Debug + Send + Sync {
     /// Runs the function `code` names going out of openEHR, over the values
     /// its ports hold.
@@ -178,17 +182,13 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
     /// Such a function runs into openEHR through
     /// [`MappingFunctions::to_subject`] and has nothing to read coming out,
     /// since a run reads a composition and never the `EHR_STATUS`.
-    fn writes_subject(&self, _code: &str) -> bool {
-        false
-    }
+    fn writes_subject(&self, code: &str) -> bool;
 
     /// Returns whether the function `code` names tells several values in one
     /// element, where the FHIR element it writes takes one
     /// (`join`). Of any other function the last value
     /// stands alone.
-    fn joins(&self, _code: &str) -> bool {
-        false
-    }
+    fn joins(&self, code: &str) -> bool;
 
     /// Returns the one element that says what each of `told` says, in the
     /// order of the composition, and what another mapping wrote there before,
@@ -203,21 +203,15 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
     fn join(
         &self,
         code: &str,
-        _held: Option<&Value>,
-        _told: &[Value],
-    ) -> Result<Value, MappingCodeError> {
-        Err(MappingCodeError::Unknown {
-            code: String::from(code),
-        })
-    }
+        held: Option<&Value>,
+        told: &[Value],
+    ) -> Result<Value, MappingCodeError>;
 
     /// Returns whether the function `code` names takes every entry of the list
     /// the mapping's `with.fhir` names in one call, as a JSON array, where any
     /// other runs once for each entry. Going out it returns the array of the
     /// entries it writes.
-    fn takes_whole_list(&self, _code: &str) -> bool {
-        false
-    }
+    fn takes_whole_list(&self, code: &str) -> bool;
 
     /// Returns the places in `entries` of those the function `code` names
     /// takes, `None` for a function that chooses none.
@@ -225,24 +219,18 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
     /// Such a function converts nothing itself: the row converts what it chose
     /// as one with no `mappingCode` does, in both directions, and the other
     /// entries are left out by name.
-    fn chosen(&self, _code: &str, _entries: &[Value]) -> Option<Vec<usize>> {
-        None
-    }
+    fn chosen(&self, code: &str, entries: &[Value]) -> Option<Vec<usize>>;
 
     /// Returns whether a whole-list function leaves a list of one entry to the
     /// data-type cell of the row, so that entry is stored as a row with no
     /// `mappingCode` stores it.
-    fn leaves_one_to_the_cell(&self, _code: &str) -> bool {
-        false
-    }
+    fn leaves_one_to_the_cell(&self, code: &str) -> bool;
 
     /// Returns the members of each entry of the list a whole-list function
     /// reads, none when it reads the entry itself. The run then says of those
     /// members alone that they reached the composition, so any other is still
     /// named as left out.
-    fn reads(&self, _code: &str) -> &'static [&'static str] {
-        &[]
-    }
+    fn reads(&self, code: &str) -> &'static [&'static str];
 
     /// Runs a function that writes the subject reference of the EHR over the
     /// FHIR element the mapping's `with.fhir` names.
@@ -257,12 +245,8 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
     fn to_subject(
         &self,
         code: &str,
-        _element: &Value,
-    ) -> Result<Vec<SubjectIdentifier>, MappingCodeError> {
-        Err(MappingCodeError::Unknown {
-            code: String::from(code),
-        })
-    }
+        element: &Value,
+    ) -> Result<Vec<SubjectIdentifier>, MappingCodeError>;
 }
 
 /// A registry that holds no function, so every call is refused.
@@ -277,6 +261,51 @@ impl MappingFunctions for NoMappingFunctions {
     }
 
     fn to_openehr(&self, code: &str, _element: &Value) -> Result<Ports, MappingCodeError> {
+        Err(MappingCodeError::Unknown {
+            code: String::from(code),
+        })
+    }
+
+    fn writes_subject(&self, _code: &str) -> bool {
+        false
+    }
+
+    fn joins(&self, _code: &str) -> bool {
+        false
+    }
+
+    fn join(
+        &self,
+        code: &str,
+        _held: Option<&Value>,
+        _told: &[Value],
+    ) -> Result<Value, MappingCodeError> {
+        Err(MappingCodeError::Unknown {
+            code: String::from(code),
+        })
+    }
+
+    fn takes_whole_list(&self, _code: &str) -> bool {
+        false
+    }
+
+    fn chosen(&self, _code: &str, _entries: &[Value]) -> Option<Vec<usize>> {
+        None
+    }
+
+    fn leaves_one_to_the_cell(&self, _code: &str) -> bool {
+        false
+    }
+
+    fn reads(&self, _code: &str) -> &'static [&'static str] {
+        &[]
+    }
+
+    fn to_subject(
+        &self,
+        code: &str,
+        _element: &Value,
+    ) -> Result<Vec<SubjectIdentifier>, MappingCodeError> {
         Err(MappingCodeError::Unknown {
             code: String::from(code),
         })

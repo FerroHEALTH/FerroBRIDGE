@@ -26,6 +26,8 @@ v0.0.44.
 | [The OMOP ETL](../integrate/omop-etl.md) | Works after set-up ([#3096](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3096)) | OMOCL files, the OHDSI vocabulary from Athena, a source for each person's birth year and sex, a time zone | From a real CDR into a real database with the published laboratory files, a template of the test and a made-up vocabulary |
 | [FHIR into OMOP](../integrate/omop-fhir-load.md) | Works after set-up | The vocabulary, the guide's maps and the value package, both taken from this repository ([#3099](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3099)) | Into a real database with a made-up vocabulary |
 | [HL7 v2](../operate/hl7v2-face.md), laboratory results | An ORU^R01 is stored in the CDR with the shipped mapping | The template in the CDR, a patient index, a terminology server with the HL7 value maps, a sender declared through the operator API | With the released FerroEHR, FerroPIX, FerroTERM and FerroSMART: one result sent and found by a query |
+| [HL7 v2](../operate/hl7v2-face.md), documents | A new letter, report or scan (MDM^T02) is stored in the CDR with the shipped mapping. Its replacement or cancellation is refused ([#3087](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3087)) | As for laboratory results | With the released FerroEHR, FerroPIX, FerroTERM and FerroSMART: one letter sent and found by a query |
+| [HL7 v2](../operate/hl7v2-face.md), vaccinations | A VXU^V04 is stored in the CDR with the shipped mapping, the observations beside a vaccination as text | As for laboratory results | With the released FerroEHR, FerroPIX, FerroTERM and FerroSMART: one vaccination sent and found by a query |
 | [HL7 v2](../operate/hl7v2-face.md), visits | An ADT message opens, changes, ends or withdraws the visit in the CDR with the shipped mapping | As for a laboratory result | A stay with a transfer, a discharge and its cancel, a death and a cancelled admission against the real CDR with a stand-in for the patient index, and a stay with the released products in the family demo |
 | [HL7 v2](../operate/hl7v2-face.md), other clinical content | Read, checked and answered. No shipped mapping stores one in the CDR (by message family in [#3085](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3085)) | A mapping and a template of your own | Against a real CDR with a mapping of the test |
 | [HL7 v2](../operate/hl7v2-face.md), patients | A registration reaches the patient index and gets its EHR. A message that holds nothing else is still answered `AE` ([#3084](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3084)) | `[inbound]`, a patient index, a sender declared through the operator API | In parts: the message into the intake, and the intake into a real CDR with a stand-in for the patient index |
@@ -131,10 +133,11 @@ open:
 - After a merge is undone, results that came in meanwhile stay in the other
   person's EHR until somebody moves them
   ([After an undone merge](../operate/undone-merge.md)).
-- A person of whom only the merged number has an EHR gets no second one: a result
-  is refused until the EHR of the current pseudonym is made in the CDR.
-- A correction of a result that stands in the EHR of the merged number is refused
-  with `409`.
+- A person of whom only the merged number has an EHR gets one under the current
+  pseudonym with `ehr_policy = "create_on_first_write"`. With `"existing"` a new
+  result is answered `AR` until somebody makes that EHR in the CDR
+  ([Results of a merged patient](../operate/hl7v2-face.md#results-of-a-merged-patient)).
+- One message that changes something in both records is refused.
 - The FHIR address of the merged patient keeps writing to the old EHR
   ([#3092](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3092)).
 

@@ -41,6 +41,9 @@ use same::Listed;
 const ADHOC: &str = "openEHR-EHR-SECTION.adhoc.v1";
 /// The archetype of the vaccination list section.
 const VACCINATIONS: &str = "openEHR-EHR-SECTION.immunisation_list.v0";
+/// The template the shipped `hl7v2-vaccination` project writes, whose every
+/// medication action is a vaccination.
+const VACCINATION_TEMPLATE: &str = "ferrobridge_vaccination.v1.0.0";
 /// The archetype of a problem or diagnosis.
 const PROBLEM: &str = "openEHR-EHR-EVALUATION.problem_diagnosis.v1";
 /// The archetype of the status of a problem or diagnosis.
@@ -429,6 +432,11 @@ fn elsewhere<'a>(
         .iter()
         .any(|home| home.archetypes.iter().any(|held| exact(held, archetype)));
     // The two problem sections list one archetype, so an entry named for them is named once.
+    // NOTE: no specification governs this: our own design; the CKM has no published archetype that
+    // marks a medication action as a vaccination, so the template it was recorded with says it.
+    let home = home.or_else(|| {
+        (template_of(composition) == Some(VACCINATION_TEMPLATE)).then_some(&IMMUNISATIONS)
+    });
     let sections: Vec<&'static Home> = match home.filter(|home| lists.contains(home)) {
         Some(home) => vec![home],
         None if exact(PROBLEM, archetype) && is_past(entry) => vec![&PAST_PROBLEMS],
@@ -530,10 +538,14 @@ fn counted(count: usize, one: &str, several: &str) -> String {
 
 /// Whether `composition` is of FerroBRIDGE's patient summary template.
 fn is_own(composition: &Value) -> bool {
+    template_of(composition) == Some(PATIENT_SUMMARY_TEMPLATE)
+}
+
+/// The id of the template `composition` was recorded with.
+fn template_of(composition: &Value) -> Option<&str> {
     composition
         .pointer("/archetype_details/template_id/value")
         .and_then(Value::as_str)
-        == Some(PATIENT_SUMMARY_TEMPLATE)
 }
 
 /// The entries of `composition`, of the patient summary template, with the

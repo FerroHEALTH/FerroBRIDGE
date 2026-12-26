@@ -131,7 +131,9 @@ fn who_ordered_or_keyed_in_is_an_author_only_where_the_message_says_so()
     const REQUEST: &str = "OBR|1|PLC-1||2345-7^Glucose^LN||||||||||||DR-1^Doctor^Dana";
     const RESULT: &str = "OBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L|||||F";
     const OBSERVED: &str = "OBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L|||||F|||||OBS-7^Observer^Omar";
-    let cases: [(&str, &[&str], Named); 14] = [
+    const LETTER: &str = "TXA|1|CN|TX|20260925120000+0200|DR-3^Performer^Pia";
+    const WRITTEN: &str = "TXA|1|CN|TX|20260925120000+0200|DR-3^Performer^Pia||||DR-2^Writer^Wim";
+    let cases: [(&str, &[&str], Named); 17] = [
         (
             "ADT^A01^ADT_A01",
             &[OPERATOR],
@@ -186,6 +188,22 @@ fn who_ordered_or_keyed_in_is_an_author_only_where_the_message_says_so()
             "MDM^T02^MDM_T02",
             &[OPERATOR, ORDER],
             Some(("Dana Doctor", false)),
+        ),
+        // Who observed a part of a letter did not write the letter.
+        (
+            "MDM^T02^MDM_T02",
+            &[OPERATOR, ORDER, "TXA|1|CN|TX", OBSERVED],
+            Some(("Omar Observer", false)),
+        ),
+        (
+            "MDM^T02^MDM_T02",
+            &[OPERATOR, LETTER, OBSERVED],
+            Some(("Pia Performer", false)),
+        ),
+        (
+            "MDM^T02^MDM_T02",
+            &[WRITTEN, OBSERVED],
+            Some(("Wim Writer", true)),
         ),
         ("ORU^R01^ORU_R01", &[RESULT], None),
     ];

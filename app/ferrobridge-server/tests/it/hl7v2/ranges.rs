@@ -109,3 +109,89 @@ async fn a_range_keeps_its_words_and_a_number_its_limits_as_the_sender_meant_the
     assert_eq!(wanted, read, "{reports:?}");
     Ok(())
 }
+
+/// One OBX-7 stands beside every value of its OBX-5 (HL7 v2.5.1 §7.4.2.5 and §7.4.2.7): each number
+/// has the limits and the words stand once. An interval is no number to hold against them.
+#[tokio::test]
+async fn every_number_of_one_result_has_the_limits_and_an_interval_has_none()
+-> Result<(), Box<dyn Error>> {
+    let reports = stored(&[
+        order("FILLED-1"),
+        String::from(
+            "OBX|1|NM|1111-1^Synthetic 1^LN||5.1~5.9|mmol/L|3.5-5.6||||F|||20260925130000+0200",
+        ),
+        String::from(
+            "OBX|2|SN|2222-2^Synthetic 2^LN||^5~^10^-^20|mg/L|3-25||||F|||20260925130000+0200",
+        ),
+    ])
+    .await?;
+    let mut analytes = Vec::new();
+    for report in &reports {
+        nodes(
+            report,
+            "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1",
+            &mut analytes,
+        );
+    }
+    let of_test = |code: &str| {
+        analytes.iter().copied().find(|analyte| {
+            let mut names = Vec::new();
+            nodes(analyte, "at0024", &mut names);
+            names
+                .iter()
+                .any(|name| name["value"]["defining_code"]["code_string"] == code)
+        })
+    };
+    let numbers = of_test("1111-1").ok_or("the numbers are stored")?;
+    let (mut values, mut texts) = (Vec::new(), Vec::new());
+    nodes(numbers, "at0001", &mut values);
+    nodes(numbers, "at0003", &mut texts);
+    let read: Vec<Value> = values
+        .iter()
+        .map(|value| {
+            let (value, range) = (&value["value"], &value["value"]["normal_range"]);
+            json!([
+                value["magnitude"],
+                range["lower"]["magnitude"],
+                range["lower"]["units"],
+                range["upper"]["magnitude"],
+                range["upper"]["units"],
+            ])
+        })
+        .collect();
+    assert_eq!(
+        vec![
+            json!([5.1, 3.5, "mmol/L", 5.6, "mmol/L"]),
+            json!([5.9, 3.5, "mmol/L", 5.6, "mmol/L"]),
+        ],
+        read,
+        "{numbers}"
+    );
+    let words: Vec<&Value> = texts
+        .iter()
+        .filter(|text| text["name"]["value"] == "Reference range")
+        .map(|text| &text["value"]["value"])
+        .collect();
+    assert_eq!(vec!["3.5-5.6"], words, "{numbers}");
+
+    let mixed = of_test("2222-2").ok_or("the number and the interval are stored")?;
+    let mut values = Vec::new();
+    nodes(mixed, "at0001", &mut values);
+    let intervals: Vec<&Value> = values
+        .iter()
+        .map(|value| &value["value"])
+        .filter(|value| value.get("lower").is_some())
+        .collect();
+    let [interval] = intervals.as_slice() else {
+        return Err(format!("{} intervals, not one: {mixed}", intervals.len()).into());
+    };
+    assert_eq!(
+        (Some(10.0), Some(20.0)),
+        (
+            interval["lower"]["magnitude"].as_f64(),
+            interval["upper"]["magnitude"].as_f64()
+        )
+    );
+    assert!(interval.get("normal_range").is_none(), "{interval}");
+    Ok(())
+}

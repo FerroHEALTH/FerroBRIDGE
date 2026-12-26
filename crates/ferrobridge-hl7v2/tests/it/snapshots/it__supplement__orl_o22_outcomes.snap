@@ -30,6 +30,5 @@ expression: summary(&mapped)
     "unregistered: Unregistered { at: Location { segment: \"PID\", sequence: 1, field: Some(3), repetition: Some(1), component: None, subcomponent: None }, row: RowRef { map: \"datatype-cx-to-identifier\", source: \"CX.4\", target: \"system\" }, authority: \"NORTHHOSP\" }",
     "superseded: OBR[1] segment-obr-to-servicerequest OBR -> intent []",
     "missing-required: ServiceRequest.extension[1] lacks Extension.url",
-    "missing-required: ServiceRequest lacks ServiceRequest.subject",
     "missing-required: Provenance lacks Provenance.target",
 ]

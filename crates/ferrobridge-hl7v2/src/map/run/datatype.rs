@@ -424,7 +424,7 @@ mod tests {
         let parsed = parsed_with(NETWORK_ONLY.0, NETWORK_ONLY.1);
         let mut run = Run::new(&corpus, &parsed);
         run.message().expect("the walk runs");
-        let (bundle, outcomes) = run.finish().expect("the Bundle keeps its MessageHeader");
+        let (bundle, _, outcomes) = run.finish().expect("the Bundle keeps its MessageHeader");
         let object = bundle.as_object().expect("a Bundle object");
         fhir_types::r4::bundle::Bundle::from_json(object, &mut Path::root("Bundle"))
             .expect("the Bundle decodes as R4");

@@ -141,7 +141,7 @@ mod medication;
 ))]
 mod metadata;
 #[cfg(test)]
-#[cfg(all(feature = "discharge", feature = "fhir-r4"))]
+#[cfg(all(feature = "openehr", feature = "discharge"))]
 mod myhealtheu_discharge;
 #[cfg(test)]
 #[cfg(all(feature = "openehr", feature = "patient-summary"))]

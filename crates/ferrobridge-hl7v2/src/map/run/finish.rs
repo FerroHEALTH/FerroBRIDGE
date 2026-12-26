@@ -16,15 +16,25 @@ use fhirconnect::tree::write::write;
 
 use crate::map::constraint;
 use crate::map::run::dangling::{Unlinked, unlink};
+use crate::map::run::dose;
 use crate::map::run::encounter;
 use crate::map::run::lost::{Landed, landed};
+use crate::map::run::patient;
 use crate::map::run::range;
 use crate::map::run::resource::document_of;
 use crate::map::run::text::has_all;
+use crate::map::run::undated;
 use crate::map::run::write::{path_of, repeats};
 use crate::map::run::{Identity, Pending, Resource, Run, Write};
 use crate::map::{ElementError, MapError, Outcome};
+use crate::parse::Location;
 use ferrobridge_term::client::Client;
+
+/// A resource that enters the Bundle: its type, its full url and its document.
+type Entered = (String, String, Value);
+
+/// Where the first value of each entry came from, in entry order.
+type Origins = Vec<Option<Location>>;
 
 impl Run<'_> {
     /// Asks the translator for every recorded translation, in one request.
@@ -101,12 +111,13 @@ impl Run<'_> {
     }
 
     /// Applies every write and returns the envelope's document, when it was
-    /// built, and each resource's type, full url and document, in the order
-    /// the run created them, with every dangling reference removed.
-    fn documents(&mut self) -> (Option<Value>, Vec<(String, String, Value)>) {
+    /// built, and each resource's type, full url and document with the place its
+    /// first value came from, in the order the run created them, with every
+    /// dangling reference removed.
+    fn documents(&mut self) -> (Option<Value>, Vec<(Entered, Option<Location>)>) {
         self.siblings();
         let mut documents = Vec::new();
-        let mut values = BTreeSet::new();
+        let mut values = BTreeSet::from_iter(core::mem::take(&mut self.joined));
         let resources = core::mem::take(&mut self.resources);
         for resource in resources.iter().filter(|resource| !resource.omitted) {
             let mut document = self.build(resource, &mut values);
@@ -118,6 +129,11 @@ impl Run<'_> {
                 }
             }
             documents.push((resource, document));
+        }
+        patient::refer(&mut documents);
+        undated::say(&mut documents);
+        for full_url in dose::settle(&mut documents) {
+            self.outcomes.push(Outcome::AmountNotKnown { full_url });
         }
         let mut entries: Vec<(&Resource, Value)> = Vec::new();
         let mut envelope = None;
@@ -151,11 +167,13 @@ impl Run<'_> {
         let entries = entries
             .into_iter()
             .map(|(resource, document)| {
-                (
+                let origin = resource.writes.first().map(|write| write.at.clone());
+                let entry = (
                     resource.type_name.clone(),
                     resource.full_url.clone(),
                     document,
-                )
+                );
+                (entry, origin)
             })
             .collect();
         (envelope, entries)
@@ -163,25 +181,27 @@ impl Run<'_> {
 
     /// Applies every write and returns each resource's type, full url and
     /// document, in the order the run created them, with the outcomes.
-    pub(in crate::map) fn resources(mut self) -> (Vec<(String, String, Value)>, Vec<Outcome>) {
+    pub(in crate::map) fn resources(mut self) -> (Vec<Entered>, Vec<Outcome>) {
         let (_, entries) = self.documents();
+        let entries = entries.into_iter().map(|(entry, _)| entry).collect();
         (entries, self.outcomes)
     }
 
-    /// Applies every write and assembles the Bundle.
+    /// Applies every write and assembles the Bundle, with the place each entry's
+    /// first value came from.
     ///
     /// # Errors
     ///
     /// Returns [`MapError::NoMessageHeader`] when the Bundle is a `message`
     /// and no complete `MessageHeader` enters it.
-    pub(in crate::map) fn finish(mut self) -> Result<(Value, Vec<Outcome>), MapError> {
+    pub(in crate::map) fn finish(mut self) -> Result<(Value, Origins, Vec<Outcome>), MapError> {
         let (envelope, mut entries) = self.documents();
-        entries.sort_by_key(|(type_name, _, _)| type_name != "MessageHeader");
+        entries.sort_by_key(|((type_name, _, _), _)| type_name != "MessageHeader");
         let mut bundle = envelope.unwrap_or_else(|| document_of("Bundle"));
         let message = bundle.get("type").and_then(Value::as_str) == Some("message");
         let headed = entries
             .first()
-            .is_some_and(|(type_name, _, _)| type_name == "MessageHeader");
+            .is_some_and(|((type_name, _, _), _)| type_name == "MessageHeader");
         // NOTE: HL7 R4 Bundle invariant bdl-12: a `message` Bundle's first resource is a
         // MessageHeader, so a run that could not complete one refuses the message.
         if message && !headed {
@@ -200,8 +220,9 @@ impl Run<'_> {
                 .map(Box::new);
             return Err(MapError::NoMessageHeader { dropped });
         }
+        let (entries, origins) = entries.into_iter().unzip();
         enter(&mut bundle, entries, &mut self.outcomes);
-        Ok((bundle, self.outcomes))
+        Ok((bundle, origins, self.outcomes))
     }
 
     /// Removes every reference a kept entry holds to a resource left out of
@@ -432,7 +453,7 @@ const ENTRY_PATHS: [&str; 2] = ["$resource.entry.fullUrl", "$resource.entry.reso
 
 /// Writes each entry's `fullUrl` and resource into `bundle` at its index,
 /// counting every member the writer refuses as [`Outcome::EntryUnwritable`].
-fn enter(bundle: &mut Value, entries: Vec<(String, String, Value)>, outcomes: &mut Vec<Outcome>) {
+fn enter(bundle: &mut Value, entries: Vec<Entered>, outcomes: &mut Vec<Outcome>) {
     for (index, (resource, full_url, document)) in entries.into_iter().enumerate() {
         let occurrence = Occurrence::new([index]);
         let [url_path, resource_path] = ENTRY_PATHS;

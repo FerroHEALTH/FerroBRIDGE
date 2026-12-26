@@ -480,9 +480,10 @@ lane_visit() {
     jq -e '.items | length >= 4' "$WORK/answer" >/dev/null
 }
 
+# A document stands in the record as the bytes the sender wrote, in base64.
 lane_documents() {
   send document
-  record_names DEMO-LETTER-TEXT
+  record_names "$(printf DEMO-LETTER-TEXT | base64)"
 }
 
 lane_vaccinations() {

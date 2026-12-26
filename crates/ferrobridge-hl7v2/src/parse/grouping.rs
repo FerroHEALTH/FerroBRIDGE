@@ -13,6 +13,9 @@ use crate::parse::profile::Profile;
 use crate::parse::required::check_fields;
 use crate::parse::{ErrorCode, Frame, Item, Parsed, Refusal, Unplaced, base_name};
 
+/// The segment of one administration of a drug or a vaccine.
+const ADMINISTRATION: &str = "RXA";
+
 /// Whether `nodes` place the segment `id` anywhere in their tree.
 fn places(nodes: &'static [Node], id: &str) -> bool {
     nodes.iter().any(|node| match node {
@@ -29,6 +32,8 @@ fn places(nodes: &'static [Node], id: &str) -> bool {
 /// sibling, a new instance of a repeating group whose first segments include
 /// it, or a sibling of an enclosing group. A segment with no such node is
 /// counted as [`Unplaced::OutOfStructure`], and the cursor stays where it was.
+/// An RXA with no such node is a refusal too: an accepted message would lose the
+/// administration, and what follows it would be read as of the one before.
 /// A required segment or group left empty is a refusal. A required field
 /// left empty in a placed segment is counted as
 /// [`Unplaced::MissingRequiredField`], and refuses only for MSH-9, MSH-10 and
@@ -103,6 +108,15 @@ pub fn group(lexed: Lexed, structure: &'static Structure, profile: &'static Prof
         next = next.saturating_add(1);
         let rest = ids.get(next..).unwrap_or_default();
         if !place(&mut stack, id, index, rest, &mut missing) {
+            if id == ADMINISTRATION {
+                parsed.refusals.push(Refusal {
+                    location: location.clone(),
+                    code: ErrorCode::SegmentSequence,
+                    detail: String::from(
+                        "this administration has no place of its own in the message structure, so what follows it could be read as of another one",
+                    ),
+                });
+            }
             parsed.unplaced.push(Unplaced::OutOfStructure { location });
         }
     }

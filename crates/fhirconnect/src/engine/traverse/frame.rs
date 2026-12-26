@@ -70,6 +70,26 @@ impl Binding {
     }
 }
 
+/// Returns the leading instances of `held`, one per element of `held_axes`, that a
+/// path through the repeating elements `wanted` shares.
+///
+/// `$resource` names the resource from anywhere (`basics/Variables.adoc`), so a
+/// child may leave the element its parent is at, and only the repeating
+/// elements the two share keep the parent's instance.
+pub(super) fn shared_instances<'held>(
+    held: &'held Occurrence,
+    held_axes: &[String],
+    wanted: &[String],
+) -> &'held [usize] {
+    let indices = held.indices();
+    let shared = held_axes
+        .iter()
+        .zip(wanted)
+        .take_while(|&(held, wanted)| held == wanted)
+        .count();
+    indices.get(..shared).unwrap_or(indices)
+}
+
 impl<T: Table + ?Sized> Run<'_, T> {
     /// Returns where a loss at `mapping` happened, its FHIR side at
     /// `occurrence`.
@@ -378,26 +398,25 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// Returns the instance of each repeating element of `read` that `binding`
     /// or a split fixes, as far as the two share them.
     pub(super) fn held_occurrence(&self, read: &FhirTarget, binding: &Binding) -> Occurrence {
+        let nowhere = Occurrence::default();
         let (held, held_axes) = if read.level() == binding.level {
-            (&binding.fhir, &binding.fhir_axes)
+            (&binding.fhir, binding.fhir_axes.as_slice())
         } else if let Some(frame) = self.frames.get(read.level()) {
-            (&frame.occurrence, &frame.axes)
+            (&frame.occurrence, frame.axes.as_slice())
         } else {
-            return Occurrence::default();
+            (&nowhere, [].as_slice())
         };
+        let pinned = self.pin_for(read);
+        if held_axes.is_empty() && pinned.is_none() {
+            return Occurrence::default();
+        }
         let axes = fhir_axes(read);
-        let shared: Vec<usize> = held_axes
-            .iter()
-            .zip(&axes)
-            .zip(held.indices())
-            .take_while(|&((held, wanted), _)| held == wanted)
-            .map(|(_, index)| *index)
-            .collect();
-        match self.pin_for(read) {
+        let shared = shared_instances(held, held_axes, &axes);
+        match pinned {
             Some((pinned, pin)) if pinned.len() > shared.len() && axes.starts_with(pinned) => {
                 pin.clone()
             }
-            _ => Occurrence::new(shared),
+            _ => Occurrence::new(shared.to_vec()),
         }
     }
 
@@ -526,4 +545,38 @@ fn reference_of(document: &Value) -> Option<String> {
     let kind = document.get("resourceType").and_then(Value::as_str)?;
     let id = document.get("id").and_then(Value::as_str)?;
     Some(format!("{kind}/{id}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shared_instances;
+    use crate::tree::Occurrence;
+
+    /// Names the repeating elements of a path.
+    fn axes(names: &[&str]) -> Vec<String> {
+        names.iter().copied().map(String::from).collect()
+    }
+
+    #[test]
+    fn a_path_below_the_element_held_keeps_every_instance() {
+        let held = Occurrence::new(vec![2, 1]);
+        let content = axes(&["Bundle.entry", "Bundle.entry.link"]);
+        let below = axes(&["Bundle.entry", "Bundle.entry.link", "Bundle.entry.link.id"]);
+        assert_eq!([2, 1], shared_instances(&held, &content, &below));
+    }
+
+    #[test]
+    fn a_path_that_leaves_the_element_held_keeps_what_the_two_share() {
+        // basics/Variables.adoc: `$resource` names the resource from anywhere.
+        let held = Occurrence::new(vec![2, 1]);
+        let link = axes(&["Bundle.entry", "Bundle.entry.link"]);
+        let search = axes(&["Bundle.entry", "Bundle.entry.request"]);
+        assert_eq!([2], shared_instances(&held, &link, &search));
+        let none: [usize; 0] = [];
+        assert_eq!(
+            none,
+            shared_instances(&held, &link, &axes(&["Bundle.link"]))
+        );
+        assert_eq!(none, shared_instances(&held, &link, &[]));
+    }
 }

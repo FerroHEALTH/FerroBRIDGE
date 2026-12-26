@@ -17,12 +17,14 @@
 
 use ferrobridge_hl7v2::parse::Field;
 use ferrobridge_hl7v2::parse::Message;
+use ferrobridge_hl7v2::parse::Segment;
 use fhirconnect::engine::origin::ItemId;
 use fhirconnect::engine::origin::Party;
 use fhirconnect::engine::traverse::defaults::ComposerId;
 
 use crate::config::hl7v2::Sender;
 use crate::facade::engine::Composer;
+use crate::hl7v2::author::Authors;
 
 /// The HL7 table 0203 code of a placer identifier.
 const PLACER: &str = "PLAC";
@@ -311,10 +313,38 @@ fn hierarchic<'a>(
 /// names one, so the bridge spells it (our own design).
 const NAMESPACE: &str = "namespace";
 
-/// The fields a message names its composer in, in the order they are read:
-/// the responsible observer of a result (OBX-16), the ordering provider
-/// (ORC-12, OBR-16), and the operator of the event (EVN-5), each an `XCN`.
-const CLINICIANS: [(&str, usize); 4] = [("OBX", 16), ("ORC", 12), ("OBR", 16), ("EVN", 5)];
+/// The fields a message names its composer in, in the order they are read: who
+/// is responsible for its content before who only stands in for them.
+///
+/// The first are the originator of a document (TXA-9), who gave a vaccination
+/// (RXA-10) and the responsible observer of a result (OBX-16). Then come who
+/// performed what a document describes (TXA-5), the ordering provider (ORC-12,
+/// OBR-16) and the operator of the event (EVN-5). Each is an `XCN`.
+const CLINICIANS: [(&str, usize); 7] = [
+    ("TXA", 9),
+    ("RXA", 10),
+    ("OBX", 16),
+    ("TXA", 5),
+    ("ORC", 12),
+    ("OBR", 16),
+    ("EVN", 5),
+];
+
+/// The fields a document message names its composer in, in the order they are read.
+///
+/// An OBX of it is a part of the document, so its observer (OBX-16) observed what the
+/// document tells of and is read after who performed that (TXA-5).
+const OF_A_DOCUMENT: [(&str, usize); 6] = [
+    ("TXA", 9),
+    ("TXA", 5),
+    ("OBX", 16),
+    ("ORC", 12),
+    ("OBR", 16),
+    ("EVN", 5),
+];
+
+/// The message code (MSH-9.1) of a document message, HL7 v2.5.1 chapter 9.
+const DOCUMENT: &str = "MDM";
 
 /// The message codes (MSH-9.1) of the orders of HL7 v2.5.1 chapter 4, whose content is what the
 /// ordering provider asks for.
@@ -322,18 +352,21 @@ const ORDERS: [&str; 9] = [
     "ORM", "OMG", "OML", "OMI", "OMD", "OMS", "OMN", "OMP", "RDE",
 ];
 
-/// Returns whether who `segment` names is responsible for the content of its
-/// message, which is an `order` or not.
+/// Returns whether who the field `position` of `segment` names is responsible
+/// for the content of its message, whose code (MSH-9.1) is `code`.
 ///
-/// The operator keyed in the event, and the ordering provider of a result, a
-/// letter or a vaccination asked for it, so either only stands in for an author
-/// nobody stated.
-// NOTE: HL7 v2.5.1 §3.4.1.5 (EVN-5), §7.4.2.16 (OBX-16) and §4.5.1.12 (ORC-12) say who each is;
-// which of them is a stated author is our own design.
-fn is_author(segment: &str, order: bool) -> bool {
-    match segment {
-        "OBX" => true,
-        "ORC" | "OBR" => order,
+/// The operator keyed in the event, the ordering provider of a result, a letter
+/// or a vaccination asked for it, and the provider of a document (TXA-5) did what
+/// it describes, so each only stands in for an author nobody stated. So does the
+/// observer of a part of a document: they did not write the document.
+// NOTE: HL7 v2.5.1 §3.4.1.5 (EVN-5), §7.4.2.16 (OBX-16), §4.5.1.12 (ORC-12), §9.6.1.5 and §9.6.1.9
+// (TXA-5, TXA-9) and §4.14.7.10 (RXA-10) say who each is; which of them is a stated author is our
+// own design.
+fn is_author(segment: &str, position: usize, code: &str) -> bool {
+    match (segment, position) {
+        ("TXA", 9) | ("RXA", 10) => true,
+        ("OBX", 16) => code != DOCUMENT,
+        ("ORC" | "OBR", _) => ORDERS.contains(&code),
         _ => false,
     }
 }
@@ -342,11 +375,15 @@ fn is_author(segment: &str, order: bool) -> bool {
 /// `XCN` data type it was read from (our own design).
 const XCN: &str = "XCN";
 
-/// Returns the clinician `message` names, from the first of OBX-16, ORC-12,
-/// OBR-16 and EVN-5 that names one.
+/// Returns the clinician `message` names, from the first of TXA-9, RXA-10,
+/// OBX-16, TXA-5, ORC-12, OBR-16 and EVN-5 that names one. A document message
+/// (`MDM`) has TXA-5 before OBX-16.
 ///
-/// Only OBX-16, or in an order ORC-12 or OBR-16, states the composer; any other
-/// of them fills it in ([`Composer::stated`]).
+/// Only the first three, or in an order ORC-12 or OBR-16, state the composer; any
+/// other of them fills it in ([`Composer::stated`]), and so does OBX-16 in a
+/// document message. An OBX beside an RXA is no
+/// result ([`carries_results`]), so its observer is never the composer of the
+/// vaccination.
 ///
 /// XCN.3 and XCN.2 are the name, XCN.1 the id, and the assigning authority (XCN.9)
 /// its namespace, by HD.1 or, when that is empty, by its universal id.
@@ -357,21 +394,33 @@ const XCN: &str = "XCN";
 /// code (XCN.13) its type, `XCN` when the message names none.
 #[must_use]
 pub fn clinician(message: &Message) -> Option<Composer> {
-    let order = message
-        .message_type(1)
-        .is_some_and(|code| ORDERS.contains(&code));
-    CLINICIANS.iter().find_map(|(id, position)| {
-        let named = message
-            .segments()
-            .iter()
-            .filter(|segment| segment.id() == *id)
-            .filter_map(|segment| segment.field(*position)?.repetitions().first())
-            .find_map(person)?;
-        Some(Composer {
-            stated: is_author(id, order),
-            ..named
+    let segments: Vec<&Segment> = message.segments().iter().collect();
+    clinician_of(message, &segments)
+}
+
+/// Returns the clinician `segments`, some of those of `message`, name, as
+/// [`clinician`] reads the whole of it.
+pub(super) fn clinician_of(message: &Message, segments: &[&Segment]) -> Option<Composer> {
+    let code = message.message_type(1).unwrap_or_default();
+    let results = carries_results(message);
+    let read: &[(&str, usize)] = if code == DOCUMENT {
+        &OF_A_DOCUMENT
+    } else {
+        &CLINICIANS
+    };
+    read.iter()
+        .filter(|(id, _)| results || *id != "OBX")
+        .find_map(|(id, position)| {
+            let named = segments
+                .iter()
+                .filter(|segment| segment.id() == *id)
+                .filter_map(|segment| segment.field(*position)?.repetitions().first())
+                .find_map(person)?;
+            Some(Composer {
+                stated: is_author(id, *position, code),
+                ..named
+            })
         })
-    })
 }
 
 /// Returns the clinician an `XCN` names, stated as nothing: which field it is
@@ -543,12 +592,13 @@ const DEVICE: &str = "device";
 
 /// Returns whether `message` carries a result, an `OBX`, which commits a
 /// composition and so needs a composer.
+///
+/// An OBX beside an RXA says something about a vaccination, such as who paid
+/// for it, and is no result.
 #[must_use]
 pub fn carries_results(message: &Message) -> bool {
-    message
-        .segments()
-        .iter()
-        .any(|segment| segment.id() == "OBX")
+    let holds = |id: &str| message.segments().iter().any(|segment| segment.id() == id);
+    holds("OBX") && !holds("RXA")
 }
 
 /// Who is responsible for a message's compositions.
@@ -556,7 +606,9 @@ pub fn carries_results(message: &Message) -> bool {
 pub struct Responsible {
     /// The health care facility the message names.
     pub facility: Option<Facility>,
-    /// The composer: the clinician the message names, or the device.
+    /// The clinicians its compositions name, none for a device.
+    pub authors: Authors,
+    /// The composer of every composition: the device, when its sender is one.
     pub composer: Option<Composer>,
     /// The device the message is an act of, when its sender is a device.
     pub device_id: Option<String>,

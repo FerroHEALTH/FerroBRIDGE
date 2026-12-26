@@ -10,6 +10,8 @@
 //! is their own again. What changes nothing goes into the EHR of the current
 //! pseudonym. No specification governs this: our own design.
 
+use std::sync::Arc;
+
 use fhir_types::codec::Value;
 use http::StatusCode;
 
@@ -17,8 +19,10 @@ use super::refusal::{ehr_refusal, stored_identifier};
 use super::{Cause, Ingest, Mapped, Refused};
 use crate::cdr::ids::EhrId;
 use crate::facade::outcome::{Issue, IssueType};
+use crate::facade::patients::{Named, Patients};
 use crate::identity::ehr;
 use crate::identity::person::Person;
+use crate::identity::subject::Subject;
 
 /// Returns the refusal of `entry`, which updates a resource of another person.
 pub(super) fn in_another_ehr(entry: &Mapped) -> Refused {
@@ -48,6 +52,23 @@ fn in_two_records() -> Refused {
 }
 
 impl Ingest<'_> {
+    /// Returns the person `subject` is, its pseudonym asked of the identity
+    /// source, with the number it was asked with.
+    pub(super) async fn person_of(&self, subject: Subject) -> Result<Named, Refused> {
+        Patients {
+            link: &self.settings.subject,
+            store: self.store,
+            programs: Arc::clone(&self.programs),
+            client: &self.client,
+            renders: (self.translator, self.demographics),
+            on_behalf: self.on_behalf.clone(),
+            asked: std::sync::Mutex::default(),
+            unknown: std::sync::atomic::AtomicBool::default(),
+        }
+        .named(subject)
+        .await
+    }
+
     /// Returns the EHRs `person` has, that of the current pseudonym first and
     /// then those of the persons merged into them. It creates and records
     /// nothing.

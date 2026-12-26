@@ -4,6 +4,7 @@
 //! The value of a result, whatever its type: a text reaches its Observation,
 //! and a value that reaches none is named.
 
+use ferrobridge_hl7v2::map::encapsulated::MediaTypes;
 use ferrobridge_hl7v2::map::maps::Maps;
 use ferrobridge_hl7v2::map::{Mapped, Outcome, map};
 use fhir_types::codec::Value;
@@ -43,6 +44,7 @@ async fn mapped(version: &str, visit: Option<&str>, results: &[&str], corpus: &M
         &support::parsed(&fixtures::message(&bytes)),
         corpus,
         Some(&client),
+        &MediaTypes::default(),
     )
     .await
     .expect("the message maps")
@@ -283,9 +285,14 @@ async fn the_results_of_a_device_s_own_messages_all_arrive() {
             ["--- mg/mmol", "<5.0 mg/L", "<1.5 mmol/L"].as_slice(),
         ),
     ] {
-        let mapped = map(&support::parsed(message), support::shipped(), Some(&client))
-            .await
-            .expect("the message maps");
+        let mapped = map(
+            &support::parsed(message),
+            support::shipped(),
+            Some(&client),
+            &MediaTypes::default(),
+        )
+        .await
+        .expect("the message maps");
         assert_eq!(lost(&mapped), Vec::<String>::new());
         let held: Vec<&str> = texts(&mapped).into_iter().map(str::trim).collect();
         assert_eq!(held, values);

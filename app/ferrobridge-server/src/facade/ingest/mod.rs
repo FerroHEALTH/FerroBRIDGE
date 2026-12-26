@@ -45,6 +45,7 @@ use fhir_types::codec::Value;
 use fhirconnect::engine::demographics::Demographics;
 use fhirconnect::engine::demographics::NoDemographics;
 use fhirconnect::engine::origin::ItemId;
+use fhirconnect::engine::origin::OriginalContent;
 use fhirconnect::engine::origin::Party;
 use fhirconnect::engine::origin::SourceItem;
 use fhirconnect::engine::outcome::Warning;
@@ -565,6 +566,9 @@ pub struct Ingest<'a> {
     /// The system the content originated in, when it is named apart from
     /// the bridge.
     originating: Option<String>,
+    /// The content of the source kept as it was written with the composition of
+    /// an entry, by the entry's position.
+    original_contents: BTreeMap<usize, OriginalContent>,
     /// The identifiers of the item in the originating system, in place of the
     /// source item's, when the face names them.
     originating_items: Option<Vec<ItemId>>,
@@ -580,6 +584,9 @@ pub struct Ingest<'a> {
     provider: Option<Party>,
     /// The composer every composition names, when the face named one.
     composer: Option<Composer>,
+    /// The composer of what each Bundle entry becomes, by its `fullUrl`, when
+    /// the face named one for it alone.
+    authors: BTreeMap<String, Composer>,
     /// Whom the identity source is asked for on behalf of.
     on_behalf: ihe_atna::user::OnBehalfOf,
     /// The positions of the Bundle entries a conditional create already
@@ -629,12 +636,14 @@ impl<'a> Ingest<'a> {
             demographics: &NoDemographics,
             committer,
             originating: None,
+            original_contents: BTreeMap::new(),
             originating_items: None,
             feeder_items: Vec::new(),
             facility: None,
             registered: false,
             provider: None,
             composer: None,
+            authors: BTreeMap::new(),
             on_behalf: ihe_atna::user::OnBehalfOf::System,
             matched: BTreeSet::new(),
             updates: BTreeMap::new(),
@@ -676,6 +685,14 @@ impl<'a> Ingest<'a> {
     }
 
     /// Returns this ingest also passing over the entries `settled` names, which
+    /// the record holds already.
+    #[must_use]
+    pub fn with_settled(mut self, settled: BTreeSet<usize>) -> Self {
+        self.matched.extend(settled);
+        self
+    }
+
+    /// Returns this ingest also passing over the entries `settled` names, which
     /// the record holds already, and changing the results `corrected` names in
     /// the compositions they stand in.
     #[must_use]
@@ -684,7 +701,7 @@ impl<'a> Ingest<'a> {
         settled: BTreeSet<usize>,
         corrected: BTreeMap<usize, (Update, nodes::Correction)>,
     ) -> Self {
-        self.matched.extend(settled);
+        self = self.with_settled(settled);
         for (position, (update, correction)) in corrected {
             self.updates.insert(position, update);
             self.corrections.insert(position, correction);
@@ -692,24 +709,12 @@ impl<'a> Ingest<'a> {
         self
     }
 
-    /// Returns the person `subject` is, its pseudonym asked of the identity
-    /// source, with the number it was asked with.
-    pub(super) async fn person_of(
-        &self,
-        subject: crate::identity::subject::Subject,
-    ) -> Result<crate::facade::patients::Named, Refused> {
-        crate::facade::patients::Patients {
-            link: &self.settings.subject,
-            store: self.store,
-            programs: Arc::clone(&self.programs),
-            client: &self.client,
-            renders: (self.translator, self.demographics),
-            on_behalf: self.on_behalf.clone(),
-            asked: std::sync::Mutex::default(),
-            unknown: std::sync::atomic::AtomicBool::default(),
-        }
-        .named(subject)
-        .await
+    /// Returns this ingest keeping `contents` as they were written, each in the
+    /// `FEEDER_AUDIT` of the composition its Bundle entry becomes.
+    #[must_use]
+    pub fn with_original_contents(mut self, contents: BTreeMap<usize, OriginalContent>) -> Self {
+        self.original_contents = contents;
+        self
     }
 
     /// Returns this ingest naming `originating` as the system every
@@ -760,6 +765,14 @@ impl<'a> Ingest<'a> {
     #[must_use]
     pub fn with_composer(mut self, composer: Composer) -> Self {
         self.composer = Some(composer);
+        self
+    }
+
+    /// Returns this ingest naming, as [`Self::with_composer`] does, the composer
+    /// `authors` holds for a Bundle entry by its `fullUrl`.
+    #[must_use]
+    pub fn with_authors(mut self, authors: BTreeMap<String, Composer>) -> Self {
+        self.authors = authors;
         self
     }
 

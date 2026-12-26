@@ -2,3 +2,5 @@
 - `openehr-mapping-core` has `steps`, which matches the `ACTION`s of a record to the order they carry out, and `fhirconnect` has the mapping function `carePlanStatus`. The function needs the answer of a record (`library::request::Following`), so a mapping run on its own writes `unknown` (#3236).
 - A read or a search that needs a code translated answers `502` and `transient` when the terminology server fails, as a write does. It answered `500` (#3236).
 - `fhirconnect`: `terminology::accepted` takes the equivalences that count, `SAME` for a code written in place of another and `HOLDS` for a target that may be wider, and `MappingCodeError` has `Translation` and is no longer `Clone` or `PartialEq` (#3236).
+- Every note and every indication of a care plan is kept, a line each in its order. The last one took the place of the others (#3236).
+- `fhirconnect`: no method of `MappingFunctions` has a default any more, so a registry that wraps another one does not compile until it answers each. A fixed value of a manual entry may go to a repeating node below the one its mapping names, and takes the first instance (#3236, #3272).

@@ -166,8 +166,8 @@ fn distinct(mapped: &[Mapped], sources: &[Option<SourceVersion>]) -> Result<(), 
 /// a commit may follow.
 ///
 /// The `results` are the entries of the Bundle and the places of those settled
-/// already. Every check of what mapped stands here, so a trial refuses what a delivery
-/// refuses, in the same words.
+/// already. Every check of what mapped stands here, so a trial refuses what a
+/// delivery refuses, in the same words.
 ///
 /// # Errors
 ///

@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# FerroBRIDGE's context for a document that came in over HL7 v2 (#3087), over
+# ferrobridge_document.v1.0.0, whose archetypes are the published ones of the
+# CKM. The profile is FerroBRIDGE's own name for the DocumentReference the HL7 v2
+# face builds. The project holds no list of codes: every code goes through as the
+# sender wrote it. No specification governs the project: our own design.
+grammar: FHIRConnect/v1.0.0
+type: context
+metadata:
+  name: ferrobridge_hl7v2_document.context
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+context:
+  profile:
+    url: "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-document"
+    version: "1.0.0"
+  template:
+    id: "ferrobridge_document.v1.0.0"
+  archetypes:
+    - "COMPOSITION.report.v1"
+  start: "COMPOSITION.report.v1"

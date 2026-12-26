@@ -14,7 +14,9 @@
 )]
 
 use std::error::Error;
+use std::sync::Arc;
 
+use ferrobridge_server::sources::Source;
 use serde_json::Value;
 use wiremock::ResponseTemplate;
 
@@ -138,7 +140,7 @@ fn analytes(composition: &Value) -> Result<Vec<Analyte>, Box<dyn Error>> {
 }
 
 /// The order number the report of `composition` holds as its filler's.
-fn filler(composition: &Value) -> Option<&str> {
+pub(super) fn filler(composition: &Value) -> Option<&str> {
     let mut found = Vec::new();
     nodes(composition, "at0063", &mut found);
     match found.as_slice() {
@@ -150,8 +152,14 @@ fn filler(composition: &Value) -> Option<&str> {
 /// The compositions the CDR receives of an ORU^R01 of `orders`, which the face
 /// answers `AA` over the shipped set.
 pub(super) async fn stored(orders: &[String]) -> Result<Vec<Value>, Box<dyn Error>> {
+    Ok(answered(orders).await?.1)
+}
+
+/// The face over the shipped set, with the source its messages are tried as.
+pub(super) async fn started() -> Result<(Running, Arc<Source>), Box<dyn Error>> {
     let mut lane = face_settings(true);
     lane.source()["profiles"] = serde_json::json!({ "DiagnosticReport": PROFILE });
+    let source = super::trial::source(&lane, true)?;
     let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
     let routes = lane.routes()?;
     let running = Box::pin(Running::start_set(
@@ -161,17 +169,36 @@ pub(super) async fn stored(orders: &[String]) -> Result<Vec<Value>, Box<dyn Erro
         (std::path::Path::new(PROJECT), TEMPLATE_ID, TEMPLATE),
     ))
     .await?;
+    Ok((running, source))
+}
+
+/// An ORU^R01 of `orders` in the HL7 `version`.
+pub(super) fn message(version: &str, orders: &[String]) -> Vec<u8> {
     let mut message = vec![
         format!(
-            "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||ORU^R01^ORU_R01|{CONTROL_ID}|P|2.5.1"
+            "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||ORU^R01^ORU_R01|{CONTROL_ID}|P|{version}"
         ),
         String::from(
             "PID|1||synthetic-subject-0001^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M",
         ),
     ];
     message.extend_from_slice(orders);
-    let message = message.join("\r") + "\r";
-    let ack = running.send(message.as_bytes()).await?;
+    (message.join("\r") + "\r").into_bytes()
+}
+
+/// The answer to an ORU^R01 of `orders`, an `AA`, and the compositions [`stored`]
+/// gives.
+pub(super) async fn answered(orders: &[String]) -> Result<(String, Vec<Value>), Box<dyn Error>> {
+    answered_in("2.5.1", orders).await
+}
+
+/// What [`answered`] gives of a message in the HL7 `version`.
+pub(super) async fn answered_in(
+    version: &str,
+    orders: &[String],
+) -> Result<(String, Vec<Value>), Box<dyn Error>> {
+    let (running, _) = started().await?;
+    let ack = running.send(&message(version, orders)).await?;
     assert_eq!(
         vec![format!("MSA|AA|{CONTROL_ID}")],
         segments(&ack, "MSA"),
@@ -179,7 +206,7 @@ pub(super) async fn stored(orders: &[String]) -> Result<Vec<Value>, Box<dyn Erro
     );
     let reports = compositions(&running).await?;
     running.stop().await?;
-    Ok(reports)
+    Ok((ack, reports))
 }
 
 #[tokio::test]

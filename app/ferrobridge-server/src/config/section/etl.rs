@@ -91,7 +91,10 @@ impl Default for Etl {
 #[serde(default, deny_unknown_fields)]
 pub struct EtlVisits {
     /// The AQL aliased `ehr_id`, `visit_source`, `visit_start` and
-    /// `visit_end`.
+    /// `visit_end`. When `visit_start` is `c/context/start_time/value`, select
+    /// `c/feeder_audit AS visit_audit` too: a row whose start the bridge filled
+    /// in is then refused. Without it such a start opens a visit, and
+    /// `config check` and the report of each run warn of it.
     pub aql: String,
     /// The `visit_concept_id` every visit carries.
     pub visit_concept_id: Option<i32>,

@@ -39,6 +39,10 @@ use serde_json::json;
 
 use super::element;
 
+/// The version of the plan. A link that names no version is a guess, and a guess never ends a
+/// plan ([`openehr_mapping_core::steps`]).
+const ORDER: &str = "order-1::cdr.example.org::1";
+
 /// Returns the latest steps of a plan of which `states` were recorded in one
 /// moment, each a state of `terminology`.
 fn after(terminology: &str, states: &[&str]) -> Later {
@@ -47,7 +51,7 @@ fn after(terminology: &str, states: &[&str]) -> Later {
         .map(|state| {
             Act::read(
                 &json!({
-                    "instruction_id": { "id": { "value": "order-1" } },
+                    "instruction_id": { "id": { "value": ORDER } },
                     "activity_id": "activities[at0001]"
                 }),
                 &json!({ "current_state": { "defining_code": {
@@ -67,7 +71,7 @@ fn after(terminology: &str, states: &[&str]) -> Later {
     let plan = json!({ "_type": "INSTRUCTION", "activities": [{}] });
     Request {
         composition: &plan,
-        uid: "order-1",
+        uid: ORDER,
         entry: &plan,
     }
     .later(&Acts::All(acts), &BTreeMap::new())
@@ -316,4 +320,38 @@ fn a_state_nobody_translates_is_unknown_and_a_server_that_fails_is_a_failure()
     };
     assert_eq!("active", status_by(&Silent, &unbegun)?);
     Ok(())
+}
+
+#[test]
+fn every_function_that_reads_no_order_is_the_one_of_the_library() {
+    let standing = Standing::default();
+    let following = Following {
+        standing: &standing,
+        terminology: &NoTerminology,
+    };
+    let one = [element(json!("one"))];
+    for code in Library::codes() {
+        assert_eq!(
+            Library.takes_whole_list(code),
+            following.takes_whole_list(code),
+            "{code} takes the list"
+        );
+        assert_eq!(
+            Library.chosen(code, &one),
+            following.chosen(code, &one),
+            "{code} chooses"
+        );
+        assert_eq!(
+            Library.leaves_one_to_the_cell(code),
+            following.leaves_one_to_the_cell(code),
+            "{code} leaves one entry"
+        );
+        assert_eq!(Library.reads(code), following.reads(code), "{code} reads");
+        assert_eq!(Library.joins(code), following.joins(code), "{code} joins");
+        assert_eq!(
+            Library.join(code, None, &one).ok(),
+            following.join(code, None, &one).ok(),
+            "what {code} joins"
+        );
+    }
 }

@@ -107,7 +107,7 @@ const LINK_TYPE: &str = "reference";
 struct Binding {
     fhir: Occurrence,
     /// The repeating FHIR elements `fhir` holds an instance of, outermost
-    /// first, where FHIR is the input; a run out of openEHR reads none.
+    /// first.
     fhir_axes: Vec<String>,
     openehr: Vec<RmPosition>,
     /// The repeating openEHR nodes `openehr` holds an instance of, one per

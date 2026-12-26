@@ -160,10 +160,12 @@ bridge never met is found. A search creates no EHR.
 A person into whom another was merged has an EHR under the pseudonym of each. A
 search, a document query, a `patient/` token and `$summary` cover all of them,
 as the patient index states them
-([After a merge](../operate/configuration.md#after-a-merge)). A write goes to the
-EHR of the current pseudonym. When only the merged person has an EHR, the write is
-refused with `422` and no second one is created: make the EHR of the current
-pseudonym in the CDR first. A `Consent` that opens or closes a record is about one
+([After a merge](../operate/configuration.md#after-a-merge)). A change goes to the
+EHR in which the composition stands, and anything new to the EHR of the current
+pseudonym. When only the merged person has an EHR, `ehr_policy` decides: with
+`create_on_first_write` the current pseudonym gets one, and with `existing` the write
+is refused with `422` until you make it in the CDR. A transaction is of one EHR, so
+one that changes something in both is refused with `409`. A `Consent` that opens or closes a record is about one
 EHR, the current one.
 
 A subject that names no person, or a person the CDR holds no EHR for, matches

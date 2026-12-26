@@ -48,9 +48,10 @@ pub const PAIRS: &[(&str, &[&str])] = &[
     ("DV_CODED_TEXT", &["CodeableConcept", "Coding"]),
     ("CODE_PHRASE", &["Coding"]),
     ("DV_DATE", &["date"]),
-    // NOTE: no specification governs this: our own design, DV_DATE_TIME.adoc lists no instant,
-    // and the R4 lexical form of instant is a strict subset of dateTime's (datatypes.html#primitive).
-    ("DV_DATE_TIME", &["dateTime", "Period", "instant"]),
+    // NOTE: no specification governs this: our own design, DV_DATE_TIME.adoc lists neither instant
+    // nor date, and the R4 lexical form of each is a strict subset of dateTime's
+    // (datatypes.html#primitive).
+    ("DV_DATE_TIME", &["dateTime", "Period", "instant", "date"]),
     ("DV_INTERVAL<DV_DATE_TIME>", &["Period"]),
     ("DV_INTERVAL<DV_QUANTITY>", &["Range"]),
     ("DV_INTERVAL", &["Period", "Range"]),

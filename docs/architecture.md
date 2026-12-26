@@ -883,6 +883,12 @@ ours:
   of openEHR a `DV_DATE_TIME` that is not a valid `instant` is refused with
   the part it lacks (a full date and time of day, the seconds, or an
   offset). The specification is asked to list the pair.
+- **`date` pairs with `DV_DATE_TIME`: our own design.** The page lists no `date`
+  either. The lexical form of `date` is a strict subset of that of `dateTime`, so
+  going into openEHR the value moves as it is. Going out, a value with a time of
+  day is refused, since a `date` would lose it. The expiry of a medication
+  (`CLUSTER.medication.v2`, `at0003`) is a `DV_DATE_TIME`, and FHIR gives a
+  vaccine's as a `date` (#3088).
 - **A `DV_PROPORTION` that is not a percentage is a refusal, not an invented
   extension.** FHIR `Quantity` cannot carry a denominator, so only a percent
   has a faithful representation. Its `magnitude_status` is the comparator, as
@@ -3027,7 +3033,7 @@ sender sends the message again. The trigger set and the storage rule are
 our own design.
 A laboratory report of an HL7 v2 sender is mapped by the project
 `hl7v2-laboratory` onto `ferrobridge_laboratory_report.v1.0.0`, one composition
-for each report. `tools/hl7v2-templates` writes the template from six
+for each report. `tools/hl7v2-templates` writes the templates from the
 published CKM archetypes, unchanged, with the OPT 1.4 writer of `openehr-its`,
 and it requires nothing a device beside the patient leaves out. The mapping
 holds no list of codes: a code is stored as sent, with its published system, and
@@ -3035,6 +3041,17 @@ a translation is the terminology server's. The status alone becomes an at-code,
 since the archetypes fix it, by the definitions of FHIR R4 `observation-status`
 and `diagnostic-report-status`. The device stands with its result, as OBX-18
 names it there. No specification governs the set: our own design (#3079).
+A document (MDM) is mapped by `hl7v2-document` onto `ferrobridge_document.v1.0.0`:
+`COMPOSITION.report.v1` with its number and statuses, and `CLUSTER.media_file.v1`
+in its open slot with the bytes as sent, since the CKM publishes no entry
+archetype for a whole document. Our own design (#3087).
+A vaccination (VXU) is mapped by `hl7v2-vaccination` onto
+`ferrobridge_vaccination.v1.0.0`: `COMPOSITION.report.v1` with one
+`ACTION.medication.v1`, whose steps tell a dose given (`at0006`), one given in
+part (`at0158`) and one not given (`at0018`) apart. The batch, maker and expiry
+stand in `CLUSTER.medication.v2` and the dose in `CLUSTER.dosage.v2`. A record told
+from history carries its source, with its code, as the action's comment. Our own
+design (#3088).
 A visit (ADT) is mapped by `hl7v2-visit` onto `ferrobridge_visit.v1.0.0`:
 `COMPOSITION.encounter.v1` with its times, place and clinicians in the event
 context, and its class, admission type and reason in one
@@ -3362,6 +3379,15 @@ callers. No specification governs the split: our own design.
   older one set. A stated admit time (PV1-44) stands over one read from EVN-6
   or EVN-2, and the composition names the field a time was read from (no
   specification governs a late message: our own design, #3086).
+- `hl7v2::known` to the ingest: which documents (TXA-12) and vaccinations of a
+  message the bridge stored before, by digests in `placed` (`0018`), one row per
+  document number and one per EHR for its vaccinations. The same content is
+  passed over, and other content under a known number refuses the message (no
+  specification governs a repeat in a new message: our own design, #3087,
+  #3088).
+  A message about a document or vaccinations that another one is storing waits
+  for it as one about an order does, and is answered `AR`, reason
+  `sent-at-the-same-time`, when that one still holds them.
 - `hl7v2::wait` to the inbound intake: a message whose patient the identity
   source does not know asks the intake for a registration of the same
   identifier (`inbound_work`, by `inbound_work_entity`, `0019`), waits for it no
@@ -3457,9 +3483,11 @@ draft upstream change.
   **After an undone merge.** What came in under the number of the merged patient
   while the merge stood is in the survivor's record. `misfiled` asks the identity
   source who each number of a record is now, and calls a composition another
-  person's only when the source answers the record's own subject for some number at
-  the same moment: then two persons stand, and no merge is mistaken for an undone
-  one. No older pseudonym is needed for that. It looks on an ITI-93 update, every
+  person's only when the source answers the record's own subject at the same moment,
+  for some number or for the pseudonym the record is kept under: then two persons
+  stand, and no merge is mistaken for an undone one. While the merge stands, what
+  changes a composition goes into the EHR it stands in, that of either pseudonym, and
+  anything new into that of the current one (`Ingest::changed_in`). It looks on an ITI-93 update, every
   hour under a lease, and when an operator asks, and it writes what it finds into
   the failures queue as the lane `patient-record` in the state `needs-decision`
   (`0021_undone_merges.sql`). A person moves or dismisses each one; nothing moves by

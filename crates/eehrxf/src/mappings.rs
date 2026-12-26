@@ -18,6 +18,8 @@ use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 
+#[cfg(feature = "laboratory")]
+mod accounted;
 #[cfg(any(feature = "imaging", feature = "discharge", feature = "vaccination"))]
 mod left_out;
 
@@ -703,24 +705,7 @@ pub const TEST_REPORT: Project = Project {
         shipped!("test-report", "ferrobridge_ecg_report.context.yml"),
         shipped!("test-report", "ferrobridge_ecg_result.v1.yml"),
     ],
-    // NOTE: no specification governs this: our own design; the elements that say what was found, by whom
-    // and how sure it is, so a reader of the composition learns of each one it does not hold.
-    accounted: &[
-        "DiagnosticReport.modifierExtension",
-        "DiagnosticReport.basedOn",
-        "DiagnosticReport.status",
-        "DiagnosticReport.encounter",
-        "DiagnosticReport.issued",
-        "DiagnosticReport.performer",
-        "DiagnosticReport.resultsInterpreter",
-        "DiagnosticReport.specimen",
-        "DiagnosticReport.result",
-        "DiagnosticReport.imagingStudy",
-        "DiagnosticReport.media",
-        "DiagnosticReport.conclusion",
-        "DiagnosticReport.conclusionCode",
-        "DiagnosticReport.presentedForm",
-    ],
+    accounted: accounted::TEST_REPORT,
     followed: &["DiagnosticReport.result"],
     left_out: &[],
     slices: &[],
@@ -925,12 +910,12 @@ pub const ANNEX_X: Project = Project {
 /// `composition-euvac-myhealtheu` and enters the template's immunisations
 /// section, the CKM vaccination list, through its sub-context: each dose
 /// administered, aborted or omitted there is a `vaccination-myhealtheu-euvac` with the
-/// sequence number as its dose number and a `location-myhealtheu-core` in
-/// the composition's territory as its vaccination country. A document takes
-/// the run with [`crate::document::Document::with_mapped_composition`].
+/// sequence number as its dose number and a `location-myhealtheu-core` for
+/// the country the record says the dose was given in, stated absent when it says
+/// none. A document takes the run with [`crate::document::Document::with_mapped_composition`].
 ///
-/// It carries the vaccine, the time, the route, the sequence number and the
-/// comment of a medication action, the elements `vaccination-myhealtheu-euvac`
+/// It carries the vaccine, its batch, the time, the route, the sequence number,
+/// the comment, the place and why a dose was not given, the elements `vaccination-myhealtheu-euvac`
 /// has a place for, and [`Project::left_out`] lists every other element of
 /// the action in the template, each of which a run declares when the
 /// composition holds it.
@@ -973,7 +958,11 @@ const SHIPPED: &[Project] = &[
     #[cfg(feature = "laboratory")]
     LABORATORY,
     #[cfg(feature = "laboratory")]
+    hl7v2::DOCUMENT,
+    #[cfg(feature = "laboratory")]
     hl7v2::LABORATORY,
+    #[cfg(feature = "laboratory")]
+    hl7v2::VACCINATION,
     #[cfg(feature = "laboratory")]
     hl7v2::VISIT,
     #[cfg(feature = "laboratory")]

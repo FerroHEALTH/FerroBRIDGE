@@ -52,6 +52,8 @@ impl MappingCodeRegistry for SiteName {
 }
 
 impl MappingFunctions for SiteName {
+    nothing_special!();
+
     fn to_fhir(&self, _code: &str, ports: &Ports) -> Result<Option<Value>, MappingCodeError> {
         Ok(ports
             .get(NAME)

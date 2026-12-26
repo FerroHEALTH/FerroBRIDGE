@@ -18,7 +18,7 @@ context:
     url: "http://hl7.eu/fhir/base/StructureDefinition/immunization-eu-core"
     version: "2.0.1"
   template:
-    id: "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.0.0"
+    id: "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.1.0"
   archetypes:
     - "ACTION.medication.v1.Immunization"
   start: "ACTION.medication.v1.Immunization"

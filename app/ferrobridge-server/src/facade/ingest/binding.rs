@@ -250,10 +250,13 @@ impl Ingest<'_> {
         if let Some(provider) = self.provider.as_ref() {
             origin = origin.with_provider(provider.clone());
         }
+        if let Some(content) = inbound.original_content() {
+            origin = origin.with_original_content(content.clone());
+        }
         engine::Recorded {
             origin,
             facility: self.facility.clone(),
-            composer: self.composer.clone(),
+            composer: inbound.author().or(self.composer.as_ref()).cloned(),
             part: false,
         }
     }

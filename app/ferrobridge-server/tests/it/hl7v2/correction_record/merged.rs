@@ -12,10 +12,10 @@ use std::error::Error;
 use ferrobridge_server::cdr::Prefer;
 use ferrobridge_server::identity::PersonId;
 use ferrobridge_server::identity::ehr::{Policy, status_of};
-use wiremock::{Mock, MockGuard, matchers};
+use wiremock::MockGuard;
 
 use super::{Analyte, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte};
-use crate::support::{PIX_PATH, PSEUDONYM_DOMAIN, SOURCE_DOMAIN, merged_answer, pseudonym_of};
+use crate::support::{PSEUDONYM_DOMAIN, SOURCE_DOMAIN, pseudonym_of};
 
 /// The number that was merged.
 const OLD: &str = "synthetic-subject-0001";
@@ -56,17 +56,7 @@ impl Laboratory {
     /// Merges the patient of [`OLD`] into that of [`NOW`] in the patient index
     /// until what this returns is dropped.
     async fn merged(&self) -> MockGuard {
-        let (now, before) = (pseudonym(NOW), pseudonym(OLD));
-        Mock::given(matchers::method("POST"))
-            .and(matchers::path(PIX_PATH))
-            .and(|request: &wiremock::Request| {
-                let body = String::from_utf8_lossy(&request.body);
-                body.contains(OLD) || body.contains(NOW)
-            })
-            .respond_with(merged_answer(PSEUDONYM_DOMAIN, (&now, &before)))
-            .with_priority(1)
-            .mount_as_scoped(&self.answering.0)
-            .await
+        crate::support::merged(&self.answering.0, (NOW, OLD)).await
     }
 
     /// Returns each report in the record kept under the pseudonym of `number`,

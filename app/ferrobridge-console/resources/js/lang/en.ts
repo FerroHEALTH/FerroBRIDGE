@@ -370,7 +370,7 @@ export const en = {
             'waiting-to-retry': 'A retry is asked for. The lane runs the record again on its next pass.',
             parked: 'The lane gave up after its bound of attempts. Retry it once the cause is fixed, or dismiss it.',
             'needs-decision':
-                'Compare the record with the patient index. Then move the composition, or leave it here when it stands right.',
+                'Do what the reason says. Dismiss it when the record is right, or move a composition that stands with another person.',
             resolved: 'A later run of its lane took the record.',
             dismissed: 'An operator closed it without a run.',
         },

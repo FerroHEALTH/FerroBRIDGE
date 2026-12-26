@@ -9,3 +9,4 @@ crates/eehrxf/src/document/mod.rs	3	the systems the European document profiles w
 crates/eehrxf/src/terminology/ehn.rs	12	the preferred code systems of the eHealth Network guideline 3.4, chapter 4
 crates/eehrxf/src/terminology/translation.rs	2	the code systems of the MyHealth@EU value sets of three required bindings
 crates/ferrobridge-fhirpath/src/eval/mod.rs	2	FHIRPath's environment variables %sct and %loinc (R4 fhirpath.html)
+crates/ferrobridge-hl7v2/src/map/run/document.rs	3	HL7 v2.5.1 chapter 9 §9.6.1 binds TXA-2, -17, -18 and -19 to one table each (0270 to 0273); the code of the message is written as sent

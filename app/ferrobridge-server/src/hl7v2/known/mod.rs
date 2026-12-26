@@ -1,0 +1,574 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The documents and vaccinations of a message that the bridge stored before.
+//!
+//! A sender sends a document or a vaccination again in a message of its own,
+//! with a new MSH-10. What the record holds already is passed over. A letter
+//! that comes again under its number once it is signed is a new version of the
+//! one that stands. What comes with other content otherwise is not stored, and a
+//! person is told of it, so nothing stands twice and nothing is overwritten
+//! unseen. The rows are read before
+//! the message is mapped to the record and written after it is committed. No
+//! specification governs how a receiver finds something again: our own design.
+
+pub(super) mod answer;
+mod documents;
+pub mod doses;
+pub mod open;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ferrobridge_hl7v2::map::zone::Zones;
+use ferrobridge_hl7v2::parse::{Location, Message, Segment};
+use fhir_types::codec::Value;
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+
+use self::doses::{Doubt, Known, Said, Sign, judge};
+use self::open::{Changed, Open};
+use crate::cdr::ids::EhrId;
+use crate::facade::Facade;
+use crate::facade::ingest::nodes::Correction;
+use crate::facade::ingest::{Cause, Ingest, Ingested, Refused, Update};
+use crate::facade::outcome::Issue;
+use crate::hl7v2::correction::bundle::of_kind;
+use crate::hl7v2::correction::stored::ORDER_WAIT;
+use crate::hl7v2::exchange::Run;
+use crate::hl7v2::said::digest;
+use crate::identity::FhirResourceId;
+use crate::identity::claims::Claim;
+use crate::identity::document::{Document, Documents};
+use crate::identity::placed::{self, Key, Record};
+use crate::identity::store::StoreError;
+use crate::identity::vaccination::{Dose, Vaccinations};
+
+/// The R4 type a vaccination is mapped as.
+const VACCINATION: &str = "Immunization";
+
+/// The element of a `DocumentReference` its composition starts at.
+const DOCUMENT_TIME: &str = "context.period.start";
+
+/// What the digest of a patient's numbers is taken for, by which a message
+/// claims the vaccinations of a patient the bridge may not know yet.
+const PATIENT: &str = "placed.vaccinations.patient";
+
+/// Why a message is refused for what the record holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    /// A document comes under the number of another one.
+    DocumentNumber,
+    /// A vaccination comes under the order number of another one.
+    VaccinationNumber,
+    /// A vaccination has the vaccine, lot and time of one with other content.
+    Vaccination,
+    /// A new version of a document leaves out the time the one that stands states.
+    DocumentTime,
+    /// Another message about the same thing is being stored now.
+    Busy,
+}
+
+/// A refusal of a message, at the field that shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// Why.
+    pub why: Why,
+    /// The field.
+    pub at: Location,
+    /// What the failures queue lists in place of the message.
+    pub open: Vec<Open>,
+}
+
+impl Refusal {
+    /// Returns the refusal for `why`, shown by the field `at`.
+    const fn new(why: Why, at: Location) -> Self {
+        let open = Vec::new();
+        Self { why, at, open }
+    }
+}
+
+/// Why it could not be settled what the record holds of a message.
+#[derive(Debug)]
+pub enum Unsettled {
+    /// The identity map could not be read.
+    State(StoreError),
+    /// The identity source or the CDR refused.
+    Upstream(Refused),
+    /// The message is refused.
+    Refused(Box<Refusal>),
+}
+
+impl From<StoreError> for Unsettled {
+    fn from(error: StoreError) -> Self {
+        Self::State(error)
+    }
+}
+
+/// What a sender is told of something its message brings, beside an `AA`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Note {
+    /// The document has no number, so nothing says whether it came before.
+    Unnumbered,
+    /// The message names no time for the document.
+    UndatedDocument,
+    /// The message names no time for the vaccination.
+    Undated,
+    /// The document names several people who wrote it, and has one author.
+    AnotherWriter,
+    /// The document names a parent, which stays as it is.
+    Parent,
+    /// The number of the document names one of another patient too.
+    OtherPatient,
+    /// The vaccination may be one the record holds.
+    Unsure,
+    /// Another vaccination of the same vaccine stands beside it, and one of the
+    /// two names no day that tells them apart.
+    UnsureDay,
+    /// It names neither a day nor a number, and the record holds as many that say
+    /// the same.
+    Counted,
+    /// The record holds a vaccination of the same vaccine and day, and one of the
+    /// two is told from history.
+    Told,
+    /// The vaccination stands with other content and stays as it is.
+    Changed(Why),
+    /// The vaccinations of the message and of its Bundle do not pair, so none
+    /// was held against the record.
+    Unpaired,
+}
+
+/// Something to remember once it is stored.
+#[derive(Debug)]
+struct New<R> {
+    /// The `fullUrl` of its entry.
+    url: String,
+    /// What to remember.
+    record: R,
+}
+
+/// What of a message the record holds already.
+#[derive(Debug, Default)]
+pub struct Settling<'f> {
+    /// The entries of the documents and the vaccinations of the message.
+    brought: BTreeSet<usize>,
+    /// Those that are not stored: the record holds them, as they are or changed.
+    passed: BTreeSet<usize>,
+    /// The entry of a document that is the next version of one that stands.
+    next: Option<(usize, Update)>,
+    /// The vaccinations that stand with other content.
+    changed: Vec<Changed>,
+    /// The place of the RXA of each of them that the record does not say.
+    unkept: BTreeSet<usize>,
+    /// What a person has to look at.
+    open: Vec<Open>,
+    /// The document that is new, with what it is found by.
+    document: Option<(Key, New<Document>)>,
+    /// The vaccinations that are new.
+    doses: Vec<New<Dose>>,
+    /// What the sender is told.
+    notes: Vec<(Location, Note)>,
+    /// The claims on the rows, so no other message changes them meanwhile.
+    claims: Vec<Claim<'f>>,
+}
+
+/// A message, as it is held against the record.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::hl7v2) struct About<'a> {
+    /// The message.
+    pub(in crate::hl7v2) message: &'a Message,
+    /// What the maps wrote of it.
+    pub(in crate::hl7v2) bundle: &'a Value,
+    /// The zones its times are read in.
+    pub(in crate::hl7v2) zones: &'a Zones<'a>,
+    /// The sending application and facility of its route.
+    pub(in crate::hl7v2) sender: (&'a str, &'a str),
+}
+
+/// Settles what of the message `about` the record holds already, asking
+/// `ingest` whose record it is.
+///
+/// A [`Run::Trial`] claims nothing and asks for no pseudonym.
+///
+/// # Errors
+///
+/// Returns [`Unsettled`] for a message its sender has to look at, and for a map
+/// or an identity source that did not answer. Nothing is stored then.
+pub(in crate::hl7v2) async fn settle<'f>(
+    facade: &'f Facade,
+    ingest: &Ingest<'_>,
+    about: About<'_>,
+    run: Run,
+) -> Result<Settling<'f>, Unsettled> {
+    let mut settling = Settling::default();
+    settling.document(facade, ingest, about, run).await?;
+    settling.vaccinations(facade, ingest, about, run).await?;
+    Ok(settling)
+}
+
+/// The first `id` segment of `message`.
+fn first<'m>(message: &'m Message, id: &str) -> Option<&'m Segment> {
+    message.segments().iter().find(|segment| segment.id() == id)
+}
+
+/// Returns the EHRs of the patient `bundle` names, none for a patient without
+/// one and more than one after a merge.
+///
+/// A patient the identity source does not know has none, and the ingest refuses
+/// the message for it. A trial finds out itself why a patient has no record.
+async fn ehrs_of(ingest: &Ingest<'_>, bundle: &Value, run: Run) -> Result<Vec<EhrId>, Unsettled> {
+    let patients = of_kind(bundle, "Patient");
+    let Some((_, _, patient)) = patients.first() else {
+        return Ok(Vec::new());
+    };
+    let asked = match run {
+        Run::Delivery => ingest.ehrs_of_patient(patient).await,
+        Run::Trial => ingest.known_ehrs(patient).await,
+    };
+    match asked {
+        Ok(ehrs) => Ok(ehrs),
+        Err(refused)
+            if run == Run::Trial
+                || matches!(
+                    refused.cause(),
+                    Some(Cause::PatientUnknown | Cause::DomainUnknown)
+                ) =>
+        {
+            Ok(Vec::new())
+        }
+        Err(refused) => Err(Unsettled::Upstream(refused)),
+    }
+}
+
+/// Where a resource of an earlier message stands.
+#[derive(Debug)]
+enum Stands {
+    /// In a record of the message's patient.
+    Here(Box<Update>),
+    /// In the record of another patient, in this container.
+    Elsewhere(HierObjectId),
+    /// Nowhere the identity map knows of.
+    Nowhere,
+}
+
+/// Returns where the `kind` with the logical id `id` stands, for a patient
+/// whose EHRs are `ehrs`, none for one without a record.
+async fn stands(
+    facade: &Facade,
+    (kind, id): (&str, &str),
+    ehrs: &[EhrId],
+) -> Result<Stands, StoreError> {
+    // NOTE: no specification governs this: our own design; a stored id that is none names
+    // nothing, as one the map does not know.
+    let Ok(id) = FhirResourceId::new(id) else {
+        return Ok(Stands::Nowhere);
+    };
+    let Some(binding) = facade.store().binding_of(kind, &id).await? else {
+        return Ok(Stands::Nowhere);
+    };
+    Ok(if ehrs.contains(&binding.ehr(&id)?) {
+        Stands::Here(Box::new(Update { id, binding }))
+    } else {
+        Stands::Elsewhere(binding.container(&id)?)
+    })
+}
+
+/// Returns the row `key` names, with its revision, an empty one when there is
+/// none.
+async fn row<R: Record + Default>(
+    facade: &Facade,
+    key: &Key,
+) -> Result<(Option<i64>, R), StoreError> {
+    let held = placed::read::<R>(facade.store(), key).await?;
+    Ok(held.map_or_else(
+        || (None, R::default()),
+        |held| (Some(held.revision), held.record),
+    ))
+}
+
+impl<'f> Settling<'f> {
+    /// Claims `names` for the message, unless it is only tried. It waits for
+    /// another message that holds one of them, [`ORDER_WAIT`] at most.
+    async fn claim(
+        &mut self,
+        facade: &'f Facade,
+        (names, run): (impl IntoIterator<Item = String>, Run),
+        at: &Location,
+    ) -> Result<(), Unsettled> {
+        if run == Run::Trial {
+            return Ok(());
+        }
+        let claim = facade
+            .claims()
+            .claim_within(names.into_iter().collect(), ORDER_WAIT)
+            .await
+            .map_err(|_held| Unsettled::Refused(Box::new(Refusal::new(Why::Busy, at.clone()))))?;
+        self.claims.push(claim);
+        Ok(())
+    }
+
+    /// Holds each vaccination of the message against those the record of the
+    /// patient has.
+    async fn vaccinations(
+        &mut self,
+        facade: &'f Facade,
+        ingest: &Ingest<'_>,
+        About {
+            message,
+            bundle,
+            sender,
+            ..
+        }: About<'_>,
+        run: Run,
+    ) -> Result<(), Unsettled> {
+        let entries = of_kind(bundle, VACCINATION);
+        let said = doses::doses(message, sender, facade.store());
+        if entries.is_empty() || said.is_empty() {
+            return Ok(());
+        }
+        self.brought
+            .extend(entries.iter().map(|(position, _, _)| *position));
+        let first_one = Location::segment("RXA", 1);
+        if entries.len() != said.len() {
+            self.notes.push((first_one, Note::Unpaired));
+            return Ok(());
+        }
+        let said: Vec<Said> = said
+            .into_iter()
+            .zip(&entries)
+            .map(|(one, (_, _, resource))| one.told_by(resource))
+            .collect();
+        let patient = first(message, "PID").and_then(|segment| segment.field(3));
+        let patient = digest(
+            facade.store(),
+            PATIENT,
+            patient.map(ferrobridge_hl7v2::parse::Field::written),
+        );
+        let ehrs = ehrs_of(ingest, bundle, run).await?;
+        let keys: Vec<Key> = ehrs
+            .iter()
+            .map(|ehr| Key::of_ehr::<Vaccinations>(facade.store(), ehr))
+            .collect();
+        let claimed = [format!("{PATIENT}/{patient}")]
+            .into_iter()
+            .chain(keys.iter().map(Key::claim));
+        self.claim(facade, (claimed, run), &first_one).await?;
+        let mut held = BTreeMap::new();
+        for key in &keys {
+            held.extend(standing(facade, key, &ehrs, &said).await?);
+        }
+        let doses: Vec<Dose> = held.values().map(|(dose, _)| dose.clone()).collect();
+        for (one, (position, url, resource)) in said.iter().zip(&entries) {
+            let twice = self
+                .doses
+                .iter()
+                .any(|new| doses::is_said_twice(&new.record, &one.dose));
+            let known = match judge(&doses, one, &said) {
+                Ok(known) => known,
+                Err(changed) => {
+                    if let Some((_, update)) = held.get(&changed.immunization) {
+                        self.passed.insert(*position);
+                        self.changed.push(Changed {
+                            sequence: one.sequence,
+                            position: *position,
+                            update: update.clone(),
+                            why: why(changed.why),
+                            at: shown(one, changed.why),
+                            key: format!(
+                                "vaccination/{}/{}",
+                                changed.immunization, one.dose.content
+                            ),
+                        });
+                    }
+                    continue;
+                }
+            };
+            if known == Known::Held || twice {
+                self.passed.insert(*position);
+                if doses::is_counted(&one.dose) {
+                    let at = Location::segment("RXA", one.sequence).with_field(3);
+                    self.notes.push((at, Note::Counted));
+                }
+                continue;
+            }
+            if let Known::Unsure(doubt) = known {
+                let rxa = Location::segment("RXA", one.sequence);
+                self.notes.push(match doubt {
+                    Doubt::Day => (rxa.with_field(15), Note::Unsure),
+                    Doubt::Told => (rxa.with_field(9), Note::Told),
+                    Doubt::Number => (shown(one, Sign::Number), Note::Unsure),
+                    Doubt::Undated => (rxa.with_field(3), Note::UnsureDay),
+                });
+            }
+            if resource.get("_occurrenceDateTime").is_some() {
+                let at = Location::segment("RXA", one.sequence).with_field(3);
+                self.notes.push((at, Note::Undated));
+            }
+            self.doses.push(New {
+                url: (*url).to_owned(),
+                record: one.dose.clone(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Whether the record holds every document and vaccination of the message
+    /// already.
+    #[must_use]
+    pub fn whole(&self) -> bool {
+        !self.brought.is_empty() && self.brought.is_subset(&self.passed)
+    }
+
+    /// Whether the record holds something of the message already.
+    #[must_use]
+    pub fn meets(&self) -> bool {
+        !self.passed.is_empty() || self.next.is_some()
+    }
+
+    /// Returns `ingest` passing over what the record holds already, and making the
+    /// next version of a document that stands.
+    #[must_use]
+    pub fn apply_to<'i>(&self, ingest: Ingest<'i>) -> Ingest<'i> {
+        let next = self.next.clone();
+        ingest.with_results(
+            self.passed.clone(),
+            next.into_iter()
+                .map(|(position, update)| (position, (update, Correction::default())))
+                .collect(),
+        )
+    }
+
+    /// Returns what the sender is told, each with its place in the message.
+    #[must_use]
+    pub fn notes(&self) -> &[(Location, Note)] {
+        &self.notes
+    }
+
+    /// Returns the place of the RXA of each vaccination of which the record does
+    /// not say what the message says.
+    #[must_use]
+    pub const fn unkept(&self) -> &BTreeSet<usize> {
+        &self.unkept
+    }
+
+    /// Returns the refusal of a new version of a document that names no time,
+    /// when it was `refused` for leaving out the one the version that stands states.
+    #[must_use]
+    pub fn without_its_time(&self, refused: &Refused) -> Option<Refusal> {
+        let undated = |(_, note): &&(Location, Note)| *note == Note::UndatedDocument;
+        let (at, _) = self.notes.iter().find(undated)?;
+        self.next.as_ref()?;
+        let mut places = refused.issues().iter().flat_map(Issue::locations);
+        places
+            .any(|place| place.ends_with(DOCUMENT_TIME))
+            .then(|| Refusal::new(Why::DocumentTime, at.clone()))
+    }
+
+    /// Returns what a person has to look at.
+    #[must_use]
+    pub fn open(&self) -> &[Open] {
+        &self.open
+    }
+
+    /// Lets go of the claims, for a message that waits: it is settled again
+    /// after the wait.
+    pub fn release(&mut self) {
+        self.claims.clear();
+    }
+
+    /// Remembers where `ingested` stored the documents and the vaccinations of
+    /// the message.
+    ///
+    /// Answers `false` when another replica changed one of the rows meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when a row cannot be read or written.
+    pub async fn record(self, facade: &Facade, ingested: &Ingested) -> Result<bool, StoreError> {
+        // The claims are held until the rows are written.
+        let _claims = self.claims;
+        let id_of = |url: &str| {
+            let entry = ingested.committed().find(|entry| entry.full_url == url)?;
+            Some(entry.id.as_str().to_owned())
+        };
+        if let Some((key, new)) = self.document
+            && let Some(id) = id_of(&new.url)
+        {
+            let (after, mut held) = row::<Documents>(facade, &key).await?;
+            held.documents.retain(|document| document.reference != id);
+            held.documents.push(Document {
+                reference: id,
+                ..new.record
+            });
+            if !placed::write(facade.store(), &key, &held, after).await? {
+                return Ok(false);
+            }
+        }
+        let stored: Vec<Dose> = self
+            .doses
+            .into_iter()
+            .filter_map(|new| {
+                let immunization = id_of(&new.url)?;
+                Some(Dose {
+                    immunization,
+                    ..new.record
+                })
+            })
+            .collect();
+        if stored.is_empty() {
+            return Ok(true);
+        }
+        let key = Key::of_ehr::<Vaccinations>(facade.store(), ingested.ehr_id());
+        let (after, mut held) = row::<Vaccinations>(facade, &key).await?;
+        held.doses.retain(|dose| {
+            stored
+                .iter()
+                .all(|new| new.immunization != dose.immunization)
+        });
+        held.doses.extend(stored);
+        placed::write(facade.store(), &key, &held, after).await
+    }
+}
+
+/// Returns why a vaccination that is told by `sign` is not stored.
+const fn why(sign: Sign) -> Why {
+    match sign {
+        Sign::Number => Why::VaccinationNumber,
+        Sign::Dose => Why::Vaccination,
+    }
+}
+
+/// Returns the field that shows the `sign` `one` is told by.
+fn shown(one: &Said, sign: Sign) -> Location {
+    let rxa = Location::segment("RXA", one.sequence);
+    match sign {
+        Sign::Number => one
+            .order
+            .map_or(rxa, |order| Location::segment("ORC", order).with_field(3)),
+        Sign::Dose => rxa.with_field(5),
+    }
+}
+
+/// Returns the vaccinations of the row `key` names that stand in `ehrs` and
+/// share a number with one that is `said`, or its vaccine and what both name of
+/// the day, each with where it stands, by its logical id.
+async fn standing(
+    facade: &Facade,
+    key: &Key,
+    ehrs: &[EhrId],
+    said: &[Said],
+) -> Result<BTreeMap<String, (Dose, Update)>, StoreError> {
+    let (_, held) = row::<Vaccinations>(facade, key).await?;
+    let mut standing = BTreeMap::new();
+    for dose in held.doses {
+        let asked = said.iter().any(|one| {
+            doses::may_be_of_one_day(&one.dose, &dose)
+                || (one.dose.number.is_some() && one.dose.number == dose.number)
+        });
+        if asked
+            && let Stands::Here(update) =
+                stands(facade, (VACCINATION, &dose.immunization), ehrs).await?
+        {
+            standing.insert(dose.immunization.clone(), (dose, *update));
+        }
+    }
+    Ok(standing)
+}

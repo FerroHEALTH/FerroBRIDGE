@@ -15,6 +15,7 @@
 
 mod another;
 mod apart;
+mod doctors;
 mod kept;
 mod merged;
 mod specimens;

@@ -323,6 +323,27 @@ pub(crate) async fn per_identifier(
     (server, link)
 }
 
+/// Merges the patient with the number `old` into the one with the number `now`
+/// in the identity source [`per_identifier`] serves, until what this returns is
+/// dropped.
+pub(crate) async fn merged(server: &MockServer, (now, old): (&str, &str)) -> wiremock::MockGuard {
+    let pseudonym = |number: &str| pseudonym_of(SOURCE_DOMAIN, number);
+    let either = [now, old].map(|number| format!("|{number}"));
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(PIX_PATH))
+        .and(move |request: &wiremock::Request| {
+            let body = String::from_utf8_lossy(&request.body);
+            either.iter().any(|number| body.contains(number))
+        })
+        .respond_with(merged_answer(
+            PSEUDONYM_DOMAIN,
+            (&pseudonym(now), &pseudonym(old)),
+        ))
+        .with_priority(1)
+        .mount_as_scoped(server)
+        .await
+}
+
 /// A `tracing` writer that keeps every line in memory.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Logs(Arc<Mutex<Vec<u8>>>);

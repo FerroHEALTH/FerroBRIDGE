@@ -40,6 +40,8 @@ use openehr_rm::v1_2::common::generic::party_identified::PartyIdentified;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::basic::dv_identifier::DvIdentifier;
+use openehr_rm::v1_2::data_types::encapsulated::dv_encapsulated::DvEncapsulated;
+use openehr_rm::v1_2::data_types::encapsulated::dv_parsable::DvParsable;
 use openehr_rm::v1_2::data_types::quantity::date_time::dv_date_time::DvDateTime;
 use openehr_rm::v1_2::data_types::text::dv_text::DvText;
 use openehr_rm::v1_2::data_types::text::dv_text::DvTextData;
@@ -151,7 +153,14 @@ pub fn feeder_audit(
                     .collect()
             },
         ),
-        original_content: None,
+        original_content: origin.original_content().map(|content| {
+            Box::new(DvEncapsulated::DvParsable(DvParsable {
+                charset: None,
+                language: None,
+                value: content.text.clone(),
+                formalism: content.formalism.clone(),
+            }))
+        }),
         originating_system_audit: Box::new(FeederAuditDetails {
             location: origin
                 .location()

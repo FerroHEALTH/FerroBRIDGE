@@ -24,6 +24,7 @@ pub mod cache;
 pub mod claims;
 pub mod created;
 pub mod derive;
+pub mod document;
 pub mod ehr;
 pub mod forget;
 pub mod message;
@@ -34,6 +35,7 @@ pub mod result;
 pub mod state;
 pub mod store;
 pub mod subject;
+pub mod vaccination;
 pub mod visit;
 
 use core::fmt;
