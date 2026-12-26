@@ -14,6 +14,7 @@ use fhir_types::codec::Value;
 use fhir_types::r4::codeable_concept::CodeableConcept;
 use fhir_types::r4::primitives;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
+use openehr_rm::v1_2::data_types::text::dv_text::DvText;
 use openehr_rm::v1_2::data_types::text::dv_text::DvTextData;
 
 use crate::engine::lens::Lens;
@@ -71,9 +72,6 @@ pub const PORTS: &[&str] = &[
 
 /// The parts an archetype lets repeat.
 pub const REPEATING_PORTS: &[&str] = &["items[at0065]", "items[at0064]"];
-
-/// The class of a coded value.
-const CODED: &str = "DV_CODED_TEXT";
 
 /// Reads a structured body site as a `CodeableConcept`.
 ///
@@ -220,12 +218,11 @@ pub fn to_openehr(_element: &Value) -> Result<Ports, MappingCodeError> {
 
 /// Returns the concept of the site's name.
 fn concept_of(name: &Datum) -> Result<CodeableConcept, MappingCodeError> {
-    if name.class() == CODED {
-        let coded: DvCodedText = datum_value(BODY_SITE, NAME, name)?;
-        Lens::<DvCodedText, CodeableConcept>::get(&CodedTextLens::default(), &coded)
-    } else {
-        let text: DvTextData = datum_value(BODY_SITE, NAME, name)?;
-        Lens::<DvTextData, CodeableConcept>::get(&TextLens, &text)
+    match datum_value(BODY_SITE, NAME, name)? {
+        DvText::DvCodedText(coded) => {
+            Lens::<DvCodedText, CodeableConcept>::get(&CodedTextLens::default(), &coded)
+        }
+        DvText::DvText(text) => Lens::<DvTextData, CodeableConcept>::get(&TextLens, &text),
     }
     .map_err(|source| cell(BODY_SITE, source))
 }
@@ -233,10 +230,9 @@ fn concept_of(name: &Datum) -> Result<CodeableConcept, MappingCodeError> {
 /// Returns the words of the text or coded text at `port`, `None` for an empty
 /// one.
 fn words_of(port: &str, datum: &Datum) -> Result<Option<String>, MappingCodeError> {
-    let words = if datum.class() == CODED {
-        datum_value::<DvCodedText>(BODY_SITE, port, datum)?.value
-    } else {
-        datum_value::<DvTextData>(BODY_SITE, port, datum)?.value
+    let words = match datum_value(BODY_SITE, port, datum)? {
+        DvText::DvCodedText(coded) => coded.value,
+        DvText::DvText(text) => text.value,
     };
     Ok(Some(words).filter(|words| !words.trim().is_empty()))
 }
