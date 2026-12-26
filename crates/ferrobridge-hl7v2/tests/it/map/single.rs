@@ -119,6 +119,49 @@ async fn a_pid_maps_to_one_patient_through_the_guide_s_maps() {
 }
 
 #[tokio::test]
+async fn a_newborn_keeps_the_birth_order_and_the_placeholder_says_it_is_one() {
+    let (_server, terminology) = support::terminology().await;
+    for (birth, member, value) in [
+        ("Y|2", "multipleBirthInteger", "2"),
+        ("Y", "multipleBirthBoolean", "true"),
+        ("N", "multipleBirthBoolean", "false"),
+    ] {
+        let pid = format!(
+            "PID|1||PAT-2^^^EAST^MR||Synthetic^Baby girl^^^^^TEMP||20261025|F{}{birth}",
+            "|".repeat(16)
+        );
+        let parsed = support::parsed(&fixtures::message(&[
+            b"MSH|^~\\&|ADT|EAST|PIX|NORTH|20261025100000||ADT^A01^ADT_A01|M-2|P|2.5",
+            b"EVN||20261025100000",
+            pid.as_bytes(),
+            b"PV1|1|I",
+        ]));
+        let mapped = segment(
+            &parsed,
+            PID,
+            "Patient",
+            support::shipped(),
+            Some(&terminology),
+        )
+        .await
+        .expect("the PID maps");
+        let patient = &mapped.resource().expect("a Patient").resource;
+        assert_eq!(
+            Some(&serde_json_value(value)),
+            patient.get(member),
+            "PID-24 and PID-25 of {birth}"
+        );
+        let placeholder = patient
+            .get("name")
+            .and_then(Value::as_array)
+            .and_then(|names| names.first())
+            .and_then(|name| name.get("use"))
+            .and_then(Value::as_str);
+        assert_eq!(Some("temp"), placeholder, "table 0200 TEMP");
+    }
+}
+
+#[tokio::test]
 async fn the_guide_alone_leaves_the_mother_s_maiden_name_unwritten() {
     let (_server, terminology) = support::terminology().await;
     let parsed = support::parsed(&feed());
