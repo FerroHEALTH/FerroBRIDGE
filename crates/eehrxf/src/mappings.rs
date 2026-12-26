@@ -18,6 +18,8 @@ use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 
+#[cfg(feature = "laboratory")]
+mod accounted;
 #[cfg(any(feature = "imaging", feature = "discharge", feature = "vaccination"))]
 mod left_out;
 
@@ -535,6 +537,10 @@ pub const EPS: Project = Project {
             "eps",
             "ferrobridge_adverse_reaction_risk.v2.AllergyIntolerance.yml"
         ),
+        shipped!(
+            "eps",
+            "ferrobridge_adverse_reaction_event.v1.AllergyIntolerance.yml"
+        ),
         shipped!("eps", "ferrobridge_eu_eps_procedures.context.yml"),
         shipped!("eps", "ferrobridge_eu_eps_procedures_section.yml"),
         shipped!("eps", "ferrobridge_procedure.v1.Procedure.yml"),
@@ -699,8 +705,8 @@ pub const TEST_REPORT: Project = Project {
         shipped!("test-report", "ferrobridge_ecg_report.context.yml"),
         shipped!("test-report", "ferrobridge_ecg_result.v1.yml"),
     ],
-    accounted: &[],
-    followed: &[],
+    accounted: accounted::TEST_REPORT,
+    followed: &["DiagnosticReport.result"],
     left_out: &[],
     slices: &[],
     parents: &[],
@@ -787,6 +793,10 @@ pub const ANNEX_X: Project = Project {
         shipped!(
             "annex-x",
             "ferrobridge_adverse_reaction_risk.v2.AllergyIntolerance.yml"
+        ),
+        shipped!(
+            "annex-x",
+            "ferrobridge_adverse_reaction_event.v1.AllergyIntolerance.yml"
         ),
         shipped!("annex-x", "ferrobridge_ehds_condition.context.yml"),
         shipped!("annex-x", "ferrobridge_problem_diagnosis.v1.Condition.yml"),

@@ -245,7 +245,22 @@ const TRANSLATED: [(&str, &str, [&str; 3]); 10] = [
     ),
 ];
 
-/// A terminology server loaded with [`TRANSLATED`], alone or in a `batch`. Every other translation states no match.
+/// The system of a document's completion status (TXA-17), which HL7 v2 sends without a display.
+const COMPLETION: &str = "http://terminology.hl7.org/CodeSystem/v2-0271";
+
+/// The codes of [`COMPLETION`] with the displays HL7 Terminology publishes.
+const COMPLETIONS: [(&str, &str); 7] = [
+    ("DI", "Dictated"),
+    ("DO", "Documented"),
+    ("IP", "In Progress"),
+    ("IN", "Incomplete"),
+    ("PA", "Pre-authenticated"),
+    ("AU", "Authenticated"),
+    ("LA", "Legally authenticated"),
+];
+
+/// A terminology server loaded with [`TRANSLATED`] and [`COMPLETIONS`], alone or in a
+/// `batch`. Every other translation states no match, and every other code is not found.
 #[derive(Debug, Clone, Copy)]
 struct Tables;
 
@@ -270,10 +285,17 @@ impl Respond for Tables {
             let url = parameter("url", "valueUri");
             let code = parameter("code", "valueCode");
             let system = parameter("system", "valueUri");
-            let known = TRANSLATED
-                .iter()
-                .find(|(_, _, [of, name, _])| url.is_empty() && system == *of && code == *name);
-            if let Some((_, _, [of, _, display])) = known {
+            if url.is_empty() {
+                let translated = TRANSLATED.iter().map(|(_, _, known)| *known);
+                let completions = COMPLETIONS.map(|(code, display)| [COMPLETION, code, display]);
+                let known = translated
+                    .chain(completions)
+                    .find(|[of, name, _]| system == *of && code == *name);
+                let Some([of, _, display]) = known else {
+                    let absent =
+                        terminology::outcome_body("not-found", Some("not-found"), "no such code");
+                    return (404, absent);
+                };
                 let looked_up = terminology::lookup_body(of, display, None, &[], &[]);
                 return (200, terminology::parameters_resource(&looked_up));
             }
@@ -924,6 +946,7 @@ mod relay;
 mod repeats;
 mod reports;
 mod routes;
+mod same_order;
 mod tables;
 mod times;
 mod trial;

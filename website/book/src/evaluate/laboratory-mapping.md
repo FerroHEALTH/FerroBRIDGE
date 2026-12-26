@@ -113,8 +113,26 @@ one element of the quantity's `other_reference_ranges`: its `type` is the
 element's `meaning`, and its `low` and `high` the bounds of the element's
 `range`. Served out of openEHR, each element of `other_reference_ranges`
 comes back as a `referenceRange` with that `type`, after the normal range,
-in the order the composition holds them. The
-order a report answers maps by its identifier into the template's test
+in the order the composition holds them.
+
+A range that is for a group (`appliesTo`) or an age is never the normal
+range of this patient, not even when it is the only one. It maps to
+`other_reference_ranges` too, with the group, or the `text` of a range for an
+age, as its `meaning`. The reference model has one text there, so going out
+the group comes back as `type`. A write is refused when a range would lose
+for whom it is: a range with a `type` and a group, with a group and an age,
+with two groups, or several ranges that say nothing of whom they are for. A
+range in words alone is a comment of the analyte.
+
+A report whose results have different times needs an `effective[x]` of its own.
+The event has one time, so a report without one, and with two different ones in
+its results, is refused. So are several flags of one result, because the
+template holds one flag code.
+
+Of several `identifier`s the first one that is not `old` or `temp` is stored,
+and the answer names the others.
+
+The order a report answers maps by its identifier into the template's test
 request details (`protocol[at0004]/items[at0094]/items[at0063]`), which
 `KDS_Laborbericht` annotates with `DiagnosticReport.basedOn`, and comes
 back as a `Reference` to a `ServiceRequest`.

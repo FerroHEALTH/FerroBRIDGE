@@ -38,6 +38,19 @@ pub(super) fn group_allergy_intolerance() -> Group {
             "code": { "coding": [{
                 "system": "http://snomed.info/sct", "code": "227493005", "display": "Cashew nuts"
             }]},
+            "category": ["food"],
+            "reaction": [{
+                "manifestation": [{ "coding": [{
+                    "system": "http://snomed.info/sct", "code": "39579001", "display": "Anaphylaxis"
+                }]}],
+                "onset": "2024-05-04T09:30:00Z",
+                "severity": "severe"
+            }, {
+                "manifestation": [{ "coding": [{
+                    "system": "http://snomed.info/sct", "code": "126485001", "display": "Urticaria"
+                }]}],
+                "severity": "mild"
+            }],
             "patient": subject()
         }),
         // PCC-44 2:3.44.4.1.2.2.

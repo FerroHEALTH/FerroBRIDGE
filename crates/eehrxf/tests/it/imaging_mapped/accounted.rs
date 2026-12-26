@@ -157,11 +157,13 @@ fn a_received_report_declares_each_section_and_element_it_does_not_carry()
                 "/url",
                 "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.composition",
             )?,
+            // The document's own identifier, which the assembly adds after the report's: at0104 holds one.
+            String::from("DiagnosticReport.identifier[1]"),
             report_member_at(&document, "category", "/coding/0/code", "85430-7")?,
             report_member_at(&document, "category", "/coding/0/code", "Medical-Imaging")?,
         ],
-        "each required section with no entry, the report's link and categories, and nothing the \
-         template carries"
+        "each required section with no entry, the report's link, second identifier and \
+         categories, and nothing the template carries"
     );
     assert!(
         !declared.contains(&section_at(&document, "18726-0")?),
@@ -262,4 +264,63 @@ fn the_composition_names_what_it_does_not_carry_in_its_comment_and_validates()
     );
     WebTemplateIndex::build(&template()?)?.accept(canonical)?;
     Ok(())
+}
+
+// NOTE: R4 ImagingStudy.identifier, "Identifiers for the ImagingStudy such as DICOM Study Instance
+// UID, and Accession Number"; imaging_exam_result.v1 at0092 holds the UID the images are found by.
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn an_accession_number_never_stands_as_the_study_instance_uid() -> Result<(), Box<dyn Error>> {
+    let accession = serde_json::json!({
+        "type": { "coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "ACSN"
+        }]},
+        "system": "http://example.org/fhir/sid/ferrobridge-accessions",
+        "value": "synthetic-accession-0001"
+    });
+    let mut document: Value = serde_json::from_str(&received_text()?)?;
+    let uid = only(&document, "ImagingStudy")?["identifier"][0]["value"]
+        .as_str()
+        .ok_or("the study's UID")?
+        .to_owned();
+    document["entry"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry["resource"]["resourceType"] == "ImagingStudy")
+        .filter_map(|entry| entry["resource"]["identifier"].as_array_mut())
+        .for_each(|identifiers| identifiers.insert(0, accession.clone()));
+    let text = document.to_string();
+    let received = mapping()?.to_openehr(&ReceivedDocument::read(&text)?, &settings())?;
+    let composition: Value = serde_json::from_str(received.composition())?;
+    let held = held_uid(&composition).ok_or("the study's UID is written")?;
+    assert_eq!(uid, held);
+    assert!(
+        received
+            .not_carried()
+            .iter()
+            .any(|path| path.contains("ImagingStudy.identifier")),
+        "{:?}",
+        received.not_carried()
+    );
+    Ok(())
+}
+
+/// Returns the Study Instance UID the composition `value` holds.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn held_uid(value: &Value) -> Option<&str> {
+    match value {
+        Value::Object(members) if value["archetype_node_id"] == "at0092" => {
+            members.get("value")?.get("id")?.as_str()
+        }
+        Value::Object(members) => members.values().find_map(held_uid),
+        Value::Array(items) => items.iter().find_map(held_uid),
+        _ => None,
+    }
 }

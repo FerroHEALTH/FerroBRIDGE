@@ -126,6 +126,8 @@ against it, whatever the reason one did not come back:
 | Element | When it does not come back |
 |---|---|
 | one FHIR R4 marks as a modifier (`status`, `verificationStatus`, `doNotPerform`), and any `modifierExtension` | the write is refused with `422` and nothing is stored |
+| a code that says there is none, or that nothing is known: "no known allergies" (SNOMED CT 716186003, or a code of the IPS system `absent-unknown-uv-ips`) on an `AllergyIntolerance`, or the same for problems on a `Condition` | the write is refused with `422` and nothing is stored: the record would hold an allergy or a problem that the patient does not have |
+| a `substitution.allowed[x]` of a `MedicationRequest` that forbids or limits another medicine | the same |
 | what the resource is about, when it was measured, done or given, and the value of an `Observation` | the same |
 | anything else | the write succeeds, and `Prefer: return=OperationOutcome` names it |
 

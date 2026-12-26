@@ -99,9 +99,13 @@ impl Record {
         }))
     }
 
-    /// Sends `message`, once a trial said the same, and returns its code.
-    async fn send(&self, message: &str) -> Result<String, Box<dyn Error>> {
-        Ok(self.answered(message).await?.0)
+    /// Sends `message`, once a trial said the same, and asserts that its code is
+    /// `expected`, naming the message by its control id and what its `ERR` say.
+    async fn send(&self, expected: &str, message: &str) -> Result<(), Box<dyn Error>> {
+        let control = message.split('|').nth(9).ok_or("a control id")?;
+        let (code, errors) = self.answered(message).await?;
+        assert_eq!(expected, code, "{control}: {errors:?}");
+        Ok(())
     }
 
     /// Sends `message`, once a trial said the same, and returns its code and its
@@ -235,11 +239,11 @@ async fn one_document_number_of_two_patients_is_a_letter_of_each() -> Result<(),
         letter("M-3"),
         of_other("M-4"),
     ] {
-        assert_eq!("AA", record.send(&message).await?);
+        record.send("AA", &message).await?;
     }
     assert_eq!(vec![1, 1], record.held().await?);
     let changed = letter("M-5").replace("Seen today.", "Seen yesterday.");
-    assert_eq!("AE", record.send(&changed).await?);
+    record.send("AE", &changed).await?;
     assert_eq!(vec![1, 1], record.held().await?);
     record.serving.stop().await
 }
@@ -261,7 +265,7 @@ async fn one_order_number_of_two_patients_is_a_vaccination_of_each() -> Result<(
             list("M-4", &[one, new]),
             list("M-5", &[one]).replace(PATIENT, OTHER),
         ] {
-            assert_eq!("AA", record.send(&message).await?);
+            record.send("AA", &message).await?;
         }
         assert_eq!(vec![2, 1], record.held().await?);
     }
@@ -278,10 +282,10 @@ async fn a_signed_letter_is_the_next_version_of_the_dictated_one() -> Result<(),
     let signed_text = "OBX|1|TX|1^Findings^L||Seen today, no fever.||||||F";
     let draft = |control| mdm(control, ("DOC-0087", "", "DI"), &[LETTER]);
     let signed = |control| mdm(control, ("DOC-0087", "", "AU"), &[signed_text]);
-    assert_eq!("AA", record.send(&draft("M-1")).await?);
+    record.send("AA", &draft("M-1")).await?;
     let (first, status, text) = record.letter().await?;
     assert_eq!(vec!["DI"], status);
-    assert_eq!("AA", record.send(&signed("M-2")).await?);
+    record.send("AA", &signed("M-2")).await?;
     let (second, status, signed_as) = record.letter().await?;
     assert_eq!(vec!["AU"], status);
     assert_ne!(text, signed_as);
@@ -295,15 +299,12 @@ async fn a_signed_letter_is_the_next_version_of_the_dictated_one() -> Result<(),
         (mdm("M-5", ("DOC-0087", "", "AU"), &[LETTER]), "AE"),
         (signed("M-2"), "AA"),
     ] {
-        assert_eq!(code, record.send(&message).await?, "{message}");
+        record.send(code, &message).await?;
         assert_eq!(second, record.letter().await?.0, "{message}");
     }
-    assert_eq!(
-        "AA",
-        record
-            .send(&mdm("M-6", ("DOC-0087", "", "LA"), &[signed_text]))
-            .await?
-    );
+    record
+        .send("AA", &mdm("M-6", ("DOC-0087", "", "LA"), &[signed_text]))
+        .await?;
     let (third, status, _) = record.letter().await?;
     assert_eq!(vec!["LA"], status);
     assert!(third.ends_with("::3"), "{third}");
@@ -326,7 +327,7 @@ async fn a_signed_letter_reads_as_one_final_document_with_its_history() -> Resul
         mdm("M-1", ("DOC-0087", "", "DI"), &[LETTER]),
         mdm("M-2", ("DOC-0087", "", "AU"), &[&signed_text]),
     ] {
-        assert_eq!("AA", record.send(&message).await?);
+        record.send("AA", &message).await?;
     }
     assert_eq!(vec![1], record.held().await?);
     let letter = format!("DocumentReference/{}", record.letter_id("DOC-0087").await?);
@@ -381,7 +382,7 @@ async fn before_a_signature_the_newer_letter_holds() -> Result<(), Box<dyn Error
             "::3",
         ),
     ] {
-        assert_eq!("AA", record.send(&message).await?, "{message}");
+        record.send("AA", &message).await?;
         let (stands, statuses, _) = record.letter().await?;
         assert_eq!(vec![status], statuses, "{message}");
         assert!(stands.ends_with(version), "{stands}: {message}");
@@ -522,7 +523,7 @@ async fn a_letter_under_the_number_of_another_patient_is_listed() -> Result<(), 
         return Ok(());
     };
     let letter = |control| mdm(control, ("DOC-0087", "", "AU"), &[LETTER]);
-    assert_eq!("AA", record.send(&letter("M-1")).await?);
+    record.send("AA", &letter("M-1")).await?;
     let (code, warnings) = record
         .answered(&letter("M-2").replace(PATIENT, OTHER))
         .await?;

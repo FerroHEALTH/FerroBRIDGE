@@ -354,6 +354,8 @@ pub enum SkipReason {
         /// The profiles the entry claims, in document order.
         profiles: Vec<String>,
     },
+    /// The program that answers for the entry writes nothing into openEHR.
+    ReadOnly,
 }
 
 /// One Bundle entry the service skipped.
@@ -834,18 +836,28 @@ pub fn select<'p>(
         )
     })?;
     programs.ready(selected)?;
-    if selected.program().read_only() {
-        return Err(Refused::new(
-            StatusCode::METHOD_NOT_ALLOWED,
-            Issue::error(IssueType::NotSupported).diagnosing(format!(
-                "the context {} derives {} from the record and writes nothing into openEHR, so \
-                 the resource is read-only",
-                selected.program().context().as_str(),
-                selected.program().resource().as_str()
-            )),
-        ));
+    if let Some(issue) = only_reads(selected) {
+        return Err(Refused::new(StatusCode::METHOD_NOT_ALLOWED, issue));
     }
     Ok(selected)
+}
+
+/// Returns the issue of a write through `selected` when its program writes nothing
+/// into openEHR ([`fhirconnect::resolve::program::Program::read_only`]).
+///
+/// A run of it would build a composition that holds nothing of the resource and
+/// name no loss, so every way in asks this first. No specification governs the
+/// refusal: our own design.
+fn only_reads(selected: &Loaded) -> Option<Issue> {
+    let program = selected.program();
+    program.read_only().then(|| {
+        Issue::error(IssueType::NotSupported).diagnosing(format!(
+            "the context {} derives {} from the record and writes nothing into openEHR, so the \
+             resource is read-only",
+            program.context().as_str(),
+            program.resource().as_str()
+        ))
+    })
 }
 
 /// Why the composition the CDR returned cannot stand as the stored one.

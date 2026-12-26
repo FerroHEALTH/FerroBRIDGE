@@ -161,6 +161,35 @@ fn each_doctor_takes_part_in_the_part_the_message_names() -> Result<(), Box<dyn 
 }
 
 #[test]
+fn several_consulting_doctors_all_take_part() -> Result<(), Box<dyn Error>> {
+    let doctor = |role: &str, name: &str| {
+        json!({"type": [{"coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/v3-ParticipationType",
+            "code": role}]}],
+            "individual": {"display": name}})
+    };
+    let composition = stored(&bundle(json!({"participant": [
+        doctor("ATND", "Synthetic Attender"),
+        doctor("CON", "First Synthetic Consultant"),
+        doctor("CON", "Second Synthetic Consultant")]})))?;
+    let names: Vec<Option<&str>> = composition["context"]["participations"]
+        .as_array()
+        .ok_or("the visit has participations")?
+        .iter()
+        .map(|part| part["performer"]["name"].as_str())
+        .collect();
+    assert_eq!(
+        vec![
+            Some("Synthetic Attender"),
+            Some("First Synthetic Consultant"),
+            Some("Second Synthetic Consultant"),
+        ],
+        names
+    );
+    Ok(())
+}
+
+#[test]
 fn the_code_of_a_class_stands_beside_its_text() -> Result<(), Box<dyn Error>> {
     let composition = stored(&bundle(json!({})))?;
     let mut found = Vec::new();

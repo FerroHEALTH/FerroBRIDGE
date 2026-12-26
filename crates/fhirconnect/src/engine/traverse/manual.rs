@@ -40,6 +40,7 @@ use crate::engine::traverse::Held;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::Written;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::frame::shared_instances;
 use crate::engine::traverse::place::fhir_axes;
 use crate::engine::traverse::tail::merge;
 
@@ -149,10 +150,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
     /// Returns whether the input-side conditions admit a manual entry.
     ///
-    /// Going out of openEHR the entry's `openehrCondition` is evaluated at the
-    /// instance the mapping bound, the rule a mapping's own condition follows
-    /// (`basics/Conditions.adoc`, "conditions are always applied on the input
-    /// data").
+    /// Either condition is evaluated at the instance the mapping bound, the
+    /// rule a mapping's own condition follows (`basics/Conditions.adoc`,
+    /// "conditions are always applied on the input data").
     fn manual_admits(
         &self,
         mapping: &Mapping,
@@ -167,14 +167,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             return Ok(true);
         };
         match self.direction {
-            Direction::FhirToOpenehr => {
-                condition::evaluate(self.table, self.condition_document(gate), gate, false)
-                    .map(|verdict| verdict.admits_any())
-                    .map_err(|source| EngineError::Condition {
-                        mapping: String::from(mapping.name()),
-                        source: Box::new(source),
-                    })
-            }
+            Direction::FhirToOpenehr => self.fhir_holds(mapping.name(), gate, binding),
             Direction::OpenehrToFhir => {
                 // NOTE: manual.adoc: an entry's fixed FHIR values stand for the code its
                 // `openehrCondition` matched, so the element it read is carried when it holds.
@@ -278,12 +271,13 @@ impl<T: Table + ?Sized> Run<'_, T> {
             // NOTE: a structural node such as an ADDRESS is no data value, so what a manual
             // writes below it (its `name`) is held as its members (`family::name`).
             if part || openehr_rm::v1_2::model::is_a(rm_type, crate::resolve::derive::STRUCTURAL) {
-                self.store(Written {
+                let written = Written {
                     flat_id: target.node().flat_id().clone(),
                     positions: binding.openehr.clone(),
                     value: Held::Partial(merged),
                     from: self.arrivals.now(),
-                });
+                };
+                self.store(mapping.name(), written)?;
                 continue;
             }
             let value = RmValue::from_canonical(
@@ -296,7 +290,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 node: String::from(target.node().aql_path().as_str()),
                 source: Box::new(source),
             })?;
-            self.put_openehr_at(target, binding, value);
+            self.put_openehr_at(mapping.name(), target, (binding, value))?;
         }
         Ok(())
     }
@@ -358,7 +352,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
         shared: &mut BTreeMap<String, usize>,
     ) -> Occurrence {
         let axes = fhir_axes(target);
-        let mut indices: Vec<usize> = binding.shared_fhir(&axes).to_vec();
+        let mut indices: Vec<usize> =
+            shared_instances(&binding.fhir, &binding.fhir_axes, &axes).to_vec();
         for axis in axes.iter().skip(indices.len()) {
             let index = if let Some(&taken) = shared.get(axis) {
                 taken

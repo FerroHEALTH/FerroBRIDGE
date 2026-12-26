@@ -403,11 +403,12 @@ pub const CKM_DISCHARGE_ARCHETYPES: [(&str, &str); 3] = [
 /// [`FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE`]'s problem list, allergies and
 /// intolerances, history of procedures and medical devices sections hold, and the
 /// organisation with its address that is the place of a vaccination.
-pub const CKM_PATIENT_SUMMARY_ARCHETYPES: [(&str, &str); 8] = [
+pub const CKM_PATIENT_SUMMARY_ARCHETYPES: [(&str, &str); 9] = [
     ckm_discharge!("openEHR-EHR-EVALUATION.problem_diagnosis.v1.adl"),
     ckm_library!("openEHR-EHR-CLUSTER.anatomical_location.v1.adl"),
     ckm_library!("openEHR-EHR-CLUSTER.problem_qualifier.v2.adl"),
     ckm_library!("openEHR-EHR-EVALUATION.adverse_reaction_risk.v2.adl"),
+    ckm_library!("openEHR-EHR-CLUSTER.adverse_reaction_event.v1.adl"),
     ckm_discharge!("openEHR-EHR-ACTION.procedure.v1.adl"),
     ckm_library!("openEHR-EHR-EVALUATION.device_summary.v0.adl"),
     ckm_library!("openEHR-EHR-CLUSTER.organisation.v1.adl"),

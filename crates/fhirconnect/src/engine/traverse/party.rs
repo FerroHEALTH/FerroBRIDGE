@@ -35,8 +35,9 @@ use crate::engine::traverse::read_out;
 ///
 /// Returns [`EngineError::CompositionProgram`] for a program that compiled no
 /// party context, [`EngineError::PartyBuild`] when the values do not build a
-/// party of the template, and [`EngineError`] for any element the program
-/// cannot map.
+/// party of the template, [`EngineError::SeveralInOne`] when one entry of a
+/// list, such as a name, would lose a part to another or stand beside a part of
+/// it, and [`EngineError`] for any element the program cannot map.
 pub fn to_party<T: Table + ?Sized>(
     program: &Program,
     table: &T,
@@ -54,6 +55,8 @@ pub fn to_party<T: Table + ?Sized>(
         program.start().as_str(),
         &Binding::default(),
     )?;
+    run.settle()?;
+    run.whole_entries()?;
     let (values, _) = run.node_values()?;
     let built = index
         .build_party(&values)

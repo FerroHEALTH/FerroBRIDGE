@@ -18,6 +18,7 @@ mod record;
 
 use std::error::Error;
 use std::path::Path;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use wiremock::ResponseTemplate;
@@ -101,15 +102,20 @@ async fn start(set: Set) -> Result<Running, Box<dyn Error>> {
 }
 
 /// Returns the message `control` of `kind` about `patient` with `body` after its
-/// PID.
+/// PID, and with its event (EVN) before it when it has one.
 fn message((kind, control, patient): (&str, &str, &str), body: &[&str]) -> String {
-    let mut segments = vec![
-        format!(
-            "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20261204100000+0100||{kind}|{control}|P|2.5.1"
-        ),
-        format!("PID|1||{patient}^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M"),
-    ];
-    segments.extend(body.iter().map(|segment| (*segment).to_owned()));
+    let (event, body): (Vec<&str>, Vec<&str>) = body
+        .iter()
+        .copied()
+        .partition(|segment| segment.starts_with("EVN"));
+    let mut segments = vec![format!(
+        "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20261204100000+0100||{kind}|{control}|P|2.5.1"
+    )];
+    segments.extend(event.into_iter().map(str::to_owned));
+    segments.push(format!(
+        "PID|1||{patient}^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M"
+    ));
+    segments.extend(body.into_iter().map(str::to_owned));
     segments.join("\r") + "\r"
 }
 
@@ -621,4 +627,38 @@ async fn a_control_id_used_again_stays_the_first_fault() -> Result<(), Box<dyn E
     );
     assert_eq!(vec![1], stored(&running).await?);
     running.stop().await
+}
+
+/// Asserts that `first` and `second`, which is sent once the CDR is asked for
+/// the EHR of the first, are both taken and stored as one.
+async fn stored_as_one(set: Set, (first, second): (&str, &str)) -> Result<(), Box<dyn Error>> {
+    let running = start(set).await?;
+    let (one, other) = tokio::join!(send(&running, first), async {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while running.requests("GET", "/ehr").await.is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await?;
+        send(&running, second).await
+    });
+    for answer in [one?, other?] {
+        assert_eq!((String::from("AA"), Vec::new()), answer, "both are taken");
+    }
+    assert_eq!(vec![1], stored(&running).await?, "stored once");
+    running.stop().await
+}
+
+#[tokio::test]
+async fn a_letter_sent_again_while_the_first_is_stored_waits_for_it() -> Result<(), Box<dyn Error>>
+{
+    let letter = |control| mdm(control, ("DOC-0087", "", "AU"), &[LETTER]);
+    stored_as_one(DOCUMENTS, (&letter("M-1"), &letter("M-2"))).await
+}
+
+#[tokio::test]
+async fn a_vaccination_sent_again_while_the_first_is_stored_waits_for_it()
+-> Result<(), Box<dyn Error>> {
+    let list = |control| vxu(control, &[("V-1", &[INFLUENZA])]);
+    stored_as_one(VACCINATIONS, (&list("M-1"), &list("M-2"))).await
 }

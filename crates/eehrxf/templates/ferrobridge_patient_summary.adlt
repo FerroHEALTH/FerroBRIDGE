@@ -262,7 +262,7 @@ definition
             }
         }
         items matches {
-            use_archetype EVALUATION[at0000.2, openEHR-EHR-EVALUATION.adverse_reaction_risk.v2] occurrences matches {0..*}
+            use_archetype EVALUATION[at0000.2, openEHR-EHR-EVALUATION.adverse_reaction_risk-ferrobridge_summary.v2] occurrences matches {0..*}
         }
     }
 
@@ -310,7 +310,7 @@ definition
             }
         }
         items matches {
-            use_archetype ACTION[at0000.2, openEHR-EHR-ACTION.procedure.v1] occurrences matches {0..*}
+            use_archetype ACTION[at0000.2, openEHR-EHR-ACTION.procedure-ferrobridge_summary.v1] occurrences matches {0..*}
         }
     }
 
@@ -358,7 +358,7 @@ definition
             }
         }
         items matches {
-            use_archetype EVALUATION[at0000.2, openEHR-EHR-EVALUATION.device_summary.v0.0.1-alpha] occurrences matches {0..*}
+            use_archetype EVALUATION[at0000.2, openEHR-EHR-EVALUATION.device_summary-ferrobridge.v0] occurrences matches {0..*}
         }
     }
 
@@ -474,6 +474,49 @@ terminology
 
 ------------------------------------------------------------------------
 template_overlay
+    openEHR-EHR-EVALUATION.adverse_reaction_risk-ferrobridge_summary.v2.0.0
+
+specialize
+    openEHR-EHR-EVALUATION.adverse_reaction_risk.v2
+
+language
+    original_language = <[ISO_639-1::en]>
+
+description
+    lifecycle_state = <"unmanaged">
+    original_author = <
+        ["name"] = <"FerroBRIDGE">
+    >
+    details = <
+        ["en"] = <
+            language = <[ISO_639-1::en]>
+            purpose = <"The HL7 Europe Patient Summary of FerroBRIDGE.">
+        >
+    >
+
+definition
+    EVALUATION[at0000.1] matches {
+        /data[at0001]/items matches {
+            use_archetype CLUSTER[at0129.1, openEHR-EHR-CLUSTER.adverse_reaction_event.v1] occurrences matches {0..*}
+        }
+    }
+
+terminology
+    term_definitions = <
+        ["en"] = <
+            ["at0000.1"] = <
+                text = <"Adverse reaction risk">
+                description = <"Adverse reaction risk">
+            >
+            ["at0129.1"] = <
+                text = <"Reaction event summary">
+                description = <"Reaction event summary">
+            >
+        >
+    >
+
+------------------------------------------------------------------------
+template_overlay
     openEHR-EHR-INSTRUCTION.medication_order-ferrobridge_summary.v3.0.0
 
 specialize
@@ -511,6 +554,92 @@ terminology
             ["at0112.1"] = <
                 text = <"Order summary">
                 description = <"Order summary">
+            >
+        >
+    >
+
+------------------------------------------------------------------------
+template_overlay
+    openEHR-EHR-ACTION.procedure-ferrobridge_summary.v1.0.0
+
+specialize
+    openEHR-EHR-ACTION.procedure.v1
+
+language
+    original_language = <[ISO_639-1::en]>
+
+description
+    lifecycle_state = <"unmanaged">
+    original_author = <
+        ["name"] = <"FerroBRIDGE">
+    >
+    details = <
+        ["en"] = <
+            language = <[ISO_639-1::en]>
+            purpose = <"The HL7 Europe Patient Summary of FerroBRIDGE.">
+        >
+    >
+
+definition
+    ACTION[at0000.1] matches {
+        /description[at0001]/items matches {
+            use_archetype CLUSTER[at0003.1, openEHR-EHR-CLUSTER.anatomical_location.v1] occurrences matches {0..*}
+        }
+    }
+
+terminology
+    term_definitions = <
+        ["en"] = <
+            ["at0000.1"] = <
+                text = <"Procedure">
+                description = <"Procedure">
+            >
+            ["at0003.1"] = <
+                text = <"Structured body site">
+                description = <"Structured body site">
+            >
+        >
+    >
+
+------------------------------------------------------------------------
+template_overlay
+    openEHR-EHR-EVALUATION.device_summary-ferrobridge.v0.0.0
+
+specialize
+    openEHR-EHR-EVALUATION.device_summary.v0.0.1-alpha
+
+language
+    original_language = <[ISO_639-1::en]>
+
+description
+    lifecycle_state = <"unmanaged">
+    original_author = <
+        ["name"] = <"FerroBRIDGE">
+    >
+    details = <
+        ["en"] = <
+            language = <[ISO_639-1::en]>
+            purpose = <"The HL7 Europe Patient Summary of FerroBRIDGE.">
+        >
+    >
+
+definition
+    EVALUATION[at0000.1] matches {
+        /data[at0001]/items[at0022]/items matches {
+            use_archetype CLUSTER[at0013.1, openEHR-EHR-CLUSTER.anatomical_location.v1] occurrences matches {0..*}
+        }
+    }
+
+terminology
+    term_definitions = <
+        ["en"] = <
+            ["at0000.1"] = <
+                text = <"Medical device summary">
+                description = <"Medical device summary">
+            >
+            ["at0013.1"] = <
+                text = <"Structured body site">
+                description = <"Structured body site">
             >
         >
     >

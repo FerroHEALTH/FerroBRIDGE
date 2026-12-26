@@ -39,6 +39,7 @@ use fhir_types::r4::bundle::Bundle;
 use fhir_types::r4::operation_outcome::{OperationOutcome, OperationOutcomeIssue};
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::library::Library;
+use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::operations::contract::ToOpenehrRequest;
@@ -176,7 +177,8 @@ impl Mapping {
     /// # Errors
     ///
     /// Returns [`ReceiveMappingError::Run`] when the engine refuses the
-    /// document, [`ReceiveMappingError::Original`] when its text does not
+    /// document, [`ReceiveMappingError::Displaced`] when it would lose one of
+    /// several elements that end in one place, [`ReceiveMappingError::Original`] when its text does not
     /// read as JSON, [`ReceiveMappingError::Composition`] when its composition
     /// does not read as RM canonical JSON, [`ReceiveMappingError::Untemplated`]
     /// when it names no template, [`ReceiveMappingError::OriginalTaken`] when
@@ -239,6 +241,7 @@ impl Mapping {
         .map_err(|source| ReceiveMappingError::Run {
             source: Box::new(source),
         })?;
+        whole(transformed.displaced())?;
         let received: Value = serde_json::from_str(original)
             .map_err(|source| ReceiveMappingError::Original { source })?;
         let not_carried = accounted::not_carried(
@@ -322,6 +325,19 @@ impl Mapping {
             not_carried: lost,
         })
     }
+}
+
+/// Checks that no element took the place of another in the composition, `gone`
+/// naming those one did.
+fn whole(gone: &[Location]) -> Result<(), ReceiveMappingError> {
+    let displaced: Vec<String> = gone
+        .iter()
+        .filter_map(|location| location.fhir().map(str::to_owned))
+        .collect();
+    if displaced.is_empty() {
+        return Ok(());
+    }
+    Err(ReceiveMappingError::Displaced { displaced })
 }
 
 /// The FHIRPath of every element `issues` declares the composition does not
@@ -680,6 +696,13 @@ pub enum ReceiveMappingError {
         /// The engine's refusal.
         #[source]
         source: Box<OperationError>,
+    },
+    /// Several elements end in one place of the composition, so it would hold
+    /// one of them and look whole: of two doses, the last.
+    #[error("the composition has one place for several elements, so it would lose {}", displaced.join(", "))]
+    Displaced {
+        /// The FHIRPath of each element that another one took the place of.
+        displaced: Vec<String>,
     },
     /// The engine's composition does not read as RM canonical JSON.
     #[error("the mapped composition does not read as RM canonical JSON")]

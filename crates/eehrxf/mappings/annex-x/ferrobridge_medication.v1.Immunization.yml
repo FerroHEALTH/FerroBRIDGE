@@ -180,6 +180,7 @@ mappings:
     with:
       fhir: "$resource.note.text"
       openehr: "$archetype/description[at0017]/items[at0024]"
+    mappingCode: "joinedTexts"
 
   # NOTE: R4 Immunization.statusReason is "the reason the immunization event was not performed"; the
   # archetype's Reason stands for any step, so one beside a dose that was given is no statusReason.

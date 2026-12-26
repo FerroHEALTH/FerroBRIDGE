@@ -174,10 +174,19 @@ mappings:
             fhir: "$resource.timing.as(Period).end"
             openehr: "items[at0009]"
 
+        # R4 DeviceUseStatement.bodySite holds one concept, so its text names the simple site and each
+        # one recorded in parts, "Left hip; Hip" (#3310, our own design). What comes in is the simple one.
         - name: "bodySite"
           with:
             fhir: "$resource.bodySite"
             openehr: "items[at0012]"
+
+        - name: "structuredBodySite"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "$resource.bodySite"
+            openehr: "items[openEHR-EHR-CLUSTER.anatomical_location.v1]"
+          mappingCode: "anatomicalLocationToBodySite"
 
         - name: "device"
           with:
@@ -235,6 +244,7 @@ mappings:
     with:
       fhir: "$resource.note.text"
       openehr: "$archetype/data[at0001]/items[at0015]"
+    mappingCode: "joinedTexts"
 
   # A summary with no device details still tells of the type.
   - name: "device"

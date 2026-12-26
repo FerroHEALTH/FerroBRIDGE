@@ -19,6 +19,7 @@ use std::sync::Arc;
 use fhir_types::codec::Value;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::context::CallContext;
+use fhirconnect::engine::library::Library;
 use fhirconnect::engine::seam::BundleReferences;
 use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
@@ -26,7 +27,6 @@ use fhirconnect::engine::traverse::to_fhir;
 use fhirconnect::engine::traverse::to_openehr;
 use fhirconnect::model::load::load_set;
 use fhirconnect::model::load::load_set_from_text;
-use fhirconnect::model::semantic::StaticMappingCodes;
 use fhirconnect::resolve::compile::compile;
 use fhirconnect::resolve::compile::compile_for_parent;
 use fhirconnect::resolve::program::Program;
@@ -88,14 +88,13 @@ fn eu_laboratory_program() -> Result<(Arc<Program>, WebTemplateIndex), Box<dyn E
         .iter()
         .map(|file| format!("{SHIPPED}/laboratory/{file}"))
         .collect();
-    let set = load_set(files, &StaticMappingCodes::default())
-        .map_err(|diagnostics| render(&diagnostics))?;
+    let set = load_set(files, &Library).map_err(|diagnostics| render(&diagnostics))?;
     let program = compile(
         &set,
         &MappingName::new(CONTEXT)?,
         &index,
         &SCHEMAS,
-        &StaticMappingCodes::default(),
+        &Library,
     )
     .map_err(|diagnostics| render(&diagnostics))?;
     Ok((program, index))
@@ -121,23 +120,16 @@ fn program_for_parent(specialisation: &str) -> Result<Arc<Program>, Vec<String>>
         .iter()
         .map(|file| format!("{SHIPPED}/laboratory/{file}"))
         .collect();
-    let set = load_set(files, &StaticMappingCodes::default())
-        .map_err(|diagnostics| vec![render(&diagnostics)])?;
+    let set = load_set(files, &Library).map_err(|diagnostics| vec![render(&diagnostics)])?;
     let name = MappingName::new(CONTEXT).map_err(|error| vec![error.to_string()])?;
-    compile_for_parent(
-        &set,
-        &name,
-        &index,
-        specialisation,
-        &SCHEMAS,
-        &StaticMappingCodes::default(),
+    compile_for_parent(&set, &name, &index, specialisation, &SCHEMAS, &Library).map_err(
+        |diagnostics| {
+            diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.code().to_string())
+                .collect()
+        },
     )
-    .map_err(|diagnostics| {
-        diagnostics
-            .iter()
-            .map(|diagnostic| diagnostic.code().to_string())
-            .collect()
-    })
 }
 
 #[test]
@@ -200,21 +192,14 @@ fn compiled_with_tail(extension: &str) -> Result<Arc<Program>, Vec<String>> {
         String::from("ferrobridge_analyte_tail.yml"),
         String::from(extension),
     ));
-    let set = load_set_from_text(files, &StaticMappingCodes::default()).map_err(|diagnostics| {
+    let set = load_set_from_text(files, &Library).map_err(|diagnostics| {
         diagnostics
             .iter()
             .map(|diagnostic| diagnostic.message().to_owned())
             .collect::<Vec<_>>()
     })?;
     let name = MappingName::new(CONTEXT).map_err(|error| vec![error.to_string()])?;
-    compile(
-        &set,
-        &name,
-        &index,
-        &SCHEMAS,
-        &StaticMappingCodes::default(),
-    )
-    .map_err(|diagnostics| {
+    compile(&set, &name, &index, &SCHEMAS, &Library).map_err(|diagnostics| {
         diagnostics
             .iter()
             .map(|diagnostic| diagnostic.message().to_owned())
@@ -387,7 +372,9 @@ fn round_trip(program: &Program, index: &WebTemplateIndex) -> Result<Outbound, B
         &SCHEMAS,
         index,
         &Value::from_serde_json(report),
-        &Seams::default().with_references(&bundle),
+        &Seams::default()
+            .with_functions(&Library)
+            .with_references(&bundle),
         &laws::defaults(),
         &CallContext::new(),
     )?;
@@ -396,7 +383,7 @@ fn round_trip(program: &Program, index: &WebTemplateIndex) -> Result<Outbound, B
         &SCHEMAS,
         index,
         into.value(),
-        &Seams::default(),
+        &Seams::default().with_functions(&Library),
         &CallContext::new(),
     )?;
     let created = back
@@ -597,14 +584,13 @@ fn lab_analyte_program() -> Result<(Arc<Program>, WebTemplateIndex), Box<dyn Err
             env!("CARGO_MANIFEST_DIR")
         )])
         .collect();
-    let set = load_set(files, &StaticMappingCodes::default())
-        .map_err(|diagnostics| render(&diagnostics))?;
+    let set = load_set(files, &Library).map_err(|diagnostics| render(&diagnostics))?;
     let program = compile(
         &set,
         &MappingName::new(LAB_ANALYTE_CONTEXT)?,
         &index,
         &SCHEMAS,
-        &StaticMappingCodes::default(),
+        &Library,
     )
     .map_err(|diagnostics| render(&diagnostics))?;
     Ok((program, index))

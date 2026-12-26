@@ -9,12 +9,15 @@
 # form types-of-mappings/concept-type/manual.adoc writes, and the
 # `fhirCondition` of each row under a `coding` mapping filters `$fhirRoot`
 # (#101); the profile is HL7 Europe Base allergyIntolerance-eu-core, the
-# entry the HL7 Europe Patient Summary's allergies section takes; and the
-# reaction and the commented-out reaction mechanism are left out, since the
-# patient summary template holds no reaction event cluster; and the category
-# is a `manual` of the archetype's Food and Medication codes, which R4
-# `allergy-intolerance-category` pairs with `food` and `medication`, since
-# the data-type chapter pairs no DV_CODED_TEXT with a `code`.
+# entry the HL7 Europe Patient Summary's allergies section takes; the
+# commented-out reaction mechanism is left out; the category is a `manual` of
+# the archetype's Food, Medication and Other codes, which R4
+# `allergy-intolerance-category` pairs with `food`, `medication` and
+# `environment`, since the data-type chapter pairs no DV_CODED_TEXT with a
+# `code`; `resolved` and `biologic`, which the archetype has no code for, stand
+# under their FHIR code in the text at0130 and at0120 take beside their codes;
+# and a code that says there is no allergy, or that nothing is known of one, is
+# no substance, so no row takes it and the write is refused (#3219).
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -47,12 +50,26 @@ mappings:
           - path: "profile"
             value: "http://hl7.eu/fhir/base/StructureDefinition/allergyIntolerance-eu-core"
 
+  # NOTE: CKM EVALUATION.adverse_reaction_risk.v2 records "the positive presence of the risk of an
+  # adverse reaction". The codes are the IPS value set absent-or-unknown-allergies and SNOMED CT
+  # "No known allergy", which R4 allergyintolerance-code names.
   - name: "substance"
     with:
       fhir: "$resource.code"
       openehr: "$archetype/data[at0001]/items[at0002]"
+    fhirCondition:
+      targetRoot: "$resource.code"
+      targetAttribute: "coding.code"
+      operator: "not of"
+      criteria:
+        - "716186003"
+        - "no-allergy-info"
+        - "no-known-allergies"
+        - "no-known-medication-allergies"
+        - "no-known-environmental-allergies"
+        - "no-known-food-allergies"
 
-  - name: "activeInactive" # clinicalStatus "resolved" has no openEHR equivalent (at0130 is active | inactive only) and is dropped
+  - name: "activeInactive"
     with:
       fhir: "$resource.clinicalStatus"
       openehr: "$archetype"
@@ -115,6 +132,32 @@ mappings:
                 targetAttribute: "defining_code/code_string"
                 operator: "one of"
                 criteria: "at0132"
+
+            - name: "resolved"
+              openehr:
+                - path: "defining_code/terminology_id/value"
+                  value: "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical"
+                - path: "defining_code/code_string"
+                  value: "resolved"
+                - path: "value"
+                  value: "Resolved"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "code"
+                operator: "one of"
+                criteria: "resolved"
+              fhir:
+                - path: "code"
+                  value: "resolved"
+                - path: "system"
+                  value: "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical"
+                - path: "display"
+                  value: "Resolved"
+              openehrCondition:
+                targetRoot: "$archetype/data[at0001]/items[at0130]"
+                targetAttribute: "defining_code/code_string"
+                operator: "one of"
+                criteria: "resolved"
 
   - name: "verificationStatus"
     with:
@@ -278,11 +321,14 @@ mappings:
           operator: "one of"
           criteria: "at0124"
 
+  # The archetype holds one category and R4 allows several, so an allergy with several has none
+  # here: one of them alone would be wrong. `code` says what the allergy is to.
   - name: "category"
     with:
       fhir: "$resource.category"
       openehr: "$archetype/data[at0001]/items[at0120]"
       type: "NONE"
+    mappingCode: "singleValue"
     manual:
       - name: "food"
         openehr:
@@ -328,10 +374,60 @@ mappings:
           operator: "one of"
           criteria: "at0122"
 
+      - name: "environment"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0123"
+          - path: "value"
+            value: "Other"
+        fhirCondition:
+          targetRoot: "$resource"
+          targetAttribute: "category"
+          operator: "one of"
+          criteria: "environment"
+        fhir:
+          - path: "$fhirRoot"
+            value: "environment"
+        openehrCondition:
+          targetRoot: "$archetype/data[at0001]/items[at0120]"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "at0123"
+
+      - name: "biologic"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "http://hl7.org/fhir/allergy-intolerance-category"
+          - path: "defining_code/code_string"
+            value: "biologic"
+          - path: "value"
+            value: "Biologic"
+        fhirCondition:
+          targetRoot: "$resource"
+          targetAttribute: "category"
+          operator: "one of"
+          criteria: "biologic"
+        fhir:
+          - path: "$fhirRoot"
+            value: "biologic"
+        openehrCondition:
+          targetRoot: "$archetype/data[at0001]/items[at0120]"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "biologic"
+
+  # R4 lastOccurrence is a dateTime, so an age, an interval or a text at at0117 has no element.
   - name: "lastOccurrence"
     with:
       fhir: "$resource.lastOccurrence"
       openehr: "$archetype/data[at0001]/items[at0117]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0117]"
+      operator: "type"
+      criteria: "DV_DATE_TIME"
 
   - name: "onsetDateTime"
     with:
@@ -387,3 +483,17 @@ mappings:
     with:
       fhir: "$resource.note.text"
       openehr: "$archetype/data[at0001]/items[at0006]"
+    mappingCode: "joinedTexts"
+
+  # NOTE: CKM CLUSTER.adverse_reaction_event.v1 at0027: that the exposure caused this reaction is
+  # "disputed or disproven", which R4 AllergyIntolerance.reaction has no element for.
+  - name: "reaction"
+    with:
+      fhir: "$resource.reaction"
+      openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.adverse_reaction_event.v1]"
+    slotArchetype: "CLUSTER.adverse_reaction_event.v1.AllergyIntolerance"
+    openehrCondition:
+      targetRoot: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.adverse_reaction_event.v1]"
+      targetAttribute: "items[at0002]/defining_code/code_string"
+      operator: "not of"
+      criteria: "at0027"

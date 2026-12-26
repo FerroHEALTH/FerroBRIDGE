@@ -617,6 +617,51 @@ macro_rules! per_release {
                     .ok_or(BodyError::MissingValue { parameter: "total" })
             }
 
+            /// Returns the `NamingSystem`s of `kind` in `bundle` that are not
+            /// retired and hold a unique id equal to `value`, in entry order.
+            #[cfg(feature = "client")]
+            fn registered<'b>(
+                bundle: &'b Bundle,
+                kind: &'b str,
+                value: &'b str,
+            ) -> impl Iterator<Item = &'b fhir_types::$release::naming_system::NamingSystem> {
+                bundle.entry.iter().filter_map(move |entry| {
+                    let Some(Resource::NamingSystem(naming)) = entry.resource.as_ref() else {
+                        return None;
+                    };
+                    let current = naming.kind.value.as_deref() == Some(kind)
+                        && naming.status.value.as_deref() != Some("retired")
+                        && naming
+                            .unique_id
+                            .iter()
+                            .any(|unique| unique.value.value.as_deref() == Some(value));
+                    current.then_some(&**naming)
+                })
+            }
+
+            /// Returns the unique ids other than a `uri` of every
+            /// `NamingSystem` of `kind` the `searchset` `body` carries that is
+            /// not retired and holds a unique id equal to `value`, each once,
+            /// in entry order.
+            #[cfg(feature = "client")]
+            pub(crate) fn names(
+                body: &str,
+                kind: &str,
+                value: &str,
+            ) -> Result<Vec<String>, BodyError> {
+                let bundle = searchset(body)?;
+                let mut names: Vec<String> = Vec::new();
+                for unique in registered(&bundle, kind, value).flat_map(|naming| &naming.unique_id) {
+                    if unique.r#type.value.as_deref() != Some("uri")
+                        && let Some(name) = &unique.value.value
+                        && !names.contains(name)
+                    {
+                        names.push(name.clone());
+                    }
+                }
+                Ok(names)
+            }
+
             /// Returns the `uri` unique id of every `NamingSystem` of `kind`
             /// the `searchset` `body` carries that is not retired and holds a
             /// unique id equal to `value`, each once, in entry order.
@@ -628,20 +673,7 @@ macro_rules! per_release {
             ) -> Result<Vec<String>, BodyError> {
                 let bundle = searchset(body)?;
                 let mut systems: Vec<String> = Vec::new();
-                for entry in &bundle.entry {
-                    let Some(Resource::NamingSystem(naming)) = entry.resource.as_ref() else {
-                        continue;
-                    };
-                    let code = |held: &fhir_types::$release::primitives::Code| held.value.clone();
-                    if code(&naming.kind).as_deref() != Some(kind)
-                        || code(&naming.status).as_deref() == Some("retired")
-                        || !naming
-                            .unique_id
-                            .iter()
-                            .any(|unique| unique.value.value.as_deref() == Some(value))
-                    {
-                        continue;
-                    }
+                for naming in registered(&bundle, kind, value) {
                     let uris = || {
                         naming
                             .unique_id

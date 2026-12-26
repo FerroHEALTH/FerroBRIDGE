@@ -3385,12 +3385,22 @@ callers. No specification governs the split: our own design.
   passed over, and other content under a known number refuses the message (no
   specification governs a repeat in a new message: our own design, #3087,
   #3088).
+  A message about a document or vaccinations that another one is storing waits
+  for it as one about an order does, and is answered `AR`, reason
+  `sent-at-the-same-time`, when that one still holds them.
 - `hl7v2::wait` to the inbound intake: a message whose patient the identity
   source does not know asks the intake for a registration of the same
   identifier (`inbound_work`, by `inbound_work_entity`, `0019`), waits for it no
   longer than `registration_wait` with nothing held, and is then taken again or
   answered `AR` (no specification governs a registration that is applied later:
   our own design, #3111).
+- `hl7v2::correction` to the in-flight claims: a message with results claims the
+  digest of each filler order number (OBR-3) until its rows are written. Another
+  message about one of these orders waits for the claim, 10 seconds at most, and
+  is then judged by what the first one stored. When the claim still stands it is
+  answered `AR`, reason `order-busy`, which asks for the message again: nothing
+  is wrong with it (HL7 v2.5.1 §2.9.2.2). No specification governs two messages
+  at one moment: our own design, #3351.
 
 Identifiers cross every seam as distinct types: an `EhrId`, a version
 container `HierObjectId`, an `ObjectVersionId`, a `FhirResourceId`, a

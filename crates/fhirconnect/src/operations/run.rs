@@ -131,6 +131,7 @@ pub struct Transformed<R> {
     response: R,
     warnings: Vec<Warning>,
     reads: Vec<Location>,
+    displaced: Vec<Location>,
 }
 
 impl<R> Transformed<R> {
@@ -152,6 +153,14 @@ impl<R> Transformed<R> {
     #[must_use]
     pub fn reads(&self) -> &[Location] {
         &self.reads
+    }
+
+    /// Returns the FHIR elements a mapping stored and another value then took the
+    /// place of ([`crate::engine::outcome::Outcome::displaced`]); empty going
+    /// out.
+    #[must_use]
+    pub fn displaced(&self) -> &[Location] {
+        &self.displaced
     }
 
     /// Returns the operation's answer, consuming the result.
@@ -278,6 +287,7 @@ pub fn to_fhir_with_warnings<T: Table + ?Sized>(
         }),
         warnings,
         reads: Vec::new(),
+        displaced: Vec::new(),
     })
 }
 
@@ -414,6 +424,11 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         response,
         warnings: outcome.warnings().to_vec(),
         reads: outcome.reads().to_vec(),
+        displaced: outcome
+            .displaced()
+            .iter()
+            .map(|arrival| arrival.location().clone())
+            .collect(),
     })
 }
 

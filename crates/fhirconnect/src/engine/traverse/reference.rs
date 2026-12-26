@@ -23,7 +23,6 @@ use crate::model::ast::keyword::Direction;
 use crate::resolve::program::binding::ResourceType;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::mapping::Method;
-use crate::resolve::program::target::FhirTarget;
 use crate::tree::Occurrence;
 
 use crate::tree::element::Table;
@@ -102,12 +101,14 @@ impl<T: Table + ?Sized> Run<'_, T> {
     ) -> Result<Vec<Binding>, EngineError> {
         match self.direction {
             Direction::FhirToOpenehr => {
-                let mut bindings = Vec::with_capacity(inputs.len());
-                for input in inputs {
-                    let binding = parent.keeping_openehr(
-                        input.clone(),
-                        mapping.fhir().map_or(parent.level, FhirTarget::level),
-                    );
+                let bindings: Vec<Binding> = inputs
+                    .iter()
+                    .map(|input| parent.keeping_openehr(input.clone(), mapping.fhir()))
+                    .collect();
+                if inputs.len() > 1 {
+                    self.shares(mapping, inputs, &bindings);
+                }
+                for (input, binding) in inputs.iter().zip(&bindings) {
                     if let Some(node) = binding.axes.last()
                         && binding.axes.len() == binding.openehr.len()
                         && let Some(reference) = self.reference_at(mapping, input)?
@@ -118,8 +119,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                             positions: binding.openehr.clone(),
                         });
                     }
-                    self.enter_reference(mapping, input, resource, mappings, &binding)?;
-                    bindings.push(binding);
+                    self.arrivals.enter(mapping.name(), input);
+                    let ran = self.enter_reference(mapping, input, resource, mappings, binding);
+                    self.arrivals.leave();
+                    ran?;
                 }
                 Ok(bindings)
             }
@@ -186,9 +189,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
         if enters_context && !literal.starts_with('#') && !self.consumed.contains(&literal) {
             self.consumed.push(literal.clone());
         }
-        let level = self.enter_frame(fetched, binding.fhir.clone());
+        let level = self.enter_frame(fetched, binding);
         self.references.push(literal);
-        let inner = binding.keeping_openehr(Occurrence::default(), level);
+        let inner = binding.entering(Occurrence::default(), Vec::new(), level);
         let ran = self.mappings(mappings, &inner);
         self.references.pop();
         self.leave_frame();
@@ -291,8 +294,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
         binding: &Binding,
     ) -> Result<(), EngineError> {
         let outer = self.linked_to.take();
-        let level = self.enter_frame(empty_resource(resource.as_str()), binding.fhir.clone());
-        let inner = binding.keeping_openehr(Occurrence::default(), level);
+        let level = self.enter_frame(empty_resource(resource.as_str()), binding);
+        let inner = binding.entering(Occurrence::default(), Vec::new(), level);
         let ran = self.mappings(mappings, &inner);
         let mut created = self.leave_frame();
         let linked = core::mem::replace(&mut self.linked_to, outer);
