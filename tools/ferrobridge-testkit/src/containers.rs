@@ -181,8 +181,8 @@ pub const RABBITMQ: PinnedImage = PinnedImage {
 /// The reference openEHR CDR, which speaks ITS-REST 1.1.0.
 pub const CDR: PinnedImage = PinnedImage {
     repository: "ghcr.io/ferrohealth/ferroehr",
-    tag: "6.0.0-rc10",
-    digest: "sha256:a9b64f698b9673c88971cf860e0acf88ff131ae9369d87f365f0bc875cc01cbc",
+    tag: "6.0.0-rc17",
+    digest: "sha256:598477a0551ddc197142ce2bb9e90f737faafb3efd7c12724932c2f2179e07c3",
 };
 
 /// The readers the reference CDR serves its outbox feed to, each named by
@@ -196,8 +196,8 @@ pub const CDR_READERS: [&str; 2] = ["ferrobridge-feed", "ferrobridge-events"];
 /// rather than against a bare PostgreSQL.
 pub const CDR_POSTGRES: PinnedImage = PinnedImage {
     repository: "ghcr.io/ferrohealth/ferroehr-postgres",
-    tag: "6.0.0-rc10",
-    digest: "sha256:54700b0803219d3ede01899f30d7dab0e9801bfbe0443d211fdb5f1fde1b84e0",
+    tag: "6.0.0-rc17",
+    digest: "sha256:cf53ac72f08ccf3a3d6db318c45b98cba590c2b9918b0e427d115f91f3da6cf9",
 };
 
 /// The `FerroHEALTH` SMART App Launch 2.x authorization server.
