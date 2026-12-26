@@ -57,12 +57,11 @@ pub enum LoadError {
         source: std::io::Error,
     },
     /// A mapping file is not valid FHIRconnect.
-    #[error("{} mapping diagnostics, the first of which is: {first}", count)]
+    #[error("the mapping files are not valid: {diagnostics}")]
     Mappings {
-        /// How many diagnostics the load raised.
-        count: usize,
-        /// The first diagnostic, rendered.
-        first: String,
+        /// Every diagnostic the load raised, rendered with its file, its line
+        /// and its code.
+        diagnostics: String,
     },
     /// A mapping set the server ships did not load.
     #[error("a shipped mapping set did not load")]
@@ -753,26 +752,28 @@ pub async fn fetch_templates(
 
 /// Returns the refusal a diagnostic list describes.
 fn mappings_error(diagnostics: &[Diagnostic]) -> LoadError {
-    let first = diagnostics.first().map_or_else(
-        || String::from("no diagnostic was reported"),
-        |diagnostic| {
-            format!(
-                "{} {}: {}",
-                diagnostic.file().display(),
-                diagnostic.code(),
-                diagnostic.message()
-            )
-        },
-    );
     LoadError::Mappings {
-        count: diagnostics.len(),
-        first,
+        diagnostics: crate::mappings::compile::render(diagnostics),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Programs, mapping_files};
+    use super::{Programs, mapping_files, read_set};
+
+    #[test]
+    fn a_set_that_does_not_load_names_every_diagnostic() {
+        let root = tempfile::tempdir().expect("a directory");
+        for name in ["first.yml", "second.yml"] {
+            std::fs::write(root.path().join(name), "metadata: \"a\" b\n").expect("a file");
+        }
+        let refused = read_set(root.path())
+            .expect_err("neither file is YAML")
+            .to_string();
+        for name in ["first.yml:1:", "second.yml:1:"] {
+            assert!(refused.contains(name), "{name} is named: {refused}");
+        }
+    }
 
     #[test]
     fn an_empty_registry_supports_no_type() {

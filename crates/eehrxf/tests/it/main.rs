@@ -182,6 +182,9 @@ mod refusals;
 ))]
 mod representation;
 #[cfg(test)]
+#[cfg(feature = "openehr")]
+mod shipped_sets;
+#[cfg(test)]
 mod support;
 #[cfg(test)]
 #[cfg(feature = "fhir-r4")]

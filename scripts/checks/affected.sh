@@ -28,6 +28,8 @@
 #   codegen        fhir-codegen is affected (the drift and the emit tests)
 #   omop_codegen   omop-cdm-codegen is affected (its drift)
 #   sqlx           omop-cdm is affected (the sqlx metadata)
+#   mappings       eehrxf is affected, which holds the shipped mapping sets and
+#                  templates and builds on the engine (the mappings job)
 #   conformance    a package of scripts/checks/conformance.sh is affected
 #   e2e            a package of the container lane is affected
 #   e2e_packages   those of them that are, space-separated
@@ -407,6 +409,8 @@ emit() {
   echo "omop_codegen=$flag"
   if has "$packages" omop-cdm; then flag=true; else flag=false; fi
   echo "sqlx=$flag"
+  if has "$packages" eehrxf; then flag=true; else flag=false; fi
+  echo "mappings=$flag"
   echo "conformance=$conformance"
   if [[ -n "$e2e" ]]; then flag=true; else flag=false; fi
   echo "e2e=$flag"

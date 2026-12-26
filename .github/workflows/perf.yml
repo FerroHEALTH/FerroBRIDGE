@@ -26,6 +26,8 @@
 # verdict job passes the gate when the last attempt that ran passed; a breach
 # on any other model fails at once, with no retry, and a run cancelled by its
 # concurrency group or by a person retries nothing.
+# ci.yml calls the builds and the measurement apart (`part`), so the builds
+# start at once and the measurement waits for the mappings job too (#3285).
 # A manual dispatch runs it on any branch, with an empty `base` resolving
 # the base as the release lane does, so a release's base is proven before
 # its tag. No specification governs this: our own design.
@@ -61,6 +63,14 @@ on:
         required: false
         default: true
         type: boolean
+      part:
+        description: >-
+          `all`, or one half for a caller that runs another job between them:
+          `build` builds the two arms, `measure` judges the arms an earlier
+          call in the same run built.
+        required: false
+        default: all
+        type: string
     outputs:
       base:
         description: The commit the base arm was built from; empty when nothing was measured.
@@ -93,6 +103,7 @@ jobs:
   # (#2468).
   build-base:
     name: perf build (base)
+    if: inputs.part != 'measure'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -147,6 +158,7 @@ jobs:
 
   build-head:
     name: perf build (head)
+    if: inputs.part != 'measure'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -178,6 +190,7 @@ jobs:
   perf:
     name: perf (attempt 1)
     needs: [build-base, build-head]
+    if: ${{ !cancelled() && inputs.part != 'build' && (inputs.part == 'measure' || (needs.build-base.result == 'success' && needs.build-head.result == 'success')) }}
     runs-on: ubuntu-24.04
     # Measuring takes about 13 minutes; the images and the arms download first.
     timeout-minutes: 30
@@ -203,7 +216,7 @@ jobs:
     needs: [build-base, build-head, perf]
     # A cancelled attempt lost its runner while the run went on; !cancelled()
     # keeps a run cancelled by its concurrency group or a person from retrying.
-    if: ${{ !cancelled() && needs.build-base.result == 'success' && needs.build-head.result == 'success' && (needs.perf.outputs.retryable == 'true' || needs.perf.result == 'cancelled') }}
+    if: ${{ !cancelled() && inputs.part != 'build' && (inputs.part == 'measure' || (needs.build-base.result == 'success' && needs.build-head.result == 'success')) && (needs.perf.outputs.retryable == 'true' || needs.perf.result == 'cancelled') }}
     runs-on: ubuntu-24.04
     # Measuring takes about 13 minutes; the images and the arms download first.
     timeout-minutes: 30
@@ -229,7 +242,7 @@ jobs:
     needs: [build-base, build-head, perf-retry]
     # A cancelled attempt lost its runner while the run went on; !cancelled()
     # keeps a run cancelled by its concurrency group or a person from retrying.
-    if: ${{ !cancelled() && needs.build-base.result == 'success' && needs.build-head.result == 'success' && (needs.perf-retry.outputs.retryable == 'true' || needs.perf-retry.result == 'cancelled') }}
+    if: ${{ !cancelled() && inputs.part != 'build' && (inputs.part == 'measure' || (needs.build-base.result == 'success' && needs.build-head.result == 'success')) && (needs.perf-retry.outputs.retryable == 'true' || needs.perf-retry.result == 'cancelled') }}
     runs-on: ubuntu-24.04
     # Measuring takes about 13 minutes; the images and the arms download first.
     timeout-minutes: 30
@@ -256,7 +269,7 @@ jobs:
   verdict:
     name: perf verdict
     needs: [perf, perf-retry, perf-retry-2]
-    if: always()
+    if: ${{ always() && inputs.part != 'build' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
