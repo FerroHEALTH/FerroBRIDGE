@@ -28,12 +28,22 @@ fn told<'a>(ack: &'a str, place: &str) -> Vec<&'a str> {
 }
 
 #[tokio::test]
-async fn a_pending_test_beside_a_known_result_is_told_each_time() -> Result<(), Box<dyn Error>> {
+async fn a_pending_test_beside_a_known_result_joins_its_report_once() -> Result<(), Box<dyn Error>>
+{
     let Some(laboratory) = Laboratory::open().await? else {
         return Ok(());
     };
     laboratory.accepted(PANEL).await?;
-    let before = laboratory.report().await?;
+    let of =
+        |code: &str, has_value: bool, status: &str| (code.to_owned(), has_value, status.to_owned());
+    let expected = (
+        String::from("Partial"),
+        vec![
+            of(CHLORIDE, false, "Registered"),
+            of(POTASSIUM, true, "Final"),
+            of(SODIUM, true, "Final"),
+        ],
+    );
     for (control, minute) in [("ORU-2", 20), ("ORU-2", 20), ("ORU-3", 30)] {
         let (code, ack) = laboratory
             .send(Oru {
@@ -48,13 +58,17 @@ async fn a_pending_test_beside_a_known_result_is_told_each_time() -> Result<(), 
             })
             .await?;
         assert_eq!("AA", code, "{ack}");
-        let pending = told(&ack, "OBX^3");
+        for place in ["OBX^1", "OBX^3"] {
+            assert_eq!(0, told(&ack, place).len(), "{control}, {place}: {ack}");
+        }
+        let partial = told(&ack, "OBX^3^11");
         assert!(
-            matches!(pending.as_slice(), [one] if one.contains("it has no value yet")),
-            "{control}: the pending chloride is told once: {ack}"
+            matches!(partial.as_slice(), [one] if one.contains("stored as partial")),
+            "{control}: the report is not final: {ack}"
         );
-        assert_eq!(0, told(&ack, "OBX^1").len(), "the potassium stands: {ack}");
-        assert_eq!(before, laboratory.report().await?);
+        assert_eq!(expected, laboratory.lines().await?, "{control}");
+        let versions = laboratory.first_version().await?.1.len();
+        assert_eq!(2, versions, "{control}: one change of the report");
     }
     Ok(())
 }

@@ -57,14 +57,7 @@ fn is_of(resource: &Value, code: &str) -> bool {
 
 /// The place of the entry of `reports` that lists each of `urls` as a result.
 pub(super) fn report_of(reports: &[Entry<'_>], urls: &[String]) -> Option<usize> {
-    let lists = |resource: &Value, url: &str| {
-        resource
-            .get("result")
-            .and_then(Value::as_array)
-            .unwrap_or_default()
-            .iter()
-            .any(|result| result.get("reference").and_then(Value::as_str) == Some(url))
-    };
+    let lists = |report: &Value, url: &str| listed(report).any(|result| result == url);
     reports
         .iter()
         .find(|(_, _, resource)| urls.iter().all(|url| lists(resource, url)))
@@ -75,7 +68,7 @@ pub(super) fn report_of(reports: &[Entry<'_>], urls: &[String]) -> Option<usize>
 /// one the maps left out.
 ///
 /// The maps keep the order, and leave out a result with nothing to say, such as
-/// one that is still pending. The entries are lined up from the first and from
+/// one that was not asked for. The entries are lined up from the first and from
 /// the last, and only a pairing both agree on is certain.
 pub(in crate::hl7v2) fn aligned<'b>(
     codes: &[&str],
@@ -172,11 +165,67 @@ pub(super) fn frame(store: &dyn Store, bundle: &Value, resource: &Value) -> Fram
 
 /// Returns the status of `resource` when it says that it was corrected.
 // NOTE: FHIR R4, ObservationStatus and DiagnosticReportStatus: `corrected` is a kind of `amended`.
-fn corrected(resource: &Value) -> Option<String> {
+pub(super) fn corrected(resource: &Value) -> Option<String> {
     let status = resource.get("status")?.as_str()?;
     ["corrected", "amended"]
         .contains(&status)
         .then(|| status.to_owned())
+}
+
+/// The status of a report not all of whose results are final.
+// NOTE: FHIR R4, DiagnosticReportStatus: `partial` is a report whose data "may be incomplete or
+// unverified", and `final` one that is "complete and verified by an authorized person".
+const PARTIAL: &str = "partial";
+
+/// Whether `report` says that it is final.
+pub(super) fn is_called_final(report: &Value) -> bool {
+    report.get("status").and_then(Value::as_str) == Some("final")
+}
+
+/// Returns the results of `bundle` that are not verified, partial or still to
+/// come, by their `fullUrl`.
+pub(super) fn open_results(bundle: &Value) -> BTreeSet<&str> {
+    of_kind(bundle, "Observation")
+        .into_iter()
+        .filter(|(_, _, result)| {
+            let status = result.get("status").and_then(Value::as_str);
+            matches!(status, Some("preliminary" | "registered"))
+        })
+        .map(|(_, url, _)| url)
+        .collect()
+}
+
+/// Returns the `fullUrl` of each result `report` lists.
+pub(super) fn listed(report: &Value) -> impl Iterator<Item = &str> {
+    let results = report.get("result").and_then(Value::as_array);
+    results
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|result| result.get("reference")?.as_str())
+}
+
+/// Returns the place of each report of `bundle` that says it is final and lists a
+/// result that is not.
+pub(super) fn unfinished(bundle: &Value) -> BTreeSet<usize> {
+    let open = open_results(bundle);
+    of_kind(bundle, "DiagnosticReport")
+        .into_iter()
+        .filter(|(_, _, report)| {
+            is_called_final(report) && listed(report).any(|url| open.contains(url))
+        })
+        .map(|(place, _, _)| place)
+        .collect()
+}
+
+/// Returns `kept`, the status each entry keeps, with that of each report at
+/// `unfinished` that keeps none.
+pub(super) fn with_partial(
+    kept: &BTreeMap<usize, String>,
+    unfinished: &BTreeSet<usize>,
+) -> BTreeMap<usize, String> {
+    let partial = unfinished.iter().map(|place| (*place, PARTIAL.to_owned()));
+    // What is kept stands over what is partial.
+    partial.chain(kept.clone()).collect()
 }
 
 /// Returns the status `resource`, a result a message corrects, stands with.

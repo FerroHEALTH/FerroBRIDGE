@@ -496,7 +496,8 @@ accepts again; it never stops the bridge.
    counted outcome, and every correction the run used is counted once as
    `supplemented`. A result is held apart from the rest: when a valued OBX-5
    reaches no value in the Bundle, the whole message is refused and the
-   failures queue lists it as `value-lost`, so no `AA` hides a lost result.
+   failures queue lists it as `value-lost`, or as `result-status-missing` when
+   it has no status, so no `AA` hides a lost result.
 4. Every entry whose resource type the source lists under `profiles` and that claims
    no profile gets that profile in `meta.profile`. For a source that lists none, the
    profiles are those of the shipped HL7 v2 sets this bridge runs. Then every entry with a
@@ -652,7 +653,7 @@ code without a translation: this is FerroBRIDGE's own design.
 ### Loading the value maps
 
 The terminology server needs HL7's version 2 tables, the guide's table maps and
-the corrections of both. FerroTERM 0.8.2 and later carries them in its image, so
+the corrections of both. FerroTERM 0.8.5 and later carries them in its image, so
 one line of FerroTERM's own configuration loads everything the face reads
 through:
 
@@ -680,6 +681,7 @@ repository. The corrections are:
 | Resource | What it corrects, and why |
 |---|---|
 | `table-hl70202-equipment-to-contact-point-system` | The guide's `table-hl70202-to-contact-point-system`: its system group with CP as `phone`. The guide's second group maps CP to the contact-point-use code `mobile`, which the required binding of `ContactPoint.system` does not hold; the XTN override names this map in place of the guide's (#1762) |
+| `table-hl70085-result-to-observation-status` | The guide's `table-hl70085-to-observation-status`, which gives eight result statuses no FHIR status. FerroTERM adds five: `R` and `S` as `preliminary`, `I` as `registered`, `V` as `final` and `B` as `amended`. The five are FerroTERM's reading and not HL7's (#3074) |
 | `table-hl70202-to-contact-point-use` | CP to `mobile`, the use the guide's second group meant, which the XTN override writes into `ContactPoint.use` (#1762) |
 | `NamingSystem` of LOINC, UCUM and SNOMED CT | HL7's own entries with the short name of table 0396 (`LN`, `UCUM`, `SCT`) added (#3083) |
 
@@ -801,7 +803,11 @@ ERR-8.
 | A document that names a parent (TXA-13), has no number or has the number of another patient's, names several writers (TXA-9), or a vaccination that may correct one that stands or cannot be told from it | `AA` | `207` as a warning (`W`) at the field, and it is stored |
 | A document message (MDM) of another event than T02, a new document with its content ([documents](../evaluate/hl7v2-document-mapping.md#which-messages-it-takes)) | `AR` | `201` at MSH^1^9, and nothing is committed |
 | One test in two groups of results that belong together (OBX-4, OBR-26) | `AE` | `207` at the first such OBX-4 or OBR-26, and nothing is committed |
-| A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) with no R4 code, such as `R` | `AE` | `207` at each OBX-5, and nothing is committed |
+| A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) that states no result, such as `N` | `AE` | `207` at each OBX-5, and nothing is committed |
+| A result with a value and no status (OBX-11 empty) | `AE` | `101` at that OBX-11, and nothing is committed |
+| A result that is still to come (OBX-11 `I`) and holds a value | `AE` | `207` at that OBX-11, and nothing is committed |
+| A result that is not final (OBX-11 `P`, `R`, `S`, `I`), and a mapping of your own that stores no status | `AE` | `207`, and nothing is committed: the value would read as final |
+| A report that calls itself final (OBR-25 `F`) with a result that is not | `AA` | `207` as a warning (`W`) at OBR-25 and each such OBX-11. The report is stored as partial |
 | MSH-11 names another processing id than `P` | `AR` | `202` at MSH^1^11 |
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
 | A specimen has a role other than `P`, or a place of `control_marks` says it is a control | `AE` | `207` at the field that says so |
@@ -848,7 +854,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | What is named | When |
 |---|---|
 | A whole segment, such as an allergy (`AL1`), a diagnosis (`DG1`), a note (`NTE`) or a `Z` segment | No mapping stores anything of it |
-| A result line (`OBX`) | It is not stored, as for a test that is still pending (OBX-11 `I`, with an empty OBX-5) |
+| A result line (`OBX`) | It is not stored, as for a line that states no result: OBX-11 `N` (not asked) or `O` (order detail), with an empty OBX-5 |
 | A reference range (OBX-7) | Its result is stored without it |
 | Fields that change how a result is read: the danger code, the clinical information, the reason and the comment of the collector (OBR-12, OBR-13, OBR-31, OBR-39), and the description, the risk, the availability, the reject reason and the condition of the specimen (SPM-14, SPM-16, SPM-20, SPM-21, SPM-24) | The record does not hold the field, also when the rest of the segment is stored |
 | Each other field of PV1 and PV2 | The message writes the visit, and the visit has no place for the field. The composition keeps both segments as they were sent, in `FEEDER_AUDIT.original_content` |
@@ -876,7 +882,7 @@ These are not named, so that a sender does not get a warning for each message:
 A message that is sent again gets the same warnings of this section each time, since the
 first answer can be an `AR` that named nothing, as when the import record failed after the
 commit. The same holds for a message whose results are all in the record already and that
-brings something new beside them, such as a pending test.
+brings something new beside them, such as an allergy.
 
 The failures queue lists what is named too, so that a person at your site sees it. There is
 one entry for each sender, segment and reason code, and one for each field under
@@ -1150,6 +1156,34 @@ component for each answer, and the laboratory mapping FerroBRIDGE ships stores e
 of them. With a mapping of your own that stores values and reads no
 components, such a message is refused and nothing of it is stored.
 
+### Results that are not final
+
+A result is stored with the status its sender gives it (OBX-11, HL7 table 0085), and one
+that is not final never reads as final. The terminology server says which FHIR status a code
+is. The shipped laboratory mapping stores it with the result:
+
+| OBX-11 | In FHIR | In the record (Result status) |
+|---|---|---|
+| `F` final, `V` final and confirmed | `final` | Final |
+| `P` preliminary, `R` entered and not verified, `S` partial | `preliminary` | Partial: the data "may be incomplete or unverified" |
+| `I` pending, without a value | `registered` | Registered, without a value |
+| `C` corrected | `corrected` | Corrected |
+| `A`, and `B` final with information added | `amended` | Amended |
+| `X` cannot be obtained | `cancelled` | Cancelled |
+
+- **One result that is not final holds back no final one.** A report of three final results
+  and one that is not verified is stored whole.
+- **The report is as final as its results.** When OBR-25 says `F` and a result of the report
+  is not final, in the message or in the record, the report is stored as `partial`, and the
+  sender is told. It becomes final with the message that makes its last open result final.
+  A report that its sender calls preliminary stays so, also when each result in it is final,
+  and one that was corrected stays corrected.
+- **The final result takes the place of the earlier one,** in a new version, as the next
+  section says. A result that is not final never takes the place of a final one.
+
+No specification says how a receiver sets the status of a report over its results: this is
+our own design.
+
 ### Corrected and withdrawn results
 
 HL7 v2 corrects a result by sending it again (HL7 v2.5.1 §7.4.2.11, OBX-11). The
@@ -1179,7 +1213,7 @@ specification says how a receiver finds a result again: this is our own design.
 | A message older (MSH-7) than the one that set the result | Nothing is stored for that result: the newer one holds, and the `AA` names the result. An older correction that says something else is refused with `AE`, and so is an older final result with another value when nobody corrected the one that stands |
 | `C` that names another time than the result, and the same specimen or none | It corrects the time as well, when the message holds the whole report |
 | `C` that names another specimen than the result, and not its time | `AE`: it may be about another measurement |
-| `U`: a status that changes, without the result | `AE` |
+| `U`: a status that changes, without the result | `AE`, also with a value beside it |
 
 **Two final results of one test can stand under one order number.** The bridge
 compares a second `F` with the first only when nothing says that it is another

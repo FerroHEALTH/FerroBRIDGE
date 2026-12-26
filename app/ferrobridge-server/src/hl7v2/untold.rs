@@ -114,7 +114,7 @@ impl Why {
         match self {
             Self::Segment => "this part of the message is not in the record: no mapping stores it",
             Self::Result => {
-                "this test is not in the record: it has no value yet, or a status that is not stored, so nothing shows that a result is still to come"
+                "this test is not in the record: it has no value, or a status that is not stored, so nothing shows that it was asked for"
             }
             Self::Range => "the reference range of this result is not in the record",
             Self::Field => "these fields are not in the record as data",

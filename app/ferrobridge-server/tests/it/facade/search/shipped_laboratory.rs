@@ -416,6 +416,53 @@ async fn a_result_of_a_withdrawn_report_goes_out_as_withdrawn() -> Result<(), Bo
     Ok(())
 }
 
+/// A partial report of a final result, one that is not verified and one that is
+/// still to come.
+fn unfinished() -> Result<Value, Box<dyn Error>> {
+    let of = |code: &str, name: &str, more: Value| result(code, name, more);
+    stored(&bundle(
+        &[
+            of(
+                "2823-3",
+                "Potassium",
+                json!({"valueQuantity": quantity(5.4, "mmol/L")}),
+            ),
+            of(
+                "2951-2",
+                "Sodium",
+                json!({"valueQuantity": quantity(140.0, "mmol/L"), "status": "preliminary"}),
+            ),
+            of("2075-0", "Chloride", json!({"status": "registered"})),
+        ],
+        json!({"status": "partial"}),
+        &[],
+    ))
+}
+
+#[tokio::test]
+async fn a_result_that_is_not_final_says_so_wherever_it_is_read() -> Result<(), Box<dyn Error>> {
+    let expected = vec!["final", "preliminary", "registered"];
+    let harness = laboratory().await?;
+    mount_rows(&harness.cdr, &[row(VERSION_ONE, &unfinished()?)]).await;
+    for search in [
+        "Observation?patient=",
+        "DiagnosticReport?_include=DiagnosticReport:result&patient=",
+    ] {
+        let (answered, body) = get(&harness, &format!("{search}{SUBJECT}")).await?;
+        assert_eq!(StatusCode::OK, answered, "{body}");
+        let entries = body["entry"].as_array().ok_or("entries")?;
+        let resources = || entries.iter().map(|entry| &entry["resource"]);
+        assert_eq!(expected, statuses(resources()), "{search}: {body}");
+        let mut reports = resources().filter(|one| one["resourceType"] == "DiagnosticReport");
+        assert!(reports.all(|one| one["status"] == "partial"), "{body}");
+    }
+    let Some(sent) = sent(laboratory().await?, &unfinished()?).await? else {
+        return Ok(());
+    };
+    assert_eq!(expected, statuses(put(&sent, "Observation")), "{sent}");
+    Ok(())
+}
+
 /// A report of a potassium of 4 and a sodium of 140, and the node of the sodium.
 fn whole_numbers() -> Result<(Value, Value), Box<dyn Error>> {
     let of = |code: &str, name: &str, value: f64| {

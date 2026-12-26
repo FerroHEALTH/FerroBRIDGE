@@ -7,7 +7,8 @@
 //! message is committed each of its results, vaccinations and documents
 //! ([`KINDS`]) has to have left something in a composition, and so has each of
 //! its values when the mapping that read it stores that value. The check asks what arrived ([`Arrival`]) and never why something
-//! did not, so it holds for a cause nobody thought of. No specification
+//! did not, so it holds for a cause nobody thought of. A result that is not final
+//! has to say so there as well, since it would read as final. No specification
 //! governs it: our own design.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -130,19 +131,22 @@ fn lost(entries: &[Value], settled: &BTreeSet<usize>, mapped: &[Mapped]) -> Vec<
         };
         let number = numbers.entry(kind.resource).or_default();
         *number = number.saturating_add(1);
-        if settled.contains(&position)
-            || held
-                .get(full_url)
-                .is_some_and(|held| whole(kind, resource, held))
-        {
-            continue;
-        }
+        let held = held
+            .get(full_url)
+            .filter(|held| whole(kind, resource, held));
+        let why = match held {
+            _ if settled.contains(&position) => continue,
+            Some(held) if says_that_it_is_open(resource, held) => continue,
+            Some(_) => {
+                "is not final (OBX-11) and the mapping stores no status, so it would read as final and nothing of the message is stored"
+            }
+            None => {
+                "does not reach the record through the mapping, so nothing of the message is stored"
+            }
+        };
         lost.push(
             Issue::error(IssueType::Processing)
-                .diagnosing(format!(
-                    "{} {number} of the message does not reach the record through the mapping, so nothing of the message is stored",
-                    kind.word
-                ))
+                .diagnosing(format!("{} {number} of the message {why}", kind.word))
                 .at(full_url),
         );
     }
@@ -181,6 +185,17 @@ fn whole(kind: &Kind, resource: &Value, held: &Held<'_>) -> bool {
         .flatten()
         .flat_map(|value| places(resource, kind.resource, value))
         .all(|place| held.paths.iter().any(|path| holds(path, &place)))
+}
+
+/// Whether what is `held` of `resource` says that it is no final result, when it is
+/// an `Observation` that is not.
+// NOTE: FHIR R4 ObservationStatus: of a `preliminary` one "data may be incomplete or unverified",
+// and `registered` has "no result yet available".
+fn says_that_it_is_open(resource: &Value, held: &Held<'_>) -> bool {
+    let text = |name: &str| resource.get(name).and_then(Value::as_str);
+    let is_open = text("resourceType") == Some("Observation")
+        && matches!(text("status"), Some("preliminary" | "registered"));
+    !is_open || held.paths.contains(&"Observation.status")
 }
 
 /// Whether what came from `path` holds the value at `place`: the value
@@ -322,7 +337,28 @@ mod tests {
     use fhir_types::codec::Value;
     use serde_json::json;
 
-    use super::{Held, kind_of, whole};
+    use super::{Held, kind_of, says_that_it_is_open, whole};
+
+    #[test]
+    fn a_result_that_is_not_final_has_to_say_so_in_the_record() {
+        let says = |status: &str, paths: &[&str]| {
+            let resource = json!({"resourceType": "Observation", "status": status});
+            let resource: Value =
+                serde_json::from_str(&resource.to_string()).expect("the resource is JSON");
+            let held = Held {
+                paths: paths.to_vec(),
+                ..Held::default()
+            };
+            says_that_it_is_open(&resource, &held)
+        };
+        for open in ["preliminary", "registered"] {
+            assert!(!says(open, &["Observation.valueQuantity"]), "{open}");
+            assert!(says(open, &["Observation.status"]), "{open}");
+        }
+        for last in ["final", "amended", "corrected", "cancelled"] {
+            assert!(says(last, &[]), "{last}");
+        }
+    }
 
     /// Whether `resource` is whole when `paths` arrived of it, through a
     /// mapping that stores every value of its kind.

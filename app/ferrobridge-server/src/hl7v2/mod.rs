@@ -58,6 +58,7 @@ mod repeat;
 mod results;
 pub mod said;
 mod stamped;
+pub mod status;
 pub mod tables;
 pub mod times;
 pub mod trial;

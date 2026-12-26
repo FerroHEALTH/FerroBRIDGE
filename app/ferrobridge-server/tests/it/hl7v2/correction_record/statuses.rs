@@ -1,0 +1,330 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What a result says it is (OBX-11, HL7 table 0085) is what the record says of
+//! it, and a report with a result that is not final never stands as final
+//! (#3074). The status of a report over its results is our own design.
+
+use std::error::Error;
+
+use serde_json::Value;
+
+use super::{CHLORIDE, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte, nodes};
+
+/// A result as the record holds it: its test, whether it has a value, and the
+/// name of its status.
+type Line = (String, bool, String);
+
+/// Returns the line of `code`.
+fn line(code: &str, has_value: bool, status: &str) -> Line {
+    (code.to_owned(), has_value, status.to_owned())
+}
+
+impl Laboratory {
+    /// Returns the status of the one report, and each of its results with or
+    /// without a value, by its test.
+    pub(super) async fn lines(&self) -> Result<(String, Vec<Line>), Box<dyn Error>> {
+        let rows = self
+            .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
+            .await?;
+        let [row] = rows.as_slice() else {
+            return Err(format!("{} reports, not one", rows.len()).into());
+        };
+        let first = |node: &Value, id: &str| {
+            let mut held = Vec::new();
+            nodes(node, id, &mut held);
+            held.first().map(|node| node["value"].clone())
+        };
+        let text = |value: Option<Value>, at: &str| {
+            let value = value.unwrap_or_default();
+            let text = value.pointer(at).and_then(Value::as_str);
+            text.map(str::to_owned)
+                .ok_or_else(|| format!("{at} in {value}"))
+        };
+        let mut found = Vec::new();
+        nodes(
+            &row[0],
+            "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1",
+            &mut found,
+        );
+        let mut lines = found
+            .into_iter()
+            .map(|line| {
+                Ok((
+                    text(first(line, "at0024"), "/defining_code/code_string")?,
+                    first(line, "at0001").is_some(),
+                    text(first(line, "at0005"), "/value")?,
+                ))
+            })
+            .collect::<Result<Vec<Line>, Box<dyn Error>>>()?;
+        lines.sort();
+        Ok((text(first(&row[0], "at0073"), "/value")?, lines))
+    }
+}
+
+#[tokio::test]
+async fn a_result_stands_as_what_it_says_it_is() -> Result<(), Box<dyn Error>> {
+    for (status, name, of_report) in [
+        ("R", "Partial", "Partial"),
+        ("S", "Partial", "Partial"),
+        ("P", "Partial", "Partial"),
+        ("V", "Final", "Final"),
+        ("B", "Amended", "Final"),
+    ] {
+        let Some(laboratory) = Laboratory::open().await? else {
+            return Ok(());
+        };
+        laboratory
+            .accepted(Oru {
+                results: &[(POTASSIUM, "5.4", status)],
+                ..PANEL
+            })
+            .await?;
+        assert_eq!(
+            (of_report.to_owned(), vec![line(POTASSIUM, true, name)]),
+            laboratory.lines().await?,
+            "{status}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn one_result_that_is_not_verified_holds_back_no_final_one() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let mixed = Oru {
+        results: &[
+            (POTASSIUM, "5.4", "F"),
+            (SODIUM, "140", "F"),
+            (CHLORIDE, "101", "R"),
+        ],
+        ..PANEL
+    };
+    for delivery in ["first", "again"] {
+        let (code, ack) = laboratory.send(mixed).await?;
+        assert_eq!("AA", code, "{delivery}: {ack}");
+        assert!(
+            ack.contains("stored as partial") && ack.contains("OBX^3^11"),
+            "{delivery}: the sender is told of the report: {ack}"
+        );
+    }
+    let chloride = |status: &str| {
+        vec![
+            line(CHLORIDE, true, status),
+            line(POTASSIUM, true, "Final"),
+            line(SODIUM, true, "Final"),
+        ]
+    };
+    assert_eq!(
+        (String::from("Partial"), chloride("Partial")),
+        laboratory.lines().await?
+    );
+
+    // The final value takes its place, and the report is what its sender says.
+    let (code, ack) = laboratory
+        .send(Oru {
+            control: "ORU-2",
+            minute: 20,
+            results: &[(CHLORIDE, "102", "F")],
+            ..PANEL
+        })
+        .await?;
+    assert_eq!("AA", code, "{ack}");
+    assert!(!ack.contains("stored as partial"), "{ack}");
+    assert_eq!(
+        (String::from("Final"), chloride("Final")),
+        laboratory.lines().await?
+    );
+    let (version, results) = laboratory.report().await?;
+    assert_eq!("2", version);
+    assert!(
+        results.contains(&analyte(CHLORIDE, 102.0, "Final")),
+        "{results:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_report_stays_partial_while_the_record_holds_an_open_result() -> Result<(), Box<dyn Error>>
+{
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory
+        .accepted(Oru {
+            status: "P",
+            results: &[(POTASSIUM, "5.4", "R"), (SODIUM, "140", "R")],
+            ..PANEL
+        })
+        .await?;
+    let (of_report, _) = laboratory.lines().await?;
+    assert_eq!("Preliminary", of_report, "what the sender says of it");
+    for (control, minute, code, of_report) in [
+        ("ORU-2", 20, POTASSIUM, "Partial"),
+        ("ORU-3", 30, SODIUM, "Final"),
+    ] {
+        let value = if code == POTASSIUM { "5.4" } else { "140" };
+        laboratory
+            .accepted(Oru {
+                control,
+                minute,
+                results: &[(code, value, "F")],
+                ..PANEL
+            })
+            .await?;
+        assert_eq!(of_report, laboratory.lines().await?.0, "{control}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_correction_takes_the_place_of_a_result_that_was_not_verified()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory
+        .accepted(Oru {
+            results: &[(POTASSIUM, "5.4", "R")],
+            ..PANEL
+        })
+        .await?;
+    laboratory.accepted(CORRECTED).await?;
+    assert_eq!(
+        (
+            String::from("2"),
+            vec![analyte(POTASSIUM, 4.5, "Corrected")]
+        ),
+        laboratory.report().await?
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_result_that_is_not_verified_never_takes_the_place_of_a_final_one()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(PANEL).await?;
+    let before = (laboratory.lines().await?, laboratory.report().await?);
+    laboratory
+        .accepted(Oru {
+            control: "ORU-2",
+            minute: 20,
+            results: &[(POTASSIUM, "5.4", "R")],
+            ..PANEL
+        })
+        .await?;
+    laboratory
+        .refused(
+            Oru {
+                control: "ORU-3",
+                minute: 30,
+                results: &[(POTASSIUM, "4.5", "R")],
+                ..PANEL
+            },
+            "the old value still stands",
+        )
+        .await?;
+    assert_eq!(
+        before,
+        (laboratory.lines().await?, laboratory.report().await?)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_pending_test_stands_in_its_panel_until_its_result_comes() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let (code, ack) = laboratory
+        .send(Oru {
+            results: &[
+                (POTASSIUM, "5.4", "F"),
+                (CHLORIDE, "", "I"),
+                (SODIUM, "140", "F"),
+            ],
+            ..PANEL
+        })
+        .await?;
+    assert_eq!("AA", code, "{ack}");
+    assert!(!ack.contains("not in the record"), "it is: {ack}");
+    assert_eq!(
+        (
+            String::from("Partial"),
+            vec![
+                line(CHLORIDE, false, "Registered"),
+                line(POTASSIUM, true, "Final"),
+                line(SODIUM, true, "Final"),
+            ]
+        ),
+        laboratory.lines().await?
+    );
+    laboratory
+        .accepted(Oru {
+            control: "ORU-2",
+            minute: 20,
+            results: &[(CHLORIDE, "101", "F")],
+            ..PANEL
+        })
+        .await?;
+    let (of_report, lines) = laboratory.lines().await?;
+    assert_eq!("Final", of_report);
+    assert!(lines.contains(&line(CHLORIDE, true, "Final")), "{lines:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_line_that_is_no_result_is_named_to_the_sender() -> Result<(), Box<dyn Error>> {
+    for status in ["N", "O"] {
+        let Some(laboratory) = Laboratory::open().await? else {
+            return Ok(());
+        };
+        let (code, ack) = laboratory
+            .send(Oru {
+                results: &[(POTASSIUM, "5.4", "F"), (CHLORIDE, "", status)],
+                ..PANEL
+            })
+            .await?;
+        assert_eq!("AA", code, "{ack}");
+        assert!(
+            ack.contains("this test is not in the record"),
+            "{status}: {ack}"
+        );
+        assert_eq!(
+            (String::from("Final"), vec![line(POTASSIUM, true, "Final")]),
+            laboratory.lines().await?,
+            "{status}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_status_that_cannot_be_kept_refuses_the_message() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    for (line, why) in [
+        ((CHLORIDE, "101", "I"), "still to come"),
+        ((CHLORIDE, "101", ""), "no status"),
+        ((CHLORIDE, "", "U"), "does not send the result"),
+        ((CHLORIDE, "101", "U"), "does not send the result"),
+    ] {
+        laboratory
+            .refused(
+                Oru {
+                    results: &[(POTASSIUM, "5.4", "F"), line],
+                    ..PANEL
+                },
+                why,
+            )
+            .await?;
+        assert!(laboratory.reports().await?.is_empty(), "{line:?}");
+    }
+    Ok(())
+}

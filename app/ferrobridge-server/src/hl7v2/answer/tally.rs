@@ -4,7 +4,7 @@
 //! What one message produced beside its answer: the counts the log names, what
 //! its sender is told, and what a person has to look at.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
@@ -13,7 +13,7 @@ use crate::facade::ingest::Ingested;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::trial::Trial;
 use crate::hl7v2::known::open::Open;
-use crate::hl7v2::{collection, correction, known, untold};
+use crate::hl7v2::{collection, correction, known, status, untold};
 
 /// What one settled message produced, for the log.
 #[derive(Debug, Default)]
@@ -51,6 +51,9 @@ pub struct Tally {
     /// What the sender is told of results that stood without a time and come again
     /// with one.
     pub again: Vec<correction::answer::Aside>,
+    /// The reports that call themselves final and are stored as partial, by their
+    /// `fullUrl`, each with the places that say why.
+    pub unfinished: Vec<(String, Vec<Location>)>,
     /// What the sender is told of a document or a vaccination that is stored.
     pub notes: Vec<(Location, known::Note)>,
     /// What of the message a person has to look at.
@@ -74,6 +77,7 @@ impl Tally {
         self.specimen_unkept = results.unkept();
         self.left_out = correction::answer::left_out(results.left_out());
         self.again = results.again().to_vec();
+        self.unfinished = self.unfinished_of(results, bundle);
         self.untimed = collection::is_untimed(&results.stated(bundle));
         let beside = self.beside.iter().map(|(_, at)| at);
         let told = beside.map(|at| (at.segment.to_string(), at.sequence));
@@ -81,6 +85,35 @@ impl Tally {
         self.beside.retain(|(rxa, _)| !known.unkept().contains(rxa));
         self.notes = known.notes().to_vec();
         self.open = known.open().to_vec();
+    }
+
+    /// Returns the reports of `bundle` that call themselves final and are stored as
+    /// partial, each with the places of its status and of the results that are not
+    /// final.
+    fn unfinished_of(
+        &self,
+        results: &correction::stored::Settling<'_>,
+        bundle: &Value,
+    ) -> Vec<(String, Vec<Location>)> {
+        let status_of = |urls: &BTreeSet<&str>| {
+            let mut places: Vec<Location> = Vec::new();
+            for one in &self.about.carried {
+                let is_status =
+                    matches!((one.segment.as_str(), one.field), ("OBR", 25) | ("OBX", 11));
+                let at = Location::segment(&one.segment, one.sequence).with_field(one.field);
+                if is_status && urls.contains(one.full_url.as_str()) && !places.contains(&at) {
+                    places.push(at);
+                }
+            }
+            if places.is_empty() {
+                places.push(Location::segment("OBR", 1).with_field(25));
+            }
+            places
+        };
+        let reports = results.unfinished(bundle).into_iter();
+        reports
+            .map(|(report, urls)| (report.to_owned(), status_of(&urls)))
+            .collect()
     }
 
     /// Counts what `ingested` stored. A visit a mapping of the site's own took is
@@ -114,6 +147,11 @@ impl Tally {
         if self.specimen_unkept.is_some() {
             self.about.told.insert((String::from("SPM"), 1));
         }
+        let partial = std::mem::take(&mut self.unfinished).into_iter();
+        // A report no mapping takes is not stored, so nothing is said of its status.
+        let partial = partial.filter(|(report, _)| arrived.holds(report));
+        self.again
+            .extend(partial.map(|(_, places)| (places, status::UNFINISHED)));
         self.untold = untold::untold(message, &self.about, arrived);
     }
 }

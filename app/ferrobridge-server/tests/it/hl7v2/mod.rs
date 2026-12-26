@@ -12,6 +12,7 @@
 //! profile points the message's Observation at. Behind `FERROBRIDGE_E2E` the
 //! same message goes into the reference CDR.
 
+use self::translated::TRANSLATED;
 use crate::facade::EHR_ID;
 use crate::facade::client;
 use crate::facade::ehr_body;
@@ -158,92 +159,6 @@ fn segments<'a>(ack: &'a str, id: &str) -> Vec<&'a str> {
         .filter(|segment| segment.starts_with(&format!("{id}|")))
         .collect()
 }
-
-/// The table values the stub terminology server translates: the map, the code
-/// and the system, code and display it becomes. As `FerroTERM` over the published maps, a
-/// translation has no display, and a `$lookup` of the code has it. A result needs OBX-11 and
-/// OBR-25, each `F`, `P` or `C`, the visit PV1-2 `I` and PV1-4 `R`, and a vaccination RXA-20
-/// `CP` or, refused, `RE`.
-const TRANSLATED: [(&str, &str, [&str; 3]); 10] = [
-    (
-        "/table-hl70085-to-observation-status",
-        "P",
-        [
-            "http://hl7.org/fhir/observation-status",
-            "preliminary",
-            "Preliminary",
-        ],
-    ),
-    (
-        "/table-hl70085-to-observation-status",
-        "C",
-        [
-            "http://hl7.org/fhir/observation-status",
-            "corrected",
-            "Corrected",
-        ],
-    ),
-    (
-        "/table-hl70123-queries-to-diagnostic-report-status",
-        "P",
-        [
-            "http://hl7.org/fhir/diagnostic-report-status",
-            "preliminary",
-            "Preliminary",
-        ],
-    ),
-    (
-        "/table-hl70123-queries-to-diagnostic-report-status",
-        "C",
-        [
-            "http://hl7.org/fhir/diagnostic-report-status",
-            "corrected",
-            "Corrected",
-        ],
-    ),
-    (
-        "/table-hl70085-to-observation-status",
-        "F",
-        ["http://hl7.org/fhir/observation-status", "final", "Final"],
-    ),
-    (
-        "/table-hl70123-queries-to-diagnostic-report-status",
-        "F",
-        [
-            "http://hl7.org/fhir/diagnostic-report-status",
-            "final",
-            "Final",
-        ],
-    ),
-    (
-        "/table-hl70322-to-event-status",
-        "CP",
-        ["http://hl7.org/fhir/event-status", "completed", "Completed"],
-    ),
-    (
-        "/table-hl70322-to-event-status",
-        "RE",
-        ["http://hl7.org/fhir/event-status", "not-done", "Not Done"],
-    ),
-    (
-        "/table-hl70004-to-v3-actcode",
-        "I",
-        [
-            "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            "IMP",
-            "inpatient encounter",
-        ],
-    ),
-    (
-        "/table-hl70007-to-v2-0007",
-        "R",
-        [
-            "http://terminology.hl7.org/CodeSystem/v2-0007",
-            "R",
-            "Routine",
-        ],
-    ),
-];
 
 /// The system of a document's completion status (TXA-17), which HL7 v2 sends without a display.
 const COMPLETION: &str = "http://terminology.hl7.org/CodeSystem/v2-0271";
@@ -952,6 +867,7 @@ mod routes;
 mod same_order;
 mod tables;
 mod times;
+mod translated;
 mod trial;
 mod vaccination;
 mod vaccination_record;

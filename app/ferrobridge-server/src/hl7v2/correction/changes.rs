@@ -131,6 +131,24 @@ pub(super) fn restates(&(_, stood, plan): &Planned<'_, '_>) -> bool {
     }
 }
 
+/// Whether `report` has a result that is not final once each of `planned` is
+/// done to it.
+pub(super) fn leaves_open(report: &Report, planned: &[Planned<'_, '_>]) -> bool {
+    let is_open = |stored: &Stored| stored.finality == Finality::Open;
+    let changed = planned.iter().any(|one| match one {
+        (sent, _, None | Some(Plan::Replace { .. })) => {
+            sent.unit.said.status.finality() == Finality::Open
+        }
+        (_, stood, _) => stood.is_some_and(is_open),
+    });
+    let mut untouched = report.results.iter().filter(|stored| {
+        !planned
+            .iter()
+            .any(|(sent, _, _)| sent.unit.said.what == stored.what)
+    });
+    changed || untouched.any(is_open)
+}
+
 /// Whether a result leaves the one that stands as it is and says less than it.
 fn says_less((one, stood, plan): &Planned<'_, '_>) -> bool {
     matches!(plan, Some(Plan::Same | Plan::Kept))

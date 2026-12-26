@@ -35,11 +35,11 @@ async fn a_text_result_is_taken() -> Result<(), Box<dyn Error>> {
 #[tokio::test]
 async fn a_message_that_would_lose_a_result_is_refused_ae_at_its_value()
 -> Result<(), Box<dyn Error>> {
-    // The guide gives OBX-11 `R` no Observation.status, and writes an ED into an R5 extension alone.
+    // OBX-11 `N`, "Not asked", has no FHIR status, and the guide writes an ED into an R5 extension alone.
     // A number of two parts would keep its first alone.
     for result in [
         "OBX|2|NM|2345-7^Glucose^LN||5.4&6.1|mmol/L|||||F|||20260925130000+0200",
-        "OBX|2|NM|2345-7^Glucose^LN||6.1|mmol/L|||||R|||20260925130000+0200",
+        "OBX|2|NM|2345-7^Glucose^LN||6.1|mmol/L|||||N|||20260925130000+0200",
         "OBX|2|ED|2345-7^Glucose^LN||^application^pdf^Base64^SGVsbG8=||||||F|||20260925130000+0200",
     ] {
         let running = Running::start(true, Duration::ZERO).await?;
@@ -63,6 +63,52 @@ async fn a_message_that_would_lose_a_result_is_refused_ae_at_its_value()
         );
         let transformed = running.serving.face.dry_run(&message).await?;
         assert!(transformed.refused.is_some(), "the dry run refuses it too");
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+// The mapping of these cases stores the value of a result and no status of it.
+#[tokio::test]
+async fn a_result_that_is_not_final_is_refused_where_it_would_read_as_final()
+-> Result<(), Box<dyn Error>> {
+    for status in ["R", "S", "P"] {
+        let running = Running::start(true, Duration::ZERO).await?;
+        let result =
+            format!("OBX|2|NM|2345-7^Glucose^LN||6.1|mmol/L|||||{status}|||20260925130000+0200");
+        let ack = running.send(&with_result(&result)).await?;
+        assert_eq!(
+            vec![format!("MSA|AE|{CONTROL_ID}")],
+            segments(&ack, "MSA"),
+            "{status}: {ack}"
+        );
+        assert!(ack.contains("it would read as final"), "{status}: {ack}");
+        assert_eq!(0, running.contributions().await, "{status}");
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_value_without_a_status_of_its_own_is_refused_at_its_status() -> Result<(), Box<dyn Error>>
+{
+    for (status, why) in [("", "no status"), ("I", "still to come")] {
+        let running = Running::start(true, Duration::ZERO).await?;
+        let result =
+            format!("OBX|2|NM|2345-7^Glucose^LN||6.1|mmol/L|||||{status}|||20260925130000+0200");
+        let ack = running.send(&with_result(&result)).await?;
+        assert_eq!(
+            vec![format!("MSA|AE|{CONTROL_ID}")],
+            segments(&ack, "MSA"),
+            "{ack}"
+        );
+        assert!(
+            segments(&ack, "ERR")
+                .iter()
+                .any(|error| error.contains("OBX^2^11") && error.contains(why)),
+            "{status}: {ack}"
+        );
+        assert_eq!(0, running.contributions().await);
         running.stop().await?;
     }
     Ok(())
