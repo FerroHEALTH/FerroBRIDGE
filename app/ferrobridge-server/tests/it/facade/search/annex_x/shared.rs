@@ -12,6 +12,7 @@
 use std::error::Error;
 
 use axum::body::Body;
+use ferrobridge_server::facade::engine;
 use http::Request;
 use http::StatusCode;
 use http::header;
@@ -29,6 +30,9 @@ use super::get;
 use super::group_named;
 use super::groups::diagnostic_report;
 use super::groups::group_body_structure;
+use super::groups::group_laboratory_observation;
+use super::groups::group_specimen;
+use super::groups::laboratory_report;
 use super::matches;
 use super::mount_read;
 use super::mount_rows;
@@ -174,6 +178,22 @@ async fn sent_back_by(
 ) -> Result<Answered, Box<dyn Error>> {
     let harness = annex_x().await?;
     let stood = stored(&harness, &group, holds)?;
+    sent_over(caller, harness, stood, group, change).await
+}
+
+/// Has `caller` send the resource of `group` after `change` over the
+/// composition `stood`, which holds it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn sent_over(
+    caller: Caller,
+    harness: Harness,
+    stood: serde_json::Value,
+    group: Group,
+    change: impl FnOnce(&mut serde_json::Value),
+) -> Result<Answered, Box<dyn Error>> {
     mount_rows(&harness.cdr, &[entry_row(&stood, group.archetype)?]).await;
     mount_read(&harness.cdr, VERSION_ONE, &stood).await;
     wiremock::Mock::given(wiremock::matchers::method("PUT"))
@@ -184,7 +204,8 @@ async fn sent_back_by(
         .mount(&harness.cdr)
         .await;
     let kind = group.resource_type;
-    let (status, body) = get(&harness, &format!("{kind}?patient=Patient/p-1")).await?;
+    let search = group.searches.first().ok_or("a search")?;
+    let (status, body) = get(&harness, &format!("{kind}?{search}")).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
     let id = matches(&body)
         .first()
@@ -337,18 +358,21 @@ async fn an_order_alone_whose_date_nobody_ever_sent_keeps_its_start() -> Result<
 }
 
 #[tokio::test]
-async fn a_report_alone_names_who_sent_it_as_its_author_and_keeps_its_place_of_care()
+async fn a_report_alone_keeps_its_author_and_its_place_of_care_whoever_sends_it()
 -> Result<(), Box<dyn Error>> {
-    for caller in [Caller::Clerk, Caller::Machine] {
+    for caller in [Caller::Open, Caller::Clerk, Caller::Machine] {
         let answered = sent_back_by(caller, preliminary(), Holds::Alone, |report| {
             report["status"] = serde_json::json!("final");
         })
         .await?;
         let sent = answered.committed().await?;
         assert_eq!(
-            caller.name(),
-            sent["composer"]["name"].as_str(),
-            "no row writes the author of a report: {sent}"
+            answered.stood["composer"], sent["composer"],
+            "{caller:?}: the author the record states stays"
+        );
+        assert!(
+            !lists_a_filled_author(&sent),
+            "{caller:?}: the author is stated, not filled in: {sent}"
         );
         assert_eq!(
             another_place(),
@@ -363,38 +387,186 @@ async fn a_report_alone_names_who_sent_it_as_its_author_and_keeps_its_place_of_c
     Ok(())
 }
 
+/// Whether the `FEEDER_AUDIT` of `composition` lists its author as filled in.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn lists_a_filled_author(composition: &serde_json::Value) -> bool {
+    composition["feeder_audit"]["feeder_system_item_ids"]
+        .to_string()
+        .contains("\"/composer\"")
+}
+
 #[tokio::test]
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn a_body_site_that_is_part_of_the_one_entry_is_not_replaced_by_itself()
+async fn a_known_caller_takes_the_place_of_an_author_nobody_stated() -> Result<(), Box<dyn Error>> {
+    for caller in [Caller::Clerk, Caller::Machine] {
+        let harness = annex_x().await?;
+        let mut stood = stored(&harness, &preliminary(), Holds::Own)?;
+        stood["composer"] =
+            serde_json::json!({ "_type": "PARTY_IDENTIFIED", "name": engine::COMPOSER });
+        let answered = sent_over(caller, harness, stood, preliminary(), |report| {
+            report["status"] = serde_json::json!("final");
+        })
+        .await?;
+        let sent = answered.committed().await?;
+        assert_eq!(caller.name(), sent["composer"]["name"].as_str(), "{sent}");
+        assert!(
+            lists_a_filled_author(&sent),
+            "{caller:?}: no resource names the author, so it is still listed: {sent}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_author_who_registered_the_report_stays_though_the_record_lists_them()
 -> Result<(), Box<dyn Error>> {
+    for caller in [Caller::Open, Caller::Clerk, Caller::Machine] {
+        let answered = sent_back_by(caller, preliminary(), Holds::Own, |report| {
+            report["status"] = serde_json::json!("final");
+        })
+        .await?;
+        assert!(lists_a_filled_author(&answered.stood));
+        let sent = answered.committed().await?;
+        assert_eq!(
+            answered.stood["composer"], sent["composer"],
+            "{caller:?}: a clinician the source or the token named is no filled-in author"
+        );
+    }
+    Ok(())
+}
+
+/// Returns `composition` without the nodes of `archetype`, the rest that an
+/// update of one of them keeps.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn without(composition: &serde_json::Value, archetype: &str) -> serde_json::Value {
+    match composition {
+        serde_json::Value::Object(members) => members
+            .iter()
+            .map(|(name, member)| (name.clone(), without(member, archetype)))
+            .collect(),
+        serde_json::Value::Array(items) => items
+            .iter()
+            .filter(|item| {
+                !item["archetype_node_id"]
+                    .as_str()
+                    .is_some_and(|id| id.starts_with(archetype))
+            })
+            .map(|item| without(item, archetype))
+            .collect(),
+        value => value.clone(),
+    }
+}
+
+impl Answered {
+    /// Holds the version the update committed to the one that stood with the
+    /// part of `archetype` alone replaced, by one that says `new`.
+    async fn replaces_the_part(&self, archetype: &str, new: &str) -> Result<(), Box<dyn Error>> {
+        let sent = self.committed().await?;
+        assert!(sent.to_string().contains(new), "{new} is stored: {sent}");
+        assert!(
+            !self.stood.to_string().contains(new),
+            "{new} is not what stood"
+        );
+        assert_eq!(
+            without(&self.stood, archetype),
+            without(&sent, archetype),
+            "the rest of the entry and of the composition stands"
+        );
+        Ok(())
+    }
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_body_site_that_is_the_only_one_is_replaced_in_its_entry() -> Result<(), Box<dyn Error>> {
+    const NEW: &str = "The outer side of the left knee";
     let mut group = group_body_structure();
     group.resource["meta"] = serde_json::json!({ "profile": [group.profile] });
-    let answered = sent_back(group, Holds::Alone, |site| {
-        site["description"] = serde_json::json!("The outer side of the left knee");
+    let archetype = group.archetype;
+    sent_back(group, Holds::Alone, |site| {
+        site["description"] = serde_json::json!(NEW);
     })
-    .await?;
-    let Answered {
-        harness,
-        status,
-        body,
-        ..
-    } = &answered;
-    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, *status, "{body}");
-    assert!(
-        body["issue"][0]["diagnostics"]
-            .as_str()
-            .is_some_and(|said| said.contains("a part of a larger entry")),
-        "{body}"
-    );
-    assert_eq!(
-        0,
-        harness.received("PUT", "/ehr").await,
-        "nothing is written"
-    );
+    .await?
+    .replaces_the_part(archetype, NEW)
+    .await
+}
+
+/// Returns the resource with the id `id` the laboratory report contains.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn contained(id: &str) -> Result<serde_json::Value, Box<dyn Error>> {
+    let report = laboratory_report();
+    let parts = report["contained"].as_array().ok_or("contained")?;
+    let part = parts.iter().find(|part| part["id"] == id);
+    Ok(part.ok_or(format!("no {id}"))?.clone())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn the_only_analyte_or_specimen_is_replaced_and_the_result_keeps_its_name_and_conclusion()
+-> Result<(), Box<dyn Error>> {
+    const CONCLUSION: &str = "An invented conclusion";
+    for (part, group) in [
+        ("cholesterol", group_laboratory_observation()),
+        ("serum", group_specimen()),
+    ] {
+        let harness = annex_x().await?;
+        let mut report = diagnostic_report();
+        report.resource["conclusion"] = serde_json::json!(CONCLUSION);
+        let stood = stored(&harness, &report, Holds::Alone)?;
+        let archetype = group.archetype;
+        let resource = contained(part)?;
+        let group = Group { resource, ..group };
+        let answered = sent_over(Caller::Machine, harness, stood, group, |part| {
+            part["note"] = serde_json::json!([{ "text": "Another note." }]);
+        })
+        .await?;
+        answered
+            .replaces_the_part(archetype, "Another note.")
+            .await?;
+        let kept = without(&answered.committed().await?, archetype).to_string();
+        for said in [CONCLUSION, "Lipid panel - Serum or Plasma"] {
+            assert!(kept.contains(said), "{part}: {said} stays: {kept}");
+        }
+    }
     Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_specimen_a_client_created_alone_can_be_updated() -> Result<(), Box<dyn Error>> {
+    let group = Group {
+        context: "ferrobridge_ehds_specimen.context",
+        resource: contained("serum")?,
+        ..group_specimen()
+    };
+    let archetype = group.archetype;
+    sent_back(group, Holds::Own, |specimen| {
+        specimen["note"] = serde_json::json!([{ "text": "Another note." }]);
+    })
+    .await?
+    .replaces_the_part(archetype, "Another note.")
+    .await
 }
 
 /// The laboratory report with the status `preliminary`.

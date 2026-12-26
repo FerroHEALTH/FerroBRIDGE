@@ -481,23 +481,26 @@ openEHR has no composition without a start and an author. An update that leaves
 out the element the mapping writes one of them from, such as `authoredOn` or
 `requester`, is refused with `422` when the record states that value, and the
 answer names the element. A value nobody stated, which FerroBRIDGE filled in,
-stays, and so does one no mapping writes. The same holds for the place of care
-of an `Encounter`.
+stays, and so does one no mapping writes. The place of care of an
+`Encounter` cannot be removed by an update either.
 
 The caller of an update never becomes the author of a resource whose mapping
 writes the author. Where no mapping writes it, as for a laboratory report or a
-`ServiceRequest` alone in its composition, the author of the new version is the
-caller, or the one the HL7 v2 message names. The healthcare provider of the
-caller never replaces the place of care; a mapping or an HL7 v2 message that
-names one does. Who made the update is in the commit audit.
+`ServiceRequest` alone in its composition, the author the record states stays,
+and an HL7 v2 message that names one replaces it. The caller becomes the author
+only where nobody stated one and the record names `FerroBRIDGE`; the
+`FEEDER_AUDIT` then still lists the author as filled in. The healthcare provider
+of the caller never replaces the place of care; a mapping or an HL7 v2 message
+that names one does. Who made the update is in the commit audit.
 
 A requester or author that other content shares and that has the same
 identifier is the same person: when the update writes another `display` beside
 it, the record keeps the name it has and the answer is `200`.
 
 A body site, a specimen or an analyte can be a resource of its own and a part
-of a larger entry of the record. When it is the only one of its kind there, an
-update of it is refused with `422`: update the resource of the whole entry.
+of a larger entry of the record. An update of it replaces that part alone, and
+the rest of the entry stays, such as the name and the conclusion of a laboratory
+result.
 
 A conditional update, `PUT /fhir/{type}?[search parameters]`, finds the
 resource by the `_id` or `identifier` search the conditional create takes and

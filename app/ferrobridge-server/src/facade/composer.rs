@@ -26,6 +26,9 @@
 //! identifier, its `fhirUser` or its client under the token's `iss` is our
 //! own design.
 //!
+//! An update keeps the author the record states: the caller takes the place only
+//! of one nobody stated, and the commit audit names who made the update.
+//!
 //! The healthcare provider of the registration is the one the token's IUA
 //! attributes state, and otherwise the health data holder this facade writes
 //! for, `[facade.custodian]`. It becomes the

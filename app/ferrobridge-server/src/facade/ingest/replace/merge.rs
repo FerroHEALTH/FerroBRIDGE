@@ -168,8 +168,8 @@ impl Mapped {
 /// Returns the element of the resource for each value `standing` states that a
 /// row writes and that nobody sent, which `unsaid` names by its path.
 ///
-/// The version cannot be without the value, so to keep it would answer a success
-/// for what was not done. A value the run that wrote `standing` filled in says
+/// The value cannot be removed here, so to keep it would answer a success for
+/// what was not done. A value the run that wrote `standing` filled in says
 /// nothing, so that one is never named here.
 pub(super) fn unstated(
     mapped: &Mapped,

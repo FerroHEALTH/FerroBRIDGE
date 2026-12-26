@@ -12,10 +12,11 @@
 //! - A composition that holds this one entry is the resource's own, whoever
 //!   wrote it. The update is applied whole, with the time, the status and the
 //!   author as sent, and keeps what the resource does not say ([`merge::whole`]).
-//!   One that leaves out what no version can be without is refused by name
+//!   One that leaves out a value that cannot be removed here is refused by name
 //!   ([`merge::unstated`]).
 //! - In one that holds more, the one entry is replaced, and an update that would
-//!   change what the others share is refused by name ([`outside`]).
+//!   change what the others share is refused by name ([`outside`]). A resource
+//!   that is a part of an entry, such as a specimen, always shares it.
 //!
 //! No specification governs how one entry is put into a composition: our own
 //! design.
@@ -114,7 +115,7 @@ fn next(
 ) -> Result<Next, Refused> {
     let beside = beside(mapped, standing, target);
     let entries = engine::entry::entries_of(program.program(), program.index(), standing)?;
-    if beside.is_empty() && entries.len() <= 1 {
+    if beside.is_empty() && entries.len() <= 1 && !part(target, standing) {
         return Ok(Next::Whole(whole(mapped, standing, sent.built, unsaid)));
     }
     if target.identity_path() == ROOT_PATH {
@@ -169,11 +170,10 @@ impl Ingest<'_> {
     /// Returns a `404` when the standing version no longer holds the entry, or
     /// when it is about somebody else than the patient ([`about_another`]) or is
     /// no resource of the mapping ([`not_admitted`]); a `422` when the entry
-    /// answers as more than one resource ([`super::several::refuse`]) or is only
-    /// a part of the one entry there is ([`part`]); the
+    /// answers as more than one resource ([`super::several::refuse`]); the
     /// refusal of [`next`]; a `422` naming each element the resource would
     /// change outside its entry, where other content shares it; and one naming
-    /// each it leaves out that the record states and cannot be without
+    /// each it leaves out that the record states and that cannot be removed here
     /// ([`unstated`]).
     pub(super) async fn replaced(
         &self,
@@ -205,7 +205,7 @@ impl Ingest<'_> {
         }
         super::several::refuse(program, &target, &standing)?;
         let mapped = Mapped::of(program.program());
-        let unsaid = self.unsaid(&mapped, sent.built);
+        let unsaid = self.unsaid(&mapped, &standing, sent.built);
         let next = next(
             program,
             &self.settings.system_id,
@@ -215,9 +215,6 @@ impl Ingest<'_> {
         )?;
         let left_out = unstated(&mapped, &standing, &unsaid);
         match &next {
-            Next::Whole(_) if part(&target, &standing) => {
-                return Err(part_alone(program));
-            }
             Next::Whole(_) => {
                 if !left_out.is_empty() {
                     return Err(refused(left_out, REQUIRED));
@@ -238,7 +235,7 @@ impl Ingest<'_> {
 
     /// Returns what an update of the entry `target` of `standing` by `sent`
     /// would commit, or nothing when it would change what the whole composition
-    /// shares or leaves out what that states and cannot be without. A create sent
+    /// shares or leaves out what that states and cannot be removed here. A create sent
     /// again changes nothing, so it is held against this.
     ///
     /// # Errors
@@ -252,7 +249,7 @@ impl Ingest<'_> {
         sent: Sent<'_>,
     ) -> Result<Option<Composition>, Refused> {
         let mapped = Mapped::of(program.program());
-        let unsaid = self.unsaid(&mapped, sent.built);
+        let unsaid = self.unsaid(&mapped, standing, sent.built);
         if !unstated(&mapped, standing, &unsaid).is_empty() {
             return Ok(None);
         }
@@ -278,12 +275,20 @@ impl Ingest<'_> {
     /// the place of care when a request left it out.
     ///
     /// The author this request comes from is no word of the resource, so where a
-    /// row of `mapped` writes the author, it is not sent. Where none does, it is
-    /// all there is to say who wrote the version. The place of care is the one an
-    /// HL7 v2 message names; who registers a write over FHIR is no place of care.
-    fn unsaid(&self, mapped: &Mapped, built: &CanonicalComposition) -> BTreeSet<String> {
+    /// row of `mapped` writes the author, it is not sent. Where none does, an
+    /// HL7 v2 message names the author itself. Who sends a write over FHIR takes
+    /// the place only of an author nobody stated ([`unauthored`]), and the commit
+    /// audit names them. The place of care is the one an HL7 v2 message names;
+    /// who registers a write over FHIR is no place of care.
+    fn unsaid(
+        &self,
+        mapped: &Mapped,
+        standing: &CanonicalComposition,
+        built: &CanonicalComposition,
+    ) -> BTreeSet<String> {
         let mut unsaid = defaulted(built);
-        if self.composer.is_some() && !mapped.writes(COMPOSER) {
+        let named = self.composer.is_some() && (!self.registered || unauthored(standing));
+        if named && !mapped.writes(COMPOSER) {
             unsaid.remove(COMPOSER);
         }
         if !self.registered {
@@ -299,7 +304,7 @@ impl Ingest<'_> {
 const SHARED: &str = "belongs to the whole composition, and other content of it shares that, so an update of this resource alone cannot change it or take it away; send the value as the server gives it, or change it in the application that wrote the record";
 
 /// Why an update cannot leave out an element its composition states.
-const REQUIRED: &str = "is stated in the record, and this update gives no value the record can hold in its place, so nothing is changed; send the value as the server gives it, or another one";
+const REQUIRED: &str = "is stated in the record and cannot be removed here, so nothing is changed; send the value as the server gives it, or another one";
 
 /// Returns the refusal of an update for each element of `elements`, for the
 /// reason `why`.
@@ -327,16 +332,16 @@ fn part(target: &Entry, standing: &CanonicalComposition) -> bool {
         })
 }
 
-/// Returns the refusal of an update of a resource that is only a part of the one
-/// entry its composition holds, which the resource does not say the rest of.
-fn part_alone(program: &Loaded) -> Refused {
-    Refused::new(
-        StatusCode::UNPROCESSABLE_ENTITY,
-        Issue::error(IssueType::NotSupported).diagnosing(format!(
-            "this {} is a part of a larger entry of the record, such as a laboratory result, and storing it by itself would take the rest of that entry out, so nothing is changed; update the resource of the whole entry",
-            program.program().resource().as_str()
-        )),
-    )
+/// Whether nobody stated the author of `composition`: the bridge filled it in
+/// and named itself.
+// NOTE: no specification governs this: our own design; `feeder_system_item_ids` also lists a
+// caller or an HL7 v2 clinician no row writes, and those are stated, so the name counts too.
+fn unauthored(composition: &CanonicalComposition) -> bool {
+    let name = composition
+        .value()
+        .pointer("/composer/name")
+        .and_then(|name| name.as_str());
+    name == Some(engine::COMPOSER) && defaulted(composition).contains(COMPOSER)
 }
 
 /// Whether the bridge named `system_id` wrote `composition`, which its
