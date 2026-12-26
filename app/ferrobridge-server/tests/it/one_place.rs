@@ -195,7 +195,7 @@ async fn no_new_list_of_a_shipped_set_ends_in_one_value() -> Result<(), Box<dyn 
 
 /// Each place a shipped set lets a list end in one value, and what becomes of a
 /// second one there.
-const KNOWN: [&str; 77] = [
+const KNOWN: &[&str] = &[
     // A code of one named system: a condition takes that coding, and one of another system writes
     // nothing.
     "ferrobridge_ehds_allergy_intolerance.context: activeInactive.activeInactiveAllergies takes AllergyIntolerance.clinicalStatus.coding into /content[openEHR-EHR-SECTION.adhoc.v1,'Allergies and intolerances']/items[openEHR-EHR-EVALUATION.adverse_reaction_risk.v2]/data[at0001]/items[at0130]/value",
@@ -271,6 +271,8 @@ const KNOWN: [&str; 77] = [
     "ferrobridge_hl7v2_visit.context: place takes Encounter.location into /context/location",
     // Several of what the record holds one of, such as a composer, a time or a condition of the
     // specimen: refused.
+    "ferrobridge_ehds_device_use.context: details.device.deviceName.name takes Device.deviceName into /content[openEHR-EHR-SECTION.adhoc.v1,'Medical devices']/items[openEHR-EHR-EVALUATION.device_summary.v0]/data[at0001]/items[at0022]/items[at0007]/value",
+    "ferrobridge_ehds_device_use.context: details.device.deviceNote takes Device.note into /content[openEHR-EHR-SECTION.adhoc.v1,'Medical devices']/items[openEHR-EHR-EVALUATION.device_summary.v0]/data[at0001]/items[at0022]/items[at0014]/value",
     "ferrobridge_ehds_diagnostic_report.context: basedOn.orderIdentifier takes DiagnosticReport.basedOn into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/protocol[at0004]/items[at0094]/items[at0063,'Auftrags-ID des empfangenden Systems']",
     "ferrobridge_ehds_diagnostic_report.context: descriptionOfSpecimen takes Specimen.condition into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1,'Probenmaterial']/items[at0097]/value",
     "ferrobridge_ehds_diagnostic_report.context: eventParent.eventTime.resultTimes.resultTime.resultEffective takes DiagnosticReport.result into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/time",
