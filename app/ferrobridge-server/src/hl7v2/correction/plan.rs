@@ -174,6 +174,15 @@ fn beside_the_value(
     }
 }
 
+/// Whether `said` is the final result `stored` once more: both are final, have
+/// the same value, and do not name two devices.
+#[must_use]
+pub fn is_sent_again(stored: &Stored, said: &Said) -> bool {
+    let value = stored.value.is_some() && stored.value == said.value;
+    let last = stored.finality == Finality::Final && said.status == Status::Final;
+    value && last && !stored.mark.is_of_another_device(&said.mark)
+}
+
 /// Whether `said`, which is of the time or the specimen of `stored`, is a
 /// result of its own because another device measured it: two devices that agree
 /// are two findings.

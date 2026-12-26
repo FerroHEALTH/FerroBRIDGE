@@ -156,18 +156,71 @@ pub struct Authors {
     /// whose order names nobody is left out.
     pub by_entry: BTreeMap<String, Composer>,
     /// Each responsible observer (OBX-16) who is another person than the author
-    /// of the report, in message order: the field, with the repetition when it
-    /// is not the first.
-    pub others: Vec<Location>,
+    /// of a report, in message order: every place that names them in it, the field
+    /// with the repetition when it is not the first.
+    pub others: Vec<Vec<Location>>,
 }
 
-/// Returns who the entries of `bundle` have as their composer.
+/// The segments of a message that one entry of its Bundle is of.
+#[derive(Debug)]
+pub(super) struct About<'b> {
+    /// The `fullUrl` of the entry.
+    pub(super) url: &'b str,
+    /// Its resource.
+    pub(super) resource: &'b Value,
+    /// The place of each result it is or lists.
+    results: BTreeSet<usize>,
+    /// The place of each segment that says something of it: the ORC, OBR, RXA or
+    /// TXA of its own group, and its own results, or those of the group for one
+    /// that has none.
+    pub(super) places: Vec<usize>,
+}
+
+/// Returns the segments of its own of each entry of `bundle` that has a
+/// `fullUrl`.
 ///
 /// The maps made `bundle` of `parsed` and wrote each entry from the segment that
 /// `origins` has for its `fullUrl`. An entry added since is a report of results
 /// that have such a segment.
+pub(super) fn about<'b>(
+    parsed: &Parsed,
+    bundle: &'b Value,
+    origins: &BTreeMap<String, Location>,
+) -> Vec<About<'b>> {
+    let message = parsed.message();
+    let segments = message.segments();
+    let orders = Orders::of(parsed);
+    let entries = bundle.get("entry").and_then(Value::as_array);
+    let entries = entries.unwrap_or_default();
+    let written = written(message, entries, origins);
+    entries
+        .iter()
+        .filter_map(|entry| {
+            let (url, resource) = (url_of(entry)?, entry.get("resource")?);
+            let own = written.get(url).copied();
+            let results = match own {
+                Some(own) if is_result(segments, own) => BTreeSet::from([own]),
+                _ => results_of(resource, &written),
+            };
+            let around = orders.around(own.or_else(|| results.first().copied()));
+            let places = around
+                .into_iter()
+                .filter(|place| results.is_empty() || !is_result(segments, *place))
+                .chain(results.iter().copied())
+                .collect();
+            Some(About {
+                url,
+                resource,
+                results,
+                places,
+            })
+        })
+        .collect()
+}
+
+/// Returns who the entries of `bundle` have as their composer.
 ///
-/// The author of a report is the first responsible observer among its own
+/// The `origins` are those [`by_entry`] gives. The author of a report is the first responsible observer among its own
 /// results, and that of one result its own. Who gave a vaccination that is only
 /// told from history gave it somewhere else, so they state nothing about this
 /// record of it.
@@ -175,45 +228,40 @@ pub struct Authors {
 pub fn authors(parsed: &Parsed, bundle: &Value, origins: &BTreeMap<String, Location>) -> Authors {
     let message = parsed.message();
     let segments = message.segments();
-    let orders = Orders::of(parsed);
     let operators: Vec<&Segment> = segments
         .iter()
         .filter(|segment| segment.id() == "EVN")
         .collect();
-    let entries = bundle.get("entry").and_then(Value::as_array);
-    let entries = entries.unwrap_or_default();
-    let written = written(message, entries, origins);
     let mut found = Authors::default();
+    let mut told = BTreeSet::new();
     let mut others = BTreeSet::new();
-    for entry in entries {
-        let (Some(url), Some(resource)) = (url_of(entry), entry.get("resource")) else {
-            continue;
-        };
-        let own = written.get(url).copied();
-        let results = match own {
-            Some(own) if is_result(segments, own) => BTreeSet::from([own]),
-            _ => results_of(resource, &written),
-        };
-        let around = orders.around(own.or_else(|| results.first().copied()));
-        let named: Vec<&Segment> = around
-            .iter()
-            .filter(|place| results.is_empty() || !is_result(segments, **place))
-            .chain(&results)
+    for one in about(parsed, bundle, origins) {
+        let named: Vec<&Segment> = (one.places.iter())
             .filter_map(|place| segments.get(*place))
             .chain(operators.iter().copied())
             .collect();
         let composer = clinician_of(message, &named);
-        if is_mapped(resource) {
-            others.extend(others_than(composer.as_ref(), segments, &results));
+        if is_mapped(one.resource) {
+            for mut places in others_than(composer.as_ref(), segments, &one.results) {
+                // A report and a result of it that a mapping takes too name one place.
+                places.retain(|place| told.insert(*place));
+                if !places.is_empty() {
+                    others.insert(places);
+                }
+            }
         }
         if let Some(mut composer) = composer {
-            composer.stated &= !is_told(resource);
-            found.by_entry.insert(url.to_owned(), composer);
+            composer.stated &= !is_told(one.resource);
+            found.by_entry.insert(one.url.to_owned(), composer);
         }
     }
+    let at = |(place, repetition): &(usize, usize)| Location {
+        repetition: Some(*repetition).filter(|repetition| *repetition > 1),
+        ..parsed.location(*place).with_field(16)
+    };
     found.others = others
-        .into_iter()
-        .map(|(place, repetition)| observer_at(segments, place, repetition))
+        .iter()
+        .map(|places| places.iter().map(at).collect())
         .collect();
     found
 }
@@ -293,38 +341,33 @@ fn is_mapped(resource: &Value) -> bool {
         .is_some_and(|profiles| !profiles.is_empty())
 }
 
-/// Returns each responsible observer of `results` who is another person than
-/// `author`: the place of the OBX among `segments`, and the repetition of its
-/// OBX-16, from one.
+/// Returns the places of each responsible observer of `results` who is another
+/// person than `author`: the place of the OBX among `segments`, and the
+/// repetition of its OBX-16, from one.
 fn others_than(
     author: Option<&Composer>,
     segments: &[Segment],
     results: &BTreeSet<usize>,
-) -> Vec<(usize, usize)> {
-    let is_another = |observer: &Composer| !author.is_some_and(|author| is_same(author, observer));
-    let mut others = Vec::new();
+) -> Vec<Vec<(usize, usize)>> {
+    let mut others: Vec<(Composer, Vec<(usize, usize)>)> = Vec::new();
     for place in results {
         let Some(observers) = segments.get(*place).and_then(|result| result.field(16)) else {
             continue;
         };
         for (repetition, observer) in (1_usize..).zip(observers.repetitions()) {
-            if person(observer).as_ref().is_some_and(is_another) {
-                others.push((*place, repetition));
+            let Some(observer) = person(observer) else {
+                continue;
+            };
+            if author.is_some_and(|author| is_same(author, &observer)) {
+                continue;
+            }
+            match others.iter_mut().find(|(one, _)| is_same(one, &observer)) {
+                Some((_, places)) => places.push((*place, repetition)),
+                None => others.push((observer, vec![(*place, repetition)])),
             }
         }
     }
-    others
-}
-
-/// Returns where the `repetition` of OBX-16 of the one of `segments` at `place`
-/// stands, a first one by its field alone.
-fn observer_at(segments: &[Segment], place: usize, repetition: usize) -> Location {
-    let to_here = segments.iter().take(place.saturating_add(1));
-    let sequence = to_here.filter(|segment| segment.id() == "OBX").count();
-    Location {
-        repetition: Some(repetition).filter(|repetition| *repetition > 1),
-        ..Location::segment("OBX", sequence).with_field(16)
-    }
+    others.into_iter().map(|(_, places)| places).collect()
 }
 
 /// Whether two names are of one person: by their numbers when both have one.

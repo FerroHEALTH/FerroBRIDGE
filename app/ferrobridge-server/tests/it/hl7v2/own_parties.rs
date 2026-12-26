@@ -1,0 +1,168 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Each report of a message names the laboratory (OBX-23), the ordering facility
+//! (ORC-21) and the device (OBX-18) of its own group, and a group that names none
+//! takes none of another (#3378). Every name here is invented.
+
+use std::error::Error;
+
+use serde_json::json;
+
+use super::authors::{DANA, request, result};
+use super::reports::{compositions, filler, message, started, started_as};
+use super::{CONTROL_ID, Lane, NORTHLAB_SUBJECT, face_settings, route, segments};
+
+/// The versions that place the ORC and the OBR of a report each in their own way.
+const VERSIONS: [&str; 4] = ["2.3.1", "2.5.1", "2.8", "2.9.1"];
+
+/// An ORC whose ordering facility (ORC-21) is `facility`.
+fn ordered_at(facility: &str) -> String {
+    format!("ORC|RE{}{facility}", "|".repeat(20))
+}
+
+/// An OBX of the test `code` at the `minute` of one o'clock, measured by `device`
+/// (OBX-18) and performed by `laboratory` (OBX-23).
+fn measured((code, minute): (&str, &str), device: &str, laboratory: &str) -> String {
+    format!("{}||{device}|||||{laboratory}", result(code, minute, ""))
+}
+
+/// The face's settings, with the two ordering facilities among its routes.
+fn listing() -> Result<Lane, Box<dyn Error>> {
+    let mut lane = face_settings(true);
+    let routes = lane.source()["routes"].as_array_mut().ok_or("the routes")?;
+    for facility in ["DESK-A", "DESK-B"] {
+        routes.push(route("LAB", facility, Some(NORTHLAB_SUBJECT), &[]));
+    }
+    Ok(lane)
+}
+
+/// The reports the CDR receives of an ORU^R01 of `orders` in the HL7 `version` from
+/// the sender of `lane`, each by its filler number and what stands at each of
+/// `paths`, sorted.
+async fn named(
+    (lane, version): (Lane, &str),
+    orders: &[String],
+    paths: [&str; 2],
+) -> Result<Vec<(String, [Option<String>; 2])>, Box<dyn Error>> {
+    let (running, _) = started_as(lane).await?;
+    let ack = running.send(&message(version, orders)).await?;
+    assert_eq!(
+        vec![format!("MSA|AA|{CONTROL_ID}")],
+        segments(&ack, "MSA"),
+        "{version}: {ack}"
+    );
+    let reports = compositions(&running).await?;
+    running.stop().await?;
+    let mut found = reports
+        .iter()
+        .map(|report| {
+            let at = |path: &str| Some(report.pointer(path)?.as_str()?.to_owned());
+            let number = filler(report).ok_or("a filler number")?;
+            Ok((number.to_owned(), paths.map(at)))
+        })
+        .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+    found.sort();
+    Ok(found)
+}
+
+/// A report `number` with what [`named`] finds at its two paths.
+fn report(number: &str, found: [Option<&str>; 2]) -> (String, [Option<String>; 2]) {
+    (number.to_owned(), found.map(|one| one.map(str::to_owned)))
+}
+
+#[tokio::test]
+async fn each_report_names_its_own_laboratory_and_ordering_facility() -> Result<(), Box<dyn Error>>
+{
+    let (first, second) = ("Laboratory A^^^^^^^^^LAB-A", "Laboratory B^^^^^^^^^LAB-B");
+    let orders = [
+        ordered_at("Desk A^^^^^^^^^DESK-A"),
+        request("FILLED-1", DANA),
+        measured(("1111-1", "30000"), "", first),
+        ordered_at("Desk B^^^^^^^^^DESK-B"),
+        request("FILLED-2", DANA),
+        measured(("2222-2", "30000"), "", second),
+        ordered_at(""),
+        request("FILLED-3", DANA),
+        measured(("3333-3", "30000"), "", ""),
+        ordered_at("Desk A^^^^^^^^^DESK-A"),
+        request("FILLED-4", DANA),
+        measured(("4444-4", "20000"), "", ""),
+        measured(("4444-4", "30000"), "", second),
+    ];
+    let paths = [
+        "/context/health_care_facility/name",
+        "/feeder_audit/originating_system_audit/provider/name",
+    ];
+    for version in VERSIONS {
+        assert_eq!(
+            vec![
+                report("FILLED-1", [Some("Desk A"), Some("Laboratory A")]),
+                report("FILLED-2", [Some("Desk B"), Some("Laboratory B")]),
+                report("FILLED-3", [Some("NORTHLAB"), None]),
+                report("FILLED-4", [Some("Desk A"), None]),
+                report("FILLED-4", [Some("Desk A"), Some("Laboratory B")]),
+            ],
+            named((listing()?, version), &orders, paths).await?,
+            "{version}: none is borrowed, and each time of an order has its own laboratory"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn each_report_of_a_device_sender_names_its_own_device() -> Result<(), Box<dyn Error>> {
+    let orders = [
+        request("FILLED-1", ""),
+        measured(("1111-1", "30000"), "ANALYSER-1", ""),
+        request("FILLED-2", ""),
+        measured(("2222-2", "30000"), "ANALYSER-2", ""),
+        request("FILLED-3", ""),
+        measured(("3333-3", "30000"), "", ""),
+    ];
+    let paths = [
+        "/composer/external_ref/id/value",
+        "/feeder_audit/originating_system_audit/system_id",
+    ];
+    for version in VERSIONS {
+        let mut lane = face_settings(true);
+        lane.source()["origin"] = json!("device");
+        lane.source()["device_identifier_issuer"] = json!("urn:example:devices");
+        assert_eq!(
+            vec![
+                report("FILLED-1", [Some("ANALYSER-1"); 2]),
+                report("FILLED-2", [Some("ANALYSER-2"); 2]),
+                report("FILLED-3", [Some("LAB"); 2]),
+            ],
+            named((lane, version), &orders, paths).await?,
+            "{version}: one that names no device is of the sending application"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_ordering_facility_of_a_later_order_is_held_to_the_routes_too()
+-> Result<(), Box<dyn Error>> {
+    let (running, _) = started().await?;
+    let orders = [
+        ordered_at(""),
+        request("FILLED-1", DANA),
+        measured(("1111-1", "30000"), "", ""),
+        ordered_at("Another desk^^^^^^^^^ELSEWHERE"),
+        request("FILLED-2", DANA),
+        measured(("2222-2", "30000"), "", ""),
+    ];
+    let ack = running.send(&message("2.5.1", &orders)).await?;
+    assert_eq!(
+        vec![format!("MSA|AE|{CONTROL_ID}")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    assert!(
+        matches!(segments(&ack, "ERR").as_slice(), [one] if one.starts_with("ERR||ORC^2^21|207")),
+        "the field that names it: {ack}"
+    );
+    assert_eq!(0, running.contributions().await, "nothing is stored");
+    running.stop().await
+}

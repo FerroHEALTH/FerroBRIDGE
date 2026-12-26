@@ -19,6 +19,7 @@ use std::time::Duration;
 use ferrobridge_hl7v2::ack::{Code, Header};
 use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
 use ferrobridge_hl7v2::map::Outcome;
+use ferrobridge_hl7v2::parse::Location;
 use ferrobridge_hl7v2::parse::structure::structure_for;
 use ferrobridge_operator_api::trial::{
     Composed, Failure, Loss, Patient, Record, Step, Tried, Visit,
@@ -29,7 +30,7 @@ use serde_json::value::RawValue;
 use crate::facade::ingest::{Cause, Refused, SkipReason, Skipped, trial};
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::answer::{self, Settled};
-use crate::hl7v2::dry_run::{DryRunError, refused};
+use crate::hl7v2::dry_run::{DryRunError, places, refused};
 use crate::hl7v2::exchange::{
     Run, alone, answered, charset_of, references_of, registered, routed_by,
 };
@@ -223,8 +224,10 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
         what: what.to_owned(),
     };
     let untimed = tally.untimed.then_some(answer::UNTIMED);
-    let notes = tally.notes.iter();
+    let notes = known::answer::together(&tally.notes);
+    let several = |at: &[Location], what: &str| Some(loss(places(at)?, what));
     let others = tally.other_observers.iter();
+    let unread = several(&tally.unread_analyses, answer::UNREAD_ANALYSIS);
     [
         ("PV1[1]-19", tally.visit_unkept),
         ("OBR[1]-7", untimed),
@@ -233,8 +236,9 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     ]
     .into_iter()
     .filter_map(|(at, what)| Some(loss(at.to_owned(), what?)))
-    .chain(others.map(|at| loss(at.to_string(), answer::ANOTHER_OBSERVER)))
-    .chain(notes.map(|(at, note)| loss(at.to_string(), known::answer::text(*note))))
+    .chain(others.filter_map(|at| several(at, answer::ANOTHER_OBSERVER)))
+    .chain(unread)
+    .chain((notes.iter()).filter_map(|(at, note)| several(at, known::answer::text(*note))))
     .collect()
 }
 

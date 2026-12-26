@@ -13,6 +13,7 @@
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 
+mod again;
 mod another;
 mod apart;
 mod doctors;

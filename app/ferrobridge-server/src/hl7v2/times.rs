@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The times of a message: the zone of its sender, and a result that would
-//! be from after its own message.
+//! The times of a message: the zone of its sender, and what would be from
+//! after its own message or from before the birth of its patient.
 //!
 //! A time without an offset is in "the local time zone of the sender"
 //! (HL7 v2.4 §2.9.47), which the source names as `time_zone`. An hour the
@@ -17,14 +17,16 @@ use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::map::Outcome;
 use ferrobridge_hl7v2::map::convert::{self, ConvertError};
 use ferrobridge_hl7v2::map::zone::{LocalOffset, LocalZone, Occurrence, Zones};
-use ferrobridge_hl7v2::parse::{ErrorCode, Field, Location, Message};
+use ferrobridge_hl7v2::parse::{ErrorCode, Field, Location, Message, Segment};
 use jiff::Timestamp;
 use jiff::civil::{Date, DateTime};
 use jiff::tz::{AmbiguousOffset, Offset, TimeZone};
 
-/// The fields that say when a result was: OBX-14, the time of the
-/// observation, and OBX-19, the time of its analysis.
-const RESULT_TIMES: [usize; 2] = [14, 19];
+/// The fields that say when something was that a message tells of, so none can
+/// be from after it: OBX-14, the time of an observation, OBX-19, the time of its
+/// analysis, RXA-3, when a vaccination was given, and TXA-4, when the activity of a
+/// document was.
+const PAST: [(&str, usize); 4] = [("OBX", 14), ("OBX", 19), ("RXA", 3), ("TXA", 4)];
 
 /// The fields that say when a result was measured or its specimen taken, when a
 /// vaccination was given and when a document was made or written, by
@@ -45,6 +47,16 @@ const NO_TIME_ZONE: &str = "a time of the message names no time zone, and the so
 /// What a person has to do about a result from after its own message.
 const RESULT_AHEAD: &str = "a result is dated after the message that brings it: correct the clock of the device or the time_zone of the source, then send the message again";
 
+/// What a person has to do about a vaccination from after its own message.
+const VACCINATION_AHEAD: &str = "a vaccination is dated after the message that brings it, so nobody gave it yet: correct its date (RXA-3) or the clock of the sender, or leave the date empty when nobody knows it, then send the message again";
+
+/// What a person has to do about a document from after its own message.
+const DOCUMENT_AHEAD: &str = "the activity of a document is dated after the message that brings it: correct its date (TXA-4) or the clock of the sender, or leave the date empty when nobody knows it, then send the message again";
+
+/// What a person has to do about a vaccination from before the birth of its
+/// patient.
+const BEFORE_BIRTH: &str = "a vaccination is dated before the birth of the patient (PID-7): correct the one of the two dates that is wrong, or leave the date of the vaccination (RXA-3) empty when nobody knows it, then send the message again";
+
 /// What a person has to do about a time that is none.
 const UNREADABLE: &str = "this field says when a result was measured, its specimen taken, a vaccination given or a document made, and it holds no date or time that exists, so nothing of the message is stored: correct it at the sender, or leave it empty, then send the message again";
 
@@ -54,8 +66,11 @@ pub enum Fault {
     /// The time names no zone, and neither MSH-7 nor the source of the sender
     /// names one for it.
     NoZone(Location),
-    /// The result time lies after the message's own time.
+    /// The time of a result, a vaccination or a document lies after the message's
+    /// own time.
     Ahead(Location),
+    /// The vaccination lies before the birth of the patient.
+    BeforeBirth(Location),
     /// The time of a result, a specimen, a vaccination or a document is there and
     /// is no time.
     Unreadable(Location),
@@ -65,10 +80,15 @@ impl Fault {
     /// Returns the reason code and the reason the message enters the failures
     /// queue with.
     #[must_use]
-    pub const fn reason(&self) -> (&'static str, &'static str) {
+    pub fn reason(&self) -> (&'static str, &'static str) {
         match self {
             Self::NoZone(_) => ("time-zone-missing", NO_TIME_ZONE),
-            Self::Ahead(_) => ("result-time-after-message", RESULT_AHEAD),
+            Self::Ahead(at) => match at.segment.as_ref() {
+                "RXA" => ("vaccination-time-after-message", VACCINATION_AHEAD),
+                "TXA" => ("document-time-after-message", DOCUMENT_AHEAD),
+                _ => ("result-time-after-message", RESULT_AHEAD),
+            },
+            Self::BeforeBirth(_) => ("vaccination-before-birth", BEFORE_BIRTH),
             Self::Unreadable(_) => ("time-unreadable", UNREADABLE),
         }
     }
@@ -80,12 +100,12 @@ impl Fault {
     pub fn answer(&self) -> (Code, Vec<Error>) {
         let (code, at, error) = match self {
             Self::NoZone(at) => (Code::Reject, at, ErrorCode::Application),
-            Self::Ahead(at) => (Code::Error, at, ErrorCode::Application),
+            Self::Ahead(at) | Self::BeforeBirth(at) => (Code::Error, at, ErrorCode::Application),
             Self::Unreadable(at) => (Code::Error, at, ErrorCode::DataType),
         };
         let error = Error {
             severity: Severity::Error,
-            location: Some(at.clone()),
+            locations: vec![at.clone()],
             code: error,
             text: String::from(self.reason().1),
         };
@@ -163,19 +183,50 @@ pub fn without_zone(outcomes: &[Outcome]) -> Option<Location> {
 /// and nothing reads its time.
 #[must_use]
 pub fn unreadable(message: &Message) -> Option<Location> {
-    let holds = |id: &str| message.segments().iter().any(|segment| segment.id() == id);
-    let results = !holds("RXA") && !holds("TXA");
-    let mut counted: BTreeMap<&str, usize> = BTreeMap::new();
-    message.segments().iter().find_map(|segment| {
-        let sequence = counted.entry(segment.id()).or_default();
-        *sequence = sequence.saturating_add(1);
+    let results = holds_results(message);
+    counted(message).find_map(|(sequence, segment)| {
         let (_, position, _) = TIMED.iter().find(|(id, position, parts)| {
             let field = segment
                 .field(*position)
                 .filter(|_| *id == segment.id() && (results || *id != "OBX"));
             field.is_some_and(|field| !is_readable(field, parts))
         })?;
-        Some(Location::segment(segment.id(), *sequence).with_field(*position))
+        Some(Location::segment(segment.id(), sequence).with_field(*position))
+    })
+}
+
+/// Returns where each time of an analysis (OBX-19) is that holds something and is
+/// no time.
+///
+/// It is never the time of the measurement, so the result is stored without it.
+#[must_use]
+pub fn unread_analyses(message: &Message) -> Vec<Location> {
+    let results = holds_results(message);
+    counted(message)
+        .filter(|(_, segment)| results && segment.id() == "OBX")
+        .filter(|(_, segment)| {
+            let analysed = segment.field(19);
+            analysed.is_some_and(|field| !is_readable(field, &[1]))
+        })
+        .map(|(sequence, _)| Location::segment("OBX", sequence).with_field(19))
+        .collect()
+}
+
+/// Whether the OBX segments of `message` are results: beside a vaccination and in
+/// a document they are none.
+fn holds_results(message: &Message) -> bool {
+    let mut segments = message.segments().iter();
+    !segments.any(|segment| matches!(segment.id(), "RXA" | "TXA"))
+}
+
+/// Returns each segment of `message` with its place among those of its id, from
+/// one.
+fn counted(message: &Message) -> impl Iterator<Item = (usize, &Segment)> {
+    let mut counted: BTreeMap<&str, usize> = BTreeMap::new();
+    message.segments().iter().map(move |segment| {
+        let sequence = counted.entry(segment.id()).or_default();
+        *sequence = sequence.saturating_add(1);
+        (*sequence, segment)
     })
 }
 
@@ -250,8 +301,8 @@ pub fn recorded(message: &Message, zones: &Zones<'_>) -> Option<Timestamp> {
         .find_map(|text| instant(text, zones))
 }
 
-/// Returns where the first result time is that lies after the message's own
-/// time (MSH-7).
+/// Returns where the first of the `PAST` times is that lies after the message's
+/// own time (MSH-7).
 ///
 /// The two are compared to the coarser precision of the two, so a result of
 /// the minute the message was made in is not after it. A message without a
@@ -259,27 +310,35 @@ pub fn recorded(message: &Message, zones: &Zones<'_>) -> Option<Timestamp> {
 #[must_use]
 pub fn ahead(message: &Message, zones: &Zones<'_>) -> Option<Location> {
     let made = message.header()?.text(7)?;
-    let results = message
-        .segments()
-        .iter()
-        .filter(|segment| segment.id() == "OBX");
-    (1_usize..).zip(results).find_map(|(sequence, result)| {
-        RESULT_TIMES
-            .into_iter()
-            .find(|field| {
-                result
-                    .text(*field)
-                    .is_some_and(|time| after(time, made, zones))
-            })
-            .map(|field| Location::segment("OBX", sequence).with_field(field))
+    counted(message).find_map(|(sequence, segment)| {
+        let (_, field) = PAST.into_iter().find(|(id, field)| {
+            let time = segment.text(*field).filter(|_| *id == segment.id());
+            time.is_some_and(|time| after(time, made, zones))
+        })?;
+        Some(Location::segment(segment.id(), sequence).with_field(field))
     })
+}
+
+/// Returns where the first vaccination is that was given on a day before the
+/// birth of the patient (PID-7), as far as both name the day.
+///
+/// The hour of a birth says nothing here. A birth date that is none tells
+/// nothing.
+#[must_use]
+pub fn before_birth(message: &Message) -> Option<Location> {
+    let patient = message.segments().iter().find(|one| one.id() == "PID")?;
+    let born = patient.text(7).filter(|born| is_time(born))?;
+    counted(message)
+        .filter(|(_, segment)| segment.id() == "RXA")
+        .find(|(_, given)| given.text(3).is_some_and(|given| is_later_day(born, given)))
+        .map(|(sequence, _)| Location::segment("RXA", sequence).with_field(3))
 }
 
 /// Whether the time stamp `time` is after `made`, to the coarser precision of
 /// the two.
 fn after(time: &str, made: &str, zones: &Zones<'_>) -> bool {
     let unit = match digits(time).min(digits(made)) {
-        ..=9 => return time.get(..8) > made.get(..8),
+        ..=9 => return is_later_day(time, made),
         10 | 11 => 3600,
         12 | 13 => 60,
         _ => 1,
@@ -289,6 +348,13 @@ fn after(time: &str, made: &str, zones: &Zones<'_>) -> bool {
         (Some(time), Some(made)) => time > made,
         _ => false,
     }
+}
+
+/// Whether the time stamp `time` is of a later day than `other`, or of a later
+/// month or year when one of the two names no more.
+fn is_later_day(time: &str, other: &str) -> bool {
+    let shared = digits(time).min(digits(other)).min(8);
+    time.get(..shared) > other.get(..shared)
 }
 
 /// Returns the moment the time stamp `text` names at each precision it has, the

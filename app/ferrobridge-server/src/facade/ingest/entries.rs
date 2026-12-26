@@ -392,7 +392,7 @@ impl Ingest<'_> {
         })?;
         let inbound = if created { inbound.created() } else { inbound }
             .with_original_content(self.original_contents.get(&position).cloned())
-            .authored(self.authors.get(full_url).cloned());
+            .attributed(self.attributions.get(full_url).cloned());
         let program = match self.program_for(&inbound, full_url)? {
             Ok(program) => program,
             Err(not_mapped) => return Ok(not_mapped),

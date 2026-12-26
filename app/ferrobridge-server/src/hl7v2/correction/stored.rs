@@ -21,7 +21,7 @@ use fhir_types::codec::Value;
 
 use super::bundle::{Entry, aligned, frame, of_kind, report_of, restated, status_of_correction};
 use super::changes::{Planned, Taken, alters, left_out, planned, restates, taken};
-use super::matching::{holding, of_another_device};
+use super::matching::{gives_the_time, holding, of_another_device};
 use super::plan::{Plan, Status};
 use super::read::{Order, STATUS_ALONE, Unit, codes, orders};
 use super::recorded::{place, stored};
@@ -580,7 +580,10 @@ impl<'f> Settling<'f> {
                 || sent.iter().all(|one| one.unit.said.what != stored.what)
         });
         let apart = correction.is_none() && of_another_device(report, (said, sent))?;
-        let elsewhere = !takes
+        // A report without a time takes one, and further times of the message are of others.
+        let changed = (self.corrected.values()).any(|(update, _)| update.id == id);
+        let timed = correction.is_none() && !changed && gives_the_time(report, (said, sent))?;
+        let elsewhere = !(takes || timed)
             && (settled
                 || report.frame.is_of_another_specimen(said)
                 || report.frame.is_at_two_times(said));
