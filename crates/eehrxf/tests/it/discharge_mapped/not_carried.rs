@@ -247,7 +247,6 @@ fn a_comment_a_sent_report_leaves_out_is_named_in_the_hospital_course() {
 )]
 fn an_entry_that_says_there_is_none_is_left_out_and_named_and_the_rest_is_kept()
 -> Result<(), Box<dyn Error>> {
-    const URL: &str = "urn:uuid:5b0c3f7e-0000-4000-8000-0000000d3219";
     let mut document: Value = serde_json::from_str(&noted()?)?;
     let entries = document["entry"].as_array_mut().ok_or("the entries")?;
     let real = entries
@@ -255,10 +254,16 @@ fn an_entry_that_says_there_is_none_is_left_out_and_named_and_the_rest_is_kept()
         .find(|entry| entry["resource"]["resourceType"] == "Condition")
         .cloned()
         .ok_or("the Condition")?;
+    // It stands beside the diagnosis, so its reference to the patient resolves as that one does.
+    let (base, _) = real["fullUrl"]
+        .as_str()
+        .and_then(|url| url.rsplit_once('/'))
+        .ok_or("the address of the Condition")?;
+    let url = format!("{base}/none-known");
     let mut none = real.clone();
-    none["fullUrl"] = URL.into();
+    none["fullUrl"] = url.clone().into();
+    none["resource"]["id"] = "none-known".into();
     if let Some(resource) = none["resource"].as_object_mut() {
-        resource.remove("id");
         resource.remove("text");
     }
     none["resource"]["code"] = serde_json::json!({"coding": [{
@@ -278,7 +283,7 @@ fn an_entry_that_says_there_is_none_is_left_out_and_named_and_the_rest_is_kept()
         .find(|named| !named.is_empty())
         .ok_or("the section with the diagnosis")?;
     // The statement stands first, so the diagnosis after it keeps its place.
-    named.insert(0, serde_json::json!({ "reference": URL }));
+    named.insert(0, serde_json::json!({ "reference": url }));
     let text = serde_json::to_string(&document)?;
     let composition = received(&text)?;
     assert!(
