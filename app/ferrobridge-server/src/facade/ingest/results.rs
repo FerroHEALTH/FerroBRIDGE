@@ -10,7 +10,7 @@
 //! did not, so it holds for a cause nobody thought of. No specification
 //! governs it: our own design.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fhir_types::codec::Value;
 use fhirconnect::engine::arrival::Arrival;
@@ -44,18 +44,21 @@ struct Held<'m> {
 /// Checks that every result of the message `entries` is in the compositions of
 /// `mapped`; a Bundle that is no message has no sender to acknowledge.
 ///
+/// The entries at the places `settled` names are left out: the record holds
+/// them already.
+///
 /// # Errors
 ///
 /// Returns a `422` with an issue for each result that is not.
 pub(super) fn kept(
     provenance: &Provenance,
-    entries: &[Value],
+    (entries, settled): (&[Value], &BTreeSet<usize>),
     mapped: &[Mapped],
 ) -> Result<(), Refused> {
     if !matches!(*provenance, Provenance::Message { .. }) {
         return Ok(());
     }
-    let lost = lost(entries, mapped);
+    let lost = lost((entries, settled), mapped);
     if lost.is_empty() {
         return Ok(());
     }
@@ -64,21 +67,26 @@ pub(super) fn kept(
 
 /// Returns an issue for each result of `entries` that is in none of the
 /// compositions of `mapped`, or whose value is not.
-fn lost(entries: &[Value], mapped: &[Mapped]) -> Vec<Issue> {
+fn lost((entries, settled): (&[Value], &BTreeSet<usize>), mapped: &[Mapped]) -> Vec<Issue> {
     let held = held(mapped);
     entries
         .iter()
-        .filter_map(|entry| Some((entry.get("fullUrl")?.as_str()?, entry.get("resource")?)))
-        .filter(|(_, resource)| {
+        .enumerate()
+        .filter_map(|(place, entry)| {
+            let resource = entry.get("resource")?;
+            Some((place, entry.get("fullUrl")?.as_str()?, resource))
+        })
+        .filter(|(_, _, resource)| {
             resource.get("resourceType").and_then(Value::as_str) == Some(RESULT)
         })
         .zip(1_usize..)
-        .filter(|((full_url, resource), _)| {
-            !held
-                .get(full_url)
-                .is_some_and(|held| whole(resource, held))
+        .filter(|((place, full_url, resource), _)| {
+            !settled.contains(place)
+                && !held
+                    .get(full_url)
+                    .is_some_and(|held| whole(resource, held))
         })
-        .map(|((full_url, _), number)| {
+        .map(|((_, full_url, _), number)| {
             Issue::error(IssueType::Processing)
                 .diagnosing(format!(
                     "result {number} of the message does not reach the record through the mapping, so nothing of the message is stored"
