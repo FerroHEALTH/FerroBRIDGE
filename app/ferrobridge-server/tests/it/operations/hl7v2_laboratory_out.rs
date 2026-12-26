@@ -96,3 +96,424 @@ fn a_missing_result_comes_back_with_its_reason() -> Result<(), Box<dyn Error>> {
     );
     Ok(())
 }
+
+/// One kind of value a result can have: its name, what the result holds, and
+/// what a reader finds at each pointer.
+type Kind = (&'static str, Value, Vec<(&'static str, Value)>);
+
+/// Every kind of value a result of the set can have.
+fn kinds() -> Vec<Kind> {
+    let mut bounded = quantity(5.0, "mg/L");
+    bounded["comparator"] = json!("<");
+    let ratio = |numerator: Value| json!({"valueRatio": {"numerator": numerator, "denominator": {"value": 128}}});
+    let positive = json!({"coding": [{"system": "http://snomed.info/sct", "code": "10828004",
+        "display": "Positive"}]});
+    vec![
+        (
+            "a number",
+            json!({"valueQuantity": quantity(5.4, "mmol/L")}),
+            vec![
+                ("/valueQuantity/value", json!(5.4)),
+                ("/valueQuantity/unit", json!("mmol/L")),
+            ],
+        ),
+        (
+            "a bound",
+            json!({"valueQuantity": bounded}),
+            vec![
+                ("/valueQuantity/value", json!(5.0)),
+                ("/valueQuantity/comparator", json!("<")),
+            ],
+        ),
+        (
+            "a text",
+            json!({"valueString": "No growth"}),
+            vec![("/valueString", json!("No growth"))],
+        ),
+        (
+            "a code",
+            json!({"valueCodeableConcept": positive}),
+            vec![
+                ("/valueCodeableConcept/coding/0/code", json!("10828004")),
+                (
+                    "/valueCodeableConcept/coding/0/system",
+                    json!("http://snomed.info/sct"),
+                ),
+            ],
+        ),
+        (
+            "a titre",
+            ratio(json!({"value": 1})),
+            vec![
+                ("/valueRatio/numerator/value", json!(1.0)),
+                ("/valueRatio/denominator/value", json!(128.0)),
+            ],
+        ),
+        (
+            "a titre below a bound",
+            ratio(json!({"value": 1, "comparator": "<"})),
+            vec![
+                ("/valueRatio/numerator/value", json!(1.0)),
+                ("/valueRatio/numerator/comparator", json!("<")),
+                ("/valueRatio/denominator/value", json!(128.0)),
+            ],
+        ),
+        (
+            "a range",
+            json!({"valueRange": {"low": quantity(2.0, "mmol/L"), "high": quantity(4.0, "mmol/L")}}),
+            vec![
+                ("/valueRange/low/value", json!(2.0)),
+                ("/valueRange/high/value", json!(4.0)),
+            ],
+        ),
+        (
+            "a moment",
+            json!({"valueDateTime": "2026-09-29T07:00:00+02:00"}),
+            vec![("/valueDateTime", json!("2026-09-29T07:00:00+02:00"))],
+        ),
+        (
+            "a time of the day",
+            json!({"valueTime": "07:30:00"}),
+            vec![("/valueTime", json!("07:30:00"))],
+        ),
+        (
+            "an absent value",
+            json!({"dataAbsentReason": {"coding": [{"code": "error",
+                "system": "http://terminology.hl7.org/CodeSystem/data-absent-reason"}]}}),
+            vec![("/dataAbsentReason/coding/0/code", json!("error"))],
+        ),
+    ]
+}
+
+/// What `found` holds otherwise than `wanted`, a number compared as a number.
+fn differs(found: &Value, wanted: &[(&'static str, Value)]) -> Vec<String> {
+    wanted
+        .iter()
+        .filter(|(path, value)| {
+            let held = found.pointer(path);
+            let same = match value.as_f64() {
+                Some(number) => held.and_then(Value::as_f64) == Some(number),
+                None => held == Some(value),
+            };
+            !same
+        })
+        .map(|(path, value)| format!("{path} is not {value}: {found}"))
+        .collect()
+}
+
+#[test]
+fn every_kind_of_value_comes_back_with_its_time_and_category() {
+    // R4 Observation: a client that reads one result on its own sees when it was measured and that
+    // it is a laboratory result.
+    let own = [
+        ("/effectiveDateTime", json!("2026-09-30T08:15:00+02:00")),
+        ("/category/0/coding/0/code", json!("laboratory")),
+        (
+            "/category/0/coding/0/system",
+            json!("http://terminology.hl7.org/CodeSystem/observation-category"),
+        ),
+        ("/code/coding/0/code", json!("2339-0")),
+        ("/status", json!("final")),
+    ];
+    let mut wrong = Vec::new();
+    for (kind, sent, wanted) in kinds() {
+        match read_back(&[result("2339-0", "Synthetic", sent)]).as_deref() {
+            Ok([one]) => wrong.extend(
+                differs(one, &wanted)
+                    .into_iter()
+                    .chain(differs(one, &own))
+                    .map(|what| format!("{kind}: {what}")),
+            ),
+            Ok(several) => wrong.push(format!("{kind}: {} results, not one", several.len())),
+            Err(refused) => wrong.push(format!("{kind}: {refused}")),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_titre_stands_in_its_report_beside_the_other_results() -> Result<(), Box<dyn Error>> {
+    let results: Vec<Value> = kinds()
+        .into_iter()
+        .map(|(kind, sent, _)| result("", kind, sent))
+        .collect();
+    let read = read_back(&results)?;
+    let names: Vec<&str> = read
+        .iter()
+        .filter_map(|one| one["code"]["text"].as_str())
+        .collect();
+    let sent: Vec<&str> = kinds().iter().map(|(kind, _, _)| *kind).collect();
+    assert_eq!(sent, names, "every result of the report comes back");
+    Ok(())
+}
+
+// NOTE: openEHR RM data_types §DV_QUANTIFIED: magnitude_status is one of "=", "<", ">", "<=", ">=" and
+// "~", and R4 quantity-comparator has the middle four alone.
+#[test]
+fn a_ratio_of_another_application_keeps_what_its_status_says() -> Result<(), Box<dyn Error>> {
+    let titre = json!({"valueRatio": {"numerator": {"value": 1}, "denominator": {"value": 128}}});
+    let composition = stored(&bundle(&[result("", "Titre", titre)], json!({}), &[]))?;
+    let held = |status: &str| -> Result<Value, Box<dyn Error>> {
+        let text = composition.to_string();
+        let marked = text.replace(
+            "\"_type\":\"DV_PROPORTION\"",
+            &format!("\"_type\":\"DV_PROPORTION\",\"magnitude_status\":\"{status}\""),
+        );
+        assert_ne!(text, marked, "the composition holds the ratio");
+        let read = observations_of(&serde_json::from_str(&marked)?)?;
+        read.first()
+            .cloned()
+            .ok_or_else(|| "the result comes back".into())
+    };
+    let exact = held("=")?;
+    assert_eq!(
+        Vec::<String>::new(),
+        differs(
+            &exact,
+            &[
+                ("/valueRatio/numerator/value", json!(1.0)),
+                ("/valueRatio/denominator/value", json!(128.0)),
+            ]
+        )
+    );
+    assert!(
+        exact.pointer("/valueRatio/numerator/comparator").is_none(),
+        "R4 has no comparator for a plain value: {exact}"
+    );
+    let several = observations_of(&serde_json::from_str(
+        &stored(&bundle(
+            &[result(
+                "",
+                "Titres",
+                json!({"component": [
+                    {"code": {"text": "Titres"}, "valueQuantity": quantity(5.1, "mmol/L")},
+                    {"code": {"text": "Titres"}, "valueRatio":
+                        {"numerator": {"value": 1}, "denominator": {"value": 128}}}]}),
+            )],
+            json!({}),
+            &[],
+        ))?
+        .to_string()
+        .replace(
+            "\"_type\":\"DV_PROPORTION\"",
+            "\"_type\":\"DV_PROPORTION\",\"magnitude_status\":\"~\"",
+        ),
+    )?)?;
+    let one = several.first().ok_or("the result comes back")?;
+    assert_eq!(
+        Vec::<String>::new(),
+        differs(
+            one,
+            &[
+                (
+                    "/component/1/dataAbsentReason/coding/0/code",
+                    json!("unsupported")
+                ),
+                ("/component/0/valueQuantity/value", json!(5.1)),
+            ]
+        )
+    );
+    assert!(one.pointer("/component/1/valueRatio").is_none(), "{one}");
+    assert!(
+        one.pointer("/component/0/dataAbsentReason").is_none(),
+        "the exact value beside it is not missing: {one}"
+    );
+    let approximate = held("~")?;
+    assert!(
+        approximate.get("valueRatio").is_none(),
+        "an approximate titre is never an exact one: {approximate}"
+    );
+    assert_eq!(
+        Vec::<String>::new(),
+        differs(
+            &approximate,
+            &[("/dataAbsentReason/coding/0/code", json!("unsupported"))]
+        )
+    );
+    Ok(())
+}
+
+/// A range the face reads from OBX-7: its words, and its limit in mmol/L where
+/// it is a number, marked where the limit is outside the range.
+fn range(words: &str, limit: Option<(&str, f64, bool)>) -> Value {
+    let mut range = json!({"text": words});
+    if let Some((side, number, included)) = limit {
+        range[side] = quantity(number, "mmol/L");
+        if !included {
+            range["extension"] = json!([{
+                "url": "https://ferrobridge.eu/fhir/StructureDefinition/limit-included",
+                "valueBoolean": false}]);
+        }
+    }
+    range
+}
+
+#[test]
+fn a_range_in_words_comes_back_as_the_range_and_never_as_the_comment() -> Result<(), Box<dyn Error>>
+{
+    let remark = "Sample slightly haemolytic";
+    let number = |range: Value| {
+        json!({"valueQuantity": quantity(5.0, "mmol/L"), "referenceRange": [range],
+            "note": [{"text": remark}]})
+    };
+    let mut wrong = Vec::new();
+    for (sent, words, limit) in [
+        (
+            number(range("<5.0", Some(("high", 5.0, false)))),
+            "<5.0",
+            Some(("high", 5.0)),
+        ),
+        (
+            number(range("<=5.0", Some(("high", 5.0, true)))),
+            "<=5.0",
+            Some(("high", 5.0)),
+        ),
+        (
+            number(range(">60", Some(("low", 60.0, false)))),
+            ">60",
+            Some(("low", 60.0)),
+        ),
+        (number(range("see report", None)), "see report", None),
+        (
+            json!({"valueString": "4.85", "referenceRange": [range("3.5-5.0", None)],
+                "note": [{"text": remark}]}),
+            "3.5-5.0",
+            None,
+        ),
+        (
+            json!({"valueRatio": {"numerator": {"value": 1}, "denominator": {"value": 128}},
+                "referenceRange": [range("<1:80", None)], "note": [{"text": remark}]}),
+            "<1:80",
+            None,
+        ),
+        (
+            json!({"dataAbsentReason": {"coding": [{"code": "error",
+                "system": "http://terminology.hl7.org/CodeSystem/data-absent-reason"}]},
+                "referenceRange": [range("see report", None)], "note": [{"text": remark}]}),
+            "see report",
+            None,
+        ),
+    ] {
+        let read = read_back(&[result("2339-0", "Synthetic", sent)])?;
+        let one = read.first().ok_or("the result comes back")?;
+        let mut wanted = vec![
+            ("/referenceRange/0/text", json!(words)),
+            ("/note/0/text", json!(remark)),
+        ];
+        match limit {
+            Some(("high", number)) => wanted.push(("/referenceRange/0/high/value", json!(number))),
+            Some((_, number)) => wanted.push(("/referenceRange/0/low/value", json!(number))),
+            None => {}
+        }
+        wrong.extend(differs(one, &wanted));
+        for (element, count) in [("referenceRange", 1), ("note", 1)] {
+            if one[element].as_array().map(Vec::len) != Some(count) {
+                wrong.push(format!("{words}: not one {element}: {one}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+#[test]
+fn several_answers_come_back_as_the_components_they_were() -> Result<(), Box<dyn Error>> {
+    let answer = |value: Value| {
+        let mut component = json!({"code": {"coding": [{"system": "http://loinc.org",
+            "code": "2339-0", "display": "Synthetic"}]}});
+        if let (Some(component), Value::Object(value)) = (component.as_object_mut(), value) {
+            component.extend(value);
+        }
+        component
+    };
+    let coded = |code: &str| {
+        answer(
+            json!({"valueCodeableConcept": {"coding": [{"system": "http://snomed.info/sct",
+            "code": code, "display": "Synthetic answer"}]}}),
+        )
+    };
+    let number = |value: f64| answer(json!({"valueQuantity": quantity(value, "mmol/L")}));
+    let absent = answer(json!({"dataAbsentReason": {"coding": [{"code": "error",
+        "system": "http://terminology.hl7.org/CodeSystem/data-absent-reason"}]}}));
+    let mut wrong = Vec::new();
+    for (name, answers, wanted) in [
+        (
+            "two codes",
+            vec![coded("1111111"), coded("2222222")],
+            vec![
+                (
+                    "/component/0/valueCodeableConcept/coding/0/code",
+                    json!("1111111"),
+                ),
+                (
+                    "/component/1/valueCodeableConcept/coding/0/code",
+                    json!("2222222"),
+                ),
+                ("/component/0/code/coding/0/code", json!("2339-0")),
+                ("/component/1/code/coding/0/code", json!("2339-0")),
+            ],
+        ),
+        (
+            "two numbers",
+            vec![number(5.1), number(5.3)],
+            vec![
+                ("/component/0/valueQuantity/value", json!(5.1)),
+                ("/component/0/valueQuantity/unit", json!("mmol/L")),
+                ("/component/1/valueQuantity/value", json!(5.3)),
+            ],
+        ),
+        (
+            "one of two absent",
+            vec![number(5.1), absent],
+            vec![
+                ("/component/0/valueQuantity/value", json!(5.1)),
+                (
+                    "/component/1/dataAbsentReason/coding/0/code",
+                    json!("error"),
+                ),
+            ],
+        ),
+        (
+            "a number beside a ratio",
+            vec![
+                number(5.1),
+                answer(json!({"valueRatio":
+                    {"numerator": {"value": 1}, "denominator": {"value": 128}}})),
+                number(5.3),
+            ],
+            vec![
+                ("/component/0/valueQuantity/value", json!(5.1)),
+                ("/component/1/valueRatio/denominator/value", json!(128.0)),
+                ("/component/2/valueQuantity/value", json!(5.3)),
+            ],
+        ),
+        (
+            "one alone",
+            vec![number(5.1)],
+            vec![("/component/0/valueQuantity/value", json!(5.1))],
+        ),
+    ] {
+        let count = answers.len();
+        let sent = json!({"component": answers, "referenceRange": [{"text": "see report"}]});
+        let read = read_back(&[result("2339-0", "Synthetic", sent)])?;
+        let one = read.first().ok_or("the result comes back")?;
+        wrong.extend(
+            differs(one, &wanted)
+                .into_iter()
+                .chain(differs(
+                    one,
+                    &[("/referenceRange/0/text", json!("see report"))],
+                ))
+                .map(|what| format!("{name}: {what}")),
+        );
+        if one["component"].as_array().map(Vec::len) != Some(count)
+            || one
+                .as_object()
+                .is_some_and(|one| one.keys().any(|key| key.starts_with("value")))
+        {
+            wrong.push(format!("{name}: not {count} components alone: {one}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}

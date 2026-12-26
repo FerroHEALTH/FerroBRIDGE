@@ -9,16 +9,24 @@
 //! a text also gives `low` and `high`, in the unit of the result. Any other text
 //! stays a text: no bound is guessed. No specification governs reading it: our
 //! own design.
+//!
+//! R4 counts both ends of a `Range` in, so a range such as "<5.0" says with an
+//! extension that its limit is not included (`LIMIT_INCLUDED`).
 
 use std::collections::BTreeMap;
 
 use fhir_types::codec::{Number, Value};
 
+/// The extension that says whether the one limit of a `referenceRange` is in the
+/// range, `false` for "<5.0". Our own, for R4 `Range` has no place for it.
+const LIMIT_INCLUDED: &str = "https://ferrobridge.eu/fhir/StructureDefinition/limit-included";
+
 /// The parts of a result's quantity that its bounds share.
 const UNIT: [&str; 3] = ["unit", "system", "code"];
 
 /// Writes `low` and `high` into every range of the `Observation` `document`, and
-/// of its components, that has a numeric result and is written as numbers.
+/// of its components, that has a numeric result and is written as numbers, and
+/// says a range that all components share once, on the `Observation`.
 ///
 /// Returns how many ranges beside a numeric result stay a text alone.
 pub(super) fn bounds(document: &mut Value) -> usize {
@@ -33,7 +41,41 @@ pub(super) fn bounds(document: &mut Value) -> usize {
             }
         }
     }
+    say_once(observation);
     kept
+}
+
+/// Moves the range every component of `observation` repeats to the
+/// `Observation` itself.
+///
+// NOTE: the guide writes the one OBX-7 beside each value of a repeated OBX-5, and R4 has
+// Observation.referenceRange for "how to interpret the value" of the result as a whole.
+fn say_once(observation: &mut BTreeMap<String, Value>) {
+    if observation.contains_key("referenceRange") {
+        return;
+    }
+    let Some(Value::Array(components)) = observation.get_mut("component") else {
+        return;
+    };
+    let range = |component: &Value| match component {
+        Value::Object(component) => component.get("referenceRange").cloned(),
+        _ => None,
+    };
+    let Some(shared) = components.first().and_then(range) else {
+        return;
+    };
+    if components
+        .iter()
+        .any(|component| range(component).as_ref() != Some(&shared))
+    {
+        return;
+    }
+    for component in components {
+        if let Value::Object(component) = component {
+            component.remove("referenceRange");
+        }
+    }
+    observation.insert(String::from("referenceRange"), shared);
 }
 
 /// Reads the ranges of `element`, and returns how many stay a text alone.
@@ -59,7 +101,12 @@ fn read(element: &mut BTreeMap<String, Value>) -> usize {
         if range.contains_key("low") || range.contains_key("high") {
             continue;
         }
-        let Some((low, high)) = limits(text) else {
+        let Some(Limits {
+            low,
+            high,
+            excluded,
+        }) = limits(text)
+        else {
             kept = kept.saturating_add(1);
             continue;
         };
@@ -70,27 +117,58 @@ fn read(element: &mut BTreeMap<String, Value>) -> usize {
                 range.insert(String::from(name), Value::Object(bound));
             }
         }
+        if excluded {
+            range.insert(
+                String::from("extension"),
+                Value::Array(vec![Value::Object(BTreeMap::from([
+                    (
+                        String::from("url"),
+                        Value::String(String::from(LIMIT_INCLUDED)),
+                    ),
+                    (String::from("valueBoolean"), Value::Bool(false)),
+                ]))]),
+            );
+        }
     }
     kept
 }
 
-/// Returns the lower and the upper limit `text` writes, `None` for a text in
-/// none of the forms of HL7 v2.5.1 §7.4.2.7.
-fn limits(text: &str) -> Option<(Option<Number>, Option<Number>)> {
+/// The limits a range writes.
+struct Limits {
+    /// The lower one.
+    low: Option<Number>,
+    /// The upper one.
+    high: Option<Number>,
+    /// Whether the one limit of the range is itself outside it.
+    excluded: bool,
+}
+
+/// Returns the limits `text` writes, `None` for a text in none of the forms of
+/// HL7 v2.5.1 §7.4.2.7.
+fn limits(text: &str) -> Option<Limits> {
     let text = text.trim();
     for (sign, upper) in [("<=", true), (">=", false), ("<", true), (">", false)] {
         if let Some(rest) = text.strip_prefix(sign) {
             let limit = whole(rest)?;
-            return Some(if upper {
+            let (low, high) = if upper {
                 (None, Some(limit))
             } else {
                 (Some(limit), None)
+            };
+            return Some(Limits {
+                low,
+                high,
+                excluded: !sign.ends_with('='),
             });
         }
     }
     let (low, rest) = number(text)?;
     let high = whole(rest.trim_start().strip_prefix('-')?)?;
-    ordered(&low, &high).then_some((Some(low), Some(high)))
+    ordered(&low, &high).then_some(Limits {
+        low: Some(low),
+        high: Some(high),
+        excluded: false,
+    })
 }
 
 /// Returns the number `text` is, with nothing but spaces around it.
@@ -127,12 +205,14 @@ mod tests {
 
     use super::{bounds, limits};
 
-    /// The limits of `text` as they are written.
-    fn written(text: &str) -> Option<(Option<String>, Option<String>)> {
-        let (low, high) = limits(text)?;
+    /// The limits of `text` as they are written, and whether the one limit is
+    /// outside the range.
+    fn written(text: &str) -> Option<(Option<String>, Option<String>, bool)> {
+        let limits = limits(text)?;
         Some((
-            low.map(|low| low.to_string()),
-            high.map(|high| high.to_string()),
+            limits.low.map(|low| low.to_string()),
+            limits.high.map(|high| high.to_string()),
+            limits.excluded,
         ))
     }
 
@@ -147,23 +227,23 @@ mod tests {
             ("-2 - 2", "-2", "2"),
             ("5-5", "5", "5"),
         ] {
-            let both = Some((Some(low.to_owned()), Some(high.to_owned())));
+            let both = Some((Some(low.to_owned()), Some(high.to_owned()), false));
             assert_eq!(both, written(text), "{text}");
         }
     }
 
     #[test]
     fn a_range_of_one_limit_has_that_limit_alone() {
-        for text in ["<5.0", "< 5.0", "<=5.0"] {
+        for (text, excluded) in [("<5.0", true), ("< 5.0", true), ("<=5.0", false)] {
             assert_eq!(
-                Some((None, Some(String::from("5.0")))),
+                Some((None, Some(String::from("5.0")), excluded)),
                 written(text),
                 "{text}"
             );
         }
-        for text in [">60", "> 60", ">=60"] {
+        for (text, excluded) in [(">60", true), ("> 60", true), (">=60", false)] {
             assert_eq!(
-                Some((Some(String::from("60")), None)),
+                Some((Some(String::from("60")), None, excluded)),
                 written(text),
                 "{text}"
             );
@@ -206,7 +286,9 @@ mod tests {
         assert_eq!(1, bounds(&mut result), "one range stays a text");
         assert_eq!(
             concat!(
-                r#"{"component":[{"referenceRange":[{"low":{"value":0.5},"text":">0.5"}],"#,
+                r#"{"component":[{"referenceRange":[{"extension":[{"url":"#,
+                r#""https://ferrobridge.eu/fhir/StructureDefinition/limit-included","#,
+                r#""valueBoolean":false}],"low":{"value":0.5},"text":">0.5"}],"#,
                 r#""valueQuantity":{"value":1}}],"#,
                 r#""referenceRange":[{"high":{"code":"mmol/L","unit":"mmol/L","value":5.6},"#,
                 r#""low":{"code":"mmol/L","unit":"mmol/L","value":3.5},"text":"3.5-5.6"},"#,
@@ -215,6 +297,29 @@ mod tests {
             ),
             serde_json::to_string(&result).expect("JSON")
         );
+    }
+
+    #[test]
+    fn a_range_every_answer_shares_is_said_once() {
+        let answers = |first: &str, second: &str| {
+            format!(
+                r#"{{"component":[{{"referenceRange":[{{"text":"{first}"}}],"valueString":"a"}},{{"referenceRange":[{{"text":"{second}"}}],"valueString":"b"}}],"resourceType":"Observation"}}"#
+            )
+        };
+        let mut shared: Value =
+            serde_json::from_str(&answers("negative", "negative")).expect("JSON");
+        bounds(&mut shared);
+        assert_eq!(
+            concat!(
+                r#"{"component":[{"valueString":"a"},{"valueString":"b"}],"#,
+                r#""referenceRange":[{"text":"negative"}],"resourceType":"Observation"}"#
+            ),
+            serde_json::to_string(&shared).expect("JSON")
+        );
+        let own = answers("negative", "see report");
+        let mut apart: Value = serde_json::from_str(&own).expect("JSON");
+        bounds(&mut apart);
+        assert_eq!(own, serde_json::to_string(&apart).expect("JSON"));
     }
 
     #[test]
