@@ -6,12 +6,14 @@
 
 use std::collections::BTreeMap;
 
-use ferrobridge_hl7v2::parse::Location;
+use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 
 use crate::facade::ingest::Ingested;
+use crate::facade::ingest::arrived::Arrived;
+use crate::facade::ingest::trial::Trial;
 use crate::hl7v2::known::open::Open;
-use crate::hl7v2::{collection, correction, known};
+use crate::hl7v2::{collection, correction, known, untold};
 
 /// What one settled message produced, for the log.
 #[derive(Debug, Default)]
@@ -53,6 +55,10 @@ pub struct Tally {
     pub notes: Vec<(Location, known::Note)>,
     /// What of the message a person has to look at.
     pub open: Vec<Open>,
+    /// What the answer needs to tell what of the message is not in the record.
+    pub about: untold::About,
+    /// What of the message is not in the record.
+    pub untold: Vec<untold::Aside>,
 }
 
 impl Tally {
@@ -69,6 +75,9 @@ impl Tally {
         self.left_out = correction::answer::left_out(results.left_out());
         self.again = results.again().to_vec();
         self.untimed = collection::is_untimed(&results.stated(bundle));
+        let beside = self.beside.iter().map(|(_, at)| at);
+        let told = beside.map(|at| (at.segment.to_string(), at.sequence));
+        self.about.told.extend(told);
         self.beside.retain(|(rxa, _)| !known.unkept().contains(rxa));
         self.notes = known.notes().to_vec();
         self.open = known.open().to_vec();
@@ -85,5 +94,28 @@ impl Tally {
         {
             self.visit_unkept = None;
         }
+    }
+
+    /// Notes what a delivery of `message` would leave out, as its trial `found`.
+    pub(in crate::hl7v2) fn tried(&mut self, message: &Message, found: &Trial) {
+        let mut entries = found.entries.iter();
+        if entries.any(|entry| entry.resource_type == "Encounter") {
+            self.visit_unkept = None;
+        }
+        if !found.repeated {
+            self.compare(message, &found.arrived);
+        }
+    }
+
+    /// Notes what `message` says that the compositions do not hold, as `arrived`
+    /// says of them.
+    pub(in crate::hl7v2) fn compare(&mut self, message: &Message, arrived: &Arrived) {
+        if self.visit_unkept.is_some() {
+            self.about.visit = untold::Visit::Answered;
+        }
+        if self.specimen_unkept.is_some() {
+            self.about.told.insert((String::from("SPM"), 1));
+        }
+        self.untold = untold::untold(message, &self.about, arrived);
     }
 }

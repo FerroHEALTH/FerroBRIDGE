@@ -301,6 +301,7 @@ impl Ingest<'_> {
             ehr_id,
             commit: Commit::AlreadyConsumed,
             entries: outcomes(partition, placed),
+            arrived: None,
         })
     }
 
@@ -329,6 +330,7 @@ impl Ingest<'_> {
             ehr_id,
             commit: Commit::AlreadyConsumed,
             entries: outcomes(partition, placed),
+            arrived: None,
         })
     }
 

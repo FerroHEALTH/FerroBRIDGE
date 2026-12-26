@@ -189,13 +189,7 @@ impl Face {
         if let Err(settled) = registered_since {
             return Ok(Some(settled));
         }
-        if found
-            .entries
-            .iter()
-            .any(|entry| entry.resource_type == "Encounter")
-        {
-            tally.visit_unkept = None;
-        }
+        tally.tried(message, &found);
         let Some(refused) = found.refused else {
             return Ok(None);
         };
@@ -229,6 +223,7 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     let others = tally.other_observers.iter();
     let laboratories = tally.other_laboratories.iter();
     let again = tally.again.iter();
+    let untold = tally.untold.iter();
     let unread = several(&tally.unread_analyses, answer::UNREAD_ANALYSIS);
     [
         ("PV1[1]-19", tally.visit_unkept),
@@ -242,6 +237,7 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     .chain(laboratories.filter_map(|at| several(at, answer::ANOTHER_LABORATORY)))
     .chain(again.filter_map(|(at, why)| several(at, why)))
     .chain(unread)
+    .chain(untold.filter_map(|(at, why)| several(at, why)))
     .chain((notes.iter()).filter_map(|(at, note)| several(at, known::answer::text(*note))))
     .collect()
 }

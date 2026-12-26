@@ -135,11 +135,12 @@ async fn replaced(observer: &str) -> Result<(), Box<dyn Error>> {
     assert_eq!(
         Some("NORTHLAB"),
         place["name"].as_str(),
-        "the message names its place of care: {place}"
+        "a first message is stored under its sender: {place}"
     );
     assert_eq!(
-        place, report["context"]["health_care_facility"],
-        "the place of care is the one the message names"
+        Some("Invented Place"),
+        report["context"]["health_care_facility"]["name"].as_str(),
+        "the message names its sender alone (MSH-4), so the stated place of care stays: {report}"
     );
     assert!(
         report.to_string().contains("Invented Witness"),
