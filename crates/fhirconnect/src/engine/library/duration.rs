@@ -208,7 +208,10 @@ mod tests {
             assert_eq!(unit.ucum(), ucum);
             let duration = to_iso(CODE, "8", unit).expect("a whole amount renders");
             assert_eq!(duration.value, iso);
-            assert_eq!(from_iso(CODE, &duration), Ok((String::from("8"), unit)));
+            assert_eq!(
+                from_iso(CODE, &duration).expect("the duration reads"),
+                (String::from("8"), unit)
+            );
         }
     }
 
@@ -217,8 +220,8 @@ mod tests {
         let seconds = to_iso(CODE, "1.5", TimeUnit::Second).expect("seconds keep a fraction");
         assert_eq!(seconds.value, "PT1.5S");
         assert_eq!(
-            from_iso(CODE, &seconds),
-            Ok((String::from("1.5"), TimeUnit::Second))
+            from_iso(CODE, &seconds).expect("the duration reads"),
+            (String::from("1.5"), TimeUnit::Second)
         );
         assert!(to_iso(CODE, "1.5", TimeUnit::Hour).is_err());
     }
@@ -235,8 +238,8 @@ mod tests {
         let mut duration = to_iso(CODE, "1", TimeUnit::Hour).expect("a duration builds");
         duration.value = String::from("PT1H30M");
         assert_eq!(
-            from_iso(CODE, &duration),
-            Ok((String::from("90"), TimeUnit::Minute))
+            from_iso(CODE, &duration).expect("the duration reads"),
+            (String::from("90"), TimeUnit::Minute)
         );
     }
 

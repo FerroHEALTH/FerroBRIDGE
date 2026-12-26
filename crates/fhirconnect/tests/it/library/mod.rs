@@ -147,11 +147,9 @@ fn a_function_the_library_does_not_hold_is_refused_by_name() {
     let error = Library
         .to_fhir("toDaily", &Ports::new())
         .expect_err("the library holds no `toDaily`");
-    assert_eq!(
-        error,
-        MappingCodeError::Unknown {
-            code: String::from("toDaily")
-        }
+    assert!(
+        matches!(error, MappingCodeError::Unknown { ref code } if code == "toDaily"),
+        "{error:?}"
     );
 }
 

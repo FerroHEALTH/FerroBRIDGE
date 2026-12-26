@@ -191,13 +191,13 @@ fn two_values_at_a_port_that_holds_one_are_refused() -> Result<(), Box<dyn Error
     let Err(EngineError::MappingCode { source, .. }) = refused else {
         return Err(format!("the run was not refused: {refused:?}").into());
     };
-    assert_eq!(
-        *source,
-        MappingCodeError::RepeatedPort {
-            code: String::from("timingToDaily"),
-            port: String::from("items[at0003]"),
-            count: 2
-        }
+    assert!(
+        matches!(
+            *source,
+            MappingCodeError::RepeatedPort { ref code, ref port, count: 2 }
+                if code == "timingToDaily" && port == "items[at0003]"
+        ),
+        "{source:?}"
     );
     Ok(())
 }
