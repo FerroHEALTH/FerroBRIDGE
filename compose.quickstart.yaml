@@ -192,7 +192,7 @@ services:
 
   ferroterm:
     <<: *hardened
-    image: ghcr.io/ferrohealth/ferroterm:0.8.4@sha256:41b6b82c01e1e11b74c0c3ce2dfd366dbbb6f7a559937e13458cb44685d9b399
+    image: ghcr.io/ferrohealth/ferroterm:0.8.6@sha256:4bf813e57e35b3a5ccca2db2a1be1f8252e754750ec3528203b240b77d9aeed5
     depends_on:
       issuer: { condition: service_started }
     environment:
