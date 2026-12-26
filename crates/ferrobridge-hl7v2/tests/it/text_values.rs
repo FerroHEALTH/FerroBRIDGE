@@ -98,17 +98,33 @@ async fn the_guide_alone_loses_a_text_and_the_run_names_it() {
     assert_eq!(lost(&mapped), ["OBX[1]-5(1)"]);
 }
 
-// NOTE: R4 Observation.status is 1..1 and the guide's table map of HL7 table 0085 gives `R` no
-// target, so the Observation is left out.
+// NOTE: R4 Observation.status is 1..1 and `N` of HL7 table 0085, "Not asked", has no FHIR status, so
+// the Observation is left out.
 #[tokio::test]
 async fn a_result_whose_status_has_no_translation_is_named_beside_the_one_that_stays() {
     let results = [
         "OBX|1|NM|1^First^L||5.4|mmol/L|||||F",
-        "OBX|2|NM|2^Second^L||6.1|mmol/L|||||R",
+        "OBX|2|NM|2^Second^L||6.1|mmol/L|||||N",
     ];
     let mapped = run("2.5.1", &results, support::shipped()).await;
     assert_eq!(resources(mapped.bundle(), "Observation").len(), 1);
     assert_eq!(lost(&mapped), ["OBX[2]-5(1)"]);
+}
+
+#[tokio::test]
+async fn a_result_nobody_verified_is_preliminary_and_keeps_its_value() {
+    for status in ["R", "S"] {
+        let result = format!("OBX|1|NM|1^First^L||5.4|mmol/L|||||{status}");
+        let mapped = run("2.5.1", &[&result], support::shipped()).await;
+        let observations = resources(mapped.bundle(), "Observation");
+        assert_eq!(observations.len(), 1, "{status}");
+        assert_eq!(
+            observations[0].get("status").and_then(Value::as_str),
+            Some("preliminary"),
+            "{status}"
+        );
+        assert_eq!(lost(&mapped), Vec::<String>::new(), "{status}");
+    }
 }
 
 #[tokio::test]

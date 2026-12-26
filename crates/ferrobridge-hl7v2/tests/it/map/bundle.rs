@@ -62,7 +62,7 @@ async fn each_obx_maps_to_an_observation_that_decodes_as_r4() {
         assert_eq!(
             observation.status.value.as_deref(),
             Some("final"),
-            "OBX-11 through table-hl70085-to-observation-status"
+            "OBX-11 through table-hl70085-result-to-observation-status"
         );
         let written = value
             .get("valueQuantity")

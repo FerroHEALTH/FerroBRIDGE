@@ -40,11 +40,11 @@ expression: asked
         "N",
     ),
     (
-        "http://hl7.org/fhir/uv/v2mappings/ConceptMap/table-hl70085-to-observation-status",
+        "https://ferroterm.eu/fhir/v2mappings/ConceptMap/table-hl70085-result-to-observation-status",
         "F",
     ),
     (
-        "http://hl7.org/fhir/uv/v2mappings/ConceptMap/table-hl70085-to-observation-status",
+        "https://ferroterm.eu/fhir/v2mappings/ConceptMap/table-hl70085-result-to-observation-status",
         "F",
     ),
     (
@@ -56,11 +56,11 @@ expression: asked
         "N",
     ),
     (
-        "http://hl7.org/fhir/uv/v2mappings/ConceptMap/table-hl70085-to-observation-status",
+        "https://ferroterm.eu/fhir/v2mappings/ConceptMap/table-hl70085-result-to-observation-status",
         "F",
     ),
     (
-        "http://hl7.org/fhir/uv/v2mappings/ConceptMap/table-hl70085-to-observation-status",
+        "https://ferroterm.eu/fhir/v2mappings/ConceptMap/table-hl70085-result-to-observation-status",
         "F",
     ),
 ]
