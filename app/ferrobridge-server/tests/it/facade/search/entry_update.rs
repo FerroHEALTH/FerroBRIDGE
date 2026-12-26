@@ -42,7 +42,7 @@ use super::result_set;
 use super::searching;
 
 /// The path of the composition's version container on the stub CDR.
-fn container_path() -> String {
+pub(super) fn container_path() -> String {
     format!("/ehr/{EHR_ID}/composition/{CONTAINER}")
 }
 
@@ -51,7 +51,7 @@ fn container_path() -> String {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn coded(harness: &Harness, code: &str) -> serde_json::Value {
+pub(super) fn coded(harness: &Harness, code: &str) -> serde_json::Value {
     let mut resource = condition();
     resource["code"]["coding"][0]["code"] = serde_json::json!(code);
     harness.composition_of(&resource)
@@ -135,7 +135,7 @@ impl wiremock::Respond for EchoUpdate {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn revised(id: &str, code: &str) -> serde_json::Value {
+pub(super) fn revised(id: &str, code: &str) -> serde_json::Value {
     let mut resource = condition();
     resource["id"] = serde_json::json!(id);
     resource["code"]["coding"][0]["code"] = serde_json::json!(code);
@@ -166,7 +166,7 @@ pub(super) fn put(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn diagnoses(composition: &serde_json::Value) -> Vec<&serde_json::Value> {
+pub(super) fn diagnoses(composition: &serde_json::Value) -> Vec<&serde_json::Value> {
     composition["content"].as_array().map_or_default(|content| {
         content
             .iter()
@@ -180,7 +180,7 @@ fn diagnoses(composition: &serde_json::Value) -> Vec<&serde_json::Value> {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn carries(item: &serde_json::Value, code: &str) -> bool {
+pub(super) fn carries(item: &serde_json::Value, code: &str) -> bool {
     item.to_string().contains(&format!("\"{code}\""))
 }
 
@@ -211,7 +211,7 @@ pub(super) async fn updated(harness: &Harness) -> Result<serde_json::Value, Box<
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn mount_version_two_read(harness: &Harness, composition: &serde_json::Value) {
+pub(super) async fn mount_version_two_read(harness: &Harness, composition: &serde_json::Value) {
     Mock::given(matchers::method("GET"))
         .and(matchers::path(container_path()))
         .respond_with(

@@ -743,7 +743,7 @@ The visit derivation, off until its section is present. Optional.
 
 | Key | Type | Default | Environment variable | Description |
 |---|---|---|---|---|
-| `aql` | string | `""` | `FERROBRIDGE__ETL__VISITS__AQL` | The AQL aliased `ehr_id`, `visit_source`, `visit_start` and `visit_end`. |
+| `aql` | string | `""` | `FERROBRIDGE__ETL__VISITS__AQL` | The AQL aliased `ehr_id`, `visit_source`, `visit_start` and `visit_end`. When `visit_start` is `c/context/start_time/value`, select `c/feeder_audit AS visit_audit` too: a row whose start the bridge filled in is then refused. Without it such a start opens a visit, and `config check` and the report of each run warn of it. |
 | `visit_concept_id` | integer, optional | none | `FERROBRIDGE__ETL__VISITS__VISIT_CONCEPT_ID` | The `visit_concept_id` every visit carries. |
 | `visit_type_concept_id` | integer, optional | none | `FERROBRIDGE__ETL__VISITS__VISIT_TYPE_CONCEPT_ID` | The `visit_type_concept_id` every visit carries. |
 
@@ -1302,7 +1302,7 @@ Where the mapping files are read from.
 | `directory` | string, optional | none | `FERROBRIDGE__MAPPINGS__DIRECTORY` | The directory the FHIRconnect files are read from, recursively. |
 | `fhir_omop` | string, optional | none | `FERROBRIDGE__MAPPINGS__FHIR_OMOP` | The directory holding the patched copy of the HL7 FHIR to OMOP guide 2.0.0 `etl fhir` maps with: its R4 maps and its logical models, as `scripts/vendor/apply-patches.sh --into DIR fhir-omop-ig` writes it. |
 | `omocl` | string, optional | none | `FERROBRIDGE__MAPPINGS__OMOCL` | The directory the OMOCL files `etl run` maps with are read from, recursively. |
-| `shipped` | array of string | `[]` | `FERROBRIDGE__MAPPINGS__SHIPPED` | The mapping sets of the server itself this deployment runs, by name: `annex-x`, `eps`, `euvac`, `hdr`, `hl7v2-laboratory`, `hl7v2-visit`, `imaging`, `laboratory`, `mpd` and `test-report`. |
+| `shipped` | array of string | `[]` | `FERROBRIDGE__MAPPINGS__SHIPPED` | The mapping sets of the server itself this deployment runs, by name: `annex-x`, `eps`, `euvac`, `hdr`, `hl7v2-document`, `hl7v2-laboratory`, `hl7v2-vaccination`, `hl7v2-visit`, `imaging`, `laboratory`, `mpd` and `test-report`. |
 | `store_templates` | boolean | `false` | `FERROBRIDGE__MAPPINGS__STORE_TEMPLATES` | Whether the server stores a template of a shipped set the `[cdr]` lacks. |
 | `templates` | string, optional | none | `FERROBRIDGE__MAPPINGS__TEMPLATES` | The directory holding the templates: OPT 1.4 XML, and ADL 2 templates built against the ADL 1.4 and ADL 2 archetypes beside them. |
 

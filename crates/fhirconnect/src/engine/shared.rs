@@ -40,7 +40,7 @@ pub(super) struct Shared {
     /// Where each entry stands in FHIR.
     pub(super) paths: Vec<At>,
     /// The place they are written into.
-    pub(super) place: Place,
+    pub(super) place: ListPlace,
 }
 
 /// A place that several entries of a list would have to share.
@@ -94,7 +94,7 @@ pub(super) type At = (Option<String>, String);
 /// A place of the composition: a node of the template and the instance of each
 /// repeating node above it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct Place {
+pub(super) struct ListPlace {
     /// The path of the node, `None` for a mapping that names none.
     pub(super) node: Option<String>,
     /// The instance of each repeating node, outermost first.
@@ -108,7 +108,7 @@ pub(super) struct Joined {
     /// Where each entry stands in FHIR.
     pub(super) paths: Vec<At>,
     /// The place of the value.
-    pub(super) place: Place,
+    pub(super) place: ListPlace,
 }
 
 impl Shared {
@@ -306,7 +306,7 @@ mod tests {
     use super::FlatId;
     use super::Instance;
     use super::Joined;
-    use super::Place;
+    use super::ListPlace;
     use super::Shared;
     use super::alone;
 
@@ -319,8 +319,8 @@ mod tests {
     }
 
     /// The place `node`, which no repeating node holds.
-    fn place(node: &str) -> Place {
-        Place {
+    fn place(node: &str) -> ListPlace {
+        ListPlace {
             node: Some(String::from(node)),
             positions: Vec::new(),
         }

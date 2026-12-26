@@ -20,6 +20,7 @@ use crate::engine::origin::Party;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Defaults {
     pub(super) composer: String,
+    pub(super) composer_is_stated: bool,
     pub(super) start_time: String,
     pub(super) setting: Setting,
     pub(super) language: Option<String>,
@@ -28,6 +29,7 @@ pub struct Defaults {
     pub(super) facility: Option<Party>,
     pub(super) composer_id: Option<ComposerId>,
     pub(super) composer_identifiers: Vec<ItemId>,
+    pub(super) part: bool,
 }
 
 /// The identifier of a default composer: the `external_ref` the Simplified
@@ -54,6 +56,7 @@ impl Defaults {
     pub fn at(now: impl Into<String>) -> Self {
         Self {
             composer: String::from("FHIRconnect"),
+            composer_is_stated: false,
             start_time: now.into(),
             setting: Setting {
                 code: String::from(term::Setting::OtherCare.code()),
@@ -65,6 +68,7 @@ impl Defaults {
             facility: None,
             composer_id: None,
             composer_identifiers: Vec::new(),
+            part: false,
         }
     }
 
@@ -72,6 +76,21 @@ impl Defaults {
     #[must_use]
     pub fn with_composer(mut self, name: impl Into<String>) -> Self {
         self.composer = name.into();
+        self
+    }
+
+    /// Returns these defaults saying that what the resource came from names the
+    /// composer, as an HL7 v2 message names the observer of a result.
+    ///
+    /// Such a composer is stated, so it is no [`Loss::Defaulted`], and the
+    /// `FEEDER_AUDIT` does not name it as one the run filled in. Who only sent
+    /// the resource is no such composer. No specification governs the
+    /// distinction: our own design.
+    ///
+    /// [`Loss::Defaulted`]: crate::engine::outcome::Loss::Defaulted
+    #[must_use]
+    pub const fn with_stated_composer(mut self) -> Self {
+        self.composer_is_stated = true;
         self
     }
 
@@ -119,7 +138,7 @@ impl Defaults {
     /// and `originating_system_item_ids`, and every field the engine defaults
     /// travels as one `feeder_system_item_ids` entry in the order it was
     /// defaulted, so a reader of the stored composition sees what the bridge
-    /// supplied
+    /// supplied. The time of the run travels as `feeder_system_audit.time`
     /// (<https://specifications.openehr.org/releases/RM/Release-1.1.0/common.html#_feeder_audit_class>).
     /// Which attribute carries which fact is our own design: no specification
     /// governs the allocation.
@@ -158,6 +177,21 @@ impl Defaults {
     #[must_use]
     pub fn with_facility(mut self, facility: Party) -> Self {
         self.facility = Some(facility);
+        self
+    }
+
+    /// Returns these defaults for a run whose resource is a part of a
+    /// composition that stands, such as an analyte of a laboratory result.
+    ///
+    /// That composition holds the rest, so the run does not refuse a mandatory
+    /// node missing outside the root it writes under
+    /// ([`WebTemplateIndex::build_filled`]), and what it builds is never stored as
+    /// it is. No specification governs the update of a part: our own design.
+    ///
+    /// [`WebTemplateIndex::build_filled`]: openehr_mapping_core::index::WebTemplateIndex::build_filled
+    #[must_use]
+    pub const fn for_a_part(mut self) -> Self {
+        self.part = true;
         self
     }
 

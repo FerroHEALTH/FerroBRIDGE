@@ -42,7 +42,7 @@ use super::ANNEX_X;
 
 /// Returns the canonical JSON of the ADL 2 operational template `template`
 /// built over `archetypes`, as the reference CDR serves it.
-fn operational<'a>(
+pub(super) fn operational<'a>(
     template: &str,
     archetypes: impl Iterator<Item = &'a (&'a str, &'a str)>,
 ) -> Result<String, Box<dyn Error>> {
@@ -70,7 +70,7 @@ fn party_template(source: &str) -> Result<String, Box<dyn Error>> {
 
 /// Mounts `template` as the CDR serves an ADL 2 template: on the `adl2`
 /// route alone.
-async fn mount_template(cdr: &MockServer, id: &str, template: String) {
+pub(super) async fn mount_template(cdr: &MockServer, id: &str, template: String) {
     Mock::given(matchers::method("GET"))
         .and(matchers::path(format!("/definition/template/adl1.4/{id}")))
         .respond_with(ResponseTemplate::new(404))

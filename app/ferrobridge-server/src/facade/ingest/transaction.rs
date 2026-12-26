@@ -57,13 +57,14 @@ use super::claim::claim_keys;
 use super::claim::contended_entries;
 use super::entries::Minted;
 use super::nodes;
+use super::order::identified;
 use super::reconcile::one_contribution;
 use super::refusal::cdr_refusal;
 use super::refusal::ehr_refusal;
 use super::refusal::refuse_all;
 use super::refusal::store_refusal;
 use super::refusal::stored_identifier;
-use super::single::splice;
+use super::replace::Sent;
 use super::single::writing_under;
 use super::standing::compared;
 use super::withdrawal::aggregate;
@@ -164,8 +165,8 @@ fn distinct(mapped: &[Mapped], sources: &[Option<SourceVersion>]) -> Result<(), 
 /// a commit may follow.
 ///
 /// The `results` are the entries of the Bundle and the places of those settled
-/// already. Every check of what mapped stands here, so a trial refuses what a delivery
-/// refuses, in the same words.
+/// already. Every check of what mapped stands here, so a trial refuses what a
+/// delivery refuses, in the same words.
 ///
 /// # Errors
 ///
@@ -513,7 +514,8 @@ impl Ingest<'_> {
     /// Returns the version each mapped entry's commit follows: the latest
     /// version of the composition `targets` names for it, or nothing for an
     /// entry that creates one, and splices each updating entry into the
-    /// composition that version holds.
+    /// composition that version holds. An order an entry creates gets its `uid`
+    /// here ([`identified`]).
     ///
     /// An updated composition must live in the Bundle's EHR, and one
     /// composition takes one new version per contribution, since each
@@ -534,6 +536,10 @@ impl Ingest<'_> {
         let mut preceding = Vec::with_capacity(targets.len());
         for (entry, target) in mapped.iter_mut().zip(targets) {
             let Some(update) = target else {
+                if let Some(named) = identified(&entry.program, &entry.built, None)? {
+                    *entry.composition = strict_read(&named)?;
+                    entry.built = named;
+                }
                 preceding.push(None);
                 continue;
             };
@@ -572,18 +578,26 @@ impl Ingest<'_> {
                 standing: &standing,
                 entry_path: &binding.entry_path,
             };
-            let rooted = writing_under(&entry.program, &revision)?;
+            let (rooted, _) = writing_under(&entry.program, &revision)?;
             if rooted.program().inbound_place() != entry.program.program().inbound_place() {
-                self.rebuild(entry, rooted, provenance).await?;
+                let order = self.order_under(&rooted, &revision).await?;
+                self.rebuild(entry, rooted, provenance, &order).await?;
             }
             let correction = self.corrections.get(&entry.position);
             entry.corrects = correction.is_some_and(|correction| correction.corrects);
-            let spliced = match correction.and_then(|correction| correction.part.as_ref()) {
-                Some(part) => {
-                    let standing = canonical_of(&standing, &entry.built)?;
-                    nodes::corrected(&standing, entry, part)?
-                }
-                None => splice(&entry.program, &entry.built, &revision)?,
+            let part = correction.and_then(|correction| correction.part.as_ref());
+            let spliced = if let Some(part) = part {
+                let standing = canonical_of(&standing, &entry.built)?;
+                nodes::corrected(&standing, entry, part)?
+            } else {
+                let sent = Sent {
+                    document: entry.inbound.document(),
+                    built: &entry.built,
+                    arrived: &entry.arrived,
+                };
+                Box::pin(self.replaced(&entry.program, &revision, sent))
+                    .await
+                    .map_err(|refused| refused.located(&entry.full_url))?
             };
             let changed = strict_read(&spliced)?;
             if correction.is_some() {

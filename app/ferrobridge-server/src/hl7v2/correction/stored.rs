@@ -29,12 +29,13 @@ use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::Correction;
 use crate::facade::ingest::{Ingest, Ingested, Provenance, Refused, UnmappedEntries, Update};
+use crate::hl7v2::collection;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::origin;
 use crate::identity::FhirResourceId;
 use crate::identity::claims::Claim;
 use crate::identity::placed::{self, Digest, Key};
-use crate::identity::result::{Finality, Frame, Report, ResultRecord, Stored};
+use crate::identity::result::{Finality, Frame, Measured, Report, ResultRecord, Stored};
 use crate::identity::store::StoreError;
 
 /// The R4 type a result is mapped as.
@@ -43,11 +44,17 @@ const RESULT: &str = "Observation";
 /// The R4 type a report is mapped as.
 const REPORT: &str = "DiagnosticReport";
 
+/// What holds the time of a report in the record. The sender is not told that
+/// the one that stands for a time nobody states is not stored.
+const OF_THE_TIME: [&str; 3] = ["time", "origin", "start_time"];
+
 /// How long a message waits for another one about the same order.
+/// How long a message waits for another one about the same order, document or
+/// vaccinations.
 ///
-/// The other one holds the order while it is stored, so the wait passes by
+/// The other one holds it while it is stored, so the wait passes by
 /// itself, and a sender waits longer than this for its answer.
-const ORDER_WAIT: Duration = Duration::from_secs(10);
+pub(in crate::hl7v2) const ORDER_WAIT: Duration = Duration::from_secs(10);
 
 /// Why the results of a message are refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +86,8 @@ pub enum Why {
     /// The message names another specimen, collection time or conclusion than
     /// the report that holds the result.
     OtherCollection,
+    /// A correction names another specimen than the result, and not its time.
+    OtherMeasurement,
     /// The mapping gives the results of a report no place of their own, so one
     /// of them cannot be replaced.
     InPart,
@@ -157,6 +166,10 @@ pub struct Settling<'f> {
     /// The status each entry keeps, since what it is about was corrected and
     /// the message does not correct it.
     kept: BTreeMap<usize, String>,
+    /// The entries of the reports whose time nobody states.
+    untimed: BTreeSet<usize>,
+    /// Those of them that change a part of a report whose time is known.
+    stands_in: BTreeSet<usize>,
     /// The changes that only add to a report, by the entry of the report. One
     /// that turns out to add nothing is passed over.
     additions: BTreeMap<usize, Addition>,
@@ -383,7 +396,9 @@ impl<'f> Settling<'f> {
         Ok(self.rows.len().saturating_sub(1))
     }
 
-    /// Takes in what the results `sent` of `order` do to the row at `row`.
+    /// Takes in what the results `sent` of `order` do to the row at `row`, one
+    /// report of the message after the other: an order has one for each time its
+    /// results were measured at.
     async fn apply(
         &mut self,
         facade: &'f Facade,
@@ -391,21 +406,63 @@ impl<'f> Settling<'f> {
         (row, order): (usize, &Order<'_>),
         sent: Vec<Sent<'_>>,
     ) -> Result<(), Unsettled> {
-        let mut groups: BTreeMap<Option<usize>, Vec<Sent<'_>>> = BTreeMap::new();
-        let known = self
-            .rows
-            .get(row)
-            .map_or_default(|row| row.record.reports.clone());
         let reports = of_kind(bundle, REPORT);
-        let urls: Vec<String> = sent.iter().flat_map(Sent::urls).collect();
-        let of_report = report_of(&reports, &urls);
+        let mut told: BTreeMap<Option<usize>, Vec<Sent<'_>>> = BTreeMap::new();
+        for one in sent {
+            let place = report_of(&reports, &one.urls());
+            told.entry(place).or_default().push(one);
+        }
+        let times: Vec<Measured> = told
+            .values()
+            .flatten()
+            .filter_map(|one| one.unit.measured.clone())
+            .collect();
+        for (place, sent) in told {
+            self.apply_report(
+                facade,
+                (ingest, bundle, &mut *patient),
+                (row, order, &times),
+                (place, sent),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// Takes in what the results `sent` of the message's report at `of_report` do
+    /// to the row at `row`. The `times` are those of each report of `order`, and
+    /// one that is of another time of them is not the one these are about.
+    async fn apply_report(
+        &mut self,
+        facade: &'f Facade,
+        (ingest, bundle, patient): (&Ingest<'_>, &Value, &mut Patient),
+        (row, order, times): (usize, &Order<'_>, &[Measured]),
+        (of_report, sent): (Option<usize>, Vec<Sent<'_>>),
+    ) -> Result<(), Unsettled> {
+        let mut groups: BTreeMap<Option<usize>, Vec<Sent<'_>>> = BTreeMap::new();
+        let reports = of_kind(bundle, REPORT);
+        let measured = sent.first().and_then(|one| one.unit.measured.clone());
         let frame_of = |one: Option<&Sent<'_>>| {
             let entry = reports
                 .iter()
                 .find(|(place, _, _)| Some(*place) == of_report);
             let entry = entry.or_else(|| one.and_then(|one| one.entries.first()));
-            entry.map_or_default(|entry| frame(facade.store(), bundle, entry.2))
+            let said = entry.map_or_default(|entry| frame(facade.store(), bundle, entry.2));
+            let own = one.map(|one| one.unit.measured.clone());
+            Frame {
+                time: own.unwrap_or_else(|| measured.clone()),
+                ..said
+            }
         };
+        let of_another = |report: &Report| {
+            let is = |time: &Measured| report.frame.time.as_ref().is_some_and(|mine| mine.is(time));
+            !measured.as_ref().is_some_and(is) && times.iter().any(is)
+        };
+        let mut known = self
+            .rows
+            .get(row)
+            .map_or_default(|row| row.record.reports.clone());
+        known.retain(|report| !of_another(report));
         for one in sent {
             let said = frame_of(Some(&one));
             let report = holding(&known, (&order.test, &said), &one)?;
@@ -522,8 +579,11 @@ impl<'f> Settling<'f> {
             stored.finality != Finality::Open
                 || sent.iter().all(|one| one.unit.said.what != stored.what)
         });
-        let apart = takes && correction.is_none() && of_another_device(report, (said, sent))?;
-        let elsewhere = !takes && (settled || report.frame.is_of_another_specimen(said));
+        let apart = correction.is_none() && of_another_device(report, (said, sent))?;
+        let elsewhere = !takes
+            && (settled
+                || report.frame.is_of_another_specimen(said)
+                || report.frame.is_at_two_times(said));
         if correction.is_none() && (elsewhere || (apart && settled)) {
             // The same test on another specimen, at another time or by another device is a result
             // of its own.
@@ -562,10 +622,19 @@ impl<'f> Settling<'f> {
             Taken::Whole => (None, all()),
             Taken::Part(part, recorded) => (Some(part), (recorded, false)),
         };
-        let corrects = planned
-            .iter()
-            .any(|(_, _, plan)| *plan == Some(Plan::Replace { corrects: true }));
-        if !planned.iter().any(restates) {
+        if said.time.is_none() {
+            self.untimed.insert(place);
+            if part.is_some() && report.frame.time.is_some() {
+                self.stands_in.insert(place);
+            }
+        }
+        // A correction of the time or the specimen alone changes no result, and is one.
+        let moved = !takes && correction.is_some();
+        let corrects = moved
+            || planned
+                .iter()
+                .any(|(_, _, plan)| *plan == Some(Plan::Replace { corrects: true }));
+        if !moved && !planned.iter().any(restates) {
             let altered = planned.iter().filter(|one| alters(one));
             let names = altered.map(|(one, _, _)| one.name()).collect();
             let addition = Addition {
@@ -605,14 +674,18 @@ impl<'f> Settling<'f> {
     }
 
     /// Returns `bundle`, the message's, as it is stored: what was corrected
-    /// before keeps the status of its correction.
+    /// before keeps the status of its correction, and a report whose time is
+    /// known keeps it.
     #[must_use]
     pub fn stated<'b>(&self, bundle: &'b Value) -> Cow<'b, Value> {
-        if self.kept.is_empty() {
-            Cow::Borrowed(bundle)
-        } else {
-            Cow::Owned(restated(bundle, &self.kept))
+        if self.kept.is_empty() && self.stands_in.is_empty() {
+            return Cow::Borrowed(bundle);
         }
+        let mut stated = restated(bundle, &self.kept);
+        for place in &self.stands_in {
+            collection::stand_in(&mut stated, *place);
+        }
+        Cow::Owned(stated)
     }
 
     /// Returns `ingest` doing what the message does: passing over what the
@@ -659,7 +732,12 @@ impl<'f> Settling<'f> {
         (bundle, unmapped, provenance): (&Value, UnmappedEntries, &Provenance),
     ) -> Result<(), Refused> {
         let bundle = self.stated(bundle).into_owned();
-        for (place, found) in ingest.compare(&bundle, unmapped, provenance).await? {
+        for (place, mut found) in ingest.compare(&bundle, unmapped, provenance).await? {
+            if self.untimed.contains(&place) {
+                for names in [&mut found.new, &mut found.unkept] {
+                    names.retain(|name| !OF_THE_TIME.contains(&name.as_str()));
+                }
+            }
             let superseded = self.additions.get(&place).is_some_and(|one| one.superseded);
             self.left_out
                 .extend(if superseded { found.new } else { found.unkept });

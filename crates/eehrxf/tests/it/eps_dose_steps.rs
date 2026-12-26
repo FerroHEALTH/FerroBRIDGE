@@ -16,7 +16,7 @@ use fhir_types::codec::{Json, Value};
 
 use super::eps_mapped::{
     IMMUNISATIONS, IMMUNIZATION_EU_CORE, IMMUNIZATIONS, VACCINE, administered, call, composition,
-    run, section, section_entries, summary,
+    details, run, section, section_entries, summary,
 };
 use super::support::vendored;
 
@@ -55,6 +55,62 @@ fn a_dose_given_in_part_and_one_never_given_are_told_apart() -> Result<(), Box<d
             format!("{:?}", object.get("subpotentReason")).contains("\"partial\""),
             "{name}: {object:?}"
         );
+        check_resource(&vendored(IMMUNIZATION_EU_CORE)?, "Immunization", &object)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_refused_vaccination_says_why_and_a_dose_its_number_and_batch() -> Result<(), Box<dyn Error>> {
+    let product = format!(
+        r#"{{ "_type": "CLUSTER", "name": {{ "_type": "DV_TEXT", "value": "Vaccine details" }}, {}, "items": [
+        {{ "_type": "ELEMENT", "name": {{ "_type": "DV_TEXT", "value": "Batch ID" }}, "archetype_node_id": "at0150", "value": {{ "_type": "DV_TEXT", "value": "SYN-LOT-1" }} }}] }}"#,
+        details("openEHR-EHR-CLUSTER.medication.v2")
+    );
+    let facts = format!(
+        r#""archetype_node_id": "at0017",
+    "items": [
+      {{ "_type": "ELEMENT", "name": {{ "_type": "DV_TEXT", "value": "Reason" }}, "archetype_node_id": "at0021", "value": {{ "_type": "DV_TEXT", "value": "A synthetic objection" }} }},
+      {{ "_type": "ELEMENT", "name": {{ "_type": "DV_TEXT", "value": "Sequence number" }}, "archetype_node_id": "at0025", "value": {{ "_type": "DV_COUNT", "magnitude": 2 }} }},
+      {product},"#
+    );
+    let given = administered(VACCINE).replace(
+        "\"archetype_node_id\": \"at0017\",\n    \"items\": [",
+        &facts,
+    );
+    let refused = given
+        .replace("at0006", "at0018")
+        .replace("Dose administered", "Dose administration omitted");
+    for (action, reason) in [(given, None), (refused, Some("A synthetic objection"))] {
+        let resources = run(
+            &summary()?,
+            &composition(&[section(IMMUNISATIONS, &[action])]),
+            call("Patient/synthetic-subject", "Device/gateway"),
+        )?;
+        let immunizations = section_entries(&resources, IMMUNIZATIONS)?;
+        let [immunization] = immunizations.as_slice() else {
+            return Err(format!("{} immunisations", immunizations.len()).into());
+        };
+        let object = Json::to_json(*immunization)?;
+        assert_eq!(
+            Some(&Value::String("SYN-LOT-1".into())),
+            object.get("lotNumber")
+        );
+        assert!(
+            format!("{:?}", object.get("protocolApplied")).contains("doseNumberPositiveInt"),
+            "{object:?}"
+        );
+        assert_eq!(
+            reason.is_some(),
+            object.contains_key("statusReason"),
+            "a reason beside a dose that was given is no reason for a refusal: {object:?}"
+        );
+        if let Some(reason) = reason {
+            assert!(
+                format!("{:?}", object.get("statusReason")).contains(reason),
+                "{object:?}"
+            );
+        }
         check_resource(&vendored(IMMUNIZATION_EU_CORE)?, "Immunization", &object)?;
     }
     Ok(())

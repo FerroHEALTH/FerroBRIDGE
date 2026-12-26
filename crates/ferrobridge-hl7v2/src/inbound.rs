@@ -20,6 +20,7 @@ use hl7v2_types::model::Structure;
 
 use crate::ack::{self, Code, Error, Header, Severity, Stamp};
 use crate::decode::{self, Charset, DecodeError};
+use crate::parse::profile::Profile;
 use crate::parse::structure::StructureError;
 use crate::parse::{self, ErrorCode, Message, Parsed};
 
@@ -170,7 +171,8 @@ pub fn receive(
             );
         }
     };
-    let parsed = parse::grouping::group(lexed, structure, &parse::profile::Profile::BASE);
+    let profile = Profile::of(&lexed.message, structure);
+    let parsed = parse::grouping::group(lexed, structure, profile);
     if !parsed.refusals().is_empty() {
         let errors: Vec<Error> = parsed.refusals().iter().map(Error::from).collect();
         return answer(Code::Error, &errors);

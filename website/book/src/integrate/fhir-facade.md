@@ -364,7 +364,8 @@ Regulation (EU) 2025/327 Art 13(4) has a record identify the health
 professional who registered or updated it, and the RM makes
 `COMPOSITION.composer` the person primarily responsible for its content. When
 a mapping sets no composer, a write from an authenticated caller names the
-party its token identifies, as a `PARTY_IDENTIFIED` with one `DV_IDENTIFIER`,
+party its token identifies ([an update](#writes) that leaves the author out is
+different), as a `PARTY_IDENTIFIED` with one `DV_IDENTIFIER`,
 issued under the token's `iss` unless the row says otherwise. The first row
 that applies wins:
 
@@ -407,10 +408,13 @@ off the surface has no caller, and the facade names its default composer,
 `FerroBRIDGE`. Naming the party by its professional identifier, its
 `fhirUser` or its client is FerroBRIDGE's own design.
 
+Such a composer registered the resource. An answer never gives them as its author:
+see [An author nobody stated](#an-author-nobody-stated).
+
 ### Healthcare provider
 
 Art 13(4) has the record identify the healthcare provider as well. When a
-mapping sets no `EVENT_CONTEXT.health_care_facility`, a write names one, as a
+mapping sets no `EVENT_CONTEXT.health_care_facility`, a create names one, as a
 `PARTY_IDENTIFIED` with one `DV_IDENTIFIER`:
 
 | Caller | Provider |
@@ -422,6 +426,172 @@ mapping sets no `EVENT_CONTEXT.health_care_facility`, a write names one, as a
 FerroEHR lets a system client write only for the facilities its
 `commit_composition` grant names, so list the custodian's identifier there
 ([The rights in the CDR](../operate/cdr-rights.md)).
+
+### A time nobody stated
+
+An openEHR record needs a start time, an origin for each history and a time for each event and
+action. When the sender states none, FerroBRIDGE fills in the moment it received the resource. It
+does so for each time on its own: a procedure without a time is not put at the start of the stay,
+and a result without one not at the time of the result beside it. The `feeder_audit` of the node
+that holds the time says that it was filled:
+
+- `feeder_system_item_ids` names the time, with the type `defaulted`: `/time` of an action or an
+  event, `/origin` of a history. The start of the composition is `/context/start_time` in the
+  `feeder_audit` of the composition.
+- `feeder_system_audit.other_details` holds the value it was filled with, in an `ELEMENT` with that
+  name and the node id `at0002`. For a laboratory report over HL7 v2 whose sender states no time, that
+  value is the latest the result can be of (OBX-19, or else MSH-7).
+- `feeder_system_audit.time` is the moment FerroBRIDGE handled the message, as in every record it
+  writes. It says nothing about the filled value.
+
+An action handled at 11:00 whose time was filled with 10:30 reads:
+
+```json
+"feeder_audit": {
+  "_type": "FEEDER_AUDIT",
+  "originating_system_audit": { "_type": "FEEDER_AUDIT_DETAILS", "system_id": "LAB" },
+  "feeder_system_item_ids": [
+    { "_type": "DV_IDENTIFIER", "issuer": "ferrobridge.example", "id": "/time", "type": "defaulted" }
+  ],
+  "feeder_system_audit": {
+    "_type": "FEEDER_AUDIT_DETAILS",
+    "system_id": "ferrobridge.example",
+    "time": { "_type": "DV_DATE_TIME", "value": "2026-09-25T11:00:00Z" },
+    "other_details": {
+      "_type": "ITEM_TREE",
+      "archetype_node_id": "at0000",
+      "name": { "_type": "DV_TEXT", "value": "Values nobody stated, as they were filled in" },
+      "items": [{
+        "_type": "ELEMENT",
+        "archetype_node_id": "at0002",
+        "name": { "_type": "DV_TEXT", "value": "/time" },
+        "value": { "_type": "DV_DATE_TIME", "value": "2026-09-25T10:30:00Z" }
+      }]
+    }
+  }
+}
+```
+
+The openEHR Reference Model gives `other_details` to "any custom meta-data" and defines no names in
+it, so this form is FerroBRIDGE's own design. A received document names the elements the composition
+does not carry in the same tree, under the node id `at0001`; the tree then has the name of that list.
+
+Each node carries its own record, so it stays true when another entry is added, removed or
+replaced. FLAT and STRUCTURED have no key for the `feeder_audit` of a history, so read the record
+as canonical JSON to see it.
+
+The sender is told of each one as `information`. An answer leaves a filled time out, and so do
+the patient summary, the description of a document and the OMOP load. Where FHIR
+or the International Patient Summary requires the element, it is there with the data-absent-reason
+`unknown` and no date: `Composition.date`, `Immunization.occurrence[x]`,
+`MedicationAdministration.effective[x]`, `Procedure.performed[x]`, and `Observation.effective[x]` of
+a laboratory result.
+A time somebody corrects in the record afterwards is no longer equal to the value it was filled
+with, so it is answered. A new version that states the date names nothing as filled.
+
+A resource whose profile requires the date is refused without it, with the element's name:
+`MedicationRequest.authoredOn`, `Procedure.performed[x]`, and `effective[x]` of a laboratory
+result, a body weight, a pregnancy status and an administration. An extension on the element that
+says why the date is missing is accepted. The answer says `unknown` for every such reason, `masked`
+included (#3357).
+
+Three more are refused:
+
+- a stay (`Encounter`) sent on its own with `period.end` and no `period.start`. The record would hold
+  a stay that starts when FerroBRIDGE received it, after it ended;
+- a time stated in a type the mapping does not read, such as an `effectivePeriod` where it reads a
+  `dateTime`. Somebody stated that time, so none is filled in for it;
+- a report under the profile `hl7v2-laboratory-report` when it has neither a time nor the extension
+  `hl7v2-time-not-stated`, because a later message finds its results by it. An HL7 v2 message without
+  a time is stored, and the record says so
+  ([Times without a time zone](../operate/hl7v2-face.md#times-without-a-time-zone)).
+
+A discharge report whose stay has an end and no start is stored, since a refusal would lose the
+letter. The stay in the CDR then starts at the moment of receipt, after its own end. The answer
+leaves that start out. An application that reads the CDR directly has to check the `feeder_audit`
+before it computes the length of a stay.
+
+A search by date compares the time the record holds, and so does `_sort` by date. Both use the
+moment of receipt for a record with a filled time, and the resource in the answer has no date.
+
+#### A record of release 0.0.43 or earlier
+
+Such a record names only its filled start. The release filled every other time with the same
+reading of its clock, to the fraction of a second, so FerroBRIDGE reads a time equal to a filled
+start as filled too. An old procedure without a date then has none in the answer.
+
+Two kinds of filled time in such a record cannot be told from a stated one, and still read back as
+the moment of receipt:
+
+- the time of an event or an action in a record whose start was stated;
+- the time of an entry that a later update replaced in a record of several entries.
+
+The other way round, a start that another application corrected in such a record is left out as well,
+because the record still names it as filled.
+
+Sending the resource again does not always help. The same `meta.versionId` is a replay and commits
+nothing, and a procedure or a prescription without its date is now refused. Send it as a new version
+with its date, or with the data-absent-reason extension on the element.
+
+#### Reading the record from the CDR yourself
+
+An application that reads the CDR directly gets the filled times as well. Select the `feeder_audit`
+of the node with every time you read:
+
+```sql
+SELECT a/time/value AS performed, a/feeder_audit AS action_audit,
+       c/context/start_time/value AS started, c/feeder_audit AS composition_audit
+FROM EHR e CONTAINS COMPOSITION c CONTAINS ACTION a[openEHR-EHR-ACTION.procedure.v1]
+WHERE e/ehr_id/value = $ehr_id
+```
+
+`performed` is filled when `action_audit` names `/time` as `defaulted` and the element `/time` of its
+`feeder_system_audit.other_details` equals `performed`. In a record of release 0.0.43 or earlier it is filled
+when it equals a `started` that `composition_audit` names.
+
+Do not sort by a filled time, show it in a trend or compute a duration with it. The offset of a
+filled event from the origin of its history says nothing about when it was measured.
+
+### An author nobody stated
+
+An openEHR record needs a composer, "the person primarily responsible for the content". When a
+resource names no author, FerroBRIDGE fills in who sent it, as the table under
+[Composer](#composer) says, or `FerroBRIDGE` itself. Who sends a prescription is not always who asked
+for the medicine, so an answer names nobody:
+
+- `MedicationRequest.requester` of a prescription under the HL7 Europe profile, which requires it, the
+  same element of a medicine in a discharge report, which MyHealth@EU requires, and
+  `Composition.author` of a laboratory report have the data-absent-reason `unknown`;
+- `MedicationDispense.performer` is left out.
+
+This holds for a professional who signed in and sent the resource too: to stand as the requester, the
+resource has to name them. A create without a requester is stored and not refused. When the resource
+has an element for the author, the outcome of the write and of `$validate` holds an informational
+issue that names it, says that nobody stated it and that the resource can name it.
+
+The responsible observer an HL7 v2 message names (OBX-16) is stated, and is answered, and so is the
+ordering provider (ORC-12, OBR-16) of a message without results. The ordering provider of a result,
+the operator who keyed in the event (EVN-5) and a device that sends its own results are not
+([HL7 v2](../operate/hl7v2-face.md)).
+
+The mappings of the patient summary (`eps`), the hospital discharge report (`hdr`) and the vaccination
+card (`euvac`) do not map a received `Composition.author` into the record. Such a document reads back
+with an `unknown` author, also when it named one.
+
+The `feeder_audit` of the composition lists such a composer as `/composer`, with the type
+`defaulted`, and its `other_details` holds the elements `/composer/name`, for each identifier
+`/composer/identifiers`, and for an external reference `/composer/external_ref`. A composer somebody
+corrects in the record afterwards, or gives an external reference, differs from those and is
+answered. A later message or resource that states the same party takes the mark away. Somebody who
+confirms by hand that the filled party or time is the right one changes no value, so FerroBRIDGE cannot
+tell and still reads it as filled; to state it, send it, or remove its `defaulted` entry from
+`feeder_system_item_ids`. No specification says what is read from a composer that was filled in: this is
+FerroBRIDGE's own design.
+
+A record of release 0.0.43 or earlier lists every composer that no element of the resource gave, a
+clinician of an HL7 v2 message included, and does not say which it was. FerroBRIDGE reads none of
+them as the author: a missing name can be looked up, and a wrong one is taken for who prescribed.
+The composer is still in the record in the CDR.
 
 ## Writes
 
@@ -464,6 +634,51 @@ when it is stale. A value that names no version is `400`. The body must
 name the id the URL names: a body with no `id`, or another one, is `400`. A `PUT` to an id the map does
 not know is a `404`: the facade does not upsert, and the
 `CapabilityStatement` says `updateCreate: false`.
+
+An update changes the entry of the resource it names. Everything else in the
+composition stays: other entries, the author, the setting and the participants.
+An update that would change or take away what that other content shares, such as
+the start time or the author, is refused with `422`, names the element and
+writes nothing. Send that value as the server gives it, or change it in the
+application that wrote the record. The same moment in another time zone is no
+change.
+
+When the composition holds nothing but that entry, the update is applied whole,
+whichever application wrote it: with the time, the status, the identifier and
+the author as sent. The parts of its context that the update does not say stay,
+such as the participants, the setting and the place of care.
+
+openEHR has no composition without a start and an author. An update that leaves
+out the element the mapping writes one of them from, such as `authoredOn` or
+`requester`, is refused with `422` when the record states that value, and the
+answer names the element. A value nobody stated, which FerroBRIDGE filled in,
+stays until an update states one, and so does one no mapping writes. The place of care of an
+`Encounter` cannot be removed by an update either.
+
+The caller of an update never becomes the author of a resource whose mapping
+writes the author. Where no mapping writes it, as for a laboratory report or a
+`ServiceRequest` alone in its composition, the author the record states stays,
+and an HL7 v2 message that states one replaces it. The caller takes the place
+only of `FerroBRIDGE` itself, and so does who a message names for another reason,
+such as who ordered a result; the `FEEDER_AUDIT` then still lists the author as
+filled in, and no answer gives them as the author
+([An author nobody stated](#an-author-nobody-stated)). An author or a start that
+was filled in and stays is still listed so, and one that was corrected in the
+record since counts as stated. The healthcare provider
+of the caller never replaces the place of care; a mapping or an HL7 v2 message
+that names one does. Who made the update is in the commit audit.
+
+A requester or author that other content shares and that has the same
+identifier is the same person: when the update writes another `display` beside
+it, the record keeps the name it has and the answer is `200`.
+
+A body site, a specimen or an analyte can be a resource of its own and a part
+of a larger entry of the record. An update of it replaces that part alone, and
+the rest of the entry stays, such as the name and the conclusion of a laboratory
+result. The time of an analyte is the time of its result, so an update of the
+analyte that changes `effectiveDateTime` is refused with `422`. A specimen or an
+analyte cannot be created on its own, since it does not name the test, and
+updating one in a transaction is refused for the same reason.
 
 A conditional update, `PUT /fhir/{type}?[search parameters]`, finds the
 resource by the `_id` or `identifier` search the conditional create takes and

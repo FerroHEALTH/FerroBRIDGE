@@ -160,3 +160,22 @@ fn a_section_whose_entries_are_carried_is_not_declared() -> Result<(), Box<dyn E
     );
     Ok(())
 }
+
+#[test]
+fn a_dosage_whose_text_is_stored_is_not_told() -> Result<(), Box<dyn Error>> {
+    let text = sent(
+        &mapping()?,
+        &full_report(),
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d143",
+    )?;
+    assert!(text.contains("dosageInstruction"), "{text}");
+    let issues = issues(&text)?;
+    let told: Vec<&(String, String)> = issues
+        .iter()
+        .filter(|(path, _)| {
+            path.starts_with("MedicationRequest.dosageInstruction") && path.contains("].text")
+        })
+        .collect();
+    assert!(told.is_empty(), "{told:?}");
+    Ok(())
+}

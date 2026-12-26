@@ -50,6 +50,8 @@ impl MappingCodeRegistry for CaretUse {
 }
 
 impl MappingFunctions for CaretUse {
+    nothing_special!();
+
     fn to_fhir(&self, _code: &str, _ports: &Ports) -> Result<Option<Value>, MappingCodeError> {
         Ok(None)
     }

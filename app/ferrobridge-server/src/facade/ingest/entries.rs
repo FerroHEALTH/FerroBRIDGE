@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use fhir_types::codec::Value;
+use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::resolve::select::SelectError;
 use http::StatusCode;
@@ -318,6 +319,60 @@ impl Ingest<'_> {
         Ok(resolved)
     }
 
+    /// Returns the program that maps `inbound`, the entry `full_url`, or what
+    /// becomes of an entry no program takes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`Issue`] of a resource whose profiles name no one program.
+    fn program_for(
+        &self,
+        inbound: &Inbound,
+        full_url: &str,
+    ) -> Result<Result<&Loaded, Mapping>, Issue> {
+        if !self.programs.supports(inbound.resource_type()) {
+            return Ok(Err(untaken(
+                (full_url, inbound),
+                SkipReason::NoProgramForType,
+                Issue::error(IssueType::NotSupported)
+                    .diagnosing(format!(
+                        "no loaded mapping answers for {}",
+                        inbound.resource_type()
+                    ))
+                    .at(String::from(full_url)),
+            )));
+        }
+        let program = match self.programs.select(inbound.profiles(), None) {
+            Ok(program) => program,
+            Err(error) => {
+                let issue = Issue::error(IssueType::NotSupported)
+                    .diagnosing(error.to_string())
+                    .at(String::from(full_url));
+                return match error {
+                    SelectError::NoMatch { .. } => Ok(Err(untaken(
+                        (full_url, inbound),
+                        SkipReason::NoProgramForProfiles {
+                            profiles: inbound.profiles().to_vec(),
+                        },
+                        issue,
+                    ))),
+                    _ => Err(issue),
+                };
+            }
+        };
+        if let Err(refused) = self.programs.ready(program) {
+            return Ok(Err(Mapping::Held(refused)));
+        }
+        if let Some(issue) = super::only_reads(program) {
+            return Ok(Err(untaken(
+                (full_url, inbound),
+                SkipReason::ReadOnly,
+                issue.at(String::from(full_url)),
+            )));
+        }
+        Ok(Ok(program))
+    }
+
     /// Maps one Bundle entry, naming it by its `fullUrl` on refusal.
     ///
     /// `locals` holds every entry of the Bundle by its `fullUrl`, so a
@@ -335,47 +390,13 @@ impl Ingest<'_> {
                 .diagnosing(chain(&error))
                 .at(String::from(full_url))
         })?;
-        let inbound = if created { inbound.created() } else { inbound };
-        if !self.programs.supports(inbound.resource_type()) {
-            return Ok(untaken(
-                (full_url, &inbound),
-                SkipReason::NoProgramForType,
-                Issue::error(IssueType::NotSupported)
-                    .diagnosing(format!(
-                        "no loaded mapping answers for {}",
-                        inbound.resource_type()
-                    ))
-                    .at(String::from(full_url)),
-            ));
-        }
-        let program = match self.programs.select(inbound.profiles(), None) {
+        let inbound = if created { inbound.created() } else { inbound }
+            .with_original_content(self.original_contents.get(&position).cloned())
+            .authored(self.authors.get(full_url).cloned());
+        let program = match self.program_for(&inbound, full_url)? {
             Ok(program) => program,
-            Err(error) => {
-                let issue = Issue::error(IssueType::NotSupported)
-                    .diagnosing(error.to_string())
-                    .at(String::from(full_url));
-                return match error {
-                    SelectError::NoMatch { .. } => Ok(untaken(
-                        (full_url, &inbound),
-                        SkipReason::NoProgramForProfiles {
-                            profiles: inbound.profiles().to_vec(),
-                        },
-                        issue,
-                    )),
-                    _ => Err(issue),
-                };
-            }
+            Err(not_mapped) => return Ok(not_mapped),
         };
-        if let Err(refused) = self.programs.ready(program) {
-            return Ok(Mapping::Held(refused));
-        }
-        if let Some(issue) = super::only_reads(program) {
-            return Ok(untaken(
-                (full_url, &inbound),
-                SkipReason::ReadOnly,
-                issue.at(String::from(full_url)),
-            ));
-        }
         let link = &self.settings.subject;
         let subject = match local_subject(&inbound, locals, link) {
             Some(local) => local.map_err(|error| chain(&error)),
@@ -386,6 +407,10 @@ impl Ingest<'_> {
                 .diagnosing(text)
                 .at(String::from(full_url))
         })?;
+        let order = match self.order_at(program, position).await {
+            Ok(order) => order,
+            Err(refused) => return Ok(Mapping::Held(refused)),
+        };
         let Engined {
             composition,
             instant,
@@ -396,7 +421,12 @@ impl Ingest<'_> {
             reached,
             missing,
         } = self
-            .run_linking(program, &inbound, provenance, Some(&InBundle))
+            .run_linking(
+                program,
+                &inbound,
+                provenance,
+                (Some(&InBundle), None, &order),
+            )
             .await
             .map_err(|error| entry_refusal(&error, full_url))?;
         let rm = composition_of(&composition).map_err(|issue| issue.at(String::from(full_url)))?;
@@ -472,6 +502,7 @@ impl Ingest<'_> {
         entry: &mut Mapped,
         rooted: Loaded,
         provenance: &Provenance,
+        order: &Standing,
     ) -> Result<(), Refused> {
         let Engined {
             composition,
@@ -483,7 +514,12 @@ impl Ingest<'_> {
             reached,
             missing,
         } = self
-            .run_linking(&rooted, &entry.inbound, provenance, Some(&InBundle))
+            .run_linking(
+                &rooted,
+                &entry.inbound,
+                provenance,
+                (Some(&InBundle), None, order),
+            )
             .await
             .map_err(|error| {
                 let issue = entry_refusal(&error, &entry.full_url);

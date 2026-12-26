@@ -22,9 +22,12 @@ use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
 use crate::facade::context::Context;
 use crate::facade::engine::Composer;
+use crate::facade::engine::entry::entry_of;
 use ferrohealth_smart::resource::Access;
 use ferrohealth_smart::scope::Permission;
 use fhir_types::r4::operation_outcome::OperationOutcome;
+use fhirconnect::engine::library::request;
+use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::operations::issues;
 use fhirconnect::resolve::program::binding::TemplateId;
@@ -50,6 +53,7 @@ use crate::facade::ingest::Refused;
 use crate::facade::ingest::Revision;
 use crate::facade::ingest::Written;
 use crate::facade::media;
+use crate::facade::orders;
 use crate::facade::outcome;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
@@ -78,10 +82,10 @@ pub(crate) fn ingest_for<'a>(
         .with_traffic(facade.traffic())
         .with_references(references)
         .with_originating_system(crate::facade::commit::originating_system(access))
-        .with_parties(
-            crate::facade::composer::provider_of(access, &facade.settings().custodian),
-            None,
-        )
+        .with_registrar(crate::facade::composer::provider_of(
+            access,
+            &facade.settings().custodian,
+        ))
         .with_on_behalf(crate::facade::patients::on_behalf(access));
     let ingest = match facade.failures() {
         Some(queue) => ingest.with_failures(queue),
@@ -136,7 +140,7 @@ pub(crate) async fn create(
         ingest::Delivery::Committed => StatusCode::CREATED,
         ingest::Delivery::Reconciled | ingest::Delivery::Replayed => StatusCode::OK,
     };
-    answer(cx.facade, program, &written, cx.headers, status).await
+    answer(cx.facade, program, written, cx.headers, status).await
 }
 
 /// `PUT [base]/{type}/{id}`.
@@ -292,7 +296,7 @@ async fn resend(
             &Provenance::EachResource,
         )
         .await?;
-    answer(facade, program, &written, headers, StatusCode::OK).await
+    answer(facade, program, written, headers, StatusCode::OK).await
 }
 
 /// Returns the outcome that names the committed `version` and each of `losses`.
@@ -317,7 +321,7 @@ pub(crate) fn committed(version: &ObjectVersionId, losses: &[Warning]) -> Operat
 async fn answer(
     facade: &Facade,
     program: &Loaded,
-    written: &Written,
+    written: Written,
     headers: &HeaderMap,
     status: StatusCode,
 ) -> Result<axum::response::Response, Refusal> {
@@ -345,10 +349,34 @@ async fn answer(
         }
         media::Prefer::Representation => {
             let subject = render::subject_of(facade, &written.ehr_id).await?;
+            let first = if written.entry.is_none() && request::reads_standing(program.program()) {
+                entry_of(program.program(), program.index(), &written.composition)
+                    .map_err(|error| Refusal::from(Refused::from(error)))?
+            } else {
+                None
+            };
+            let order = match written.entry.as_ref().or(first.as_ref()) {
+                Some(entry) => {
+                    orders::standing_of(
+                        facade,
+                        facade.client(),
+                        program.program(),
+                        (&written.ehr_id, &written.version),
+                        &written.composition,
+                        entry,
+                    )
+                    .await
+                }
+                None => Standing::default(),
+            };
+            let one = match written.entry.as_ref() {
+                Some(entry) => entry.view(&written.composition),
+                None => std::borrow::Cow::Borrowed(&written.composition),
+            };
             let rendered = render::render(
                 program.program(),
                 program.index(),
-                &written.composition,
+                &one,
                 render::Origin::new(
                     facade,
                     &written.id,
@@ -356,6 +384,7 @@ async fn answer(
                     &source,
                     subject.as_ref(),
                 )
+                .ordered(&order)
                 .answering_write(),
                 &facade.translator().session(),
             )

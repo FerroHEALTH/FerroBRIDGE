@@ -11,7 +11,9 @@
 -- procedures holding ACTION.procedure.v1, the medical devices holding
 -- EVALUATION.device_summary.v0, and the immunisations, the
 -- vaccination list SECTION whose "Vaccinations administered" slot holds
--- ACTION.medication.v1. The section path places an entry. No specification
+-- ACTION.medication.v1, whose slots hold the vaccine details (CLUSTER.medication.v2)
+-- and the place of vaccination (CLUSTER.organisation.v1 with CLUSTER.address.v1).
+-- The section path places an entry. No specification
 -- governs this template: our own design. Node identifiers are at-coded, the
 -- ADL 1.4 codes of the CKM sources.
 template (adl_version=2.4.0; rm_release=1.1.0)
@@ -164,7 +166,7 @@ description
 definition
     SECTION[at0000.1] matches {
         items matches {
-            use_archetype ACTION[at0001.1, openEHR-EHR-ACTION.medication.v1] occurrences matches {0..*}
+            use_archetype ACTION[at0001.1, openEHR-EHR-ACTION.medication-ferrobridge_summary_vaccination.v1] occurrences matches {0..*}
         }
     }
 
@@ -638,6 +640,99 @@ terminology
             ["at0013.1"] = <
                 text = <"Structured body site">
                 description = <"Structured body site">
+            >
+        >
+    >
+
+------------------------------------------------------------------------
+template_overlay
+    openEHR-EHR-ACTION.medication-ferrobridge_summary_vaccination.v1.0.0
+
+specialize
+    openEHR-EHR-ACTION.medication.v1
+
+language
+    original_language = <[ISO_639-1::en]>
+
+description
+    lifecycle_state = <"unmanaged">
+    original_author = <
+        ["name"] = <"FerroBRIDGE">
+    >
+    details = <
+        ["en"] = <
+            language = <[ISO_639-1::en]>
+            purpose = <"The HL7 Europe Patient Summary of FerroBRIDGE.">
+        >
+    >
+
+definition
+    ACTION[at0000.1] matches {
+        /description[at0017]/items matches {
+            use_archetype CLUSTER[at0104.1, openEHR-EHR-CLUSTER.medication.v2] occurrences matches {0..1}
+        }
+        /protocol[at0030]/items matches {
+            use_archetype CLUSTER[at0085.1, openEHR-EHR-CLUSTER.organisation-ferrobridge_summary_vaccination.v1] occurrences matches {0..1}
+        }
+    }
+
+terminology
+    term_definitions = <
+        ["en"] = <
+            ["at0000.1"] = <
+                text = <"Vaccination">
+                description = <"One vaccination, given or not given.">
+            >
+            ["at0104.1"] = <
+                text = <"Vaccine details">
+                description = <"The batch, the maker and the expiry of the vaccine.">
+            >
+            ["at0085.1"] = <
+                text = <"Place of vaccination">
+                description = <"The organisation or the place where the vaccine was given.">
+            >
+        >
+    >
+
+------------------------------------------------------------------------
+template_overlay
+    openEHR-EHR-CLUSTER.organisation-ferrobridge_summary_vaccination.v1.0.0
+
+specialize
+    openEHR-EHR-CLUSTER.organisation.v1
+
+language
+    original_language = <[ISO_639-1::en]>
+
+description
+    lifecycle_state = <"unmanaged">
+    original_author = <
+        ["name"] = <"FerroBRIDGE">
+    >
+    details = <
+        ["en"] = <
+            language = <[ISO_639-1::en]>
+            purpose = <"The HL7 Europe Patient Summary of FerroBRIDGE.">
+        >
+    >
+
+definition
+    CLUSTER[at0000.1] matches {
+        /items matches {
+            use_archetype CLUSTER[at0005.1, openEHR-EHR-CLUSTER.address.v1] occurrences matches {0..1}
+        }
+    }
+
+terminology
+    term_definitions = <
+        ["en"] = <
+            ["at0000.1"] = <
+                text = <"Place of vaccination">
+                description = <"The organisation or the place where the vaccine was given.">
+            >
+            ["at0005.1"] = <
+                text = <"Address">
+                description = <"The address of the place, with its country.">
             >
         >
     >

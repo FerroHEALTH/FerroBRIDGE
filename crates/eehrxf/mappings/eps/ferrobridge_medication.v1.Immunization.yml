@@ -110,3 +110,25 @@ mappings:
       fhir: "$resource.note.text"
       openehr: "$archetype/description[at0017]/items[at0024]"
     mappingCode: "joinedTexts"
+
+  # NOTE: R4 Immunization.statusReason is "the reason the immunization event was not performed"; the
+  # archetype's Reason stands for any step, so one beside a dose that was given is no statusReason.
+  - name: "whyNotGiven"
+    with:
+      fhir: "$resource.statusReason"
+      openehr: "$archetype/description[at0017]/items[at0021]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0018"
+
+  - name: "lot"
+    with:
+      fhir: "$resource.lotNumber"
+      openehr: "$archetype/description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0150]"
+
+  - name: "doseNumber"
+    with:
+      fhir: "$resource.protocolApplied.doseNumber.as(PositiveInt)"
+      openehr: "$archetype/description[at0017]/items[at0025]"

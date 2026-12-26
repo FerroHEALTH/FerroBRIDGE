@@ -18,7 +18,7 @@ context:
     url: "http://hl7.eu/fhir/hdr/StructureDefinition/carePlan-eu-hdr"
     version: "1.0.0"
   template:
-    id: "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.0.0"
+    id: "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.1.0"
   archetypes:
     - "INSTRUCTION.care_plan_request.v0.CarePlan"
   start: "INSTRUCTION.care_plan_request.v0.CarePlan"

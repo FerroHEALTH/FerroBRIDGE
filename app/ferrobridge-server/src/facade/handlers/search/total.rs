@@ -24,6 +24,7 @@ use crate::facade::Facade;
 use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::search::Plan;
 use crate::facade::handlers::search::Row;
+use crate::facade::handlers::search::entry::Read;
 use crate::facade::handlers::search::entry::entry_units;
 use crate::facade::handlers::search::entry::site_of;
 use crate::facade::handlers::search::malformed_answer;
@@ -287,7 +288,15 @@ async fn count_units(
         .ingest(client.clone())
         .entry_identity(site_of(plan, read, entry))
         .await?;
-    let units = entry_units(facade, client, plan, (read, entry), &id, Some(&binding)).await?;
+    let units = entry_units(
+        facade,
+        client,
+        plan,
+        (read, entry),
+        &id,
+        Read::Counted(&binding),
+    )
+    .await?;
     Ok(units
         .own
         .iter()

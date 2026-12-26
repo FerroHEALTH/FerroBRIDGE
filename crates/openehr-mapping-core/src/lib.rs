@@ -30,6 +30,7 @@ pub mod position;
 pub mod registry;
 mod release;
 pub mod schema;
+pub mod steps;
 pub mod subject;
 pub mod template;
 pub mod value;

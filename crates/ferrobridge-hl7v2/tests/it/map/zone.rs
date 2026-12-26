@@ -5,6 +5,7 @@
 //! analysis (HL7 v2.4 §2.9.47 and §2.16.9.7).
 
 use ferrobridge_hl7v2::map::convert::ConvertError;
+use ferrobridge_hl7v2::map::encapsulated::MediaTypes;
 use ferrobridge_hl7v2::map::zone::{LocalOffset, LocalZone, Occurrence, Reading};
 use ferrobridge_hl7v2::map::{Mapped, Outcome, map};
 use fhir_types::codec::Value;
@@ -56,6 +57,7 @@ async fn mapped(
         Reading::from(&parsed).in_zone(zone),
         support::shipped(),
         Some(&client),
+        &MediaTypes::default(),
     )
     .await
     .expect("the message maps")

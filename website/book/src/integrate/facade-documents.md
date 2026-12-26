@@ -142,8 +142,9 @@ from the latest information the CDR holds. Name the patient in one of two ways:
   `ACTION.medication.v1` records a medicine taken and a vaccine given alike.
   It is listed in the medication summary under a "Medication summary" section
   (`SECTION.adhoc.v1`) and in the immunisations under
-  `SECTION.immunisation_list.v0`. Anywhere else both sections count it and
-  neither lists it.
+  `SECTION.immunisation_list.v0` or in a composition of the shipped
+  [vaccination template](../evaluate/hl7v2-vaccination-mapping.md). Anywhere else
+  both sections count it and neither lists it.
 - A section names the document and the date its entries come from as soon as
   one stands outside the patient summary template
   (`openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0`).
@@ -416,6 +417,98 @@ code `29463-7` the profile fixes, so both are `fixed` tokens. The pregnancy
 and travel observations carry the category `social-history` and their LOINC
 codes, `82810-3`, `11636-8` (live births) and `94651-7`, as `fixed` tokens
 too.
+
+The record holds no status for a care plan: what became of it stands in the
+`ACTION`s recorded later, each of which may name the plan it carries out
+(`instruction_details`). A read asks the CDR for them in one query, and so does
+each page of a search, whatever it holds. The latest step of each of its activities gives
+the status, and a plan is over only when all of them are. openEHR calls completed,
+cancelled and aborted terminal states, so a step that led to one of them is the end,
+also when another step has a later time: a plan that is cancelled today is `revoked`,
+whatever was booked for next month.
+
+| The latest step led to | `CarePlan.status` |
+|---|---|
+| initial, planned, scheduled or active | `active` |
+| postponed or suspended | `on-hold` |
+| completed | `completed` |
+| cancelled or aborted | `revoked` |
+| expired | `unknown`: it may have been done, cancelled or never begun |
+| no step, and the plan was written through this bridge, by a person or by an application | `active` |
+| no step, and another application wrote the plan | `unknown` |
+
+What a state is in FHIR stands in a concept map of the terminology server:
+`https://ferroterm.eu/fhir/openehr/ConceptMap/openehr-instruction-states-to-request-status`,
+from the code system
+`https://specifications.openehr.org/fhir/codesystem-instruction_states`. FerroTERM
+0.8.6 and later holds both in its image, below `/usr/share/ferroterm/hl7v2`. The
+table shows what that map says. Without a `[terminology]` server a plan that a step
+names is `unknown`, and FerroBRIDGE says so once when it starts. A server that is
+configured and does not answer, or does not hold the map, makes the read or the
+search a `502`.
+
+A plan of another application may have ended without a step that says so, so
+FerroBRIDGE does not call it active. The status is `unknown` as well when:
+
+- the CDR does not answer the query;
+- more than 1000 steps name the plans of one answer, and none of the newest ended
+  this plan;
+- two steps of one moment end the plan in different ways, one completed and one
+  cancelled;
+- one activity is on hold and how another went is not known;
+- a step does not say which plan of the composition it carries out. FerroBRIDGE reads
+  the link in the version it names and follows the plan from there, so it needs that
+  version, and a link with a path that reaches a plan in it;
+- a step that ended the plan, or put it on hold, names a version from before another
+  application changed the plan, and the plan has no `uid`. Nobody can tell then whether
+  it is the same plan or a new one in its place. It stays `unknown` until a step that
+  names the new version ends it. A step that only says that the plan is under way still
+  makes it `active`;
+- such a step names the composition and no version of it, so the plan it meant may be
+  gone;
+- a draft stands over a finished version of a step. A step that was never more than a
+  draft (`incomplete` or `abandoned`) does not count.
+
+FerroBRIDGE gives each plan it writes a `uid` on its `INSTRUCTION`, and an update keeps
+it. So a completed plan whose title you change here is still `completed`. Two plans with
+different `uid`s are never one: a new plan in the place of a finished one does not take
+its end. A plan that has no `uid` gets one with its first update here. If it had ended
+or was on hold and you change its text, it reads `unknown` from then on, as after a
+change by another application. `completed` is then refused with `422` when you send it
+again, and `unknown` is accepted.
+
+An update is held against the same steps. A plan that a step completed is accepted
+when it is sent back as `completed`, and refused with `422` when it is sent as
+`active`: it would read as `completed` all the same. A plan that ended is not opened
+again. Care that goes on is a new plan, and a step that was recorded by mistake is
+corrected in the record. When the CDR does not say what became of the plan, the update
+is a `502` and nothing is stored: send it again.
+An update whose status cannot be held against the record is refused in the same way:
+without a terminology server that is every status but `unknown` for a plan that a step
+names.
+
+A step counts for a plan only when it names it (`instruction_details`). One that was
+recorded without that link is never seen here, also when it completed the care: the
+plan stays `active`. Let the application that records the step fill in the link.
+
+A plan of another application that no step names reads `unknown`. When it is alone in
+its composition, an update makes it a plan written here, which reads `active`, so one
+that sends `unknown` back is refused with `422`: send `active` when the plan goes on. When it is
+over, record the step that ended it first, and do not send `active` only to get a change of the
+text through. Beside other
+content the composition stays the one of that application: `unknown` is accepted and stays,
+and every other status is refused with `422`.
+
+A plan cannot be withdrawn over the facade. `entered-in-error` is refused with `422`,
+since the record has no place for it, and a `CarePlan` has no `DELETE`. A plan that was
+written by mistake keeps its status until its composition is deleted in the CDR.
+
+Two things to know when you follow plans:
+
+- An older version (`_history/1`) shows what became of the plan up to now, not what
+  was known when that version was written.
+- A new step sends no change of the `CarePlan` to a subscriber, because the plan's
+  own composition did not change. Read the plan again to see its status.
 
 An advance directive says what it decides in these places:
 

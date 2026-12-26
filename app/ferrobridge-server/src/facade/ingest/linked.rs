@@ -21,11 +21,14 @@ use std::sync::Mutex;
 use std::sync::PoisonError;
 
 use fhir_types::codec::Value;
+use fhirconnect::engine::arrival::Arrival;
+use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::linked::Linked;
 use fhirconnect::engine::linked::LinkedCompositions;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::seam::ReferenceError;
 use fhirconnect::engine::subject::SubjectIdentifier;
+use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_mapping_core::composition::CanonicalComposition;
@@ -43,8 +46,8 @@ use super::Provenance;
 use super::Recognised;
 use super::Refused;
 use super::binding::Engined;
-use super::refusal::engine_refusal;
 use super::refusal::store_refusal;
+use super::replace::Part;
 
 /// The URI a probe run writes for every linked composition; the run is
 /// discarded, so it never reaches the CDR.
@@ -122,6 +125,8 @@ pub(super) struct Built {
     pub(super) subject: Vec<SubjectIdentifier>,
     /// The losses the final run declared, in the order it took them.
     pub(super) losses: Vec<Warning>,
+    /// The elements of the resource that the composition holds.
+    pub(super) arrived: Vec<Arrival>,
 }
 
 impl Ingest<'_> {
@@ -134,7 +139,11 @@ impl Ingest<'_> {
     /// delivery produced. A resource no context maps is a declared loss
     /// (`SkipReason::UnmappedLink`). The linked composition's own links are
     /// not followed: a `link` in it that names a resource refuses, one link
-    /// level per write (no specification governs this: our own design).
+    /// level per write (no specification governs this: our own design). `order`
+    /// is what became of the order the resource writes.
+    ///
+    /// `part` is the one of a standing composition that `inbound` updates, when
+    /// it is no entry of its own. `refuse` renders why the engine refused a run.
     ///
     /// # Errors
     ///
@@ -147,6 +156,8 @@ impl Ingest<'_> {
         program: &Loaded,
         inbound: &Inbound,
         provenance: &Provenance,
+        (part, order): (Option<&Part>, &Standing),
+        refuse: &(dyn Fn(&EngineError) -> Refused + Sync),
     ) -> Result<Built, Refused> {
         // NOTE: ITS-REST 1.1.0 `UpdateVersion` carries no `uid`, so a linked composition's
         // id exists only after its commit, and the linking run waits for it (our own design).
@@ -156,11 +167,12 @@ impl Ingest<'_> {
             subject: offered,
             losses: probed_losses,
             missing,
+            arrived,
             ..
         } = self
-            .run_linking(program, inbound, provenance, Some(&probe))
+            .run_linking(program, inbound, provenance, (Some(&probe), part, order))
             .await
-            .map_err(|error| engine_refusal(&error))?;
+            .map_err(|error| refuse(&error))?;
         super::meaning::kept(&missing)?;
         let asked = probe.asked();
         if asked.is_empty() {
@@ -169,6 +181,7 @@ impl Ingest<'_> {
                 committed: Vec::new(),
                 subject: offered,
                 losses: probed_losses,
+                arrived,
             });
         }
         let mut answers = BTreeMap::new();
@@ -191,11 +204,12 @@ impl Ingest<'_> {
             composition,
             subject,
             losses,
+            arrived,
             ..
         } = self
-            .run_linking(program, inbound, provenance, Some(&last))
+            .run_linking(program, inbound, provenance, (Some(&last), part, order))
             .await
-            .map_err(|error| with_committed(engine_refusal(&error), &committed))?;
+            .map_err(|error| with_committed(refuse(&error), &committed))?;
         if let Some((reference, _)) = last.asked().first() {
             return Err(with_committed(
                 Refused::new(
@@ -212,6 +226,7 @@ impl Ingest<'_> {
             committed,
             subject,
             losses,
+            arrived,
         })
     }
 

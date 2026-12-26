@@ -363,6 +363,23 @@ impl<'a> Run<'a> {
         Ok(())
     }
 
+    /// Returns the `dateTime` of `text`, the v2 time stamp at `at` which `row`
+    /// reads, counting one that is none.
+    pub(super) fn date_time(&mut self, text: &str, at: &Location, row: &RowRef) -> Option<Value> {
+        let text = self.in_zone(text, at);
+        match convert::primitive("dateTime", &text) {
+            Ok(time) => Some(time),
+            Err(error) => {
+                self.outcomes.push(Outcome::Unconvertible {
+                    at: at.clone(),
+                    row: row.clone(),
+                    error,
+                });
+                None
+            }
+        }
+    }
+
     /// Writes `text`, a number with its bound before it (`<5`), into the value
     /// and the comparator of the quantity `leaf` is the value of, and returns
     /// whether it is one.

@@ -15,6 +15,9 @@ use crate::identity::result::{Frame, Report, Stored};
 /// Whether the results `sent`, of which the message says `frame`, are a report
 /// of their own beside `report`, since another device measured one of them.
 ///
+/// Only one of the same time or of a specimen with the same number is held
+/// against what stands: any other is of another report without that.
+///
 /// # Errors
 ///
 /// Returns the refusal of another device's value for the same result.
@@ -22,12 +25,15 @@ pub(super) fn of_another_device(
     report: &Report,
     (frame, sent): (&Frame, &[Sent<'_>]),
 ) -> Result<bool, Unsettled> {
-    let specimen = !(report.frame.specimens.is_empty() && frame.specimens.is_empty());
+    let again = report.frame.is_of_another_time(frame) && report.frame.is_of_one_specimen(frame);
+    if !again && !report.frame.takes(frame) {
+        return Ok(false);
+    }
     let mut apart = false;
     for one in sent {
         for stored in same_test(report, &one.unit.said) {
-            apart |= is_apart(stored, &one.unit.said, specimen)
-                .map_err(|refusal| one.refused(why(refusal)))?;
+            apart |=
+                is_apart(stored, &one.unit.said).map_err(|refusal| one.refused(why(refusal)))?;
         }
     }
     Ok(apart)
@@ -77,7 +83,8 @@ pub(super) fn holding(
         return Ok(found.first().map(|(place, _)| *place));
     }
     let taking: Vec<(usize, &Report)> = found
-        .into_iter()
+        .iter()
+        .copied()
         .filter(|(_, report)| report.frame.takes(said))
         .collect();
     let fitting: Vec<(usize, &Report)> = taking
@@ -94,7 +101,9 @@ pub(super) fn holding(
     if sent.corrects() {
         return Err(sent.refused(Why::Ambiguous));
     }
-    for (_, report) in &taking {
+    // One of a time none of them has is held against each.
+    let beside = if taking.is_empty() { &found } else { &taking };
+    for (_, report) in beside {
         of_another_device(report, (said, std::slice::from_ref(sent)))?;
     }
     // A result that names no device is one of those that stand when it says the same, and is

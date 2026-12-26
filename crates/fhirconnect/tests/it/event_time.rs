@@ -14,6 +14,7 @@
 //! `EVENT` node as the published `laboratory_test_result.v1.yml` does.
 
 use core::error::Error;
+use std::collections::BTreeSet;
 
 use fhir_types::codec::Path;
 use fhir_types::codec::Value;
@@ -28,6 +29,7 @@ use fhirconnect::engine::traverse::to_fhir;
 use fhirconnect::engine::traverse::to_openehr;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::RmPosition;
+use openehr_mapping_core::composition::audit::Handling;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::paths::AqlPath;
 use serde_json::json;
@@ -442,5 +444,88 @@ fn getput_holds_for_a_point_and_an_interval_event() -> Result<(), Box<dyn Error>
         &laws::untouched,
     )?;
     json_snapshot!("event_time_interval_getput", interval);
+    Ok(())
+}
+
+/// Of two events of one history, one with a time and one without, the second is
+/// at the time of handling and named as filled, and not at the origin, which is
+/// the time of the first (#3346).
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn an_event_without_a_time_beside_one_with_a_time_is_the_filled_one() -> Result<(), Box<dyn Error>>
+{
+    const STATED: &str = "2026-09-12T08:30:00+02:00";
+    const HANDLED: &str = "2026-09-25T10:00:00Z";
+    let index = events_template()?;
+    let built = readings(&index, &[(STATED, 70), (STATED, 71)])?;
+    let observation = index.node(&AqlPath::new(OBSERVATION))?;
+    let first = index
+        .entry_pointer(&built, observation, &[])?
+        .ok_or("the observation")?;
+    let event = |place: usize| format!("{first}/data/events/{place}/time");
+    let mut document = built.into_value();
+    document["feeder_audit"] = json!({
+        "_type": "FEEDER_AUDIT",
+        "originating_system_audit": {"_type": "FEEDER_AUDIT_DETAILS", "system_id": "sender"}
+    });
+    let built = index.accept(document)?;
+    let mut given: BTreeSet<String> = built
+        .unstated_times(&BTreeSet::new())
+        .iter()
+        .filter(|time| time.path().starts_with("/context"))
+        .map(|time| time.path().to_owned())
+        .collect();
+    given.insert(event(0));
+    let unstated = built.unstated_times(&given);
+    let bridge = Handling {
+        system_id: "bridge",
+        at: HANDLED,
+    };
+    let held = index.fill_times(built, &unstated, HANDLED, bridge)?;
+    assert_eq!(
+        held,
+        index.accept(held.value().clone())?,
+        "its audits are valid"
+    );
+    let at = |pointer: &str| held.value().pointer(&format!("{pointer}/value")).cloned();
+    assert_eq!(at(&event(0)), Some(json!(STATED)));
+    assert_eq!(at(&event(1)), Some(json!(HANDLED)));
+    let stated = held.stated();
+    assert!(stated.value().pointer(&event(0)).is_some());
+    assert!(stated.value().pointer(&event(1)).is_none());
+    assert!(
+        stated
+            .value()
+            .pointer(&format!("{first}/data/origin"))
+            .is_some()
+    );
+    // Each value the index reads of the composition as it is shown is the one of the copy.
+    let shown = held.shown();
+    let mut hidden = 0_usize;
+    for node in index.nodes() {
+        for positions in [vec![], vec![RmPosition::new(1)?], vec![RmPosition::new(2)?]] {
+            let positions = positions.as_slice();
+            let Ok(copied) = index.read(stated.as_ref(), node, positions) else {
+                continue;
+            };
+            let path = node.aql_path().as_str();
+            assert_eq!(copied, index.read(&shown, node, positions)?, "{path}");
+            assert_eq!(
+                index.holds(stated.as_ref(), node, positions)?,
+                index.holds(&shown, node, positions)?,
+                "{path}"
+            );
+            assert_eq!(
+                index.read_holder(stated.as_ref(), node, positions)?,
+                index.read_holder(&shown, node, positions)?,
+                "{path}"
+            );
+            hidden += usize::from(copied != index.read(&held, node, positions)?);
+        }
+    }
+    assert!(hidden > 0, "the filled time is in what is read as it is");
     Ok(())
 }

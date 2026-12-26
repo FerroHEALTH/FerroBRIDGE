@@ -29,6 +29,7 @@ use crate::cdr::CdrClient;
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::engine;
+use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::Body;
 use crate::facade::handlers::render;
 use crate::facade::handlers::write;
@@ -36,6 +37,7 @@ use crate::facade::handlers::{readable, supported};
 use crate::facade::ingest::Refused;
 use crate::facade::ingest::refusal::about_another;
 use crate::facade::ingest::refusal::not_admitted;
+use crate::facade::orders;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
@@ -171,14 +173,24 @@ pub(crate) async fn assemble(
         version,
         composition,
     } = located;
-    let composition = entry_view(program, composition, binding, id)?;
+    let entry = entry_named(program, composition, binding, id)?;
+    let order = orders::standing_of(
+        facade,
+        client,
+        program.program(),
+        (ehr_id, version),
+        composition,
+        &entry,
+    )
+    .await;
+    let composition = entry.view(composition);
     let source = render::composition_url(client.base_url(), ehr_id, version)?;
     let subject = render::subject_of(facade, ehr_id).await?;
     let (own, created) = render::render_document(
         program.program(),
         program.index(),
         &composition,
-        render::Origin::new(facade, id, version, &source, subject.as_ref()),
+        render::Origin::new(facade, id, version, &source, subject.as_ref()).ordered(&order),
         &facade.translator().session(),
     )
     .await?;
@@ -376,7 +388,17 @@ impl Placed {
         version: &ObjectVersionId,
     ) -> Result<render::Rendered, Refusal> {
         let (_, id, binding) = bound;
-        let composition = entry_view(&self.program, composition, binding, id)?;
+        let entry = entry_named(&self.program, composition, binding, id)?;
+        let order = orders::standing_of(
+            facade,
+            client,
+            self.program.program(),
+            (&self.ehr_id, version),
+            composition,
+            &entry,
+        )
+        .await;
+        let composition = entry.view(composition);
         let source = render::composition_url(client.base_url(), &self.ehr_id, version)?;
         let subject = render::subject_of(facade, &self.ehr_id).await?;
         render_bound(
@@ -384,7 +406,7 @@ impl Placed {
             &self.program,
             &composition,
             bound,
-            render::Origin::new(facade, id, version, &source, subject.as_ref()),
+            render::Origin::new(facade, id, version, &source, subject.as_ref()).ordered(&order),
         )
         .await
     }
@@ -571,19 +593,19 @@ pub(crate) fn program_of(facade: &Facade, binding: &CompositionBinding) -> Resul
     Ok(loaded)
 }
 
-/// Returns the composition narrowed to the one entry `binding` names, so the
-/// resource answered is that entry's.
+/// Returns the one entry of `composition` that `binding` names, whose resource
+/// is answered.
 ///
 /// A version that no longer holds the entry holds no such resource, so it is
 /// `404`, and so is an entry about somebody else than the patient or one the
 /// condition of its context does not admit (no specification governs the entry
 /// identity: our own design).
-pub(crate) fn entry_view(
+fn entry_named(
     program: &Loaded,
     composition: &CanonicalComposition,
     binding: &CompositionBinding,
     id: &FhirResourceId,
-) -> Result<CanonicalComposition, Refusal> {
+) -> Result<Entry, Refusal> {
     let entry = engine::entry::entry_named(
         program.program(),
         program.index(),
@@ -609,7 +631,7 @@ pub(crate) fn entry_view(
         let named = format!("{}/{}", binding.resource_type, id.as_str());
         return Err(not_admitted(&named).into());
     }
-    Ok(entry.isolate(composition))
+    Ok(entry)
 }
 
 /// Reads the revision history of the composition container `container`.

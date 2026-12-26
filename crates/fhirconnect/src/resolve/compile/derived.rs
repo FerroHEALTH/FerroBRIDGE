@@ -72,6 +72,12 @@ const TIME: &str = "time";
 /// The class of the value an event's `time` holds (RM `EVENT.time`).
 const DV_DATE_TIME: &str = "DV_DATE_TIME";
 
+/// The class of a coded text.
+const CODED_TEXT: &str = "DV_CODED_TEXT";
+
+/// The class of a free text.
+const TEXT: &str = "DV_TEXT";
+
 /// The FHIR type a `POINT_EVENT` is written as.
 const DATE_TIME: &str = "dateTime";
 
@@ -259,6 +265,15 @@ impl<'a> Compiler<'a> {
             Location::Primitive(ValueKind::Text) | Location::Attribute
         );
         let pair = derive::element(class, code, text);
+        // NOTE: openEHR RM data_types §DV_CODED_TEXT makes `defining_code` mandatory, so a plain text
+        // is a DV_TEXT, which a coded node that takes one holds too; it only ever comes in.
+        if direction == Some(Direction::FhirToOpenehr)
+            && derive::pairs(TEXT).contains(&pair)
+            && !derive::pairs(class).contains(&pair)
+            && self.takes_text(openehr)
+        {
+            return Some(Derived::Element(pair));
+        }
         if openehr.leaf_class().is_none()
             && !derive::pairs(class).is_empty()
             && !derive::pairs_in(class, pair, direction)
@@ -267,6 +282,21 @@ impl<'a> Compiler<'a> {
             return None;
         }
         Some(Derived::Element(pair))
+    }
+
+    /// Whether the coded text node `openehr` names holds a `DV_TEXT` as well:
+    /// its value set is open (Simplified Formats, §Open Value-Sets), or the
+    /// element has a text beside it.
+    fn takes_text(&self, openehr: &OpenehrTarget) -> bool {
+        let node = openehr.node();
+        openehr.leaf_class().is_none()
+            && node.rm_type() == CODED_TEXT
+            && (node.list_open()
+                || self
+                    .template
+                    .all_at_rm_path(node.rm_path())
+                    .into_iter()
+                    .any(|other| other.rm_type() == TEXT))
     }
 
     /// Refuses a mapping whose openEHR `class` and FHIR `named` type no page

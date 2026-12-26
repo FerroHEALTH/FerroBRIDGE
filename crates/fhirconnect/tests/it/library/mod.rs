@@ -25,6 +25,7 @@ mod joined;
 mod location;
 mod range;
 mod ratio;
+mod request;
 mod steps;
 
 /// The name of the administration duration function.
@@ -127,6 +128,7 @@ fn the_library_registers_each_function_with_its_ports() {
         Library::codes().collect::<Vec<_>>(),
         [
             "anatomicalLocationToBodySite",
+            "carePlanStatus",
             "currentIdentifier",
             DURATION,
             "dosageQuantityToRange",
@@ -159,11 +161,9 @@ fn a_function_the_library_does_not_hold_is_refused_by_name() {
     let error = Library
         .to_fhir("toDaily", &Ports::new())
         .expect_err("the library holds no `toDaily`");
-    assert_eq!(
-        error,
-        MappingCodeError::Unknown {
-            code: String::from("toDaily")
-        }
+    assert!(
+        matches!(error, MappingCodeError::Unknown { ref code } if code == "toDaily"),
+        "{error:?}"
     );
 }
 

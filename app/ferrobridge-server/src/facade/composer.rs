@@ -26,10 +26,18 @@
 //! identifier, its `fhirUser` or its client under the token's `iss` is our
 //! own design.
 //!
+//! Who registers a resource is not who wrote what it says: when a resource
+//! names no author, the caller stands as the composer and the `FEEDER_AUDIT`
+//! names them as filled in, so no answer gives them as the requester or the
+//! author. An update keeps the author the record states: the caller takes the
+//! place only of `FerroBRIDGE` itself, and the commit audit names who made the
+//! update.
+//!
 //! The healthcare provider of the registration is the one the token's IUA
 //! attributes state, and otherwise the health data holder this facade writes
 //! for, `[facade.custodian]`. It becomes the
-//! `EVENT_CONTEXT.health_care_facility` of a composition no mapping gave one.
+//! `EVENT_CONTEXT.health_care_facility` of a new composition no mapping gave one;
+//! an update keeps the one that stands.
 //! What a natural person inserts under Art 5 no provider registered, so it
 //! names none. Which provider stands in for an unstated one is our own design.
 
@@ -158,6 +166,7 @@ fn identified(caller: &Caller) -> Option<Composer> {
             kind: resource_type.to_owned(),
             issuer: Some(issuer.to_owned()),
         }],
+        stated: false,
     })
 }
 
@@ -181,6 +190,7 @@ fn professional(caller: &Caller) -> Option<Composer> {
             kind: String::from(HP_IDENTIFIER),
             issuer: Some(issuer.to_owned()),
         }],
+        stated: false,
     })
 }
 
@@ -197,6 +207,7 @@ fn machine(caller: &Caller) -> Option<Composer> {
             kind: String::from(DEVICE),
             issuer: Some(issuer.to_owned()),
         }],
+        stated: false,
     })
 }
 
@@ -267,6 +278,7 @@ mod tests {
                     kind: String::from(HP_IDENTIFIER),
                     issuer: Some(String::from("urn:oid:2.999.1")),
                 }],
+                stated: false,
             }),
             identified(&caller)
         );

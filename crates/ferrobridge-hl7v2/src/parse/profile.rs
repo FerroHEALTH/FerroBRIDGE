@@ -15,7 +15,9 @@
 //! removes or reorders a node. No specification governs this representation:
 //! our own design.
 
-use hl7v2_types::model::{Cardinality, Field, Max};
+use hl7v2_types::model::{Cardinality, Field, Max, Structure};
+
+use crate::parse::Message;
 
 /// One member whose minimum cardinality a profile sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +65,21 @@ impl Profile {
         repetitions: &[],
     };
 
+    /// Returns the profile `message` is grouped by `structure` with when it follows
+    /// no integration profile: [`VACCINATIONS_BEFORE_2_5`] for a vaccination message of
+    /// those versions, and [`Self::BASE`] for any other.
+    #[must_use]
+    pub fn of(message: &Message, structure: &Structure) -> &'static Self {
+        let earlier = message
+            .version()
+            .is_some_and(|version| ["2.3", "2.3.1", "2.4"].contains(&version));
+        if earlier && structure.id == "VXU_V04" {
+            &VACCINATIONS_BEFORE_2_5
+        } else {
+            &Self::BASE
+        }
+    }
+
     /// Returns the minimum of node `node` of a structure of `version`: the
     /// profile's when it constrains the node, else `cardinality`'s.
     #[must_use]
@@ -88,6 +105,21 @@ impl Profile {
             .map_or(field.cardinality.max, |repetition| repetition.max)
     }
 }
+
+/// A vaccination message of HL7 v2.3, v2.3.1 or v2.4, whose ORC is optional, so an
+/// RXA opens the group of its vaccination itself.
+// NOTE: HL7 v2.3.1 and v2.4 chapter 4, VXU (event V04): `{ [ORC] RXA [RXR] { [OBX] [ {NTE} ] } }`; the
+// legacy tables carry no tree of it at those versions, so the v2.9.1 one stands in.
+pub const VACCINATIONS_BEFORE_2_5: Profile = Profile {
+    name: "VXU^V04 before HL7 v2.5",
+    source: "HL7 v2.3.1 and v2.4 chapter 4, VXU (event V04)",
+    constraints: &[Constraint {
+        version: "2.9.1",
+        node: "VXU_V04.19-ORDER.1-ORC",
+        min: 0,
+    }],
+    repetitions: &[],
+};
 
 /// IHE ITI-21, Patient Demographics Query: the response's QRI is optional, and
 /// QPD-3 repeats in the query and in the response that echoes it.
@@ -123,7 +155,7 @@ pub const IHE_ITI_21: Profile = Profile {
 mod tests {
     use hl7v2_types::model::{Max, Node, Segment, Structure};
 
-    use super::{IHE_ITI_21, Profile};
+    use super::{IHE_ITI_21, Profile, VACCINATIONS_BEFORE_2_5};
 
     /// Whether `nodes` hold a node with `id`.
     fn holds(nodes: &'static [Node], id: &str) -> bool {
@@ -154,6 +186,21 @@ mod tests {
                     constraint.version
                 );
             }
+        }
+    }
+
+    #[test]
+    fn the_orc_of_an_earlier_vaccination_is_a_node_of_the_tree_that_stands_in() {
+        for version in ["2.3", "2.3.1", "2.4"] {
+            assert!(
+                hl7v2_types::legacy::find("VXU_V04", version).is_none(),
+                "{version} has a tree of its own"
+            );
+        }
+        let tree = hl7v2_types::structure::find("VXU_V04").expect("the v2.9.1 tree");
+        for constraint in VACCINATIONS_BEFORE_2_5.constraints {
+            assert_eq!(tree.version, constraint.version);
+            assert!(holds(tree.nodes, constraint.node), "{}", constraint.node);
         }
     }
 

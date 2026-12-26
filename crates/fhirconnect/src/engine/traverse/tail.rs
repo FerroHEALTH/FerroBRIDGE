@@ -25,6 +25,7 @@ use openehr_rm::v1_2::paths::write::set_at_path;
 use openehr_rm::v1_2::typing::RmType;
 use openehr_sdt::flat::path::Segment;
 
+use crate::engine::arrival::Place;
 use crate::engine::cell;
 use crate::engine::family;
 use crate::engine::fhir::FhirValue;
@@ -107,7 +108,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 }
                 self.families
                     .extend(family::provider(node, &binding.openehr, &under, party));
-                self.arrivals.keep();
+                self.arrivals.keep(Some(&Place::new(
+                    node.flat_id().clone(),
+                    binding.openehr.clone(),
+                )));
             }
             RmValue::DateTime(ref date_time) => {
                 self.families.push(family::text(
@@ -116,7 +120,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     &under,
                     &date_time.value,
                 ));
-                self.arrivals.keep();
+                self.arrivals.keep(Some(&Place::new(
+                    node.flat_id().clone(),
+                    binding.openehr.clone(),
+                )));
             }
             _ => {
                 return Err(EngineError::rm(mapping, node)(RmError::UnknownClass {
@@ -179,9 +186,13 @@ impl<T: Table + ?Sized> Run<'_, T> {
             .ok_or_else(|| unsupported_tail(mapping, openehr))?;
         let refuse_rm = EngineError::rm(mapping, node);
         if carried == Carried::EntryTime {
-            let key = rm::entry_time_key(class, &segments.join("/"))
+            let attribute = segments.join("/");
+            let key = rm::entry_time_key(class, &attribute)
                 .ok_or_else(|| unsupported_tail(mapping, openehr))?;
-            return self.entry_time(mapping, target, node, view, binding, key);
+            self.entry_time(mapping, target, node, view, binding, key)?;
+            self.entry_times
+                .push((node.flat_id().clone(), binding.openehr.clone(), attribute));
+            return Ok(());
         }
         if carried == Carried::Family {
             return self.convert_family(class, mapping, target, openehr, view, binding);
@@ -332,7 +343,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     index: None,
                 }]),
         );
-        self.arrivals.keep();
+        self.arrivals.keep(Some(&Place::new(
+            node.flat_id().clone(),
+            binding.openehr.clone(),
+        )));
         Ok(())
     }
 

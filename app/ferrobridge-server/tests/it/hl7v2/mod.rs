@@ -162,8 +162,9 @@ fn segments<'a>(ack: &'a str, id: &str) -> Vec<&'a str> {
 /// The table values the stub terminology server translates: the map, the code
 /// and the system, code and display it becomes. As `FerroTERM` over the published maps, a
 /// translation has no display, and a `$lookup` of the code has it. A result needs OBX-11 and
-/// OBR-25, each `F`, `P` or `C`, and the visit PV1-2 `I` and PV1-4 `R`.
-const TRANSLATED: [(&str, &str, [&str; 3]); 8] = [
+/// OBR-25, each `F`, `P` or `C`, the visit PV1-2 `I` and PV1-4 `R`, and a vaccination RXA-20
+/// `CP` or, refused, `RE`.
+const TRANSLATED: [(&str, &str, [&str; 3]); 10] = [
     (
         "/table-hl70085-to-observation-status",
         "P",
@@ -215,6 +216,16 @@ const TRANSLATED: [(&str, &str, [&str; 3]); 8] = [
         ],
     ),
     (
+        "/table-hl70322-to-event-status",
+        "CP",
+        ["http://hl7.org/fhir/event-status", "completed", "Completed"],
+    ),
+    (
+        "/table-hl70322-to-event-status",
+        "RE",
+        ["http://hl7.org/fhir/event-status", "not-done", "Not Done"],
+    ),
+    (
         "/table-hl70004-to-v3-actcode",
         "I",
         [
@@ -234,7 +245,22 @@ const TRANSLATED: [(&str, &str, [&str; 3]); 8] = [
     ),
 ];
 
-/// A terminology server loaded with [`TRANSLATED`], alone or in a `batch`. Every other translation states no match.
+/// The system of a document's completion status (TXA-17), which HL7 v2 sends without a display.
+const COMPLETION: &str = "http://terminology.hl7.org/CodeSystem/v2-0271";
+
+/// The codes of [`COMPLETION`] with the displays HL7 Terminology publishes.
+const COMPLETIONS: [(&str, &str); 7] = [
+    ("DI", "Dictated"),
+    ("DO", "Documented"),
+    ("IP", "In Progress"),
+    ("IN", "Incomplete"),
+    ("PA", "Pre-authenticated"),
+    ("AU", "Authenticated"),
+    ("LA", "Legally authenticated"),
+];
+
+/// A terminology server loaded with [`TRANSLATED`] and [`COMPLETIONS`], alone or in a
+/// `batch`. Every other translation states no match, and every other code is not found.
 #[derive(Debug, Clone, Copy)]
 struct Tables;
 
@@ -259,10 +285,17 @@ impl Respond for Tables {
             let url = parameter("url", "valueUri");
             let code = parameter("code", "valueCode");
             let system = parameter("system", "valueUri");
-            let known = TRANSLATED
-                .iter()
-                .find(|(_, _, [of, name, _])| url.is_empty() && system == *of && code == *name);
-            if let Some((_, _, [of, _, display])) = known {
+            if url.is_empty() {
+                let translated = TRANSLATED.iter().map(|(_, _, known)| *known);
+                let completions = COMPLETIONS.map(|(code, display)| [COMPLETION, code, display]);
+                let known = translated
+                    .chain(completions)
+                    .find(|[of, name, _]| system == *of && code == *name);
+                let Some([of, _, display]) = known else {
+                    let absent =
+                        terminology::outcome_body("not-found", Some("not-found"), "no such code");
+                    return (404, absent);
+                };
                 let looked_up = terminology::lookup_body(of, display, None, &[], &[]);
                 return (200, terminology::parameters_resource(&looked_up));
             }
@@ -891,15 +924,19 @@ fn assert_counted(counts: &Counts, (aa, ae, ar): (u64, u64, u64), mapping_failur
 }
 
 mod answers;
+mod authors;
 mod certificate;
 mod clinician;
 mod correction_record;
+mod documents;
 mod domains;
 mod dry_run;
 mod facility;
 mod feeder_audit;
 mod intake;
+mod known;
 mod laboratory;
+mod laboratory_places;
 mod lost;
 mod number;
 mod plain;
@@ -915,6 +952,8 @@ mod same_order;
 mod tables;
 mod times;
 mod trial;
+mod vaccination;
+mod vaccination_record;
 mod visit;
 mod visit_encounter;
 mod visit_record;

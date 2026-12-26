@@ -507,31 +507,23 @@ async fn the_facade_round_trips_the_kds_condition_through_a_real_cdr() -> Result
         .ok_or("the snapshot carries a body")?;
     let engine: serde_json::Value = serde_json::from_str(body)?;
     // NOTE: engine/defaults-for-fields.adoc, the composer is defaulted "with a value such
-    // as `FHIRconnect`": the engine's law runs on that default, the facade on its own.
-    let defaulted = serde_json::json!("recorder.display = \"FHIRconnect\"");
-    let configured = serde_json::json!(format!(
-        "recorder.display = \"{}\"",
-        ferrobridge_server::facade::engine::COMPOSER
-    ));
+    // as `FHIRconnect`": the engine's law runs on that default, with no origin to name it as
+    // filled. The facade names its own, and nobody is given as the recorder whom no one stated.
+    let filled = serde_json::json!("recorder.display = \"FHIRconnect\"");
     for list in ["lost", "added", "changed"] {
         let expected: Vec<serde_json::Value> = engine[list]
             .as_array()
             .ok_or("the snapshot carries the list")?
             .iter()
             .filter(|row| {
-                row.as_str().is_some_and(|row| {
-                    !row.starts_with("id ")
-                        && !row.starts_with("meta.")
-                        && !row.starts_with("subject.")
-                })
+                **row != filled
+                    && row.as_str().is_some_and(|row| {
+                        !row.starts_with("id ")
+                            && !row.starts_with("meta.")
+                            && !row.starts_with("subject.")
+                    })
             })
-            .map(|row| {
-                if *row == defaulted {
-                    configured.clone()
-                } else {
-                    row.clone()
-                }
-            })
+            .cloned()
             .collect();
         assert_eq!(
             set[list].as_array().cloned(),

@@ -57,6 +57,14 @@ impl FlatId {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Whether the node is `outer` or lies below it.
+    #[must_use]
+    pub fn lies_in(&self, outer: &Self) -> bool {
+        self.0
+            .strip_prefix(outer.as_str())
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    }
 }
 
 impl core::fmt::Display for FlatId {

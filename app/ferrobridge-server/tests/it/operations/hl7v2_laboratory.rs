@@ -93,13 +93,18 @@ pub(crate) fn stored(bundle: &Value) -> Result<Value, Box<dyn Error>> {
 }
 
 /// Every object below `node` whose archetype node id is `id`.
+///
+/// The audits are left out: what a value was filled with stands there under node ids of its own.
 pub(crate) fn nodes<'a>(node: &'a Value, id: &str, found: &mut Vec<&'a Value>) {
     match node {
         Value::Object(object) => {
             if object.get("archetype_node_id").and_then(Value::as_str) == Some(id) {
                 found.push(node);
             }
-            object.values().for_each(|child| nodes(child, id, found));
+            object
+                .iter()
+                .filter(|(name, _)| *name != "feeder_audit")
+                .for_each(|(_, child)| nodes(child, id, found));
         }
         Value::Array(items) => items.iter().for_each(|child| nodes(child, id, found)),
         _ => {}
@@ -118,7 +123,7 @@ fn analytes(composition: &Value) -> Vec<&Value> {
 }
 
 /// The one element `id` below `node`.
-fn element<'a>(node: &'a Value, id: &str) -> Result<&'a Value, Box<dyn Error>> {
+pub(crate) fn element<'a>(node: &'a Value, id: &str) -> Result<&'a Value, Box<dyn Error>> {
     let mut found = Vec::new();
     nodes(node, id, &mut found);
     match found.as_slice() {
@@ -128,7 +133,11 @@ fn element<'a>(node: &'a Value, id: &str) -> Result<&'a Value, Box<dyn Error>> {
 }
 
 /// The string at `pointer` of the one element `id` below `node`.
-fn text<'a>(node: &'a Value, id: &str, pointer: &str) -> Result<&'a str, Box<dyn Error>> {
+pub(crate) fn text<'a>(
+    node: &'a Value,
+    id: &str,
+    pointer: &str,
+) -> Result<&'a str, Box<dyn Error>> {
     element(node, id)?
         .pointer(pointer)
         .and_then(Value::as_str)

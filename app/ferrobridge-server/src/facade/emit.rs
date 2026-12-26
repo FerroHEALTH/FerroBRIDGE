@@ -26,6 +26,7 @@ use crate::facade::handlers::read;
 use crate::facade::handlers::render;
 use crate::facade::ingest::Refused;
 use crate::facade::ingest::binding::EntrySite;
+use crate::facade::orders::Orders;
 
 /// One resource a composition version maps to.
 #[derive(Debug, Clone)]
@@ -96,6 +97,13 @@ pub(crate) async fn resources_of(
         let resource_type = program.resource().as_str();
         let entries = engine::entry::entries_of(program, loaded.index(), &canonical)
             .map_err(Refused::from)?;
+        let orders = Orders::of(
+            &facade.settings().system_id,
+            client,
+            program,
+            &[(ehr_id, version)],
+        )
+        .await;
         let every = entries.len();
         let own: Vec<_> = entries
             .into_iter()
@@ -121,11 +129,13 @@ pub(crate) async fn resources_of(
                     entry: &entry,
                 })
                 .await?;
+            let order = orders.standing(&canonical, version, &entry);
             let (own, created) = render::render_document(
                 program,
                 loaded.index(),
-                &entry.isolate(&canonical),
-                render::Origin::new(facade, &id, version, &source, subject.as_ref()),
+                &entry.view(&canonical),
+                render::Origin::new(facade, &id, version, &source, subject.as_ref())
+                    .ordered(&order),
                 &session,
             )
             .await?;

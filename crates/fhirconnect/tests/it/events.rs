@@ -19,6 +19,7 @@ use fhir_types::codec::Path;
 use fhir_types::codec::Value;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::context::CallContext;
+use fhirconnect::engine::origin::Origin;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::traverse::to_fhir;
 use fhirconnect::engine::traverse::to_openehr;
@@ -33,6 +34,7 @@ use fhirconnect::resolve::program::Program;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::NodeValue;
 use openehr_mapping_core::composition::RmPosition;
+use openehr_mapping_core::composition::filled::Stated;
 use openehr_mapping_core::header::metadata::MappingName;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::paths::AqlPath;
@@ -184,6 +186,83 @@ fn the_events_context_compiles_against_the_synthetic_template() -> Result<(), Bo
     let index = events_template()?;
     let program = events_program(&index)?;
     assert_eq!(program.resource().as_str(), "Observation");
+    Ok(())
+}
+
+/// The origin a mapping states of a history is kept, and the origin and the
+/// event of one that states none are filled (#3346).
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_stated_origin_is_not_filled() -> Result<(), Box<dyn Error>> {
+    let index = events_template()?;
+    let program = events_program(&index)?;
+    let into = |resource: serde_json::Value| -> Result<CanonicalComposition, Box<dyn Error>> {
+        let resource = Value::from_serde_json(resource);
+        Ok(to_openehr(
+            &program,
+            &SCHEMAS,
+            &index,
+            &resource,
+            &Seams::default(),
+            &laws::defaults().with_origin(Origin::new("ferrobridge.test")),
+            &CallContext::new(),
+        )?
+        .into_value())
+    };
+    let observation = index.node(&AqlPath::new(OBSERVATION))?;
+    let origin = |composition: &CanonicalComposition| -> Result<_, Box<dyn Error>> {
+        let entry = index
+            .entry_pointer(composition, observation, &[])?
+            .ok_or("the observation")?;
+        let stated = Stated::of(composition.value());
+        Ok(stated
+            .value()
+            .pointer(&format!("{entry}/data/origin/value"))
+            .cloned())
+    };
+    let mut sent = reading("2026-09-12T08:30:00+02:00", 70);
+    let period = |sent: &mut serde_json::Value, end: &str| {
+        sent["effectivePeriod"]
+            .as_object_mut()
+            .map(|period| period.remove(end))
+    };
+    period(&mut sent, "end").ok_or("the period")?;
+    assert_eq!(
+        Some(serde_json::json!(ORIGIN)),
+        origin(&into(sent.clone())?)?
+    );
+    sent.as_object_mut()
+        .ok_or("the resource")?
+        .remove("effectivePeriod");
+    assert_eq!(None, origin(&into(sent)?)?);
+    Ok(())
+}
+
+/// A time stated in a type the mapping does not read was stated, so the
+/// resource is refused and the time of the event is not filled (#3346).
+#[test]
+fn a_time_stated_in_another_type_is_refused_and_not_filled() -> Result<(), Box<dyn Error>> {
+    let index = events_template()?;
+    let program = events_program(&index)?;
+    let mut sent = reading(ORIGIN, 70);
+    let members = sent.as_object_mut().ok_or("the resource")?;
+    members.remove("effectivePeriod");
+    members.insert(String::from("effectiveDateTime"), ORIGIN.into());
+    let refused = to_openehr(
+        &program,
+        &SCHEMAS,
+        &index,
+        &Value::from_serde_json(sent),
+        &Seams::default(),
+        &laws::defaults().with_origin(Origin::new("ferrobridge.test")),
+        &CallContext::new(),
+    )
+    .err()
+    .ok_or("the resource is refused")?;
+    assert!(refused.to_string().contains("reading.time"), "{refused}");
     Ok(())
 }
 

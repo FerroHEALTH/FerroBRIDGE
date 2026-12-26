@@ -167,6 +167,9 @@ pub(super) fn group_immunisation() -> Group {
                 "system": "http://snomed.info/sct", "code": "1119349007", "display": "SARS-CoV-2 mRNA vaccine"
             }]},
             "occurrenceDateTime": "2026-04-01T09:00:00Z",
+            "lotNumber": "SYN-LOT-1",
+            "protocolApplied": [{ "doseNumberPositiveInt": 2 }],
+            "location": { "display": "Synthetic practice" },
             "patient": subject()
         }),
         // PCC-44 2:3.44.4.1.2.1.6.
@@ -518,6 +521,8 @@ pub(super) fn group_care_plan() -> Group {
             "intent": "plan",
             "title": "Rehabilitation after knee surgery",
             "description": "Physiotherapy twice a week",
+            "addresses": [{ "display": "Stiff knee after surgery" }],
+            "note": [{ "text": "Starts when the wound has healed" }],
             "period": { "start": "2026-07-01T00:00:00Z" },
             "subject": subject()
         }),
@@ -689,6 +694,10 @@ fn partial_dose() -> serde_json::Value {
 /// Returns a dose given, one given in part and one never given, as a
 /// vaccination and as a medicine, each with its careflow step of
 /// `ACTION.medication.v1` and the name of that step.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(super) fn doses() -> [(Group, &'static str, &'static str); 6] {
     const GIVEN: (&str, &str) = ("at0006", "Dose administered");
     const ABORTED: (&str, &str) = ("at0158", "Dose administration aborted");
@@ -706,7 +715,13 @@ pub(super) fn doses() -> [(Group, &'static str, &'static str); 6] {
     let withheld = stating(
         group_immunisation(),
         "a vaccination withheld",
-        [("status", "not-done".into())],
+        [
+            ("status", "not-done".into()),
+            (
+                "statusReason",
+                serde_json::json!({ "text": "A synthetic objection" }),
+            ),
+        ],
     );
     let medicine = |name, status: &str| {
         stating(
@@ -731,6 +746,26 @@ pub(super) fn doses() -> [(Group, &'static str, &'static str); 6] {
             OMITTED.1,
         ),
     ]
+}
+
+/// Returns a vaccination whose place is a `Location` with a name and a country.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(super) fn vaccinated_abroad() -> Group {
+    stating(
+        group_immunisation(),
+        "a vaccination given abroad",
+        [
+            (
+                "contained",
+                serde_json::json!([{ "resourceType": "Location", "id": "place",
+                    "name": "Synthetic clinic abroad", "address": { "country": "MA" } }]),
+            ),
+            ("location", serde_json::json!({ "reference": "#place" })),
+        ],
+    )
 }
 
 /// Returns the `EHDSEncounter` group.

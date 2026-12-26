@@ -16,6 +16,8 @@ use fhir_types::codec::Value;
 use fhirconnect::engine::context::CallContext;
 use fhirconnect::engine::demographics::Demographics;
 use fhirconnect::engine::library::Library;
+use fhirconnect::engine::library::request::Following;
+use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::origin::ItemId;
 use fhirconnect::engine::origin::Origin;
 use fhirconnect::engine::origin::Party;
@@ -100,6 +102,9 @@ pub struct Recorded {
     pub facility: Option<Party>,
     /// The composer the run defaults, when the face named one.
     pub composer: Option<Composer>,
+    /// Whether the resource is a part of a composition that stands and holds
+    /// the rest ([`Defaults::for_a_part`]).
+    pub part: bool,
 }
 
 /// The composer a run defaults when no mapping sets one (RM EHR IM,
@@ -115,6 +120,11 @@ pub struct Composer {
     /// The formal identifiers the composer carries, each with its issuer
     /// (`PARTY_IDENTIFIED.identifiers`).
     pub identifiers: Vec<ItemId>,
+    /// Whether what was received names this composer as who is responsible for
+    /// its content, as an HL7 v2 message names the observer of a result. Who only
+    /// sent the content, keyed it in or ordered the test is a default, so no
+    /// reader takes them for an author.
+    pub stated: bool,
 }
 
 /// Returns the origin of a run under `settings`: the bridge as the system the
@@ -137,6 +147,7 @@ pub fn origin_of(
         origin,
         facility: None,
         composer: None,
+        part: false,
     }
 }
 
@@ -170,6 +181,9 @@ pub fn inbound_from(
         .with_language(&settings.language)
         .with_territory(&settings.territory)
         .with_origin(recorded.origin);
+    if recorded.part {
+        defaults = defaults.for_a_part();
+    }
     if let Some(facility) = recorded.facility {
         defaults = defaults.with_facility(facility);
     }
@@ -179,6 +193,9 @@ pub fn inbound_from(
             .with_composer_identifiers(composer.identifiers);
         if let Some(id) = composer.id {
             defaults = defaults.with_composer_id(id);
+        }
+        if composer.stated {
+            defaults = defaults.with_stated_composer();
         }
     }
     to_openehr(
@@ -198,6 +215,8 @@ pub fn inbound_from(
 ///
 /// Every resource the run creates beside the one it maps (a `hierarchy.split`
 /// occurrence or a `reference`) takes the id `identities` assigns.
+/// A mapping that writes a status from what became of its order reads
+/// `standing`.
 ///
 /// # Errors
 ///
@@ -208,7 +227,7 @@ pub fn outbound(
     program: &Program,
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
-    identities: &dyn IdentitySink,
+    (identities, standing): (&dyn IdentitySink, &Standing),
     terminology: &dyn Terminology,
     demographics: &dyn Demographics,
 ) -> Result<Outcome<Value>, EngineError> {
@@ -218,7 +237,10 @@ pub fn outbound(
         index,
         composition,
         &Seams::default()
-            .with_functions(&Library)
+            .with_functions(&Following {
+                standing,
+                terminology,
+            })
             .with_identities(identities)
             .with_terminology(terminology)
             .with_demographics(demographics),

@@ -15,6 +15,8 @@ use std::error::Error;
 
 use eehrxf::receive::ReceivedDocument;
 use eehrxf::receive::openehr::COMMENT_LEAD;
+use eehrxf::receive::openehr::DECLARATION;
+use openehr_mapping_core::composition::audit::FILLED_VALUE;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::template::TemplateSource;
 use serde_json::Value;
@@ -362,11 +364,9 @@ fn a_report_carried_whole_names_nothing_in_its_feeder_audit() -> Result<(), Box<
         composition.not_carried()
     );
     let canonical: Value = serde_json::from_str(composition.composition())?;
-    assert!(
-        canonical["feeder_audit"]["feeder_system_audit"]["other_details"].is_null(),
-        "{}",
-        canonical["feeder_audit"]["feeder_system_audit"]
-    );
+    let details = &canonical["feeder_audit"]["feeder_system_audit"]["other_details"];
+    assert_ne!(details["name"]["value"], DECLARATION, "{details}");
+    assert!(declared(details).is_empty(), "{details}");
     assert!(canonical["feeder_audit"]["original_content"].is_object());
     assert!(comments(&canonical).is_empty(), "{}", canonical["context"]);
     Ok(())
@@ -387,18 +387,27 @@ fn a_reference_range_text_is_named_in_the_feeder_audit_and_the_composition_valid
         ["Observation.referenceRange[0].text"]
     );
     let canonical: Value = serde_json::from_str(composition.composition())?;
-    let items = canonical["feeder_audit"]["feeder_system_audit"]["other_details"]["items"]
-        .as_array()
-        .ok_or("the declared elements")?;
-    assert_eq!(
-        items
-            .iter()
-            .filter_map(|item| item["name"]["value"].as_str())
-            .collect::<Vec<_>>(),
-        ["Observation.referenceRange[0].text"]
-    );
+    let details = &canonical["feeder_audit"]["feeder_system_audit"]["other_details"];
+    assert_eq!(details["name"]["value"], DECLARATION, "{details}");
+    assert_eq!(declared(details), ["Observation.referenceRange[0].text"]);
     WebTemplateIndex::build(&TemplateSource::opt14(LAB_TEMPLATE)?)?.accept(canonical)?;
     Ok(())
+}
+
+/// The name of each element `details` declares: every one it holds but the
+/// values the run filled in.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn declared(details: &Value) -> Vec<&str> {
+    details["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| item["archetype_node_id"] != FILLED_VALUE)
+        .filter_map(|item| item["name"]["value"].as_str())
+        .collect()
 }
 
 /// The comments `canonical`, a composition, holds in its context.

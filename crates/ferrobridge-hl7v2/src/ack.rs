@@ -210,6 +210,8 @@ pub enum Severity {
     /// automatically processed, and therefore information could have been
     /// missed".
     Warning,
+    /// `I`: the message was taken whole, and the sender is told something of it.
+    Information,
 }
 
 impl Severity {
@@ -219,6 +221,7 @@ impl Severity {
         match self {
             Self::Error => "E",
             Self::Warning => "W",
+            Self::Information => "I",
         }
     }
 }

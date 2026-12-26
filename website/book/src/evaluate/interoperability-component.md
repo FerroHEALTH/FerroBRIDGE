@@ -133,12 +133,17 @@ Vaccination guide (`myhealth.eu.fhir.euvac` 10.0.0-preview, canonical
   section of FerroBRIDGE's patient summary template, the CKM vaccination
   list. Each dose of `ACTION.medication.v1` administered (`at0006`),
   aborted (`at0158`) or omitted (`at0018`) there is a `vaccination-myhealtheu-euvac` with its
-  vaccine, time, route and comment. The sequence number (`at0025`) is
+  vaccine, its batch, time, route and comment, and the reason (`at0021`)
+  of one that was not given. The sequence number (`at0025`) is
   `protocolApplied.doseNumberPositiveInt`, and a dose without one carries a
-  data-absent-reason, which the run declares as a loss. The composition's
-  territory is the vaccination country, a `location-myhealtheu-core` the
-  profile requires (`Immunization.location` 1..1). Which territory stands
-  for the vaccination country is FerroBRIDGE's own design.
+  data-absent-reason, which the run declares as a loss. The vaccination
+  country, a `location-myhealtheu-core` the profile requires
+  (`Immunization.location` 1..1), is the country of the address the record
+  gives for the place of the vaccination: `CLUSTER.organisation.v1` with
+  `CLUSTER.address.v1` in the Extension of the action. A record that names no
+  country gives a place with a data-absent-reason, declared as a loss too. The
+  territory of the composition says where it was written, so it is never the
+  vaccination country. Where the place stands is FerroBRIDGE's own design.
 
 ```mermaid
 sequenceDiagram
@@ -238,6 +243,12 @@ publishes both under its own domain:
   `https://ferrobridge.eu/fhir/StructureDefinition/limit-included` with
   `valueBoolean` false on such a range, and the shipped mapping stores it as
   `lower_included` or `upper_included`.
+- **The time-not-stated extension:** a laboratory report whose sender does not say
+  when the specimen was taken has `data-absent-reason` `unknown` as its time.
+  `https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-time-not-stated` beside
+  it holds the latest it can be, as a `valueDateTime`, which openEHR needs for the
+  event. Read back, the report and each of its results have `unknown` as their time,
+  and the extension is left out.
 - **The profiles of its own:** some shipped mappings claim a profile that no
   published guide has, because a report or a visit that came in over HL7 v2
   lacks what the national and European profiles require. They are `ecg-report`,

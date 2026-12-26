@@ -478,6 +478,9 @@ pub enum PathError {
         template_id: String,
         /// One rendered message per violation.
         messages: Vec<String>,
+        /// The `aqlPath` of each mandatory node that is missing, one for each
+        /// violation of that kind.
+        missing: Vec<String>,
     },
     /// The flattener refused a canonical composition.
     #[error("the composition built against `{template_id}` does not flatten")]

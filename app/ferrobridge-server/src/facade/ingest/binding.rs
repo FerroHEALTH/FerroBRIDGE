@@ -12,6 +12,7 @@
 use fhirconnect::engine::arrival::{Arrival, Reached};
 use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::library::Library;
+use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::linked::LinkedCompositions;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::seam::Seams;
@@ -53,8 +54,10 @@ use super::Refused;
 use super::RepresentationError;
 use super::Update;
 use super::Written;
+use super::order::just_written;
 use super::refusal::engine_refusal;
 use super::refusal::store_refusal;
+use super::replace::Part;
 
 /// Returns the consumed-source key of one resource: its `resourceType`, `id`
 /// and `meta.versionId`, or nothing when it has no `id`.
@@ -208,7 +211,7 @@ impl Ingest<'_> {
         provenance: &Provenance,
     ) -> Result<Engined, Refused> {
         let engined = self
-            .run_linking(program, inbound, provenance, None)
+            .run_linking(program, inbound, provenance, (None, None, &just_written()))
             .await
             .map_err(|error| engine_refusal(&error))?;
         super::meaning::kept(&engined.missing)?;
@@ -226,7 +229,7 @@ impl Ingest<'_> {
         inbound: &Inbound,
         provenance: &Provenance,
     ) -> Result<(CanonicalComposition, String), EngineError> {
-        self.run_linking(program, inbound, provenance, None)
+        self.run_linking(program, inbound, provenance, (None, None, &just_written()))
             .await
             .map(|engined| (engined.composition, engined.instant))
     }
@@ -247,10 +250,14 @@ impl Ingest<'_> {
         if let Some(provider) = self.provider.as_ref() {
             origin = origin.with_provider(provider.clone());
         }
+        if let Some(content) = inbound.original_content() {
+            origin = origin.with_original_content(content.clone());
+        }
         engine::Recorded {
             origin,
             facility: self.facility.clone(),
-            composer: self.composer.clone(),
+            composer: inbound.author().or(self.composer.as_ref()).cloned(),
+            part: false,
         }
     }
 
@@ -259,12 +266,16 @@ impl Ingest<'_> {
     /// (`fhirconnect::engine::outcome::Outcome::consumed`), answering each
     /// linked composition through `linked`; with none, a `link` that names a
     /// resource refuses.
+    ///
+    /// An update of a `part` of a composition maps that part alone, and what
+    /// comes back of the resource is read where the part takes its place. That is
+    /// judged by `order`, what became of the order the resource writes.
     pub(super) async fn run_linking(
         &self,
         program: &Loaded,
         inbound: &Inbound,
         provenance: &Provenance,
-        linked: Option<&dyn LinkedCompositions>,
+        (linked, part, order): (Option<&dyn LinkedCompositions>, Option<&Part>, &Standing),
     ) -> Result<Engined, EngineError> {
         // NOTE: no specification governs this: our own design, one instant serves
         // every defaulted time of one ingest, so each resource reads the clock once.
@@ -278,7 +289,10 @@ impl Ingest<'_> {
                     inbound.document(),
                     &now,
                     self.settings,
-                    self.origin(provenance, inbound),
+                    engine::Recorded {
+                        part: part.is_some(),
+                        ..self.origin(provenance, inbound)
+                    },
                     &linking(
                         Seams::default()
                             .with_functions(&Library)
@@ -316,23 +330,37 @@ impl Ingest<'_> {
                 crate::usage_report::record_mapping_failure(usage);
             }
         })?;
-        let missing = if matches!(*provenance, Provenance::Message { .. }) {
-            Vec::new()
+        // The results of a message have a check of their own, so what is missing of it only judges
+        // its one-way rows.
+        let (missing, unstored) = if matches!(*provenance, Provenance::Message { .. }) {
+            let unstored = fhirconnect::engine::kept::missing(
+                program.program(),
+                inbound.document(),
+                (built.arrived(), built.displaced()),
+            );
+            (Vec::new(), Some(unstored))
         } else {
-            super::meaning::not_kept(
+            let placed = match part {
+                Some(part) => part.holding(program, built.value())?,
+                None => None,
+            };
+            let missing = super::meaning::not_kept(
                 (self.translator, self.demographics),
                 program,
                 inbound.document(),
                 &built,
+                placed.as_ref().unwrap_or_else(|| built.value()),
+                order,
             )
-            .await?
+            .await?;
+            (missing, None)
         };
         let consumed = built.consumed().to_vec();
         let subject = built.subject().to_vec();
         let arrived = built.arrived().to_vec();
         let reached = built.reached().to_vec();
-        let mut losses = built.warnings().to_vec();
-        losses.extend(super::meaning::details(&missing, built.warnings()));
+        let losses =
+            super::meaning::losses(inbound.document(), &built, (&missing, unstored.as_deref()));
         Ok(Engined {
             composition: built.into_value(),
             instant: now,
@@ -378,14 +406,14 @@ impl Ingest<'_> {
             (ehr_id, version),
             composition,
             &entry,
-            composition.clone(),
+            None,
         )
         .await
     }
 
     /// Records the identity of a committed update of the entry `path` names,
-    /// which came in under `number`, and returns what stands, narrowed to
-    /// that entry.
+    /// which came in under `number`, and returns what stands, with the entry
+    /// the resource is.
     ///
     /// # Errors
     ///
@@ -408,14 +436,13 @@ impl Ingest<'_> {
                 ),
             )
         })?;
-        let narrowed = entry.isolate(composition);
         self.written_entry(
             program,
             (inbound, number),
             (ehr_id, version),
             composition,
             &entry,
-            narrowed,
+            Some(entry.clone()),
         )
         .await
     }
@@ -525,7 +552,7 @@ impl Ingest<'_> {
     }
 
     /// Records the entry of a written resource with the source it names,
-    /// and returns the committed write of `narrowed`.
+    /// and returns the committed write, which names the entry as `one`.
     async fn written_entry(
         &self,
         program: &Loaded,
@@ -533,7 +560,7 @@ impl Ingest<'_> {
         (ehr_id, version): (&EhrId, &ObjectVersionId),
         composition: &CanonicalComposition,
         entry: &engine::entry::Entry,
-        narrowed: CanonicalComposition,
+        one: Option<engine::entry::Entry>,
     ) -> Result<Written, Refused> {
         let source = resource_source(inbound);
         let (id, _stood) = self
@@ -550,7 +577,8 @@ impl Ingest<'_> {
             id,
             ehr_id: ehr_id.clone(),
             version: version.clone(),
-            composition: narrowed,
+            composition: composition.clone(),
+            entry: one,
             delivery: Delivery::Committed,
             losses: Vec::new(),
         })

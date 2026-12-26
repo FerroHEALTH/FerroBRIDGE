@@ -260,6 +260,7 @@ impl Ingest<'_> {
             ehr_id,
             version,
             composition,
+            entry: None,
             delivery: Delivery::Reconciled,
             losses: Vec::new(),
         }))

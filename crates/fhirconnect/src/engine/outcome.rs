@@ -245,6 +245,13 @@ impl<T> Outcome<T> {
     }
 }
 
+impl Outcome<Value> {
+    /// Returns every resource the run made, the produced one first.
+    pub(crate) fn resources_mut(&mut self) -> impl Iterator<Item = &mut Value> {
+        core::iter::once(&mut self.value).chain(&mut self.created)
+    }
+}
+
 /// Where a loss happened, in both trees, with no value in it.
 ///
 /// [`Location::fhir`] is the FHIRPath of the FHIR element the loss concerns:

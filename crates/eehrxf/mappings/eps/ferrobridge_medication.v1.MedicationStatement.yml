@@ -5,6 +5,8 @@
 # medication summary when the action records a medicine the patient takes.
 # The action's time is when the step happened, and its careflow step gives the
 # statement's status, or its instruction state when it names no such step.
+# The archetype has no date on which a statement was made, and the start of the
+# composition is that of the whole summary, so no row writes `dateAsserted`.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -235,11 +237,6 @@ mappings:
     with:
       fhir: "$resource.effective.as(DateTime)"
       openehr: "$archetype/time"
-
-  - name: "dateAsserted"
-    with:
-      fhir: "$resource.dateAsserted"
-      openehr: "$composition/context/start_time"
 
   # NOTE: R4 reasonCode is "why the medication is being/was taken", the archetype's at0156 "the clinical
   # reason for the medication activity". Its at0021 "is not the reason for the medication instruction" but

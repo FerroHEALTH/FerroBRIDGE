@@ -10,14 +10,19 @@
 
 mod answers;
 mod display;
+mod dose_steps;
+pub(crate) mod hl7v2_document;
 pub(crate) mod hl7v2_laboratory;
 pub(crate) mod hl7v2_laboratory_out;
+mod hl7v2_laboratory_time;
+mod hl7v2_vaccination;
 mod hl7v2_visit;
 mod laboratory;
 mod lane;
 mod refusals;
 mod round_trip;
 mod terminology;
+mod vaccination_facts;
 
 use axum::Router;
 use axum::body::Body;

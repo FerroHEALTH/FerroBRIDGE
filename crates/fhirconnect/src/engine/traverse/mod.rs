@@ -45,6 +45,7 @@ pub mod programmed;
 pub mod reference;
 pub mod split;
 pub mod tail;
+mod times;
 pub mod translate;
 mod unread;
 pub mod walk;
@@ -58,10 +59,11 @@ use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::CanonicalDocument;
 use openehr_mapping_core::composition::NodeValue;
 use openehr_mapping_core::composition::RmPosition;
+use openehr_mapping_core::composition::audit::Handling;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::paths::FlatId;
 
-use crate::engine::arrival::{Arrivals, Entered};
+use crate::engine::arrival::{Arrivals, Entered, Place};
 use crate::engine::context::CallContext;
 use crate::engine::family;
 use crate::engine::invariant;
@@ -105,7 +107,7 @@ const LINK_TYPE: &str = "reference";
 struct Binding {
     fhir: Occurrence,
     /// The repeating FHIR elements `fhir` holds an instance of, outermost
-    /// first, where FHIR is the input; a run out of openEHR reads none.
+    /// first.
     fhir_axes: Vec<String>,
     openehr: Vec<RmPosition>,
     /// The repeating openEHR nodes `openehr` holds an instance of, one per
@@ -287,33 +289,54 @@ pub fn to_openehr<T: Table + ?Sized>(
     context: &CallContext,
 ) -> Result<Outcome<CanonicalComposition>, EngineError> {
     composition_program(program)?;
+    times::required(program.profile().url().as_str(), document)?;
+    let latest = times::latest(program.profile().url().as_str(), document)?;
     let mut run = Run::inbound(program, table, index, seams, context, document);
+    if let Some(ref latest) = latest {
+        run.note_latest(latest);
+    }
+    let filled_with = latest.map_or(defaults.start_time.as_str(), |latest| latest.time);
     run.whole_program()?;
     run.settle()?;
-    let mut defaulted = run.apply_defaults(defaults)?;
+    let mut defaulted = run.apply_defaults(defaults, filled_with)?;
     let unplaced = run.place_facility(defaults, &mut defaulted)?;
     if let Some(origin) = defaults.origin() {
         run.families.extend(family::feeder_audit(
             index.root(),
             origin,
+            defaults.start_time.as_str(),
             &defaulted,
             defaults.facility.as_ref().filter(|_| unplaced),
         ));
     }
     let (values, routed) = run.node_values()?;
-    let built = index
-        .build_composition(&values, &defaults.start_time)
+    let part = program.inbound_root().node().filter(|_| defaults.part);
+    let built = part
+        .map(|root| index.node_by_flat_id(root))
+        .transpose()
+        .and_then(|part| {
+            index.build_filled(
+                &values,
+                part,
+                filled_with,
+                defaults.origin().map(|origin| Handling {
+                    system_id: origin.system_id(),
+                    at: defaults.start_time.as_str(),
+                }),
+                |draft| run.declare_times(draft, &mut defaulted),
+            )
+        })
         .map_err(|source| EngineError::Build {
             source: Box::new(source),
         })?;
     let built = run.amend_intervals(built)?;
     run.carried_whole(&built, &routed)?;
     let reached = run.reached(&built)?;
-    let (arrived, displaced) = run.arrivals.held(
-        run.written
-            .iter()
-            .flat_map(|written| written.from.iter().copied()),
-    );
+    let (arrived, displaced) = run.arrivals.held(run.written.iter().flat_map(|written| {
+        let place = || Place::new(written.flat_id.clone(), written.positions.clone());
+        written.from.iter().map(move |&at| (at, place()))
+    }));
+    times::own(document, &arrived, &displaced)?;
     Ok(Outcome::new(built, run.warnings)
         .with_consumed(run.consumed)
         .with_subject(run.subject)
@@ -332,6 +355,8 @@ pub fn to_openehr<T: Table + ?Sized>(
 /// mixed into the resource; [`to_fhir_each`] maps every occurrence on its own.
 /// An occurrence about somebody else than the patient is passed over and
 /// declared as [`crate::engine::outcome::Loss::AnotherSubject`].
+/// A time or a composer the composition names as filled is no value of it
+/// ([`CanonicalComposition::shown`]), so no element states it.
 ///
 /// `seams` carries what the run calls out to: the `mappingCode` registry and
 /// the sink that assigns the id of every resource a `reference` mapping or a
@@ -387,7 +412,7 @@ pub fn to_fhir<T: Table + ?Sized>(
         root,
         table,
         index,
-        composition,
+        &composition.shown(),
         Some(composition),
         seams,
         context,
@@ -406,6 +431,7 @@ pub fn to_fhir<T: Table + ?Sized>(
     if left_out > 0 {
         outcome.warn(left_out_of(program, left_out));
     }
+    times::unknown(&mut outcome, composition);
     Ok(outcome)
 }
 
@@ -502,17 +528,20 @@ pub fn to_fhir_each<T: Table + ?Sized>(
             root,
             table,
             index,
-            composition,
+            &composition.shown(),
             Some(composition),
             seams,
             context,
             &instance,
         ) {
-            Ok(outcome) => each.push(Each::Mapped {
-                occurrence,
-                path,
-                outcome: Box::new(outcome),
-            }),
+            Ok(mut outcome) => {
+                times::unknown(&mut outcome, composition);
+                each.push(Each::Mapped {
+                    occurrence,
+                    path,
+                    outcome: Box::new(outcome),
+                });
+            }
             Err(EngineError::NotApplicable { .. }) => {
                 each.push(Each::NotApplicable { occurrence, path });
             }
@@ -654,6 +683,11 @@ struct Run<'a, T: Table + ?Sized> {
     composition: Option<&'a dyn CanonicalDocument>,
     written: Vec<Written>,
     families: Vec<NodeValue>,
+    /// The times of an entry a mapping stated: the entry, its instance and the
+    /// attribute below it.
+    entry_times: Vec<(FlatId, Vec<RmPosition>, String)>,
+    /// The mandatory times the document states in a type no mapping read.
+    unread_times: Vec<FlatId>,
     /// Whether a mapping wrote `EVENT_CONTEXT.health_care_facility`.
     facility_written: bool,
     /// The defaults the run writes as `ctx/` keys.
@@ -757,6 +791,8 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             composition,
             written: Vec::new(),
             families: Vec::new(),
+            entry_times: Vec::new(),
+            unread_times: Vec::new(),
             facility_written: false,
             context_keys: Vec::new(),
             expected: Vec::new(),

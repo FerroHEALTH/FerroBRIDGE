@@ -14,6 +14,7 @@ use std::error::Error;
 
 use axum::body::Body;
 use fhirconnect::engine::demographics::IssuerDemographics;
+use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::seam::identity::DerivedIdentity;
 use fhirconnect::engine::terminology::NoTerminology;
 use http::Request;
@@ -81,7 +82,7 @@ fn read_back(
         loaded.program(),
         loaded.index(),
         &composition,
-        &DerivedIdentity,
+        (&DerivedIdentity, &Standing::default()),
         &NoTerminology,
         &IssuerDemographics::new(BASE_URL)?,
     )?;

@@ -17,6 +17,13 @@
 /// The canonical URL of the FHIR R4 data-absent-reason extension.
 pub const DATA_ABSENT_REASON: &str = "http://hl7.org/fhir/StructureDefinition/data-absent-reason";
 
+/// The extension of a laboratory report of the HL7 v2 face whose time nobody
+/// states, which holds the latest time the report can be of.
+///
+/// No specification governs it: our own design.
+pub const TIME_NOT_STATED: &str =
+    "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-time-not-stated";
+
 /// Returns the FHIRPath of the element whose extension the located `url`
 /// path `path` belongs to: `Observation.performer[0]` for
 /// `Observation.performer[0].extension[0].url`.

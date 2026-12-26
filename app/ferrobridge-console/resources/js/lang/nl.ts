@@ -373,7 +373,7 @@ export const nl: ConsoleMessages = {
                 'Een nieuwe poging is gevraagd. De lane draait het record opnieuw bij haar volgende ronde.',
             parked: 'De lane gaf het op na haar maximum aantal pogingen. Probeer opnieuw zodra de oorzaak is opgelost, of wijs het af.',
             'needs-decision':
-                'Vergelijk het dossier met de patiëntindex. Verplaats daarna de compositie, of laat ze hier staan als ze goed staat.',
+                'Doe wat de reden zegt. Wijs het af als het dossier klopt, of verplaats een compositie die bij iemand anders staat.',
             resolved: 'Een latere run van haar lane nam het record.',
             dismissed: 'Een operator sloot het zonder run.',
         },

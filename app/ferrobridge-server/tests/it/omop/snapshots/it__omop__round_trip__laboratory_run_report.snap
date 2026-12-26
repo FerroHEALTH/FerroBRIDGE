@@ -70,6 +70,9 @@ expression: "report_json(&first, &names)"
   },
   "refusals": [],
   "unmapped_fields": [],
+  "warnings": [
+    "etl.visits.aql reads the start of the composition and does not select `c/feeder_audit AS visit_audit`, so a start the bridge filled in opens a visit as if somebody had stated it"
+  ],
   "vocabulary_misses": {
     "the loaded vocabulary does not hold the code": {
       "LOINC": 1

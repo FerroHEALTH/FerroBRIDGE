@@ -283,7 +283,7 @@ fn answer(
         total: found.total,
         self_link: page_url(current.as_deref()),
         next_link: next.as_deref().map(|cursor| page_url(Some(cursor))),
-        outcome: super::ignored_issues(&request.ignored),
+        outcome: super::issues::ignored_issues(&request.ignored),
     };
     tracing::info!(
         resource_type,

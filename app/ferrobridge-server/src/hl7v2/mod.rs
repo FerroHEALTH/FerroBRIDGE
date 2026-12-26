@@ -27,11 +27,17 @@
 //! counts. The usage report's window takes each message's latency and its
 //! acknowledgment code, nothing of its content.
 
+mod administered;
 pub mod answer;
+pub mod author;
 pub mod authorities;
+pub mod beside;
+mod checked;
+mod collection;
 pub mod control;
 pub mod correction;
 pub mod directory;
+pub mod document;
 pub mod dry_run;
 pub mod edit;
 mod envelope;
@@ -40,16 +46,21 @@ mod failed;
 pub mod groups;
 pub mod intake;
 mod kept;
+pub mod known;
+mod layout;
+mod measured;
 pub mod messages;
 pub mod number;
 pub mod origin;
 pub mod plain;
 mod repeat;
 mod results;
+pub mod said;
 mod stamped;
 pub mod tables;
 pub mod times;
 pub mod trial;
+pub mod vaccination;
 pub mod visit;
 pub mod wait;
 

@@ -17,6 +17,9 @@ use openehr_sdt::flat::navigate::Instance;
 use openehr_sdt::flat::path::FlatKey;
 use openehr_sdt::flat::path::MAX_INSTANCE_INDEX;
 use openehr_sdt::flat::path::Segment;
+use openehr_sdt::rm_instance::ValidationKind;
+use openehr_sdt::rm_instance::ValidationMessage;
+use openehr_sdt::rm_instance::validate_composition;
 use serde_json::Value;
 
 use crate::index::ResolvedNode;
@@ -29,6 +32,7 @@ use super::FlatIndex;
 use super::NodeValue;
 use super::Place;
 use super::RmPosition;
+use super::audit::composer_is_filled;
 
 /// The family a structural node's name travels under.
 const NAME_FAMILY: &str = "_name";
@@ -64,17 +68,30 @@ impl WebTemplateIndex {
         values: &[NodeValue],
         now: &str,
     ) -> Result<CanonicalComposition, PathError> {
+        self.accept(self.draft_composition(values, now)?.value)
+    }
+
+    /// Builds the composition of `values` as [`Self::build_composition`] does
+    /// and leaves its validation to the caller, which has more to write into it.
+    pub(super) fn draft_composition(
+        &self,
+        values: &[NodeValue],
+        now: &str,
+    ) -> Result<CanonicalComposition, PathError> {
         let (carried, names) = self.split_names(values)?;
         let mut flat = serde_json::Map::new();
         for value in carried {
             flat.insert(self.flat_key(value)?.to_string(), value.value.clone());
         }
-        let mut built = self.build_from_flat(&flat, now)?;
-        if names.is_empty() {
-            return Ok(built);
+        let mut value = self.draft_from_flat(&flat, now)?;
+        if !names.is_empty() {
+            self.write_names(&mut value, names)?;
         }
-        self.write_names(&mut built.value, names)?;
-        self.accept(built.value)
+        Ok(CanonicalComposition::new(
+            value,
+            self.template_id(),
+            self.generation(),
+        ))
     }
 
     /// Splits `values` into the ones a FLAT document carries and the names
@@ -148,13 +165,23 @@ impl WebTemplateIndex {
         flat: &serde_json::Map<String, Value>,
         now: &str,
     ) -> Result<CanonicalComposition, PathError> {
+        self.accept(self.draft_from_flat(flat, now)?)
+    }
+
+    /// Builds the canonical JSON of a FLAT document, not yet validated against
+    /// the template.
+    fn draft_from_flat(
+        &self,
+        flat: &serde_json::Map<String, Value>,
+        now: &str,
+    ) -> Result<Value, PathError> {
         let document = openehr_sdt::flat::sim::flat::parse_flat(flat).map_err(|source| {
             PathError::CompositionBuild {
                 template_id: self.template_id().to_owned(),
                 source: Box::new(source),
             }
         })?;
-        let built = crate::release::build(
+        crate::release::build(
             |release| {
                 let options = BuildOptions::default().with_rm_version(release.spec_version());
                 build_composition_with(&document, self.web_template(), now, &options)
@@ -171,9 +198,9 @@ impl WebTemplateIndex {
                     .iter()
                     .map(|(generation, error)| format!("{generation}: {error}"))
                     .collect(),
+                missing: Vec::new(),
             },
-        )?;
-        self.accept(built)
+        )
     }
 
     /// Wraps canonical JSON a caller handed in, validated against this
@@ -188,13 +215,41 @@ impl WebTemplateIndex {
     /// Returns [`PathError::InvalidComposition`] when the document does not
     /// validate against the template.
     pub fn accept(&self, value: Value) -> Result<CanonicalComposition, PathError> {
-        let messages = openehr_sdt::rm_instance::validate_composition(&value, self.web_template());
-        if !messages.is_empty() {
+        let findings = validate_composition(&value, self.web_template());
+        self.accepted(value, &findings)
+    }
+
+    /// Wraps `value`, built to say the node `part` alone, where another composition
+    /// holds the mandatory nodes it leaves out elsewhere
+    /// ([`Self::build_filled`]).
+    pub(super) fn accept_part(
+        &self,
+        value: Value,
+        part: &ResolvedNode,
+    ) -> Result<CanonicalComposition, PathError> {
+        let part = part.aql_path().as_str();
+        let mut findings = validate_composition(&value, self.web_template());
+        findings.retain(|finding| !missing_beside(part, finding));
+        self.accepted(value, &findings)
+    }
+
+    /// Wraps `value`, which validation found `findings` in.
+    fn accepted(
+        &self,
+        value: Value,
+        findings: &[ValidationMessage],
+    ) -> Result<CanonicalComposition, PathError> {
+        if !findings.is_empty() {
             return Err(PathError::InvalidComposition {
                 template_id: self.template_id().to_owned(),
-                messages: messages
+                messages: findings
                     .iter()
-                    .map(|message| format!("{}: {}", message.path, message.message))
+                    .map(|finding| format!("{}: {}", finding.path, finding.message))
+                    .collect(),
+                missing: findings
+                    .iter()
+                    .filter(|finding| finding.kind == ValidationKind::Required)
+                    .map(|finding| finding.path.clone())
                     .collect(),
             });
         }
@@ -260,7 +315,8 @@ impl WebTemplateIndex {
         node: &ResolvedNode,
         occurrences: &[RmPosition],
     ) -> Result<Option<Value>, PathError> {
-        let Some(value) = self.read_any(composition, node, occurrences)? else {
+        let path = self.instance_in(composition.document_template_id(), node, occurrences)?;
+        let Some(value) = self.walk(composition, &path.segments) else {
             return Ok(None);
         };
         Ok(self.belongs(node, &value)?.then_some(value))
@@ -278,18 +334,8 @@ impl WebTemplateIndex {
         node: &ResolvedNode,
         occurrences: &[RmPosition],
     ) -> Result<bool, PathError> {
-        Ok(self.read_any(composition, node, occurrences)?.is_some())
-    }
-
-    /// Reads what a composition holds at one instance of a node's path.
-    fn read_any<D: CanonicalDocument + ?Sized>(
-        &self,
-        composition: &D,
-        node: &ResolvedNode,
-        occurrences: &[RmPosition],
-    ) -> Result<Option<Value>, PathError> {
         let path = self.instance_in(composition.document_template_id(), node, occurrences)?;
-        Ok(self.walk(composition.document(), &path.segments))
+        Ok(self.find(composition, &path.segments).is_some())
     }
 
     /// Reads the `ELEMENT` a value node sits in out of a composition.
@@ -325,7 +371,7 @@ impl WebTemplateIndex {
                 });
             }
         };
-        Ok(self.walk(composition.document(), element))
+        Ok(self.walk(composition, element))
     }
 
     /// Reads the object that holds one instance of a node out of a
@@ -351,7 +397,7 @@ impl WebTemplateIndex {
         let Some((_, holder)) = path.segments.split_last() else {
             return Ok(None);
         };
-        Ok(self.walk(composition.document(), holder))
+        Ok(self.walk(composition, holder))
     }
 
     /// Returns the path that names one instance of `node` in a composition,
@@ -432,16 +478,46 @@ impl WebTemplateIndex {
         Ok(found.first().map(Instance::pointer))
     }
 
+    /// Returns a copy of what `document` holds at the instance path `segments`
+    /// ([`Self::find`]), without a time below it that the document does not show.
+    fn walk<D: CanonicalDocument + ?Sized>(
+        &self,
+        document: &D,
+        segments: &[PathSegment],
+    ) -> Option<Value> {
+        let instance = self.find(document, segments)?;
+        let mut value = instance.value().clone();
+        if let Some(unstated) = document.unstated() {
+            unstated.leave_out(&mut value, document.document(), instance.steps());
+        }
+        Some(value)
+    }
+
     /// Walks the instance path `segments` down a canonical document to the
     /// first instance it reaches, in document order.
     ///
     /// NOTE: no specification governs this: our own design, an absent optional
     /// node is a legitimate absence and never a defect, so it reads as `None`.
-    fn walk(&self, document: &Value, segments: &[PathSegment]) -> Option<Value> {
-        self.navigator()
-            .descend(&Instance::root(document), segments)
+    /// So does a composer nobody stated ([`crate::composition::audit`]), and so
+    /// does a time the document does not show (`unstated` of it).
+    fn find<'d, D: CanonicalDocument + ?Sized>(
+        &self,
+        document: &'d D,
+        segments: &[PathSegment],
+    ) -> Option<Instance<'d>> {
+        let root = document.document();
+        let composer = segments
             .first()
-            .map(|instance| instance.value().clone())
+            .is_some_and(|segment| segment.attribute == "composer");
+        if composer && composer_is_filled(root) {
+            return None;
+        }
+        let found = self.navigator().descend(&Instance::root(root), segments);
+        let instance = found.into_iter().next()?;
+        let hidden = document
+            .unstated()
+            .is_some_and(|unstated| unstated.hides(root, instance.steps()));
+        (!hidden).then_some(instance)
     }
 
     /// Returns the FLAT key one value is written under.
@@ -575,4 +651,58 @@ fn position_segment(path: &RmPath) -> Option<usize> {
         .iter()
         .rposition(|segment| segment.predicate.archetype_node_id.is_some())
         .or_else(|| path.segments.len().checked_sub(1))
+}
+
+/// Whether `finding` says only that a mandatory node is missing outside the
+/// node at the `aqlPath` `part`.
+fn missing_beside(part: &str, finding: &ValidationMessage) -> bool {
+    let within = finding
+        .path
+        .strip_prefix(part)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    finding.kind == ValidationKind::Required && !within
+}
+
+#[cfg(test)]
+mod tests {
+    use openehr_sdt::rm_instance::ValidationKind;
+    use openehr_sdt::rm_instance::ValidationMessage;
+
+    use super::missing_beside;
+
+    #[test]
+    fn a_part_answers_for_itself_and_for_nothing_mandatory_beside_it() {
+        const PART: &str = "/content[at0001]/items[at0002,'Analyte']";
+        for (path, kind, passes) in [
+            (
+                "/content[at0001]/items[at0005]/value",
+                ValidationKind::Required,
+                true,
+            ),
+            (
+                "/content[at0001]/items[at0002,'Analyte 2']",
+                ValidationKind::Required,
+                true,
+            ),
+            (PART, ValidationKind::Required, false),
+            (
+                "/content[at0001]/items[at0002,'Analyte']/items[at0024]/value",
+                ValidationKind::Required,
+                false,
+            ),
+            (
+                "/content[at0001]/items[at0005]/value",
+                ValidationKind::WrongType,
+                false,
+            ),
+            ("/content[0]/data", ValidationKind::Invariant, false),
+        ] {
+            let finding = ValidationMessage {
+                path: path.to_owned(),
+                message: String::from("synthetic"),
+                kind,
+            };
+            assert_eq!(passes, missing_beside(PART, &finding), "{path} {kind:?}");
+        }
+    }
 }

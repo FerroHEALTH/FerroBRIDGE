@@ -39,5 +39,6 @@ mod pins;
 mod registry;
 mod relationship;
 mod renamed;
+mod steps;
 mod terms;
 mod web_template;

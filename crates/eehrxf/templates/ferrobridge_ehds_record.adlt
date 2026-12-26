@@ -6,12 +6,13 @@
 -- once per archetype so a context starting at one places it unambiguously.
 -- The advance care directive fills its digital representation slot with the
 -- media file cluster, and the problem its structured body site slot with the
--- anatomical location cluster (crates/eehrxf/templates/ckm/ehds, discharge and library). No specification governs this template: our own design for the
+-- anatomical location cluster, and the vaccination its slots with the vaccine details and the
+-- place of vaccination (crates/eehrxf/templates/ckm/ehds, discharge and library). No specification governs this template: our own design for the
 -- Annex X facade resources. Node identifiers are at-coded, the ADL 1.4 codes
 -- of the CKM sources.
 
 template (adl_version=2.4.0; rm_release=1.1.0)
-    openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.0.0
+    openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.1.0
 
 specialize
     openEHR-EHR-COMPOSITION.encounter.v1
@@ -34,7 +35,7 @@ description
 definition
     COMPOSITION[at0000.1] matches {
         content matches {
-            use_archetype ACTION[at0000.2, openEHR-EHR-ACTION.medication.v1] occurrences matches {0..*}
+            use_archetype ACTION[at0000.2, openEHR-EHR-ACTION.medication-ferrobridge_record_vaccination.v1] occurrences matches {0..*}
             use_archetype OBSERVATION[at0000.3, openEHR-EHR-OBSERVATION.body_weight.v2] occurrences matches {0..*}
             use_archetype EVALUATION[at0000.5, openEHR-EHR-EVALUATION.precaution.v1] occurrences matches {0..*}
             use_archetype EVALUATION[at0000.6, openEHR-EHR-EVALUATION.advance_care_directive-ferrobridge.v2] occurrences matches {0..*}
@@ -174,6 +175,99 @@ terminology
             ["at0039.1"] = <
                 text = <"Structured body site">
                 description = <"Structured body site">
+            >
+        >
+    >
+
+------------------------------------------------------------------------
+template_overlay
+    openEHR-EHR-ACTION.medication-ferrobridge_record_vaccination.v1.0.0
+
+specialize
+    openEHR-EHR-ACTION.medication.v1
+
+language
+    original_language = <[ISO_639-1::en]>
+
+description
+    lifecycle_state = <"unmanaged">
+    original_author = <
+        ["name"] = <"FerroBRIDGE">
+    >
+    details = <
+        ["en"] = <
+            language = <[ISO_639-1::en]>
+            purpose = <"The draft EEHRxF Annex X data groups served as individual resources by FerroBRIDGE.">
+        >
+    >
+
+definition
+    ACTION[at0000.1] matches {
+        /description[at0017]/items matches {
+            use_archetype CLUSTER[at0104.1, openEHR-EHR-CLUSTER.medication.v2] occurrences matches {0..1}
+        }
+        /protocol[at0030]/items matches {
+            use_archetype CLUSTER[at0085.1, openEHR-EHR-CLUSTER.organisation-ferrobridge_record_vaccination.v1] occurrences matches {0..1}
+        }
+    }
+
+terminology
+    term_definitions = <
+        ["en"] = <
+            ["at0000.1"] = <
+                text = <"Vaccination">
+                description = <"One vaccination, given or not given.">
+            >
+            ["at0104.1"] = <
+                text = <"Vaccine details">
+                description = <"The batch, the maker and the expiry of the vaccine.">
+            >
+            ["at0085.1"] = <
+                text = <"Place of vaccination">
+                description = <"The organisation or the place where the vaccine was given.">
+            >
+        >
+    >
+
+------------------------------------------------------------------------
+template_overlay
+    openEHR-EHR-CLUSTER.organisation-ferrobridge_record_vaccination.v1.0.0
+
+specialize
+    openEHR-EHR-CLUSTER.organisation.v1
+
+language
+    original_language = <[ISO_639-1::en]>
+
+description
+    lifecycle_state = <"unmanaged">
+    original_author = <
+        ["name"] = <"FerroBRIDGE">
+    >
+    details = <
+        ["en"] = <
+            language = <[ISO_639-1::en]>
+            purpose = <"The draft EEHRxF Annex X data groups served as individual resources by FerroBRIDGE.">
+        >
+    >
+
+definition
+    CLUSTER[at0000.1] matches {
+        /items matches {
+            use_archetype CLUSTER[at0005.1, openEHR-EHR-CLUSTER.address.v1] occurrences matches {0..1}
+        }
+    }
+
+terminology
+    term_definitions = <
+        ["en"] = <
+            ["at0000.1"] = <
+                text = <"Place of vaccination">
+                description = <"The organisation or the place where the vaccine was given.">
+            >
+            ["at0005.1"] = <
+                text = <"Address">
+                description = <"The address of the place, with its country.">
             >
         >
     >

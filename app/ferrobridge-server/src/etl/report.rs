@@ -195,6 +195,9 @@ pub struct RunReport {
     /// of the bridge's side table owns: rows another load wrote.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub foreign_rows: BTreeMap<String, u64>,
+    /// What the operator has to know of the configuration the run was made with.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
     /// The codes the loaded vocabulary gave no standard concept, by why and
     /// then by `vocabulary_id`, each counted as often as it was looked up.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -385,6 +388,9 @@ impl RunReport {
     /// Writes the lines a run adds only when it has them: the rows the bridge
     /// does not own, the quality verdicts and the FHIR resources read.
     fn write_notices(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for warning in &self.warnings {
+            writeln!(f, "warning: {warning}")?;
+        }
         for (table, rows) in &self.foreign_rows {
             writeln!(
                 f,

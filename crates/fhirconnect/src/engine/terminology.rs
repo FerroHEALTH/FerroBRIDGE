@@ -13,8 +13,8 @@
 //! refuses every request so a run with no configured server fails closed.
 //!
 //! The rules the engine applies to an answer live here too, so they are
-//! tested apart from a run: only a match whose equivalence is `equivalent` or
-//! `equal` counts (<https://hl7.org/fhir/R4/valueset-concept-map-equivalence.html>),
+//! tested apart from a run: a mapped code counts only a match whose equivalence
+//! is in [`SAME`] (<https://hl7.org/fhir/R4/valueset-concept-map-equivalence.html>),
 //! and the translated concept's own display wins over the source text.
 
 use core::error::Error;
@@ -156,16 +156,24 @@ pub fn lookup_request(system: &str, code: &str, version: Option<&str>) -> CodeSy
     }
 }
 
+/// The equivalences of a target that means what the source means
+/// (<https://hl7.org/fhir/R4/valueset-concept-map-equivalence.html>).
+pub const SAME: &[&str] = &["equivalent", "equal"];
+
+/// The equivalences of a target that holds of all the source means: the same
+/// meaning, or one "wider in meaning than the source concept". An order that is
+/// planned is an `active` one.
+pub const HOLDS: &[&str] = &["equivalent", "equal", "wider", "subsumes"];
+
 /// Returns the concept `response` translates to, `None` when it names none.
 ///
-/// A match counts only when its equivalence is `equivalent` or `equal`: "the
+/// A match counts only when its equivalence is one of `admitted`: "the
 /// list of matches may include notes of codes for which mapping is
 /// specifically excluded, so implementers have to check the
 /// `match.equivalence` for each match"
-/// (<https://hl7.org/fhir/R4/conceptmap-operation-translate.html>), and every
-/// other code of <https://hl7.org/fhir/R4/valueset-concept-map-equivalence.html>
-/// states a target that does not mean what the source means. A `result` that
-/// is not `true` translates to nothing.
+/// (<https://hl7.org/fhir/R4/conceptmap-operation-translate.html>), and a
+/// code written in place of another takes [`SAME`] alone. A `result` that is not
+/// `true` translates to nothing.
 ///
 /// # Errors
 ///
@@ -173,6 +181,7 @@ pub fn lookup_request(system: &str, code: &str, version: Option<&str>) -> CodeSy
 /// more than one distinct concept.
 pub fn accepted(
     response: &ConceptMapTranslateResponse,
+    admitted: &[&str],
 ) -> Result<Option<Coding>, TerminologyError> {
     if response.result.value != Some(true) {
         return Ok(None);
@@ -180,7 +189,7 @@ pub fn accepted(
     let mut concepts: Vec<&Coding> = Vec::new();
     for found in &response.r#match {
         let equivalence = text(found.equivalence.as_ref().map(|code| &code.value));
-        if !matches!(equivalence, Some("equivalent" | "equal")) {
+        if !equivalence.is_some_and(|equivalence| admitted.contains(&equivalence)) {
             continue;
         }
         // NOTE: R4 $translate gives `match.concept` 0..1, and an accepted match
@@ -243,7 +252,9 @@ fn text(value: Option<&Option<String>>) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
+    use super::HOLDS;
     use super::NoTerminology;
+    use super::SAME;
     use super::Terminology;
     use super::TerminologyError;
     use super::accepted;
@@ -339,7 +350,7 @@ mod tests {
     fn only_equivalent_and_equal_count() {
         let target = coding("http://example.org/target", "T-1", Some("Target"));
         for code in ["equivalent", "equal"] {
-            let concept = accepted(&answer(true, vec![found(code, target.clone())]))
+            let concept = accepted(&answer(true, vec![found(code, target.clone())]), SAME)
                 .expect("one concept is no ambiguity");
             assert_eq!(concept, Some(target.clone()), "{code} is a translation");
         }
@@ -353,16 +364,37 @@ mod tests {
             "unmatched",
             "disjoint",
         ] {
-            let concept = accepted(&answer(true, vec![found(code, target.clone())]))
+            let concept = accepted(&answer(true, vec![found(code, target.clone())]), SAME)
                 .expect("no accepted concept is no ambiguity");
             assert_eq!(concept, None, "{code} is no translation");
         }
     }
 
     #[test]
+    fn a_wider_target_holds_of_its_source_and_a_narrower_one_does_not() {
+        let target = coding("http://example.org/target", "T-1", None);
+        for (code, holds) in [
+            ("equivalent", true),
+            ("equal", true),
+            ("wider", true),
+            ("subsumes", true),
+            ("relatedto", false),
+            ("narrower", false),
+            ("specializes", false),
+            ("inexact", false),
+            ("unmatched", false),
+            ("disjoint", false),
+        ] {
+            let concept = accepted(&answer(true, vec![found(code, target.clone())]), HOLDS)
+                .expect("one concept is no ambiguity");
+            assert_eq!(holds, concept.is_some(), "{code}");
+        }
+    }
+
+    #[test]
     fn a_false_result_translates_to_nothing() {
         let target = coding("http://example.org/target", "T-1", None);
-        let concept = accepted(&answer(false, vec![found("equivalent", target)]))
+        let concept = accepted(&answer(false, vec![found("equivalent", target)]), HOLDS)
             .expect("a false result is no ambiguity");
         assert_eq!(concept, None);
     }
@@ -371,14 +403,17 @@ mod tests {
     fn two_distinct_accepted_concepts_are_ambiguous() {
         let first = coding("http://example.org/target", "T-1", None);
         let second = coding("http://example.org/target", "T-2", None);
-        let outcome = accepted(&answer(
-            true,
-            vec![
-                found("equivalent", first.clone()),
-                found("equal", second),
-                found("equal", first),
-            ],
-        ));
+        let outcome = accepted(
+            &answer(
+                true,
+                vec![
+                    found("equivalent", first.clone()),
+                    found("equal", second),
+                    found("equal", first),
+                ],
+            ),
+            SAME,
+        );
         assert!(
             matches!(outcome, Err(TerminologyError::Ambiguous { concepts: 2 })),
             "two concepts refuse: {outcome:?}"

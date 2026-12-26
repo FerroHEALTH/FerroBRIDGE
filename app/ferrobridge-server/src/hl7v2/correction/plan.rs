@@ -61,11 +61,11 @@ pub struct Said {
     pub status: Status,
     /// The test and its sub-ID.
     pub what: Digest,
-    /// The value with its unit and its time, `None` without a value.
+    /// The value with its unit, `None` without a value.
     pub value: Option<Digest>,
     /// Each thing it says but the status.
     pub content: BTreeSet<Digest>,
-    /// What tells it from another, and what a reader judges it by.
+    /// The device that measured it, and what a reader judges it by.
     pub mark: Mark,
     /// When the message was made (MSH-7), when it says.
     pub at: Option<Timestamp>,
@@ -174,29 +174,24 @@ fn beside_the_value(
     }
 }
 
-/// Whether `said`, a result of the report that holds `stored`, is a result of
-/// its own because another device measured it. `specimen` holds when the
-/// message or the report names a specimen.
-///
-/// Two devices that agree are two findings. Two that differ are two only when
-/// they measured at two times and nobody named a specimen, as at the bedside.
+/// Whether `said`, which is of the time or the specimen of `stored`, is a
+/// result of its own because another device measured it: two devices that agree
+/// are two findings.
 ///
 /// # Errors
 ///
-/// Returns [`Refusal::OtherDevice`] for another value of the same specimen or
-/// time, which is a rerun nobody marked as a correction.
+/// Returns [`Refusal::OtherDevice`] for another value, which is a rerun nobody
+/// marked as a correction.
 // NOTE: no specification governs this: our own design; HL7 table 0085 lets a correction alone
 // change a final result.
-pub fn is_apart(stored: &Stored, said: &Said, specimen: bool) -> Result<bool, Refusal> {
-    let (stands, told) = (&stored.mark, &said.mark);
+pub fn is_apart(stored: &Stored, said: &Said) -> Result<bool, Refusal> {
     if stored.finality != Finality::Final
         || said.status != Status::Final
-        || !stands.is_of_another_device(told)
+        || !stored.mark.is_of_another_device(&said.mark)
     {
         return Ok(false);
     }
-    let another_time = stands.time.is_some() && told.time.is_some() && stands.time != told.time;
-    if stands.measure == told.measure || (another_time && !specimen) {
+    if stored.value == said.value {
         Ok(true)
     } else {
         Err(Refusal::OtherDevice)
@@ -224,7 +219,6 @@ mod tests {
             .map(|comment| Digest::of(comment.as_bytes()));
         Said {
             mark: Mark {
-                measure: value.clone(),
                 read: read.collect(),
                 ..Mark::default()
             },
@@ -435,12 +429,10 @@ mod tests {
         );
     }
 
-    /// `said` measured by `device` at `time`, each empty for not named.
-    fn measured(said: Said, device: &str, time: &str) -> Said {
-        let some = |text: &str| (!text.is_empty()).then(|| Digest::of(text.as_bytes()));
+    /// `said` measured by `device`, empty for not named.
+    fn measured(said: Said, device: &str) -> Said {
         let mark = Mark {
-            device: some(device),
-            time: some(time),
+            device: (!device.is_empty()).then(|| Digest::of(device.as_bytes())),
             ..said.mark
         };
         Said { mark, ..said }
@@ -448,45 +440,31 @@ mod tests {
 
     #[test]
     fn two_devices_that_agree_are_two_results() {
-        let first = stored(&measured(said("F", "5.4", 10), "A", "08:00"));
-        let by = |device, value, time| measured(said("F", value, 20), device, time);
-        for specimen in [true, false] {
-            assert_eq!(
-                Ok(true),
-                is_apart(&first, &by("B", "5.4", "08:00"), specimen)
-            );
-            assert_eq!(
-                Ok(false),
-                is_apart(&first, &by("A", "5.4", "08:00"), specimen)
-            );
-            assert_eq!(
-                Ok(false),
-                is_apart(&first, &by("", "5.4", "08:00"), specimen),
-                "silence is no other device"
-            );
-        }
+        let first = stored(&measured(said("F", "5.4", 10), "A"));
+        let by = |device| measured(said("F", "5.4", 20), device);
+        assert_eq!(Ok(true), is_apart(&first, &by("B")));
+        assert_eq!(Ok(false), is_apart(&first, &by("A")));
+        assert_eq!(
+            Ok(false),
+            is_apart(&first, &by("")),
+            "silence is no other device"
+        );
     }
 
     #[test]
-    fn two_devices_that_differ_are_two_results_at_two_times_without_a_specimen() {
-        let first = stored(&measured(said("F", "5.4", 10), "A", "08:00"));
-        let by = |time| measured(said("F", "9.1", 20), "B", time);
-        assert_eq!(Ok(true), is_apart(&first, &by("08:05"), false));
-        for (time, specimen) in [("08:05", true), ("08:00", false), ("", false)] {
-            assert_eq!(
-                Err(Refusal::OtherDevice),
-                is_apart(&first, &by(time), specimen),
-                "{time} {specimen}: a rerun that nobody marked as a correction"
-            );
-        }
+    fn a_second_device_that_differs_is_a_rerun_nobody_marked_as_a_correction() {
+        let first = stored(&measured(said("F", "5.4", 10), "A"));
+        let by = |device| measured(said("F", "9.1", 20), device);
+        assert_eq!(Err(Refusal::OtherDevice), is_apart(&first, &by("B")));
+        assert_eq!(Ok(false), is_apart(&first, &by("A")));
     }
 
     #[test]
     fn a_correction_or_an_open_result_meets_no_other_device() {
-        let by = |status, minute| measured(said(status, "5.4", minute), "B", "08:00");
-        let first = |status| stored(&measured(said(status, "4.5", 10), "A", "08:00"));
-        assert_eq!(Ok(false), is_apart(&first("F"), &by("C", 20), true));
-        assert_eq!(Ok(false), is_apart(&first("P"), &by("F", 20), true));
+        let by = |status, minute| measured(said(status, "5.4", minute), "B");
+        let first = |status| stored(&measured(said(status, "4.5", 10), "A"));
+        assert_eq!(Ok(false), is_apart(&first("F"), &by("C", 20)));
+        assert_eq!(Ok(false), is_apart(&first("P"), &by("F", 20)));
     }
 
     #[test]

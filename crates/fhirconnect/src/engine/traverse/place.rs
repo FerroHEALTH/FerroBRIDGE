@@ -36,6 +36,7 @@ use crate::engine::traverse::Held;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::Written;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::frame::shared_instances;
 
 impl<T: Table + ?Sized> Run<'_, T> {
     /// Returns which FHIR element a mapping writes.
@@ -197,7 +198,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             })
     }
 
-    /// Returns the place a concept with no code goes to instead of the coded text
+    /// Returns the place a text with no code goes to instead of the coded text
     /// at `target`, and `None` where it stays.
     ///
     /// The openEHR RM makes the `defining_code` of a `DV_CODED_TEXT` mandatory, so such
@@ -322,7 +323,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     ) -> Result<Vec<Binding>, EngineError> {
         let parent = &self.scoped(mapping.fhir(), parent);
         let axes = self.output_axes(mapping);
-        let mut bound = parent_depth(parent, mapping, self.direction);
+        let mut bound = parent_depth(parent, mapping, &axes, self.direction);
         while axes.get(bound).is_some_and(|axis| self.pin(axis).is_some()) {
             bound = bound.saturating_add(1);
         }
@@ -376,7 +377,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         taken: Option<usize>,
     ) -> Result<Binding, EngineError> {
         let level = mapping.fhir().map_or(parent.level, FhirTarget::level);
-        let bound = parent_depth(parent, mapping, self.direction);
+        let bound = parent_depth(parent, mapping, axes, self.direction);
         let mut indices: Vec<usize> = match self.direction {
             // NOTE: an openEHR position is 1-based and an instance index is
             // 0-based (Simplified Formats §Instance Indexing), so the parent's
@@ -446,7 +447,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
             }
             Direction::OpenehrToFhir => {
                 let openehr = rm_positions(mapping.name(), input.indices())?;
-                Ok(parent.of_openehr(mapping.openehr(), Occurrence::new(indices), openehr, level))
+                let fhir = Occurrence::new(indices);
+                Ok(Binding {
+                    fhir_axes: parent.fhir_axes_of(&fhir, mapping.fhir()),
+                    ..parent.of_openehr(mapping.openehr(), fhir, openehr, level)
+                })
             }
         }
     }
@@ -479,19 +484,31 @@ impl<T: Table + ?Sized> Run<'_, T> {
     }
 }
 
-/// Returns how many axes of the output side the parent bound.
+/// Returns how many of the `axes` of the output side the parent bound.
 ///
 /// Going into openEHR those are the repeating nodes the mapping's node shares
 /// with the parent's, followed by the `List` axes below the node the two
 /// share, and every one the parent bound when it has no openEHR side.
-fn parent_depth(parent: &Binding, mapping: &Mapping, direction: Direction) -> usize {
+/// Coming out of openEHR they are the repeating elements the mapping's FHIR path
+/// shares with the parent's, since `$resource` leaves the element the parent is
+/// at, and every one the parent bound when it has no FHIR side.
+fn parent_depth(
+    parent: &Binding,
+    mapping: &Mapping,
+    axes: &[String],
+    direction: Direction,
+) -> usize {
     match direction {
         Direction::FhirToOpenehr => mapping.openehr().map_or(parent.openehr.len(), |target| {
             parent
                 .shared(target.occurrences())
                 .saturating_add(parent.shared_lists(target))
         }),
-        Direction::OpenehrToFhir => parent.fhir.indices().len(),
+        Direction::OpenehrToFhir => mapping
+            .fhir()
+            .map_or(parent.fhir.indices().len(), |_target| {
+                shared_instances(&parent.fhir, &parent.fhir_axes, axes).len()
+            }),
     }
 }
 
@@ -584,16 +601,16 @@ pub(super) const CODED_TEXT: &str = "DV_CODED_TEXT";
 /// The class of a free text.
 pub(super) const TEXT: &str = "DV_TEXT";
 
-/// Whether `view` is a concept that names no code, only its text.
+/// Whether `view` is a plain text, or a concept that names no code.
 fn uncoded(view: &FhirValue) -> bool {
-    matches!(
-        *view,
-        FhirValue::CodeableConcept(ref concept)
-            if concept
-                .coding
-                .iter()
-                .all(|coding| coding.code.as_ref().is_none_or(|code| code.value.is_none()))
-    )
+    match *view {
+        FhirValue::String(_) => true,
+        FhirValue::CodeableConcept(ref concept) => concept
+            .coding
+            .iter()
+            .all(|coding| coding.code.as_ref().is_none_or(|code| code.value.is_none())),
+        _ => false,
+    }
 }
 
 #[cfg(test)]

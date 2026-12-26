@@ -30,6 +30,7 @@ use fhir_types::r4::coding::Coding;
 use fhir_types::r4::observation::Observation;
 use fhir_types::r4::organization::Organization;
 use fhir_types::r4::resource::Resource;
+use openehr_mapping_core::composition::filled::Stated;
 use serde_json::{Value, json};
 
 /// The LOINC document category `code`.
@@ -67,16 +68,18 @@ fn metadata(code: &str) -> Result<DocumentMetadata, DocumentError> {
             "end_time": {"value": "2026-10-25T11:00:00Z"}
         }
     });
-    Ok(
-        DocumentMetadata::from_composition(&composition, category(code), priority(code))?
-            .with_event_category(category("26436-6"))
-            .with_service_specialty(category("394915009"))
-            .with_attestation(Attestation::new(
-                String::from("Patient/synthetic-subject"),
-                String::from("2026-10-25T11:30:00Z"),
-            ))
-            .with_source(String::from("urn:oid:2.999.1")),
-    )
+    Ok(DocumentMetadata::from_composition(
+        &Stated::of(&composition),
+        category(code),
+        priority(code),
+    )?
+    .with_event_category(category("26436-6"))
+    .with_service_specialty(category("394915009"))
+    .with_attestation(Attestation::new(
+        String::from("Patient/synthetic-subject"),
+        String::from("2026-10-25T11:30:00Z"),
+    ))
+    .with_source(String::from("urn:oid:2.999.1")))
 }
 
 /// Holds `bundle`, written with [`metadata`], and the `DocumentReference`
@@ -305,7 +308,7 @@ fn a_header_describes_the_document_before_it_is_written() -> Result<(), Box<dyn 
 fn a_composition_without_a_version_is_refused() {
     let composition = json!({"language": {"code_string": "en"}});
     assert!(matches!(
-        DocumentMetadata::from_composition(&composition, category("11502-2"), None),
+        DocumentMetadata::from_composition(&Stated::of(&composition), category("11502-2"), None),
         Err(DocumentError::MissingMetadata { element: "version" })
     ));
 }

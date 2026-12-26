@@ -27,12 +27,13 @@ use ihe_atna::user::OnBehalfOf;
 use serde_json::value::RawValue;
 
 use crate::facade::ingest::{Cause, Refused, SkipReason, Skipped, trial};
-use crate::hl7v2::answer::{self, Settled, Tally};
-use crate::hl7v2::correction;
+use crate::hl7v2::answer::tally::Tally;
+use crate::hl7v2::answer::{self, Settled};
 use crate::hl7v2::dry_run::{DryRunError, refused};
 use crate::hl7v2::exchange::{
     Run, alone, answered, charset_of, references_of, registered, routed_by,
 };
+use crate::hl7v2::known;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::{Face, Routed, failed, results, route_of};
@@ -73,27 +74,7 @@ impl Face {
                     let mut tally = Tally::default();
                     let found = (&mut tried, &mut tally);
                     let settled = self.tried(&inbound, routed, on_behalf, found).await?;
-                    if let Some(why) = tally.visit_unkept {
-                        tried.losses.push(Loss {
-                            step: Step::Resource,
-                            at: String::from("PV1[1]-19"),
-                            what: why.to_owned(),
-                        });
-                    }
-                    if let Some(why) = tally.specimen_unkept {
-                        tried.losses.push(Loss {
-                            step: Step::Resource,
-                            at: String::from("SPM[1]"),
-                            what: why.to_owned(),
-                        });
-                    }
-                    if let Some(what) = tally.left_out.clone() {
-                        tried.losses.push(Loss {
-                            step: Step::Resource,
-                            at: String::from("OBR[1]"),
-                            what,
-                        });
-                    }
+                    tried.losses.extend(unkept(&tally));
                     match settled {
                         None => (Code::Accept, Vec::new(), None),
                         Some(settled) => {
@@ -158,12 +139,9 @@ impl Face {
             Ok(ready) => ready,
             Err(settled) => return Ok(Some(settled)),
         };
-        tried.visit = visit.as_ref().map(|visit| match visit.change() {
-            stored::Change::Opened => Visit::Opened,
-            stored::Change::Changed => Visit::Changed,
-            stored::Change::Withdrawn => Visit::Withdrawn,
-            stored::Change::Unchanged => Visit::Unchanged,
-        });
+        tried.visit = visit.as_ref().map(|visit| done(visit.change()));
+        // The maps write the time of an analysis where a result states none.
+        tried.results = results::rows(&ready.bundle);
         tried.patient_event = ready.stores_patient();
         tried.bundle =
             Some(serde_json::value::to_raw_value(&ready.bundle).map_err(DryRunError::Bundle)?);
@@ -176,18 +154,19 @@ impl Face {
                 .uncounted()
                 .with_on_behalf(on_behalf.clone())
         };
-        let results = match self
+        let (results, known) = match self
             .results(&made, (message, &ready), (&routed, Run::Trial))
             .await
         {
-            Ok(results) => results,
+            Ok(settled) => settled,
             Err(settled) => return Ok(Some(settled)),
         };
-        tally.specimen_unkept = results.unkept();
-        tally.left_out = correction::answer::left_out(results.left_out());
+        tally.settled(&results, &known, &ready.bundle);
         let stated = results.stated(&ready.bundle);
         let restated = references_of(&stated);
-        let ingest = results.apply_to(made()).with_references(&restated);
+        let ingest = known
+            .apply_to(results.apply_to(made()))
+            .with_references(&restated);
         let run = || {
             ingest.try_bundle(
                 &stated,
@@ -219,9 +198,12 @@ impl Face {
         let Some(refused) = found.refused else {
             return Ok(None);
         };
-        if results.whole() && refused.cause() == Some(Cause::NothingMapped) {
+        if (results.whole() || known.whole()) && refused.cause() == Some(Cause::NothingMapped) {
             tried.repeated = true;
             return Ok(None);
+        }
+        if let Some(refusal) = known.without_its_time(&refused) {
+            return Ok(Some(Settled::Known(Box::new(refusal))));
         }
         if let Some(visit) = visit.filter(|_| alone(&refused, message)) {
             let fault = visit.try_alone(&ingest, &ready.bundle).await.err();
@@ -229,6 +211,40 @@ impl Face {
         }
         let settled = registered(refused, message, ready.event);
         Ok(Some(settled).filter(|settled| !matches!(settled, Settled::Registered { .. })))
+    }
+}
+
+/// Returns what `tally` holds of the message that is not kept as it says it,
+/// each with its place.
+fn unkept(tally: &Tally) -> Vec<Loss> {
+    let loss = |at: String, what: &str| Loss {
+        step: Step::Resource,
+        at,
+        what: what.to_owned(),
+    };
+    let untimed = tally.untimed.then_some(answer::UNTIMED);
+    let notes = tally.notes.iter();
+    let others = tally.other_observers.iter();
+    [
+        ("PV1[1]-19", tally.visit_unkept),
+        ("OBR[1]-7", untimed),
+        ("SPM[1]", tally.specimen_unkept),
+        ("OBR[1]", tally.left_out.as_deref()),
+    ]
+    .into_iter()
+    .filter_map(|(at, what)| Some(loss(at.to_owned(), what?)))
+    .chain(others.map(|at| loss(at.to_string(), answer::ANOTHER_OBSERVER)))
+    .chain(notes.map(|(at, note)| loss(at.to_string(), known::answer::text(*note))))
+    .collect()
+}
+
+/// Returns what a `change` does to the visit, as a trial names it.
+const fn done(change: stored::Change) -> Visit {
+    match change {
+        stored::Change::Opened => Visit::Opened,
+        stored::Change::Changed => Visit::Changed,
+        stored::Change::Withdrawn => Visit::Withdrawn,
+        stored::Change::Unchanged => Visit::Unchanged,
     }
 }
 

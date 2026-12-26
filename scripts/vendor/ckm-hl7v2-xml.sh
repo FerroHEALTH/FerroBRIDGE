@@ -52,6 +52,8 @@ archetypes=(
   "1013.1.120 openEHR-EHR-COMPOSITION.encounter.v1 1.0.12"
   "1013.1.290 openEHR-EHR-EVALUATION.reason_for_encounter.v1 1.0.3"
   "1013.1.5605 openEHR-EHR-EVALUATION.death_summary.v1 1.0.0"
+  "1013.1.371 openEHR-EHR-CLUSTER.organisation.v1 1.0.4"
+  "1013.1.273 openEHR-EHR-CLUSTER.address.v1 1.1.3"
 )
 
 pin="$(corpus_pin_cell "$item")"

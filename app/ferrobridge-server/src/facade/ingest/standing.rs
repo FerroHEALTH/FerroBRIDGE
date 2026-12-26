@@ -18,6 +18,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fhir_types::codec::Value as Fhir;
+use fhirconnect::engine::origin::OriginalContent;
+use openehr_mapping_core::composition::filled::Stated;
 use serde_json::Value;
 
 use super::entries::{Resolve, Resolved};
@@ -35,6 +37,13 @@ const NODE: &str = "uid";
 /// fields the engine filled in. The numbers of its orders are in another one.
 const MESSAGE: &str = "feeder_system_item_ids";
 
+/// The member of the audit that says what the bridge itself did with the
+/// message: when it handled it, and what it filled in.
+const HANDLED: &str = "feeder_system_audit";
+
+/// The attribute that says who wrote a composition.
+const COMPOSER: &str = "composer";
+
 /// The member that says where a composition came from.
 const AUDIT: &str = "feeder_audit";
 
@@ -48,6 +57,11 @@ pub struct Compared {
     /// The name of each thing the message says that the composition does not
     /// say as it stands.
     pub new: BTreeSet<String>,
+    /// Whether the composition says what the message says and nothing else, who
+    /// wrote it and what it keeps as it was sent aside.
+    pub same: bool,
+    /// What the composition that stands keeps as it was sent.
+    pub original: Option<OriginalContent>,
 }
 
 /// Returns what `said`, the composition a message makes, does to `standing`
@@ -62,7 +76,20 @@ pub(super) fn compared(
     said: &Value,
     instant: &str,
 ) -> Compared {
-    let changes = content(standing) != content(merged);
+    let stated = |held: &Value| content(Stated::of(held).value());
+    let (stood, told) = (stated(standing), stated(said));
+    // NOTE: no specification governs this: our own design; a value that was filled in and is
+    // stated now is a change, also when it is the same one.
+    let changes = content(standing) != content(merged) || stood != stated(merged);
+    // A time that was filled in says nothing, so two that differ are no difference.
+    let same = {
+        let (stood, told) = (leaves(&stood), leaves(&told));
+        let apart = |one: &BTreeMap<Leaf, String>, other: &BTreeMap<Leaf, String>| {
+            one.iter()
+                .any(|(leaf, name)| name != COMPOSER && !other.contains_key(leaf))
+        };
+        !apart(&stood, &told) && !apart(&told, &stood)
+    };
     let said = leaves(said);
     let beside = |held: &Value| -> BTreeSet<String> {
         let held = leaves(held);
@@ -77,7 +104,20 @@ pub(super) fn compared(
         changes,
         unkept,
         new,
+        same,
+        original: original(standing),
     }
+}
+
+/// Returns what `composition` keeps as it was sent, the `DV_PARSABLE` of its
+/// `FEEDER_AUDIT.original_content`.
+fn original(composition: &Value) -> Option<OriginalContent> {
+    let kept = composition.get(AUDIT)?.get("original_content")?;
+    let text = |member: &str| kept.get(member)?.as_str().map(str::to_owned);
+    Some(OriginalContent {
+        text: text("value")?,
+        formalism: text("formalism")?,
+    })
 }
 
 /// Returns `value` without what names its nodes and its message.
@@ -123,7 +163,11 @@ fn gather(
             let element = id.filter(|_| is_element(value));
             let element = element.map(|id| format!("{id} of {archetype}"));
             for (member, held) in members {
-                if member == NODE || member == MESSAGE {
+                // The audit of a node, and these two in that of the composition, say when the bridge
+                // handled the message and what it filled in.
+                let filled = member == AUDIT && !path.is_empty()
+                    || name == HANDLED && matches!(member.as_str(), "time" | "other_details");
+                if member == NODE || member == MESSAGE || filled {
                     continue;
                 }
                 let name = element.as_deref().unwrap_or_else(|| told_by(member, name));
@@ -331,6 +375,19 @@ mod tests {
     }
 
     #[test]
+    fn the_time_the_bridge_filled_in_is_never_told_as_left_out() {
+        let mut stands = composition("ORU-1", "WARD-1", &[element("at0005", "5.4")]);
+        let mut said = composition("ORU-2", "WARD-1", &[element("at0005", "5.4")]);
+        for (one, time) in [(&mut stands, "09:00"), (&mut said, "10:00")] {
+            one["feeder_audit"]["feeder_system_audit"] = json!({
+                "time": {"value": time},
+                "other_details": {"items": [{"value": {"value": time}}]}
+            });
+        }
+        assert_eq!(Vec::<String>::new(), unkept(&stands, &said));
+    }
+
+    #[test]
     fn a_node_with_another_identifier_is_no_change_and_a_new_value_is_one() {
         let stands = composition("ORU-1", "WARD-1", &[element("at0005", "5.4")]);
         let again = composition("ORU-2", "WARD-1", &[element("at0005", "5.4")]);
@@ -343,6 +400,29 @@ mod tests {
         let found = compared((&stands, &more), &more, "now");
         assert!(found.changes);
         assert!(found.unkept.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_filled_value_that_is_stated_now_is_a_change_though_it_is_the_same() {
+        let said = composition("ORU-2", "WARD-1", &[element("at0005", "5.4")]);
+        let mut stands = said.clone();
+        stands["feeder_audit"]["feeder_system_item_ids"] =
+            json!([{"id": "/context/start_time", "type": "defaulted"}]);
+        assert!(compared((&stands, &said), &said, "now").changes);
+        assert!(!compared((&stands, &stands), &said, "now").changes);
+    }
+
+    #[test]
+    fn what_a_composition_keeps_as_it_was_sent_is_told_apart() {
+        let mut stands = composition("VXU-1", "WARD-1", &[]);
+        let said = stands.clone();
+        assert_eq!(None, compared((&stands, &said), &said, "now").original);
+        stands["feeder_audit"]["original_content"] =
+            json!({"_type": "DV_PARSABLE", "value": "OBX|1|TX", "formalism": "er7"});
+        let found = compared((&stands, &said), &said, "now");
+        assert!(found.same);
+        let kept = found.original.expect("it keeps a text");
+        assert_eq!(("OBX|1|TX", "er7"), (&*kept.text, &*kept.formalism));
     }
 
     #[test]

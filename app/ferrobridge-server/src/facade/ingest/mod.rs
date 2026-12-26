@@ -24,10 +24,12 @@ mod held;
 pub(crate) mod linked;
 pub(crate) mod meaning;
 pub mod nodes;
+pub(crate) mod order;
 mod pairing;
 mod plan;
 mod reconcile;
 pub(crate) mod refusal;
+mod replace;
 mod results;
 mod several;
 pub(crate) mod single;
@@ -42,6 +44,7 @@ use fhir_types::codec::Value;
 use fhirconnect::engine::demographics::Demographics;
 use fhirconnect::engine::demographics::NoDemographics;
 use fhirconnect::engine::origin::ItemId;
+use fhirconnect::engine::origin::OriginalContent;
 use fhirconnect::engine::origin::Party;
 use fhirconnect::engine::origin::SourceItem;
 use fhirconnect::engine::outcome::Warning;
@@ -64,6 +67,7 @@ use crate::facade::Settings;
 use crate::facade::commit;
 use crate::facade::commit::Committer;
 use crate::facade::engine::Composer;
+use crate::facade::engine::entry::Entry;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
@@ -224,6 +228,18 @@ impl Refused {
         self
     }
 
+    /// Returns this refusal with each issue at `full_url`, the entry of the
+    /// Bundle it is about.
+    #[must_use]
+    pub(super) fn located(mut self, full_url: &str) -> Self {
+        self.issues = self
+            .issues
+            .into_iter()
+            .map(|issue| issue.at(full_url.to_owned()))
+            .collect();
+        self
+    }
+
     /// Returns the status the refusal answers with.
     #[must_use]
     pub const fn status(&self) -> StatusCode {
@@ -265,8 +281,11 @@ pub struct Written {
     pub ehr_id: EhrId,
     /// The composition version the commit produced.
     pub version: ObjectVersionId,
-    /// The composition as it now stands.
+    /// The composition as it now stands, with every entry it holds.
     pub composition: CanonicalComposition,
+    /// The entry the resource is, when the write named one of the composition;
+    /// `None` for a composition written for the resource alone.
+    pub entry: Option<Entry>,
     /// Whether this write committed the composition or found it committed.
     pub delivery: Delivery,
     /// The losses the mapping this write committed declared, in the order it
@@ -540,6 +559,9 @@ pub struct Ingest<'a> {
     /// The system the content originated in, when it is named apart from
     /// the bridge.
     originating: Option<String>,
+    /// The content of the source kept as it was written with the composition of
+    /// an entry, by the entry's position.
+    original_contents: BTreeMap<usize, OriginalContent>,
     /// The identifiers of the item in the originating system, in place of the
     /// source item's, when the face names them.
     originating_items: Option<Vec<ItemId>>,
@@ -548,10 +570,16 @@ pub struct Ingest<'a> {
     /// The health care facility every composition names, when the face named
     /// one.
     facility: Option<Party>,
+    /// Whether [`Self::facility`] is who registers the write, which nobody sent
+    /// as the place of care, so an update never replaces a standing one with it.
+    registered: bool,
     /// Who created or handled the item in the originating system.
     provider: Option<Party>,
     /// The composer every composition names, when the face named one.
     composer: Option<Composer>,
+    /// The composer of what each Bundle entry becomes, by its `fullUrl`, when
+    /// the face named one for it alone.
+    authors: BTreeMap<String, Composer>,
     /// Whom the identity source is asked for on behalf of.
     on_behalf: ihe_atna::user::OnBehalfOf,
     /// The positions of the Bundle entries a conditional create already
@@ -599,11 +627,14 @@ impl<'a> Ingest<'a> {
             demographics: &NoDemographics,
             committer,
             originating: None,
+            original_contents: BTreeMap::new(),
             originating_items: None,
             feeder_items: Vec::new(),
             facility: None,
+            registered: false,
             provider: None,
             composer: None,
+            authors: BTreeMap::new(),
             on_behalf: ihe_atna::user::OnBehalfOf::System,
             matched: BTreeSet::new(),
             updates: BTreeMap::new(),
@@ -644,6 +675,14 @@ impl<'a> Ingest<'a> {
     }
 
     /// Returns this ingest also passing over the entries `settled` names, which
+    /// the record holds already.
+    #[must_use]
+    pub fn with_settled(mut self, settled: BTreeSet<usize>) -> Self {
+        self.matched.extend(settled);
+        self
+    }
+
+    /// Returns this ingest also passing over the entries `settled` names, which
     /// the record holds already, and changing the results `corrected` names in
     /// the compositions they stand in.
     #[must_use]
@@ -652,7 +691,7 @@ impl<'a> Ingest<'a> {
         settled: BTreeSet<usize>,
         corrected: BTreeMap<usize, (Update, nodes::Correction)>,
     ) -> Self {
-        self.matched.extend(settled);
+        self = self.with_settled(settled);
         for (position, (update, correction)) in corrected {
             self.updates.insert(position, update);
             self.corrections.insert(position, correction);
@@ -677,6 +716,14 @@ impl<'a> Ingest<'a> {
         }
         .named(subject)
         .await
+    }
+
+    /// Returns this ingest keeping `contents` as they were written, each in the
+    /// `FEEDER_AUDIT` of the composition its Bundle entry becomes.
+    #[must_use]
+    pub fn with_original_contents(mut self, contents: BTreeMap<usize, OriginalContent>) -> Self {
+        self.original_contents = contents;
+        self
     }
 
     /// Returns this ingest naming `originating` as the system every
@@ -712,11 +759,29 @@ impl<'a> Ingest<'a> {
         self
     }
 
+    /// Returns this ingest naming `provider`, the healthcare provider that
+    /// registers the write, as the health care facility of every new composition
+    /// no mapping gave one. An update keeps the facility that stands.
+    #[must_use]
+    pub fn with_registrar(mut self, provider: Option<Party>) -> Self {
+        self.facility = provider;
+        self.registered = true;
+        self
+    }
+
     /// Returns this ingest naming `composer` as the composer of every
     /// composition no mapping gave one.
     #[must_use]
     pub fn with_composer(mut self, composer: Composer) -> Self {
         self.composer = Some(composer);
+        self
+    }
+
+    /// Returns this ingest naming, as [`Self::with_composer`] does, the composer
+    /// `authors` holds for a Bundle entry by its `fullUrl`.
+    #[must_use]
+    pub fn with_authors(mut self, authors: BTreeMap<String, Composer>) -> Self {
+        self.authors = authors;
         self
     }
 

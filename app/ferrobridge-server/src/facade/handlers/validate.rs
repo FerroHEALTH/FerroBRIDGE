@@ -132,6 +132,8 @@ pub(crate) async fn validate(
         program,
         inbound.document(),
         &built,
+        built.value(),
+        &crate::facade::ingest::order::just_written(),
     )
     .await
     .map_err(|error| crate::facade::ingest::refusal::engine_refusal(&error))?;
@@ -148,6 +150,7 @@ pub(crate) async fn validate(
             .diagnosing(disposition(facade, person.as_ref()).await?)
             .detailing(VALIDATOR),
     ];
+    let losses = meaning::losses(inbound.document(), &built, (&missing, None));
     // NOTE: `engine/rest-api.adoc` §Reporting partial results with `OperationOutcome`;
     // each declared loss renders as the operations lane renders it, located by its
     // FHIRPath in `expression` and its openEHR path in a `details.coding`.
@@ -155,8 +158,7 @@ pub(crate) async fn validate(
         issue: issues
             .iter()
             .map(Issue::build)
-            .chain(built.warnings().iter().map(of_warning))
-            .chain(meaning::details(&missing, built.warnings()).map(|warning| of_warning(&warning)))
+            .chain(losses.iter().map(of_warning))
             .chain(resolved.skipped().iter().map(unresolved))
             .collect(),
         ..OperationOutcome::default()

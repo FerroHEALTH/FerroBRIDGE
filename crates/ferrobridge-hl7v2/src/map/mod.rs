@@ -34,9 +34,11 @@
 //! so the Bundle decodes. A message whose `MessageHeader` is left out is
 //! refused, since a `message` Bundle opens with one (`bdl-12`).
 
+pub mod amount;
 pub mod condition;
 mod constraint;
 pub mod convert;
+pub mod encapsulated;
 mod generated;
 pub mod inverse;
 pub mod maps;
@@ -52,6 +54,7 @@ use fhir_types::codec::{DecodeError, DecodeErrorKind, Value};
 use fhirconnect::tree::error::{ParseError, ResolveError, WriteError};
 
 use crate::map::convert::ConvertError;
+use crate::map::encapsulated::MediaTypes;
 use crate::map::maps::Maps;
 use crate::map::notation::NotationError;
 use crate::map::terminology::Terminology;
@@ -551,6 +554,12 @@ pub enum Outcome {
         /// The full url of the result.
         full_url: String,
     },
+    /// A dose whose sender wrote the number for an amount that is not known, so
+    /// the vaccination has no dose.
+    AmountNotKnown {
+        /// The full url of the vaccination.
+        full_url: String,
+    },
     /// A Bundle entry member the writer refused, which leaves the entry
     /// without it.
     EntryUnwritable {
@@ -661,7 +670,7 @@ impl Outcome {
             Self::MissingRequired { element, .. } | Self::DanglingReference { element, .. } => {
                 element.clone()
             }
-            Self::TextRange { full_url } => full_url.clone(),
+            Self::TextRange { full_url } | Self::AmountNotKnown { full_url } => full_url.clone(),
             Self::Undecodable { resource, .. } | Self::EntryUnwritable { resource, .. } => {
                 resource.clone()
             }
@@ -750,6 +759,7 @@ impl Outcome {
             Self::DanglingReference { .. } => "dangling-reference",
             Self::ValueLost { .. } => "value-lost",
             Self::TextRange { .. } => "text-range",
+            Self::AmountNotKnown { .. } => "amount-not-known",
             Self::EntryUnwritable { .. } => "entry-unwritable",
             Self::Unregistered { .. } => "unregistered",
             Self::RegistryAmbiguous { .. } => "registry-ambiguous",
@@ -844,6 +854,7 @@ pub struct ClockChange {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mapped {
     bundle: Value,
+    origins: Vec<Option<Location>>,
     outcomes: Vec<Outcome>,
     clock_changes: Vec<ClockChange>,
     translations: usize,
@@ -855,6 +866,13 @@ impl Mapped {
     #[must_use]
     pub const fn bundle(&self) -> &Value {
         &self.bundle
+    }
+
+    /// Returns where the first value of each entry of the Bundle came from, in
+    /// entry order: the segment that opened the resource.
+    #[must_use]
+    pub fn origins(&self) -> &[Option<Location>] {
+        &self.origins
     }
 
     /// Returns the Bundle, consuming the result.
@@ -928,6 +946,9 @@ impl Mapped {
 /// ([`Terminology::max_age`]) takes the held answer, and any other is
 /// searched on the server's identifier registry.
 ///
+/// `types` holds the media types the site gives the names its sender writes for a
+/// file, none when it names none.
+///
 /// # Errors
 ///
 /// Returns [`MapError::NoMessageMap`] when the corpus has no message map for
@@ -942,17 +963,21 @@ pub async fn map<'a>(
     message: impl Into<Reading<'a>>,
     maps: &Maps,
     terminology: Option<&Terminology>,
+    types: &MediaTypes,
 ) -> Result<Mapped, MapError> {
     let message = message.into();
-    let mut run = run::Run::new(maps, message.parsed()).in_zones(message.zones());
+    let mut run = run::Run::new(maps, message.parsed())
+        .in_zones(message.zones())
+        .with_media_types(types);
     run.message()?;
     let translations = run.translate(terminology.map(Terminology::client)).await?;
     run.register(terminology).await?;
     let applied = run.take_applied();
     let clock_changes = run.take_clock_changes();
-    let (bundle, outcomes) = run.finish()?;
+    let (bundle, origins, outcomes) = run.finish()?;
     Ok(Mapped {
         bundle,
+        origins,
         outcomes,
         clock_changes,
         translations,

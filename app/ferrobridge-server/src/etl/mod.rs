@@ -635,6 +635,9 @@ pub(crate) async fn read_visits(
     let rows = rows(cdr, query, parameters, settings.page_size)
         .await
         .map_err(RunError::Visits)?;
+    if visits.query.trusts_filled_starts() {
+        report.warnings.push(String::from(visits::FILLED_STARTS));
+    }
     let grouped = visits::group(query, &rows, &settings.time_zone);
     for refusal in &grouped.refusals {
         report.refusal(None, refusal);

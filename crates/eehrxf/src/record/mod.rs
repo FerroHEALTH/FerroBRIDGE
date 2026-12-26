@@ -29,6 +29,7 @@ mod stated;
 use std::collections::BTreeMap;
 use std::fmt;
 
+use openehr_mapping_core::composition::filled::Stated;
 use openehr_mapping_core::subject;
 use openehr_mapping_core::subject::Subject;
 use serde_json::{Map, Value, json};
@@ -40,6 +41,9 @@ use same::Listed;
 const ADHOC: &str = "openEHR-EHR-SECTION.adhoc.v1";
 /// The archetype of the vaccination list section.
 const VACCINATIONS: &str = "openEHR-EHR-SECTION.immunisation_list.v0";
+/// The template the shipped `hl7v2-vaccination` project writes, whose every
+/// medication action is a vaccination.
+const VACCINATION_TEMPLATE: &str = "ferrobridge_vaccination.v1.0.0";
 /// The archetype of a problem or diagnosis.
 const PROBLEM: &str = "openEHR-EHR-EVALUATION.problem_diagnosis.v1";
 /// The archetype of the status of a problem or diagnosis.
@@ -134,7 +138,8 @@ static HOMES: [&Home; 7] = [
 pub struct Origin {
     /// The composition's name.
     pub name: Option<String>,
-    /// The start time of its context, as recorded.
+    /// The start time of its context, as recorded; `None` when nobody stated
+    /// one.
     pub started: Option<String>,
 }
 
@@ -149,15 +154,12 @@ impl fmt::Debug for Origin {
 impl Origin {
     /// Reads the origin of `composition`.
     fn of(composition: &Value) -> Self {
-        let read = |pointer: &str| {
-            composition
-                .pointer(pointer)
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        };
         Self {
-            name: read("/name/value"),
-            started: read("/context/start_time/value"),
+            name: composition
+                .pointer("/name/value")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            started: Stated::start_in(composition).map(str::to_owned),
         }
     }
 
@@ -430,6 +432,11 @@ fn elsewhere<'a>(
         .iter()
         .any(|home| home.archetypes.iter().any(|held| exact(held, archetype)));
     // The two problem sections list one archetype, so an entry named for them is named once.
+    // NOTE: no specification governs this: our own design; the CKM has no published archetype that
+    // marks a medication action as a vaccination, so the template it was recorded with says it.
+    let home = home.or_else(|| {
+        (template_of(composition) == Some(VACCINATION_TEMPLATE)).then_some(&IMMUNISATIONS)
+    });
     let sections: Vec<&'static Home> = match home.filter(|home| lists.contains(home)) {
         Some(home) => vec![home],
         None if exact(PROBLEM, archetype) && is_past(entry) => vec![&PAST_PROBLEMS],
@@ -531,10 +538,14 @@ fn counted(count: usize, one: &str, several: &str) -> String {
 
 /// Whether `composition` is of FerroBRIDGE's patient summary template.
 fn is_own(composition: &Value) -> bool {
+    template_of(composition) == Some(PATIENT_SUMMARY_TEMPLATE)
+}
+
+/// The id of the template `composition` was recorded with.
+fn template_of(composition: &Value) -> Option<&str> {
     composition
         .pointer("/archetype_details/template_id/value")
         .and_then(Value::as_str)
-        == Some(PATIENT_SUMMARY_TEMPLATE)
 }
 
 /// The entries of `composition`, of the patient summary template, with the
@@ -756,8 +767,9 @@ fn excluded(composition: &Value, entry: &Value, archetype: &str, gathered: &mut 
 }
 
 /// The run of `entry` alone, in the section `home` of a composition of the
-/// patient summary template that keeps the uid, the composer, the context
-/// and the language of `composition`, so what is mapped names its source.
+/// patient summary template that keeps the uid, the composer, the context, the
+/// language and the audit of `composition`, so what is mapped names its source
+/// and a time nobody stated stays known as one.
 fn housed(composition: &Value, home: &'static Home, entry: &Value) -> Run {
     const COMPOSITION: &str = "openEHR-EHR-COMPOSITION.health_summary.v1";
     let text = |value: &str| json!({"_type": "DV_TEXT", "value": value});
@@ -776,6 +788,7 @@ fn housed(composition: &Value, home: &'static Home, entry: &Value) -> Run {
         "category",
         "composer",
         "context",
+        "feeder_audit",
     ] {
         if let Some(value) = composition.get(kept) {
             whole.insert(String::from(kept), value.clone());

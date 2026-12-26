@@ -64,24 +64,66 @@ mappings:
             operator: "one of"
             criteria: "PLAC"
 
+  # NOTE: openEHR RM data structures, HISTORY.origin: the history of a timed collection begins where
+  # the collection does, and the time of an INTERVAL_EVENT is its end.
+  - name: "historyStart"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.effective.as(Period).start"
+      openehr: "$archetype/data/origin"
+
+  # Every row that writes the event stands below this one: a second row onto events[at0002] would open a
+  # second event, and the results would not be found again where they were remembered.
   - name: "event"
     with:
       fhir: "$resource"
       openehr: "$archetype/data[at0001]/events[at0002]"
     followedBy:
       mappings:
-        # NOTE: HL7 v2.5.1 §7.4.1.7: OBR-7 is the clinically relevant time of the observation, which
-        # for a specimen is its collection; a range has its start here.
+        # The time of an EVENT is mandatory, so the engine fills the times of a report whose time nobody
+        # states with the latest it can be of, which the face writes in an extension, and names them as
+        # filled in the FEEDER_AUDIT. A report with neither is refused.
+        - name: "timeNotStated"
+          with:
+            fhir: "$resource"
+            openehr: "$openehrRoot"
+          fhirCondition:
+            targetRoot: "$resource"
+            targetAttribute: "effective"
+            operator: "empty"
+          manual:
+            - name: "notStated"
+              fhir:
+                - path: "effective.as(DateTime).extension.url"
+                  value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+                - path: "effective.as(DateTime).extension.valueCode"
+                  value: "unknown"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttribute: "name/value"
+                operator: "one of"
+                criteria: "Time of measurement not stated"
+              openehr:
+                - path: "name/value"
+                  value: "Time of measurement not stated"
+                - path: "data[at0003]/items[at0101]"
+                  value: "The sender did not state when the specimen was taken. The time in this record is the latest it can be."
+              fhirCondition:
+                targetRoot: "$resource"
+                targetAttribute: "extension('https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-time-not-stated')"
+                operator: "not empty"
+
+        # NOTE: HL7 v2.5.1 §7.4.1.7, §7.4.1.8: OBR-7 is when the specimen was collected and OBR-8 when
+        # a timed collection ended; FHIRconnect EVENT.adoc: the two are an INTERVAL_EVENT.
         - name: "eventTime"
           with:
-            fhir: "effective.as(DateTime)"
-            openehr: "time"
-
-        - name: "eventStart"
-          unidirectional: "fhir->openehr"
-          with:
-            fhir: "effective.as(Period)"
-            openehr: "time"
+            fhir: "effective"
+            openehr: "$openehrRoot"
+          openehrCondition:
+            targetRoot: "$openehrRoot"
+            targetAttribute: "name/value"
+            operator: "not of"
+            criteria: "Time of measurement not stated"
 
         - name: "test"
           with:

@@ -17,6 +17,8 @@ use fhirconnect::engine::kept::Weight;
 use fhirconnect::engine::kept::missing;
 use fhirconnect::engine::kept::settled::may_come_back;
 use fhirconnect::engine::kept::settled::settled;
+use fhirconnect::engine::kept::told;
+use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Outcome;
@@ -35,13 +37,14 @@ use crate::facade::programs::Loaded;
 use crate::terminology::Direction;
 use crate::terminology::Translator;
 
-/// Returns each element of `document` that does not come back from the
-/// composition `program` built of it.
+/// Returns each element of `document` that does not come back from `held`, the
+/// composition `program` built of it, or the one it takes a place in.
 ///
 /// An element no value came from may come back all the same, so the
 /// composition is mapped back out when the program writes one of them. A
 /// resource that is stored whole, or that lost only what no mapping knows,
-/// costs no second run.
+/// costs no second run. `order` is what became of the order it writes
+/// ([`super::order`]).
 ///
 /// # Errors
 ///
@@ -52,6 +55,8 @@ pub(crate) async fn not_kept(
     program: &Loaded,
     document: &Value,
     built: &Outcome<CanonicalComposition>,
+    held: &CanonicalComposition,
+    order: &Standing,
 ) -> Result<Vec<Missing>, EngineError> {
     let missing = missing(
         program.program(),
@@ -66,8 +71,8 @@ pub(crate) async fn not_kept(
             engine::outbound(
                 program.program(),
                 program.index(),
-                built.value(),
-                &DerivedIdentity,
+                held,
+                (&DerivedIdentity, order),
                 terminology,
                 demographics,
             )
@@ -82,26 +87,40 @@ pub(crate) async fn not_kept(
     }
 }
 
-/// Returns a loss for each of `missing` that the composition only leaves out and
-/// that no warning of the run, `told`, names already.
-pub(crate) fn details<'a>(
-    missing: &'a [Missing],
-    told: &'a [Warning],
-) -> impl Iterator<Item = Warning> + 'a {
+/// Returns what the sender of `document` is told was lost: each loss the run
+/// declared, and each of `missing` that the composition only leaves out and
+/// that no declared loss names.
+///
+/// `unstored` names what a skipped one-way row of a message is held against
+/// ([`fhirconnect::engine::kept::told::of`]), whose `missing` is empty; that of
+/// any other resource is held against `missing`.
+pub(crate) fn losses(
+    document: &Value,
+    built: &Outcome<CanonicalComposition>,
+    (missing, unstored): (&[Missing], Option<&[Missing]>),
+) -> Vec<Warning> {
+    let held = (unstored.unwrap_or(missing), built.arrived());
+    let mut told = told::of(built.warnings(), document, held);
+    if unstored.is_none() {
+        told.retain(|warning| told::loses(warning, document, held));
+    }
     let named = |path: &str| {
-        told.iter().any(|warning| {
+        built.warnings().iter().any(|warning| {
             matches!(*warning.loss(), Loss::NotStored) && warning.location().fhir() == Some(path)
         })
     };
-    missing
-        .iter()
-        .filter(move |missing| missing.weight() == Weight::Detail && !named(missing.path()))
-        .map(|missing| {
-            Warning::new(
-                Loss::NotStored,
-                Location::default().with_fhir(missing.path()),
-            )
-        })
+    told.extend(
+        missing
+            .iter()
+            .filter(|missing| missing.weight() == Weight::Detail && !named(missing.path()))
+            .map(|missing| {
+                Warning::new(
+                    Loss::NotStored,
+                    Location::default().with_fhir(missing.path()),
+                )
+            }),
+    );
+    told
 }
 
 /// Checks that nothing `missing` names changes what the resource says.
@@ -154,7 +173,7 @@ fn issue(missing: &Missing) -> Issue {
     );
     Issue::error(IssueType::NotSupported)
         .diagnosing(format!(
-            "the record has no place for {what}, and without it the record would say something else than the resource does, so nothing is stored"
+            "the record would not give back {what}: it has no place for it, or a later entry of the record says otherwise. It would then say something else than the resource does, so nothing is stored"
         ))
         .at(path)
 }

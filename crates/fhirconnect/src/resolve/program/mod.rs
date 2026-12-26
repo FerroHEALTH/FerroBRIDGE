@@ -342,7 +342,7 @@ impl Program {
 }
 
 /// Walks a mapping tree, parents first, through every nesting a method has.
-fn walk_mappings(mappings: &[Mapping]) -> impl Iterator<Item = &Mapping> {
+pub(crate) fn walk_mappings(mappings: &[Mapping]) -> impl Iterator<Item = &Mapping> {
     let mut found: Vec<&Mapping> = Vec::new();
     let mut stack: Vec<&Mapping> = mappings.iter().rev().collect();
     while let Some(mapping) = stack.pop() {

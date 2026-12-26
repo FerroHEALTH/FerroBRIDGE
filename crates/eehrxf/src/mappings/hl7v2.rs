@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The project FerroBRIDGE ships for messages that came in over HL7 v2.
+//! The projects FerroBRIDGE ships for messages that came in over HL7 v2.
 
 use super::{File, Project};
 
@@ -43,6 +43,65 @@ pub const LABORATORY: Project = Project {
         "Observation.performer",
         "Observation.referenceRange",
     ],
+    followed: &[],
+    left_out: &[],
+    slices: &[],
+    parents: &[],
+    note: None,
+};
+
+/// The project of a document that came in over HL7 v2.
+///
+/// It maps over `ferrobridge_document.v1.0.0`, which ships beside the crate as
+/// `templates/hl7v2-document/ferrobridge_document.opt` under the licence of the
+/// published CKM archetypes it is adapted from. The profile it reads is FerroBRIDGE's
+/// own name for the document its HL7 v2 face builds. No specification governs the
+/// project: our own design.
+pub const DOCUMENT: Project = Project {
+    directory: "hl7v2-document",
+    contexts: &["ferrobridge_hl7v2_document.context"],
+    searches: &[],
+    files: &[
+        shipped!("hl7v2-document", "ferrobridge_hl7v2_document.context.yml"),
+        shipped!("hl7v2-document", "ferrobridge_hl7v2_report.v1.yml"),
+    ],
+    // NOTE: no specification governs this: our own design; who signed a document and what it
+    // belongs to change how it is read, so each loss of one is declared.
+    accounted: &[
+        "DocumentReference.authenticator",
+        "DocumentReference.relatesTo",
+    ],
+    followed: &[],
+    left_out: &[],
+    slices: &[],
+    parents: &[],
+    note: None,
+};
+
+/// The project of a vaccination that came in over HL7 v2.
+///
+/// It maps over `ferrobridge_vaccination.v1.0.0`, which ships beside the crate as
+/// `templates/hl7v2-vaccination/ferrobridge_vaccination.opt` under the licence of the
+/// published CKM archetypes it is adapted from. The profile it reads is FerroBRIDGE's
+/// own name for the `Immunization` its HL7 v2 face builds. No specification governs the
+/// project: our own design.
+pub const VACCINATION: Project = Project {
+    directory: "hl7v2-vaccination",
+    contexts: &["ferrobridge_hl7v2_vaccination.context"],
+    searches: &[],
+    files: &[
+        shipped!(
+            "hl7v2-vaccination",
+            "ferrobridge_hl7v2_vaccination.context.yml"
+        ),
+        shipped!(
+            "hl7v2-vaccination",
+            "ferrobridge_hl7v2_medication.v1.Immunization.yml"
+        ),
+    ],
+    // NOTE: no specification governs this: our own design; no published archetype has a place for
+    // when a vaccination was entered, and a place none can read is lost, so each loss is declared.
+    accounted: &["Immunization.location", "Immunization.recorded"],
     followed: &[],
     left_out: &[],
     slices: &[],

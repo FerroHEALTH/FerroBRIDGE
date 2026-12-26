@@ -401,8 +401,9 @@ pub const CKM_DISCHARGE_ARCHETYPES: [(&str, &str); 3] = [
 /// diagnosis evaluation, its body site and its qualifier, the adverse reaction risk
 /// evaluation, the procedure action and the medical device summary evaluation that
 /// [`FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE`]'s problem list, allergies and
-/// intolerances, history of procedures and medical devices sections hold.
-pub const CKM_PATIENT_SUMMARY_ARCHETYPES: [(&str, &str); 7] = [
+/// intolerances, history of procedures and medical devices sections hold, and the
+/// organisation with its address that is the place of a vaccination.
+pub const CKM_PATIENT_SUMMARY_ARCHETYPES: [(&str, &str); 9] = [
     ckm_discharge!("openEHR-EHR-EVALUATION.problem_diagnosis.v1.adl"),
     ckm_library!("openEHR-EHR-CLUSTER.anatomical_location.v1.adl"),
     ckm_library!("openEHR-EHR-CLUSTER.problem_qualifier.v2.adl"),
@@ -410,6 +411,8 @@ pub const CKM_PATIENT_SUMMARY_ARCHETYPES: [(&str, &str); 7] = [
     ckm_library!("openEHR-EHR-CLUSTER.adverse_reaction_event.v1.adl"),
     ckm_discharge!("openEHR-EHR-ACTION.procedure.v1.adl"),
     ckm_library!("openEHR-EHR-EVALUATION.device_summary.v0.adl"),
+    ckm_library!("openEHR-EHR-CLUSTER.organisation.v1.adl"),
+    ckm_library!("openEHR-EHR-CLUSTER.address.v1.adl"),
 ];
 
 /// One FerroBRIDGE library template as `(template identifier, source)`.
@@ -730,7 +733,7 @@ pub const FERROBRIDGE_EHDS_RECORD_TEMPLATE: &str =
 
 /// The template identifier [`FERROBRIDGE_EHDS_RECORD_TEMPLATE`] declares.
 pub const FERROBRIDGE_EHDS_RECORD_TEMPLATE_ID: &str =
-    "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.0.0";
+    "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.1.0";
 
 /// FerroBRIDGE's ADL 2 EHDS medication administration template.
 ///
@@ -753,9 +756,10 @@ pub const FERROBRIDGE_EHDS_ADMINISTRATION_TEMPLATE_ID: &str =
 ///
 /// `scripts/vendor/ckm-ehds.sh` fetches them at the CKM mirror commit
 /// `docs/VERSIONS.md` pins, and `PROVENANCE.md` beside them records their
-/// source and licence. The problem diagnosis and the anatomical location
-/// the template's body site places come from the discharge and library sets.
-pub const CKM_EHDS_ARCHETYPES: [(&str, &str); 10] = [
+/// source and licence. The problem diagnosis, the anatomical location
+/// the template's body site places, and the organisation with its address that is
+/// the place of a vaccination come from the discharge and library sets.
+pub const CKM_EHDS_ARCHETYPES: [(&str, &str); 12] = [
     ckm_ehds!("openEHR-EHR-OBSERVATION.body_weight.v2.adl"),
     ckm_ehds!("openEHR-EHR-EVALUATION.precaution.v1.adl"),
     ckm_ehds!("openEHR-EHR-EVALUATION.advance_care_directive.v2.adl"),
@@ -766,6 +770,8 @@ pub const CKM_EHDS_ARCHETYPES: [(&str, &str); 10] = [
     ckm_ehds!("openEHR-EHR-ADMIN_ENTRY.travel_event.v0.adl"),
     ckm_discharge!("openEHR-EHR-EVALUATION.problem_diagnosis.v1.adl"),
     ckm_library!("openEHR-EHR-CLUSTER.anatomical_location.v1.adl"),
+    ckm_library!("openEHR-EHR-CLUSTER.organisation.v1.adl"),
+    ckm_library!("openEHR-EHR-CLUSTER.address.v1.adl"),
 ];
 
 #[cfg(test)]

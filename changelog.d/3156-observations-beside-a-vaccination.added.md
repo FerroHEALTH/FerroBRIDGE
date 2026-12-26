@@ -1,0 +1,1 @@
+- An observation beside a vaccination over HL7 v2 (an OBX of a `VXU^V04`), such as who paid for the dose or a reaction to an earlier one, is kept word for word with the vaccination, in the composition's `feeder_audit`. No query finds it by its meaning, and the answer to the sender says so, as information. An application should show it beside the vaccination (#3156).

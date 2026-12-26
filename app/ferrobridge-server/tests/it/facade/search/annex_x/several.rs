@@ -12,8 +12,9 @@ use super::group_named;
 use super::serve;
 
 /// The groups whose resource takes a note the archetype has one text for.
-const NOTED: [&str; 8] = [
+const NOTED: [&str; 9] = [
     "EHDSAllergyIntolerance",
+    "EHDSCarePlan",
     "EHDSCondition",
     "EHDSDeviceUse",
     "EHDSImmunisation",
@@ -346,7 +347,10 @@ async fn lost(context: &str, resource: serde_json::Value) -> Result<Vec<String>,
         loaded.program(),
         loaded.index(),
         built.value(),
-        &fhirconnect::engine::seam::identity::DerivedIdentity,
+        (
+            &fhirconnect::engine::seam::identity::DerivedIdentity,
+            &fhirconnect::engine::library::request::Standing::default(),
+        ),
         &fhirconnect::engine::terminology::NoTerminology,
         &fhirconnect::engine::demographics::IssuerDemographics::new(crate::facade::BASE_URL)?,
     )?;

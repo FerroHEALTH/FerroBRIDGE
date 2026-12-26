@@ -55,7 +55,8 @@ mappings:
             value: "order"
 
   # NOTE: MyHealth@EU HDR 9.2.0 medicationRequest-hdr-myhealtheu authoredOn and requester 1..1; the
-  # order is authored with the report at the end of the stay (context/end_time) by its composer.
+  # order is authored with the report at the end of the stay (context/end_time) by its composer. The
+  # engine writes a requester nobody stated as absent (R4 data-absent-reason, "unknown").
   - name: "authoredOn"
     unidirectional: "openEHR->fhir"
     with:

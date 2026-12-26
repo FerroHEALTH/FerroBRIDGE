@@ -1948,6 +1948,7 @@ name = "ferrobridge-hl7v2"
 version = "0.63.0"
 dependencies = [
  "allocation-counter",
+ "base64 0.23.1",
  "bytes",
  "chumsky",
  "encoding_rs",
@@ -5032,7 +5033,7 @@ dependencies = [
 
 [[package]]
 name = "openehr-mapping-core"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "ferrobridge-testkit",
  "insta",

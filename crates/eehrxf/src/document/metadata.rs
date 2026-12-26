@@ -41,9 +41,12 @@
 //! where Table 1 allows many, so a second value is refused with
 //! [`DocumentError::TooMany`] rather than dropped.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the exchange format is read and written as FHIR JSON before it is typed"
+#![cfg_attr(
+    feature = "openehr",
+    expect(
+        clippy::disallowed_types,
+        reason = "the metadata of a composition is read from its canonical JSON, which no one model types"
+    )
 )]
 
 use base64::Engine as _;
@@ -64,6 +67,8 @@ use fhir_types::r4::period::Period;
 use fhir_types::r4::primitives::{Code, DateTime};
 use fhir_types::r4::reference::Reference;
 use fhir_types::r4::resource::Resource;
+#[cfg(feature = "openehr")]
+use openehr_mapping_core::composition::filled::Stated;
 use sha1::{Digest as _, Sha1};
 
 use crate::category::{Category, PRIORITY_SYSTEM};
@@ -167,20 +172,23 @@ impl DocumentMetadata {
     /// (`object_id::creating_system_id::version_tree_id`), and the period
     /// runs from `context.start_time` to `context.end_time`. Attestations
     /// live on the `VERSION`, not in the composition, so the caller adds
-    /// them. The language is the document's
+    /// them. A start nobody stated is no part of the period, which is why the
+    /// composition comes as [`Stated`]. The language is the document's
     /// ([`super::language::DocumentLanguage::of_composition`]).
     ///
     /// # Errors
     ///
     /// [`DocumentError::MissingMetadata`] when the composition carries no
     /// `uid` naming a version, which Annex III requires.
+    #[cfg(feature = "openehr")]
     pub fn from_composition(
-        composition: &serde_json::Value,
+        composition: &Stated<'_>,
         category: CodeableConcept,
         priority: Option<Category>,
     ) -> Result<Self, DocumentError> {
         let text = |pointer: &str| {
             composition
+                .value()
                 .pointer(pointer)
                 .and_then(serde_json::Value::as_str)
         };
@@ -189,7 +197,7 @@ impl DocumentMetadata {
             .filter(|version| !version.is_empty())
             .ok_or(DocumentError::MissingMetadata { element: "version" })?;
         let mut metadata = Self::new(version.to_owned(), category, priority);
-        let start = text("/context/start_time/value");
+        let start = composition.start();
         let end = text("/context/end_time/value");
         if start.is_some() || end.is_some() {
             metadata.period = Some(Period {

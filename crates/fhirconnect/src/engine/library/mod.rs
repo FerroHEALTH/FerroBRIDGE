@@ -28,6 +28,7 @@ pub mod location;
 pub mod names;
 pub mod range;
 pub mod ratio;
+pub mod request;
 pub mod steps;
 pub mod timing;
 
@@ -90,6 +91,9 @@ struct Function {
     whole_list: bool,
     /// The members of each entry it reads, none for the entry itself.
     reads: &'static [&'static str],
+    /// The direction out of openEHR of a function that reads what became of the
+    /// order, `None` for one the composition alone answers.
+    standing: Option<request::WithStanding>,
 }
 
 /// Every function the library registers, by name.
@@ -104,6 +108,7 @@ const FUNCTIONS: &[Function] = &[
         join: None,
         whole_list: false,
         reads: &[],
+        standing: None,
     },
     Function {
         code: timing::NON_DAILY,
@@ -115,6 +120,7 @@ const FUNCTIONS: &[Function] = &[
         join: None,
         whole_list: false,
         reads: &[],
+        standing: None,
     },
     Function {
         code: daily::DAILY,
@@ -126,6 +132,7 @@ const FUNCTIONS: &[Function] = &[
         join: None,
         whole_list: false,
         reads: &[],
+        standing: None,
     },
     Function {
         code: location::BODY_SITE,
@@ -137,6 +144,7 @@ const FUNCTIONS: &[Function] = &[
         join: Some(location::join),
         whole_list: false,
         reads: &[],
+        standing: None,
     },
     Function {
         code: location::ONE_STRUCTURE,
@@ -148,6 +156,7 @@ const FUNCTIONS: &[Function] = &[
         join: None,
         whole_list: false,
         reads: &[],
+        standing: None,
     },
     Function {
         code: range::DOSE_RANGE,
@@ -159,6 +168,7 @@ const FUNCTIONS: &[Function] = &[
         join: None,
         whole_list: false,
         reads: &[],
+        standing: None,
     },
     Function {
         code: range::RANGE_TEXT,
@@ -170,6 +180,7 @@ const FUNCTIONS: &[Function] = &[
         join: None,
         whole_list: false,
         reads: &[],
+        standing: None,
     },
     Function {
         code: ratio::DOSAGE_RATE,
@@ -181,6 +192,7 @@ const FUNCTIONS: &[Function] = &[
         join: None,
         whole_list: false,
         reads: &[],
+        standing: None,
     },
     Function {
         code: ratio::ACTION_RATE,
@@ -192,6 +204,7 @@ const FUNCTIONS: &[Function] = &[
         join: None,
         whole_list: false,
         reads: &[],
+        standing: None,
     },
     Function {
         code: ehr_status::EXTERNAL_REF,
@@ -203,6 +216,7 @@ const FUNCTIONS: &[Function] = &[
         join: None,
         whole_list: false,
         reads: &[],
+        standing: None,
     },
     Function {
         code: flags::JOINED_CONCEPTS,
@@ -214,6 +228,7 @@ const FUNCTIONS: &[Function] = &[
         join: None,
         whole_list: true,
         reads: &[],
+        standing: None,
     },
     Function {
         code: steps::DOSAGE_TEXTS,
@@ -225,6 +240,7 @@ const FUNCTIONS: &[Function] = &[
         join: None,
         whole_list: true,
         reads: steps::READS,
+        standing: None,
     },
     Function {
         code: joined::JOINED_TEXTS,
@@ -236,6 +252,19 @@ const FUNCTIONS: &[Function] = &[
         join: None,
         whole_list: true,
         reads: &[],
+        standing: None,
+    },
+    Function {
+        code: request::CARE_PLAN_STATUS,
+        ports: &[],
+        repeating: &[],
+        to_fhir: |_| Ok(Some(request::plan_that(request::Became::Unknown))),
+        to_openehr: request::care_plan_to_openehr,
+        subject: None,
+        join: None,
+        whole_list: false,
+        reads: &[],
+        standing: Some(request::care_plan),
     },
     Function {
         code: names::GIVEN_NAMES,
@@ -247,6 +276,7 @@ const FUNCTIONS: &[Function] = &[
         join: None,
         whole_list: true,
         reads: &[],
+        standing: None,
     },
     Function {
         code: names::WHOLE_NAME,
@@ -258,6 +288,7 @@ const FUNCTIONS: &[Function] = &[
         join: None,
         whole_list: true,
         reads: names::READS,
+        standing: None,
     },
 ];
 
