@@ -21,7 +21,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 const SYSTEM: &str = "http://example.org/fhir/CodeSystem/synthetic";
 
 /// Returns the seam over the R4 terminology server `server` mocks.
-fn seam(server: &MockServer) -> Result<Server, Box<dyn Error>> {
+pub(super) fn seam(server: &MockServer) -> Result<Server, Box<dyn Error>> {
     let config = Config::new(format!("{}/r4", server.uri()).parse()?, WireVersion::R4)
         .with_timeout(Duration::from_secs(5))
         .with_retry(RetryPolicy {

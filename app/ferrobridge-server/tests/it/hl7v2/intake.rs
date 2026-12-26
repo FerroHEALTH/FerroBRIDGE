@@ -143,6 +143,46 @@ fn an_upsert_is_keyed_by_its_message_stamped_by_evn_2_and_carries_the_minimised_
     Ok(())
 }
 
+/// A newborn carries what the message says of its birth, and no name when the
+/// message gives none.
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_newborn_enters_with_its_birth_order_and_without_a_name()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (member, value) in [
+        ("multipleBirthInteger", serde_json::json!(2)),
+        ("multipleBirthBoolean", serde_json::json!(true)),
+        ("multipleBirthBoolean", serde_json::json!(false)),
+    ] {
+        let mut patient = serde_json::json!({
+            "resourceType": "Patient",
+            "identifier": [{"system": SYSTEM, "value": "PAT-0002"}],
+            "birthDate": "2026-09-25",
+            "gender": "female"
+        });
+        patient[member] = value.clone();
+        let bundle: Value = serde_json::from_value(serde_json::json!({
+            "resourceType": "Bundle", "entry": [{"resource": patient}]
+        }))?;
+        let stored = events(
+            &adt("A28", &[]),
+            &bundle,
+            (Trigger::Upsert, &domains()),
+            &key(1),
+        )?;
+        let [event] = stored.as_slice() else {
+            return Err(format!("one event, got {stored:?}").into());
+        };
+        let body: serde_json::Value = serde_json::from_slice(event.body.as_bytes())?;
+        assert_eq!(value, body[member], "{body}");
+        assert!(body.get("name").is_none(), "{body}");
+    }
+    Ok(())
+}
+
 #[test]
 fn an_event_without_evn_2_is_stamped_by_msh_7() -> Result<(), Box<dyn std::error::Error>> {
     let message = message(&[
