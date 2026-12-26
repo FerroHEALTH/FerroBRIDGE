@@ -154,8 +154,8 @@ async fn the_failures_queue_lists_an_allergy_that_is_not_in_the_record()
     let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
     let running = Running::start_with(lane, lookup).await?;
     for control in ["MSG-AL1-1", "MSG-AL1-2"] {
-        let message = String::from_utf8(super::adt_a01(control))?
-            .replace("OBX|1|", "AL1|1||^Synthetic substance\rOBX|1|");
+        // HL7 v2.5.1 §3.3.1, ADT_A01: the allergies stand behind the observations.
+        let message = String::from_utf8(super::adt_a01(control))? + "AL1|1||^Synthetic substance\r";
         let ack = running.send(message.as_bytes()).await?;
         assert!(ack.contains(&format!("MSA|AA|{control}")), "{ack}");
         assert!(ack.contains("AL1^1"), "the sender is told: {ack}");
