@@ -253,6 +253,14 @@ fn an_originating_system_is_named_apart_from_the_feeder() -> Result<(), Box<dyn 
         Some("ferrobridge.test"),
         "the bridge is the feeder"
     );
+    // FEEDER_AUDIT_DETAILS.time: "Time of handling the item".
+    assert_eq!(
+        audit
+            .pointer("/feeder_system_audit/time/value")
+            .and_then(serde_json::Value::as_str),
+        Some(crate::engine::NOW),
+        "{audit}"
+    );
     Ok(())
 }
 
@@ -511,6 +519,80 @@ fn a_default_composer_carries_its_identifiers_beside_its_reference() -> Result<(
             Loss::Defaulted { field } if field == "/composer"
         )),
         "the composer is recorded as defaulted"
+    );
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn the_audit_says_what_the_composer_was_filled_with_unless_the_content_names_them()
+-> Result<(), Box<dyn Error>> {
+    let program = compiled("ferrobridge_diagnose_minimal")?;
+    let index = template()?;
+    let sent = audited(SourceItem::new("Condition").with_id("sender-1"))
+        .with_composer("Dana Doctor")
+        .with_composer_identifiers(vec![fhirconnect::engine::origin::ItemId {
+            id: String::from("DR-1"),
+            kind: String::from("XCN"),
+            issuer: Some(String::from("NORTHLAB")),
+        }]);
+    let run = |defaults: &Defaults| {
+        to_openehr(
+            &program,
+            &SCHEMAS,
+            &index,
+            &condition_document()?,
+            &Seams::default(),
+            defaults,
+            &CallContext::new(),
+        )
+        .map_err(Box::<dyn Error>::from)
+    };
+    let held = |composition: &serde_json::Value| -> Vec<(String, serde_json::Value)> {
+        composition["feeder_audit"]["feeder_system_audit"]["other_details"]["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|item| {
+                let name = item["name"]["value"].as_str()?;
+                name.starts_with("/composer")
+                    .then(|| (name.to_owned(), item["value"].clone()))
+            })
+            .collect()
+    };
+    let inbound = run(&sent)?;
+    assert_eq!(
+        vec![
+            (
+                String::from("/composer/name"),
+                serde_json::json!({"_type": "DV_TEXT", "value": "Dana Doctor"})
+            ),
+            (
+                String::from("/composer/identifiers"),
+                serde_json::json!({
+                    "_type": "DV_IDENTIFIER", "issuer": "NORTHLAB", "id": "DR-1", "type": "XCN"
+                })
+            ),
+        ],
+        held(inbound.value().value())
+    );
+    index.accept(inbound.value().value().clone())?;
+
+    let named = run(&sent.with_stated_composer())?;
+    let composition = named.value().value();
+    assert_eq!("Dana Doctor", composition["composer"]["name"]);
+    assert!(held(composition).is_empty(), "{composition}");
+    let audit = &composition["feeder_audit"];
+    assert!(!audit_ids(audit, "feeder_system_item_ids").contains(&"/composer"));
+    assert!(
+        !named.warnings().iter().any(|warning| matches!(
+            warning.loss(),
+            Loss::Defaulted { field } if field == "/composer"
+        )),
+        "a composer the content names is no default"
     );
     Ok(())
 }

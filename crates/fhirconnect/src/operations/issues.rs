@@ -116,11 +116,18 @@ pub fn of_warning(warning: &Warning) -> OperationOutcomeIssue {
     {
         text.push_str("; this result of the report is not in the record");
     }
+    // An element the resource leaves out is none it lost, so only the text names it.
+    let filled = matches!(*warning.loss(), Loss::Defaulted { .. });
+    if let Some(path) = location.fhir().filter(|_| filled) {
+        text.push_str(" because nobody stated ");
+        text.push_str(path);
+        text.push_str(", which the resource can name");
+    }
     let mut rendered = issue(severity, code, &text);
     // NOTE: R4 OperationOutcome.issue.expression, "a simple subset of FHIRPath limited to
     // element names, repetition indicators and the default child accessor", the subset
     // `tree::locate` writes; an openEHR path is no FHIRPath, so it never goes here.
-    if let Some(path) = location.fhir() {
+    if let Some(path) = location.fhir().filter(|_| !filled) {
         rendered.expression = vec![primitives::String::from(path)];
     }
     if let (Some(path), Some(details)) = (location.openehr(), rendered.details.as_mut()) {
@@ -268,6 +275,34 @@ mod tests {
             Some(String::from(
                 "the mapping bodySite did not run: its unidirectional marker names the other direction"
             ))
+        );
+    }
+
+    #[test]
+    fn a_filled_author_says_that_the_resource_can_name_one() {
+        let issue = of_warning(&Warning::new(
+            Loss::Defaulted {
+                field: String::from("/composer"),
+            },
+            Location::default()
+                .with_openehr("/composer")
+                .with_fhir("MedicationRequest.requester"),
+        ));
+        assert_eq!(issue.severity.value.as_deref(), Some("information"));
+        assert!(
+            issue.expression.is_empty(),
+            "a received document lists each expression as lost: {:?}",
+            issue.expression
+        );
+        assert_eq!(
+            issue
+                .details
+                .and_then(|details| details.text)
+                .and_then(|text| text.value)
+                .as_deref(),
+            Some(
+                "the engine filled /composer because nobody stated MedicationRequest.requester, which the resource can name"
+            )
         );
     }
 

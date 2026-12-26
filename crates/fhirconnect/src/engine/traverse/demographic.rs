@@ -18,6 +18,7 @@ use fhir_types::r4::reference::Reference;
 use openehr_base::containers::NonEmptyVec;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::base_types::identification::party_ref::PartyRef;
+use openehr_mapping_core::composition::audit::COMPOSER;
 use openehr_mapping_core::index::ResolvedNode;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 
@@ -33,7 +34,6 @@ use crate::engine::lens::uid::LocatableRefLens;
 use crate::engine::rm::RmValue;
 use crate::engine::traverse::Binding;
 use crate::engine::traverse::Run;
-use crate::engine::traverse::build::COMPOSER;
 use crate::engine::traverse::error::EngineError;
 use crate::model::ast::keyword::Direction;
 use crate::resolve::program::mapping::Mapping;

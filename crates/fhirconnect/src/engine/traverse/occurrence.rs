@@ -203,7 +203,7 @@ pub fn to_fhir_at<T: Table + ?Sized>(
     occurrence: &StartOccurrence,
 ) -> Result<Outcome<Value>, EngineError> {
     super::composition_program(program)?;
-    let stated = composition.stated();
+    let stated = composition.with_stated_times();
     let composition = stated.as_ref();
     let mut instance = Vec::with_capacity(occurrence.positions.len());
     for position in &occurrence.positions {

@@ -24,6 +24,7 @@ use fhir_types::r4::identifier::Identifier;
 use fhir_types::r4::organization::Organization;
 use fhir_types::r4::practitioner::Practitioner;
 use fhir_types::r4::resource::Resource;
+use openehr_mapping_core::composition::filled::Stated;
 use serde_json::Value;
 
 use crate::document::{DocumentError, claiming};
@@ -43,14 +44,16 @@ const AUTHOR_ID: &str = "author";
 ///
 /// It is the composer as a `Practitioner` when the composer is a
 /// `PARTY_IDENTIFIED` with a name, else the context's health care facility
-/// as an `Organization` when that has a name.
+/// as an `Organization` when that has a name. A composer nobody stated, such
+/// as who sent the record, is not in a [`Stated`] and is no author.
 ///
 /// # Errors
 ///
 /// [`DocumentError::Unauthored`] when the composition names neither, and
 /// [`DocumentError::AuthorIdentifier`] for an identifier of the author with
 /// no `id`.
-pub fn recorded_author(composition: &Value) -> Result<Resource, DocumentError> {
+pub fn recorded_author(composition: &Stated<'_>) -> Result<Resource, DocumentError> {
+    let composition = composition.value();
     let composer = composition
         .get("composer")
         .filter(|party| party.get("_type").and_then(Value::as_str) == Some("PARTY_IDENTIFIED"));

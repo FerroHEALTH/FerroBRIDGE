@@ -115,6 +115,11 @@ pub struct Composer {
     /// The formal identifiers the composer carries, each with its issuer
     /// (`PARTY_IDENTIFIED.identifiers`).
     pub identifiers: Vec<ItemId>,
+    /// Whether what was received names this composer as who is responsible for
+    /// its content, as an HL7 v2 message names the observer of a result. Who only
+    /// sent the content, keyed it in or ordered the test is a default, so no
+    /// reader takes them for an author.
+    pub stated: bool,
 }
 
 /// Returns the origin of a run under `settings`: the bridge as the system the
@@ -179,6 +184,9 @@ pub fn inbound_from(
             .with_composer_identifiers(composer.identifiers);
         if let Some(id) = composer.id {
             defaults = defaults.with_composer_id(id);
+        }
+        if composer.stated {
+            defaults = defaults.with_stated_composer();
         }
     }
     to_openehr(

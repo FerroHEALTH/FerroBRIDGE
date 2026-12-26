@@ -3,7 +3,8 @@
 
 //! The times openEHR requires of a composition and a resource may not state.
 //!
-//! One that nobody stated is filled, named as filled and read back as none.
+//! One that nobody stated is filled, named as filled and read back as none. The
+//! composer is too, so what a reader requires of an author is told here as well.
 //! A report that states none takes the one of its results.
 //!
 //! The results of a `DiagnosticReport` stand in one event of an openEHR
@@ -107,11 +108,24 @@ pub(super) fn own(
     Ok(())
 }
 
-/// A resource whose time a reader requires.
+/// What a resource lacks when nobody stated it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lacks {
+    /// The time of what it describes, held in a member of its own.
+    Time,
+    /// Its author, a `Reference`.
+    Author,
+    /// Its authors, a list of `Reference`s.
+    Authors,
+}
+
+/// A resource whose time or author a reader requires.
 struct Expected {
+    /// What it lacks.
+    lacks: Lacks,
     /// The resource type.
     kind: &'static str,
-    /// The profile that requires the time, where the type alone does not.
+    /// The profile that requires the element, where the type alone does not.
     profile: Option<&'static str>,
     /// The start of the name of the element.
     element: &'static str,
@@ -137,39 +151,63 @@ impl Expected {
 const RESULT: &str =
     "http://hl7.eu/fhir/laboratory/StructureDefinition/Observation-resultslab-eu-lab";
 
-/// Each resource whose time a reader requires.
+/// The profile of a prescription.
+const PRESCRIPTION: &str = "http://hl7.eu/fhir/mpd/StructureDefinition/MedicationRequest-eu-mpd";
+
+/// Each resource whose time or author a reader requires.
 ///
 /// R4 has `Composition.date`, `Immunization.occurrence[x]` and
 /// `MedicationAdministration.effective[x]` 1..1, and the International Patient
 /// Summary 2.0.1 has `Procedure.performed[x]` 1..1 (`Procedure-uv-ips`). HL7
 /// Europe Laboratory Report 2.1.0 has `Observation.effective[x]` 1..1 of a
-/// result ([`RESULT`]), and R4 itself 0..1.
-const EXPECTED: [Expected; 5] = [
+/// result ([`RESULT`]), and R4 itself 0..1. R4 has `Composition.author` 1..*,
+/// and HL7 Europe Medication Prescription and Dispense 1.0.0 has
+/// `MedicationRequest.requester` 1..1 ([`PRESCRIPTION`]).
+const EXPECTED: [Expected; 7] = [
     Expected {
+        lacks: Lacks::Authors,
+        kind: "Composition",
+        profile: None,
+        element: "author",
+        member: "author",
+    },
+    Expected {
+        lacks: Lacks::Author,
+        kind: "MedicationRequest",
+        profile: Some(PRESCRIPTION),
+        element: "requester",
+        member: "requester",
+    },
+    Expected {
+        lacks: Lacks::Time,
         kind: "Composition",
         profile: None,
         element: "date",
         member: "_date",
     },
     Expected {
+        lacks: Lacks::Time,
         kind: "Immunization",
         profile: None,
         element: "occurrence",
         member: "_occurrenceDateTime",
     },
     Expected {
+        lacks: Lacks::Time,
         kind: "MedicationAdministration",
         profile: None,
         element: "effective",
         member: "_effectiveDateTime",
     },
     Expected {
+        lacks: Lacks::Time,
         kind: "Observation",
         profile: Some(RESULT),
         element: "effective",
         member: "_effectiveDateTime",
     },
     Expected {
+        lacks: Lacks::Time,
         kind: "Procedure",
         profile: None,
         element: "performed",
@@ -178,8 +216,8 @@ const EXPECTED: [Expected; 5] = [
 ];
 
 /// Says in each resource of `outcome`, the answer for `composition`, that its
-/// time is not known where it lacks one of [`EXPECTED`] and the composition
-/// leaves out a time nobody stated.
+/// time or its author is not known where it lacks one of [`EXPECTED`] and nobody
+/// stated that of the composition.
 ///
 /// "unknown" is "The value is expected to exist but is not known"
 /// (<https://hl7.org/fhir/R4/valueset-data-absent-reason.html>).
@@ -188,27 +226,38 @@ pub(super) fn unknown(outcome: &mut Outcome<Value>, composition: &CanonicalCompo
         let Value::Object(resource) = resource else {
             continue;
         };
-        let Some(expected) = EXPECTED.iter().find(|expected| expected.is(resource)) else {
-            continue;
-        };
-        let holds = |name: &str| name.trim_start_matches('_').starts_with(expected.element);
-        if resource.keys().any(|name| holds(name)) {
-            continue;
+        for expected in &EXPECTED {
+            let holds = |name: &str| name.trim_start_matches('_').starts_with(expected.element);
+            if !expected.is(resource) || resource.keys().any(|name| holds(name)) {
+                continue;
+            }
+            let unstated = match expected.lacks {
+                Lacks::Time => composition.leaves_a_time_out(),
+                Lacks::Author | Lacks::Authors => composition.has_no_stated_composer(),
+            };
+            if unstated {
+                let absent = match expected.lacks {
+                    Lacks::Time | Lacks::Author => absent(),
+                    Lacks::Authors => Value::Array(vec![absent()]),
+                };
+                resource.insert(String::from(expected.member), absent);
+            }
         }
-        if !composition.leaves_a_time_out() {
-            return;
-        }
-        let text = |value: &str| Value::String(String::from(value));
-        let mut extension = Object::new();
-        extension.insert(String::from("url"), text(DATA_ABSENT_REASON));
-        extension.insert(String::from("valueCode"), text("unknown"));
-        let mut absent = Object::new();
-        absent.insert(
-            String::from("extension"),
-            Value::Array(vec![Value::Object(extension)]),
-        );
-        resource.insert(String::from(expected.member), Value::Object(absent));
     }
+}
+
+/// Returns an element that holds the reason alone that its value is not known.
+fn absent() -> Value {
+    let text = |value: &str| Value::String(String::from(value));
+    let mut extension = Object::new();
+    extension.insert(String::from("url"), text(DATA_ABSENT_REASON));
+    extension.insert(String::from("valueCode"), text("unknown"));
+    let mut absent = Object::new();
+    absent.insert(
+        String::from("extension"),
+        Value::Array(vec![Value::Object(extension)]),
+    );
+    Value::Object(absent)
 }
 
 /// Each profile that requires the time its element states (`min` 1), of the

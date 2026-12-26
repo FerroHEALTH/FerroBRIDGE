@@ -56,7 +56,8 @@ names what it leaves out of it. The date of a `not-done` procedure is the day
 it was cancelled, and a procedure with no recorded step is `unknown`. An `INSTRUCTION` records
 no request status, so a discharge medication is `unknown` and an `order`, as
 in the MPD project. The orders are written with the report at the end of the
-stay, so each is authored at the context's end time by the composer. The
+stay, so each is authored at the context's end time by the composer. A composer
+nobody stated is no requester. The
 MyHealth@EU form requires both (`medicationRequest-hdr-myhealtheu`, 1..1
 each) and refuses a report whose record gives neither. A section is written
 only when the composition holds an entry for it.

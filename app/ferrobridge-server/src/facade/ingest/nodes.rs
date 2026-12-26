@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use http::StatusCode;
 use openehr_mapping_core::composition::CanonicalComposition;
+use openehr_mapping_core::composition::audit::keep_composer;
 use openehr_mapping_core::composition::filled::keep_filled_times;
 use serde_json::Value;
 
@@ -237,6 +238,8 @@ pub(super) fn corrected(
         }
     }
     keep_filled_times(standing.value(), &mut merged);
+    // The composer has no node id, so `overlaid` left the standing one.
+    keep_composer(standing.value(), mapped.built.value(), &mut merged);
     mapped.program.index().accept(merged).map_err(|error| {
         Refused::new(
             StatusCode::UNPROCESSABLE_ENTITY,

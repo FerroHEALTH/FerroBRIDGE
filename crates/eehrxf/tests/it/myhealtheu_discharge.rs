@@ -32,6 +32,7 @@ use fhir_types::r4::human_name::HumanName;
 use fhir_types::r4::patient::Patient;
 use fhir_types::r4::resource::Resource;
 use http::StatusCode;
+use openehr_mapping_core::composition::filled::Stated;
 use serde_json::json;
 
 use crate::terminology::{Script, Scripted};
@@ -208,7 +209,8 @@ fn the_record_s_author_is_its_identified_composer_or_else_its_facility()
         "identifiers": [{"_type": "DV_IDENTIFIER", "id": "SYN-1", "issuer": "example", "assigner": "example", "type": "local"}]
     });
     let facility = json!({"_type": "PARTY_IDENTIFIED", "name": "Synthetic hospital"});
-    let Resource::Practitioner(practitioner) = recorded_author(&composition(&composer, &facility))?
+    let Resource::Practitioner(practitioner) =
+        recorded_author(&Stated::of(&composition(&composer, &facility)))?
     else {
         return Err("the identified composer is a Practitioner".into());
     };
@@ -216,8 +218,10 @@ fn the_record_s_author_is_its_identified_composer_or_else_its_facility()
     assert_eq!(practitioner["name"][0]["text"], "Dr. Synthetic");
     assert_eq!(practitioner["identifier"][0]["value"], "SYN-1");
     assert_eq!(practitioner["meta"]["profile"][0], MYHEALTHEU_PRACTITIONER);
-    let Resource::Organization(organization) =
-        recorded_author(&composition(&json!({"_type": "PARTY_SELF"}), &facility))?
+    let Resource::Organization(organization) = recorded_author(&Stated::of(&composition(
+        &json!({"_type": "PARTY_SELF"}),
+        &facility,
+    )))?
     else {
         return Err("the facility is an Organization".into());
     };
@@ -225,14 +229,28 @@ fn the_record_s_author_is_its_identified_composer_or_else_its_facility()
     assert_eq!(organization["name"], "Synthetic hospital");
     assert_eq!(organization["meta"]["profile"][0], MYHEALTHEU_ORGANIZATION);
     assert!(matches!(
-        recorded_author(&composition(&json!({"_type": "PARTY_SELF"}), &json!(null))),
+        recorded_author(&Stated::of(&composition(
+            &json!({"_type": "PARTY_SELF"}),
+            &json!(null)
+        ))),
         Err(DocumentError::Unauthored)
     ));
+    let mut sent = composition(&composer, &facility);
+    sent["feeder_audit"] = json!({
+        "feeder_system_item_ids": [{"id": "/composer", "type": "defaulted"}]
+    });
+    assert!(
+        matches!(
+            recorded_author(&Stated::of(&sent))?,
+            Resource::Organization(_)
+        ),
+        "a composer nobody stated is no author"
+    );
     assert!(matches!(
-        recorded_author(&composition(
+        recorded_author(&Stated::of(&composition(
             &json!({"_type": "PARTY_IDENTIFIED", "name": "Dr. Synthetic", "identifiers": [{"issuer": "example"}]}),
             &json!(null)
-        )),
+        ))),
         Err(DocumentError::AuthorIdentifier)
     ));
     Ok(())
@@ -266,10 +284,10 @@ async fn a_device_author_is_refused_and_the_record_s_author_is_taken() -> Result
     ));
     let mut document = bare()?;
     document.with_held_language(held)?;
-    document.with_author(&recorded_author(&composition(
+    document.with_author(&recorded_author(&Stated::of(&composition(
         &json!({"_type": "PARTY_IDENTIFIED", "name": "Dr. Synthetic"}),
         &json!(null),
-    ))?)?;
+    )))?)?;
     let bundle = serde_json::to_value(document.into_bundle()?)?;
     assert_eq!(bundle["meta"]["profile"][0], MYHEALTHEU_HDR_BUNDLE);
     assert_eq!(bundle["language"], "en-GB");

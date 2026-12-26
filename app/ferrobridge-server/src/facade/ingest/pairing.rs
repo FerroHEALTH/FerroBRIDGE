@@ -10,6 +10,7 @@
 )]
 
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+use openehr_mapping_core::composition::audit::unhandled;
 use openehr_mapping_core::composition::filled::unrecorded;
 use openehr_rm::v1_2::composition::composition::Composition;
 
@@ -92,11 +93,13 @@ fn clock_filled(composition: &serde_json::Value, instant: &str) -> Vec<String> {
 /// carry the same content.
 ///
 /// The comparison masks what differs between two mappings of one resource and
-/// is no content of the source: the `uid` the CDR assigns, and every time the
-/// run filled from its clock ([`clock_filled`]), whatever the stored
-/// composition holds at that place. What says that a time was filled is
-/// compared: a time stated before and left out now is a change, and so is one
-/// an earlier release filled and did not name.
+/// is no content of the source: the `uid` the CDR assigns, the time the bridge
+/// handled it at and the record of what its composer was filled with
+/// ([`unhandled`]), and every time the run filled from its clock
+/// ([`clock_filled`]), whatever the stored composition holds at that place.
+/// What says that a time or the composer was filled is compared: one stated
+/// before and left out now is a change, and so is a party filled before and
+/// stated now, or a time an earlier release filled and did not name.
 pub(super) fn same_content(sent: &Composition, instant: &str, stored: &Composition) -> bool {
     match (canonical(sent), canonical(stored)) {
         (Some(sent), Some(held)) => alike(sent, instant, held),
@@ -106,7 +109,7 @@ pub(super) fn same_content(sent: &Composition, instant: &str, stored: &Compositi
 
 /// Whether the composition `sent`, mapped at `instant`, and a stored one are of
 /// one entry of a message, whichever release stored it: [`same_content`],
-/// leaving out what says that a time was filled.
+/// leaving out what says that a time or the composer was filled.
 fn same_entry(sent: &Composition, instant: &str, stored: &Composition) -> bool {
     match (canonical(sent), canonical(stored)) {
         (Some(sent), Some(held)) => alike(unrecorded(sent), instant, unrecorded(held)),
@@ -114,7 +117,8 @@ fn same_entry(sent: &Composition, instant: &str, stored: &Composition) -> bool {
     }
 }
 
-/// Returns `composition` as canonical JSON without its `uid`.
+/// Returns `composition` as canonical JSON without its `uid` and without what
+/// its audit says of the handling alone.
 fn canonical(composition: &Composition) -> Option<serde_json::Value> {
     let mut composition = composition.clone();
     composition.uid = None;
@@ -123,6 +127,7 @@ fn canonical(composition: &Composition) -> Option<serde_json::Value> {
     openehr_its::json::to_canonical_json(&composition)
         .parse()
         .ok()
+        .map(unhandled)
 }
 
 /// Whether `sent`, mapped at `instant`, and `held` are the same but for the
@@ -231,6 +236,55 @@ pub(super) fn pair(
 
 #[cfg(test)]
 mod tests {
+    /// A composition by one party, as canonical JSON, whose audit names the
+    /// composer as filled when `filled`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    fn by_one_party(filled: bool) -> openehr_rm::v1_2::composition::composition::Composition {
+        let code = |terminology: &str, code: &str| {
+            serde_json::json!({
+                "_type": "CODE_PHRASE", "code_string": code,
+                "terminology_id": {"_type": "TERMINOLOGY_ID", "value": terminology}
+            })
+        };
+        let mut value = serde_json::json!({
+            "_type": "COMPOSITION",
+            "archetype_node_id": "openEHR-EHR-COMPOSITION.report.v1",
+            "name": {"_type": "DV_TEXT", "value": "Report"},
+            "language": code("ISO_639-1", "en"),
+            "territory": code("ISO_3166-1", "NL"),
+            "category": {
+                "_type": "DV_CODED_TEXT", "value": "event", "defining_code": code("openehr", "433")
+            },
+            "composer": {"_type": "PARTY_IDENTIFIED", "name": "Dana Doctor"},
+            "feeder_audit": {
+                "_type": "FEEDER_AUDIT",
+                "originating_system_audit": {"_type": "FEEDER_AUDIT_DETAILS", "system_id": "bridge"}
+            }
+        });
+        if filled {
+            value["feeder_audit"]["feeder_system_item_ids"] = serde_json::json!([{
+                "_type": "DV_IDENTIFIER", "issuer": "bridge", "id": "/composer", "type": "defaulted"
+            }]);
+        }
+        openehr_its::json::from_canonical_json(&value.to_string()).expect("the composition reads")
+    }
+
+    #[test]
+    fn a_resource_that_now_states_the_filled_party_has_other_content() {
+        let (filled, stated) = (by_one_party(true), by_one_party(false));
+        let instant = "2026-09-25T10:00:00Z";
+        assert!(super::same_content(&filled, instant, &filled));
+        assert!(super::same_content(&stated, instant, &stated));
+        assert!(!super::same_content(&stated, instant, &filled));
+        assert!(
+            super::same_entry(&stated, instant, &filled),
+            "a release up to 0.0.43 listed a stated composer too"
+        );
+    }
+
     #[test]
     #[expect(
         clippy::disallowed_types,

@@ -26,6 +26,11 @@
 //! identifier, its `fhirUser` or its client under the token's `iss` is our
 //! own design.
 //!
+//! Who registers a resource is not who wrote what it says: when a resource
+//! names no author, the caller stands as the composer and the `FEEDER_AUDIT`
+//! names them as filled in, so no answer gives them as the requester or the
+//! author.
+//!
 //! The healthcare provider of the registration is the one the token's IUA
 //! attributes state, and otherwise the health data holder this facade writes
 //! for, `[facade.custodian]`. It becomes the
@@ -158,6 +163,7 @@ fn identified(caller: &Caller) -> Option<Composer> {
             kind: resource_type.to_owned(),
             issuer: Some(issuer.to_owned()),
         }],
+        stated: false,
     })
 }
 
@@ -181,6 +187,7 @@ fn professional(caller: &Caller) -> Option<Composer> {
             kind: String::from(HP_IDENTIFIER),
             issuer: Some(issuer.to_owned()),
         }],
+        stated: false,
     })
 }
 
@@ -197,6 +204,7 @@ fn machine(caller: &Caller) -> Option<Composer> {
             kind: String::from(DEVICE),
             issuer: Some(issuer.to_owned()),
         }],
+        stated: false,
     })
 }
 
@@ -267,6 +275,7 @@ mod tests {
                     kind: String::from(HP_IDENTIFIER),
                     issuer: Some(String::from("urn:oid:2.999.1")),
                 }],
+                stated: false,
             }),
             identified(&caller)
         );

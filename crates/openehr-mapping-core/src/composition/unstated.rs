@@ -6,7 +6,7 @@
 //! Every read of a stored composition asks whether it holds a filled time, so
 //! the answer comes from the `FEEDER_AUDIT` of the composition first, then from
 //! that of each node, and nothing is allocated for it. What a filled time is
-//! stands in [`super::filled`].
+//! stands in [`super::filled`]. A filled composer goes with them.
 
 use std::borrow::Cow;
 
@@ -14,20 +14,37 @@ use serde_json::Map;
 use serde_json::Value;
 
 use super::CanonicalComposition;
-use super::filled::AUDIT;
+use super::audit::AUDIT;
+use super::audit::COMPOSER;
+use super::audit::composer_is_filled;
+use super::audit::is_named;
+use super::audit::names_filled;
 use super::filled::START;
-use super::filled::is_named;
-use super::filled::names_filled;
 
 /// The times a node names in an audit of its own, each with its name there.
 const OWN: [(&str, &str); 2] = [("origin", "/origin"), ("time", "/time")];
 
 impl CanonicalComposition {
-    /// Returns this composition without the times nobody stated, for a run
-    /// that needs the template beside it. One that holds no filled time is
-    /// borrowed as it is.
+    /// Returns this composition without the times and the composer nobody
+    /// stated, for a run that needs the template beside it. One that holds
+    /// neither is borrowed as it is.
     #[must_use]
     pub fn stated(&self) -> Cow<'_, Self> {
+        if composer_is_filled(&self.value) || holds_filled(&self.value) {
+            Cow::Owned(self.clone().into_stated())
+        } else {
+            Cow::Borrowed(self)
+        }
+    }
+
+    /// Returns this composition for a reader that takes every value of it
+    /// through [`crate::index::WebTemplateIndex::read`]: [`Self::stated`], but
+    /// for a composer nobody stated, which is still there.
+    ///
+    /// The index reads no such composer, and most records FerroBRIDGE writes
+    /// name one, so it alone costs that reader no copy.
+    #[must_use]
+    pub fn with_stated_times(&self) -> Cow<'_, Self> {
         if holds_filled(&self.value) {
             Cow::Owned(self.clone().into_stated())
         } else {
@@ -35,12 +52,24 @@ impl CanonicalComposition {
         }
     }
 
-    /// Returns this composition without the times nobody stated, taken out in
-    /// place, so nothing is copied.
+    /// Returns this composition without the times and the composer nobody
+    /// stated, taken out in place, so nothing is copied.
     #[must_use]
     pub fn into_stated(mut self) -> Self {
         leave_out(&mut self.value);
         self
+    }
+
+    /// Returns whether nobody stated the composer of this composition, be it
+    /// still there or left out.
+    #[must_use]
+    pub fn has_no_stated_composer(&self) -> bool {
+        composer_is_filled(&self.value)
+            || self.value.get("composer").is_none()
+                && self
+                    .value
+                    .get(AUDIT)
+                    .is_some_and(|audit| is_named(audit, COMPOSER))
     }
 
     /// Returns whether a time nobody stated was left out of this composition:
@@ -102,7 +131,7 @@ pub(super) fn holds_filled(composition: &Value) -> bool {
         })
 }
 
-/// Takes every time nobody stated out of `composition`.
+/// Takes every time and the composer nobody stated out of `composition`.
 ///
 /// A build gives every time it fills one value, the reading of its clock. A
 /// record of FerroBRIDGE 0.0.43 or earlier names its filled start alone, so a
@@ -110,9 +139,13 @@ pub(super) fn holds_filled(composition: &Value) -> bool {
 /// clock reading to the fraction of a second.
 pub(super) fn leave_out(composition: &mut Value) {
     let start = filled_start(composition).map(String::from);
+    let composer = composer_is_filled(composition);
     let Value::Object(root) = composition else {
         return;
     };
+    if composer {
+        root.remove("composer");
+    }
     if start.is_some()
         && let Some(context) = root.get_mut("context").and_then(Value::as_object_mut)
     {
@@ -187,7 +220,7 @@ mod tests {
     use crate::template::Generation;
 
     /// A composition of one action, with `start` and `time` as its two times and
-    /// the action named as filled at `handled`.
+    /// the action named as filled with `handled`.
     fn composition(start: &str, time: &str, handled: &str) -> CanonicalComposition {
         let document = json!({
             "_type": "COMPOSITION",
@@ -197,7 +230,14 @@ mod tests {
                 "time": {"value": time},
                 "feeder_audit": {
                     "feeder_system_item_ids": [{"id": "/time", "type": "defaulted"}],
-                    "feeder_system_audit": {"time": {"value": handled}}
+                    "feeder_system_audit": {
+                        "time": {"value": "2026-09-26"},
+                        "other_details": {"items": [{
+                            "archetype_node_id": "at0002",
+                            "name": {"value": "/time"},
+                            "value": {"value": handled}
+                        }]}
+                    }
                 }
             }]
         });
@@ -222,6 +262,26 @@ mod tests {
             matches!(stated.stated(), std::borrow::Cow::Borrowed(_)),
             "there is nothing left to take out"
         );
+    }
+
+    #[test]
+    fn a_filled_composer_costs_a_reader_of_the_index_no_copy() {
+        let document = json!({
+            "_type": "COMPOSITION",
+            "composer": {"name": "FerroBRIDGE"},
+            "feeder_audit": {
+                "feeder_system_item_ids": [{"id": "/composer", "type": "defaulted"}]
+            }
+        });
+        let held = CanonicalComposition::new(document, "synthetic", Generation::Adl14);
+        assert!(matches!(
+            held.with_stated_times(),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        assert!(held.has_no_stated_composer());
+        let stated = held.into_stated();
+        assert!(stated.value().get("composer").is_none());
+        assert!(stated.has_no_stated_composer());
     }
 
     #[test]

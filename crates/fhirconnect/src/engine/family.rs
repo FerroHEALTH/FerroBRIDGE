@@ -31,7 +31,7 @@ use openehr_its::json::from_canonical_value;
 use openehr_its::json::to_canonical_value;
 use openehr_mapping_core::composition::NodeValue;
 use openehr_mapping_core::composition::RmPosition;
-use openehr_mapping_core::composition::filled::DEFAULTED;
+use openehr_mapping_core::composition::audit::DEFAULTED;
 use openehr_mapping_core::index::ResolvedNode;
 use openehr_rm::v1_2::common::archetyped::feeder_audit::FeederAudit;
 use openehr_rm::v1_2::common::archetyped::feeder_audit_details::FeederAuditDetails;
@@ -40,6 +40,7 @@ use openehr_rm::v1_2::common::generic::party_identified::PartyIdentified;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::basic::dv_identifier::DvIdentifier;
+use openehr_rm::v1_2::data_types::quantity::date_time::dv_date_time::DvDateTime;
 use openehr_rm::v1_2::data_types::text::dv_text::DvText;
 use openehr_rm::v1_2::data_types::text::dv_text::DvTextData;
 use openehr_rm::v1_2::data_types::uri::dv_ehr_uri::DvEhrUri;
@@ -89,9 +90,8 @@ fn indexed(name: &str, index: usize) -> Segment {
 ///
 /// `originating_system_audit.system_id` names the originating system when the
 /// origin names one apart and the bridge otherwise, `feeder_system_audit`
-/// names the bridge and is present when the two differ or a field was
-/// defaulted, the item ids the origin names, or else the source resource,
-/// travel as `originating_system_item_ids`, with the source its `meta.versionId` as
+/// names the bridge and the time `handled` it handled the content at, the item
+/// ids the origin names, or else the source resource, travel as `originating_system_item_ids`, with the source its `meta.versionId` as
 /// `originating_system_audit.version_id`, and the origin's feeder item ids and
 /// then each defaulted field travel as `feeder_system_item_ids`, a field's
 /// `id` being its openEHR path, in `defaulted` order
@@ -101,6 +101,7 @@ fn indexed(name: &str, index: usize) -> Segment {
 pub fn feeder_audit(
     root: &ResolvedNode,
     origin: &Origin,
+    handled: &str,
     defaulted: &[String],
     unplaced: Option<&Party>,
 ) -> Vec<NodeValue> {
@@ -164,10 +165,17 @@ pub fn feeder_audit(
                 source.and_then(|source| source.version_id()),
             )
         }),
-        feeder_system_audit: (!defaulted.is_empty()
-            || !origin.feeder_items().is_empty()
-            || origin.originating_system().is_some())
-        .then(|| Box::new(details(origin.system_id(), None))),
+        feeder_system_audit: Some(Box::new(FeederAuditDetails {
+            time: Some(Box::new(DvDateTime {
+                normal_status: None,
+                normal_range: None,
+                other_reference_ranges: None,
+                magnitude_status: None,
+                accuracy: None,
+                value: String::from(handled),
+            })),
+            ..details(origin.system_id(), None)
+        })),
     };
     vec![
         NodeValue::new(root, to_canonical_value(&audit))

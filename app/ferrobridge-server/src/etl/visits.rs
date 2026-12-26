@@ -27,7 +27,8 @@ use omop_cdm::graph::{
 };
 use omop_cdm::value::{CdmDate, CdmDatetime};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
-use openehr_mapping_core::composition::filled::{START, names_filled};
+use openehr_mapping_core::composition::audit::names_filled;
+use openehr_mapping_core::composition::filled::START;
 use std::collections::BTreeMap;
 
 /// The mapping name the report files visit refusals under.
@@ -193,10 +194,18 @@ mod tests {
         );
         let query = CheckedQuery::new(Query::Visits, &text).expect("the query checks");
         let start = "2026-06-14T10:00:00Z";
-        let named = |time: serde_json::Value| {
+        let named = |with: serde_json::Value| {
             json!({
                 "feeder_system_item_ids": [{"id": "/context/start_time", "type": "defaulted"}],
-                "feeder_system_audit": {"system_id": "bridge", "time": time}
+                "feeder_system_audit": {
+                    "system_id": "bridge",
+                    "time": {"value": "2026-06-14T12:00:00Z"},
+                    "other_details": {"items": [{
+                        "archetype_node_id": "at0002",
+                        "name": {"value": "/context/start_time"},
+                        "value": with
+                    }]}
+                }
             })
         };
         let row = |audit: serde_json::Value| {

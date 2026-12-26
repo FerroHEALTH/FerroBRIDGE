@@ -330,6 +330,7 @@ impl CanonicalDocument for CanonicalComposition {
     }
 }
 
+pub mod audit;
 mod example;
 pub mod filled;
 mod read;

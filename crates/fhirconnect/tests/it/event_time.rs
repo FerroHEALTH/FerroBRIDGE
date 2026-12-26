@@ -29,6 +29,7 @@ use fhirconnect::engine::traverse::to_fhir;
 use fhirconnect::engine::traverse::to_openehr;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::RmPosition;
+use openehr_mapping_core::composition::audit::Handling;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::paths::AqlPath;
 use serde_json::json;
@@ -479,7 +480,11 @@ fn an_event_without_a_time_beside_one_with_a_time_is_the_filled_one() -> Result<
         .collect();
     given.insert(event(0));
     let unstated = built.unstated_times(&given);
-    let held = index.fill_times(built, &unstated, (HANDLED, "bridge"))?;
+    let bridge = Handling {
+        system_id: "bridge",
+        at: HANDLED,
+    };
+    let held = index.fill_times(built, &unstated, HANDLED, bridge)?;
     let at = |pointer: &str| held.value().pointer(&format!("{pointer}/value")).cloned();
     assert_eq!(at(&event(0)), Some(json!(STATED)));
     assert_eq!(at(&event(1)), Some(json!(HANDLED)));
