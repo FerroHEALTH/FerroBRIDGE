@@ -129,8 +129,12 @@ open:
   do not take an answer about a merged patient for the whole record before you have
   checked it.
 - After a merge is undone, results that came in meanwhile stay in the other
-  person's EHR
-  ([#3091](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3091)).
+  person's EHR until somebody moves them
+  ([After an undone merge](../operate/undone-merge.md)).
+- A person of whom only the merged number has an EHR gets no second one: a result
+  is refused until the EHR of the current pseudonym is made in the CDR.
+- A correction of a result that stands in the EHR of the merged number is refused
+  with `409`.
 - The FHIR address of the merged patient keeps writing to the old EHR
   ([#3092](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3092)).
 

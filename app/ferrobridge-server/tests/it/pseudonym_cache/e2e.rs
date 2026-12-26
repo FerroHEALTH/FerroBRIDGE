@@ -12,6 +12,7 @@ use std::error::Error;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use ferrobridge_server::identity::PersonId;
 use ferrobridge_server::identity_source::subscription::Subscription;
 use ferrobridge_server::identity_source::{IdentitySource, Running, feed};
 use ferrobridge_server::smart::{Smart, SmartSettings};
@@ -542,6 +543,15 @@ async fn the_pseudonym_cache_follows_ferropix_through_its_pmir_feed() -> Result<
             .await?,
         "the subsumed patient resolves to the survivor's pseudonym"
     );
+    // Either pseudonym leads to both, the survivor's as the current one (`PIXm` 3.1.0 §2:3.83.4.2.2.1).
+    for held in [&pseudonym_a, &pseudonym_b] {
+        let person = stack
+            .identity
+            .person_of(&PersonId::new(PSEUDONYMS, held)?, &OnBehalfOf::System)
+            .await?;
+        let answered: Vec<&str> = person.pseudonyms().map(PersonId::id).collect();
+        assert_eq!(vec![pseudonym_b.as_str(), pseudonym_a.as_str()], answered);
+    }
 
     // A revise forgets the patient it names.
     let pseudonym_c = stack.cached(&c).await?;

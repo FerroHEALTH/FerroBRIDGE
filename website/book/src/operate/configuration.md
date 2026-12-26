@@ -878,7 +878,13 @@ pseudonym. The bridge finds both when the identity source answers ITI-83 with ev
 pseudonym of the person (PIXm 3.1.0 §2:3.83.4.2.2.1 asks "for each business
 identifier") and states those of the merged persons with `Identifier.use` `old`. PIXm
 does not say how the current one is told from the others, so reading `use` for it is
-our own design. More than one that is not `old`, or old ones alone, is refused.
+our own design. More than one that is not `old` is refused. Old ones alone are read,
+and nothing is written under them.
+
+Upgrade in this order: FerroEHR to 6.0.0-rc17, then FerroBRIDGE to v0.0.44, and
+FerroPIX to v0.0.74 right after it. FerroBRIDGE up to v0.0.43 does not find a merged
+patient beside FerroPIX v0.0.74, and until FerroPIX is upgraded a search by pseudonym
+fails with `502`. Stop every FerroPIX server before you start the new one.
 
 A search that names the patient by a pseudonym (`patient=[pseudonym]`, where no
 `Patient` party context is loaded) asks the identity source too, with that pseudonym
