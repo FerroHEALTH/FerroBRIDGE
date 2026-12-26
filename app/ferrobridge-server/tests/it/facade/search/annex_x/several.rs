@@ -12,8 +12,9 @@ use super::group_named;
 use super::serve;
 
 /// The groups whose resource takes a note the archetype has one text for.
-const NOTED: [&str; 8] = [
+const NOTED: [&str; 9] = [
     "EHDSAllergyIntolerance",
+    "EHDSCarePlan",
     "EHDSCondition",
     "EHDSDeviceUse",
     "EHDSImmunisation",

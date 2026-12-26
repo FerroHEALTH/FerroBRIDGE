@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! A care plan another application wrote, sent back as the server gives it:
-//! alone in its composition and beside an allergy, with a step that completed
+//! alone in its composition and beside an alert, with a step that completed
 //! it and with none.
 
 #![expect(
@@ -54,10 +54,10 @@ struct Held {
 }
 
 impl Held {
-    /// Stores the plan, with an allergy after it when `beside`, and has the
+    /// Stores the plan, with an alert after it when `beside`, and has the
     /// record answer `steps` for it.
     async fn new(beside: bool, steps: &[Value]) -> Result<Self, Box<dyn Error>> {
-        let allergy = composition_of(&annex_x().await?, &group_named("EHDSAllergyIntolerance")?);
+        let alert = composition_of(&annex_x().await?, &group_named("EHDSAlert")?);
         let mut composition = Value::Null;
         let (harness, terminology) = told(
             |stood| {
@@ -71,7 +71,7 @@ impl Held {
                     }
                 });
                 if let Some(content) = stood["content"].as_array_mut().filter(|_| beside) {
-                    content.extend(allergy["content"].as_array().into_iter().flatten().cloned());
+                    content.extend(alert["content"].as_array().into_iter().flatten().cloned());
                 }
                 composition = stood.clone();
             },
@@ -116,7 +116,7 @@ impl Held {
             .as_object_mut()
             .and_then(|order| order.remove("uid"))
             .ok_or("the order has a uid")?;
-        assert_eq!("HIER_OBJECT_ID", uid["_type"], "{uid}");
+        assert_eq!("HIER_OBJECT_ID", uid["_type"], "the kind of the id");
         for member in ["composer", "content"] {
             assert_eq!(self.composition[member], sent[member], "{member} stands");
         }

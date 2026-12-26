@@ -256,8 +256,15 @@ impl<T: Table + ?Sized> Run<'_, T> {
         }
         for (target, written) in elements {
             let rm_type = target.value_class();
+            // A repeating node below the one the mapping bound, such as a comment of its event, takes
+            // its first instance.
+            let positions = if binding.openehr.len() < target.occurrences().len() {
+                self.bound_positions(target, binding)
+            } else {
+                binding.openehr.clone()
+            };
             let mut merged = if part {
-                self.held_object(&binding.openehr, target.node().flat_id())
+                self.held_object(&positions, target.node().flat_id())
                     .map_err(EngineError::rm(mapping, target.node()))?
             } else {
                 serde_json::Map::new()
@@ -269,27 +276,29 @@ impl<T: Table + ?Sized> Run<'_, T> {
             );
             // NOTE: a structural node such as an ADDRESS is no data value, so what a manual
             // writes below it (its `name`) is held as its members (`family::name`).
-            if part || openehr_rm::v1_2::model::is_a(rm_type, crate::resolve::derive::STRUCTURAL) {
-                let written = Written {
-                    flat_id: target.node().flat_id().clone(),
-                    positions: binding.openehr.clone(),
-                    value: Held::Partial(merged),
-                    from: self.arrivals.now(),
-                };
-                self.store(mapping.name(), written)?;
-                continue;
-            }
-            let value = RmValue::from_canonical(
-                rm_type,
-                target.node().aql_path().as_str(),
-                &serde_json::Value::Object(merged),
-            )
-            .map_err(|source| EngineError::Rm {
-                mapping: format!("{}.{}", mapping.name(), entry.name()),
-                node: String::from(target.node().aql_path().as_str()),
-                source: Box::new(source),
-            })?;
-            self.put_openehr_at(mapping.name(), target, (binding, value))?;
+            let structural =
+                openehr_rm::v1_2::model::is_a(rm_type, crate::resolve::derive::STRUCTURAL);
+            let value = if part || structural {
+                Held::Partial(merged)
+            } else {
+                let read = RmValue::from_canonical(
+                    rm_type,
+                    target.node().aql_path().as_str(),
+                    &serde_json::Value::Object(merged),
+                );
+                Held::Value(read.map_err(|source| EngineError::Rm {
+                    mapping: format!("{}.{}", mapping.name(), entry.name()),
+                    node: String::from(target.node().aql_path().as_str()),
+                    source: Box::new(source),
+                })?)
+            };
+            let written = Written {
+                flat_id: target.node().flat_id().clone(),
+                positions,
+                value,
+                from: self.arrivals.now(),
+            };
+            self.store(mapping.name(), written)?;
         }
         Ok(())
     }

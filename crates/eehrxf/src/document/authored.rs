@@ -14,6 +14,7 @@
 //! claim their MyHealth@EU Core profile, whose HL7 Europe base requires the
 //! name (`practitioner-eu-core`, `organization-eu-core` `name` 1..).
 
+#![cfg(feature = "openehr")]
 #![expect(
     clippy::disallowed_types,
     reason = "the exchange format is read and written as FHIR JSON before it is typed"

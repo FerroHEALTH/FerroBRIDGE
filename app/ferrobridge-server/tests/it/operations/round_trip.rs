@@ -207,7 +207,16 @@ async fn the_two_operations_round_trip_the_kds_condition_as_the_engine_does()
         "the engine lost the id and the two subject identifier rows: {engine}"
     );
     assert_eq!(set["lost"], serde_json::json!(engine_lost), "{set}");
-    assert_eq!(set["added"], engine["added"], "{set}");
+    // The engine's law runs with no origin, so nothing names its default composer as filled. The
+    // operation names it, and nobody is given as the recorder whom no one stated.
+    let filled = serde_json::json!("recorder.display = \"FHIRconnect\"");
+    let mut added = engine["added"]
+        .as_array()
+        .cloned()
+        .ok_or("the added list")?;
+    assert!(added.contains(&filled), "{engine}");
+    added.retain(|row| *row != filled);
+    assert_eq!(set["added"], serde_json::json!(added), "{set}");
     assert_eq!(engine["changed"], serde_json::json!([]), "{engine}");
     assert_eq!(
         set["changed"],

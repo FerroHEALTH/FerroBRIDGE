@@ -111,12 +111,15 @@ fn mapping() -> Result<Mapping, Box<dyn Error>> {
 /// The run settings: a synthetic engine device, a fixed instant and the
 /// composition defaults a received document does not state.
 fn settings() -> Settings {
-    Settings::new("Device/ferrobridge-eehrxf-test", NOW).with_defaults(
-        Defaults::at(NOW)
-            .with_language("en")
-            .with_territory("NL")
-            .with_composer(COMPOSER),
-    )
+    Settings::new("Device/ferrobridge-eehrxf-test", NOW).with_defaults(defaults())
+}
+
+/// The composition defaults of [`settings`].
+fn defaults() -> Defaults {
+    Defaults::at(NOW)
+        .with_language("en")
+        .with_territory("NL")
+        .with_composer(COMPOSER)
 }
 
 /// The reporting clinician a received document does not state, the
@@ -369,10 +372,15 @@ fn full_url<'a>(bundle: &'a Value, kind: &str) -> Result<&'a str, Box<dyn Error>
 /// Maps the received document into openEHR, and the composition back out
 /// into a new document, answering both documents' text.
 fn round_trip() -> Result<(String, String), Box<dyn Error>> {
+    round_trip_with(&settings())
+}
+
+/// [`round_trip`] with `settings` for the run into openEHR.
+fn round_trip_with(settings: &Settings) -> Result<(String, String), Box<dyn Error>> {
     let mapping = mapping()?;
     let received = received_text()?;
     let document = ReceivedDocument::read(&received)?;
-    let composition = mapping.to_openehr(&document, &settings())?;
+    let composition = mapping.to_openehr(&document, settings)?;
     assert_eq!(composition.template_id(), FERROBRIDGE_IMAGING_TEMPLATE_ID);
     let (mut out, subject, device) =
         imaging_document("urn:uuid:5b0c3f7e-0000-4000-8000-00000000d002")?;
@@ -512,7 +520,9 @@ fn a_received_imaging_report_maps_into_one_composition_that_keeps_it() -> Result
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 fn the_study_mapped_out_names_the_composer_as_its_interpreter() -> Result<(), Box<dyn Error>> {
-    let (_, written) = round_trip()?;
+    let stated = Settings::new("Device/ferrobridge-eehrxf-test", NOW)
+        .with_defaults(defaults().with_stated_composer());
+    let (_, written) = round_trip_with(&stated)?;
     let output: Value = serde_json::from_str(&written)?;
     let study = only(&output, "ImagingStudy")?;
     assert_eq!(
@@ -520,6 +530,12 @@ fn the_study_mapped_out_names_the_composer_as_its_interpreter() -> Result<(), Bo
         Some(&serde_json::json!(COMPOSER)),
         "{study}"
     );
+
+    // Nobody said that the composer the run filled in read the images.
+    let (_, written) = round_trip()?;
+    let output: Value = serde_json::from_str(&written)?;
+    let study = only(&output, "ImagingStudy")?;
+    assert_eq!(None, study.get("interpreter"), "{study}");
     Ok(())
 }
 
