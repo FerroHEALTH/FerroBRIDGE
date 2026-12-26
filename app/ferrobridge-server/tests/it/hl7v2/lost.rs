@@ -68,14 +68,15 @@ async fn a_message_that_would_lose_a_result_is_refused_ae_at_its_value()
     Ok(())
 }
 
-// The mapping of these cases stores the value of a result and no status of it.
+// The mapping of these cases stores the name (OBX-3.9) and the time of a result and no status of it.
 #[tokio::test]
 async fn a_result_that_is_not_final_is_refused_where_it_would_read_as_final()
 -> Result<(), Box<dyn Error>> {
     for status in ["R", "S", "P"] {
         let running = Running::start(true, Duration::ZERO).await?;
-        let result =
-            format!("OBX|2|NM|2345-7^Glucose^LN||6.1|mmol/L|||||{status}|||20260925130000+0200");
+        let result = format!(
+            "OBX|2|NM|2345-7^Glucose^LN^^^^^^Synthetic glucose||6.1|mmol/L|||||{status}|||20260925130000+0200"
+        );
         let ack = running.send(&with_result(&result)).await?;
         assert_eq!(
             vec![format!("MSA|AE|{CONTROL_ID}")],

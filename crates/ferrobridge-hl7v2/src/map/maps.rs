@@ -341,6 +341,13 @@ static CORRECTED: LazyLock<Maps> = LazyLock::new(|| {
     maps
 });
 
+/// The table maps that hold every row of one of the guide's and add to them,
+/// each with the id of the guide's.
+const EXTENDED: [(&str, &str); 1] = [(
+    "table-hl70085-result-to-observation-status",
+    "table-hl70085-to-observation-status",
+)];
+
 /// The `ConceptMaps` the interpreter runs, by id.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Maps {
@@ -366,6 +373,15 @@ impl Maps {
     #[must_use]
     pub fn get(&self, id: &str) -> Option<&Map> {
         self.maps.get(id)
+    }
+
+    /// Returns the guide's map that the table map at `url` extends: it holds each
+    /// row of the guide's as the guide has it, and gives further codes a target.
+    pub(crate) fn extended(&self, url: &str) -> Option<&Map> {
+        EXTENDED
+            .iter()
+            .find(|(by, _)| self.get(by).is_some_and(|map| map.url == url))
+            .and_then(|(_, extended)| self.get(extended))
     }
 
     /// Returns every map, by id.

@@ -246,6 +246,8 @@ impl<'c> Inverse<'c> {
                     else {
                         return Ok(());
                     };
+                    // An extending map has several codes for one status, and the guide's has one.
+                    let map = self.corpus.extended(&map.url).unwrap_or(map);
                     let translated = self.translate(&text, map, path).await?;
                     self.consumed.insert(String::from(path));
                     match translated {

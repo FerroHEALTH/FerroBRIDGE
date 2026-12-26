@@ -26,8 +26,9 @@ use crate::map::run::range;
 use crate::map::run::resource::document_of;
 use crate::map::run::text::has_all;
 use crate::map::run::undated;
+use crate::map::run::unit;
 use crate::map::run::write::{path_of, repeats};
-use crate::map::run::{Identity, Pending, Resource, Run, Write};
+use crate::map::run::{Identity, Pending, Request, Resource, Run, Write};
 use crate::map::{ElementError, MapError, Outcome};
 use crate::parse::Location;
 use ferrobridge_term::client::Client;
@@ -42,12 +43,56 @@ type Origins = Vec<Option<Location>>;
 /// field went to, and the outcomes.
 type Finished = (Value, Origins, Vec<Carried>, Vec<Outcome>);
 
+/// Asks `translator` for each of `requests` in one request and sets their
+/// answers, and returns how many translations that were.
+///
+/// # Errors
+///
+/// Returns [`MapError::Terminology`] when the server refuses a translation
+/// before the one that answers, or cannot be reached.
+async fn answer(translator: &Client, requests: Vec<&mut Request>) -> Result<usize, MapError> {
+    let asked: Vec<Translation> = requests
+        .iter()
+        .flat_map(|request| {
+            request.groups.iter().map(|group| {
+                Translation::new(group.source.as_str(), request.code.as_str())
+                    .with_concept_map(request.url.as_str())
+                    .with_target_system(group.target.as_str())
+            })
+        })
+        .collect();
+    let refused = |concept_map: &str, source| MapError::Terminology {
+        concept_map: concept_map.to_owned(),
+        source: Box::new(source),
+    };
+    let Some(first) = requests.iter().find(|request| !request.groups.is_empty()) else {
+        return Ok(0);
+    };
+    let mut answers = translator
+        .translate_all(&asked)
+        .await
+        .map_err(|source| refused(&first.url, source))?
+        .into_iter();
+    for request in requests {
+        for answer in answers.by_ref().take(request.groups.len()) {
+            if request.answer.is_some() {
+                continue;
+            }
+            let answer = answer.map_err(|source| refused(&request.url, source))?;
+            request.answer = answer.accepted().find_map(|found| found.concept.clone());
+        }
+    }
+    Ok(asked.len())
+}
+
 impl Run<'_> {
     /// Asks the translator for every recorded translation, in one request.
     ///
     /// Each table value is asked of every target system of its map, and the
     /// answer is the first system's, in the map's order, that holds an
-    /// accepted concept, as asking them one after the other would give.
+    /// accepted concept, as asking them one after the other would give. What a map
+    /// that extends one of the guide's has no answer for is asked of the guide's
+    /// (`Maps::extended`), in a second request.
     ///
     /// # Errors
     ///
@@ -69,51 +114,41 @@ impl Run<'_> {
             self.outcomes.extend(unanswered);
             return Ok(0);
         };
-        let asked: Vec<Translation> = self
-            .requests
-            .iter()
-            .flat_map(|request| {
-                request.groups.iter().map(|group| {
-                    Translation::new(group.source.as_str(), request.code.as_str())
-                        .with_concept_map(request.url.as_str())
-                        .with_target_system(group.target.as_str())
-                })
-            })
-            .collect();
-        let refused = |concept_map: &str, source| MapError::Terminology {
-            concept_map: concept_map.to_owned(),
-            source: Box::new(source),
-        };
-        let first = self
-            .requests
-            .iter()
-            .find(|request| !request.groups.is_empty())
-            .map_or("", |request| request.url.as_str());
-        let mut answers = translator
-            .translate_all(&asked)
-            .await
-            .map_err(|source| refused(first, source))?
-            .into_iter();
-        let mut outcomes = Vec::new();
-        for request in &mut self.requests {
-            for answer in answers.by_ref().take(request.groups.len()) {
-                if request.answer.is_some() {
-                    continue;
-                }
-                let answer = answer.map_err(|source| refused(&request.url, source))?;
-                request.answer = answer.accepted().find_map(|found| found.concept.clone());
-            }
-            if request.answer.is_none() {
-                outcomes.push(Outcome::Untranslated {
-                    at: request.at.clone(),
-                    row: request.row.clone(),
-                    concept_map: request.url.clone(),
+        let mut asked = answer(translator, self.requests.iter_mut().collect()).await?;
+        // NOTE: no specification governs this: our own design; a server that does not hold the
+        // extending map yet still translates each code the guide's own map has.
+        let mut extended: Vec<Request> = Vec::new();
+        let mut places = Vec::new();
+        for (place, request) in self.requests.iter().enumerate() {
+            if request.answer.is_none()
+                && let Some(map) = self.corpus.extended(&request.url)
+            {
+                places.push(place);
+                extended.push(Request {
+                    url: map.url.clone(),
+                    ..request.clone()
                 });
             }
         }
-        self.outcomes.extend(outcomes);
+        asked = asked.saturating_add(answer(translator, extended.iter_mut().collect()).await?);
+        for (place, found) in places.into_iter().zip(extended) {
+            if let Some(request) = self.requests.get_mut(place) {
+                request.answer = found.answer;
+            }
+        }
+        let unanswered: Vec<Outcome> = self
+            .requests
+            .iter()
+            .filter(|request| request.answer.is_none())
+            .map(|request| Outcome::Untranslated {
+                at: request.at.clone(),
+                row: request.row.clone(),
+                concept_map: request.url.clone(),
+            })
+            .collect();
+        self.outcomes.extend(unanswered);
         self.keep_untranslated();
-        Ok(asked.len())
+        Ok(asked)
     }
 
     /// Applies every write and returns the envelope's document, when it was
@@ -128,6 +163,7 @@ impl Run<'_> {
         for resource in resources.iter().filter(|resource| !resource.omitted) {
             let mut document = self.build(resource, &mut values);
             if resource.type_name == "Observation" {
+                unit::leave_out_alone(&mut document);
                 for _kept in 0..range::bounds(&mut document) {
                     self.outcomes.push(Outcome::TextRange {
                         full_url: resource.full_url.clone(),

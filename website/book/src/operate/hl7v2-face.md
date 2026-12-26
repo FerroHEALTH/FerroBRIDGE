@@ -681,7 +681,7 @@ repository. The corrections are:
 | Resource | What it corrects, and why |
 |---|---|
 | `table-hl70202-equipment-to-contact-point-system` | The guide's `table-hl70202-to-contact-point-system`: its system group with CP as `phone`. The guide's second group maps CP to the contact-point-use code `mobile`, which the required binding of `ContactPoint.system` does not hold; the XTN override names this map in place of the guide's (#1762) |
-| `table-hl70085-result-to-observation-status` | The guide's `table-hl70085-to-observation-status`, which gives eight result statuses no FHIR status. FerroTERM adds five: `R` and `S` as `preliminary`, `I` as `registered`, `V` as `final` and `B` as `amended`. The five are FerroTERM's reading and not HL7's (#3074) |
+| `table-hl70085-result-to-observation-status` | The guide's `table-hl70085-to-observation-status`, which gives eight result statuses no FHIR status. FerroTERM adds five: `R` and `S` as `preliminary`, `I` as `registered`, `V` as `final` and `B` as `amended`. The five are FerroTERM's reading and not HL7's. With a server that does not hold this map, the face reads the other statuses, `F` among them, through the guide's (#3074) |
 | `table-hl70202-to-contact-point-use` | CP to `mobile`, the use the guide's second group meant, which the XTN override writes into `ContactPoint.use` (#1762) |
 | `NamingSystem` of LOINC, UCUM and SNOMED CT | HL7's own entries with the short name of table 0396 (`LN`, `UCUM`, `SCT`) added (#3083) |
 

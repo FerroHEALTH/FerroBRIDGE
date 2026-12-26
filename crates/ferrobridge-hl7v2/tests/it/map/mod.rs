@@ -77,6 +77,13 @@ pub(crate) fn tables() -> Tables {
             "Female",
         )
         .answer(
+            "table-hl70085-to-observation-status",
+            "F",
+            "http://hl7.org/fhir/observation-status",
+            "final",
+            "Final",
+        )
+        .answer(
             "table-hl70085-result-to-observation-status",
             "F",
             "http://hl7.org/fhir/observation-status",
@@ -89,6 +96,13 @@ pub(crate) fn tables() -> Tables {
             "http://hl7.org/fhir/observation-status",
             "preliminary",
             "Preliminary",
+        )
+        .answer(
+            "table-hl70085-result-to-observation-status",
+            "I",
+            "http://hl7.org/fhir/observation-status",
+            "registered",
+            "Registered",
         )
         .answer(
             "table-hl70085-result-to-observation-status",
