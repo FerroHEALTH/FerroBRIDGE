@@ -453,6 +453,7 @@ fn a_global_exclusion_is_read_for_its_own_section() -> Result<(), Box<dyn Error>
     Ok(())
 }
 
+// An allergy has no coded clinical status here, so the summary quotes it (R4 `ait-1`).
 #[test]
 fn every_source_archetype_is_gathered() -> Result<(), Box<dyn Error>> {
     for source in SOURCES {
@@ -460,8 +461,10 @@ fn every_source_archetype_is_gathered() -> Result<(), Box<dyn Error>> {
         entry["archetype_node_id"] = json!(source.archetype);
         let gathered = gather(&[consultation(&[entry])?]);
         assert!(
-            !gathered.runs.is_empty() || !gathered.unplaced.is_empty(),
-            "{} is listed or named",
+            !gathered.runs.is_empty()
+                || !gathered.quoted.is_empty()
+                || !gathered.unplaced.is_empty(),
+            "{} is listed, quoted or named",
             source.archetype
         );
     }

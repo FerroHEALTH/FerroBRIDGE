@@ -211,8 +211,8 @@ mappings:
                         fhir: "$fhirRoot"
                         openehr: "$openehrRoot"
                       fhirCondition:
-                        targetRoot: "$fhirRoot.code"
-                        targetAttribute: "coding.code"
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
                         operator: "not of"
                         criteria:
                           - "160245001"
@@ -290,8 +290,8 @@ mappings:
                         fhir: "$fhirRoot"
                         openehr: "$openehrRoot"
                       fhirCondition:
-                        targetRoot: "$fhirRoot.code"
-                        targetAttribute: "coding.code"
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
                         operator: "not of"
                         criteria:
                           - "787480003"
@@ -356,8 +356,8 @@ mappings:
                         fhir: "$fhirRoot"
                         openehr: "$openehrRoot"
                       fhirCondition:
-                        targetRoot: "$fhirRoot.medication.as(CodeableConcept)"
-                        targetAttribute: "coding.code"
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "medication.as(CodeableConcept).coding.code"
                         operator: "not of"
                         criteria:
                           - "787481004"

@@ -102,6 +102,8 @@ pub(super) async fn mount_deleted(cdr: &MockServer, version: &str) {
 }
 
 /// Whether a request is a query of the drafts among what a lane reads.
+///
+/// The query that leaves the drafts out compares with `!=` and is none.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
@@ -112,7 +114,7 @@ pub(crate) fn asks_for_drafts(request: &wiremock::Request) -> bool {
         .and_then(|body| {
             body["q"]
                 .as_str()
-                .map(|text| text.contains("= '553'") || text.contains("MATCHES {'553', '801'}"))
+                .map(|text| text.contains(" = '553'") || text.contains("MATCHES {'553', '801'}"))
         })
         .unwrap_or(false)
 }
