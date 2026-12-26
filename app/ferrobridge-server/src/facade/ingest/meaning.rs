@@ -181,9 +181,15 @@ fn issue(missing: &Missing) -> Issue {
         || format!("`{path}`"),
         |code| format!("the value `{code}` of `{path}`"),
     );
+    // R4 encounter.html: a finished encounter has ended, and the record tells that by its end alone.
+    let advice = if path == "Encounter.status" && missing.code() == Some("finished") {
+        ". Send `period.end`: for a contact of one moment, the same as the start"
+    } else {
+        ""
+    };
     Issue::error(IssueType::NotSupported)
         .diagnosing(format!(
-            "the record would not give back {what}: it has no place for it, or a later entry of the record says otherwise. It would then say something else than the resource does, so nothing is stored"
+            "the record would not give back {what}: it has no place for it, or a later entry of the record says otherwise. It would then say something else than the resource does, so nothing is stored{advice}"
         ))
         .at(path)
 }

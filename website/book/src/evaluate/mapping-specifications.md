@@ -39,6 +39,12 @@ parent's. Conditions are AND-combined and apply to the input side only.
 realigns a tree, and `unidirectional` marks an entry that runs in one direction
 only.
 
+An entry over an element that repeats runs once for each occurrence that holds a
+value. Two values that belong together in a repeating cluster, such as the start
+and the end of one period, therefore stand in `followedBy` under one entry over
+the cluster. As two entries of their own, each counts its own occurrences, and
+the start of one cluster can meet the end of another.
+
 There are three file types, and they compose in a fixed order:
 
 | File type | What it carries |
