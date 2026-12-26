@@ -45,6 +45,7 @@ pub mod programmed;
 pub mod reference;
 pub mod split;
 pub mod tail;
+mod times;
 pub mod translate;
 mod unread;
 pub mod walk;
@@ -319,6 +320,7 @@ pub fn to_openehr<T: Table + ?Sized>(
             .iter()
             .flat_map(|written| written.from.iter().copied()),
     );
+    times::own(document, &arrived, &displaced)?;
     Ok(Outcome::new(built, run.warnings)
         .with_consumed(run.consumed)
         .with_subject(run.subject)

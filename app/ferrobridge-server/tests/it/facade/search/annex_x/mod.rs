@@ -332,6 +332,7 @@ mod consent;
 mod dose;
 mod endpoint;
 mod groups;
+mod measured;
 mod party;
 mod queries;
 mod several;

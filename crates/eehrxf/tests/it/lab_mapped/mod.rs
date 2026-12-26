@@ -54,6 +54,7 @@ mod accounted;
 mod parent;
 mod status;
 mod template;
+mod times;
 
 /// The template the shipped project maps over, beside its files.
 const LAB_TEMPLATE: &str =

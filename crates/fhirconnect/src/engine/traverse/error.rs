@@ -55,6 +55,15 @@ pub enum EngineError {
         /// The node of the template.
         node: String,
     },
+    /// A result of a report states no time, and the event it would stand in has
+    /// the time of another result.
+    #[error(
+        "{result} names a result that states no time the record can hold (effectiveDateTime), and neither does the report; the record would give it the time of another result"
+    )]
+    TimeOfAnother {
+        /// The reference to the result, as its FHIRPath in the report.
+        result: String,
+    },
     /// The entry the run would map is about somebody else than the person of the
     /// record, so no resource of the patient may come of it.
     #[error(
