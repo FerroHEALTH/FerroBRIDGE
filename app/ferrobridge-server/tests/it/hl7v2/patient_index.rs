@@ -47,7 +47,7 @@ struct Adt<'a> {
     event: &'a str,
     /// The minute, which is also its number.
     minute: u8,
-    /// PID-7 and PID-8.
+    /// PID-7 and PID-8, and what follows them.
     born: &'a str,
     /// PID-29 and PID-30.
     died: &'a str,
@@ -119,7 +119,7 @@ impl Desk {
             format!("EVN||{at}"),
             format!(
                 "PID|1||{PATIENT}^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||{born}{}{died}",
-                "|".repeat(21)
+                "|".repeat(22_usize.saturating_sub(born.matches('|').count()))
             ),
             format!("PV1|1|I{}{visit}", "|".repeat(17)),
         ]
@@ -441,4 +441,30 @@ async fn a_death_older_than_its_denial_is_told_and_not_taken() -> Result<(), Box
         desk.running.stop().await?;
     }
     Ok(())
+}
+
+/// PID-24 holds a code no table map translates, so the message itself is refused.
+#[tokio::test]
+async fn a_refused_message_still_says_what_became_of_its_patient() -> Result<(), Box<dyn Error>> {
+    let Some(desk) = Desk::open().await? else {
+        return Ok(());
+    };
+    desk.send(Adt {
+        minute: 5,
+        ..UPDATE
+    })
+    .await?;
+    let untranslated = format!("{UNBORN}{}X", "|".repeat(16));
+    let refused = Adt {
+        born: &untranslated,
+        died: "|Y",
+        ..UPDATE
+    };
+    let ack = desk.send(refused).await?;
+    assert_eq!(vec!["MSA|AE|MSG-20"], segments(&ack, "MSA"), "{ack}");
+    assert_eq!(1, warned(&ack, 7), "the lost field is named: {ack}");
+    assert!(desk.listed("patient-detail-lost").await?, "a person looks");
+    let (_, patient) = desk.handed().await?;
+    assert_eq!(json!(true), patient["deceasedBoolean"], "{patient}");
+    desk.running.stop().await
 }

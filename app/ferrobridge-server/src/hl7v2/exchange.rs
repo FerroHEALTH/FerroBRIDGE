@@ -628,7 +628,13 @@ impl Face {
                 (routed, run),
             )
             .await?;
-        let (responsible, beside, places) = self.edited(&mut checked, inbound.parsed(), mllp)?;
+        // The patient is stored by now, so what became of it is told of a refused message too.
+        patient.tell(tally);
+        let edited = self.edited(&mut checked, inbound.parsed(), mllp);
+        if edited.is_err() {
+            patient.death.tell(patient.key.as_deref(), tally);
+        }
+        let (responsible, beside, places) = edited?;
         tally.beside = beside.told();
         tally.places = places;
         tally.unknown_amounts = vaccination::unknown_amounts(message, &checked.bundle);
@@ -642,7 +648,6 @@ impl Face {
             mut bundle,
             ..
         } = checked;
-        patient.tell(tally);
         let visit = self
             .visit(client, message, (routed, patient.death), &mut bundle)
             .await;
