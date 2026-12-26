@@ -9,16 +9,47 @@
 //! not lose a value asks for its [`Arrival`]. No specification governs the
 //! record: our own design.
 
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+
 use openehr_mapping_core::composition::RmPosition;
 use openehr_mapping_core::index::paths::FlatId;
 
 use crate::engine::outcome::Location;
+
+/// One node instance of a composition a run wrote.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Place {
+    node: FlatId,
+    positions: Vec<RmPosition>,
+}
+
+impl Place {
+    /// Creates the place of the instance `positions` names of `node`, one
+    /// position for each repeating node down to it.
+    pub(super) const fn new(node: FlatId, positions: Vec<RmPosition>) -> Self {
+        Self { node, positions }
+    }
+
+    /// Returns the template node.
+    #[must_use]
+    pub const fn node(&self) -> &FlatId {
+        &self.node
+    }
+
+    /// Returns its instance, one position for each repeating node down to it.
+    #[must_use]
+    pub fn positions(&self) -> &[RmPosition] {
+        &self.positions
+    }
+}
 
 /// One FHIR element that a written value of the composition came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Arrival {
     reference: Option<String>,
     location: Location,
+    places: Vec<Place>,
 }
 
 impl Arrival {
@@ -30,10 +61,17 @@ impl Arrival {
         self.reference.as_deref()
     }
 
-    /// Returns where the element is, and the openEHR node it went to.
+    /// Returns where the element is in its resource.
     #[must_use]
     pub const fn location(&self) -> &Location {
         &self.location
+    }
+
+    /// Returns each place of the composition that holds something of the
+    /// element.
+    #[must_use]
+    pub fn places(&self) -> &[Place] {
+        &self.places
     }
 }
 
@@ -89,8 +127,9 @@ pub(super) struct Arrivals {
     read: Vec<(Writer, Arrival)>,
     /// The elements the values stored now come from.
     now: Vec<usize>,
-    /// The elements that reached an attribute no template node holds.
-    kept: Vec<usize>,
+    /// The elements that reached an attribute no template node holds, each with
+    /// the node the attribute belongs to.
+    kept: Vec<(usize, Place)>,
     /// The elements that were stored as a whole value, each at its place.
     whole: Vec<usize>,
 }
@@ -105,6 +144,7 @@ impl Arrivals {
             Arrival {
                 reference,
                 location,
+                places: Vec::new(),
             },
         ));
     }
@@ -127,9 +167,11 @@ impl Arrivals {
         self.now.clone()
     }
 
-    /// Keeps the elements named now, whatever is stored later.
-    pub(super) fn keep(&mut self) {
-        self.kept.extend_from_slice(&self.now);
+    /// Keeps the elements named now, whatever is stored later, as an attribute
+    /// of the node at `place`.
+    pub(super) fn keep(&mut self, place: &Place) {
+        self.kept
+            .extend(self.now.iter().map(|&at| (at, place.clone())));
     }
 
     /// Says that the elements named now are stored as a `whole` value, or as
@@ -157,28 +199,40 @@ impl Arrivals {
     }
 
     /// Returns each element that `written` or a kept attribute holds, in the
-    /// order the run read them.
-    pub(super) fn held(self, written: impl Iterator<Item = usize>) -> Vec<Arrival> {
-        let held: std::collections::BTreeSet<usize> =
-            self.kept.into_iter().chain(written).collect();
+    /// order the run read them, with every place that holds it.
+    pub(super) fn held(self, written: impl Iterator<Item = (usize, Place)>) -> Vec<Arrival> {
+        let mut places: BTreeMap<usize, BTreeSet<Place>> = BTreeMap::new();
+        for (at, place) in self.kept.into_iter().chain(written) {
+            places.entry(at).or_default().insert(place);
+        }
         self.read
             .into_iter()
             .enumerate()
-            .filter(|(at, _)| held.contains(at))
-            .map(|(_, (_, arrival))| arrival)
+            .filter_map(|(at, (_, arrival))| {
+                let places = places.remove(&at)?.into_iter().collect();
+                Some(Arrival { places, ..arrival })
+            })
             .collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use openehr_mapping_core::index::paths::FlatId;
+
     use super::Arrivals;
+    use super::Place;
     use crate::engine::outcome::Location;
+
+    /// The one instance of `node`.
+    fn place(node: &str) -> Place {
+        Place::new(FlatId::new(node), Vec::new())
+    }
 
     /// The paths of what `arrivals` holds once `written` was stored.
     fn paths(arrivals: Arrivals, written: &[usize]) -> Vec<String> {
         arrivals
-            .held(written.iter().copied())
+            .held(written.iter().map(|&at| (at, place("report/result"))))
             .iter()
             .filter_map(|arrival| arrival.location().fhir().map(String::from))
             .collect()
@@ -250,5 +304,23 @@ mod tests {
         let mut arrivals = Arrivals::default();
         let _unstored = stored(&mut arrivals, ("value", "Observation.value"), true, &[]);
         assert_eq!(paths(arrivals, &[]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_element_stored_twice_arrives_once_with_both_places() {
+        let mut arrivals = Arrivals::default();
+        arrivals.begin(
+            (String::from("time"), Vec::new()),
+            None,
+            Location::default().with_fhir("Observation.effective"),
+        );
+        arrivals.keep(&place("report/context"));
+        let now = arrivals.now();
+        let held = arrivals.held(now.into_iter().map(|at| (at, place("report/result/time"))));
+        let places: Vec<&[Place]> = held.iter().map(super::Arrival::places).collect();
+        assert_eq!(
+            places,
+            [[place("report/context"), place("report/result/time")]]
+        );
     }
 }

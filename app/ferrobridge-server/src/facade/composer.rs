@@ -26,10 +26,14 @@
 //! identifier, its `fhirUser` or its client under the token's `iss` is our
 //! own design.
 //!
+//! An update keeps the author the record states: the caller takes the place only
+//! of one nobody stated, and the commit audit names who made the update.
+//!
 //! The healthcare provider of the registration is the one the token's IUA
 //! attributes state, and otherwise the health data holder this facade writes
 //! for, `[facade.custodian]`. It becomes the
-//! `EVENT_CONTEXT.health_care_facility` of a composition no mapping gave one.
+//! `EVENT_CONTEXT.health_care_facility` of a new composition no mapping gave one;
+//! an update keeps the one that stands.
 //! What a natural person inserts under Art 5 no provider registered, so it
 //! names none. Which provider stands in for an unstated one is our own design.
 

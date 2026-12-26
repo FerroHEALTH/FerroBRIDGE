@@ -443,7 +443,9 @@ plan stays `active`. Let the application that records the step fill in the link.
 
 A plan of another application that no step names reads `unknown`. When it is alone in
 its composition, an update makes it a plan written here, which reads `active`, so one
-that sends `unknown` back is refused with `422`: state the status.
+that sends `unknown` back is refused with `422`: state the status. Beside other
+content the composition stays the one of that application: `unknown` is accepted and stays,
+and every other status is refused with `422`.
 
 A plan cannot be withdrawn over the facade. `entered-in-error` is refused with `422`,
 since the record has no place for it, and a `CarePlan` has no `DELETE`. A plan that was

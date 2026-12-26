@@ -10,6 +10,7 @@
 //! was sent. No specification governs it: our own design.
 
 use fhir_types::codec::Value;
+use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 
 use super::Missing;
 use super::contained;
@@ -128,6 +129,38 @@ pub fn settled(
         .collect()
 }
 
+/// Whether the element `name` states the same in the resources `one` and
+/// `other`, or stands in neither: each value of the one stands in the other.
+#[must_use]
+pub fn agree(one: &Value, other: &Value, name: &str) -> bool {
+    match (member(one, name), member(other, name)) {
+        (None, None) => true,
+        (Some((kind, one)), Some((other_kind, other))) => {
+            kind == other_kind && within(one, other) && within(other, one)
+        }
+        _ => false,
+    }
+}
+
+/// Returns the member `name` of `resource` with its key.
+///
+/// A path names a choice without the type its key ends in.
+#[must_use]
+pub fn member<'a>(resource: &'a Value, name: &str) -> Option<(&'a str, &'a Value)> {
+    let Value::Object(members) = resource else {
+        return None;
+    };
+    let choice = |key: &str| {
+        key.strip_prefix(name)
+            .is_some_and(|kind| kind.starts_with(|first: char| first.is_ascii_uppercase()))
+    };
+    members
+        .iter()
+        .find(|(key, _)| *key == name)
+        .or_else(|| members.iter().find(|(key, _)| choice(key)))
+        .map(|(key, value)| (key.as_str(), value))
+}
+
 /// Returns the resource of `created` that stands in `back` where `document`
 /// references the contained resource `sent`.
 fn partner<'a>(
@@ -182,16 +215,7 @@ fn comes_back(sent: &Value, back: &Value, steps: &[(&str, Option<usize>)]) -> bo
     let Some((&(name, index), rest)) = steps.split_first() else {
         return within(sent, back);
     };
-    let Value::Object(members) = sent else {
-        return false;
-    };
-    // The path names a choice without the type its key ends in.
-    let Some((key, value)) = members.iter().find(|(key, _)| *key == name).or_else(|| {
-        members.iter().find(|(key, _)| {
-            key.strip_prefix(name)
-                .is_some_and(|kind| kind.starts_with(|first: char| first.is_ascii_uppercase()))
-        })
-    }) else {
+    let Some((key, value)) = member(sent, name) else {
         return false;
     };
     let Some(other) = back.get(key) else {
@@ -243,15 +267,23 @@ fn shared(sent: &Value, back: &Value) -> usize {
     }
 }
 
+/// The members that name what a `display` beside them is only the label of (R4
+/// references.html, `Reference.display`; datatypes.html, `Coding.display`).
+const NAMED_BY: [&str; 3] = ["reference", "identifier", "code"];
+
 /// Whether each value of `sent` stands in `back`, its labels apart: a
-/// `display`, and the `text` beside a coding.
+/// `display` beside what it names, and the `text` beside a coding.
+///
+/// A reference known by its `display` alone says nothing else, so there the
+/// `display` is the value.
 fn within(sent: &Value, back: &Value) -> bool {
     match (sent, back) {
         (Value::Object(members), Value::Object(others)) => {
             let coded = members.get("coding").is_some();
+            let labelled = NAMED_BY.iter().any(|name| members.get(*name).is_some());
             members
                 .iter()
-                .filter(|(name, _)| *name != "display" && !(coded && *name == "text"))
+                .filter(|(name, _)| !(labelled && *name == "display" || coded && *name == "text"))
                 .all(|(name, member)| others.get(name).is_some_and(|other| within(member, other)))
         }
         (Value::Array(items), Value::Array(others)) => items
@@ -261,7 +293,8 @@ fn within(sent: &Value, back: &Value) -> bool {
     }
 }
 
-/// Whether two primitives state one value; a number may be written otherwise.
+/// Whether two primitives state one value; a number and an instant may be
+/// written otherwise.
 fn same(sent: &Value, back: &Value) -> bool {
     match (sent, back) {
         (Value::Number(sent), Value::Number(back)) => {
@@ -271,15 +304,39 @@ fn same(sent: &Value, back: &Value) -> bool {
                     .zip(read(back.to_string()))
                     .is_some_and(|(sent, back)| sent.total_cmp(&back).is_eq())
         }
+        (Value::String(sent), Value::String(back)) => sent == back || one_instant(sent, back),
         (Value::Object(_) | Value::Array(_), _) => false,
         _ => sent == back,
     }
 }
 
+/// Whether two date-times name one instant: in another zone, or with a fraction
+/// of zeros written out.
+///
+/// One that says less than the other, such as a date beside a time of that day,
+/// names no instant of its own, so the two differ.
+#[must_use]
+pub fn one_instant(one: &str, other: &str) -> bool {
+    let read = |text: &str| Iso8601DateTime {
+        value: text.to_owned(),
+    };
+    let (one, other) = (read(one), read(other));
+    let fraction = |moment: &Iso8601DateTime| {
+        let digits = moment.fraction_digits().unwrap_or_default();
+        digits.trim_end_matches('0').to_owned()
+    };
+    fraction(&one) == fraction(&other)
+        && one
+            .diff(&other)
+            .and_then(|apart| apart.to_seconds())
+            .is_some_and(|apart| apart.abs().total_cmp(&0.0).is_eq())
+}
 #[cfg(test)]
 mod tests {
     use crate::engine::kept::Missing;
     use crate::engine::kept::Weight;
+    use crate::engine::kept::settled::agree;
+    use crate::engine::kept::settled::one_instant;
     use crate::engine::kept::settled::settled;
     use crate::engine::kept::tests::found;
     use crate::engine::kept::tests::paths;
@@ -319,6 +376,76 @@ mod tests {
             let left = settled(missing, &read(&weight(sent)), &back, &[]);
             assert_eq!(kept, left.is_empty(), "{sent}: {left:?}");
         }
+    }
+
+    #[test]
+    fn a_list_agrees_in_any_order_and_not_with_one_entry_more_or_less() {
+        let report = |values: &[&str]| {
+            let values: Vec<String> = values
+                .iter()
+                .map(|value| format!(r#"{{"value":"{value}"}}"#))
+                .collect();
+            read(&format!(
+                r#"{{"resourceType":"DiagnosticReport","identifier":[{}]}}"#,
+                values.join(",")
+            ))
+        };
+        let sent = report(&["a", "b"]);
+        for (other, same) in [
+            (vec!["b", "a"], true),
+            (vec!["a", "c"], false),
+            (vec!["a"], false),
+            (vec!["a", "b", "c"], false),
+        ] {
+            assert_eq!(
+                same,
+                agree(&sent, &report(&other), "identifier"),
+                "{other:?}"
+            );
+        }
+        let none = read(r#"{"resourceType":"DiagnosticReport"}"#);
+        assert!(!agree(&none, &sent, "identifier"), "one that is gone");
+        assert!(agree(&none, &none, "identifier"), "in neither");
+    }
+
+    #[test]
+    fn a_display_is_the_value_of_a_reference_that_says_nothing_else() {
+        let order = |requester: &str| {
+            read(&format!(
+                r#"{{"resourceType":"MedicationRequest","requester":{{{requester}}}}}"#
+            ))
+        };
+        for (one, other, same) in [
+            (r#""display":"Dr A""#, r#""display":"Dr B""#, false),
+            (r#""display":"Dr A""#, r#""display":"Dr A""#, true),
+            (
+                r#""reference":"Practitioner/1","display":"Dr A""#,
+                r#""reference":"Practitioner/1","display":"A.""#,
+                true,
+            ),
+        ] {
+            assert_eq!(
+                same,
+                agree(&order(one), &order(other), "requester"),
+                "{one} and {other}"
+            );
+        }
+    }
+
+    #[test]
+    fn one_instant_may_be_written_in_another_zone_and_not_with_less() {
+        let stood = "2026-02-16T08:00:00+01:00";
+        for (sent, same) in [
+            ("2026-02-16T07:00:00Z", true),
+            ("2026-02-16T08:00:00.000+01:00", true),
+            ("2026-02-16T08:00:00.5+01:00", false),
+            ("2026-02-16T08:00:00Z", false),
+            ("2026-02-16T08:00:00", false),
+            ("2026-02-16", false),
+        ] {
+            assert_eq!(same, one_instant(sent, stood), "{sent}");
+        }
+        assert!(!one_instant("Dr A", "Dr A"), "a name is no instant");
     }
 
     #[test]

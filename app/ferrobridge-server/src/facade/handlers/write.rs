@@ -79,10 +79,10 @@ pub(crate) fn ingest_for<'a>(
         .with_traffic(facade.traffic())
         .with_references(references)
         .with_originating_system(crate::facade::commit::originating_system(access))
-        .with_parties(
-            crate::facade::composer::provider_of(access, &facade.settings().custodian),
-            None,
-        )
+        .with_registrar(crate::facade::composer::provider_of(
+            access,
+            &facade.settings().custodian,
+        ))
         .with_on_behalf(crate::facade::patients::on_behalf(access));
     let ingest = match facade.failures() {
         Some(queue) => ingest.with_failures(queue),

@@ -117,7 +117,7 @@ fn asking(facade: Arc<Facade>, server: &MockServer) -> Result<Arc<Facade>, Box<d
 }
 
 /// Returns [`planned`] over a server that holds the map ([`states`]).
-async fn told(
+pub(super) async fn told(
     changed: impl FnOnce(&mut Value),
     steps: ResponseTemplate,
 ) -> Result<(Harness, MockServer), Box<dyn Error>> {
@@ -150,7 +150,7 @@ async fn planned(
 }
 
 /// Returns the row of an `ACTION` that led the plan to `state` at `time`.
-fn step(state: &str, time: &str) -> Value {
+pub(super) fn step(state: &str, time: &str) -> Value {
     json!([
         {
             "_type": "INSTRUCTION_DETAILS",
@@ -182,12 +182,12 @@ fn step(state: &str, time: &str) -> Value {
 }
 
 /// Returns the answer of a CDR that found `rows`.
-fn found(rows: &[Value]) -> ResponseTemplate {
+pub(super) fn found(rows: &[Value]) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(result_set(rows))
 }
 
 /// Returns the plan a search answers and the same plan as it is read.
-async fn answered(harness: &Harness) -> Result<[Value; 2], Box<dyn Error>> {
+pub(super) async fn answered(harness: &Harness) -> Result<[Value; 2], Box<dyn Error>> {
     let (status, body) = get(harness, &format!("CarePlan?patient={SUBJECT}")).await?;
     if status != StatusCode::OK {
         return Err(format!("the search answered {status}: {body}").into());
@@ -336,14 +336,14 @@ async fn a_page_asks_once_and_a_type_without_orders_never() -> Result<(), Box<dy
 }
 
 /// The request that sends `plan` back as the plan `id`.
-fn update(id: &str, plan: &Value) -> Result<Request<Body>, Box<dyn Error>> {
+pub(super) fn update(id: &str, plan: &Value) -> Result<Request<Body>, Box<dyn Error>> {
     Ok(Request::put(format!("/fhir/CarePlan/{id}"))
         .header(header::CONTENT_TYPE, "application/fhir+json")
         .body(Body::from(plan.to_string()))?)
 }
 
 /// The transaction that sends `plan` back as the plan `id`.
-fn update_in_bundle(id: &str, plan: &Value) -> Result<Request<Body>, Box<dyn Error>> {
+pub(super) fn update_in_bundle(id: &str, plan: &Value) -> Result<Request<Body>, Box<dyn Error>> {
     let bundle = json!({
         "resourceType": "Bundle",
         "type": "transaction",

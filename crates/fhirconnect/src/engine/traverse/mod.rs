@@ -61,7 +61,7 @@ use openehr_mapping_core::composition::RmPosition;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::paths::FlatId;
 
-use crate::engine::arrival::{Arrivals, Entered};
+use crate::engine::arrival::{Arrivals, Entered, Place};
 use crate::engine::context::CallContext;
 use crate::engine::family;
 use crate::engine::invariant;
@@ -315,11 +315,10 @@ pub fn to_openehr<T: Table + ?Sized>(
     let built = run.amend_intervals(built)?;
     run.carried_whole(&built, &routed)?;
     let reached = run.reached(&built)?;
-    let arrived = run.arrivals.held(
-        run.written
-            .iter()
-            .flat_map(|written| written.from.iter().copied()),
-    );
+    let arrived = run.arrivals.held(run.written.iter().flat_map(|written| {
+        let place = Place::new(written.flat_id.clone(), written.positions.clone());
+        written.from.iter().map(move |&at| (at, place.clone()))
+    }));
     Ok(Outcome::new(built, run.warnings)
         .with_consumed(run.consumed)
         .with_subject(run.subject)

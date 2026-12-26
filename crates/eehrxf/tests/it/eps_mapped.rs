@@ -314,7 +314,8 @@ fn reference(url: &str) -> Reference {
 /// `OperationOutcome` left out, refusing a run that declares a loss other than
 /// an element the project does not read: the synthetic order's
 /// `ACTIVITY.timing`, a `DV_PARSABLE` no FHIRconnect data-type page pairs with
-/// R4 `Timing`.
+/// R4 `Timing`, or one the resource says is not known, which the record holds
+/// no value for.
 pub(crate) fn run(
     mapping: &Mapping,
     composition: &str,
@@ -323,7 +324,7 @@ pub(crate) fn run(
     let (answer, warnings) = mapping.to_fhir_with_warnings(composition, &settings(), context)?;
     if let Some(warning) = warnings
         .iter()
-        .find(|warning| !matches!(warning.loss(), Loss::Unread { .. }))
+        .find(|warning| !matches!(warning.loss(), Loss::Unread { .. } | Loss::Absent { .. }))
     {
         return Err(format!("the run declared a loss: {warning}").into());
     }

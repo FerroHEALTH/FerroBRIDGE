@@ -35,7 +35,8 @@ use super::Revision;
 use super::binding::canonical_as;
 use super::refusal::query_refusal;
 use super::refusal::stored_identifier;
-use crate::facade::engine::entry::{entries_of, entry_named, entry_of};
+use super::replace::alone;
+use crate::facade::engine::entry::{entry_named, entry_of};
 use crate::facade::orders::Orders;
 use crate::facade::programs::Loaded;
 
@@ -89,7 +90,7 @@ pub(super) fn identified(
         .filter(|uid| !uid.is_null());
     let uid = kept.cloned().unwrap_or_else(new_uid);
     members.insert(String::from("uid"), uid);
-    Ok(Some(entry.replaced(built, item)))
+    Ok(entry.replaced(built, item))
 }
 
 impl Ingest<'_> {
@@ -130,9 +131,9 @@ impl Ingest<'_> {
         .map_err(|error| query_refusal(&error))?;
         let standing = orders.standing(&composition, revision.preceding, &entry);
         // An order alone in its composition is replaced with the whole of it, by one written here.
-        let alone = entries_of(program.program(), index, &composition)?.len() <= 1;
+        // Beside other content the composition stays the one of who wrote it.
         Ok(Standing {
-            own: alone || standing.own,
+            own: standing.own || alone(program, &composition, &entry)?,
             later: standing.later,
         })
     }

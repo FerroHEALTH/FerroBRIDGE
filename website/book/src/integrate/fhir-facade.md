@@ -242,7 +242,9 @@ maps the parent's entry again and returns the created resource of that id,
 with the parent's `meta.versionId` and `meta.source` and no `meta.profile`.
 A version that no longer creates it answers `404`. A `PUT` of a created
 resource answers `405 Method Not Allowed` with `not-supported`, because its
-content is the parent's entry: update the parent. A search of the parent's
+content is the parent's entry: update the parent. Several devices of one type
+can stand in one entry of the record. An update of one of them is refused with
+`422` or `405` and changes nothing, because it would take the others out. A search of the parent's
 type lists every split occurrence beside the entry's own resource, each
 once: a page holds at most `_count` resources and may end between two
 occurrences of one entry, `Bundle.total` counts every resource, and an
@@ -360,7 +362,8 @@ Regulation (EU) 2025/327 Art 13(4) has a record identify the health
 professional who registered or updated it, and the RM makes
 `COMPOSITION.composer` the person primarily responsible for its content. When
 a mapping sets no composer, a write from an authenticated caller names the
-party its token identifies, as a `PARTY_IDENTIFIED` with one `DV_IDENTIFIER`,
+party its token identifies ([an update](#writes) that leaves the author out is
+different), as a `PARTY_IDENTIFIED` with one `DV_IDENTIFIER`,
 issued under the token's `iss` unless the row says otherwise. The first row
 that applies wins:
 
@@ -406,7 +409,7 @@ off the surface has no caller, and the facade names its default composer,
 ### Healthcare provider
 
 Art 13(4) has the record identify the healthcare provider as well. When a
-mapping sets no `EVENT_CONTEXT.health_care_facility`, a write names one, as a
+mapping sets no `EVENT_CONTEXT.health_care_facility`, a create names one, as a
 `PARTY_IDENTIFIED` with one `DV_IDENTIFIER`:
 
 | Caller | Provider |
@@ -460,6 +463,44 @@ when it is stale. A value that names no version is `400`. The body must
 name the id the URL names: a body with no `id`, or another one, is `400`. A `PUT` to an id the map does
 not know is a `404`: the facade does not upsert, and the
 `CapabilityStatement` says `updateCreate: false`.
+
+An update changes the entry of the resource it names. Everything else in the
+composition stays: other entries, the author, the setting and the participants.
+An update that would change or take away what that other content shares, such as
+the start time or the author, is refused with `422`, names the element and
+writes nothing. Send that value as the server gives it, or change it in the
+application that wrote the record. The same moment in another time zone is no
+change.
+
+When the composition holds nothing but that entry, the update is applied whole,
+whichever application wrote it: with the time, the status, the identifier and
+the author as sent. The parts of its context that the update does not say stay,
+such as the participants, the setting and the place of care.
+
+openEHR has no composition without a start and an author. An update that leaves
+out the element the mapping writes one of them from, such as `authoredOn` or
+`requester`, is refused with `422` when the record states that value, and the
+answer names the element. A value nobody stated, which FerroBRIDGE filled in,
+stays, and so does one no mapping writes. The place of care of an
+`Encounter` cannot be removed by an update either.
+
+The caller of an update never becomes the author of a resource whose mapping
+writes the author. Where no mapping writes it, as for a laboratory report or a
+`ServiceRequest` alone in its composition, the author the record states stays,
+and an HL7 v2 message that names one replaces it. The caller becomes the author
+only where nobody stated one and the record names `FerroBRIDGE`; the
+`FEEDER_AUDIT` then still lists the author as filled in. The healthcare provider
+of the caller never replaces the place of care; a mapping or an HL7 v2 message
+that names one does. Who made the update is in the commit audit.
+
+A requester or author that other content shares and that has the same
+identifier is the same person: when the update writes another `display` beside
+it, the record keeps the name it has and the answer is `200`.
+
+A body site, a specimen or an analyte can be a resource of its own and a part
+of a larger entry of the record. An update of it replaces that part alone, and
+the rest of the entry stays, such as the name and the conclusion of a laboratory
+result.
 
 A conditional update, `PUT /fhir/{type}?[search parameters]`, finds the
 resource by the `_id` or `identifier` search the conditional create takes and
