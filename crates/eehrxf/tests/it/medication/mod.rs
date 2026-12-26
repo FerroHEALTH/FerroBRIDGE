@@ -20,3 +20,9 @@ mod fixtures;
 mod mapped;
 #[cfg(all(feature = "fhir-r4", feature = "prescription"))]
 mod prescription;
+#[cfg(all(
+    feature = "openehr",
+    feature = "prescription",
+    feature = "dispensation"
+))]
+mod substitution;

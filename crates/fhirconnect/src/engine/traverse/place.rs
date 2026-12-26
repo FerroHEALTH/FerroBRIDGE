@@ -356,6 +356,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
             let taken = placement.slots().get(position).copied().flatten();
             bindings.push(self.bind(mapping, parent, input, &axes, taken)?);
         }
+        if placement.lossy() && self.direction == Direction::FhirToOpenehr {
+            self.shares(mapping, inputs, &bindings);
+        }
         Ok(bindings)
     }
 
