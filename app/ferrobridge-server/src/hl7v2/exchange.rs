@@ -326,7 +326,7 @@ impl Face {
     }
 
     /// Returns the acknowledgment `settled` owes with its code, logging the
-    /// code and the counts.
+    /// code, the reason code of a refusal that has one, and the counts.
     fn acknowledge(
         inbound: &Inbound,
         settled: &Settled,
@@ -338,8 +338,10 @@ impl Face {
         for error in &mut errors {
             error.text = printable(&error.text);
         }
+        let reason = answer::reason(settled);
         tracing::info!(
             ack = code.as_str(),
+            reason = reason.map(|(reason, _)| reason),
             committed = tally.committed,
             skipped = tally.skipped,
             errors = errors.len(),
@@ -354,12 +356,12 @@ impl Face {
             Ok(reply) => Some(Answered {
                 code,
                 reply,
-                reason: answer::reason(settled),
                 open: match settled {
                     Settled::Known(refusal) => refusal.open.clone(),
                     _ if code == Code::Accept => tally.open.clone(),
                     _ => Vec::new(),
                 },
+                reason,
             }),
             Err(error) => {
                 tracing::warn!(error = %error, "the acknowledgment cannot be encoded");

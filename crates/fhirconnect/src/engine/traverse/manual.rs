@@ -278,12 +278,13 @@ impl<T: Table + ?Sized> Run<'_, T> {
             // NOTE: a structural node such as an ADDRESS is no data value, so what a manual
             // writes below it (its `name`) is held as its members (`family::name`).
             if part || openehr_rm::v1_2::model::is_a(rm_type, crate::resolve::derive::STRUCTURAL) {
-                self.store(Written {
+                let written = Written {
                     flat_id: target.node().flat_id().clone(),
                     positions: binding.openehr.clone(),
                     value: Held::Partial(merged),
                     from: self.arrivals.now(),
-                });
+                };
+                self.store(mapping.name(), written)?;
                 continue;
             }
             let value = RmValue::from_canonical(
@@ -296,7 +297,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 node: String::from(target.node().aql_path().as_str()),
                 source: Box::new(source),
             })?;
-            self.put_openehr_at(target, binding, value);
+            self.put_openehr_at(mapping.name(), target, (binding, value))?;
         }
         Ok(())
     }

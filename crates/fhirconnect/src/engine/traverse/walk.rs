@@ -130,7 +130,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
         };
         let bindings = self.apply(mapping, parent, &admitted)?;
         for binding in &bindings {
-            self.children(mapping, binding)?;
+            self.arrivals.enter(mapping.name(), &binding.fhir);
+            let ran = self.children(mapping, binding);
+            self.arrivals.leave();
+            ran?;
         }
         Ok(Ran::Ran)
     }
@@ -763,7 +766,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     .and_then(Preprocessor::hierarchy);
                 self.chain.push(name);
                 for binding in admitted {
-                    self.split_or_run(mappings, hierarchy, model.as_str(), binding)?;
+                    self.arrivals.enter(mapping.name(), &binding.fhir);
+                    let ran = self.split_or_run(mappings, hierarchy, model.as_str(), binding);
+                    self.arrivals.leave();
+                    ran?;
                 }
                 self.chain.pop();
                 Ok(bindings)

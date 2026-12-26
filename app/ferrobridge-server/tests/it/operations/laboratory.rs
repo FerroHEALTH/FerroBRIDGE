@@ -400,7 +400,7 @@ pub(super) fn to_fhir_in(
     Ok(run::to_fhir(
         &programs,
         &fhir_types::r4::schema::SCHEMAS,
-        &Seams::default(),
+        &Seams::default().with_functions(&Library),
         &settings,
         &request,
     ))

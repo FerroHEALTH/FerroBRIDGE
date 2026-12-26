@@ -226,6 +226,44 @@ mappings:
     with:
       fhir: "$resource.interpretation"
       openehr: "$archetype/items[at0004]"
+    mappingCode: "joinedConcepts"
+
+  # A range in words alone has no bounds a quantity could hold, so it stays the text the sender
+  # wrote. at0004 occurs once and holds the flags.
+  - name: "rangeWithoutLow"
+    with:
+      fhir: "$resource.referenceRange"
+      openehr: "$archetype"
+      type: "NONE"
+    fhirCondition:
+      targetRoot: "$resource.referenceRange"
+      targetAttribute: "low"
+      operator: "empty"
+    # Closed on the way out, where "comment" writes the words of at0003: at0000 is the code of the
+    # analyte and no status, so this never holds. A `unidirectional` marker would be told as a loss
+    # on every read.
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "items[at0005]/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0000"
+    followedBy:
+      mappings:
+        - name: "withoutHigh"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "$openehrRoot"
+            type: "NONE"
+          fhirCondition:
+            targetRoot: "$fhirRoot"
+            targetAttribute: "high"
+            operator: "empty"
+          followedBy:
+            mappings:
+              - name: "words"
+                with:
+                  fhir: "text"
+                  openehr: "items[at0003]"
 
   - name: "testmethod"
     with:

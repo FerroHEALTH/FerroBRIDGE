@@ -12,7 +12,9 @@
 //! what was observed or done, when, and the value. Which of them these are
 //! comes from the definitions: `isModifier`, and the `FiveWs` mapping `what` and
 //! `done` (`fivews.html`). The check asks what arrived and never why something
-//! did not. A mapping may still give such an element back,
+//! did not. An element whose value another one took the place of weighs as much,
+//! whatever it is: of two doses or two notes that end in one place, the record
+//! would hold one and look whole. A mapping may still give such an element back,
 //! which [`settled::settled`] tells. No specification governs it: our own
 //! design.
 
@@ -101,6 +103,14 @@ const APART: [&str; 8] = [
     "patient",
 ];
 
+/// The range a result is read against.
+const REFERENCE_RANGE: &str = "referenceRange";
+
+/// The members of a range that say what it is a range of. A range whose limits
+/// are kept without one of them reads as another range: that of women as the
+/// normal one.
+const FOR_WHOM: [&str; 3] = ["type", "appliesTo", "age"];
+
 /// What the loss of an element means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Weight {
@@ -140,26 +150,25 @@ impl Missing {
 }
 
 /// Returns each element of `document` that no value of the composition
-/// `program` built of it came from, `arrived` naming those one did.
+/// `program` built of it came from, `arrived` naming those one did, and
+/// `displaced` those whose value another one took the place of.
 ///
 /// A mapping may still give such an element back, as `final` where the
 /// archetype has no status, which [`settled::settled`] tells from a run back out.
 #[must_use]
-pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<Missing> {
+pub fn missing(
+    program: &Program,
+    document: &Value,
+    (arrived, displaced): (&[Arrival], &[Arrival]),
+) -> Vec<Missing> {
     let mut entered = Vec::new();
     enters(program.mappings(), &mut entered);
     let mut found = Vec::new();
     if let Value::Object(resource) = document {
-        let held = |reference: Option<&str>| {
-            arrived
-                .iter()
-                .filter(|arrival| arrival.reference() == reference)
-                .filter_map(|arrival| arrival.location().fhir())
-                .collect::<Vec<&str>>()
-        };
         let reached: Vec<&str> = arrived.iter().filter_map(Arrival::reference).collect();
         Walk {
-            held: held(None),
+            held: paths_of(arrived, None),
+            displaced: paths_of(displaced, None),
             reached: &reached,
         }
         .resource(resource, None, &mut found);
@@ -167,7 +176,8 @@ pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<
             let Value::Object(members) = inner else {
                 continue;
             };
-            let held = held(local(inner).as_deref());
+            let reference = local(inner);
+            let held = paths_of(arrived, reference.as_deref());
             let shown = format!("{}.contained[{index}]", program.resource().as_str());
             let known = members
                 .get("resourceType")
@@ -185,6 +195,7 @@ pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<
             }
             Walk {
                 held,
+                displaced: paths_of(displaced, reference.as_deref()),
                 reached: &reached,
             }
             .resource(members, Some(&shown), &mut found);
@@ -193,6 +204,16 @@ pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<
     found.sort_unstable();
     found.dedup();
     found
+}
+
+/// Returns the path of each of `arrivals` in the resource the run reached
+/// through `reference`.
+fn paths_of<'a>(arrivals: &'a [Arrival], reference: Option<&str>) -> Vec<&'a str> {
+    arrivals
+        .iter()
+        .filter(|arrival| arrival.reference() == reference)
+        .filter_map(|arrival| arrival.location().fhir())
+        .collect()
 }
 
 /// Returns the resources `document` contains.
@@ -239,6 +260,8 @@ fn covers(outer: &str, path: &str) -> bool {
 struct Walk<'a> {
     /// The paths of the elements it holds.
     held: Vec<&'a str>,
+    /// The paths of the elements whose value another one took the place of.
+    displaced: Vec<&'a str>,
     /// The literal references whose resources it holds something of.
     reached: &'a [&'a str],
 }
@@ -358,14 +381,38 @@ impl Walk<'_> {
             });
             return;
         }
-        if let Kind::Complex(name) = member.kind {
+        // An identifier left out whole says nothing by its `use`.
+        let whole = matches!(member.kind, Kind::Complex("Identifier")) && !reached;
+        if let Kind::Complex(name) = member.kind
+            && !whole
+        {
             if let Value::Object(members) = value {
+                let start = found.len();
                 self.members(members, name, path, found);
+                if reached && member.field.name == REFERENCE_RANGE {
+                    for missing in found.iter_mut().skip(start) {
+                        if FOR_WHOM
+                            .iter()
+                            .any(|name| covers(&format!("{path}.{name}"), &missing.path))
+                        {
+                            missing.weight = Weight::Meaning;
+                        }
+                    }
+                }
             }
             return;
         }
+        // A row may take a part of it, such as `identifier.value`, so a part counts as well.
+        let displaced = self
+            .displaced
+            .iter()
+            .any(|gone| covers(gone, path) || covers(path, gone));
         found.push(Missing {
-            weight: Weight::Detail,
+            weight: if displaced {
+                Weight::Meaning
+            } else {
+                Weight::Detail
+            },
             path: path.to_owned(),
             code: None,
         });
@@ -506,12 +553,19 @@ pub(super) mod tests {
 
     /// What `resource` misses when `held` arrived.
     pub(super) fn found(resource: &str, held: &[&str]) -> Vec<Missing> {
+        found_beside(resource, held, &[])
+    }
+
+    /// What `resource` misses when `held` arrived and another value took the
+    /// place of each of `displaced`.
+    fn found_beside(resource: &str, held: &[&str], displaced: &[&str]) -> Vec<Missing> {
         let Value::Object(members) = read(resource) else {
             panic!("the resource is an object");
         };
         let mut found = Vec::new();
         Walk {
             held: held.to_vec(),
+            displaced: displaced.to_vec(),
             reached: &["#medicine"],
         }
         .resource(&members, None, &mut found);
@@ -665,6 +719,36 @@ pub(super) mod tests {
                 sent,
                 &["Observation.value.value", "Observation.value.code"]
             ))
+        );
+    }
+
+    #[test]
+    fn an_identifier_left_out_whole_is_a_detail_unless_another_took_its_place() {
+        let sent = r#"{"resourceType":"DiagnosticReport","identifier":[
+            {"use":"old","value":"synthetic-1"},{"value":"synthetic-2"}]}"#;
+        let held = ["DiagnosticReport.identifier[1].value"];
+        assert_eq!(
+            vec![(Weight::Detail, "DiagnosticReport.identifier[0]")],
+            paths(&found(sent, &held)),
+            "its use says nothing of a report that does not have it"
+        );
+        for gone in [
+            "DiagnosticReport.identifier[0]",
+            "DiagnosticReport.identifier[0].value",
+        ] {
+            assert_eq!(
+                vec![(Weight::Meaning, "DiagnosticReport.identifier[0]")],
+                paths(&found_beside(sent, &held, &[gone])),
+                "{gone}"
+            );
+        }
+        assert_eq!(
+            vec![(Weight::Meaning, "DiagnosticReport.identifier[0].use")],
+            paths(&found(
+                sent,
+                &[held[0], "DiagnosticReport.identifier[0].value"]
+            )),
+            "one that is stored without its use reads as a current one"
         );
     }
 
