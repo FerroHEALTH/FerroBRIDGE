@@ -314,3 +314,172 @@ async fn a_result_is_read_and_searched_and_never_written_on_its_own() -> Result<
     );
     Ok(())
 }
+
+/// Gives the report in `node` the status `code` with its name `text`, as somebody
+/// does in the record by hand.
+fn restate(node: &mut Value, (code, text): (&str, &str)) {
+    match node {
+        Value::Object(members) => {
+            if members
+                .get("archetype_node_id")
+                .is_some_and(|id| id == "at0073")
+                && let Some(value) = members.get_mut("value")
+            {
+                value["value"] = json!(text);
+                value["defining_code"]["code_string"] = json!(code);
+            }
+            members
+                .values_mut()
+                .for_each(|child| restate(child, (code, text)));
+        }
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|child| restate(child, (code, text))),
+        _ => {}
+    }
+}
+
+/// A report of two results and one that is in error itself, whose own status
+/// was set to `status` after it.
+fn report_of(status: (&str, &str)) -> Result<Value, Box<dyn Error>> {
+    let of = |code: &str, name: &str, status: &str, value: f64| {
+        let more = json!({"valueQuantity": quantity(value, "mmol/L"), "status": status});
+        result(code, name, more)
+    };
+    let mut report = stored(&bundle(
+        &[
+            of("2823-3", "Potassium", "final", 6.8),
+            of("2951-2", "Sodium", "corrected", 140.0),
+            of("2075-0", "Chloride", "entered-in-error", 101.0),
+        ],
+        json!({}),
+        &[],
+    ))?;
+    restate(&mut report, status);
+    Ok(report)
+}
+
+/// The report's status in the record, and what each result of [`report_of`] is
+/// then answered with.
+const WITHDRAWN: [((&str, &str), [&str; 3]); 2] = [
+    (("at0116", "Entered in error"), ["entered-in-error"; 3]),
+    (
+        ("at0074", "Cancelled"),
+        ["cancelled", "cancelled", "entered-in-error"],
+    ),
+];
+
+/// The status of each `Observation` of `resources`, sorted.
+fn statuses<'a>(resources: impl IntoIterator<Item = &'a Value>) -> Vec<&'a str> {
+    let mut found: Vec<&str> = resources
+        .into_iter()
+        .filter(|resource| resource["resourceType"] == "Observation")
+        .filter_map(|resource| resource["status"].as_str())
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+#[tokio::test]
+async fn a_result_of_a_withdrawn_report_is_found_as_withdrawn() -> Result<(), Box<dyn Error>> {
+    for (status, expected) in WITHDRAWN {
+        let harness = laboratory().await?;
+        mount_rows(&harness.cdr, &[row(VERSION_ONE, &report_of(status)?)]).await;
+        for search in [
+            "Observation?patient=",
+            "DiagnosticReport?_include=DiagnosticReport:result&patient=",
+        ] {
+            let (answered, body) = get(&harness, &format!("{search}{SUBJECT}")).await?;
+            assert_eq!(StatusCode::OK, answered, "{body}");
+            let entries = body["entry"].as_array().ok_or("entries")?;
+            let resources = entries.iter().map(|entry| &entry["resource"]);
+            assert_eq!(expected.to_vec(), statuses(resources), "{search}: {body}");
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_result_of_a_withdrawn_report_goes_out_as_withdrawn() -> Result<(), Box<dyn Error>> {
+    for (status, expected) in WITHDRAWN {
+        let Some(bundle) = sent(laboratory().await?, &report_of(status)?).await? else {
+            return Ok(());
+        };
+        let results = put(&bundle, "Observation");
+        assert_eq!(expected.to_vec(), statuses(results), "{bundle}");
+    }
+    Ok(())
+}
+
+/// A report of a potassium of 4 and a sodium of 140, and the node of the sodium.
+fn whole_numbers() -> Result<(Value, Value), Box<dyn Error>> {
+    let of = |code: &str, name: &str, value: f64| {
+        result(
+            code,
+            name,
+            json!({"valueQuantity": quantity(value, "mmol/L")}),
+        )
+    };
+    let report = stored(&bundle(
+        &[
+            of("2823-3", "Potassium", 4.0),
+            of("2951-2", "Sodium", 140.0),
+        ],
+        json!({}),
+        &[],
+    ))?;
+    let mut analytes = Vec::new();
+    nodes(
+        &report,
+        "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1",
+        &mut analytes,
+    );
+    let sodium = (*analytes.get(1).ok_or("a second result")?).clone();
+    Ok((report, sodium))
+}
+
+/// Writes every whole number of `node` without a fraction, as a CDR may.
+fn without_fraction(node: &mut Value) {
+    match node {
+        Value::Object(members) => members.values_mut().for_each(without_fraction),
+        Value::Array(items) => items.iter_mut().for_each(without_fraction),
+        Value::Number(number) => {
+            if let Ok(whole) = number.to_string().trim_end_matches(".0").parse::<i64>() {
+                *node = json!(whole);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[tokio::test]
+async fn a_whole_number_without_its_fraction_still_names_the_result_that_matched()
+-> Result<(), Box<dyn Error>> {
+    let harness = laboratory().await?;
+    let (report, mut sodium) = whole_numbers()?;
+    without_fraction(&mut sodium);
+    assert!(sodium.to_string().contains(":140,"), "{sodium}");
+    mount_rows(&harness.cdr, &[node_row(VERSION_ONE, &report, &sodium)]).await;
+    let search = format!("Observation?patient={SUBJECT}&code=2951-2");
+    let (status, body) = get(&harness, &search).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let codes: Vec<&Value> = matches(&body)
+        .into_iter()
+        .map(|entry| &entry["resource"]["code"]["coding"][0]["code"])
+        .collect();
+    assert_eq!(json!(["2951-2"]), json!(codes), "{body}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_match_that_no_result_of_the_report_holds_is_never_answered_with_them_all()
+-> Result<(), Box<dyn Error>> {
+    let harness = laboratory().await?;
+    let (report, mut sodium) = whole_numbers()?;
+    sodium["name"]["value"] = json!("a name the report does not have");
+    mount_rows(&harness.cdr, &[node_row(VERSION_ONE, &report, &sodium)]).await;
+    let search = format!("Observation?patient={SUBJECT}&code=2951-2");
+    let (status, body) = get(&harness, &search).await?;
+    assert_eq!(StatusCode::BAD_GATEWAY, status, "{body}");
+    Ok(())
+}

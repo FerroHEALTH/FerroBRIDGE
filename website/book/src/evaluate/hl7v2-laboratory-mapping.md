@@ -96,22 +96,32 @@ Two things to know when you write your own query:
 
 A report goes out as the `DiagnosticReport` it came in as, and each result as an
 `Observation` with its value, its status, the category `laboratory` and, as
-`effectiveDateTime`, the time of the order (OBR-7). So a client can use one result without
-its report. A time of its own that a result has (OBX-14) is not kept yet
-([#3272](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3272)). A search finds the
-results themselves, by `patient`, `category`, `code` and `date`, and a search on the report
-brings its results with `_include`:
+`effectiveDateTime`, the time the specimen was taken. There are two ways to the results:
 
 ```http
 GET [base]/Observation?patient=Patient/[id]&category=laboratory
 GET [base]/DiagnosticReport?patient=Patient/[id]&_include=DiagnosticReport:result
 ```
 
-The two give one result under two ids, so a client that uses both must not count it twice
-([#3397](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3397)): `meta.source` names the same version of the record. A result found by the first search claims
-the profile `hl7v2-laboratory-result`. That profile is read and searched alone: a create or
-an update under it is refused with `405`, since a result is written with its report.
-`$tofhir` and the outbound lane give the report with each of its results once.
+**Use one of the two, never both.** They give one result under two ids, and nothing in the
+answer says that the two are one result
+([#3397](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3397)).
+
+- **The first finds the results themselves**, by `patient`, `category`, `code` and `date`.
+  Such a result does not name its report or its specimen. The specimen, the conclusion of
+  the laboratory and the status of the report stand in the report alone, so take the second
+  way when you need them: a potassium can be high because its specimen was haemolysed.
+- **The second gives each report with its results.** The report names its specimens and has
+  the conclusion.
+
+Either way a result of a report that is entered in error is `entered-in-error`, and one of a
+cancelled report is `cancelled`, whatever the status of the result itself. A result that is
+itself entered in error stays so.
+
+A result of the first way claims the profile `hl7v2-laboratory-result`. That profile is read
+and searched alone: a create or an update under it is refused with `405`, since a result is
+written with its report. `$tofhir` and the outbound lane give the report with each of its
+results once, under the ids of the second way.
 
 A titre goes out as `valueRatio`, with its bound on the numerator. A result with
 several answers has a `component` for each. The range is one `referenceRange` with the

@@ -769,3 +769,35 @@ async fn every_set_for_messages_is_claimed_by_the_profile_its_context_reads()
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn a_context_gives_way_to_one_of_its_own_set_alone() -> Result<(), Box<dyn Error>> {
+    // `annex-x` and `eps` map one template by files of their own under the same names.
+    let sets = named(&["eps", "annex-x"])?;
+    let read = programs::read_sets(&sets, None)?;
+    let library = library(&["eps", "annex-x"])?;
+    let templates =
+        programs::fetch_templates(&read, &client("http://127.0.0.1:9/")?, Some(&library)).await?;
+    let compiled = programs::compile_sets(&read, &templates)?;
+    let every = || compiled.loaded().iter().map(programs::Loaded::program);
+    let gives_way: BTreeSet<&str> = every()
+        .filter(|part| every().any(|whole| whole.creates_every(part)))
+        .map(|part| part.context().as_str())
+        .collect();
+    for held in ["laboratory_observation", "specimen"] {
+        let context = format!("ferrobridge_ehds_{held}.context");
+        assert!(
+            gives_way.contains(context.as_str()),
+            "{context} of a report"
+        );
+    }
+    for apart in ["allergy_intolerance", "medication_use"] {
+        let context = format!("ferrobridge_ehds_{apart}.context");
+        assert!(every().any(|program| program.context().as_str() == context));
+        assert!(
+            !gives_way.contains(context.as_str()),
+            "{context} beside `eps`"
+        );
+    }
+    Ok(())
+}

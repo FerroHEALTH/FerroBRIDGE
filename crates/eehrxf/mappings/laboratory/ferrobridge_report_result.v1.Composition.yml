@@ -116,6 +116,41 @@ mappings:
           operator: "one of"
           criteria: "entered-in-error"
 
+      # NOTE: R4 diagnostic-report-status puts `corrected` and `appended` under `amended` and
+      # `preliminary` under `partial`, and composition-status has the wider code of each alone. It has
+      # none for `registered`, `cancelled` and `unknown`: such a report is refused, and never sent as
+      # a document that says something else.
+      - name: "corrected"
+        unidirectional: "openehr->fhir"
+        fhir:
+          - path: "status"
+            value: "amended"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "corrected"
+      - name: "appended"
+        unidirectional: "openehr->fhir"
+        fhir:
+          - path: "status"
+            value: "amended"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "appended"
+      - name: "partial"
+        unidirectional: "openehr->fhir"
+        fhir:
+          - path: "status"
+            value: "preliminary"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "partial"
+
   # KDS_Laborbericht requires the report identifier (other_context at0002,
   # occurrences 1..1), which the document's business identifier carries.
   - name: "identifier"

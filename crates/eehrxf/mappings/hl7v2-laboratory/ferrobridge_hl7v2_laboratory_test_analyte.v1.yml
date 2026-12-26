@@ -815,6 +815,38 @@ mappings:
           operator: "one of"
           criteria: "entered-in-error"
 
+  # NOTE: R4 diagnostic-report-status: `entered-in-error` is a report "withdrawn following a previous
+  # final release" and `cancelled` one that is "unavailable", so no result of it is read as valid.
+  # This row stands after `status` and writes over it; a result that is itself in error stays so.
+  - name: "statusOfReport"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource"
+    openehrCondition:
+      targetRoot: "$archetype/items[at0005]"
+      targetAttribute: "defining_code/code_string"
+      operator: "not of"
+      criteria: "at0022"
+    manual:
+      - name: "cancelledReport"
+        fhir:
+          - path: "status"
+            value: "cancelled"
+        openehrCondition:
+          targetRoot: "$archetype/../items[at0073]"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "at0074"
+      - name: "reportInError"
+        fhir:
+          - path: "status"
+            value: "entered-in-error"
+        openehrCondition:
+          targetRoot: "$archetype/../items[at0073]"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "at0116"
+
   # R4 observation-status `unknown` says no status applies, and the archetype has no at-code for it;
   # it takes "Other local codes/terms" as a text, so the code stands there as sent.
   - name: "statusUnknown"

@@ -30,6 +30,13 @@ published crate runs the files those tests prove.
 `LABORATORY` compiles the report context. The composition context maps the
 same template, so a mapping compiles it on its own.
 
+The status of a report has more codes than that of a document (R4 `composition-status`), so a
+`Composition` that goes out has the wider code: `corrected` and `appended` are `amended`, and
+`partial` is `preliminary`. The `DiagnosticReport` beside it keeps the code of the report. A
+report that is `registered`, `cancelled` or `unknown` is refused: a document has no status for
+one that has no result yet, for one that will never have any, or for one whose status nobody
+knows, and each other code would say something that is not so.
+
 ## The template
 
 The project maps over `ferrobridge_laborbericht.v1.0.0`, which the crate

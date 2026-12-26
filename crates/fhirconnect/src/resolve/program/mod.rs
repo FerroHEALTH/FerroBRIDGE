@@ -23,6 +23,7 @@ pub mod root;
 pub mod target;
 
 use core::fmt;
+use std::path::Path;
 
 use openehr_mapping_core::diagnostic::Diagnostic;
 use openehr_mapping_core::header::archetype::ArchetypeId;
@@ -334,20 +335,34 @@ impl Program {
     /// composition of their template maps to.
     ///
     /// It does when at each root of `other` one of its `reference` mappings
-    /// slots that node into the resource type of `other`, and nothing on the way
-    /// there asks a condition of the record. FHIRconnect v1.0.0 is silent on two
+    /// slots that node into the resource type of `other` by a model mapping
+    /// of the same file `other` maps it by, and nothing on the way there asks a
+    /// condition of the record. A mapping of another set says something else, even
+    /// under the same name. FHIRconnect v1.0.0 is silent on two
     /// contexts over one template: our own design.
     #[must_use]
     pub fn creates_every(&self, other: &Self) -> bool {
+        let shared = |model: &MappingName| {
+            let mine = self.file_of(model);
+            mine.is_some() && mine == other.file_of(model)
+        };
         self.template.id() == other.template.id()
             && other.roots().all(|held| {
                 held.node().is_some_and(|node| {
                     self.roots().any(|root| {
                         unconditional(root.preprocessors())
-                            && creates(root.mappings(), &other.resource, node)
+                            && creates(root.mappings(), (&other.resource, node), &shared)
                     })
                 })
             })
+    }
+
+    /// Returns the file the program compiled the model mapping `name` from.
+    fn file_of(&self, name: &MappingName) -> Option<&Path> {
+        self.models
+            .iter()
+            .find(|model| model.name() == name)?
+            .file()
     }
 
     /// Returns the mapping method of this dotted name, at any depth.
@@ -375,8 +390,12 @@ fn always_goes_out(mapping: &Mapping) -> bool {
 }
 
 /// Whether one of `mappings`, or a mapping under one, always creates a
-/// `resource` of the template node `node`.
-fn creates(mappings: &[Mapping], resource: &ResourceType, node: &FlatId) -> bool {
+/// `resource` of the template node `node` by a model mapping that is `shared`.
+fn creates(
+    mappings: &[Mapping],
+    (resource, node): (&ResourceType, &FlatId),
+    shared: &dyn Fn(&MappingName) -> bool,
+) -> bool {
     mappings
         .iter()
         .filter(|mapping| always_goes_out(mapping))
@@ -386,8 +405,8 @@ fn creates(mappings: &[Mapping], resource: &ResourceType, node: &FlatId) -> bool
                     resource: created,
                     mappings,
                 } => {
-                    (created == resource && mappings.iter().any(|held| slots(held, node)))
-                        || creates(mappings, resource, node)
+                    (created == resource && mappings.iter().any(|held| slots(held, node, shared)))
+                        || creates(mappings, (resource, node), shared)
                 }
                 Method::Slot {
                     preprocessors,
@@ -398,24 +417,25 @@ fn creates(mappings: &[Mapping], resource: &ResourceType, node: &FlatId) -> bool
                     preprocessors,
                     mappings,
                     ..
-                } => unconditional(preprocessors) && creates(mappings, resource, node),
+                } => unconditional(preprocessors) && creates(mappings, (resource, node), shared),
                 Method::Value
                 | Method::Link { .. }
                 | Method::Programmed { .. }
                 | Method::Participation { .. } => false,
             };
-            inner || creates(mapping.followed_by(), resource, node)
+            inner || creates(mapping.followed_by(), (resource, node), shared)
         })
 }
 
 /// Whether `mapping` always hands the template node `node` over to a model
-/// mapping.
-fn slots(mapping: &Mapping, node: &FlatId) -> bool {
+/// mapping that is `shared`.
+fn slots(mapping: &Mapping, node: &FlatId, shared: &dyn Fn(&MappingName) -> bool) -> bool {
     always_goes_out(mapping)
         && matches!(
             mapping.method(),
-            Method::Slot { preprocessors, .. } | Method::SlotContext { preprocessors, .. }
-                if unconditional(preprocessors)
+            Method::Slot { model, preprocessors, .. }
+            | Method::SlotContext { model, preprocessors, .. }
+                if unconditional(preprocessors) && shared(model)
         )
         && mapping
             .openehr()
