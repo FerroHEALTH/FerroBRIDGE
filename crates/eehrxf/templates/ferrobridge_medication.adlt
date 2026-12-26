@@ -32,8 +32,8 @@ description
 definition
     COMPOSITION[at0000.1] matches {
         content matches {
-            use_archetype INSTRUCTION[at0000.2, openEHR-EHR-INSTRUCTION.medication_order-ferrobridge.v1]
-            use_archetype ACTION[at0000.3, openEHR-EHR-ACTION.medication-ferrobridge.v1]
+            use_archetype INSTRUCTION[at0000.2, openEHR-EHR-INSTRUCTION.medication_order-ferrobridge.v1] occurrences matches {0..1}
+            use_archetype ACTION[at0000.3, openEHR-EHR-ACTION.medication-ferrobridge.v1] occurrences matches {0..1}
         }
     }
 
@@ -80,12 +80,12 @@ description
 definition
     INSTRUCTION[at0000.1] matches {
         /activities[at0001]/description[at0002]/items matches {
-            use_archetype CLUSTER[at0143.1, openEHR-EHR-CLUSTER.medication.v2]
-            use_archetype CLUSTER[at0177.1, openEHR-EHR-CLUSTER.therapeutic_direction-ferrobridge.v1]
-            use_archetype CLUSTER[at0069.1, openEHR-EHR-CLUSTER.medication_authorisation.v0.0.1-alpha]
+            use_archetype CLUSTER[at0143.1, openEHR-EHR-CLUSTER.medication.v2] occurrences matches {0..1}
+            use_archetype CLUSTER[at0177.1, openEHR-EHR-CLUSTER.therapeutic_direction-ferrobridge.v1] occurrences matches {0..1}
+            use_archetype CLUSTER[at0069.1, openEHR-EHR-CLUSTER.medication_authorisation.v0.0.1-alpha] occurrences matches {0..1}
         }
         /activities[at0001]/description[at0002]/items[at0129]/items matches {
-            use_archetype CLUSTER[at0065.1, openEHR-EHR-CLUSTER.medication_supply_amount.v0.0.1-alpha]
+            use_archetype CLUSTER[at0065.1, openEHR-EHR-CLUSTER.medication_supply_amount.v0.0.1-alpha] occurrences matches {0..1}
         }
     }
 
@@ -140,7 +140,7 @@ description
 definition
     CLUSTER[at0000.1] matches {
         /items matches {
-            use_archetype CLUSTER[at0176.1, openEHR-EHR-CLUSTER.dosage-ferrobridge.v1]
+            use_archetype CLUSTER[at0176.1, openEHR-EHR-CLUSTER.dosage-ferrobridge.v1] occurrences matches {0..1}
         }
     }
 
@@ -183,7 +183,7 @@ description
 definition
     CLUSTER[at0000.1] matches {
         /items matches {
-            use_archetype CLUSTER[at0037.1, openEHR-EHR-CLUSTER.timing_daily.v1]
+            use_archetype CLUSTER[at0037.1, openEHR-EHR-CLUSTER.timing_daily.v1] occurrences matches {0..1}
         }
     }
 
@@ -226,7 +226,7 @@ description
 definition
     ACTION[at0000.1] matches {
         /description[at0017]/items matches {
-            use_archetype CLUSTER[at0104.1, openEHR-EHR-CLUSTER.medication.v2]
+            use_archetype CLUSTER[at0104.1, openEHR-EHR-CLUSTER.medication.v2] occurrences matches {0..1}
         }
     }
 
