@@ -338,9 +338,10 @@ async fn an_update_of_the_diagnosis_keeps_the_medicines_the_allergy_and_the_auth
 }
 
 #[tokio::test]
-async fn an_update_that_changes_the_time_all_entries_share_is_refused() -> Result<(), Box<dyn Error>>
-{
-    // The shipped mapping writes `dateAsserted` to `COMPOSITION.context.start_time`.
+async fn the_date_of_one_medicine_changes_and_the_time_all_entries_share_stands()
+-> Result<(), Box<dyn Error>> {
+    // `dateAsserted` is a date of the one medicine (#3338); `shared.rs` holds the refusal of a
+    // date that is the start of the composition.
     if !containers::e2e_enabled() {
         return Ok(());
     }
@@ -364,19 +365,16 @@ async fn an_update_that_changes_the_time_all_entries_share_is_refused() -> Resul
             sent.as_object_mut().map(|sent| sent.remove("dateAsserted"));
         }
         let (status, body) = send(&facade, "PUT", &path, &sent).await?;
-        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+        assert_eq!(StatusCode::OK, status, "{asserted:?}: {body}");
+        assert_eq!(asserted, body["dateAsserted"].as_str(), "{body}");
+        let stands = composition(&address).await?;
+        for member in ["context", "composer"] {
+            assert_eq!(stood[member], stands[member], "{member} stands as it stood");
+        }
         assert_eq!(
-            Some("not-supported"),
-            body["issue"][0]["code"].as_str(),
-            "{body}"
+            stood["content"][1]["items"][1], stands["content"][1]["items"][1],
+            "the other medicine keeps its own date"
         );
-        assert!(
-            body["issue"][0]["diagnostics"]
-                .as_str()
-                .is_some_and(|said| said.contains("MedicationStatement.dateAsserted")),
-            "{body}"
-        );
-        assert_eq!(stood, composition(&address).await?, "nothing is written");
     }
     Ok(())
 }
@@ -471,8 +469,6 @@ async fn each_of_two_medicines_is_updated_where_it_stands() -> Result<(), Box<dy
         let dosage = format!("Changed at place {place}");
         sent["id"] = serde_json::json!(id);
         sent["dosage"][0]["text"] = serde_json::json!(dosage);
-        // The composition's start is the date of each medicine in it, so it goes back as given.
-        sent["dateAsserted"] = medicine["dateAsserted"].clone();
         let path = format!("/MedicationStatement/{id}");
         let (status, body) = send(&facade, "PUT", &path, &sent).await?;
         assert_eq!(StatusCode::OK, status, "{body}");
