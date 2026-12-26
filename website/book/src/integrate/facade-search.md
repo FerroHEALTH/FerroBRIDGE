@@ -134,7 +134,7 @@ key that is unique per composition.
 
 | Parameter | What it does |
 |---|---|
-| a declared `token` | `[code]`, `[system]\|[code]`, `\|[code]` and `[system]\|`; a code matches under the system URI, as the facade stores it, under the name openEHR gives SNOMED CT, LOINC and ICD-10 (`SNOMED-CT`, `LOINC`, `ICD10`), and under the terminology id `systems` gives for that URI. State any other name your record uses under `systems`: a search does not ask the terminology server for it. A coding a plain text keeps in its `mappings` matches as well as a `defining_code`, its code and its system on one mapping |
+| a declared `token` | `[code]`, `[system]\|[code]`, `\|[code]` and `[system]\|`; a code matches under the system URI, as the facade stores it, under the name openEHR gives SNOMED CT, LOINC and ICD-10 (`SNOMED-CT`, `LOINC`, `ICD10`), under the terminology id `systems` gives for that URI, and under each name the terminology server registers for it (`NamingSystem`). See [what a search asks](#a-code-system-searched-by-its-address). A coding a plain text keeps in its `mappings` matches as well as a `defining_code`, its code and its system on one mapping |
 | a declared `string` | starts-with by default, `:contains` and `:exact` |
 | a declared `date` | the range of the value's precision, with the prefixes `eq`, `ne`, `gt`, `lt`, `ge`, `le`, `sa` and `eb` |
 | `patient`, `subject` (as declared) | `[id]`, `Patient/[id]`, an absolute URL on this server, or the `:Patient` modifier, resolved to the EHR through the identity map and, on a miss, the CDR |
@@ -177,6 +177,21 @@ this server does not support. A modifier on the chain is a `400`, and a
 `subject:Group.identifier` names a target that is never an EHR subject, so it
 matches nothing. The `CapabilityStatement` states the chain in the
 `documentation` of each subject parameter, and only while it is on.
+
+### A code system searched by its address
+
+A read gives a code the
+[address of its code system](fhir-facade.md#a-code-system-the-record-names), and
+a search with that address finds the code under the name the record keeps.
+
+| The terminology server | The search |
+|---|---|
+| registers names for the address | looks for each of them too, kept as `[terminology.cache]` says. A name it registers for several addresses is left out, because a read leaves it as recorded |
+| keeps no registry (`404`) | looks for the address, openEHR's name and the one under `systems` |
+| does not answer | is a `502`, so it never leaves a record out without a word |
+| is not configured | looks for the address, openEHR's name and the one under `systems`. When that is the address alone, the answer says so in an `OperationOutcome` entry |
+
+No specification governs this: our own design.
 
 ### The searchset
 
