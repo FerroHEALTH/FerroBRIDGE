@@ -134,6 +134,7 @@ fn the_library_registers_each_function_with_its_ports() {
             "ehrStatusAddExternalREF",
             "joinedConcepts",
             "joinedTexts",
+            "oneIncludedStructure",
             "rangeToText",
             "ratio_to_dosage",
             "ratio_to_dosage_action",

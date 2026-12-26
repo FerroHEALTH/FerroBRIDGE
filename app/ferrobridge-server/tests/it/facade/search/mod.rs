@@ -87,7 +87,7 @@ pub(super) fn row(version: &str, composition: &serde_json::Value) -> serde_json:
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn node_row(
+pub(super) fn node_row(
     version: &str,
     composition: &serde_json::Value,
     node: &serde_json::Value,
@@ -103,7 +103,7 @@ const DIAGNOSIS: &str = "openEHR-EHR-EVALUATION.problem_diagnosis.v1";
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn diagnosis(composition: &serde_json::Value) -> serde_json::Value {
+pub(super) fn diagnosis(composition: &serde_json::Value) -> serde_json::Value {
     composition["content"]
         .as_array()
         .and_then(|content| {
@@ -273,7 +273,7 @@ fn counts(sent: &[serde_json::Value]) -> Vec<&str> {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn queries(harness: &Harness) -> Vec<serde_json::Value> {
+pub(super) async fn queries(harness: &Harness) -> Vec<serde_json::Value> {
     harness
         .cdr
         .received_requests()
@@ -306,7 +306,7 @@ async fn get(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn bound(body: &serde_json::Value) -> Vec<String> {
+pub(super) fn bound(body: &serde_json::Value) -> Vec<String> {
     body["query_parameters"]
         .as_object()
         .map_or_default(|parameters| {
