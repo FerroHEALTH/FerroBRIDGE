@@ -39,7 +39,7 @@ const SITE: &str = "openEHR-EHR-CLUSTER.anatomical_location.v1";
 const SITE_RELEASE: &str = "openEHR-EHR-CLUSTER.anatomical_location.v1.5.1";
 
 /// An element at `node` named `name` holding `value`.
-fn element(node: &str, name: &str, value: &Value) -> Value {
+pub(super) fn element(node: &str, name: &str, value: &Value) -> Value {
     json!({
         "_type": "ELEMENT", "name": { "_type": "DV_TEXT", "value": name },
         "archetype_node_id": node, "value": value
