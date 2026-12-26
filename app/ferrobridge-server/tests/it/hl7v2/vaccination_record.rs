@@ -280,10 +280,16 @@ async fn a_vaccination_is_stored_with_the_place_it_was_given_at() -> Result<(), 
     ])
     .await?;
     let place = element(&composition, "openEHR-EHR-CLUSTER.organisation.v1")?;
-    assert_eq!(
-        "Synthetic clinic, Ward 3",
-        text(place, "at0001", "/value/value")?
-    );
+    // The address in the place names its first line by the same code, so the name is read among the
+    // place's own items.
+    let names: Vec<Option<&str>> = place["items"]
+        .as_array()
+        .ok_or("the place has items")?
+        .iter()
+        .filter(|item| item["archetype_node_id"] == "at0001")
+        .map(|item| item["value"]["value"].as_str())
+        .collect();
+    assert_eq!(vec![Some("Synthetic clinic, Ward 3")], names, "{place}");
     let address = element(place, "openEHR-EHR-CLUSTER.address.v1")?;
     for (node, wanted) in [
         ("at0001", "1 Test Street"),

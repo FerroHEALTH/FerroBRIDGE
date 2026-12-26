@@ -328,27 +328,42 @@ mappings:
     reference:
       resourceType: "Location"
       mappings:
-        - name: "name"
+        # The place and its address each repeat, so one mapping holds each and all it says stands in one.
+        - name: "organisation"
           with:
-            fhir: "$fhirRoot.name"
-            openehr: "$archetype/protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[at0001]"
-        - name: "street"
-          with:
-            fhir: "$fhirRoot.address.line"
-            openehr: "$archetype/protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0001]"
-        - name: "city"
-          with:
-            fhir: "$fhirRoot.address.city"
-            openehr: "$archetype/protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0002]"
-        - name: "state"
-          with:
-            fhir: "$fhirRoot.address.state"
-            openehr: "$archetype/protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0004]"
-        - name: "postalCode"
-          with:
-            fhir: "$fhirRoot.address.postalCode"
-            openehr: "$archetype/protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0005]"
-        - name: "country"
-          with:
-            fhir: "$fhirRoot.address.country"
-            openehr: "$archetype/protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0006]"
+            fhir: "$fhirRoot"
+            openehr: "$archetype/protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]"
+            type: "NONE"
+          followedBy:
+            mappings:
+              - name: "name"
+                with:
+                  fhir: "name"
+                  openehr: "items[at0001]"
+              - name: "address"
+                with:
+                  fhir: "address"
+                  openehr: "items[openEHR-EHR-CLUSTER.address.v1]"
+                  type: "NONE"
+                followedBy:
+                  mappings:
+                    - name: "street"
+                      with:
+                        fhir: "line"
+                        openehr: "items[at0001]"
+                    - name: "city"
+                      with:
+                        fhir: "city"
+                        openehr: "items[at0002]"
+                    - name: "state"
+                      with:
+                        fhir: "state"
+                        openehr: "items[at0004]"
+                    - name: "postalCode"
+                      with:
+                        fhir: "postalCode"
+                        openehr: "items[at0005]"
+                    - name: "country"
+                      with:
+                        fhir: "country"
+                        openehr: "items[at0006]"
