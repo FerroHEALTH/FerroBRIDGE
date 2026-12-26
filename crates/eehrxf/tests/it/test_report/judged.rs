@@ -235,6 +235,18 @@ fn received_as(
     Ok(mapping(context)?.to_openehr(&document, &receive_settings())?)
 }
 
+/// The composition `canonical` as a CDR answers it once committed: the commit
+/// gives it its `uid` (openEHR RM common, `VERSIONED_OBJECT`), which a report
+/// is identified by.
+fn committed(canonical: &str) -> Result<String, Box<dyn Error>> {
+    let mut composition: Value = serde_json::from_str(canonical)?;
+    composition["uid"] = serde_json::json!({
+        "_type": "OBJECT_VERSION_ID",
+        "value": "5b0c3f7e-0000-4000-8000-00000000f102::ferrobridge.example::1"
+    });
+    Ok(composition.to_string())
+}
+
 #[test]
 fn a_received_unverified_report_is_never_sent_on_as_final() -> Result<(), Box<dyn Error>> {
     let ecg: &[&str] = &["status", "conclusion", "conclusionCode"];
@@ -267,7 +279,7 @@ fn a_received_unverified_report_is_never_sent_on_as_final() -> Result<(), Box<dy
             }
             let again = document_of(
                 context,
-                kept.composition(),
+                &committed(kept.composition())?,
                 "urn:uuid:5b0c3f7e-0000-4000-8000-00000000f011",
             )?;
             let report = only(&again, "DiagnosticReport")?;
@@ -300,7 +312,7 @@ fn a_final_report_and_a_device_interpretation_come_back_as_sent() -> Result<(), 
     assert!(kept.not_carried().is_empty(), "{:?}", kept.not_carried());
     let again = document_of(
         ECG_CONTEXT,
-        kept.composition(),
+        &committed(kept.composition())?,
         "urn:uuid:5b0c3f7e-0000-4000-8000-00000000f012",
     )?;
     let report = only(&again, "DiagnosticReport")?;
