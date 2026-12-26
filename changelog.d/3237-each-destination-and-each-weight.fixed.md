@@ -1,0 +1,5 @@
+- **A journey, an obstetric history and a weight no longer show one part as the whole** (set `annex-x`).
+  - Each destination of a journey is an `Observation` of its own. Only the last country went out. A destination with dates of its own has those, any other has the dates of the journey. Each weighing of one entry is an `Observation` of its own too.
+  - The narrative (`text`) names what the entry holds and the resource does not show, such as miscarriages and caesarean sections beside the live births, the weight at birth, the state of dress or the city of a destination. It gives no value of it.
+  - An obstetric history without a number of live births says so in `dataAbsentReason`, where it was an `Observation` with no value.
+  - An update of one destination or one weighing is refused when its entry holds more than one, since it would take the others out of the record.

@@ -20,6 +20,16 @@ spec:
   fhirConfig:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/Observation
 
+# Each weighing is an Observation of its own, since R4 holds one value in each.
+preprocessor:
+  hierarchy:
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/data[at0002]/events[at0003]"
+    split:
+      fhir:
+        create: "resource"
+
 mappings:
   - name: "status"
     unidirectional: "openEHR->fhir"
@@ -56,6 +66,25 @@ mappings:
             value: "29463-7"
           - path: "code.coding.display"
             value: "Body weight"
+
+  # NOTE: FHIR R4 observation.html, `dataAbsentReason`: an entry that holds the weight at birth alone
+  # has no value here.
+  - name: "valueUnknown"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.dataAbsentReason"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0002]/events[at0003]/data[at0001]/items[at0004]"
+      operator: "empty"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "coding.system"
+            value: "http://terminology.hl7.org/CodeSystem/data-absent-reason"
+          - path: "coding.code"
+            value: "unknown"
 
   # The event repeats (0..*), so one mapping holds it and its elements run
   # below it.
