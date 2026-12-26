@@ -754,6 +754,18 @@ async fn every_set_for_messages_is_claimed_by_the_profile_its_context_reads()
     let compiled = programs::compile_sets(&read, &templates)?;
     let claimed = shipped::messages::profiles(&compiled);
     assert_eq!(sets.len(), claimed.len(), "{claimed:?}");
-    assert_eq!(compiled.len(), claimed.len(), "one context for each set");
+    assert_eq!(
+        BTreeSet::from(["ferrobridge_hl7v2_laboratory_result.context"]),
+        compiled
+            .loaded()
+            .iter()
+            .map(programs::Loaded::program)
+            .filter(|program| !claimed
+                .values()
+                .any(|url| url == program.profile().url().as_str()))
+            .map(|program| program.context().as_str())
+            .collect::<BTreeSet<_>>(),
+        "one context for each set, and the one that reads a single result"
+    );
     Ok(())
 }

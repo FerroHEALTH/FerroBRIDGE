@@ -98,11 +98,21 @@ A report goes out as the `DiagnosticReport` it came in as, and each result as an
 `Observation` with its value, its status, the category `laboratory` and, as
 `effectiveDateTime`, the time of the order (OBR-7). So a client can use one result without
 its report. A time of its own that a result has (OBX-14) is not kept yet
-([#3272](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3272)). The search is on the report, and `_include` brings its results:
+([#3272](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3272)). A search finds the
+results themselves, by `patient`, `category`, `code` and `date`, and a search on the report
+brings its results with `_include`:
 
 ```http
+GET [base]/Observation?patient=Patient/[id]&category=laboratory
 GET [base]/DiagnosticReport?patient=Patient/[id]&_include=DiagnosticReport:result
 ```
+
+The two give one result under two ids, so a client that uses both must not count it twice:
+`meta.source` names the same version of the record. A result found by the first search claims
+the profile `hl7v2-laboratory-result`. The outbound lane sends both as well.
+
+`$tofhir` runs one context for a template and this one has two, so it refuses a composition of
+it as ambiguous. The facade reads it.
 
 A titre goes out as `valueRatio`, with its bound on the numerator. A result with
 several answers has a `component` for each. The range is one `referenceRange` with the

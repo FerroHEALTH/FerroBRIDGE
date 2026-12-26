@@ -11,15 +11,31 @@ use super::{File, Project};
 /// CKM archetypes, which ships beside the crate as
 /// `templates/hl7v2-laboratory/ferrobridge_laboratory_report.opt` under the
 /// archetypes' licence. The profile it reads is FerroBRIDGE's own name for the report
-/// its HL7 v2 face builds. No specification governs the project: our own design.
+/// its HL7 v2 face builds. A second context reads each result of a report as an
+/// `Observation` of its own, so a search finds it. Both map the one template, so a caller
+/// that reads compositions narrows the project to one ([`Project::with_context`]). No
+/// specification governs the project: our own design.
 pub const LABORATORY: Project = Project {
     directory: "hl7v2-laboratory",
-    contexts: &["ferrobridge_hl7v2_laboratory.context"],
-    searches: &[shipped!(
-        "hl7v2-laboratory",
-        "ferrobridge_hl7v2_laboratory.search.yml"
-    )],
+    contexts: &[
+        "ferrobridge_hl7v2_laboratory.context",
+        "ferrobridge_hl7v2_laboratory_result.context",
+    ],
+    searches: &[
+        shipped!(
+            "hl7v2-laboratory",
+            "ferrobridge_hl7v2_laboratory.search.yml"
+        ),
+        shipped!(
+            "hl7v2-laboratory",
+            "ferrobridge_hl7v2_laboratory_result.search.yml"
+        ),
+    ],
     files: &[
+        shipped!(
+            "hl7v2-laboratory",
+            "ferrobridge_hl7v2_laboratory_result.context.yml"
+        ),
         shipped!(
             "hl7v2-laboratory",
             "ferrobridge_hl7v2_laboratory.context.yml"
