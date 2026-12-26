@@ -9,12 +9,11 @@ use ferrobridge_hl7v2::decode::{self, Charset};
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::Message;
 use ferrobridge_server::hl7v2::visit::moments::time_items;
-use ferrobridge_server::hl7v2::visit::places::place_items;
 use ferrobridge_server::hl7v2::visit::plan::{Plan, Refusal, after_the_end, decide};
 use ferrobridge_server::hl7v2::visit::read::{
     Edit, NoVisit, Said, Trigger, Unreadable, number, said, trigger,
 };
-use ferrobridge_server::identity::placed::{Digest, Issuer};
+use ferrobridge_server::identity::placed::Issuer;
 use ferrobridge_server::identity::visit::{Holds, Standing, TimeSource, VisitField, VisitRecord};
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use std::error::Error;
@@ -24,11 +23,11 @@ const SENDER: (&str, &str) = ("ADMIT", "NORTHHOSP");
 
 /// The fields of one ADT message a case sets.
 #[derive(Debug, Clone, Copy, Default)]
-struct Adt<'a> {
+pub(super) struct Adt<'a> {
     /// EVN-2, when the event was recorded.
     recorded: &'a str,
     /// EVN-6, when it occurred.
-    occurred: &'a str,
+    pub(super) occurred: &'a str,
     /// PV1-2, the patient class.
     class: &'a str,
     /// PV1-3, the place.
@@ -70,7 +69,7 @@ impl Adt<'_> {
     }
 
     /// Returns what the message of trigger `event` states.
-    fn said(self, event: &str) -> Result<Said, Box<dyn Error>> {
+    pub(super) fn said(self, event: &str) -> Result<Said, Box<dyn Error>> {
         let message = self.message(event)?;
         let trigger = trigger(&message).ok_or("a visit trigger")?;
         Ok(said(&message, trigger, &Zones::of(&message, None))?)
@@ -78,7 +77,7 @@ impl Adt<'_> {
 }
 
 /// Returns a message recorded at `hour` on one day, its place `ward`.
-fn at<'a>(recorded: &'a str, ward: &'a str) -> Adt<'a> {
+pub(super) fn at<'a>(recorded: &'a str, ward: &'a str) -> Adt<'a> {
     Adt {
         recorded,
         place: ward,
@@ -89,14 +88,14 @@ fn at<'a>(recorded: &'a str, ward: &'a str) -> Adt<'a> {
 }
 
 /// The hours the cases record their events at.
-const NINE: &str = "20260301090000+0000";
-const TEN: &str = "20260301100000+0000";
-const ELEVEN: &str = "20260301110000+0000";
-const NOON: &str = "20260301120000+0000";
+pub(super) const NINE: &str = "20260301090000+0000";
+pub(super) const TEN: &str = "20260301100000+0000";
+pub(super) const ELEVEN: &str = "20260301110000+0000";
+pub(super) const NOON: &str = "20260301120000+0000";
 
 /// Runs `messages` in order from a visit nobody knows, and returns the record
 /// that stands with the plan of the last one.
-fn run(messages: &[Said]) -> Result<(Option<VisitRecord>, Plan), Box<dyn Error>> {
+pub(super) fn run(messages: &[Said]) -> Result<(Option<VisitRecord>, Plan), Box<dyn Error>> {
     let mut record = None;
     let mut last = Plan::Superseded;
     for said in messages {
@@ -327,127 +326,6 @@ fn an_older_transfer_that_arrives_late_moves_nobody() -> Result<(), Box<dyn Erro
     let (_, plan) = run(&messages)?;
     // It is remembered, since a later cancel can take it or the newer one back.
     assert!(matches!(plan, Plan::Remember { .. }), "got {plan:?}");
-    Ok(())
-}
-
-/// Returns a transfer to `ward` that happened at `occurred`, or its cancel.
-fn moved(
-    event: &str,
-    (occurred, recorded): (&str, &str),
-    ward: &str,
-) -> Result<Said, Box<dyn Error>> {
-    let mut said = Adt {
-        occurred,
-        ..at(recorded, ward)
-    }
-    .said(event)?;
-    said.ward = (!ward.is_empty()).then(|| Digest::of(ward.as_bytes()));
-    Ok(said)
-}
-
-/// Returns the ward the patient is at after `messages`, and since when.
-fn stands(messages: &[Said]) -> Result<(Option<Digest>, Vec<String>), Box<dyn Error>> {
-    let (record, _) = run(messages)?;
-    let record = record.ok_or("the visit is known")?;
-    let ward = record.places.standing().and_then(|one| one.ward.clone());
-    let items = place_items(&record, None);
-    Ok((ward, items.into_iter().map(|item| item.id).collect()))
-}
-
-/// Returns what [`stands`] says of a patient at `ward` since `hour`, read from
-/// `field`.
-fn there(ward: &str, hour: &str, field: &str) -> (Option<Digest>, Vec<String>) {
-    let since = format!("2026-03-01T{hour}:00:00+00:00");
-    (
-        Some(Digest::of(ward.as_bytes())),
-        vec![since, field.to_owned()],
-    )
-}
-
-const ONE: &str = "20260301130000+0000";
-const THREE: &str = "20260301150000+0000";
-const FOUR: &str = "20260301160000+0000";
-
-#[test]
-fn a_transfer_entered_late_moves_nobody_back() -> Result<(), Box<dyn Error>> {
-    let admitted = moved("A01", ("", NINE), "W1")?;
-    let to_three = moved("A02", (NOON, ONE), "W3")?;
-    let late = moved("A02", (TEN, THREE), "W2")?;
-    for order in [
-        [admitted.clone(), to_three.clone(), late.clone()],
-        [admitted, late, to_three],
-    ] {
-        assert_eq!(there("W3", "12", "EVN-6"), stands(&order)?);
-    }
-    Ok(())
-}
-
-#[test]
-fn a_cancelled_transfer_puts_the_patient_back_with_the_time_they_came_there()
--> Result<(), Box<dyn Error>> {
-    let messages = [
-        moved("A01", ("", NINE), "W1")?,
-        moved("A02", (TEN, TEN), "W2")?,
-        moved("A02", (NOON, NOON), "W3")?,
-        moved("A12", ("", ONE), "W2")?,
-    ];
-    assert_eq!(there("W2", "10", "EVN-6"), stands(&messages)?);
-    // The right transfer is entered after the cancel, with the time it took place.
-    let mut corrected = messages.to_vec();
-    corrected.push(moved("A02", (NOON, THREE), "W4")?);
-    assert_eq!(there("W4", "12", "EVN-6"), stands(&corrected)?);
-    Ok(())
-}
-
-#[test]
-fn a_cancel_of_the_late_transfer_leaves_the_patient_where_they_are() -> Result<(), Box<dyn Error>> {
-    let messages = [
-        moved("A01", ("", NINE), "W1")?,
-        moved("A02", (NOON, ONE), "W3")?,
-        moved("A02", (TEN, THREE), "W2")?,
-        moved("A12", ("", FOUR), "W1")?,
-    ];
-    assert_eq!(there("W3", "12", "EVN-6"), stands(&messages)?);
-    Ok(())
-}
-
-#[test]
-fn a_transfer_that_arrives_after_its_cancel_moves_nobody() -> Result<(), Box<dyn Error>> {
-    let messages = [
-        moved("A01", ("", NINE), "W1")?,
-        moved("A12", ("", ONE), "W1")?,
-        moved("A02", (NOON, NOON), "W3")?,
-    ];
-    assert_eq!(there("W1", "09", "EVN-2"), stands(&messages)?);
-    let mut corrected = messages.to_vec();
-    corrected.push(moved("A02", (NOON, THREE), "W4")?);
-    assert_eq!(there("W4", "12", "EVN-6"), stands(&corrected)?);
-    Ok(())
-}
-
-#[test]
-fn a_cancelled_transfer_without_a_place_is_refused() -> Result<(), Box<dyn Error>> {
-    let (record, _) = run(&[
-        moved("A01", ("", NINE), "W1")?,
-        moved("A02", ("", TEN), "W2")?,
-    ])?;
-    let cancel = moved("A12", ("", NOON), "")?;
-    assert_eq!(Err(Refusal::Unplaced), decide(record.as_ref(), &cancel));
-    Ok(())
-}
-
-#[test]
-fn a_message_that_names_the_same_place_again_moves_no_time() -> Result<(), Box<dyn Error>> {
-    let messages = [
-        moved("A01", ("", NINE), "W1")?,
-        moved("A02", ("", TEN), "W2")?,
-        moved("A08", ("", NOON), "W2")?,
-    ];
-    assert_eq!(there("W2", "10", "EVN-2"), stands(&messages)?);
-    // A place that only an update names has no time.
-    let mut updated = messages.to_vec();
-    updated.push(moved("A08", ("", ONE), "W5")?);
-    assert_eq!((Some(Digest::of(b"W5")), Vec::new()), stands(&updated)?);
     Ok(())
 }
 

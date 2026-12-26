@@ -3,18 +3,24 @@
 
 //! Where the patient of a visit is, among the places its messages named.
 //!
-//! The places are ordered by when each event happened (EVN-6, or EVN-2 without
-//! it), since a transfer can be entered long after it took place. A cancelled
-//! transfer (A12) takes back the newest one recorded before it, and the patient
+//! The places are ordered by when each admission or transfer happened (EVN-6, or
+//! EVN-2 without it), since a transfer can be entered long after it took place. A
+//! message that only names a place, such as an A08, says nothing of when the
+//! patient came there, so it stands after the last of those recorded before it. A
+//! cancelled transfer (A12) takes back the one it names by EVN-6, or else the
+//! newest one recorded before it, with the places named during it, and the patient
 //! is where they were before. The bridge keeps the times and a digest of each
 //! place, so it can tell that a message names the same one again and since when
 //! the patient is there. No specification governs these rules: our own design.
 
 use fhirconnect::engine::origin::ItemId;
+use jiff::Timestamp;
 
 use super::plan::Refusal;
 use super::read::{Edit, Said, Trigger};
-use crate::identity::visit::{Move, Places, TimeSource, VisitField, VisitRecord};
+use crate::identity::visit::{
+    Arrival, CancelledMove, Move, Places, TimeSource, VisitField, VisitRecord,
+};
 
 /// What a message does to the place of its visit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,11 +31,53 @@ pub(super) enum Moved {
     Stays,
 }
 
+impl Move {
+    /// Whether the event that brought the patient there happened at `instant`.
+    fn occurred_at(&self, instant: Timestamp) -> bool {
+        let since = self.since.as_ref();
+        self.happened == instant
+            || since.is_some_and(|since| since.text.parse::<Timestamp>().ok() == Some(instant))
+    }
+
+    /// Whether both name one place.
+    fn same_ward(&self, other: &Self) -> bool {
+        self.ward.is_some() && self.ward == other.ward
+    }
+}
+
 impl Places {
     /// Returns the move that stands: the one that happened last.
+    ///
+    /// When a later message only names the same place again, it is the admission or
+    /// the transfer that brought the patient there.
     #[must_use]
     pub fn standing(&self) -> Option<&Move> {
-        self.moves.iter().max_by_key(|one| (one.happened, one.at))
+        let last = self.last()?;
+        let base = self.base(last).filter(|base| base.same_ward(last));
+        Some(base.unwrap_or(last))
+    }
+
+    /// Returns the move that happened last.
+    fn last(&self) -> Option<&Move> {
+        self.moves.iter().max_by_key(|one| self.rank(one))
+    }
+
+    /// Returns the admission or transfer that stood when `one` was recorded; for an
+    /// admission or a transfer that is itself.
+    fn base<'a>(&'a self, one: &'a Move) -> Option<&'a Move> {
+        if one.by != Arrival::Named {
+            return Some(one);
+        }
+        self.moves
+            .iter()
+            .filter(|other| other.by != Arrival::Named && other.at <= one.at)
+            .max_by_key(|other| (other.happened, other.at))
+    }
+
+    /// Returns what orders `one` among the moves.
+    fn rank(&self, one: &Move) -> (Timestamp, Timestamp) {
+        let base = self.base(one).unwrap_or(one);
+        (base.happened, one.at)
     }
 
     /// Applies what `said` says of the place.
@@ -37,67 +85,121 @@ impl Places {
     /// # Errors
     ///
     /// Returns [`Refusal::Unplaced`] for an A12 that takes back the transfer to
-    /// the place the patient is at and does not name the one before it.
+    /// the place the patient is at, or one the bridge does not know, and does not
+    /// name the place before it.
     pub(super) fn take(&mut self, said: &Said) -> Result<Moved, Refusal> {
         let edit = said.edits.get(&VisitField::Place);
-        if said.trigger == Trigger::CancelTransfer
-            && let Some(cancelled) = self.newest_transfer(said)
-        {
-            return self.take_back(&cancelled, said);
-        }
         if said.trigger == Trigger::CancelTransfer {
+            if let Some(cancelled) = self.cancelled(said) {
+                return self.take_back(&cancelled, said);
+            }
+            if self.newest_transfer(said).is_some() && edit != Some(&Edit::Take) {
+                return Err(Refusal::Unplaced);
+            }
             // The transfer it cancels can still arrive.
-            self.cancels.push(said.at);
+            self.cancels.push(CancelledMove {
+                at: said.at,
+                of: said.cancelled_at(),
+            });
         }
         let Some(edit) = edit else {
             return Ok(Moved::Stays);
         };
-        let transfer = said.trigger == Trigger::Transfer;
-        if transfer && let Some(cancel) = self.cancels.iter().position(|at| *at > said.at) {
-            self.cancels.remove(cancel);
-            return Ok(Moved::Stays);
-        }
-        // A cancel says where the patient still is and nothing of when they came there, so a
-        // transfer that took place before it and is entered after it still moves them.
-        let happened = match self.standing() {
-            Some(standing) if said.trigger == Trigger::CancelTransfer => standing.happened,
-            _ => said.happened(),
+        let by = match said.trigger {
+            Trigger::Open => Arrival::Admitted,
+            Trigger::Transfer => Arrival::Transferred,
+            _ => Arrival::Named,
         };
         let told = Move {
             at: said.at,
-            happened,
-            since: said
-                .event
-                .clone()
-                .filter(|_| transfer || said.trigger == Trigger::Open),
-            transfer,
+            happened: said.happened(),
+            since: said.event.clone().filter(|_| by != Arrival::Named),
+            by,
             ward: said.ward.clone().filter(|_| *edit != Edit::Clear),
         };
+        let names = |cancel: &CancelledMove| {
+            cancel.at > told.at && cancel.of.is_none_or(|of| told.occurred_at(of))
+        };
+        if by == Arrival::Transferred
+            && let Some(cancel) = self.cancels.iter().position(names)
+        {
+            self.cancels.remove(cancel);
+            return Ok(Moved::Stays);
+        }
         let Some(standing) = self.standing().cloned() else {
             self.moves.push(told);
             return Ok(Moved::Taken);
         };
-        if told.ward.is_some() && told.ward == standing.ward {
+        let again = told.same_ward(&standing);
+        if again && by != Arrival::Named && standing.by != Arrival::Named {
             self.confirm(&standing, told);
             return Ok(Moved::Stays);
         }
-        let later = (told.happened, told.at) >= (standing.happened, standing.at);
-        if !self.moves.contains(&told) {
-            self.moves.push(told);
+        let before = self.moves.clone();
+        self.name(told.clone());
+        let stands = self.standing();
+        if stands == Some(&told) && !again {
+            return Ok(Moved::Taken);
         }
-        Ok(if later { Moved::Taken } else { Moved::Stays })
+        if !stands.is_some_and(|stands| *stands == standing || stands.same_ward(&standing)) {
+            // It would bring up a place the record no longer holds, so it is passed over.
+            self.moves = before;
+        }
+        Ok(Moved::Stays)
+    }
+
+    /// Adds `told`, unless it is known. Of the messages in a row that only name one
+    /// place the newest is kept.
+    fn name(&mut self, told: Move) {
+        if self.moves.contains(&told) {
+            return;
+        }
+        if told.by == Arrival::Named {
+            let next = |one: &&Move| one.at >= told.at;
+            let after = self.moves.iter().filter(next).min_by_key(|one| one.at);
+            if after.is_some_and(|one| one.by == Arrival::Named && one.same_ward(&told)) {
+                return;
+            }
+            let earlier = |one: &&Move| one.at < told.at;
+            let before = self.moves.iter().filter(earlier).max_by_key(|one| one.at);
+            let covered = before
+                .filter(|one| one.by == Arrival::Named && one.same_ward(&told))
+                .cloned();
+            self.moves.retain(|one| Some(one) != covered.as_ref());
+        }
+        self.moves.push(told);
     }
 
     /// Returns the newest transfer recorded up to `said`.
-    fn newest_transfer(&self, said: &Said) -> Option<Move> {
-        self.moves
-            .iter()
-            .filter(|one| one.transfer && one.at <= said.at)
-            .max_by_key(|one| one.at)
-            .cloned()
+    fn newest_transfer(&self, said: &Said) -> Option<&Move> {
+        self.transfers(said).max_by_key(|one| one.at)
     }
 
-    /// Notes that `told` names the place of `standing` again.
+    /// Returns the transfers recorded up to `said`.
+    fn transfers<'a>(&'a self, said: &Said) -> impl Iterator<Item = &'a Move> + use<'a> {
+        let at = said.at;
+        self.moves
+            .iter()
+            .filter(move |one| one.by == Arrival::Transferred && one.at <= at)
+    }
+
+    /// Returns the transfer the A12 `said` cancels: the one that happened when its
+    /// EVN-6 says, or without one the newest.
+    // NOTE: HL7 v2.5.1 §3.4.1.6: "On a cancellation event, this field should contain the date/time
+    // that the event being cancelled occurred."
+    fn cancelled(&self, said: &Said) -> Option<Move> {
+        match said.cancelled_at() {
+            Some(of) => self
+                .transfers(said)
+                .filter(|one| one.occurred_at(of))
+                .max_by_key(|one| one.at)
+                .cloned(),
+            None => self.newest_transfer(said).cloned(),
+        }
+    }
+
+    /// Notes that the admission or transfer `told` names the place of `standing`
+    /// again.
     fn confirm(&mut self, standing: &Move, told: Move) {
         let Some(held) = self.moves.iter_mut().find(|one| *one == standing) else {
             return;
@@ -107,19 +209,27 @@ impl Places {
                 .as_ref()
                 .is_some_and(|since| since.source == TimeSource::Occurred)
         };
-        // A message that only names the place says nothing of when the patient came there.
-        if told.transfer && (!held.transfer || occurred(&told) && told.at >= held.at) {
+        let transferred = |one: &Move| one.by == Arrival::Transferred;
+        if transferred(&told) && (!transferred(held) || occurred(&told) && told.at >= held.at) {
             held.since = told.since;
-            held.transfer = true;
+            held.by = told.by;
             held.at = told.at;
         }
         held.happened = held.happened.max(told.happened);
     }
 
-    /// Takes back `cancelled`, as `said` asks.
+    /// Takes back `cancelled`, as `said` asks, with every place a message recorded
+    /// up to `said` named while it stood.
     fn take_back(&mut self, cancelled: &Move, said: &Said) -> Result<Moved, Refusal> {
-        let stood = self.standing() == Some(cancelled);
-        self.moves.retain(|one| one != cancelled);
+        let goes = |one: &Move| {
+            one == cancelled
+                || one.by == Arrival::Named
+                    && one.at <= said.at
+                    && self.base(one) == Some(cancelled)
+        };
+        let stood = self.last().is_some_and(goes);
+        let stay = self.moves.iter().filter(|one| !goes(one)).cloned();
+        self.moves = stay.collect();
         if !stood {
             return Ok(Moved::Stays);
         }
@@ -128,28 +238,38 @@ impl Places {
         if said.edits.get(&VisitField::Place) != Some(&Edit::Take) {
             return Err(Refusal::Unplaced);
         }
-        let before = self.standing().cloned();
-        match self
-            .moves
-            .iter_mut()
-            .find(|one| Some(&**one) == before.as_ref())
+        // Another place than the one the bridge knows: since when is not known.
+        if self
+            .standing()
+            .is_none_or(|before| before.ward != said.ward)
         {
-            // Another place than the one the bridge knows: since when is not known.
-            Some(before) if before.ward != said.ward => {
-                before.since = None;
-                before.ward.clone_from(&said.ward);
-            }
-            Some(_) => {}
-            None => self.moves.push(Move {
+            self.name(Move {
                 at: said.at,
                 happened: cancelled.happened,
                 since: None,
-                transfer: false,
+                by: Arrival::Named,
                 ward: said.ward.clone(),
-            }),
+            });
         }
         Ok(Moved::Taken)
     }
+}
+
+/// Why a person should look at an A12 whose PV1-3 is not where the patient stays.
+pub const ELSEWHERE: (&str, &str) = (
+    "visit-place-differs",
+    "the message cancels a transfer, and the place it names (PV1-3) is another than the one the patient stays at: check at the sender where the patient is, and send it in an A02",
+);
+
+/// Whether the cancelled transfer `said` names another place than the one the
+/// patient of `record` is at once it is applied.
+#[must_use]
+pub fn elsewhere(record: &VisitRecord, said: &Said) -> bool {
+    let kept = record
+        .places
+        .standing()
+        .and_then(|standing| standing.ward.as_ref());
+    said.trigger == Trigger::CancelTransfer && said.ward.is_some() && said.ward.as_ref() != kept
 }
 
 /// Returns the items the `FEEDER_AUDIT` of the visit `record` names for when the

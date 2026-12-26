@@ -1,0 +1,251 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What the patient index is given of a message that leaves a field out: an
+//! omitted field "should remain unchanged" (HL7 v2.4 §2.7), and the index is
+//! updated as a whole (ITI-104). Every person and number is invented.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+
+use std::error::Error;
+use std::sync::Arc;
+
+use ferrobridge_operator_api::sources::{Kind, Write};
+use ferrobridge_server::inbound::store::{InboxStore, WorkKey};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::{Running, segments};
+
+/// The number of the patient in the domain of the sender.
+const PATIENT: &str = "synthetic-subject-0001";
+
+/// The time of the death in the messages, and as FHIR has it.
+const DIED: &str = "20260925140000+0200";
+const DIED_AT: &str = "2026-09-25T14:00:00+02:00";
+
+/// The face with an intake whose events no worker applies.
+struct Desk {
+    /// The face.
+    running: Running,
+    /// The intake.
+    inbox: InboxStore,
+    /// The state store and its secrets, held so they stay.
+    _state: Box<dyn std::any::Any + Send>,
+}
+
+/// One message about the patient, recorded at a minute after 14:00.
+#[derive(Clone, Copy)]
+struct Adt<'a> {
+    /// The trigger.
+    event: &'a str,
+    /// The minute, which is also its number.
+    minute: u8,
+    /// PID-7 and PID-8.
+    born: &'a str,
+    /// PID-29 and PID-30.
+    died: &'a str,
+}
+
+impl Desk {
+    /// Starts the face, `None` without the harness.
+    async fn open() -> Result<Option<Self>, Box<dyn Error>> {
+        let Some((postgres, store)) = crate::store::sealed_store().await? else {
+            return Ok(None);
+        };
+        let secrets = tempfile::tempdir()?;
+        let sources = Arc::new(crate::inbound::store::sources(&store, secrets.path())?);
+        let write = Write {
+            name: String::from("northlab-adt"),
+            kind: Kind::Mllp,
+            enabled: true,
+            document: json!({
+                "routes": [super::route("ADT", "NORTHLAB", Some(super::NORTHLAB_SUBJECT), &[])],
+                "patient_domains": [super::PATIENTS],
+            }),
+        };
+        crate::inbound::store::create(&sources, &write).await?;
+        let inbox = InboxStore::new(store.pool().clone()).with_seal(store.seal().cloned());
+        let lookup =
+            wiremock::ResponseTemplate::new(200).set_body_string(crate::facade::ehr_body());
+        let running = Box::pin(Running::start_wired(
+            (super::listeners(), sources, Some(inbox.clone()), None),
+            lookup,
+            None,
+            ferrobridge_testkit::fixtures::DIAGNOSE_OPT,
+        ))
+        .await?;
+        Ok(Some(Self {
+            running,
+            inbox,
+            _state: Box::new((postgres, store, secrets)),
+        }))
+    }
+
+    /// Sends `adt` and returns the answer.
+    async fn send(&self, adt: Adt<'_>) -> Result<String, Box<dyn Error>> {
+        let Adt {
+            event,
+            minute,
+            born,
+            died,
+        } = adt;
+        let structure = if event == "A03" { "ADT_A03" } else { "ADT_A01" };
+        let at = format!("2026092514{minute:02}00+0200");
+        let message = [
+            format!(
+                "MSH|^~\\&|ADT|NORTHLAB|EHR|SOUTHCLINIC|{at}||ADT^{event}^{structure}|MSG-{minute}|P|2.5.1"
+            ),
+            format!("EVN||{at}"),
+            format!(
+                "PID|1||{PATIENT}^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||{born}{}{died}",
+                "|".repeat(21)
+            ),
+            String::from("PV1|1|I"),
+        ]
+        .join("\r");
+        self.running.send(message.as_bytes()).await
+    }
+
+    /// Returns the record the newest event of the patient carries, with how many
+    /// events moved the patient.
+    async fn handed(&self) -> Result<(i64, Value), Box<dyn Error>> {
+        let (source_id, tenant, generation): (Uuid, String, i64) = sqlx::query_as(
+            "SELECT source_id, tenant, generation FROM inbound_work WHERE entity_key = $1",
+        )
+        .bind(PATIENT)
+        .fetch_one(self.inbox.pool())
+        .await?;
+        let key = WorkKey {
+            source_id,
+            tenant,
+            entity: String::from(PATIENT),
+        };
+        let body = self.inbox.body(&key, generation).await?.ok_or("a body")?;
+        Ok((generation, serde_json::from_slice(body.as_bytes())?))
+    }
+}
+
+/// An update that names everything but the death.
+const UPDATE: Adt<'static> = Adt {
+    event: "A08",
+    minute: 20,
+    born: "19800101|M",
+    died: "",
+};
+
+/// The discharge that states the death.
+fn discharge(died: &str) -> Adt<'_> {
+    Adt {
+        event: "A03",
+        minute: 10,
+        died,
+        ..UPDATE
+    }
+}
+
+#[tokio::test]
+async fn an_update_that_leaves_the_death_out_hands_it_on() -> Result<(), Box<dyn Error>> {
+    let Some(desk) = Desk::open().await? else {
+        return Ok(());
+    };
+    desk.send(discharge(&format!("{DIED}|Y"))).await?;
+    let ack = desk.send(UPDATE).await?;
+    assert_eq!(vec!["MSA|AA|MSG-20"], segments(&ack, "MSA"), "{ack}");
+    let (events, patient) = desk.handed().await?;
+    assert_eq!(2, events, "both messages are handed on");
+    assert_eq!(json!(DIED_AT), patient["deceasedDateTime"], "{patient}");
+    let denied = Adt {
+        minute: 30,
+        died: "|N",
+        ..UPDATE
+    };
+    desk.send(denied).await?;
+    let (_, patient) = desk.handed().await?;
+    assert_eq!(json!(false), patient["deceasedBoolean"], "{patient}");
+    assert_eq!(Value::Null, patient["deceasedDateTime"], "{patient}");
+    let after = Adt {
+        minute: 40,
+        ..UPDATE
+    };
+    desk.send(after).await?;
+    let (_, patient) = desk.handed().await?;
+    assert_eq!(Value::Null, patient["deceasedBoolean"], "{patient}");
+    desk.running.stop().await
+}
+
+#[tokio::test]
+async fn a_death_without_a_time_stays_a_death() -> Result<(), Box<dyn Error>> {
+    let Some(desk) = Desk::open().await? else {
+        return Ok(());
+    };
+    desk.send(discharge("|Y")).await?;
+    desk.send(UPDATE).await?;
+    let (_, patient) = desk.handed().await?;
+    assert_eq!(json!(true), patient["deceasedBoolean"], "{patient}");
+    desk.running.stop().await
+}
+
+#[tokio::test]
+async fn an_update_without_the_birth_date_is_not_handed_on() -> Result<(), Box<dyn Error>> {
+    let Some(desk) = Desk::open().await? else {
+        return Ok(());
+    };
+    desk.send(Adt {
+        minute: 5,
+        ..UPDATE
+    })
+    .await?;
+    let without = Adt {
+        born: "|M",
+        ..UPDATE
+    };
+    let ack = desk.send(without).await?;
+    assert_eq!(vec!["MSA|AA|MSG-20"], segments(&ack, "MSA"), "{ack}");
+    assert!(ack.contains("PID^1^7"), "the field is named: {ack}");
+    let (events, patient) = desk.handed().await?;
+    assert_eq!(1, events, "the index keeps what it holds");
+    assert_eq!(json!("1980-01-01"), patient["birthDate"], "{patient}");
+    let deleted = Adt {
+        minute: 30,
+        born: "\"\"|M",
+        ..UPDATE
+    };
+    desk.send(deleted).await?;
+    let (events, patient) = desk.handed().await?;
+    assert_eq!(2, events, "a deletion is handed on");
+    assert_eq!(Value::Null, patient["birthDate"], "{patient}");
+    let again = Adt {
+        minute: 40,
+        ..without
+    };
+    desk.send(again).await?;
+    assert_eq!(3, desk.handed().await?.0, "the index holds no birth date");
+    desk.running.stop().await
+}
+
+#[tokio::test]
+async fn a_death_an_older_message_states_is_for_a_person() -> Result<(), Box<dyn Error>> {
+    let Some(desk) = Desk::open().await? else {
+        return Ok(());
+    };
+    desk.send(UPDATE).await?;
+    let late = Adt {
+        event: "A08",
+        ..discharge("|Y")
+    };
+    let ack = desk.send(late).await?;
+    assert!(ack.contains("PID^1^30"), "{ack}");
+    assert_eq!(1, desk.handed().await?.0, "the newer message stands");
+    let next = Adt {
+        minute: 30,
+        ..UPDATE
+    };
+    desk.send(next).await?;
+    let (_, patient) = desk.handed().await?;
+    assert_eq!(json!(true), patient["deceasedBoolean"], "{patient}");
+    desk.running.stop().await
+}

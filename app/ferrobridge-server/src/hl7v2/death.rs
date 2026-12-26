@@ -6,17 +6,19 @@
 //! A discharge can state a death (HL7 v2.4 §3.3.3), and its cancel (A13) says
 //! that the discharge never was: "either because of erroneous entry of the A03
 //! event or because of a decision not to discharge" (§3.3.13). A cancel that says
-//! nothing of the death takes it back when that discharge had the last word, and
-//! leaves it when another message had. The visit and the patient index both follow
-//! this one decision, so neither says a patient died whom the other has alive. No
-//! specification governs who has the last word: our own design.
+//! nothing of the death takes back what that discharge stated. The patient is no
+//! longer dead when no other statement stands, and a person is asked when one does.
+//! The visit and the patient index both follow this one decision. No specification
+//! governs which statement counts: our own design.
 
-use ferrobridge_hl7v2::parse::Message;
+use ferrobridge_hl7v2::parse::{Location, Message};
 use jiff::Timestamp;
 
+use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::intake;
+use crate::hl7v2::known::open::Open;
 use crate::hl7v2::visit::read::Trigger;
-use crate::identity::death::{By, DeathRecord, Word};
+use crate::identity::death::{By, DeathRecord, InVisit, Statement};
 use crate::identity::placed::Digest;
 
 /// What a message does to the death of its patient.
@@ -24,7 +26,7 @@ use crate::identity::placed::Digest;
 pub enum Outcome {
     /// Nothing beyond what the message itself says.
     AsSaid,
-    /// The cancelled discharge had stated the death, which goes with it.
+    /// The cancelled discharge alone had stated the death, which goes with it.
     TakenBack,
     /// Nobody says any more that the patient died.
     Gone,
@@ -35,13 +37,64 @@ pub enum Outcome {
     Unknown,
     /// The discharge was cancelled before it arrived, so its death is not taken.
     Cancelled,
+    /// The patient is not dead any more, and another visit still holds the death.
+    InVisit,
 }
 
-/// What a person has to do about a death that stays after a cancel.
-pub const STILL_STATED: &str = "the message cancels a discharge or an admission, and the patient stays recorded as dead, since the cancelled discharge is not the only message that said so: if the patient lives, send PID-30 N in an A08";
+impl Outcome {
+    /// Returns the code and the reason a person finds the message by, `None` when
+    /// nobody has to look.
+    #[must_use]
+    pub const fn listed(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Self::StillStated => Some((
+                "death-still-stated",
+                "the message cancels a discharge or an admission, and the patient stays recorded as dead, since a statement of the death still stands: if the patient lives, send PID-30 N in an A08",
+            )),
+            Self::TakenBack => Some((
+                "death-taken-back",
+                "the message cancels the discharge that stated the death, so the patient is no longer recorded as dead: if the patient did die, send the A03 again with PID-29 and PID-30",
+            )),
+            Self::InVisit => Some((
+                "death-in-visit",
+                "the message says that the patient is not dead, and a visit it does not name still holds the death: send PID-30 N in an A08 of that visit",
+            )),
+            Self::AsSaid | Self::Gone | Self::Unknown | Self::Cancelled => None,
+        }
+    }
+
+    /// Notes in `tally` what the sender and a person have to know, `key` being what
+    /// the queue knows the patient or the visit by.
+    pub fn tell(self, key: Option<&str>, tally: &mut Tally) {
+        let at = Location::segment("PID", 1).with_field(intake::PID_30);
+        if self == Self::Cancelled {
+            tally.notices.push((at, CANCELLED));
+        } else if let Some(reason) = self.listed() {
+            list(at, reason, key, tally);
+        }
+    }
+}
 
 /// What the sender is told of a death whose discharge was cancelled already.
-pub const CANCELLED: &str = "a later message cancelled this discharge, so the death it states is not stored: if the patient did die, send it in an A08 or a new A03";
+const CANCELLED: &str = "a later message cancelled this discharge, so the death it states is not stored: if the patient did die, send it in an A08 or a new A03";
+
+/// Notes in `tally` the `reason` a person should look at the patient, with the field
+/// `at` that says it, under `key` in the queue.
+pub(in crate::hl7v2) fn list(
+    at: Location,
+    reason: (&'static str, &'static str),
+    key: Option<&str>,
+    tally: &mut Tally,
+) {
+    tally.notices.push((at, reason.1));
+    if let Some(key) = key {
+        tally.patient.push(Open {
+            key: format!("{key}/{}", reason.0),
+            reason,
+            composition: None,
+        });
+    }
+}
 
 /// What a message says of the death of its patient.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,60 +120,180 @@ pub fn said(message: &Message) -> Said {
     }
 }
 
-/// Returns what a message recorded at `at` that says `said` does to the death
-/// `record` tells of, and leaves in `record` who has the last word now.
-///
-/// `trigger` is what the message does to `visit`, when it is about one.
-pub fn decide(
-    record: &mut DeathRecord,
-    (trigger, visit): (Option<Trigger>, &Digest),
-    (at, said): (Timestamp, Said),
-) -> Outcome {
-    if trigger == Some(Trigger::CancelDischarge) {
-        let newest = record.cancelled.entry(visit.clone()).or_insert(at);
+/// What a message says of the time of the death.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Dated {
+    /// Nothing, so a time stated before stays.
+    Unsaid,
+    /// The sender deletes the time.
+    Deleted,
+    /// The patient died then, a FHIR `dateTime`.
+    At(String),
+}
+
+/// What a message is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct About {
+    /// What it does to its visit, when it is about one.
+    pub trigger: Option<Trigger>,
+    /// The visit.
+    pub visit: Digest,
+    /// Whether the message numbers its visit, so the visit can be found again.
+    pub numbered: bool,
+    /// Whether the bridge stores visits.
+    pub kept: bool,
+}
+
+/// What a message says, and when it was recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Word {
+    /// When it was recorded.
+    pub at: Timestamp,
+    /// What it says of the death.
+    pub said: Said,
+    /// What it says of the time of the death.
+    pub dated: Dated,
+}
+
+/// Returns what the message `about` that says `word` does to the death `record`
+/// tells of, and leaves in `record` the statements that stand now.
+pub fn decide(record: &mut DeathRecord, about: &About, word: Word) -> Outcome {
+    let Word { at, said, dated } = word;
+    if about.trigger == Some(Trigger::CancelDischarge) {
+        let newest = record.cancelled.entry(about.visit.clone()).or_insert(at);
         *newest = at.max(*newest);
     }
-    let by = match (said, trigger) {
-        (Said::Died, Some(Trigger::Discharge)) => {
+    match (said, about.trigger) {
+        (Said::Died, trigger) => {
+            let discharge = trigger == Some(Trigger::Discharge);
             // Two events of one minute are taken in the order they arrive in.
-            if record.cancelled.get(visit).is_some_and(|since| *since > at) {
+            let cancelled = record.cancelled.get(&about.visit);
+            if discharge && cancelled.is_some_and(|since| *since > at) {
                 return Outcome::Cancelled;
             }
-            By::Discharge(visit.clone())
+            if trigger == Some(Trigger::CancelDischarge) {
+                withdraw(record, &about.visit, at);
+            }
+            let held = in_visit(record, about, at, true);
+            if record.denied.is_some_and(|denied| denied > at) {
+                return if held && about.kept {
+                    Outcome::InVisit
+                } else {
+                    Outcome::AsSaid
+                };
+            }
+            let by = if discharge {
+                By::Discharge(about.visit.clone())
+            } else {
+                By::Message
+            };
+            state(record, by, at, dated);
+            Outcome::AsSaid
         }
-        (Said::Died, _) => By::Message,
-        (Said::Denied, _) => By::Nobody,
-        (Said::Nothing, Some(Trigger::CancelDischarge)) => return cancel(record, visit, at),
+        (Said::Denied, _) => {
+            record.stated.retain(|one| one.at > at);
+            record.denied = record.denied.max(Some(at));
+            in_visit(record, about, at, false);
+            let elsewhere = record.visits.values().any(|one| one.dead && one.at <= at);
+            if about.kept && !record.dead() && elsewhere {
+                Outcome::InVisit
+            } else {
+                Outcome::AsSaid
+            }
+        }
+        (Said::Nothing, Some(Trigger::CancelDischarge)) => cancel(record, about, at),
         (Said::Nothing, Some(Trigger::CancelOpen)) => {
-            let stated =
-                matches!(&record.last, Some(Word { by: By::Discharge(of), .. }) if of == visit);
-            return if stated {
+            let stated = record.stated.iter().any(|one| of(one, &about.visit));
+            // The same time is that of this message, sent again.
+            let held = record.visits.get(&about.visit);
+            let held = held.is_some_and(|one| one.at <= at && (one.dead || one.at == at));
+            in_visit(record, about, at, false);
+            if record.dead() && (stated || held) {
                 Outcome::StillStated
             } else {
                 Outcome::AsSaid
-            };
+            }
         }
-        (Said::Nothing, _) => return Outcome::AsSaid,
-    };
-    if record.last.as_ref().is_none_or(|last| at >= last.at) {
-        record.last = Some(Word { at, by });
+        (Said::Nothing, _) => Outcome::AsSaid,
     }
-    Outcome::AsSaid
 }
 
-/// Returns what a cancel of a discharge of `visit`, recorded at `at`, does to the
-/// death when it says nothing of it.
-fn cancel(record: &mut DeathRecord, visit: &Digest, at: Timestamp) -> Outcome {
-    let Some(last) = &record.last else {
-        return Outcome::Unknown;
-    };
-    match &last.by {
-        By::Nobody => Outcome::Gone,
-        By::Discharge(of) if of == visit && last.at > at => Outcome::AsSaid,
-        By::Discharge(of) if of == visit => {
-            record.last = Some(Word { at, by: By::Nobody });
-            Outcome::TakenBack
+/// Whether the discharge of `visit` makes the statement `one`.
+fn of(one: &Statement, visit: &Digest) -> bool {
+    matches!(&one.by, By::Discharge(by) if by == visit)
+}
+
+/// Notes in `record` whether the visit of a message recorded at `at` is `dead`
+/// from then on, and returns whether the note was taken.
+///
+/// A visit without a number is not stored, and a newer message has the last word.
+fn in_visit(record: &mut DeathRecord, about: &About, at: Timestamp, dead: bool) -> bool {
+    if about.trigger.is_none() || !about.numbered {
+        return false;
+    }
+    let held = record.visits.get(&about.visit);
+    if held.is_some_and(|held| held.at > at) || (held.is_none() && !dead) {
+        return false;
+    }
+    let held = InVisit { at, dead };
+    record.visits.insert(about.visit.clone(), held);
+    true
+}
+
+/// Takes the statement `by` makes into `record`: it stands from the newest of its
+/// messages, and a message that gives no time takes none away.
+fn state(record: &mut DeathRecord, by: By, at: Timestamp, dated: Dated) {
+    let time = match dated {
+        Dated::At(time) => Some(time),
+        Dated::Unsaid => None,
+        Dated::Deleted => {
+            for one in record.stated.iter_mut().filter(|one| one.at <= at) {
+                one.time = None;
+            }
+            None
         }
-        By::Discharge(_) | By::Message => Outcome::StillStated,
+    };
+    match record.stated.iter_mut().find(|one| one.by == by) {
+        Some(held) if held.at <= at => {
+            held.at = at;
+            held.time = time.or(held.time.take());
+        }
+        Some(held) => held.time = held.time.take().or(time),
+        None => record.stated.push(Statement { at, by, time }),
+    }
+}
+
+/// Takes back what the discharge of `visit` stated up to `at`, and returns whether
+/// it had stated anything.
+fn withdraw(record: &mut DeathRecord, visit: &Digest, at: Timestamp) -> bool {
+    let before = record.stated.len();
+    record
+        .stated
+        .retain(|one| !(of(one, visit) && one.at <= at));
+    record.stated.len() != before
+}
+
+/// Returns what a cancel of a discharge, recorded at `at`, does to the death when
+/// it says nothing of it.
+fn cancel(record: &mut DeathRecord, about: &About, at: Timestamp) -> Outcome {
+    let withdrawn = withdraw(record, &about.visit, at);
+    if record.stated.iter().any(|one| of(one, &about.visit)) {
+        // The patient was discharged as dead again after this cancel.
+        return Outcome::AsSaid;
+    }
+    if record.dead() {
+        return Outcome::StillStated;
+    }
+    let gone = record.denied.is_some() || record.taken_back.is_some();
+    if withdrawn {
+        record.taken_back = record.taken_back.max(Some(at));
+    }
+    if withdrawn || gone {
+        in_visit(record, about, at, false);
+    }
+    match (withdrawn, gone) {
+        (true, _) => Outcome::TakenBack,
+        (false, true) => Outcome::Gone,
+        (false, false) => Outcome::Unknown,
     }
 }

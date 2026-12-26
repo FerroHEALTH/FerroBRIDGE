@@ -56,6 +56,9 @@ pub struct Tally {
     pub notes: Vec<(Location, known::Note)>,
     /// What of the message a person has to look at.
     pub open: Vec<Open>,
+    /// What a person has to know of the patient, which stands when the rest of the
+    /// message is refused too.
+    pub patient: Vec<Open>,
 }
 
 impl Tally {

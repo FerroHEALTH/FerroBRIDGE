@@ -24,6 +24,7 @@ use ferrobridge_hl7v2::parse::{Field, Message, Segment};
 use fhir_types::codec::{Object, Value};
 
 use crate::hl7v2::times;
+use crate::identity::death::Detail;
 use crate::identity::message::MessageKey;
 use crate::identity::subject::identifiers_of;
 use crate::identity_source::domains::Domains;
@@ -37,6 +38,19 @@ const UPSERTS: [&str; 6] = ["A01", "A04", "A05", "A08", "A28", "A31"];
 /// The triggers about a visit, whose `Patient` is stored when they state a death
 /// or take one back, so the patient index never says another thing than the visit.
 const VISITS: [&str; 5] = ["A02", "A03", "A11", "A12", "A13"];
+
+/// The details of a patient beside the death, each with the fields of the PID that
+/// say it and the members of the `Patient` that hold it.
+pub const DETAILS: [(Detail, &[usize], &[&str]); 4] = [
+    (Detail::Name, &[5], &["name"]),
+    (Detail::BirthDate, &[7], &["birthDate"]),
+    (Detail::Sex, &[8], &["gender"]),
+    (
+        Detail::BirthOrder,
+        &[24, 25],
+        &["multipleBirthBoolean", "multipleBirthInteger"],
+    ),
+];
 
 /// PID-29, the patient death date and time.
 pub const PID_29: usize = 29;
@@ -76,7 +90,61 @@ pub struct PatientEvent {
     /// The event.
     pub event: Event,
     /// The record the worker applies.
-    pub body: Body,
+    pub patient: Value,
+}
+
+/// What a message says of one detail of its patient.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Given {
+    /// A value.
+    Value,
+    /// The sender deletes it.
+    Deleted,
+    /// Nothing the maps could read.
+    Nothing,
+}
+
+impl PatientEvent {
+    /// Returns the record as the body its event carries.
+    #[must_use]
+    pub fn body(&self) -> Body {
+        Body::new(written(&self.patient))
+    }
+
+    /// Returns what `message` says of the detail its `fields` hold, and this record
+    /// under one of `members`.
+    #[must_use]
+    pub fn given(&self, message: &Message, fields: &[usize], members: &[&str]) -> Given {
+        if members.iter().any(|name| self.patient.get(name).is_some()) {
+            Given::Value
+        } else if fields.iter().any(|field| deleted(message, *field)) {
+            Given::Deleted
+        } else {
+            Given::Nothing
+        }
+    }
+
+    /// Returns the time of the death this record states, a FHIR `dateTime`.
+    #[must_use]
+    pub fn died_at(&self) -> Option<&str> {
+        self.patient.get(DECEASED_AT).and_then(Value::as_str)
+    }
+
+    /// Writes into this record the death that `stands`, at its time when one is
+    /// known. The time the message itself states stays.
+    pub fn state_death(&mut self, stands: Option<&str>) {
+        if self.died_at().is_some() {
+            return;
+        }
+        let Value::Object(patient) = &mut self.patient else {
+            return;
+        };
+        patient.remove(DECEASED);
+        match stands {
+            Some(time) => patient.insert(String::from(DECEASED_AT), Value::String(time.to_owned())),
+            None => patient.insert(String::from(DECEASED), Value::Bool(true)),
+        };
+    }
 }
 
 /// Why a patient trigger names no patient the intake can key, with the
@@ -130,7 +198,7 @@ pub fn events(
     let zones = Zones::of(message, None);
     let stamp = times::recorded(message, &zones).map(|at| at.to_string());
     let patients = patients(bundle);
-    let event = |index: usize, tenant: String, entity: String, body: &Value| PatientEvent {
+    let event = |index: usize, tenant: String, entity: String, patient: Value| PatientEvent {
         event: Event {
             change: Change::Upsert,
             tenant: Some(tenant.clone()),
@@ -144,7 +212,7 @@ pub fn events(
             stamp: stamp.clone(),
         },
         tenant,
-        body: body_of(body),
+        patient,
     };
     match trigger {
         Trigger::Upsert | Trigger::Death => {
@@ -154,7 +222,7 @@ pub fn events(
             let mut kept =
                 crate::inbound::apply::minimised(&own(patient, domains), &tenant, &value);
             corrected(message, &mut kept);
-            Ok(vec![event(0, system, value, &kept)])
+            Ok(vec![event(0, system, value, kept)])
         }
         Trigger::Merge => {
             let pids = segments(message, "PID");
@@ -189,7 +257,7 @@ pub fn events(
                         return Err(MRG_1);
                     }
                     let merged = merge_statement(&system, value, &survivor);
-                    Ok(event(index, system, value.to_owned(), &merged))
+                    Ok(event(index, system, value.to_owned(), merged))
                 })
                 .collect()
         }
@@ -313,6 +381,15 @@ fn identifier(patient: &Value) -> Option<(String, String)> {
     })
 }
 
+/// Returns `patient` written as JSON.
+#[expect(
+    clippy::expect_used,
+    reason = "a codec Value has string keys and numbers read from JSON, so it always writes"
+)]
+fn written(patient: &Value) -> Vec<u8> {
+    serde_json::to_vec(patient).expect("a codec Value should write as JSON")
+}
+
 /// Returns the tenant an MLLP patient event is stored under: its identifier
 /// system.
 fn tenant_of(system: &str) -> Tenant {
@@ -356,13 +433,4 @@ fn merge_statement(system: &str, prior: &str, survivor: &str) -> Value {
         Value::Array(vec![Value::Object(link)]),
     );
     Value::Object(patient)
-}
-
-/// Returns `patient` written as JSON, the body its event carries.
-#[expect(
-    clippy::expect_used,
-    reason = "a codec Value has string keys and numbers read from JSON, so it always writes"
-)]
-fn body_of(patient: &Value) -> Body {
-    Body::new(serde_json::to_vec(patient).expect("a codec Value should write as JSON"))
 }

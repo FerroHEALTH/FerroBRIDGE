@@ -113,19 +113,31 @@ pub struct Times {
     pub reopened: Option<Timestamp>,
 }
 
+/// How a message names a place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Arrival {
+    /// The patient was admitted or arrived there (A01, A04).
+    Admitted,
+    /// The patient was moved there (A02).
+    Transferred,
+    /// The patient is there, and the message says nothing of how they came.
+    Named,
+}
+
 /// One place a message named for its visit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Move {
     /// When the message's event was recorded.
     pub at: Timestamp,
-    /// When the newest event that names the patient there happened, which orders
-    /// the places.
+    /// When the newest admission or transfer to the place happened, which orders
+    /// the places. For a message that only names it, when its event happened.
     pub happened: Timestamp,
     /// When the patient came there, `None` when no message says it.
     pub since: Option<Told>,
-    /// Whether a transfer (A02) brought the patient there.
-    pub transfer: bool,
+    /// What the message says of the patient at the place.
+    pub by: Arrival,
     /// The digest of the place, `None` for one a message took away.
     pub ward: Option<Digest>,
 }
@@ -136,8 +148,18 @@ pub struct Move {
 pub struct Places {
     /// The places.
     pub moves: Vec<Move>,
-    /// When each cancel was recorded whose transfer has not arrived.
-    pub cancels: Vec<Timestamp>,
+    /// The cancels whose transfer has not arrived.
+    pub cancels: Vec<CancelledMove>,
+}
+
+/// The cancel of a transfer that has not arrived.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CancelledMove {
+    /// When the cancel was recorded.
+    pub at: Timestamp,
+    /// When the transfer happened, `None` when the cancel does not say it.
+    pub of: Option<Timestamp>,
 }
 
 /// Which version of its composition the bridge stored last.

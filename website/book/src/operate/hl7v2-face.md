@@ -327,16 +327,27 @@ the patient with the identity source and ensure its one EHR
   visit as well, when the sender's [visits](#visits) are stored. Without them an A03
   itself is still answered `AE`. With `[inbound]` off it is answered `AE` at PID-30
   and listed as `death-not-registered`.
-- **A cancelled discharge (A13) takes its death along**, in the identity source and
-  in the visit, when it says nothing of the death and that discharge had the last
-  word about it. The patient is then stated neither dead nor alive. A death another
-  message stated, such as an A08, stays: the A13 is answered `AA` with a warning at
-  PID-30 and listed as `death-still-stated`. A PID-30 in the A13 itself decides.
-- **Known gap:** a message that leaves a field out also takes its value away in
-  the patient index, although HL7 v2 calls it unchanged (v2.4 §2.7). An A08
-  without PID-29 and PID-30 removes a death stated before, and one without PID-7
-  or PID-8 the birth date or the sex. Let a sender always send all four
-  ([#3145](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3145)).
+- **A cancelled discharge (A13) takes back the death it stated**, in the identity
+  source and in the visit, when it says nothing of the death itself. The bridge
+  remembers every statement of a death: one for the discharge of each visit, and one
+  for all other messages together. When none is left, the patient is stated neither
+  dead nor alive, and the A13 is listed as `death-taken-back`. While another stands,
+  such as an A08 that repeats PID-29 and PID-30, the patient stays dead and the A13 is
+  listed as `death-still-stated`. Both are answered `AA` with a warning at PID-30. A
+  PID-30 in the A13 itself decides.
+- **PID-30 `N` in a message that names no visit** (A28, A31), or another one, ends the
+  death in the identity source and leaves the visit that holds it as it is. It is
+  answered `AA` with a warning at PID-30 and listed as `death-in-visit`: send the `N`
+  in an A08 of that visit too.
+- **A field that is left out takes nothing away in the patient index** (HL7 v2.4
+  §2.7), although the index is updated as a whole:
+  - A death that stands goes along with a message that does not name it.
+  - The bridge keeps no name, birth date, sex or birth order. When a message leaves
+    out one the index was given (PID-5, PID-7, PID-8, PID-24 and PID-25), nothing of
+    it is handed on. It is answered `AA` with a warning at the field and listed as
+    `patient-not-updated`. Let a sender always fill these fields.
+  - `""` does delete the value.
+  - The bridge knows what the index holds only from the messages it handed on itself.
 - A40 and A47 store the source's merge statement: the prior identifier in
   MRG-1 is replaced by the identifier in PID-3, which reaches the identity
   source as a Resolve Duplicate. MRG-1 must name the same assigning
@@ -345,8 +356,9 @@ the patient with the identity source and ensure its one EHR
 - A [repeated message](#a-repeated-message) stores nothing again. Another
   message under the same MSH-10 is an event of its own. An event stamped
   (EVN-2, or MSH-7 when EVN-2 has no time) before the one its patient already applied or waits on is
-  kept as superseded and changes nothing, so a death only it states is not handed
-  on (the same gap).
+  kept as superseded and changes nothing. When it states or takes back a death, it is
+  answered with a warning at PID-30 and listed as `death-not-in-index`, and the next
+  message about the patient brings the death along.
 - The record is sealed under `[state.seal]` and cleared once applied, once
   an operator discards its parked item, or after
   `[inbound] parked_body_retention` in a park.
@@ -390,7 +402,7 @@ a visit without a number and for a planned one, where the `ERR` says which it is
 |---|---|
 | A01, A04 | Opens it |
 | A02 | Changes the place |
-| A12 | Takes the last transfer back: the patient is at the place it names (PV1-3) |
+| A12 | Takes back the transfer that happened at its EVN-6, or without EVN-6 the last one: the patient is at the place it names (PV1-3) |
 | A03 | Ends it |
 | A13 | Takes the end back, and a death the discharge stated |
 | A08 | Changes what the message names |
@@ -402,7 +414,10 @@ a visit without a number and for a planned one, where the `ERR` says which it is
   that last set each part was recorded (EVN-2, or MSH-7 without it). An older
   message changes nothing a newer one set, and is answered `AA`.
 - **The place** is ordered by when each event happened (EVN-6, or EVN-2 without it), so
-  a transfer entered late moves nobody back to a ward they left. The record holds one
+  a transfer entered late moves nobody back to a ward they left. Only an admission and
+  a transfer have a time here: an A08 that names the ward again does not hide a
+  transfer that is entered after it. A bed an A08 named goes with the transfer that is
+  cancelled. The record holds one
   place, and its `FEEDER_AUDIT` says since when the patient is there
   (`visit-place-since`) and which field said so. The places before it are in the
   earlier versions of the composition.
@@ -442,9 +457,16 @@ A message that does not fit its visit is refused, and is listed under **Failures
 | `visit-ended` | An admission or arrival after the end of the visit |
 | `visit-shared` | A cancel of a visit into which another application wrote |
 | `visit-place-unnamed` | A cancelled transfer that does not say where the patient is |
-| `death-still-stated` | A cancelled discharge or admission of a patient who stays recorded as dead. The message itself is taken |
+| `visit-place-differs` | A cancelled transfer whose PV1-3 is another place than the one the patient stays at. The message itself is taken |
+| `death-still-stated` | A cancelled discharge or admission of a patient who stays recorded as dead. |
+| `death-taken-back` | A cancelled discharge that alone stated the death, which is gone with it. |
+| `death-in-visit` | A patient who is not dead, while another visit holds the death. |
+| `death-not-in-index` | A death, or its end, in a message older than one the patient index took. |
+| `patient-not-updated` | A message that leaves out a detail the patient index holds. |
 | `visit-not-in-record` | The composition was removed from the record |
 | `visit-of-another-patient` | A cancel of a visit that belongs to another patient |
+
+What the last five say of the patient holds when the rest of the message is refused too.
 
 When two messages about one visit arrive at the same moment, one is answered `AR`
 and the sender sends it again.

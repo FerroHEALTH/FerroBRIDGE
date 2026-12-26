@@ -523,7 +523,13 @@ async fn a_stay_is_one_composition_with_a_version_for_each_change() -> Result<()
         admitted: "",
         ..ADMITTED
     };
-    accepted(&hospital.send(back).await?);
+    let answer = hospital.send(back).await?;
+    accepted(&answer);
+    assert!(
+        answer.1.contains("PID^1^30"),
+        "the sender is told that the death is taken back: {}",
+        answer.1
+    );
     let (version, composition) = hospital.visit().await?;
     assert_eq!("4", version);
     assert_eq!(Value::Null, composition["context"]["end_time"]);

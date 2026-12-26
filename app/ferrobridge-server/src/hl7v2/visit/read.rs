@@ -73,6 +73,18 @@ impl Said {
         told.and_then(|told| told.text.parse().ok())
             .unwrap_or(self.at)
     }
+
+    /// Returns when the transfer an A12 cancels happened, `None` when EVN-6 does not
+    /// say it.
+    ///
+    /// A sender that writes the time of the cancel itself there names no transfer.
+    #[must_use]
+    pub fn cancelled_at(&self) -> Option<Timestamp> {
+        let told = self.event.as_ref()?;
+        // NOTE: a time that is no instant, such as a day alone, tells no transfer apart.
+        let of = told.text.parse::<Timestamp>().ok()?;
+        (told.source == TimeSource::Occurred && of < self.at).then_some(of)
+    }
 }
 
 /// Why a message of a visit trigger tells of no visit to store.

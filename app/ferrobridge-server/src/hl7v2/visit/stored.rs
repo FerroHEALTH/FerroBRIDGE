@@ -32,8 +32,7 @@ use crate::facade::emit;
 use crate::facade::ingest::withdrawal::Withdrawn;
 use crate::facade::ingest::{EntryOutcome, Ingest, Ingested, Refused, Update};
 use crate::hl7v2::answer::tally::Tally;
-use crate::hl7v2::death::{self, Outcome};
-use crate::hl7v2::intake;
+use crate::hl7v2::death::Outcome;
 use crate::hl7v2::known::open::Open;
 use crate::identity::FhirResourceId;
 use crate::identity::placed::{self, Digest, Issuer, Key};
@@ -155,6 +154,9 @@ pub struct Due {
     withdrawn: Option<Held>,
     /// Why a person should look at the message, which is taken all the same.
     notice: Option<&'static str>,
+    /// Whether the message cancels a transfer and names another place than the one
+    /// the patient stays at.
+    elsewhere: bool,
     /// What the message does to the death of the patient.
     death: Outcome,
 }
@@ -166,14 +168,17 @@ impl Due {
             let at = Location::segment("PV1", 1).with_field(19);
             tally.notices.push((at, why));
         }
-        tell(self.death, tally);
-        if self.death == Outcome::StillStated {
+        let key = self.key.claim();
+        if self.elsewhere {
+            let at = Location::segment("PV1", 1).with_field(3);
+            tally.notices.push((at, places::ELSEWHERE.1));
             tally.open.push(Open {
-                key: format!("{}/death", self.key.claim()),
-                reason: ("death-still-stated", death::STILL_STATED),
+                key: format!("{key}/place"),
+                reason: places::ELSEWHERE,
                 composition: None,
             });
         }
+        self.death.tell(Some(&key), tally);
     }
 
     /// Adds the visit number to the identifiers of the sending system, and what
@@ -314,18 +319,6 @@ fn version(ingested: &Ingested, position: usize, first: bool) -> Option<&ObjectV
     }
 }
 
-/// Notes in `tally` what a person has to know of the death of the patient, as
-/// `outcome` says.
-pub fn tell(outcome: Outcome, tally: &mut Tally) {
-    let why = match outcome {
-        Outcome::StillStated => death::STILL_STATED,
-        Outcome::Cancelled => death::CANCELLED,
-        Outcome::AsSaid | Outcome::TakenBack | Outcome::Gone | Outcome::Unknown => return,
-    };
-    let at = Location::segment("PID", 1).with_field(intake::PID_30);
-    tally.notices.push((at, why));
-}
-
 /// Applies `outcome`, what the message does to the death of its patient, to what
 /// `said` says of the visit `record`, and returns what a person has to know.
 ///
@@ -338,13 +331,17 @@ fn agreed(outcome: Outcome, said: &mut read::Said, record: Option<&VisitRecord>)
     match outcome {
         Outcome::TakenBack | Outcome::Gone => {
             said.edits.insert(VisitField::Death, Edit::Clear);
+            // The cancel is sent again after its first delivery failed half way.
+            if holds {
+                return Outcome::TakenBack;
+            }
         }
         Outcome::Cancelled => {
             said.edits.remove(&VisitField::Death);
         }
         // The visit holds a death, and nothing says that the cancelled discharge told it.
         Outcome::Unknown if holds => return Outcome::StillStated,
-        Outcome::AsSaid | Outcome::StillStated | Outcome::Unknown => {}
+        Outcome::AsSaid | Outcome::StillStated | Outcome::Unknown | Outcome::InVisit => {}
     }
     outcome
 }
@@ -369,12 +366,7 @@ pub async fn due(
         return Ok(None);
     };
     let told = told.clone();
-    if !claims(&told)
-        || facade
-            .programs()
-            .candidates(&[String::from(PROFILE)])
-            .is_empty()
-    {
+    if !claims(&told) || !keeps(facade) {
         return Ok(None);
     }
     // A result names its visit too, and a message that does nothing to a visit opens none.
@@ -410,6 +402,7 @@ pub async fn due(
         notice: held
             .as_ref()
             .and_then(|visit| plan::after_the_end(&visit.record, &said)),
+        elsewhere: false,
         death,
     };
     let written = held
@@ -445,6 +438,8 @@ pub async fn due(
         }
         Plan::Superseded => replace(bundle, position, unclaimed(told)),
     }
+    let next = due.next.as_ref();
+    due.elsewhere = next.is_some_and(|next| places::elsewhere(next, &said));
     Ok(Some(due))
 }
 
@@ -512,6 +507,13 @@ fn gone(refused: Refused) -> Fault {
         http::StatusCode::GONE | http::StatusCode::NOT_FOUND => Fault::Gone,
         _ => Fault::Record(refused),
     }
+}
+
+/// Whether the bridge stores visits: a loaded mapping takes them.
+#[must_use]
+pub fn keeps(facade: &Facade) -> bool {
+    let named = [String::from(PROFILE)];
+    !facade.programs().candidates(&named).is_empty()
 }
 
 /// Whether `resource` claims the bridge's visit profile.
