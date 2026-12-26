@@ -160,7 +160,7 @@ fn has_note_beside_source(segment: &Segment) -> bool {
 }
 
 /// Returns `segment` as the message wrote it.
-fn written(segment: &Segment, separator: char) -> String {
+pub(super) fn written(segment: &Segment, separator: char) -> String {
     let mut text = String::from(segment.id());
     for field in segment.fields() {
         text.push(separator);

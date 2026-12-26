@@ -134,6 +134,13 @@ impl Facility {
         }
     }
 
+    /// Returns whether the message names the facility as its sender alone
+    /// (MSH-4), which is no place of care (HL7 v2.5.1 §2.15.9.4).
+    #[must_use]
+    pub fn only_sent(&self) -> bool {
+        &*self.at.segment == "MSH"
+    }
+
     /// Returns whether `senders` lists this facility; an empty list lists any.
     #[must_use]
     pub fn listed(&self, senders: &[Sender]) -> bool {

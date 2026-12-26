@@ -90,13 +90,12 @@ pub(super) async fn listed(
     };
     let message_type = header.and_then(Header::type_code);
     for one in open {
-        let (reason_code, reason) = one.reason;
         let failed = crate::failures::Failed {
             lane: ferrobridge_operator_api::failures::Lane::Hl7v2,
             record_key: &one.key,
             record: control_id,
-            reason_code,
-            reason,
+            reason_code: one.code,
+            reason: &one.reason,
             mapping: message_type.as_deref(),
             place: [None; 3],
             composition: one.composition.as_deref(),
@@ -104,7 +103,7 @@ pub(super) async fn listed(
             link: crate::failures::Link::None,
             state: ferrobridge_operator_api::failures::State::NeedsDecision,
         };
-        if let Err(error) = queue.record(&failed).await {
+        if let Err(error) = queue.brought_again(&failed).await {
             // NOTE: no specification governs this: our own design; the sender holds the warning it
             // was answered with, so a queue that cannot keep it is logged.
             tracing::warn!(reason = %crate::indicators::reason(&error), "what a person has to look at could not be kept in the failures queue");

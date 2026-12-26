@@ -23,6 +23,7 @@ use fhirconnect::engine::origin::{ItemId, MessageControlId, MessageType, SourceI
 use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
 use tracing::Instrument;
 
+use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::Settled;
@@ -38,7 +39,7 @@ use crate::hl7v2::visit::stored;
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
     Face, Routed, administered, answer, beside, control, document, edit, failed, groups, intake,
-    known, origin, parties, repeat, route_of, vaccination, wait,
+    known, origin, parties, repeat, route_of, untold, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -115,10 +116,14 @@ impl Ready {
         references: &'a BundleReferences<'a>,
         (message, visit): (&Message, Option<&stored::Due>),
     ) -> Ingest<'a> {
+        let mut contents = self.beside.contents();
+        if let Some(position) = visit.and_then(stored::Due::position) {
+            contents.extend(untold::as_sent(message).map(|sent| (position, sent)));
+        }
         let ingest = facade
             .ingest_under(client, &self.settings)
             .with_references(references)
-            .with_original_contents(self.beside.contents());
+            .with_original_contents(contents);
         let responsible = self.responsible.clone();
         attributed(ingest, message, responsible, (self.control.clone(), visit))
     }
@@ -314,7 +319,10 @@ impl Face {
         let (settled, tally) = if routed.source.undomained() {
             (Settled::Undomained, Tally::default())
         } else if self.translates().await {
-            Box::pin(self.ingest(inbound, stamped, peer, routed)).await
+            let (settled, mut tally) = Box::pin(self.ingest(inbound, stamped, peer, routed)).await;
+            let control = inbound.parsed().message().control_id().unwrap_or_default();
+            (tally.open).extend(untold::listed(&tally.untold, sender_of(routed), control));
+            (settled, tally)
         } else {
             (Settled::TableMaps, Tally::default())
         };
@@ -539,6 +547,7 @@ impl Face {
             known,
             ingest,
             outcome,
+            arrived,
         } = match tried {
             Ok(attempt) => attempt,
             Err(settled) => return (settled, tally),
@@ -547,6 +556,7 @@ impl Face {
         match outcome {
             Ok(ingested) => {
                 tally.stored(&ingested);
+                tally.compare(message, &arrived);
                 let settled = self
                     .kept(ingested, (visit, results, known), (place, message, peer))
                     .await;
@@ -556,6 +566,7 @@ impl Face {
                 if (results.whole() || known.whole())
                     && refused.cause() == Some(Cause::NothingMapped) =>
             {
+                tally.compare(message, &arrived);
                 (Settled::Repeated, tally)
             }
             Err(refused) if let Some(refusal) = known.without_its_time(&refused) => {
@@ -572,6 +583,7 @@ impl Face {
                 };
                 if let Settled::Registered { untaken } = settled {
                     tally.skipped = untaken;
+                    tally.compare(message, &Arrived::default());
                 }
                 (settled, tally)
             }
@@ -638,6 +650,7 @@ impl Face {
     ) -> Result<(Ready, Option<stored::Due>), Settled> {
         let mllp = routed.mllp();
         let message = inbound.parsed().message();
+        tally.about.carried = mapped.carried().to_vec();
         let mut checked = checked(inbound, mapped, mllp, tally)?;
         let (key, event) = self
             .admitted(
@@ -670,6 +683,13 @@ impl Face {
             Some(_) => None,
             None => stored::unkept(message, sender_of(routed)),
         };
+        tally.about.visit = match visit.as_ref().map(stored::Due::change) {
+            Some(stored::Change::Withdrawn) => untold::Visit::Answered,
+            Some(stored::Change::Opened | stored::Change::Changed) => untold::Visit::Written,
+            Some(stored::Change::Unchanged) | None => untold::Visit::Named,
+        };
+        tally.about.is_death_told =
+            visit.is_some() || matches!(event, Registration::Stored | Registration::Death);
         let sending = origin::sending_system(message);
         let control_item =
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
@@ -868,6 +888,8 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
         errors
             .extend(places.map(|at| answer::left_aside(vec![at.clone()], administered::NOT_KEPT)));
         errors.extend(known::answer::told(&tally.notes));
+        let untold = tally.untold.iter().cloned();
+        errors.extend(untold.map(|(at, why)| answer::left_aside(at, why.text())));
     }
     if let Some(why) = tally.visit_unkept {
         let visit = answer::left_aside(vec![Location::segment("PV1", 1).with_field(19)], why);

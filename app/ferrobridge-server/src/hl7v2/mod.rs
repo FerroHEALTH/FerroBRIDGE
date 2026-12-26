@@ -62,6 +62,7 @@ mod stamped;
 pub mod tables;
 pub mod times;
 pub mod trial;
+pub mod untold;
 pub mod vaccination;
 pub mod visit;
 pub mod wait;

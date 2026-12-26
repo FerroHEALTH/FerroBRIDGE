@@ -37,7 +37,11 @@ async fn a_mapped_message_commits_one_contribution_and_is_answered_aa() -> Resul
         segments(&ack, "MSA"),
         "{ack}"
     );
-    assert!(segments(&ack, "ERR").is_empty(), "{ack}");
+    let told = segments(&ack, "ERR");
+    assert!(
+        matches!(told.as_slice(), [one] if one.starts_with("ERR||OBX^1^7|") && one.contains("|W|")),
+        "the one thing told is the range, which the mapping of the case does not store: {ack}"
+    );
     assert!(
         ack.starts_with("MSH|^~\\&|EHR|SOUTHCLINIC|LAB|NORTHLAB|"),
         "the answer swaps the applications: {ack}"
