@@ -225,10 +225,9 @@ fn a_diagnosis_of_the_mother_alone_makes_no_diagnostic_summary() -> Result<(), B
     Ok(())
 }
 
-/// A `Bundle` of `resources`, each FHIR JSON.
 #[test]
 fn each_medicine_of_an_order_is_a_request_with_its_own_dose() -> Result<(), Box<dyn Error>> {
-    let order = crate::eps_orders::triple(&super::order())?;
+    let order = crate::triple_order::triple(&super::order())?;
     let run = mapping()?.to_fhir_with(
         &composition_of(&[("Discharge medications", &[order])]),
         &settings(),
@@ -248,7 +247,7 @@ fn each_medicine_of_an_order_is_a_request_with_its_own_dose() -> Result<(), Box<
             dosage[0]["text"].as_str().unwrap_or_default().to_owned(),
         ));
     }
-    let expected: Vec<(String, String)> = crate::eps_orders::TRIPLE
+    let expected: Vec<(String, String)> = crate::triple_order::TRIPLE
         .iter()
         .map(|(code, directions)| ((*code).to_owned(), (*directions).to_owned()))
         .collect();

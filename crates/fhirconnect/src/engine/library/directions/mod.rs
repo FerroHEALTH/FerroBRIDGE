@@ -15,7 +15,7 @@
 //! rate, which data-type mappings carry.
 //!
 //! What has a place goes there. What has none is said in words: a rhythm in
-//! the timing description or in `Timing.code.text` ([`rhythm`]), anything
+//! the timing description or in `Timing.code.text` (the module `rhythm`), anything
 //! else in the text of the dosage. No specification defines the function:
 //! our own design.
 

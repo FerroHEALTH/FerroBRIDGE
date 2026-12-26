@@ -9,7 +9,7 @@
 //! (`at0051`). None of them names the dosage it belongs to, so several routes
 //! or maximum doses are named in the text of the dosage and none is picked.
 //! Going in, a dosage that sends its structure and no text is said in words
-//! ([`in_words`]), and one that sends both keeps the structure after its text.
+//! (`in_words`), and one that sends both keeps the structure after its text.
 //! No specification defines either: our own design.
 
 use fhir_types::codec::Value;

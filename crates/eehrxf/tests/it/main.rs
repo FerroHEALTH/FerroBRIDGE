@@ -195,3 +195,9 @@ mod test_report;
 #[cfg(test)]
 #[cfg(all(feature = "openehr", feature = "patient-summary"))]
 mod transformation;
+#[cfg(test)]
+#[cfg(all(
+    feature = "openehr",
+    any(feature = "discharge", feature = "patient-summary")
+))]
+mod triple_order;
