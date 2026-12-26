@@ -43,6 +43,8 @@ use super::claim::unclaimed;
 use super::linked::Built;
 use super::linked::Linker;
 use super::linked::with_committed;
+use super::order::identified;
+use super::order::just_written;
 use super::pairing::same_content;
 use super::reconcile::one_composition;
 use super::refusal::cdr_refusal;
@@ -119,7 +121,7 @@ impl Ingest<'_> {
                     .standing_entry(program, inbound, &standing, &built)
                     .await?
                 {
-                    Some((whole, entry)) => standing.replayed(entry.isolate(&whole)),
+                    Some((whole, entry)) => standing.replayed(whole, Some(entry)),
                     None => standing.written(&built)?,
                 };
                 return Ok(Recognised::Replayed(written));
@@ -179,25 +181,28 @@ impl Ingest<'_> {
             return Ok(Recognised::Revised(known));
         };
         if same_content(&committed, &instant, &standing.composition) {
-            return Ok(Recognised::Replayed(
-                standing.replayed(entry.isolate(&whole)),
-            ));
+            return Ok(Recognised::Replayed(standing.replayed(whole, Some(entry))));
         }
         Ok(Recognised::Revised(known))
     }
 
-    /// Runs `program` over `inbound` and commits nothing: a resource it links
-    /// reads as the probe URI ([`Linker`]).
+    /// Runs `program` over `inbound` to compare what it builds with what the
+    /// record holds: nothing is committed, so a link reads as the probe URI and
+    /// no step names the order.
     async fn probed(
         &self,
         program: &Loaded,
         inbound: &Inbound,
         provenance: &Provenance,
     ) -> Result<Engined, Refused> {
-        let probe = Linker::default();
-        self.run_linking(program, inbound, provenance, (Some(&probe), None))
-            .await
-            .map_err(|error| engine_refusal(&error))
+        self.run_linking(
+            program,
+            inbound,
+            provenance,
+            (Some(&Linker::default()), None, &just_written()),
+        )
+        .await
+        .map_err(|error| engine_refusal(&error))
     }
 
     /// Returns the standing composition, canonical, with the entry the
@@ -304,7 +309,7 @@ impl Ingest<'_> {
             .id;
         let built = match linking {
             Linking::Commit => {
-                self.build_linked(program, inbound, provenance, None)
+                self.build_linked(program, inbound, provenance, (None, &just_written()))
                     .await?
             }
             Linking::Refuse => {
@@ -337,6 +342,7 @@ impl Ingest<'_> {
         composition: CanonicalComposition,
         offered: &[SubjectIdentifier],
     ) -> Result<Written, Refused> {
+        let composition = identified(program, &composition, None)?.unwrap_or(composition);
         let rm = strict_read(&composition)?;
         Box::pin(self.write_subject(ehr_id, offered)).await?;
         let context = self.commit_context(commit::Change::Creation, &composition)?;
@@ -418,8 +424,9 @@ impl Ingest<'_> {
         provenance: &Provenance,
     ) -> Result<Written, Refused> {
         let (program, part) = writing_under(program, revision)?;
+        let order = self.order_under(&program, revision).await?;
         let linked = self
-            .build_linked(&program, inbound, provenance, part.as_ref())
+            .build_linked(&program, inbound, provenance, (part.as_ref(), &order))
             .await?;
         self.revise(inbound, &program, revision, &linked)
             .await

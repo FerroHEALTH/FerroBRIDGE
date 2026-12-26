@@ -18,6 +18,7 @@ use fhirconnect::engine::kept::missing;
 use fhirconnect::engine::kept::settled::may_come_back;
 use fhirconnect::engine::kept::settled::settled;
 use fhirconnect::engine::kept::told;
+use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Outcome;
@@ -42,7 +43,8 @@ use crate::terminology::Translator;
 /// An element no value came from may come back all the same, so the
 /// composition is mapped back out when the program writes one of them. A
 /// resource that is stored whole, or that lost only what no mapping knows,
-/// costs no second run.
+/// costs no second run. `order` is what became of the order it writes
+/// ([`super::order`]).
 ///
 /// # Errors
 ///
@@ -54,6 +56,7 @@ pub(crate) async fn not_kept(
     document: &Value,
     built: &Outcome<CanonicalComposition>,
     held: &CanonicalComposition,
+    order: &Standing,
 ) -> Result<Vec<Missing>, EngineError> {
     let missing = missing(
         program.program(),
@@ -70,7 +73,7 @@ pub(crate) async fn not_kept(
                 program.program(),
                 program.index(),
                 &stated,
-                &DerivedIdentity,
+                (&DerivedIdentity, order),
                 terminology,
                 demographics,
             )
@@ -171,7 +174,7 @@ fn issue(missing: &Missing) -> Issue {
     );
     Issue::error(IssueType::NotSupported)
         .diagnosing(format!(
-            "the record has no place for {what}, and without it the record would say something else than the resource does, so nothing is stored"
+            "the record would not give back {what}: it has no place for it, or a later entry of the record says otherwise. It would then say something else than the resource does, so nothing is stored"
         ))
         .at(path)
 }

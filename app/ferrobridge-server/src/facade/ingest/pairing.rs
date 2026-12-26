@@ -93,7 +93,8 @@ fn clock_filled(composition: &serde_json::Value, instant: &str) -> Vec<String> {
 /// carry the same content.
 ///
 /// The comparison masks what differs between two mappings of one resource and
-/// is no content of the source: the `uid` the CDR assigns, the time the bridge
+/// is no content of the source: the `uid` the CDR assigns, the one an order got
+/// when it was written ([`super::order::identified`]), the time the bridge
 /// handled it at and the record of what its composer was filled with
 /// ([`unhandled`]), and every time the run filled from its clock
 /// ([`clock_filled`]), whatever the stored composition holds at that place.
@@ -117,8 +118,8 @@ fn same_entry(sent: &Composition, instant: &str, stored: &Composition) -> bool {
     }
 }
 
-/// Returns `composition` as canonical JSON without its `uid` and without what
-/// its audit says of the handling alone.
+/// Returns `composition` as canonical JSON without its `uid`, without that of an
+/// order in it and without what its audit says of the handling alone.
 fn canonical(composition: &Composition) -> Option<serde_json::Value> {
     let mut composition = composition.clone();
     composition.uid = None;
@@ -128,6 +129,10 @@ fn canonical(composition: &Composition) -> Option<serde_json::Value> {
         .parse()
         .ok()
         .map(unhandled)
+        .map(|mut composition| {
+            unnamed(&mut composition);
+            composition
+        })
 }
 
 /// Whether `sent`, mapped at `instant`, and `held` are the same but for the
@@ -141,6 +146,20 @@ fn alike(mut sent: serde_json::Value, instant: &str, mut held: serde_json::Value
         }
     }
     sent == held
+}
+
+/// Takes the `uid` from every `INSTRUCTION` of `node`.
+fn unnamed(node: &mut serde_json::Value) {
+    match node {
+        serde_json::Value::Object(members) => {
+            if members.get("_type").and_then(serde_json::Value::as_str) == Some("INSTRUCTION") {
+                members.remove("uid");
+            }
+            members.values_mut().for_each(unnamed);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(unnamed),
+        _ => {}
+    }
 }
 
 /// Returns the entry each committed version is the composition of, one
@@ -282,6 +301,32 @@ mod tests {
         assert!(
             super::same_entry(&stated, instant, &filled),
             "a release up to 0.0.43 listed a stated composer too"
+        );
+    }
+
+    #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    fn the_uid_an_order_got_when_it_was_written_is_not_compared() {
+        let mut stored = serde_json::json!({
+            "_type": "COMPOSITION",
+            "content": [
+                { "_type": "INSTRUCTION", "uid": { "value": "a" }, "narrative": "walk" },
+                { "_type": "EVALUATION", "uid": { "value": "b" } }
+            ]
+        });
+        super::unnamed(&mut stored);
+        assert_eq!(
+            serde_json::json!({
+                "_type": "COMPOSITION",
+                "content": [
+                    { "_type": "INSTRUCTION", "narrative": "walk" },
+                    { "_type": "EVALUATION", "uid": { "value": "b" } }
+                ]
+            }),
+            stored
         );
     }
 

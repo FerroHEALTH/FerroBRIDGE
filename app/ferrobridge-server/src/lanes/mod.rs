@@ -422,6 +422,7 @@ async fn build_facade(
         ),
         (None, _) => None,
     };
+    warn_of_states(app, &programs);
     let built = facade::Facade::new(programs, Arc::new(store), client, lane.settings.clone())
         .with_translator(
             Translator::new(app.terminology().cloned())
@@ -445,6 +446,19 @@ async fn build_facade(
             .with_fhirpath(settings.fhirpath),
         counts,
     ))
+}
+
+/// Says at the start that nobody names the status of an order, when `app` has no
+/// terminology server and a mapping of `programs` writes one.
+fn warn_of_states(app: &AppState, programs: &facade::programs::Programs) {
+    let writes = |loaded: &facade::programs::Loaded| {
+        fhirconnect::engine::library::request::reads_standing(loaded.program())
+    };
+    if app.terminology().is_none() && programs.loaded().iter().any(writes) {
+        tracing::warn!(
+            "no [terminology] server is configured, so nobody says what the state of an order is in FHIR: an order that a later step names goes out with the status `unknown`"
+        );
+    }
 }
 
 /// Reads the FHIR packages of `[facade] packages` once at boot, `None` when

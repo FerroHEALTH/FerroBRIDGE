@@ -18,6 +18,7 @@ use crate::cdr::ids::EhrId;
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
 use fhirconnect::engine::demographics::Demographics;
+use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::SkipReason;
 use fhirconnect::engine::outcome::Warning;
@@ -105,7 +106,16 @@ pub(crate) struct Origin<'a> {
     /// The binding of the entry when the run only counts its resources, so
     /// it records no identity; `None` records every created resource.
     pub(crate) standing: Option<&'a CompositionBinding>,
+    /// What became of the order the entry is; nothing is known of it unless
+    /// `Origin::ordered` says so.
+    pub(crate) order: &'a Standing,
 }
+
+/// The standing of an entry whose record nobody asked.
+const UNASKED: &Standing = &Standing {
+    own: false,
+    later: Vec::new(),
+};
 
 impl<'a> Origin<'a> {
     /// Returns the origin of the content of version `version`, ITS-REST URL
@@ -129,7 +139,15 @@ impl<'a> Origin<'a> {
             traffic: Some(facade.traffic()),
             demographics: facade.demographics(),
             standing: None,
+            order: UNASKED,
         }
+    }
+
+    /// Returns this origin for an entry of which `order` is known.
+    #[must_use]
+    pub(crate) const fn ordered(mut self, order: &'a Standing) -> Self {
+        self.order = order;
+        self
     }
 
     /// Returns this origin for a run that only counts its resources: the
@@ -371,7 +389,7 @@ async fn produce(
                 program,
                 index,
                 composition,
-                &DerivedIdentity,
+                (&DerivedIdentity, origin.order),
                 terminology,
                 origin.demographics,
             )
@@ -390,7 +408,7 @@ async fn produce(
         program,
         index,
         composition,
-        &identities,
+        (&identities, origin.order),
         &resolved,
         origin.demographics,
     )

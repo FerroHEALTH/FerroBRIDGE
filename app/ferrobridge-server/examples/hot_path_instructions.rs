@@ -24,6 +24,7 @@ use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::subject::SubjectLink;
 use ferrobridge_testkit::fixtures;
 use fhirconnect::engine::demographics::IssuerDemographics;
+use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::seam::identity::DerivedIdentity;
 use fhirconnect::engine::terminology::NoTerminology;
 use openehr_mapping_core::index::WebTemplateIndex;
@@ -174,7 +175,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     loaded.program(),
                     loaded.index(),
                     &composition,
-                    &DerivedIdentity,
+                    (&DerivedIdentity, &Standing::default()),
                     &NoTerminology,
                     &demographics,
                 )

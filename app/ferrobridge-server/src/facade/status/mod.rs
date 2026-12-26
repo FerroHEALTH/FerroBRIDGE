@@ -241,9 +241,17 @@ pub const OUTBOUND_REFUSED: Row = Row {
 /// The diagnostics are the refusal's cause chain, which names the context,
 /// the mapping, the element and the constraint, never a value of either
 /// document.
+///
+/// A terminology server that failed while the mapping ran is the [`UPSTREAM`]
+/// row, as it is for a write: neither the record nor the mapping is at fault.
 #[must_use]
 pub fn of_outbound_refusal(error: &fhirconnect::engine::traverse::error::EngineError) -> Answer {
-    Answer::new(OUTBOUND_REFUSED, ferrohealth_server::run::chain(error))
+    let row = if crate::terminology::failed_upstream(error) {
+        UPSTREAM
+    } else {
+        OUTBOUND_REFUSED
+    };
+    Answer::new(row, ferrohealth_server::run::chain(error))
 }
 
 /// Returns the answer of a resource whose code systems have no answer: the

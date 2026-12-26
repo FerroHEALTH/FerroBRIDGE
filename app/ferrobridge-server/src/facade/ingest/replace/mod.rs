@@ -44,6 +44,7 @@ use super::Refused;
 use super::Revision;
 use super::binding::canonical_of;
 use super::binding::strict_read;
+use super::order::identified;
 use super::refusal::about_another;
 use super::refusal::not_admitted;
 
@@ -142,6 +143,24 @@ impl Next {
     }
 }
 
+/// Whether `standing` holds nothing but the entry `target`, so an update of its
+/// resource by `program` replaces the whole of it.
+///
+/// # Errors
+///
+/// Returns a `500` when the entries of `standing` cannot be named.
+pub(super) fn alone(
+    program: &Loaded,
+    standing: &CanonicalComposition,
+    target: &Entry,
+) -> Result<bool, Refused> {
+    let entries = engine::entry::entries_of(program.program(), program.index(), standing)?;
+    let mapped = Mapped::of(program.program());
+    Ok(entries.len() <= 1
+        && !part(target, standing)
+        && beside(&mapped, standing, target).is_empty())
+}
+
 /// Returns the version of `standing` in which the entry `target` is the one of
 /// `sent`, for the bridge named `system_id`.
 ///
@@ -161,9 +180,7 @@ fn next(
     sent: Sent<'_>,
     (mapped, unsaid): (&Mapped, &BTreeSet<String>),
 ) -> Result<Next, Refused> {
-    let beside = beside(mapped, standing, target);
-    let entries = engine::entry::entries_of(program.program(), program.index(), standing)?;
-    if beside.is_empty() && entries.len() <= 1 && !part(target, standing) {
+    if alone(program, standing, target)? {
         return Ok(Next::Whole(whole(mapped, standing, sent.built, unsaid)));
     }
     if target.identity_path() == ROOT_PATH {
@@ -172,7 +189,7 @@ fn next(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 Issue::error(IssueType::NotSupported).diagnosing(format!(
                     "a section of the composition holds {} beside what this {} says, and replacing it would take that out of the record, so nothing is changed",
-                    beside.join(", "),
+                    beside(mapped, standing, target).join(", "),
                     program.program().resource().as_str()
                 )),
             )
@@ -211,7 +228,8 @@ impl Ingest<'_> {
     ///
     /// The standing `uid` names the version the update follows, so the new
     /// composition leaves it out, as a built one carries none (no specification
-    /// governs this: our own design).
+    /// governs this: our own design). An order keeps the `uid` it has there
+    /// ([`identified`]), from before the two are compared.
     ///
     /// # Errors
     ///
@@ -252,6 +270,11 @@ impl Ingest<'_> {
             return Err(not_admitted("the resource to update"));
         }
         super::several::refuse(program, &target, &standing)?;
+        let named = identified(program, sent.built, target.item(&standing))?;
+        let sent = Sent {
+            built: named.as_ref().unwrap_or(sent.built),
+            ..sent
+        };
         let mapped = Mapped::of(program.program());
         let unsaid = self.unsaid(&mapped, &standing, sent.built);
         let next = next(
@@ -284,7 +307,8 @@ impl Ingest<'_> {
     /// Returns what an update of the entry `target` of `standing` by `sent`
     /// would commit, or nothing when it would change what the whole composition
     /// shares or leaves out what that states and cannot be removed here. A create sent
-    /// again changes nothing, so it is held against this.
+    /// again changes nothing, so it is held against this. An order is held under
+    /// the `uid` it has in `standing` ([`identified`]).
     ///
     /// # Errors
     ///
@@ -297,6 +321,11 @@ impl Ingest<'_> {
         sent: Sent<'_>,
     ) -> Result<Option<Composition>, Refused> {
         let mapped = Mapped::of(program.program());
+        let named = identified(program, sent.built, target.item(standing))?;
+        let sent = Sent {
+            built: named.as_ref().unwrap_or(sent.built),
+            ..sent
+        };
         let unsaid = self.unsaid(&mapped, standing, sent.built);
         if !unstated(&mapped, standing, &unsaid).is_empty() {
             return Ok(None);

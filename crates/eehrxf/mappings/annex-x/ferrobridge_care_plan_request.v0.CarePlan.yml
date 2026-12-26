@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM INSTRUCTION.care_plan_request.v0
 # (revision 0.0.1-alpha) to a FHIR R4 CarePlan, the draft EEHRxF Annex X data
-# group EHDSCarePlan: the plan's name, description and date of onset. A
-# requested plan is an `active` plan of the intent `plan`.
+# group EHDSCarePlan: the plan's name, description, indication, date of onset and
+# comment, with the intent `plan`. The archetype holds no status: the later
+# ACTIONs that name the plan say what became of it, so the status is a function
+# over them, and `unknown` for a run that has no record to look in.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -19,15 +21,20 @@ spec:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/CarePlan
 
 mappings:
-  - name: "statusIntent"
+  - name: "status"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype"
+    mappingCode: "carePlanStatus"
+
+  - name: "intent"
     unidirectional: "openehr->fhir"
     with:
       fhir: "$resource"
     manual:
-      - name: "activePlan"
+      - name: "plan"
         fhir:
-          - path: "status"
-            value: "active"
           - path: "intent"
             value: "plan"
 
@@ -46,6 +53,17 @@ mappings:
           with:
             fhir: "description"
             openehr: "items[at0007]"
+        # NOTE: R4 CarePlan.addresses: the "conditions/problems/concerns/diagnoses/etc. whose
+        # management and/or mitigation are handled by this plan"; references.html: `display` is the
+        # text of a reference with no target.
+        - name: "indication"
+          with:
+            fhir: "addresses.display"
+            openehr: "items[at0011]"
+        - name: "comment"
+          with:
+            fhir: "note.text"
+            openehr: "items[at0019]"
         - name: "periodStart"
           with:
             fhir: "period.start"

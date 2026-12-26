@@ -42,6 +42,7 @@ use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::ingest::Ingest;
 use crate::facade::ingest::Refused;
+use crate::facade::ingest::order::just_written;
 use crate::facade::ingest::refusal::engine_refusal;
 use crate::facade::programs::Loaded;
 use crate::terminology::failed_upstream;
@@ -112,6 +113,10 @@ impl Ingest<'_> {
     }
 
     /// Returns the resource `composition` reads as.
+    ///
+    /// The status of an order is not in it, and was held against the record
+    /// before ([`crate::facade::ingest::order`]), so each reads as an order no
+    /// step names.
     async fn read_back(
         &self,
         program: &Loaded,
@@ -124,7 +129,7 @@ impl Ingest<'_> {
                     program.program(),
                     program.index(),
                     &stated,
-                    &DerivedIdentity,
+                    (&DerivedIdentity, &just_written()),
                     terminology,
                     self.demographics,
                 )

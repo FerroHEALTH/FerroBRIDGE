@@ -160,7 +160,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             return Ok(held.clone());
         }
         let response = self.seams.terminology().translate(&request)?;
-        let concept = terminology::accepted(&response)?;
+        let concept = terminology::accepted(&response, terminology::SAME)?;
         self.translations.insert(key, concept.clone());
         Ok(concept)
     }

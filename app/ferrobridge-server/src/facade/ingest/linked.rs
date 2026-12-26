@@ -22,6 +22,7 @@ use std::sync::PoisonError;
 
 use fhir_types::codec::Value;
 use fhirconnect::engine::arrival::Arrival;
+use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::linked::Linked;
 use fhirconnect::engine::linked::LinkedCompositions;
 use fhirconnect::engine::outcome::Warning;
@@ -138,7 +139,8 @@ impl Ingest<'_> {
     /// delivery produced. A resource no context maps is a declared loss
     /// (`SkipReason::UnmappedLink`). The linked composition's own links are
     /// not followed: a `link` in it that names a resource refuses, one link
-    /// level per write (no specification governs this: our own design).
+    /// level per write (no specification governs this: our own design). `order`
+    /// is what became of the order the resource writes.
     ///
     /// `part` is the one of a standing composition that `inbound` updates, when
     /// it is no entry of its own.
@@ -154,7 +156,7 @@ impl Ingest<'_> {
         program: &Loaded,
         inbound: &Inbound,
         provenance: &Provenance,
-        part: Option<&Part>,
+        (part, order): (Option<&Part>, &Standing),
     ) -> Result<Built, Refused> {
         // NOTE: ITS-REST 1.1.0 `UpdateVersion` carries no `uid`, so a linked composition's
         // id exists only after its commit, and the linking run waits for it (our own design).
@@ -167,7 +169,7 @@ impl Ingest<'_> {
             arrived,
             ..
         } = self
-            .run_linking(program, inbound, provenance, (Some(&probe), part))
+            .run_linking(program, inbound, provenance, (Some(&probe), part, order))
             .await
             .map_err(|error| engine_refusal(&error))?;
         super::meaning::kept(&missing)?;
@@ -204,7 +206,7 @@ impl Ingest<'_> {
             arrived,
             ..
         } = self
-            .run_linking(program, inbound, provenance, (Some(&last), part))
+            .run_linking(program, inbound, provenance, (Some(&last), part, order))
             .await
             .map_err(|error| with_committed(engine_refusal(&error), &committed))?;
         if let Some((reference, _)) = last.asked().first() {

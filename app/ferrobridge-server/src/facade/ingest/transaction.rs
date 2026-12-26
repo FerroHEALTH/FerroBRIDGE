@@ -57,6 +57,7 @@ use super::claim::claim_keys;
 use super::claim::contended_entries;
 use super::entries::Minted;
 use super::nodes;
+use super::order::identified;
 use super::reconcile::one_contribution;
 use super::refusal::cdr_refusal;
 use super::refusal::ehr_refusal;
@@ -513,7 +514,8 @@ impl Ingest<'_> {
     /// Returns the version each mapped entry's commit follows: the latest
     /// version of the composition `targets` names for it, or nothing for an
     /// entry that creates one, and splices each updating entry into the
-    /// composition that version holds.
+    /// composition that version holds. An order an entry creates gets its `uid`
+    /// here ([`identified`]).
     ///
     /// An updated composition must live in the Bundle's EHR, and one
     /// composition takes one new version per contribution, since each
@@ -534,6 +536,10 @@ impl Ingest<'_> {
         let mut preceding = Vec::with_capacity(targets.len());
         for (entry, target) in mapped.iter_mut().zip(targets) {
             let Some(update) = target else {
+                if let Some(named) = identified(&entry.program, &entry.built, None)? {
+                    *entry.composition = strict_read(&named)?;
+                    entry.built = named;
+                }
                 preceding.push(None);
                 continue;
             };
@@ -574,7 +580,8 @@ impl Ingest<'_> {
             };
             let (rooted, _) = writing_under(&entry.program, &revision)?;
             if rooted.program().inbound_place() != entry.program.program().inbound_place() {
-                self.rebuild(entry, rooted, provenance).await?;
+                let order = self.order_under(&rooted, &revision).await?;
+                self.rebuild(entry, rooted, provenance, &order).await?;
             }
             let correction = self.corrections.get(&entry.position);
             entry.corrects = correction.is_some_and(|correction| correction.corrects);

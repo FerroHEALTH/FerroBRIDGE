@@ -10,6 +10,7 @@ use super::standing::Compared;
 use super::{Consumed, Delivery, Refused, Skipped, Written};
 use crate::cdr::ids::EhrId;
 use crate::facade::commit;
+use crate::facade::engine::entry::Entry;
 use crate::facade::outcome::Issue;
 use crate::facade::programs::Loaded;
 use crate::facade::request::Inbound;
@@ -204,17 +205,22 @@ impl Standing {
     /// through.
     pub(super) fn written(self, built: &CanonicalComposition) -> Result<Written, Refused> {
         let composition = canonical_of(&self.composition, built)?;
-        Ok(self.replayed(composition))
+        Ok(self.replayed(composition, None))
     }
 
     /// Returns the answer of a write that found this composition and
-    /// committed nothing, rendering `composition`.
-    pub(super) fn replayed(self, composition: CanonicalComposition) -> Written {
+    /// committed nothing, rendering `entry` of `composition`.
+    pub(super) fn replayed(
+        self,
+        composition: CanonicalComposition,
+        entry: Option<Entry>,
+    ) -> Written {
         Written {
             id: self.id,
             ehr_id: self.ehr_id,
             version: self.version,
             composition,
+            entry,
             delivery: Delivery::Replayed,
             losses: Vec::new(),
         }

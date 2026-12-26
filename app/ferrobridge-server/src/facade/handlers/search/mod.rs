@@ -23,6 +23,7 @@ mod entry;
 pub(crate) mod form;
 pub(crate) mod identifier;
 mod include;
+mod issues;
 mod party;
 mod total;
 
@@ -57,6 +58,7 @@ use crate::facade::handlers::search::total::total_of;
 use crate::facade::handlers::write;
 use crate::facade::ingest::Refused;
 use crate::facade::media;
+use crate::facade::orders::Orders;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
@@ -234,10 +236,10 @@ fn page_reply(
         left_out,
         not_admitted,
     } = page;
-    let mut outcome = ignored_issues(&criteria.ignored);
-    outcome.extend(left_out_issue(resource_type, left_out));
+    let mut outcome = issues::ignored_issues(&criteria.ignored);
+    outcome.extend(issues::left_out_issue(resource_type, left_out));
     outcome.extend(names.issues());
-    outcome.extend(not_admitted_issue(resource_type, not_admitted));
+    outcome.extend(issues::not_admitted_issue(resource_type, not_admitted));
     let self_cursor = criteria.cursor.as_deref();
     let envelope = bundle::Envelope {
         id: &uuid::Uuid::new_v4().to_string(),
@@ -587,6 +589,7 @@ async fn page(
             let fetch = i64::try_from(tally.room.saturating_add(1)).unwrap_or(i64::MAX);
             let request = aql::rows_request(conditions, &plan.order, offset, fetch);
             let rows = rows_of(client, &request, status::of_query_refusal).await?;
+            let orders = orders_of(facade, client, plan, &rows).await;
             for (position, row) in rows.iter().enumerate() {
                 let at = offset.saturating_add(i64::try_from(position).unwrap_or(i64::MAX));
                 let read = read_row(facade, plan, row, position)?;
@@ -603,7 +606,7 @@ async fn page(
                         not_admitted = not_admitted.saturating_add(1);
                         continue;
                     }
-                    for unit in render_entry(facade, client, plan, &read, &entry).await? {
+                    for unit in render_entry(facade, client, plan, &read, &entry, &orders).await? {
                         if !tally.take(unit, &mut current) {
                             return Ok(Page {
                                 matches: tally.matches,
@@ -759,13 +762,8 @@ struct Row {
     composition: CanonicalComposition,
 }
 
-/// Reads one row, or answers the `502` of a row the bridge cannot read.
-fn read_row(
-    facade: &Facade,
-    plan: &Plan<'_>,
-    row: &ResultSetRow,
-    position: usize,
-) -> Result<Row, Refusal> {
+/// Returns the EHR and the composition version `row` names.
+fn named_by(row: &ResultSetRow, position: usize) -> Result<(EhrId, ObjectVersionId), Refusal> {
     let text = |column: usize| row.get(column).and_then(serde_json::Value::as_str);
     let ehr_id = text(aql::column::EHR_ID)
         .and_then(|value| EhrId::new(value).ok())
@@ -773,6 +771,35 @@ fn read_row(
     let version = text(aql::column::VERSION_UID)
         .and_then(|value| ObjectVersionId::new(value).ok())
         .ok_or_else(|| malformed_row(position, "version_uid"))?;
+    Ok((ehr_id, version))
+}
+
+/// Asks the record, in one query, what became of the orders `rows` hold.
+async fn orders_of<'a>(
+    facade: &'a Facade,
+    client: &CdrClient,
+    plan: &Plan<'_>,
+    rows: &[ResultSetRow],
+) -> Orders<'a> {
+    // NOTE: a row that names no version is refused when it is read, so here it only asks nothing.
+    let held: Vec<(EhrId, ObjectVersionId)> = rows
+        .iter()
+        .filter_map(|row| named_by(row, 0).ok())
+        .collect();
+    let held: Vec<(&EhrId, &ObjectVersionId)> =
+        held.iter().map(|(ehr, version)| (ehr, version)).collect();
+    let program = plan.program.program();
+    Orders::of(&facade.settings().system_id, client, program, &held).await
+}
+
+/// Reads one row, or answers the `502` of a row the bridge cannot read.
+fn read_row(
+    facade: &Facade,
+    plan: &Plan<'_>,
+    row: &ResultSetRow,
+    position: usize,
+) -> Result<Row, Refusal> {
+    let (ehr_id, version) = named_by(row, position)?;
     let composition = row
         .get(aql::column::COMPOSITION)
         .and_then(|value| serde_json::to_string(value).ok())
@@ -951,45 +978,4 @@ fn malformed_row(position: usize, column: &str) -> Refusal {
 /// Returns the `502` an AQL answer the bridge cannot read answers.
 fn malformed_answer(detail: &str) -> Refusal {
     write::refuse(&status::Answer::new(status::UPSTREAM, detail.to_owned()))
-}
-
-/// Returns the warning issues naming the parameters lenient handling ignored.
-fn ignored_issues(ignored: &[String]) -> Vec<Issue> {
-    ignored
-        .iter()
-        .map(|name| {
-            Issue::warning(IssueType::NotSupported)
-                .diagnosing(format!(
-                    "{name} is not supported here and was ignored, as Prefer: handling=lenient asks"
-                ))
-                .at(name.clone())
-        })
-        .collect()
-}
-
-/// Returns the issue that `count` entries that match are not in the page,
-/// since the condition of the context admits none of them; nothing for none.
-///
-/// A directive recorded as absent is no `Consent`, and the client is told that
-/// the record holds one (no specification governs this: our own design).
-fn not_admitted_issue(resource_type: &str, count: usize) -> Option<Issue> {
-    (count > 0).then(|| {
-        Issue::information(IssueType::Suppressed).diagnosing(format!(
-            "{count} matching entries are not given as {resource_type}: what the record states in them is no such resource, by the condition of the mapping"
-        ))
-    })
-}
-
-/// Returns the issue that `left_out` entries that match are not in the
-/// page, since each is about somebody else than the patient; nothing for none.
-///
-/// The searchset carries it as "an `OperationOutcome` that provides additional
-/// information about the processing of a search" (R4 valueset-search-entry-mode,
-/// `outcome`).
-fn left_out_issue(resource_type: &str, left_out: usize) -> Option<Issue> {
-    (left_out > 0).then(|| {
-        Issue::information(IssueType::Suppressed).diagnosing(format!(
-            "{left_out} matching entries are not given as {resource_type}: the record says them of somebody else than the patient (openEHR ENTRY.subject)"
-        ))
-    })
 }

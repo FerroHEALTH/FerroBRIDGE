@@ -87,7 +87,8 @@ fn every_part_is_told_the_side_first() -> Result<(), Box<dyn Error>> {
 fn a_side_without_a_site_is_told_and_nothing_gives_nothing() -> Result<(), Box<dyn Error>> {
     let ports = Ports::new().with("items[at0002]", coded("local", "at0003", "Left"));
     assert_eq!("Left", told(&ports)?["text"]);
-    assert_eq!(Ok(None), Library.to_fhir(BODY_SITE, &Ports::new()));
+    let empty = Library.to_fhir(BODY_SITE, &Ports::new());
+    assert!(matches!(empty, Ok(None)), "{empty:?}");
     Ok(())
 }
 
