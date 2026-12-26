@@ -3,8 +3,8 @@
 # FerroBRIDGE's model mapping of the CKM CLUSTER.medication_order_summary.v0
 # to the status of a FHIR R4 MedicationStatement. INSTRUCTION.medication_order.v3
 # names this slot for "representing a FHIR Medication statement". Each status
-# has the one code whose definition says the same; `intended`, `not-taken`
-# and `entered-in-error` have none, so no row takes them.
+# has the code whose definition says the same. Coming in, `intended`,
+# `not-taken` and `entered-in-error` have no such status, so no row takes them.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -109,23 +109,52 @@ mappings:
           operator: "one of"
           criteria: "at0026"
 
-  # An order never active, superseded or not yet signed off has no statement
-  # status of its own.
-  - name: "statusUnknown"
+  # Three statuses say more than their R4 code, so they go out alone: an order "cancelled prior to being
+  # issued, dispensed or adiminstered" was not taken, one "superseded by another" has stopped, and a
+  # draft "may be taken at some time in the future".
+  - name: "statusOut"
     unidirectional: "openEHR->fhir"
     with:
       fhir: "$resource"
       openehr: "$archetype/items[at0001]"
     manual:
-      - name: "unknown"
+      - name: "neverActive"
         fhir:
           - path: "status"
-            value: "unknown"
+            value: "not-taken"
         openehrCondition:
           targetRoot: "$archetype"
           targetAttribute: "items[at0001]/defining_code/code_string"
           operator: "one of"
-          criteria:
-            - "at0023"
-            - "at0025"
-            - "at0027"
+          criteria: "at0023"
+      - name: "obsolete"
+        fhir:
+          - path: "status"
+            value: "stopped"
+        openehrCondition:
+          targetRoot: "$archetype"
+          targetAttribute: "items[at0001]/defining_code/code_string"
+          operator: "one of"
+          criteria: "at0025"
+      - name: "draft"
+        fhir:
+          - path: "status"
+            value: "intended"
+        openehrCondition:
+          targetRoot: "$archetype"
+          targetAttribute: "items[at0001]/defining_code/code_string"
+          operator: "one of"
+          criteria: "at0027"
+
+  # No R4 code says "Obsolete", so the record's word, without the archetype's own code, stands beside
+  # `stopped`.
+  - name: "obsoleteInWords"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.statusReason.text"
+      openehr: "$archetype/items[at0001]/value/value"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "items[at0001]/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0025"

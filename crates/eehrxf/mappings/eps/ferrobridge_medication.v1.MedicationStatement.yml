@@ -3,8 +3,8 @@
 # FerroBRIDGE's model mapping of the CKM ACTION.medication.v1 (revision
 # 1.6.0) to a FHIR R4 MedicationStatement, the entry of a patient summary's
 # medication summary when the action records a medicine the patient takes.
-# The action's time is when the medicine was taken, and its instruction state
-# gives the statement's status where R4 names one for it.
+# The action's time is when the step happened, and its careflow step gives the
+# statement's status, or its instruction state when it names no such step.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -20,19 +20,14 @@ spec:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/MedicationStatement
 
 mappings:
-  # NOTE: no specification governs this: our own design; the openEHR instruction states
-  # active (245), suspended (530), aborted (531) and completed (532) pair with the R4
-  # medication-statement-status codes below, and every other state is `unknown`.
-  - name: "statusActive"
+  # NOTE: CKM ACTION.medication.v1 gives steps of different meaning one state: "Medication course
+  # completed" and "Prescription fulfilled" are both 532. So the step decides, each paired with the R4
+  # medication-statement-status code whose definition says the same (our own design).
+  - name: "statusOfStep"
     unidirectional: "openEHR->fhir"
     with:
       fhir: "$resource"
       openehr: "$archetype"
-    openehrCondition:
-      targetRoot: "$archetype"
-      targetAttribute: "ism_transition/current_state/defining_code/code_string"
-      operator: "one of"
-      criteria: "245"
     manual:
       - name: "active"
         fhir:
@@ -41,12 +36,92 @@ mappings:
         openehrCondition:
           targetRoot: "$openehrRoot"
           targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
-          operator: "not of"
-          criteria: "at0018"
+          operator: "one of"
+          criteria:
+            - "at0002"
+            - "at0003"
+            - "at0004"
+            - "at0005"
+            - "at0006"
+            - "at0010"
+            - "at0041"
+            - "at0044"
+            - "at0106"
+            - "at0148"
+            - "at0152"
+            - "at0157"
+            - "at0158"
+      - name: "intended"
+        fhir:
+          - path: "status"
+            value: "intended"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+          operator: "one of"
+          criteria:
+            - "at0013"
+            - "at0016"
+            - "at0109"
+            - "at0153"
+      - name: "notTaken"
+        fhir:
+          - path: "status"
+            value: "not-taken"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+          operator: "one of"
+          criteria:
+            - "at0012"
+            - "at0018"
+            - "at0150"
+      - name: "onHold"
+        fhir:
+          - path: "status"
+            value: "on-hold"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+          operator: "one of"
+          criteria:
+            - "at0008"
+            - "at0009"
+      - name: "stopped"
+        fhir:
+          - path: "status"
+            value: "stopped"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+          operator: "one of"
+          criteria:
+            - "at0015"
+            - "at0039"
+            - "at0151"
+      - name: "completed"
+        fhir:
+          - path: "status"
+            value: "completed"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+          operator: "one of"
+          criteria: "at0007"
+      - name: "unknown"
+        fhir:
+          - path: "status"
+            value: "unknown"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+          operator: "one of"
+          criteria: "at0011"
 
-  # NOTE: CKM ACTION.medication.v1 at0018, a dose "withheld and not given", keeps the active state;
-  # R4 medication-statement-status `not-taken`: "the medication was not consumed by the patient".
-  - name: "statusNotTaken"
+  # An action that names none of those steps goes by its state. "Prescription awaiting authorisation"
+  # (at0145) does too, planned for a new order and active for a repeat. State 532 alone does not say
+  # whether the course is completed or the prescription fulfilled, so it is `unknown`.
+  - name: "statusOfState"
     unidirectional: "openEHR->fhir"
     with:
       fhir: "$resource"
@@ -54,81 +129,100 @@ mappings:
     openehrCondition:
       targetRoot: "$archetype"
       targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
-      operator: "one of"
-      criteria: "at0018"
+      operator: "not of"
+      criteria:
+        - "at0002"
+        - "at0003"
+        - "at0004"
+        - "at0005"
+        - "at0006"
+        - "at0007"
+        - "at0008"
+        - "at0009"
+        - "at0010"
+        - "at0011"
+        - "at0012"
+        - "at0013"
+        - "at0015"
+        - "at0016"
+        - "at0018"
+        - "at0039"
+        - "at0041"
+        - "at0044"
+        - "at0106"
+        - "at0109"
+        - "at0148"
+        - "at0150"
+        - "at0151"
+        - "at0152"
+        - "at0153"
+        - "at0157"
+        - "at0158"
     manual:
+      - name: "active"
+        fhir:
+          - path: "status"
+            value: "active"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "ism_transition/current_state/defining_code/code_string"
+          operator: "one of"
+          criteria: "245"
+      - name: "intended"
+        fhir:
+          - path: "status"
+            value: "intended"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "ism_transition/current_state/defining_code/code_string"
+          operator: "one of"
+          criteria:
+            - "526"
+            - "527"
+            - "529"
       - name: "notTaken"
         fhir:
           - path: "status"
             value: "not-taken"
-
-  - name: "statusOnHold"
-    unidirectional: "openEHR->fhir"
-    with:
-      fhir: "$resource"
-      openehr: "$archetype"
-    openehrCondition:
-      targetRoot: "$archetype"
-      targetAttribute: "ism_transition/current_state/defining_code/code_string"
-      operator: "one of"
-      criteria: "530"
-    manual:
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "ism_transition/current_state/defining_code/code_string"
+          operator: "one of"
+          criteria: "528"
       - name: "onHold"
         fhir:
           - path: "status"
             value: "on-hold"
-
-  - name: "statusStopped"
-    unidirectional: "openEHR->fhir"
-    with:
-      fhir: "$resource"
-      openehr: "$archetype"
-    openehrCondition:
-      targetRoot: "$archetype"
-      targetAttribute: "ism_transition/current_state/defining_code/code_string"
-      operator: "one of"
-      criteria: "531"
-    manual:
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "ism_transition/current_state/defining_code/code_string"
+          operator: "one of"
+          criteria: "530"
       - name: "stopped"
         fhir:
           - path: "status"
             value: "stopped"
-
-  - name: "statusCompleted"
-    unidirectional: "openEHR->fhir"
-    with:
-      fhir: "$resource"
-      openehr: "$archetype"
-    openehrCondition:
-      targetRoot: "$archetype"
-      targetAttribute: "ism_transition/current_state/defining_code/code_string"
-      operator: "one of"
-      criteria: "532"
-    manual:
-      - name: "completed"
-        fhir:
-          - path: "status"
-            value: "completed"
-
-  - name: "statusUnknown"
-    unidirectional: "openEHR->fhir"
-    with:
-      fhir: "$resource"
-      openehr: "$archetype"
-    openehrCondition:
-      targetRoot: "$archetype"
-      targetAttribute: "ism_transition/current_state/defining_code/code_string"
-      operator: "not of"
-      criteria:
-        - "245"
-        - "530"
-        - "531"
-        - "532"
-    manual:
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "ism_transition/current_state/defining_code/code_string"
+          operator: "one of"
+          criteria: "531"
       - name: "unknown"
         fhir:
           - path: "status"
             value: "unknown"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "ism_transition/current_state/defining_code/code_string"
+          operator: "not of"
+          criteria:
+            - "245"
+            - "526"
+            - "527"
+            - "528"
+            - "529"
+            - "530"
+            - "531"
 
   - name: "medicationCode"
     with:
@@ -147,10 +241,41 @@ mappings:
       fhir: "$resource.dateAsserted"
       openehr: "$composition/context/start_time"
 
+  # NOTE: R4 reasonCode is "why the medication is being/was taken", the archetype's at0156 "the clinical
+  # reason for the medication activity". Its at0021 "is not the reason for the medication instruction" but
+  # why a step was carried out: R4 statusReason, "the reason for the current state".
   - name: "reasonCode"
     with:
       fhir: "$resource.reasonCode"
+      openehr: "$archetype/description[at0017]/items[at0156]"
+
+  - name: "statusReason"
+    with:
+      fhir: "$resource.statusReason"
       openehr: "$archetype/description[at0017]/items[at0021]"
+
+  # Where the code says less than the step, the step stands beside it in the record's own words: a dose
+  # omitted is `not-taken` for that dose, and the course may go on. The row reads the words alone: the
+  # code is one of the archetype's own, and `status` has said what it means.
+  - name: "stepInWords"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.statusReason.text"
+      openehr: "$archetype/ism_transition/careflow_step/value"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+      operator: "one of"
+      criteria:
+        - "at0008"
+        - "at0009"
+        - "at0011"
+        - "at0012"
+        - "at0015"
+        - "at0018"
+        - "at0039"
+        - "at0150"
+        - "at0151"
 
   - name: "note"
     with:
