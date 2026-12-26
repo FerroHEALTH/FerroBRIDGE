@@ -195,7 +195,7 @@ async fn no_new_list_of_a_shipped_set_ends_in_one_value() -> Result<(), Box<dyn 
 
 /// Each place a shipped set lets a list end in one value, and what becomes of a
 /// second one there.
-const KNOWN: [&str; 85] = [
+const KNOWN: [&str; 86] = [
     // A code of one named system: a condition takes that coding, and one of another system writes
     // nothing.
     "ferrobridge_ehds_allergy_intolerance.context: activeInactive.activeInactiveAllergies takes AllergyIntolerance.clinicalStatus.coding into /content[openEHR-EHR-SECTION.adhoc.v1,'Allergies and intolerances']/items[openEHR-EHR-EVALUATION.adverse_reaction_risk.v2]/data[at0001]/items[at0130]/value",
@@ -257,6 +257,8 @@ const KNOWN: [&str; 85] = [
     "ferrobridge_eu_mpd_request.context: doseQuantity takes MedicationRequest.dosageInstruction.doseAndRate into /content[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]/items[openEHR-EHR-CLUSTER.therapeutic_direction.v1]/items[openEHR-EHR-CLUSTER.dosage.v2]/items[at0144]",
     "ferrobridge_eu_mpd_request.context: sequence takes MedicationRequest.dosageInstruction into /content[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]/items[openEHR-EHR-CLUSTER.therapeutic_direction.v1]/items[openEHR-EHR-CLUSTER.dosage.v2]/items[at0164]/value",
     "ferrobridge_eu_mpd_request.context: text takes MedicationRequest.dosageInstruction into /content[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]/items[openEHR-EHR-CLUSTER.therapeutic_direction.v1]/items[openEHR-EHR-CLUSTER.dosage.v2]/items[at0178]/value",
+    // Two kinds of an advance directive: refused, by the element of the second (#3275).
+    "ferrobridge_ehds_advance_directive.context: type takes Consent.category into /content[openEHR-EHR-EVALUATION.advance_care_directive.v2]/data[at0001]/items[at0005]/value (one is chosen by a condition)",
     // Two structures: refused, since one body site never passes for two.
     "ferrobridge_ehds_body_structure.context: includedStructure.structure.structureValue takes BodyStructure.extension.extension into /content[openEHR-EHR-EVALUATION.problem_diagnosis.v1]/data[at0001]/items[openEHR-EHR-CLUSTER.anatomical_location.v1]/items[at0001]/value",
     // Two categories: neither is stored, and the answer says so.
