@@ -81,25 +81,31 @@ const TEMPLATES: [(&str, &str); 3] = [
 
 /// The expected refusals: each passes when its create answers `422` with a
 /// diagnostic naming what is refused, and fails on any other answer.
-const REFUSALS: [Refusal; 1] = [
+const REFUSALS: [Refusal; 3] = [
     // NOTE: FHIRconnect v1.0.0 DV_CODED_TEXT.adoc §CodeableConcept, the code is
     // KDS_Diagnose's DV_CODED_TEXT, whose defining_code is 1..1 from coding.
     Refusal {
         id: "kds_diagnose/Condition-example2.json",
         names: "defining_code",
     },
+    // NOTE: FHIR R4 Security Labels: the example has a label in meta.security, and the record has no
+    // place for one, so a create would lose who may read it (#3355).
+    Refusal {
+        id: "ferrobridge_facade/Condition-f202.json",
+        names: "Condition.meta.security",
+    },
+    Refusal {
+        id: "kds_diagnose/Condition-f202.json",
+        names: "Condition.meta.security",
+    },
 ];
 
 /// The examples that state in words when the illness ended, which
 /// `EVALUATION.problem_diagnosis.v1` holds as a date alone (at0030): the
 /// diagnosis is stored, and the answer names the element (#3157).
-const NAMED: [(&str, &str); 6] = [
+const NAMED: [(&str, &str); 4] = [
     (
         "ferrobridge_facade/Condition-f201.json",
-        "Condition.abatement",
-    ),
-    (
-        "ferrobridge_facade/Condition-f202.json",
         "Condition.abatement",
     ),
     (
@@ -107,7 +113,6 @@ const NAMED: [(&str, &str); 6] = [
         "Condition.abatement",
     ),
     ("kds_diagnose/Condition-f201.json", "Condition.abatement"),
-    ("kds_diagnose/Condition-f202.json", "Condition.abatement"),
     ("kds_diagnose/Condition-f204.json", "Condition.abatement"),
 ];
 

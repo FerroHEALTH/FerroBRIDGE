@@ -88,7 +88,7 @@ const BILLING: [(&str, &[usize]); 2] = [
 /// Why a place of the message is not in the record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Why {
-    /// A field that restricts who may see the content ([`labels`]).
+    /// A field that restricts who may see the content (the module `labels`).
     Restriction,
     /// A segment no mapping takes.
     Segment,
