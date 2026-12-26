@@ -15,7 +15,9 @@
 //! reference CDR's outbox feed ([`ferroehr::FerroEhrFeed`]), which adds
 //! commit order and deletions. Each consumer reads under its own
 //! [`ReaderName`], which names its durable watermark, and [`follow`] moves the cursor only over the
-//! prefix of a page the consumer has fully processed. [`health`] reports each
+//! prefix of a page the consumer has fully processed. A CDR that removed
+//! events a reader had not read says so, and [`missed`] makes up for them
+//! before the reader goes on. [`health`] reports each
 //! consumer to readiness as degraded, never down, while it cannot follow.
 
 #![expect(
@@ -28,6 +30,7 @@ pub mod dead_letter;
 pub mod ferroehr;
 pub mod follow;
 pub mod health;
+pub mod missed;
 pub mod report;
 pub mod watermark;
 
@@ -90,6 +93,14 @@ impl Domain {
             Self::Party => "party",
         }
     }
+
+    /// Returns the outbox the `domain` query parameter names as `text`.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Clinical, Self::Party]
+            .into_iter()
+            .find(|domain| domain.as_str() == text)
+    }
 }
 
 /// One ordered stream of a source: the events of one stream are in order,
@@ -115,6 +126,14 @@ pub enum Position {
     /// A commit instant and the versions committed at that instant up to and
     /// including this event.
     Committed(Committed),
+    /// No event of the source: something the bridge holds that the CDR no
+    /// longer answers, found while it made up for missed events.
+    Unanswered {
+        /// The highest clinical sequence number the CDR removed.
+        through: Seq,
+        /// The EHR, or the composition in an EHR the CDR does answer.
+        object: String,
+    },
 }
 
 impl Position {
@@ -124,6 +143,7 @@ impl Position {
         match self {
             Self::Outbox { domain, .. } => Stream::Outbox(*domain),
             Self::Committed(_) => Stream::Committed,
+            Self::Unanswered { .. } => Stream::Outbox(Domain::Clinical),
         }
     }
 
@@ -145,7 +165,9 @@ impl Position {
             ) => domain == before_domain && seq > before,
             (Self::Committed(at), Self::Committed(before)) => at.follows(before),
             (Self::Outbox { .. }, Self::Committed(_))
-            | (Self::Committed(_), Self::Outbox { .. }) => false,
+            | (Self::Committed(_), Self::Outbox { .. })
+            | (Self::Unanswered { .. }, _)
+            | (_, Self::Unanswered { .. }) => false,
         }
     }
 }
@@ -160,6 +182,9 @@ impl fmt::Display for Position {
                 committed.text,
                 committed.versions.len()
             ),
+            Self::Unanswered { through, object } => {
+                write!(f, "{object}, unanswered after clinical seq {through}")
+            }
         }
     }
 }
@@ -377,7 +402,7 @@ impl Event {
     pub const fn seq(&self) -> Option<Seq> {
         match &self.position {
             Position::Outbox { seq, .. } => Some(*seq),
-            Position::Committed(_) => None,
+            Position::Committed(_) | Position::Unanswered { .. } => None,
         }
     }
 }
@@ -533,6 +558,19 @@ pub enum FeedError {
         /// The answer.
         upstream: Box<Upstream>,
     },
+    /// The source removed events the reader had not read (`410`), and serves
+    /// none until the reader acknowledges `pruned_through`.
+    #[error("the CDR removed {} events through seq {pruned_through} that reader {reader} had not read", domain.as_str())]
+    Missed {
+        /// The reader.
+        reader: ReaderName,
+        /// The outbox.
+        domain: Domain,
+        /// The highest sequence number removed.
+        pruned_through: Seq,
+        /// The answer.
+        upstream: Box<Upstream>,
+    },
     /// The source failed (`5xx`).
     #[error("the feed answered {}", upstream.status())]
     Unavailable {
@@ -599,6 +637,7 @@ impl FeedError {
             Self::Refused { upstream }
             | Self::UnknownReader { upstream, .. }
             | Self::Conflict { upstream, .. }
+            | Self::Missed { upstream, .. }
             | Self::Unavailable { upstream }
             | Self::Query { upstream } => Some(upstream.status()),
             Self::Undocumented { status, .. } => Some(*status),

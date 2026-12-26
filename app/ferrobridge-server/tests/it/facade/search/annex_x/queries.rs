@@ -374,7 +374,7 @@ async fn a_search_reads_every_minor_version_of_the_template_the_cdr_holds()
     // openEHR AM Identification §4.4.3: a minor version is a non-breaking change, so a record
     // under another one is one the mapping reads; a major version is another template.
     let harness = annex_x().await?;
-    super::mount_list(
+    super::compiled::mount_list(
         &harness.cdr,
         &[
             "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.0.0",

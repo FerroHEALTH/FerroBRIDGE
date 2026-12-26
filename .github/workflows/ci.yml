@@ -892,12 +892,12 @@ jobs:
         with:
           persist-credentials: false
       # One dev-profile cache serves the test shards, conformance, e2e and the
-      # console; the shard that tests ferrobridge-server, whose dependencies
-      # are the widest, saves it on main (#2484).
+      # console; the first e2e shard, which builds the suites of
+      # ferrobridge-server, saves it on main (#2484).
       - uses: ./.github/actions/setup-rust
         with:
           cache-shared-key: dev
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && contains(matrix.packages, 'ferrobridge-server') }}
+          cache-save-if: "false"
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-nextest,cargo-hack
@@ -976,20 +976,40 @@ jobs:
           key: profile-packages-${{ steps.profile-packages.outputs.key }}
       - name: Fetch and verify the profile packages
         run: bash scripts/vendor/profile-packages.sh
+      # The e2e shards run every suite of ferrobridge-server, the container-backed
+      # cases included, so no shard here builds or runs them again (#3372).
+      # Outside a merge group the e2e job runs whenever its package list names
+      # the server, and that list is the one read here.
+      - name: Leave the server's suites to the e2e shards
+        id: suites
+        if: github.event_name != 'merge_group'
+        env:
+          PACKAGES: ${{ matrix.packages }}
+          E2E_PACKAGES: ${{ needs.detect.outputs.e2e-packages }}
+        run: |
+          set -euo pipefail
+          read -ra packages <<<"$PACKAGES"
+          kept=()
+          for package in "${packages[@]}"; do
+            if [[ "$package" == ferrobridge-server && " $E2E_PACKAGES " == *" $package "* ]]; then
+              echo "$package: the e2e shards run its suites"
+            else
+              kept+=("$package")
+            fi
+          done
+          echo "packages=${kept[*]}" >> "$GITHUB_OUTPUT"
       # One package at a time, as the clippy and msrv lanes do: a workspace-wide
       # test build schedules the generated giants side by side and the runner
       # kills it with exit 143 (docs/ci-cd.md). nextest does not run doctests,
       # so they get their own compile, over the packages with a library
       # target: `cargo test --doc` refuses a binary-only one (tools/forwarders),
-      # the filter scripts/checks/fast.sh applies. The server's Patient/$summary
-      # suites write each document they serve under EEHRXF_EMIT_DIR too, for
-      # the fhir-validator job.
+      # the filter scripts/checks/fast.sh applies.
       # A red package stops neither the ones after it nor the all-features step
       # below, so one run names every red test.
       - id: tests
-        if: github.event_name != 'merge_group'
+        if: github.event_name != 'merge_group' && steps.suites.outputs.packages != ''
         env:
-          PACKAGES: ${{ matrix.packages }}
+          PACKAGES: ${{ steps.suites.outputs.packages }}
           EEHRXF_EMIT_DIR: ${{ runner.temp }}/eehrxf-documents
         run: |
           set -euo pipefail
@@ -1050,7 +1070,7 @@ jobs:
       # collections, for the fhir-validator job.
       - if: "!cancelled() && steps.tests.outcome != 'skipped'"
         env:
-          PACKAGES: ${{ matrix.packages }}
+          PACKAGES: ${{ steps.suites.outputs.packages }}
           EEHRXF_EMIT_DIR: ${{ runner.temp }}/eehrxf-documents
         run: |
           set -euo pipefail
@@ -1138,7 +1158,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload the emitted exchange-format documents
-        if: github.event_name != 'merge_group' && (contains(matrix.packages, 'eehrxf') || contains(matrix.packages, 'ferrobridge-server'))
+        if: github.event_name != 'merge_group' && contains(matrix.packages, 'eehrxf')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: eehrxf-documents-test-${{ strategy.job-index }}
@@ -1183,12 +1203,15 @@ jobs:
           pattern: eehrxf-documents-*
           path: ${{ runner.temp }}/eehrxf-documents
       # Only the e2e shards whose partition holds a link suite or the journey
-      # upload documents, so the shards are held to them together (#2893).
+      # write their documents, so the shards are held to them together (#2893).
+      # The plain Patient/$summary documents are named server-summary-*.
       - name: The e2e shards wrote the documents of the link suites
         if: needs.e2e.result == 'success' && contains(needs.detect.outputs.e2e-packages, 'ferrobridge-server')
         run: |
           set -euo pipefail
-          if ! compgen -G "$RUNNER_TEMP/eehrxf-documents/eehrxf-documents-e2e-*/*" > /dev/null; then
+          written="$(find "$RUNNER_TEMP/eehrxf-documents" -path '*/eehrxf-documents-e2e-*/*' \
+            -type f ! -name 'server-summary-*')"
+          if [[ -z "$written" ]]; then
             echo "::error::no e2e shard wrote a document of the link suites or the journey"
             exit 1
           fi
@@ -1345,7 +1368,9 @@ jobs:
   # Three shards split the tests with nextest's count partition, so every
   # test runs in exactly one shard and each shard runs well inside its
   # budget; each builds the same test binaries from the same package list
-  # (#2893).
+  # (#2893). This is the one job that runs the suites of ferrobridge-server
+  # in a pull request, with and without containers (#3372); the conformance
+  # job runs its conformance_ cases.
   e2e:
     name: e2e (containers ${{ matrix.shard }}/3)
     needs: [detect, profile-packages]
@@ -1368,7 +1393,7 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache-shared-key: dev
-          cache-save-if: "false"
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-nextest
@@ -1406,33 +1431,44 @@ jobs:
       # step and never a test (#2043).
       - name: Pull the pinned container images
         run: bash scripts/e2e-images.sh
-      # The SMART Health Link suites and the Yellow Button journey, which open
-      # the patient summary only behind FERROBRIDGE_E2E, write what they serve
-      # under EEHRXF_EMIT_DIR for the fhir-validator job (#2243). The plain
-      # Patient/$summary suites run here too, with no EEHRXF_EMIT_DIR: the
-      # test lane already writes their documents, and the validator judges
-      # each document once (#2318). Both runs name the same packages, so the
-      # second reuses the first one's build (#2893).
+      # The server's `schema` feature adds derives and lint attributes alone, so
+      # its suites run once, without it, and the clippy lane compiles them with
+      # it (#3372). Code the feature gates any other way would be tested nowhere.
+      - name: The server's schema feature gates no test
+        if: matrix.shard == 1 && contains(needs.detect.outputs.e2e-packages, 'ferrobridge-server')
+        run: |
+          set -euo pipefail
+          gated="$(find app/ferrobridge-server -name '*.rs' -exec awk '
+            FNR == 1 { before = "" }
+            /feature *= *"/ && !/cfg_attr\(feature = "schema", derive\(schemars::JsonSchema\)\)/ &&
+              before !~ /^#!\[cfg_attr\($/ { print FILENAME ":" FNR ": " $0 }
+            { before = $0 }' {} +)"
+          if [[ -n "$gated" ]]; then
+            echo "$gated"
+            echo "::error::ferrobridge-server compiles code only with a feature on: run its suites with that feature too"
+            exit 1
+          fi
+      # The Patient/$summary and SMART Health Link suites and the Yellow Button
+      # journey write what they serve under EEHRXF_EMIT_DIR for the
+      # fhir-validator job (#2243), which judges each document once (#2318).
+      # The conformance job runs the left out cases by the same expression.
       - env:
           PACKAGES: ${{ needs.detect.outputs.e2e-packages }}
-          EMIT_DIR: ${{ runner.temp }}/eehrxf-documents
+          EEHRXF_EMIT_DIR: ${{ runner.temp }}/eehrxf-documents
         run: |
           set -euo pipefail
           read -ra packages <<<"$PACKAGES"
           args=()
           for package in "${packages[@]}"; do args+=(-p "$package"); done
-          plain='package(ferrobridge-server) & test(/^facade::summary::/)'
-          EEHRXF_EMIT_DIR="$EMIT_DIR" cargo nextest run --locked "${args[@]}" --partition "$PARTITION" --no-tests=pass -E "not ($plain)"
-          if [[ " ${packages[*]} " == *" ferrobridge-server "* ]]; then
-            cargo nextest run --locked "${args[@]}" --partition "$PARTITION" --no-tests=pass -E "$plain"
-          fi
-          if compgen -G "$EMIT_DIR/server-summary-*" > /dev/null; then
-            echo "::error::the e2e lane wrote a plain Patient/\$summary document, which the test lane writes"
-            exit 1
-          fi
+          cargo nextest run --locked "${args[@]}" --partition "$PARTITION" --no-tests=pass \
+            -E 'not (package(ferrobridge-server) & test(/conformance_/))'
+      # nextest runs no doctest, and the test lane leaves the server out.
+      - name: The server's doctests
+        if: "!cancelled() && matrix.shard == 1 && contains(needs.detect.outputs.e2e-packages, 'ferrobridge-server')"
+        run: cargo test --doc -p ferrobridge-server --locked
       # A shard whose partition holds none of those suites writes no document;
       # fhir-validator requires the shards together to have written one.
-      - name: Upload the documents the link suites and the journey opened
+      - name: Upload the documents the summary and link suites and the journey opened
         if: contains(needs.detect.outputs.e2e-packages, 'ferrobridge-server')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

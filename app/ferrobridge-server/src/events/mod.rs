@@ -27,10 +27,12 @@ use std::time::Duration;
 
 use secrecy::SecretString;
 
+use crate::change_feed::Domain;
 use crate::change_feed::Event;
 use crate::change_feed::ReaderName;
 use crate::change_feed::follow::Consumer;
 use crate::change_feed::follow::ConsumerError;
+use crate::change_feed::missed::Missed;
 
 /// The routing-key word for an absent value.
 pub const ABSENT: &str = "-";
@@ -188,6 +190,45 @@ pub fn messages(event: &Event) -> Result<Vec<Message>, PublishError> {
         .collect()
 }
 
+/// The change type, and the `event` member, of a message that says events of
+/// its kind were missed.
+const MISSED: &str = "missed";
+
+/// Returns the messages that say what was `missed`, one per kind of object the
+/// outbox tells of, so a queue bound to a kind hears it.
+///
+/// # Errors
+/// Returns [`PublishError::Body`] when a body cannot be written.
+pub fn notices(missed: &Missed) -> Result<Vec<Message>, PublishError> {
+    let kinds: &[&str] = match missed.domain {
+        Domain::Clinical => &["COMPOSITION", "EHR", "EHR_ACCESS", "EHR_STATUS", "FOLDER"],
+        Domain::Party => &[
+            "AGENT",
+            "GROUP",
+            "ORGANISATION",
+            "PARTY_RELATIONSHIP",
+            "PERSON",
+            "ROLE",
+        ],
+    };
+    kinds
+        .iter()
+        .map(|kind| {
+            Ok(Message {
+                routing_key: routing_key(kind, MISSED, None),
+                body: serde_json::to_vec(&serde_json::json!({
+                    "event": MISSED,
+                    "domain": missed.domain.as_str(),
+                    "kind": kind,
+                    "since": missed.since,
+                    "pruned_through": missed.pruned_through.get(),
+                }))
+                .map_err(PublishError::Body)?,
+            })
+        })
+        .collect()
+}
+
 /// The change-feed consumer that publishes every event.
 #[derive(Debug)]
 pub struct Publisher {
@@ -234,19 +275,11 @@ impl Publisher {
         self.traffic = Some(traffic);
         self
     }
-}
 
-#[async_trait::async_trait]
-impl Consumer for Publisher {
-    fn name(&self) -> &'static str {
-        NAME
-    }
-
-    async fn process(&self, event: &Event) -> Result<(), ConsumerError> {
-        // NOTE: no specification governs this: our own design; a body that cannot be
-        // written fails the same way on every offer, so it is the event's own fault.
-        let messages = messages(event).map_err(ConsumerError::poisoned)?;
-        for message in &messages {
+    /// Publishes `messages` in order, each one confirmed and counted before
+    /// the next.
+    async fn send(&self, messages: &[Message]) -> Result<(), ConsumerError> {
+        for message in messages {
             self.broker
                 .publish(&message.routing_key, &message.body)
                 .await
@@ -267,6 +300,25 @@ impl Consumer for Publisher {
             }
         }
         Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl Consumer for Publisher {
+    fn name(&self) -> &'static str {
+        NAME
+    }
+
+    async fn process(&self, event: &Event) -> Result<(), ConsumerError> {
+        // NOTE: no specification governs this: our own design; a body that cannot be
+        // written fails the same way on every offer, so it is the event's own fault.
+        let messages = messages(event).map_err(ConsumerError::poisoned)?;
+        self.send(&messages).await
+    }
+
+    async fn missed(&self, missed: &Missed) -> Result<(), ConsumerError> {
+        let notices = notices(missed).map_err(ConsumerError::poisoned)?;
+        self.send(&notices).await
     }
 }
 
