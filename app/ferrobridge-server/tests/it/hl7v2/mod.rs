@@ -905,6 +905,7 @@ mod dry_run;
 mod facility;
 mod feeder_audit;
 mod intake;
+mod known;
 mod laboratory;
 mod lost;
 mod number;

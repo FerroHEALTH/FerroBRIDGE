@@ -8,7 +8,8 @@
 //! row relates that number to what the bridge knows of it, whose record names
 //! the resource it was stored as; the binding of that resource names the
 //! composition. One table holds every kind, and each kind is a [`Record`] of
-//! its own.
+//! its own. The vaccinations of a patient stand in one row, found by the EHR,
+//! since a message can bring one without a number.
 //!
 //! The number is stored as its digest, framed with its kind and who issued
 //! it. Each write names the revision it read, so two replicas cannot
@@ -18,6 +19,7 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::cdr::ids::EhrId;
 use crate::identity::store::{Store, StoreError};
 
 /// One kind of thing a number names.
@@ -104,6 +106,18 @@ impl Key {
                 facility,
             } => ["sender", application, facility, number],
         };
+        Self::framed::<R>(store, &parts)
+    }
+
+    /// Returns the key of what `R` holds of the EHR `ehr_id`, digested by
+    /// `store`.
+    #[must_use]
+    pub fn of_ehr<R: Record>(store: &dyn Store, ehr_id: &EhrId) -> Self {
+        Self::framed::<R>(store, &["ehr", ehr_id.as_str()])
+    }
+
+    /// Returns the key `parts` name among the rows of `R`.
+    fn framed<R: Record>(store: &dyn Store, parts: &[&str]) -> Self {
         let mut framed = String::new();
         for part in parts {
             framed.push_str(&part.len().to_string());
@@ -229,6 +243,7 @@ fn unreadable(key: &Key, source: serde_json::Error) -> StoreError {
 #[cfg(test)]
 mod tests {
     use super::{Digest, Issuer, Key, Record, read, write};
+    use crate::cdr::ids::EhrId;
     use crate::identity::store::MemoryStore;
     use serde::{Deserialize, Serialize};
     use std::collections::BTreeSet;
@@ -290,6 +305,17 @@ mod tests {
             .map(|key| key.digest().to_vec())
             .collect();
         assert_eq!(issuers.len() * 2, digests.len());
+    }
+
+    #[test]
+    fn each_record_has_a_row_of_its_own() {
+        let store = MemoryStore::default();
+        let of = |ehr: &str| {
+            let ehr = EhrId::new(ehr).expect("an EHR id");
+            Key::of_ehr::<Note>(&store, &ehr)
+        };
+        assert_eq!(of("ehr-1"), of("ehr-1"));
+        assert_ne!(of("ehr-1"), of("ehr-2"));
     }
 
     #[test]

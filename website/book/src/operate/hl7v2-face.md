@@ -710,6 +710,10 @@ ERR-3 and the text in ERR-8.
 | The sender used the MSH-10 of a committed message for another one | `AE` | `205` at MSH^1^10, and nothing is committed |
 | A result that withdraws an earlier one: OBX-11 `D` (deleted) or `W` (posted as wrong) | `AE` | `207` at the first such OBX-11, and nothing is committed |
 | A correction that cannot be made, or a final result sent again with another value and without `C` | `AE` | `207` at OBX-11, or `101` at OBR-3 when the order has no number, and nothing is committed |
+| A document or a vaccination that [came before](#a-document-or-a-vaccination-that-comes-again) in another message, unchanged | `AA` | none, and it is not stored again |
+| The number of a document (TXA-12) or a vaccination (ORC-3) again, with other content | `AE` | `205` at TXA-12 or ORC-3, and nothing is committed |
+| A vaccination without a number, of the same vaccine, lot and time as one in the record, with other content | `AE` | `207` at RXA-5, and nothing is committed |
+| A document that names a parent (TXA-13) or has no number, or a vaccination that could not be compared | `AA` | `207` as a warning (`W`) at the field, and it is stored |
 | A document message (MDM) of another event than T02, a new document with its content ([documents](../evaluate/hl7v2-document-mapping.md#which-messages-it-takes)) | `AR` | `201` at MSH^1^9, and nothing is committed |
 | One test in two groups of results that belong together (OBX-4, OBR-26) | `AE` | `207` at the first such OBX-4 or OBR-26, and nothing is committed |
 | A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) with no R4 code, such as `R` | `AE` | `207` at each OBX-5, and nothing is committed |
@@ -794,6 +798,54 @@ A message that changes (`U`) or deletes (`D`) a vaccination sent before is
 answered `AE` at its RXA-21, and nothing of it is stored. The failures queue
 lists it as `vaccination-changed` or `vaccination-deleted`: correct the record by
 hand.
+
+### A document or a vaccination that comes again
+
+A sender can send a document or a vaccination again in a message of its own, with a new
+MSH-10. A registry sends the whole list of a patient again with every new vaccination.
+The bridge remembers what it stored, for each patient:
+
+| What comes again | What happens |
+|---|---|
+| The same number and the same content | `AA`. Nothing is stored again. Of a list, only what is new is stored |
+| The same number and other content | `AE` at TXA-12 or ORC-3. Nothing of the message is stored and the record stays as it is. The failures queue lists it as `document-number-reused` or `vaccination-number-reused` |
+| The same number from another assigning authority, or for another patient | A document or a vaccination of its own |
+
+The number of a document is TXA-12 and the number of a vaccination ORC-3, each with
+the assigning authority it names. Without one, it is the sender's own.
+
+A vaccination without an order number is told by its vaccine (RXA-5), lot (RXA-15) and
+time (RXA-3):
+
+- The same three and the same content are one vaccination.
+- The same three with other content are refused as `vaccination-differs`.
+- Another vaccine, another lot or another day is another vaccination.
+- When the vaccine and the day are the same and one of the two names no lot or no time
+  of day, nothing tells whether they are one. The vaccination is stored, and the sender
+  gets a warning at RXA-15.
+
+Some senders give one order number to several vaccinations of one message. Those are
+told apart by the vaccine, the day and the lot. The number of a vaccination that was not
+given names no single one, since senders use `9999` for all of them.
+
+A document without a number cannot be compared. It is stored each time it is sent, and
+the sender gets a warning at TXA-12.
+
+Two messages about one document, or about the vaccinations of one patient, that arrive
+at the same moment are not taken together: the second is answered `AR` and listed as
+`sent-at-the-same-time`, and its sender sends it again.
+
+**After an upgrade** from a version before 0.0.44 the bridge does not know the documents
+and vaccinations a mapping of your own stored before. One that is sent again after the
+upgrade is stored once more, and is known from then on. If your registry sends whole
+lists, compare the record of a patient with the first list that arrives, and delete what
+stands twice.
+
+The bridge keeps digests under the `[state.seal] lookup_key`, never a number, a vaccine,
+a lot or a text. It does not look in the CDR: a document or a vaccination that was
+deleted there stays deleted when the same one is sent again. After two patients are
+merged, a list for the patient that remains is stored in that patient's record once. No
+specification governs how a receiver finds something again: our own design.
 
 ### A repeated message
 

@@ -28,15 +28,14 @@ use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
 use crate::hl7v2::beside::Beside;
-use crate::hl7v2::correction;
 use crate::hl7v2::kept::{Attempt, attributed, sender_of, waits};
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
-    Face, Routed, answer, beside, control, document, edit, failed, groups, intake, message_type_of,
-    number, origin, repeat, route_of, vaccination, wait,
+    Face, Routed, answer, beside, control, document, edit, failed, groups, intake, known,
+    message_type_of, number, origin, repeat, route_of, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -531,6 +530,7 @@ impl Face {
         let unknown = waits(&tried);
         if unknown && let Ok(attempt) = &mut tried {
             attempt.results.release();
+            attempt.known.release();
         }
         match self
             .since_registered(&ready.bundle, unknown, self.registration_wait)
@@ -543,23 +543,26 @@ impl Face {
         }
         let Attempt {
             results,
+            known,
             ingest,
             outcome,
         } = match tried {
             Ok(attempt) => attempt,
             Err(settled) => return (settled, tally),
         };
-        tally.specimen_unkept = results.unkept();
-        tally.left_out = correction::answer::left_out(results.left_out());
+        tally.settled(&results, &known);
         match outcome {
             Ok(ingested) => {
                 tally.stored(&ingested);
                 let settled = self
-                    .kept(ingested, (visit, results), (place, message, peer))
+                    .kept(ingested, (visit, results, known), (place, message, peer))
                     .await;
                 (settled, tally)
             }
-            Err(refused) if results.whole() && refused.cause() == Some(Cause::NothingMapped) => {
+            Err(refused)
+                if (results.whole() || known.whole())
+                    && refused.cause() == Some(Cause::NothingMapped) =>
+            {
                 (Settled::Repeated, tally)
             }
             Err(refused) => {
@@ -900,7 +903,8 @@ pub(super) fn printable(text: &str) -> String {
 pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Error>) {
     let (code, mut errors) = answer::acknowledgment(settled);
     if code == Code::Accept {
-        errors.extend(answer::kept_as_text(&tally.beside));
+        errors.extend(answer::vaccinations::kept_as_text(&tally.beside));
+        errors.extend(known::answer::told(&tally.notes));
     }
     if let Some(why) = tally.visit_unkept {
         let visit = answer::left_aside(Location::segment("PV1", 1).with_field(19), why);

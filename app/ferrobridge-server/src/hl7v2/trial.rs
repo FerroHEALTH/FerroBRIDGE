@@ -28,11 +28,11 @@ use serde_json::value::RawValue;
 
 use crate::facade::ingest::{Cause, Refused, SkipReason, Skipped, trial};
 use crate::hl7v2::answer::{self, Settled, Tally};
-use crate::hl7v2::correction;
 use crate::hl7v2::dry_run::{DryRunError, refused};
 use crate::hl7v2::exchange::{
     Run, alone, answered, charset_of, references_of, registered, routed_by,
 };
+use crate::hl7v2::known;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::{Face, Routed, failed, results, route_of};
@@ -92,6 +92,13 @@ impl Face {
                             step: Step::Resource,
                             at: String::from("OBR[1]"),
                             what,
+                        });
+                    }
+                    for (at, note) in &tally.notes {
+                        tried.losses.push(Loss {
+                            step: Step::Resource,
+                            at: at.to_string(),
+                            what: known::answer::text(*note).to_owned(),
                         });
                     }
                     match settled {
@@ -176,18 +183,19 @@ impl Face {
                 .uncounted()
                 .with_on_behalf(on_behalf.clone())
         };
-        let results = match self
+        let (results, known) = match self
             .results(&made, (message, &ready), (&routed, Run::Trial))
             .await
         {
-            Ok(results) => results,
+            Ok(settled) => settled,
             Err(settled) => return Ok(Some(settled)),
         };
-        tally.specimen_unkept = results.unkept();
-        tally.left_out = correction::answer::left_out(results.left_out());
+        tally.settled(&results, &known);
         let stated = results.stated(&ready.bundle);
         let restated = references_of(&stated);
-        let ingest = results.apply_to(made()).with_references(&restated);
+        let ingest = known
+            .apply_to(results.apply_to(made()))
+            .with_references(&restated);
         let run = || {
             ingest.try_bundle(
                 &stated,
@@ -219,7 +227,7 @@ impl Face {
         let Some(refused) = found.refused else {
             return Ok(None);
         };
-        if results.whole() && refused.cause() == Some(Cause::NothingMapped) {
+        if (results.whole() || known.whole()) && refused.cause() == Some(Cause::NothingMapped) {
             tried.repeated = true;
             return Ok(None);
         }

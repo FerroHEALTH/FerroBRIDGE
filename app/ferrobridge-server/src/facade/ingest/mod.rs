@@ -646,6 +646,14 @@ impl<'a> Ingest<'a> {
     }
 
     /// Returns this ingest also passing over the entries `settled` names, which
+    /// the record holds already.
+    #[must_use]
+    pub fn with_settled(mut self, settled: BTreeSet<usize>) -> Self {
+        self.matched.extend(settled);
+        self
+    }
+
+    /// Returns this ingest also passing over the entries `settled` names, which
     /// the record holds already, and changing the results `corrected` names in
     /// the compositions they stand in.
     #[must_use]
@@ -654,7 +662,7 @@ impl<'a> Ingest<'a> {
         settled: BTreeSet<usize>,
         corrected: BTreeMap<usize, (Update, nodes::Correction)>,
     ) -> Self {
-        self.matched.extend(settled);
+        self = self.with_settled(settled);
         for (position, (update, correction)) in corrected {
             self.updates.insert(position, update);
             self.corrections.insert(position, correction);

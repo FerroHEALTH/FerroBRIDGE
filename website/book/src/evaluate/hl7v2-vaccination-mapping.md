@@ -87,6 +87,9 @@ is planned.
 - A change or a deletion (RXA-21 `U`, `D`). Such a message is
   [refused](../operate/hl7v2-face.md#vaccinations).
 
+A vaccination that is sent again, alone or in a whole list, is
+[stored once](../operate/hl7v2-face.md#a-document-or-a-vaccination-that-comes-again).
+
 ## The licence of the template
 
 The template is adapted from archetypes of the openEHR Foundation and carries
