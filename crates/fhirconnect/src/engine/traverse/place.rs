@@ -21,6 +21,7 @@ use crate::model::ast::keyword::Direction;
 use crate::resolve::derive;
 use crate::resolve::program::mapping::Derived;
 use crate::resolve::program::mapping::Mapping;
+use crate::resolve::program::mapping::Method;
 use crate::resolve::program::mapping::Pairing;
 use crate::resolve::program::target::FhirTarget;
 use crate::resolve::program::target::ListAxis;
@@ -228,20 +229,21 @@ impl<T: Table + ?Sized> Run<'_, T> {
         ))
     }
 
-    /// Writes one openEHR value at `target`, overwriting what the same place
-    /// holds.
+    /// Writes one openEHR value of the mapping `name` at `target`
+    /// ([`Self::store`]).
     pub(super) fn put_openehr_at(
         &mut self,
+        name: &str,
         target: &OpenehrTarget,
-        binding: &Binding,
-        value: RmValue,
-    ) {
-        self.store(Written {
+        (binding, value): (&Binding, RmValue),
+    ) -> Result<(), EngineError> {
+        let written = Written {
             flat_id: target.node().flat_id().clone(),
             positions: binding.openehr.clone(),
             value: Held::Value(value),
             from: self.arrivals.now(),
-        });
+        };
+        self.store(name, written)
     }
 
     /// Writes one FHIR element through `target` at the occurrence its
@@ -340,7 +342,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 count: inputs.len(),
             });
         }
-        if placement.lossy() {
+        let joins = self.direction == Direction::OpenehrToFhir
+            && matches!(*mapping.method(), Method::Programmed { ref code, .. }
+                if self.seams.functions().joins(code));
+        if placement.lossy() && !joins {
             let location = self.locate(mapping, &parent.fhir);
             self.warnings.push(Warning::new(
                 Loss::LastOfMany {
@@ -354,6 +359,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
         for (position, input) in inputs.iter().enumerate() {
             let taken = placement.slots().get(position).copied().flatten();
             bindings.push(self.bind(mapping, parent, input, &axes, taken)?);
+        }
+        if placement.lossy() && self.direction == Direction::FhirToOpenehr {
+            self.shares(mapping, inputs, &bindings);
         }
         Ok(bindings)
     }
@@ -394,32 +402,26 @@ impl<T: Table + ?Sized> Run<'_, T> {
             Direction::OpenehrToFhir => parent.fhir.indices().to_vec(),
         };
         indices.truncate(bound);
-        if taken.is_some() {
-            let mut fresh = false;
-            for axis in axes.iter().skip(bound) {
-                let index = if let Some(pinned) = self.pin(axis) {
-                    usize::try_from(FlatIndex::from(pinned).get()).map_err(|_refused| {
-                        EngineError::Position {
-                            mapping: String::from(mapping.name()),
-                            source: PositionError::Overflow,
-                        }
-                    })?
-                } else if fresh {
-                    0
-                } else {
-                    fresh = true;
-                    let key = (axis.clone(), render(&indices));
-                    let counters = match self.direction {
-                        Direction::FhirToOpenehr => &mut self.counters,
-                        Direction::OpenehrToFhir => self.counters_at(level),
-                    };
-                    let next = counters.entry(key).or_insert(0);
-                    let taken = *next;
-                    *next = next.saturating_add(1);
-                    taken
-                };
-                indices.push(index);
-            }
+        let mut fresh = false;
+        for axis in axes.iter().skip(bound) {
+            // NOTE: no specification governs this: our own design, an input the placement dropped
+            // stands at the one place there is, so the input after it is written over it.
+            let index = if let Some(pinned) = self.pin(axis) {
+                usize::try_from(FlatIndex::from(pinned).get()).map_err(|_refused| {
+                    EngineError::Position {
+                        mapping: String::from(mapping.name()),
+                        source: PositionError::Overflow,
+                    }
+                })?
+            } else if taken.is_none() {
+                break;
+            } else if fresh {
+                0
+            } else {
+                fresh = true;
+                self.next_index(level, axis, &indices)
+            };
+            indices.push(index);
         }
         match self.direction {
             Direction::FhirToOpenehr => {
@@ -437,7 +439,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                         },
                     )?);
                 }
-                Ok(parent.of_openehr(mapping.openehr(), input.clone(), positions, level))
+                Ok(Binding {
+                    fhir_axes: parent.fhir_axes_of(input, mapping.fhir()),
+                    ..parent.of_openehr(mapping.openehr(), input.clone(), positions, level)
+                })
             }
             Direction::OpenehrToFhir => {
                 let openehr = rm_positions(mapping.name(), input.indices())?;
@@ -574,10 +579,10 @@ fn render(indices: &[usize]) -> String {
 }
 
 /// The class of a coded text.
-const CODED_TEXT: &str = "DV_CODED_TEXT";
+pub(super) const CODED_TEXT: &str = "DV_CODED_TEXT";
 
 /// The class of a free text.
-const TEXT: &str = "DV_TEXT";
+pub(super) const TEXT: &str = "DV_TEXT";
 
 /// Whether `view` is a concept that names no code, only its text.
 fn uncoded(view: &FhirValue) -> bool {

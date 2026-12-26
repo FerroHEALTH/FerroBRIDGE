@@ -2991,7 +2991,8 @@ entity or by received range through `/operator/sources/{id}/…`.
 The workers run one handler, `inbound::apply::Apply`, and every inbound step
 is written inside it (our own design). An upsert reads the source's entity
 as an R4 `Patient` through the source's declared resolution, keeps only the
-identifiers, names, birth date, gender and deceased status with the
+identifiers, names, birth date, gender, deceased status and multiple birth
+(without which two newborns who are not named yet are one patient) with the
 tenant's local identifier (GDPR Art 5(1)(c)), feeds it to the identity
 source as an ITI-104 Add or Revise Patient through the `ihe-iti` Patient
 Identity Source (PIXm 3.1.0 §2:3.104.4.1), asks ITI-83 by the local
@@ -3367,6 +3368,13 @@ callers. No specification governs the split: our own design.
   longer than `registration_wait` with nothing held, and is then taken again or
   answered `AR` (no specification governs a registration that is applied later:
   our own design, #3111).
+- `hl7v2::correction` to the in-flight claims: a message with results claims the
+  digest of each filler order number (OBR-3) until its rows are written. Another
+  message about one of these orders waits for the claim, 10 seconds at most, and
+  is then judged by what the first one stored. When the claim still stands it is
+  answered `AR`, reason `order-busy`, which asks for the message again: nothing
+  is wrong with it (HL7 v2.5.1 §2.9.2.2). No specification governs two messages
+  at one moment: our own design, #3351.
 
 Identifiers cross every seam as distinct types: an `EhrId`, a version
 container `HierObjectId`, an `ObjectVersionId`, a `FhirResourceId`, a

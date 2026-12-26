@@ -192,9 +192,9 @@ in code is the matching constant in
 | RabbitMQ image | `rabbitmq:4.3.7@sha256:bd88985187aa73cd598fa0d8b31d49b2f814a6d9e58f6d5a89bae588669d946a` | the `RABBITMQ` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh` |
 | FerroEHR CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc10@sha256:a9b64f698b9673c88971cf860e0acf88ff131ae9369d87f365f0bc875cc01cbc` | the `CDR` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh` |
 | FerroEHR CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc10@sha256:54700b0803219d3ede01899f30d7dab0e9801bfbe0443d211fdb5f1fde1b84e0` | the `CDR_POSTGRES` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh` |
-| FerroTERM terminology server image | `ghcr.io/ferrohealth/ferroterm:0.8.4@sha256:41b6b82c01e1e11b74c0c3ce2dfd366dbbb6f7a559937e13458cb44685d9b399` | the `TERMINOLOGY` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh` |
+| FerroTERM terminology server image | `ghcr.io/ferrohealth/ferroterm:0.8.6@sha256:4bf813e57e35b3a5ccca2db2a1be1f8252e754750ec3528203b240b77d9aeed5` | the `TERMINOLOGY` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh` |
 | FerroSMART authorization server image | `ghcr.io/ferrohealth/ferrosmart:0.12.2@sha256:5162f2a301ee919bfd3417d00e9261f79cccdf649f7d79c3d2fca30dcefc464a` | the `FERROSMART` constant in `tools/ferrobridge-testkit/src/containers.rs` |
-| FerroPIX identity source image | `ghcr.io/ferrohealth/ferropix:0.0.72@sha256:a341bf2ba05053d2f30bccaf4743e35e67c784c577e79c7a589864c2b78bf9f1` | `scripts/perf/gate.sh`, the head arm's ITI-83 identity source; the `FERROPIX` constant in `tools/ferrobridge-testkit/src/containers.rs` |
+| FerroPIX identity source image | `ghcr.io/ferrohealth/ferropix:0.0.73@sha256:40c8835cac888e6f70ae731d96a3bd8e1a69ea546377a09e4101a4f0a14a4322` | `scripts/perf/gate.sh`, the head arm's ITI-83 identity source; the `FERROPIX` constant in `tools/ferrobridge-testkit/src/containers.rs` |
 | Stub OpenID Provider image | `ghcr.io/navikt/mock-oauth2-server:6.1.5@sha256:d88e445d55c4ff6eed59b02d86adfece47d985233b1616fb712669b98328c8a2` | `scripts/perf/gate.sh`, the issuer of the identity source's tokens |
 
 The CDR runs against its own published database image rather than the plain

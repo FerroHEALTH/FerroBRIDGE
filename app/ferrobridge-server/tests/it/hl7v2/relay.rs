@@ -95,6 +95,14 @@ fn result(
     bytes
 }
 
+/// Returns `message` with a filler order number of its own, since a result
+/// that comes again under one number is the same result.
+fn under_another_order(message: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
+    let text = std::str::from_utf8(message)?;
+    assert!(text.contains("FIL-1"), "the number of the fixture");
+    Ok(text.replace("FIL-1", "FIL-2").into_bytes())
+}
+
 /// Sends `message` to `serving` on a new connection as `identity` and reads
 /// the answer.
 async fn send_as(
@@ -324,13 +332,13 @@ async fn two_senders_commit_each_its_facility_under_the_one_bridge_client()
     let east = send_as(
         &serving,
         &NORTHLAB,
-        &result(
+        &under_another_order(&result(
             "NORTHLAB",
             "MSG-RELAY-E1",
             "synthetic-north-0001",
             "EASTWARD",
             "DR-N",
-        ),
+        ))?,
     )
     .await?;
     assert_eq!(
@@ -346,6 +354,35 @@ async fn two_senders_commit_each_its_facility_under_the_one_bridge_client()
         vec![String::from("NORTHWARD"), String::from("SOUTHWARD")],
         stored_facilities(cdr.base_url(), &access).await?,
         "nothing is committed for the refused facility"
+    );
+    serving.stop().await
+}
+
+/// The right answer is an `AA` with a warning. Every result stands already, and
+/// its report names the ward the patient was on when it was made, which a move
+/// does not change. The sender is told that the new ward is not taken in.
+#[tokio::test]
+async fn the_same_report_from_another_ward_stays_as_it_is_and_the_sender_is_told()
+-> Result<(), Box<dyn Error>> {
+    if !ferrobridge_testkit::containers::e2e_enabled() {
+        return Ok(());
+    }
+    let (provider, access) = issuing().await?;
+    let cdr = node(&provider, &["relay"]).await?;
+    let (serving, _pix) = face(&cdr, &provider, std::collections::BTreeMap::new()).await?;
+    let from = |ward, number| result("NORTHLAB", number, "synthetic-north-0001", ward, "DR-N");
+    let first = send_as(&serving, &NORTHLAB, &from("NORTHWARD", "MSG-RELAY-W1")).await?;
+    assert_eq!(Some("MSA|AA|MSG-RELAY-W1"), msa(&first), "{first}");
+    let moved = send_as(&serving, &NORTHLAB, &from("EASTWARD", "MSG-RELAY-W2")).await?;
+    assert_eq!(Some("MSA|AA|MSG-RELAY-W2"), msa(&moved), "{moved}");
+    assert!(
+        moved.contains("not stored from this one: health_care_facility"),
+        "the sender is told what is left out: {moved}"
+    );
+    assert_eq!(
+        vec![String::from("NORTHWARD")],
+        stored_facilities(cdr.base_url(), &access).await?,
+        "one composition, as it was"
     );
     serving.stop().await
 }

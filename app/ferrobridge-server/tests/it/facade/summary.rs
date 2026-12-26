@@ -14,6 +14,7 @@
 )]
 
 mod by_identifier;
+mod names;
 mod record;
 
 use std::error::Error;

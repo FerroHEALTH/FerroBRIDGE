@@ -35,55 +35,7 @@ pub(super) const IMAGING_RESULT: &str = "openEHR-EHR-OBSERVATION.imaging_exam_re
 pub(super) const IMAGING_LEFT_OUT: &[LeftOut] = &[
     LeftOut {
         archetype: IMAGING_RESULT,
-        path: "data[at0001]/events[at0002]/data[at0003]/items[at0055]",
-    },
-    LeftOut {
-        archetype: IMAGING_RESULT,
         path: "data[at0001]/events[at0002]/data[at0003]/items[at0071]",
-    },
-    LeftOut {
-        archetype: IMAGING_RESULT,
-        path: "data[at0001]/events[at0002]/data[at0003]/items[at0061]",
-    },
-    LeftOut {
-        archetype: IMAGING_RESULT,
-        path: "data[at0001]/events[at0002]/data[at0003]/items[at0014]",
-    },
-    LeftOut {
-        archetype: IMAGING_RESULT,
-        path: "data[at0001]/events[at0002]/data[at0003]/items[at0008]",
-    },
-    LeftOut {
-        archetype: IMAGING_RESULT,
-        path: "data[at0001]/events[at0002]/data[at0003]/items[at0056]",
-    },
-    LeftOut {
-        archetype: IMAGING_RESULT,
-        path: "data[at0001]/events[at0002]/data[at0003]/items[at0063]",
-    },
-    LeftOut {
-        archetype: IMAGING_RESULT,
-        path: "data[at0001]/events[at0002]/data[at0003]/items[at0057]",
-    },
-    LeftOut {
-        archetype: IMAGING_RESULT,
-        path: "data[at0001]/events[at0002]/data[at0003]/items[at0058]",
-    },
-    LeftOut {
-        archetype: IMAGING_RESULT,
-        path: "data[at0001]/events[at0002]/data[at0003]/items[at0059]",
-    },
-    LeftOut {
-        archetype: IMAGING_RESULT,
-        path: "data[at0001]/events[at0002]/data[at0003]/items[at0023]",
-    },
-    LeftOut {
-        archetype: IMAGING_RESULT,
-        path: "data[at0001]/events[at0002]/state[at0047]/items[at0048]",
-    },
-    LeftOut {
-        archetype: IMAGING_RESULT,
-        path: "data[at0001]/events[at0002]/state[at0047]/items[at0108]",
     },
     LeftOut {
         archetype: IMAGING_RESULT,
@@ -107,15 +59,7 @@ pub(super) const IMAGING_LEFT_OUT: &[LeftOut] = &[
     },
     LeftOut {
         archetype: IMAGING_RESULT,
-        path: "protocol[at0025]/items[at0049]",
-    },
-    LeftOut {
-        archetype: IMAGING_RESULT,
         path: "protocol[at0025]/items[at0088]",
-    },
-    LeftOut {
-        archetype: IMAGING_RESULT,
-        path: "protocol[at0025]/items[at0062]",
     },
     LeftOut {
         archetype: IMAGING_RESULT,
@@ -212,10 +156,6 @@ pub(super) const HDR_LEFT_OUT: &[LeftOut] = &[
     },
     LeftOut {
         archetype: HDR_PROCEDURE,
-        path: "description[at0001]/items[at0070]",
-    },
-    LeftOut {
-        archetype: HDR_PROCEDURE,
         path: "description[at0001]/items[at0072]",
     },
     LeftOut {
@@ -237,14 +177,6 @@ pub(super) const HDR_LEFT_OUT: &[LeftOut] = &[
     LeftOut {
         archetype: HDR_PROCEDURE,
         path: "description[at0001]/items[at0066]",
-    },
-    LeftOut {
-        archetype: HDR_PROCEDURE,
-        path: "description[at0001]/items[at0073]",
-    },
-    LeftOut {
-        archetype: HDR_PROCEDURE,
-        path: "description[at0001]/items[at0060]",
     },
     LeftOut {
         archetype: HDR_PROCEDURE,
@@ -361,14 +293,6 @@ pub(super) const HDR_LEFT_OUT: &[LeftOut] = &[
     LeftOut {
         archetype: HDR_ORDER,
         path: "activities[at0001]/description[at0002]/items[at0129]/items[at0106]",
-    },
-    LeftOut {
-        archetype: HDR_ORDER,
-        path: "activities[at0001]/description[at0002]/items[at0129]/items[at0132]",
-    },
-    LeftOut {
-        archetype: HDR_ORDER,
-        path: "activities[at0001]/description[at0002]/items[at0129]/items[at0154]",
     },
     LeftOut {
         archetype: HDR_ORDER,

@@ -75,6 +75,7 @@ use crate::facade::search::criteria::Included;
 use crate::facade::search::criteria::Subject;
 use crate::facade::search::cursor;
 use crate::facade::search::cursor::Position;
+use crate::facade::search::names::Names;
 use crate::facade::search::plan;
 use crate::facade::search::plan::Resolved;
 use crate::facade::status;
@@ -181,11 +182,14 @@ pub(crate) async fn search(
         resolved.ehrs.push(ehrs);
     }
     let session = facade.translator().session();
+    let names = Names::ask(&session, declarations, &criteria)
+        .await
+        .map_err(|error| write::refuse(&status::of_unaddressed(&error.into())))?;
     let plans = plans_of(
         (facade, &client),
         declarations,
         &criteria,
-        &resolved,
+        (&resolved, &names),
         &session,
     )
     .await?;
@@ -206,7 +210,7 @@ pub(crate) async fn search(
     .await?;
     page_reply(
         (base, resource_type),
-        &criteria,
+        (&criteria, &names),
         (page_size, &fingerprint),
         answered,
         patients.caveat(),
@@ -221,7 +225,7 @@ pub(crate) async fn search(
 )]
 fn page_reply(
     (base, resource_type): (&str, &str),
-    criteria: &Criteria,
+    (criteria, names): (&Criteria, &Names),
     (page_size, fingerprint): (u32, &str),
     (page, total): (Page, Option<u64>),
     caveat: Option<&'static str>,
@@ -230,10 +234,13 @@ fn page_reply(
         matches,
         next,
         left_out,
+        not_admitted,
     } = page;
     let mut outcome = ignored_issues(&criteria.ignored);
     outcome.extend(left_out_issue(resource_type, left_out));
     outcome.extend(caveat.map(|caveat| Issue::warning(IssueType::Incomplete).diagnosing(caveat)));
+    outcome.extend(names.issues());
+    outcome.extend(not_admitted_issue(resource_type, not_admitted));
     let self_cursor = criteria.cursor.as_deref();
     let envelope = bundle::Envelope {
         id: &uuid::Uuid::new_v4().to_string(),
@@ -283,6 +290,9 @@ struct Page {
     /// How many entries its rows hold that match and are about somebody else
     /// than the patient, so they are no resource of the patient.
     left_out: usize,
+    /// How many match and are no resource of the type, by the condition of
+    /// their context.
+    not_admitted: usize,
 }
 
 /// Returns the page from `start` of at most `page_size` matches and the total,
@@ -368,7 +378,7 @@ async fn plans_of<'a>(
     (facade, client): (&Facade, &CdrClient),
     declarations: &'a [Declared],
     criteria: &'a Criteria,
-    resolved: &Resolved,
+    (resolved, names): (&Resolved, &Names),
     session: &'a Session<'a>,
 ) -> Result<Vec<Plan<'a>>, Refusal> {
     let mut plans = Vec::with_capacity(declarations.len());
@@ -383,7 +393,7 @@ async fn plans_of<'a>(
             held.insert(mapped, versions);
         }
         let templates = held.get(mapped).map_or(&[][..], Vec::as_slice);
-        let conditions = plan::conditions((declared, templates), criteria, resolved)
+        let conditions = plan::conditions((declared, templates), criteria, resolved, names)
             .map_err(|error| reply::refusal(StatusCode::BAD_REQUEST, error.issue()))?;
         plans.push(Plan {
             declared,
@@ -553,7 +563,8 @@ async fn resolve(
 /// entry it cannot hold: the next page starts at the first row of that
 /// entry's composition and skips the entries of it this page answered, and a
 /// declaration that runs out hands over to the next one at its first row. An
-/// entry about somebody else than the patient takes no room and is counted.
+/// entry about somebody else than the patient, or one the condition of its
+/// context does not admit, takes no room and is counted.
 async fn page(
     facade: &Facade,
     client: &CdrClient,
@@ -567,6 +578,7 @@ async fn page(
         skip: start.skip,
     };
     let mut left_out: usize = 0;
+    let mut not_admitted: usize = 0;
     let mut offset = start.offset;
     for (index, plan) in plans.iter().enumerate().skip(start.declaration) {
         let Some(conditions) = plan.conditions.as_ref() else {
@@ -592,6 +604,10 @@ async fn page(
                         left_out = left_out.saturating_add(1);
                         continue;
                     }
+                    if !entry.is_admitted() {
+                        not_admitted = not_admitted.saturating_add(1);
+                        continue;
+                    }
                     for unit in render_entry(facade, client, plan, &read, &entry).await? {
                         if !tally.take(unit, &mut current) {
                             return Ok(Page {
@@ -602,6 +618,7 @@ async fn page(
                                     skip: current.answered,
                                 }),
                                 left_out,
+                                not_admitted,
                             });
                         }
                     }
@@ -620,6 +637,7 @@ async fn page(
         matches: tally.matches,
         next: None,
         left_out,
+        not_admitted,
     })
 }
 
@@ -648,6 +666,7 @@ async fn page_led(
                     skip: 0,
                 }),
                 left_out: 0,
+                not_admitted: 0,
             });
         }
         let left = room.saturating_sub(taken.len());
@@ -675,6 +694,7 @@ async fn page_led(
             ..position
         }),
         left_out: own.left_out,
+        not_admitted: own.not_admitted,
     })
 }
 
@@ -950,6 +970,19 @@ fn ignored_issues(ignored: &[String]) -> Vec<Issue> {
                 .at(name.clone())
         })
         .collect()
+}
+
+/// Returns the issue that `count` entries that match are not in the page,
+/// since the condition of the context admits none of them; nothing for none.
+///
+/// A directive recorded as absent is no `Consent`, and the client is told that
+/// the record holds one (no specification governs this: our own design).
+fn not_admitted_issue(resource_type: &str, count: usize) -> Option<Issue> {
+    (count > 0).then(|| {
+        Issue::information(IssueType::Suppressed).diagnosing(format!(
+            "{count} matching entries are not given as {resource_type}: what the record states in them is no such resource, by the condition of the mapping"
+        ))
+    })
 }
 
 /// Returns the issue that `left_out` entries that match are not in the

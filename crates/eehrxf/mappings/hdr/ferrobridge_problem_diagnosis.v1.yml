@@ -69,6 +69,17 @@ mappings:
                 - path: "url"
                   value: "http://hl7.org/fhir/StructureDefinition/condition-assertedDate"
 
+  # A site recorded in parts holds the side of the body, left or right, which no coding of R4
+  # bodySite takes beside the site, so every part is told in its text (#3226). A client's concept
+  # does not say which of its words is the side, so what comes in is the simple site below.
+  # It stands before the simple one, so a reader of the first site alone has the side.
+  - name: "structuredBodySite"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.bodySite"
+      openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.anatomical_location.v1]"
+    mappingCode: "anatomicalLocationToBodySite"
+
   - name: "bodySite"
     with:
       fhir: "$resource.bodySite"
@@ -78,6 +89,7 @@ mappings:
     with:
       fhir: "$resource.note.text"
       openehr: "$archetype/data[at0001]/items[at0069]"
+    mappingCode: "joinedTexts"
 
   # NOTE: R4 Condition.severity binds SNOMED CT by preference, and the archetype codes its
   # severity locally (at0047 to at0049), so the local code is served and none is received.

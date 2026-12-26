@@ -559,7 +559,9 @@ impl Misfiled {
             .transpose()?;
         let state = match change {
             Change::Deleted => VersionLifecycleState::Deleted,
-            Change::Creation | Change::Modification => VersionLifecycleState::Complete,
+            Change::Creation | Change::Modification | Change::Amendment => {
+                VersionLifecycleState::Complete
+            }
         };
         let sent = NewContribution {
             uid,

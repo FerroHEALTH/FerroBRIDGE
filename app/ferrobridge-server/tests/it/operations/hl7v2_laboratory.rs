@@ -16,7 +16,7 @@ use std::error::Error;
 use serde_json::{Value, json};
 
 /// The shipped mappings.
-pub(super) const PROJECT: &str = concat!(
+pub(crate) const PROJECT: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../crates/eehrxf/mappings/hl7v2-laboratory"
 );
@@ -31,13 +31,13 @@ pub(super) const TEMPLATES: &str = concat!(
 const PROFILE: &str = "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-report";
 
 /// A UCUM quantity.
-pub(super) fn quantity(value: f64, unit: &str) -> Value {
+pub(crate) fn quantity(value: f64, unit: &str) -> Value {
     json!({"value": value, "unit": unit, "system": "http://unitsofmeasure.org", "code": unit})
 }
 
 /// A result named by the LOINC `code` and `name`, by the name alone when `code`
 /// is empty, with `more` beside it.
-pub(super) fn result(code: &str, name: &str, more: Value) -> Value {
+pub(crate) fn result(code: &str, name: &str, more: Value) -> Value {
     let mut result = json!({
         "resourceType": "Observation", "status": "final",
         "code": {"coding": [{"system": "http://loinc.org", "code": code, "display": name}]},
@@ -53,7 +53,7 @@ pub(super) fn result(code: &str, name: &str, more: Value) -> Value {
 
 /// The Bundle of one report that lists `results`, with `more` on the report
 /// and `others` as entries of their own.
-pub(super) fn bundle(results: &[Value], more: Value, others: &[(&str, Value)]) -> Value {
+pub(crate) fn bundle(results: &[Value], more: Value, others: &[(&str, Value)]) -> Value {
     let url = |index: usize| format!("urn:uuid:5b0c3f7e-0000-4000-8000-0000000001{index:02}");
     let mut report = json!({
         "resourceType": "DiagnosticReport", "status": "final",
@@ -86,7 +86,7 @@ pub(super) fn bundle(results: &[Value], more: Value, others: &[(&str, Value)]) -
 }
 
 /// The composition the shipped project makes of `bundle`.
-pub(super) fn stored(bundle: &Value) -> Result<Value, Box<dyn Error>> {
+pub(crate) fn stored(bundle: &Value) -> Result<Value, Box<dyn Error>> {
     super::laboratory::map_in(PROJECT, TEMPLATES, (bundle, "DiagnosticReport"))?
         .map(|mapped| mapped.composition)
         .map_err(|error| ferrohealth_server::run::chain(&error).into())
@@ -277,6 +277,43 @@ fn a_flag_openehr_has_no_code_for_stands_as_the_sender_wrote_it() -> Result<(), 
             code,
             text(analyte, "at0004", "/value/defining_code/code_string")?,
             "{system}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn several_flags_are_all_kept_and_the_critical_one_is_the_status() -> Result<(), Box<dyn Error>> {
+    // HL7 v2.5.1 §7.4.2.8: OBX-8 may repeat, as `HH~U`.
+    let flag = |code: &str, text: &str| {
+        json!({"coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
+            "code": code}], "text": text})
+    };
+    let critical = flag("HH", "Critically high");
+    let rising = flag("U", "Rising");
+    for (sent, words) in [
+        (json!([critical, rising]), "Critically high\nRising"),
+        (json!([rising, critical]), "Rising\nCritically high"),
+    ] {
+        let composition = stored(&bundle(
+            &[result(
+                "1988-5",
+                "CRP",
+                json!({"valueQuantity": quantity(12.0, "mg/L"), "interpretation": sent}),
+            )],
+            json!({}),
+            &[],
+        ))?;
+        let analyte = element(
+            &composition,
+            "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1",
+        )?;
+        assert_eq!(words, text(analyte, "at0004", "/value/value")?);
+        assert_eq!("DV_TEXT", text(analyte, "at0004", "/value/_type")?);
+        assert_eq!(
+            "HH",
+            text(analyte, "at0001", "/value/normal_status/code_string")?
         );
     }
     Ok(())

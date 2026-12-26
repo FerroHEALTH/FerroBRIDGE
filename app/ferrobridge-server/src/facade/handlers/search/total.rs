@@ -147,7 +147,8 @@ pub(super) async fn count_all(
 /// Whether one AQL count gives the exact number of entries one declaration
 /// matches.
 ///
-/// It does when the query binds no node, no `_id` narrows the entries, and
+/// It does when the query binds no node, no `_id` narrows the entries, no
+/// condition of the context keeps an entry from being a resource, and
 /// the template places the context's entry only among the composition's own
 /// `content` items, so each entry `CONTAINS` finds is one [`matched`]
 /// answers. A bound node can stand outside every entry and an `_id` names
@@ -156,6 +157,7 @@ fn counts_exactly(plan: &Plan<'_>, conditions: &Conditions) -> bool {
     conditions.node_count() == 0
         && plan.ids.is_empty()
         && !splits_into_resources(plan)
+        && plan.program.program().openehr_condition().is_none()
         && plan
             .declared
             .placement()
@@ -246,7 +248,7 @@ async fn count_entries(
         for (position, row) in rows.iter().enumerate() {
             let read = read_row(facade, plan, row, position)?;
             for entry in matched(plan, &read, row, position)? {
-                if !entry.is_about_patient() {
+                if !entry.is_about_patient() || !entry.is_admitted() {
                     continue;
                 }
                 let fresh = counted.insert((read.version.value().to_owned(), entry.ordinal()));

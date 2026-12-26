@@ -98,8 +98,9 @@ person has to decide first.
 
 ## Together with FerroEHR
 
-FerroEHR keeps a list of its own after an undone merge, of every document written to
-either record while the merge stood. Decide each document in one place:
+From 6.0.0-rc17 on, FerroEHR keeps a list of its own after an undone merge, of every
+document written to either record while the merge stood. Decide each document in one
+place:
 
 - **What FerroBRIDGE brought in, you decide here.** It knows the number, and a later
   correction has to find the composition again. FerroEHR refuses to move it and says so.

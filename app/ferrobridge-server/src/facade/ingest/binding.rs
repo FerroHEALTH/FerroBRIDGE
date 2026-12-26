@@ -9,7 +9,7 @@
     reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
 )]
 
-use fhirconnect::engine::arrival::Arrival;
+use fhirconnect::engine::arrival::{Arrival, Reached};
 use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::library::Library;
 use fhirconnect::engine::linked::LinkedCompositions;
@@ -189,6 +189,9 @@ pub(super) struct Engined {
     /// The elements of the source that the composition holds
     /// (`fhirconnect::engine::outcome::Outcome::arrived`).
     pub(super) arrived: Vec<Arrival>,
+    /// Where each resource the source refers to stands in the composition
+    /// (`fhirconnect::engine::outcome::Outcome::reached`).
+    pub(super) reached: Vec<Reached>,
     /// The elements of the source that do not come back from the composition
     /// ([`super::meaning`]); none for a message.
     pub(super) missing: Vec<Missing>,
@@ -327,8 +330,9 @@ impl Ingest<'_> {
         let consumed = built.consumed().to_vec();
         let subject = built.subject().to_vec();
         let arrived = built.arrived().to_vec();
+        let reached = built.reached().to_vec();
         let mut losses = built.warnings().to_vec();
-        losses.extend(super::meaning::details(&missing));
+        losses.extend(super::meaning::details(&missing, built.warnings()));
         Ok(Engined {
             composition: built.into_value(),
             instant: now,
@@ -336,6 +340,7 @@ impl Ingest<'_> {
             subject,
             losses,
             arrived,
+            reached,
             missing,
         })
     }

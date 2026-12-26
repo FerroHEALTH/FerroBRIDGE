@@ -27,7 +27,8 @@ use crate::config::hl7v2::Sender;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
-use crate::hl7v2::kept::{attributed, sender_of};
+use crate::hl7v2::correction;
+use crate::hl7v2::kept::{Attempt, attributed, sender_of, waits};
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
@@ -100,12 +101,6 @@ impl Ready {
         matches!(self.event, Registration::Stored | Registration::Death)
     }
 
-    /// Returns the resources the message's own references name. Whatever a
-    /// message refers to is in the message, so nothing lies beyond its entries.
-    pub(super) fn references(&self) -> BundleReferences<'static> {
-        BundleReferences::new(entries_of(&self.bundle), &NoReferenceSource)
-    }
-
     /// Returns the ingest service of `facade` for this message, calling the
     /// CDR through `client`, resolving through its `references`, and naming
     /// what `message` says of its compositions and what it does to its `visit`.
@@ -121,6 +116,13 @@ impl Ready {
         let responsible = self.responsible.clone();
         attributed(ingest, message, responsible, (self.control.clone(), visit))
     }
+}
+
+/// Returns the resources the references of `bundle`, a message's, name.
+/// Whatever a message refers to is in the message, so nothing lies beyond its
+/// entries.
+pub(super) fn references_of(bundle: &Value) -> BundleReferences<'static> {
+    BundleReferences::new(entries_of(bundle), &NoReferenceSource)
 }
 
 /// What the face answers one message.
@@ -315,7 +317,7 @@ impl Face {
     }
 
     /// Returns the acknowledgment `settled` owes with its code, logging the
-    /// code and the counts.
+    /// code, the reason code of a refusal that has one, and the counts.
     fn acknowledge(
         inbound: &Inbound,
         settled: &Settled,
@@ -327,8 +329,10 @@ impl Face {
         for error in &mut errors {
             error.text = printable(&error.text);
         }
+        let reason = answer::reason(settled);
         tracing::info!(
             ack = code.as_str(),
+            reason = reason.map(|(reason, _)| reason),
             committed = tally.committed,
             skipped = tally.skipped,
             errors = errors.len(),
@@ -343,7 +347,7 @@ impl Face {
             Ok(reply) => Some(Answered {
                 code,
                 reply,
-                reason: answer::reason(settled),
+                reason,
             }),
             Err(error) => {
                 tracing::warn!(error = %error, "the acknowledgment cannot be encoded");
@@ -424,7 +428,7 @@ impl Face {
         {
             return Err(Settled::Specimen(specimen));
         }
-        if let Some(sequence) = origin::withdrawal(message) {
+        if let Some(sequence) = origin::with_status(message, &origin::WITHDRAWN) {
             return Err(Settled::Withdrawn(sequence));
         }
         if let Some(at) = groups::ambiguous(message) {
@@ -502,34 +506,44 @@ impl Face {
             Ok(place) => place,
             Err(settled) => return (settled, tally),
         };
-        let references = ready.references();
+        let references = references_of(&ready.bundle);
         let of_message = (message, visit.as_ref());
-        let ingest = ready.ingest((&self.facade, client), &references, of_message);
-        let run = || {
-            ingest.ingest_bundle(
-                &ready.bundle,
-                mllp.unmapped_entries.into(),
-                &ready.provenance,
-            )
-        };
-        let mut outcome = run().await;
+        let made = || ready.ingest((&self.facade, client.clone()), &references, of_message);
+        let of_ready = (message, &ready);
+        let mut tried = self.attempt(&made, of_ready, routed).await;
+        let unknown = waits(&tried);
+        if unknown && let Ok(attempt) = &mut tried {
+            attempt.results.release();
+        }
         match self
-            .since_registered(
-                &ready.bundle,
-                outcome.as_ref().err(),
-                self.registration_wait,
-            )
+            .since_registered(&ready.bundle, unknown, self.registration_wait)
             .await
         {
-            Ok(true) => outcome = run().await,
+            // Another message about the order may have come meanwhile, so it is settled again.
+            Ok(true) => tried = self.attempt(&made, of_ready, routed).await,
             Ok(false) => {}
             Err(settled) => return (settled, tally),
         }
+        let Attempt {
+            results,
+            ingest,
+            outcome,
+        } = match tried {
+            Ok(attempt) => attempt,
+            Err(settled) => return (settled, tally),
+        };
+        tally.specimen_unkept = results.unkept();
+        tally.left_out = correction::answer::left_out(results.left_out());
         match outcome {
             Ok(ingested) => {
                 tally.stored(&ingested);
-                let settled = self.kept(ingested, visit, (place, message, peer)).await;
+                let settled = self
+                    .kept(ingested, (visit, results), (place, message, peer))
+                    .await;
                 (settled, tally)
+            }
+            Err(refused) if results.whole() && refused.cause() == Some(Cause::NothingMapped) => {
+                (Settled::Repeated, tally)
             }
             Err(refused) => {
                 let settled = match visit.filter(|_| alone(&refused, message)) {
@@ -556,9 +570,9 @@ impl Face {
         }
     }
 
-    /// Returns whether the patient of `bundle`, whom `refused` calls unknown,
-    /// is registered now, so the message is to be taken again. A registration
-    /// on its way is waited for, `bound` at most.
+    /// Returns whether the patient of `bundle`, when `unknown` to the identity
+    /// source, is registered now, so the message is to be taken again. A
+    /// registration on its way is waited for, `bound` at most.
     ///
     /// # Errors
     ///
@@ -568,10 +582,9 @@ impl Face {
     pub(super) async fn since_registered(
         &self,
         bundle: &Value,
-        refused: Option<&Refused>,
+        unknown: bool,
         bound: Duration,
     ) -> Result<bool, Settled> {
-        let unknown = refused.and_then(Refused::cause) == Some(Cause::PatientUnknown);
         let Some(inbox) = self.inbox.as_ref().filter(|_| unknown) else {
             return Ok(false);
         };
@@ -861,8 +874,9 @@ pub(super) fn printable(text: &str) -> String {
 }
 
 /// Returns the acknowledgment code and the errors `settled` owes, with the
-/// reason `tally` holds why the message's visit is not kept: a warning beside
-/// an `AA`, and the first error of a message nothing takes.
+/// reasons `tally` holds why the message's visit, a specimen or something it
+/// says of a report is not kept: a warning beside an `AA`, and for a visit the
+/// first error of a message nothing takes.
 pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Error>) {
     let (code, mut errors) = answer::acknowledgment(settled);
     if let Some(why) = tally.visit_unkept {
@@ -875,6 +889,13 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
             }
             _ => {}
         }
+    }
+    if let Some(why) = tally.specimen_unkept.filter(|_| code == Code::Accept) {
+        errors.push(answer::left_aside(Location::segment("SPM", 1), why));
+    }
+    let left_out = tally.left_out.as_deref();
+    if let Some(why) = left_out.filter(|_| code == Code::Accept) {
+        errors.push(answer::left_aside(Location::segment("OBR", 1), why));
     }
     (code, errors)
 }

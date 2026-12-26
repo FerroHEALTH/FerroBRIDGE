@@ -233,6 +233,11 @@ publishes both under its own domain:
   on `MedicationRequest.dispenseRequest`, as a `valueUnsignedInt`. The site
   serves its `StructureDefinition` at that URL, and at the same URL with
   `.json`.
+- **The limit-included extension:** an HL7 v2 range such as `<5.0` leaves 5.0
+  out, and an R4 `referenceRange` counts its limits in. The HL7 v2 face writes
+  `https://ferrobridge.eu/fhir/StructureDefinition/limit-included` with
+  `valueBoolean` false on such a range, and the shipped mapping stores it as
+  `lower_included` or `upper_included`.
 - **The profiles of its own:** some shipped mappings claim a profile that no
   published guide has, because a report or a visit that came in over HL7 v2
   lacks what the national and European profiles require. They are `ecg-report`,
@@ -271,7 +276,11 @@ laboratory project and received as a `Bundle-eu-lab`. A non-laboratory
 medical test report of Annex VIII, a spirometry or an electrocardiogram
 result, is mapped from openEHR through the shipped `test-report` project into
 an R4 `DiagnosticReport` that claims no profile, since no HL7 Europe guide
-profiles one. The imaging report is
+profiles one. It is `final` only when the record holds a person's judgement:
+an electrocardiogram that only the device has read is `partial`, with the
+device's words as a result that says so, and one nobody has read is
+`unknown`. The report does not carry the measurements yet and says so in its
+text. The imaging report is
 [mapped from and into openEHR](imaging-mapping.md) through the shipped
 imaging project, over FerroBRIDGE's template of published CKM archetypes,
 and received as a `BundleReportEuImaging`. The discharge report is

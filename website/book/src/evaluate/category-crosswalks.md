@@ -83,26 +83,41 @@ entries:
   resolution, certainty, body site and comment.
 - `ferrobridge_eu_eps_allergies.context` maps each adverse reaction risk to
   an `allergyIntolerance-eu-core`: its substance, status, verification,
-  criticality, category (food or medication), onset and comment, after the
-  FHIRconnect mapping library's `adverse_reaction_risk.v2` model.
+  criticality, category, onset, comment and each reaction (manifestation,
+  severity, onset, route, description and substance), after the FHIRconnect
+  mapping library's `adverse_reaction_risk.v2` and `adverse_reaction_event.v1`
+  models.
 - `ferrobridge_eu_eps_procedures.context` maps each procedure to a
-  `procedure-eu-eps`: its name, the time of its careflow step, its body
-  site, reasons, outcomes, complications and comment.
-- `ferrobridge_eu_eps_devices.context` maps each medical device summary to
-  a `deviceUseStatement-eu-eps`: its status (a current device is `active`, a
-  previous one `completed`), the start and end dates of its device details
-  as the timing period, its body site and description, and a
-  `device-eu-eps` `Device` whose type is the summary's device type, the SNOMED
-  CT code the IPS medical devices value set binds.
+  `procedure-eu-eps`: its name, its start and end or else the time of its
+  careflow step, its body site, outcomes, complications and comment. The
+  indication is its `reasonCode`, and the reason a step was carried out, such
+  as why it was stopped, its `statusReason`. A procedure performed or
+  completed is `completed`, one commenced `in-progress`, one suspended
+  `on-hold`, one aborted `stopped` and one cancelled `not-done`. One that is
+  only planned, requested, scheduled or postponed is not listed, and the
+  summary counts it. One with no recorded step is `unknown`. The date of a
+  `not-done` procedure is the day it was cancelled, which nothing else in the
+  resource says.
+- `ferrobridge_eu_eps_devices.context` maps each device a medical device
+  summary details to a `deviceUseStatement-eu-eps` of its own: its start and
+  end dates as the timing period, its body site, the description of the use,
+  and a `device-eu-eps` `Device` with its name, its description and the
+  summary's device type, the SNOMED CT code the IPS medical devices value set
+  binds. A device with an end date is `completed`; any other takes the status
+  of the type (current is `active`, previous `completed`). A device with no
+  date or no status says that it is unknown. A type the patient never had is no
+  device: the summary quotes it, and it says nothing of other devices.
 - `ferrobridge_eu_eps_medication.context` maps each order and each action
   of the medication summary section to a `MedicationStatement-eu-eps`. An
   order's status is `unknown`, because no published crosswalk pairs an order
   with a statement status, and the template leaves out the order details, so
   its period carries the data absent reason `unknown`. An action's status
-  follows its instruction state where R4 has a matching code (active,
-  on-hold, stopped, completed) and is `unknown` otherwise, and a dose
-  withheld ("Dose administration omitted") is `not-taken`. Its time is the
-  statement's `effectiveDateTime`.
+  follows its careflow step, since the archetype gives steps of different
+  meaning one instruction state: a course completed and a prescription
+  fulfilled are both "completed". The table below has every step. An action
+  with no step goes by its state. Its time is the statement's
+  `effectiveDateTime`, its clinical indication (`at0156`) the `reasonCode`,
+  and the reason of the step (`at0021`) the `statusReason`.
 - `ferrobridge_eu_eps_immunization.context` maps each action of the
   immunisations section at the careflow step "Dose administered" to a
   `completed` `immunization-eu-core`. An action at "Dose administration
@@ -111,6 +126,22 @@ entries:
   administration omitted" is `not-done`. An action at "Medication
   double checked" records no administration, so the mapping writes no
   `Immunization` for it.
+
+| Step of `ACTION.medication.v1` | `MedicationStatement.status` |
+|---|---|
+| issued, dispensed, fulfilled, re-authorised, re-issued; prepared, double checked; course commenced, reviewed, minor change; dose administered, deferred, aborted | `active` |
+| recommended, authorised, start set, course postponed | `intended` |
+| course cancelled, prescription cancelled, dose omitted | `not-taken` |
+| supply delayed, administrations suspended | `on-hold` |
+| course stopped, major change, prescription invalid or expired | `stopped` |
+| course completed | `completed` |
+| re-issue suspended | `unknown` |
+| awaiting authorisation, or no step | by the state: active, planned, postponed or scheduled `intended`, cancelled `not-taken`, suspended `on-hold`, aborted `stopped`, any other `unknown` |
+
+Each step whose code says less than the step has the step's own words in
+`statusReason.text`. A dose omitted is `not-taken` for that dose alone: the
+course may go on. No specification governs the pairing: our own design, each
+step held against the R4 definition of its code.
 
 A document takes the run's sections with
 `Document::with_mapped_composition`. A test runs the project over

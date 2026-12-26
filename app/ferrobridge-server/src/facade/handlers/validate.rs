@@ -157,7 +157,7 @@ pub(crate) async fn validate(
             .iter()
             .map(Issue::build)
             .chain(built.warnings().iter().map(of_warning))
-            .chain(meaning::details(&missing).map(|warning| of_warning(&warning)))
+            .chain(meaning::details(&missing, built.warnings()).map(|warning| of_warning(&warning)))
             .chain(resolved.skipped().iter().map(unresolved))
             .collect(),
         ..OperationOutcome::default()

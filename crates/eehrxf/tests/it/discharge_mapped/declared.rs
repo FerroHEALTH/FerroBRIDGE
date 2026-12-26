@@ -27,7 +27,7 @@ use eehrxf::mapping::left_out;
 use eehrxf::mappings::HDR;
 use eehrxf::receive::ReceivedDocument;
 use fhirconnect::engine::context::CallContext;
-use fhirconnect::engine::outcome::{Loss, SkipReason, Warning};
+use fhirconnect::engine::outcome::{Loss, Warning};
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_sdt::flat::example::{DetailLevel, example_composition_tree};
 use serde_json::Value;
@@ -81,6 +81,7 @@ fn recorded_report() -> String {
     let procedure = with_items(
         &procedure(),
         &[
+            element("at0070", "Indication", &text("A synthetic indication")),
             element("at0014", "Reason", &text("A synthetic reason")),
             element("at0048", "Outcome", &text("A synthetic outcome")),
             element("at0006", "Complication", &text("A synthetic complication")),
@@ -152,11 +153,44 @@ fn every_element_procedure_eu_core_has_a_place_for_is_served() -> Result<(), Box
         CallContext::new().with_patient(reference("Patient/synthetic-patient")),
     )?;
     let procedure = only(run.bundle(), "Procedure")?;
-    assert_eq!(procedure["reasonCode"][0]["text"], "A synthetic reason");
+    assert_eq!(procedure["reasonCode"][0]["text"], "A synthetic indication");
+    assert_eq!(procedure["statusReason"]["text"], "A synthetic reason");
     assert_eq!(procedure["outcome"]["text"], "A synthetic outcome");
     assert_eq!(
         procedure["complication"][0]["text"],
         "A synthetic complication"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_discharge_medicine_says_that_it_may_not_be_substituted() -> Result<(), Box<dyn Error>> {
+    let dispensing = format!(
+        r#"{{ "_type": "CLUSTER", "name": {{ "_type": "DV_TEXT", "value": "Dispense directions" }}, "archetype_node_id": "at0129", "items": [{}, {}] }}"#,
+        element(
+            "at0132",
+            "Substitution direction",
+            &local("Not permitted", "at0169")
+        ),
+        element(
+            "at0154",
+            "Non-substitution reason",
+            &text("A synthetic reason")
+        ),
+    );
+    let run = mapping()?.to_fhir_with(
+        &composition_of(&[(
+            "Discharge medications",
+            &[with_items(&order(), &[dispensing])],
+        )]),
+        &settings(),
+        CallContext::new().with_patient(reference("Patient/synthetic-patient")),
+    )?;
+    let request = only(run.bundle(), "MedicationRequest")?;
+    assert_eq!(request["substitution"]["allowedBoolean"], false);
+    assert_eq!(
+        request["substitution"]["reason"]["text"],
+        "A synthetic reason"
     );
     Ok(())
 }
@@ -332,16 +366,11 @@ fn left_out_of(composition: &str) -> Result<(Vec<String>, Vec<Warning>), Box<dyn
     Ok((left_out(&warnings), warnings))
 }
 
-/// Whether `warnings` declare the procedure mapping skipped by its
-/// preprocessor gate.
-fn procedure_gated(warnings: &[Warning]) -> bool {
-    warnings.iter().any(|warning| {
-        matches!(
-            warning.loss(),
-            Loss::Skipped { reason: SkipReason::PreprocessorGate { model }, .. }
-                if model == "ACTION.procedure.v1"
-        )
-    })
+/// Whether `warnings` name a procedure as left out, by its name.
+fn procedure_unread(warnings: &[Warning]) -> bool {
+    left_out(warnings)
+        .iter()
+        .any(|path| path.contains(&format!("[{PROCEDURE_ACTION}]")) && path.contains("at0002"))
 }
 
 #[test]
@@ -349,9 +378,9 @@ fn the_project_declares_every_element_of_an_entry_it_leaves_out() -> Result<(), 
     let (named, warnings) = left_out_of(&every_element()?)?;
     exactly_declared(&named, PROBLEM_DIAGNOSIS);
     exactly_declared(&named, MEDICATION_ORDER);
-    // NOTE: the generated procedure is planned, which the preprocessor admits as no entry, so the
-    // run declares every element it holds, each one the project declares among them.
-    assert!(procedure_gated(&warnings), "{warnings:?}");
+    // NOTE: the generated procedure is planned, which the section lists as no entry, so the run
+    // declares every element it holds, each one the project declares among them.
+    assert!(procedure_unread(&warnings), "{warnings:?}");
     for element in HDR
         .left_out()
         .iter()
@@ -391,7 +420,7 @@ fn a_completed_procedure_leaves_out_exactly_what_the_project_declares() -> Resul
     transition["current_state"]["defining_code"]["code_string"] = Value::from("532");
     transition["current_state"]["value"] = Value::from("completed");
     let (named, warnings) = left_out_of(&serde_json::to_string(&example)?)?;
-    assert!(!procedure_gated(&warnings), "{warnings:?}");
+    assert!(!procedure_unread(&warnings), "{warnings:?}");
     exactly_declared(&named, PROCEDURE_ACTION);
     Ok(())
 }
@@ -415,7 +444,7 @@ fn a_planned_procedure_is_no_entry_and_leaves_the_rest_of_the_report_mapped()
         &settings(),
         CallContext::new().with_patient(reference("Patient/synthetic-patient")),
     )?;
-    assert!(procedure_gated(&warnings), "{warnings:?}");
+    assert!(procedure_unread(&warnings), "{warnings:?}");
     only(run.bundle(), "Condition")?;
     assert!(
         of_type(run.bundle(), "Procedure")?.is_empty(),

@@ -1037,6 +1037,10 @@ jobs:
           if [ "${#bin[@]}" -gt 0 ]; then
             cargo hack nextest run "${bin[@]}" --bins --locked --no-tests=pass
           fi
+      # Two pull requests that each pass can leave a list of the shipped sets
+      # wrong together (#3366). This suite reads the sets and needs no container.
+      - if: github.event_name == 'merge_group' && contains(matrix.packages, 'ferrobridge-server')
+        run: cargo nextest run -p ferrobridge-server --test it --locked -E 'test(/^one_place::/)'
       # A package with a feature its default set leaves off runs its suites
       # with every feature on as well (scripts/checks/featured.sh); eehrxf has
       # no default feature, so only this step runs its suites. The eehrxf

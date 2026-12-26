@@ -12,7 +12,9 @@
 //! what was observed or done, when, and the value. Which of them these are
 //! comes from the definitions: `isModifier`, and the `FiveWs` mapping `what` and
 //! `done` (`fivews.html`). The check asks what arrived and never why something
-//! did not. A mapping may still give such an element back,
+//! did not. An element whose value another one took the place of weighs as much,
+//! whatever it is: of two doses or two notes that end in one place, the record
+//! would hold one and look whole. A mapping may still give such an element back,
 //! which [`settled::settled`] tells. No specification governs it: our own
 //! design.
 
@@ -21,9 +23,11 @@ pub mod settled;
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
 use fhir_types::r4::schema::SCHEMAS;
+use fhir_types::schema::FieldSchema;
 use fhir_types::schema::Kind;
 use fhir_types::schema::Member;
 
+use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::arrival::Arrival;
 use crate::resolve::program::Program;
 use crate::resolve::program::mapping::Mapping;
@@ -99,6 +103,14 @@ const APART: [&str; 8] = [
     "patient",
 ];
 
+/// The range a result is read against.
+const REFERENCE_RANGE: &str = "referenceRange";
+
+/// The members of a range that say what it is a range of. A range whose limits
+/// are kept without one of them reads as another range: that of women as the
+/// normal one.
+const FOR_WHOM: [&str; 3] = ["type", "appliesTo", "age"];
+
 /// What the loss of an element means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Weight {
@@ -138,26 +150,25 @@ impl Missing {
 }
 
 /// Returns each element of `document` that no value of the composition
-/// `program` built of it came from, `arrived` naming those one did.
+/// `program` built of it came from, `arrived` naming those one did, and
+/// `displaced` those whose value another one took the place of.
 ///
 /// A mapping may still give such an element back, as `final` where the
 /// archetype has no status, which [`settled::settled`] tells from a run back out.
 #[must_use]
-pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<Missing> {
+pub fn missing(
+    program: &Program,
+    document: &Value,
+    (arrived, displaced): (&[Arrival], &[Arrival]),
+) -> Vec<Missing> {
     let mut entered = Vec::new();
     enters(program.mappings(), &mut entered);
     let mut found = Vec::new();
     if let Value::Object(resource) = document {
-        let held = |reference: Option<&str>| {
-            arrived
-                .iter()
-                .filter(|arrival| arrival.reference() == reference)
-                .filter_map(|arrival| arrival.location().fhir())
-                .collect::<Vec<&str>>()
-        };
         let reached: Vec<&str> = arrived.iter().filter_map(Arrival::reference).collect();
         Walk {
-            held: held(None),
+            held: paths_of(arrived, None),
+            displaced: paths_of(displaced, None),
             reached: &reached,
         }
         .resource(resource, None, &mut found);
@@ -165,7 +176,8 @@ pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<
             let Value::Object(members) = inner else {
                 continue;
             };
-            let held = held(local(inner).as_deref());
+            let reference = local(inner);
+            let held = paths_of(arrived, reference.as_deref());
             let shown = format!("{}.contained[{index}]", program.resource().as_str());
             let known = members
                 .get("resourceType")
@@ -183,6 +195,7 @@ pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<
             }
             Walk {
                 held,
+                displaced: paths_of(displaced, reference.as_deref()),
                 reached: &reached,
             }
             .resource(members, Some(&shown), &mut found);
@@ -191,6 +204,16 @@ pub fn missing(program: &Program, document: &Value, arrived: &[Arrival]) -> Vec<
     found.sort_unstable();
     found.dedup();
     found
+}
+
+/// Returns the path of each of `arrivals` in the resource the run reached
+/// through `reference`.
+fn paths_of<'a>(arrivals: &'a [Arrival], reference: Option<&str>) -> Vec<&'a str> {
+    arrivals
+        .iter()
+        .filter(|arrival| arrival.reference() == reference)
+        .filter_map(|arrival| arrival.location().fhir())
+        .collect()
 }
 
 /// Returns the resources `document` contains.
@@ -228,7 +251,7 @@ fn enters<'a>(mappings: &'a [Mapping], found: &mut Vec<&'a str>) {
 }
 
 /// Whether `outer` is `path` or an element above it.
-fn covers(outer: &str, path: &str) -> bool {
+pub(super) fn covers(outer: &str, path: &str) -> bool {
     path.strip_prefix(outer)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
 }
@@ -237,6 +260,8 @@ fn covers(outer: &str, path: &str) -> bool {
 struct Walk<'a> {
     /// The paths of the elements it holds.
     held: Vec<&'a str>,
+    /// The paths of the elements whose value another one took the place of.
+    displaced: Vec<&'a str>,
     /// The literal references whose resources it holds something of.
     reached: &'a [&'a str],
 }
@@ -277,10 +302,19 @@ impl Walk<'_> {
             if top && APART.contains(&key.as_str()) {
                 continue;
             }
-            let Some(member) = schema.member(key).filter(|member| !member.sibling) else {
+            let Some(member) = schema.member(key) else {
                 continue;
             };
             let below = format!("{path}.{}", member.field.name);
+            if member.sibling {
+                if member.field.is_modifier
+                    && members.get(member.field.name).is_none()
+                    && says_more(value, member.field)
+                {
+                    self.modifier_beside(below, found);
+                }
+                continue;
+            }
             let items: Vec<(&Value, String)> = match value {
                 Value::Array(items) => items
                     .iter()
@@ -298,6 +332,19 @@ impl Walk<'_> {
                     }
                 }
             }
+        }
+    }
+
+    /// Collects the modifier element at `path`, which has no code and says in an
+    /// extension what it is, when nothing of it is held: without it the
+    /// resource reads as one that names no value there.
+    fn modifier_beside(&self, path: String, found: &mut Vec<Missing>) {
+        if !self.held.iter().any(|held| covers(&path, held)) {
+            found.push(Missing {
+                weight: Weight::Meaning,
+                path,
+                code: None,
+            });
         }
     }
 
@@ -323,7 +370,7 @@ impl Walk<'_> {
             return;
         }
         let reached = self.held.iter().any(|held| covers(path, held));
-        if weighs(member, path)
+        if (weighs(member, path) || limits_substitution(value, path))
             && !as_missing(owner, member, value)
             && (!reached || half_a_quantity(value, member.kind, path, &arrived))
         {
@@ -334,14 +381,38 @@ impl Walk<'_> {
             });
             return;
         }
-        if let Kind::Complex(name) = member.kind {
+        // An identifier left out whole says nothing by its `use`.
+        let whole = matches!(member.kind, Kind::Complex("Identifier")) && !reached;
+        if let Kind::Complex(name) = member.kind
+            && !whole
+        {
             if let Value::Object(members) = value {
+                let start = found.len();
                 self.members(members, name, path, found);
+                if reached && member.field.name == REFERENCE_RANGE {
+                    for missing in found.iter_mut().skip(start) {
+                        if FOR_WHOM
+                            .iter()
+                            .any(|name| covers(&format!("{path}.{name}"), &missing.path))
+                        {
+                            missing.weight = Weight::Meaning;
+                        }
+                    }
+                }
             }
             return;
         }
+        // A row may take a part of it, such as `identifier.value`, so a part counts as well.
+        let displaced = self
+            .displaced
+            .iter()
+            .any(|gone| covers(gone, path) || covers(path, gone));
         found.push(Missing {
-            weight: Weight::Detail,
+            weight: if displaced {
+                Weight::Meaning
+            } else {
+                Weight::Detail
+            },
             path: path.to_owned(),
             code: None,
         });
@@ -373,6 +444,23 @@ fn as_missing(owner: &str, member: &Member, value: &Value) -> bool {
     })
 }
 
+/// Whether the extensions of `sibling`, the primitive `field` without its
+/// value, say more than leaving it out does.
+///
+/// A reason why the value is absent says no more of an optional element. R4
+/// has a required one stated, so its sender says that nobody knows it.
+fn says_more(sibling: &Value, field: &FieldSchema) -> bool {
+    sibling
+        .get("extension")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|extension| {
+            field.min > 0
+                || extension.get("url").and_then(Value::as_str) != Some(DATA_ABSENT_REASON)
+        })
+}
+
 /// Whether the loss of the element `member` at `path` changes what the
 /// resource says.
 fn weighs(member: &Member, path: &str) -> bool {
@@ -387,10 +475,27 @@ fn weighs(member: &Member, path: &str) -> bool {
     if name == "value[x]" {
         return resource == "Observation";
     }
+    if resource == "Consent" {
+        // NOTE: no specification governs this: our own design; `FiveWs` maps no element of `Consent`
+        // to `what`, and a kind (`dnr`) or a rule that is lost makes it another consent.
+        return covers("Consent.provision", path) && name != "display"
+            || nested.is_none() && name == "category";
+    }
     nested.is_none()
         && ABOUT
             .iter()
             .any(|(about, elements)| *about == resource && elements.contains(&name.as_str()))
+}
+
+/// Whether `value` at `path` limits what may be dispensed in place of the
+/// medicine.
+///
+/// R4 labels `substitution.allowed[x]` a modifier "because whether
+/// substitution is allow or not, it cannot be ignored", though its definition
+/// carries no `isModifier`, and says "If nothing is specified substitution may
+/// be done". So a plain permission alone says what a missing one says.
+fn limits_substitution(value: &Value, path: &str) -> bool {
+    path == "MedicationRequest.substitution.allowed" && *value != Value::Bool(true)
 }
 
 /// Returns the name the definition gives the element `member` names, a choice
@@ -459,12 +564,19 @@ pub(super) mod tests {
 
     /// What `resource` misses when `held` arrived.
     pub(super) fn found(resource: &str, held: &[&str]) -> Vec<Missing> {
+        found_beside(resource, held, &[])
+    }
+
+    /// What `resource` misses when `held` arrived and another value took the
+    /// place of each of `displaced`.
+    fn found_beside(resource: &str, held: &[&str], displaced: &[&str]) -> Vec<Missing> {
         let Value::Object(members) = read(resource) else {
             panic!("the resource is an object");
         };
         let mut found = Vec::new();
         Walk {
             held: held.to_vec(),
+            displaced: displaced.to_vec(),
             reached: &["#medicine"],
         }
         .resource(&members, None, &mut found);
@@ -538,6 +650,100 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_forbidden_substitution_that_reached_nothing_is_another_meaning() {
+        let missing = |allowed: &str| {
+            let sent = format!(
+                r#"{{"resourceType":"MedicationRequest","medicationCodeableConcept":{{"text":"a"}},
+                    "substitution":{{{allowed}}}}}"#
+            );
+            found(&sent, &["MedicationRequest.medication"])
+        };
+        let element = "MedicationRequest.substitution.allowed";
+        for limits in [
+            r#""allowedBoolean":false"#,
+            r#""allowedCodeableConcept":{"coding":[{"code":"N"}]}"#,
+        ] {
+            assert_eq!(
+                vec![(Weight::Meaning, element)],
+                paths(&missing(limits)),
+                "{limits}"
+            );
+        }
+        assert_eq!(
+            vec![(Weight::Detail, element)],
+            paths(&missing(r#""allowedBoolean":true"#)),
+            "a missing one permits it too"
+        );
+    }
+
+    #[test]
+    fn a_consent_that_loses_its_kind_or_a_rule_is_another_consent() {
+        let sent = r#"{"resourceType":"Consent",
+            "category":[{"coding":[{"code":"42348-3"}]},
+                {"coding":[{"code":"dnr","display":"Do Not Resuscitate"}]}],
+            "organization":[{"display":"The practice"}],
+            "provision":{"period":{"start":"2026-02-01"},
+                "actor":[{"reference":{"display":"The daughter"}}]}}"#;
+        assert_eq!(
+            vec![
+                (Weight::Meaning, "Consent.category[1]"),
+                (Weight::Meaning, "Consent.provision.actor[0]"),
+                (Weight::Detail, "Consent.organization[0].display"),
+            ],
+            paths(&found(
+                sent,
+                &["Consent.category[0]", "Consent.provision.period.start"]
+            ))
+        );
+        assert_eq!(
+            vec![
+                (Weight::Meaning, "Consent.provision"),
+                (Weight::Detail, "Consent.category[1].coding[0].display"),
+                (Weight::Detail, "Consent.organization[0].display"),
+            ],
+            paths(&found(
+                sent,
+                &["Consent.category[0]", "Consent.category[1].coding[0].code"]
+            )),
+            "the label of a stored code is a detail"
+        );
+    }
+
+    #[test]
+    fn a_modifier_that_says_why_it_has_no_value_is_not_left_out() {
+        let sent = |resource: &str, element: &str, extension: &str| {
+            format!(r#"{{"resourceType":"{resource}","_{element}":{{"extension":[{extension}]}}}}"#)
+        };
+        let absent = r#"{"url":"http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+            "valueCode":"unknown"}"#;
+        let words = r#"{"url":"https://example.org/words","valueString":"Revoked"}"#;
+        for extensions in [words, absent, &format!("{absent},{words}")] {
+            assert_eq!(
+                vec![(Weight::Meaning, "Consent.status")],
+                paths(&found(&sent("Consent", "status", extensions), &[])),
+                "R4 requires the status: {extensions}"
+            );
+        }
+        assert_eq!(
+            vec![(Weight::Meaning, "Patient.active")],
+            paths(&found(&sent("Patient", "active", words), &[]))
+        );
+        assert_eq!(
+            Vec::<(Weight, &str)>::new(),
+            paths(&found(&sent("Patient", "active", absent), &[])),
+            "an optional value that is absent for a reason is absent"
+        );
+        assert_eq!(
+            Vec::<(Weight, &str)>::new(),
+            paths(&found(
+                &sent("Consent", "status", words),
+                &["Consent.status.extension"]
+            )),
+            "what is stored is not lost"
+        );
+    }
+
+    #[test]
     fn a_value_without_its_unit_is_another_value() {
         let sent = r#"{"resourceType":"Observation",
             "valueQuantity":{"value":72.5,"unit":"kg","code":"kg"}}"#;
@@ -551,6 +757,36 @@ pub(super) mod tests {
                 sent,
                 &["Observation.value.value", "Observation.value.code"]
             ))
+        );
+    }
+
+    #[test]
+    fn an_identifier_left_out_whole_is_a_detail_unless_another_took_its_place() {
+        let sent = r#"{"resourceType":"DiagnosticReport","identifier":[
+            {"use":"old","value":"synthetic-1"},{"value":"synthetic-2"}]}"#;
+        let held = ["DiagnosticReport.identifier[1].value"];
+        assert_eq!(
+            vec![(Weight::Detail, "DiagnosticReport.identifier[0]")],
+            paths(&found(sent, &held)),
+            "its use says nothing of a report that does not have it"
+        );
+        for gone in [
+            "DiagnosticReport.identifier[0]",
+            "DiagnosticReport.identifier[0].value",
+        ] {
+            assert_eq!(
+                vec![(Weight::Meaning, "DiagnosticReport.identifier[0]")],
+                paths(&found_beside(sent, &held, &[gone])),
+                "{gone}"
+            );
+        }
+        assert_eq!(
+            vec![(Weight::Meaning, "DiagnosticReport.identifier[0].use")],
+            paths(&found(
+                sent,
+                &[held[0], "DiagnosticReport.identifier[0].value"]
+            )),
+            "one that is stored without its use reads as a current one"
         );
     }
 

@@ -22,6 +22,7 @@ macro_rules! json_snapshot {
 
 mod action_time;
 mod another_subject;
+mod condition_instance;
 mod condition_outside;
 mod corpus;
 mod derive;
@@ -55,6 +56,7 @@ mod readiness;
 mod repeated_start;
 mod resolve;
 mod roundtrip;
+mod shared_place;
 mod split_outside;
 mod studienteilnahme;
 mod support;

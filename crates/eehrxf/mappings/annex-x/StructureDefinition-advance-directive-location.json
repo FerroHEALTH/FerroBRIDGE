@@ -1,0 +1,62 @@
+{
+  "resourceType": "StructureDefinition",
+  "id": "advance-directive-location",
+  "url": "https://ferrobridge.eu/fhir/StructureDefinition/advance-directive-location",
+  "name": "AdvanceDirectiveLocation",
+  "title": "Where the advance directive is kept",
+  "status": "active",
+  "experimental": false,
+  "date": "2026-12-25",
+  "publisher": "Cadasto B.V.",
+  "description": "Where the document of the advance directive is kept, as the words or the address the record holds. FHIR R4 Consent has no element for the place of the original.",
+  "copyright": "Cadasto B.V., under the Business Source License 1.1.",
+  "fhirVersion": "4.0.1",
+  "kind": "complex-type",
+  "abstract": false,
+  "context": [
+    {
+      "type": "element",
+      "expression": "Consent"
+    }
+  ],
+  "type": "Extension",
+  "baseDefinition": "http://hl7.org/fhir/StructureDefinition/Extension",
+  "derivation": "constraint",
+  "differential": {
+    "element": [
+      {
+        "id": "Extension",
+        "path": "Extension",
+        "short": "Where the advance directive is kept",
+        "definition": "Where the document of the advance directive is kept, as the words or the address the record holds. FHIR R4 Consent has no element for the place of the original.",
+        "min": 0,
+        "max": "1"
+      },
+      {
+        "id": "Extension.extension",
+        "path": "Extension.extension",
+        "max": "0"
+      },
+      {
+        "id": "Extension.url",
+        "path": "Extension.url",
+        "fixedUri": "https://ferrobridge.eu/fhir/StructureDefinition/advance-directive-location"
+      },
+      {
+        "id": "Extension.value[x]",
+        "path": "Extension.value[x]",
+        "short": "The place, in words or as an address",
+        "definition": "The place, in words or as an address",
+        "min": 1,
+        "type": [
+          {
+            "code": "string"
+          },
+          {
+            "code": "uri"
+          }
+        ]
+      }
+    ]
+  }
+}

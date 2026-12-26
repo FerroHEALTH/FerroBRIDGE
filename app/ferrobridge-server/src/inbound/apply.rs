@@ -39,13 +39,19 @@ use crate::sources::document::{Document, Tenant};
 
 /// The `Patient` elements the identity source is fed, and nothing else
 /// (GDPR Art 5(1)(c)).
-const KEPT: [&str; 6] = [
+///
+/// `multipleBirth[x]` is among them because twins who are not named yet can
+/// agree on every other element. R4 `Patient.multipleBirth[x]`: "For
+/// disambiguation of multiple-birth children".
+const KEPT: [&str; 8] = [
     "identifier",
     "name",
     "birthDate",
     "gender",
     "deceasedBoolean",
     "deceasedDateTime",
+    "multipleBirthBoolean",
+    "multipleBirthInteger",
 ];
 
 /// The future of one step that answers a value.
@@ -437,9 +443,9 @@ fn ehr_failed(error: &EhrError) -> Failed {
     }
 }
 
-/// Returns `patient` holding only its identifiers, names, birth date, gender
-/// and deceased status, with the tenant's local identifier for `entity`
-/// among its identifiers.
+/// Returns `patient` holding only its identifiers, names, birth date, gender,
+/// deceased status and multiple birth, with the tenant's local identifier for
+/// `entity` among its identifiers.
 #[must_use]
 pub fn minimised(patient: &Value, tenant: &Tenant, entity: &str) -> Value {
     let mut kept = fhir_types::codec::Object::new();

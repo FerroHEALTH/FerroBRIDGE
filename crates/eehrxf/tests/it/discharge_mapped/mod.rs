@@ -99,11 +99,13 @@ fn template_of(source: &str) -> Result<TemplateSource, Box<dyn Error>> {
     for (file, source) in CKM_DISCHARGE_ARCHETYPES
         .iter()
         .chain(CKM_MEDICATION_ARCHETYPES.iter())
-        .chain(
-            CKM_LIBRARY_ARCHETYPES
-                .iter()
-                .filter(|(file, _)| *file == "openEHR-EHR-CLUSTER.problem_qualifier.v2.adl"),
-        )
+        .chain(CKM_LIBRARY_ARCHETYPES.iter().filter(|(file, _)| {
+            [
+                "openEHR-EHR-CLUSTER.anatomical_location.v1.adl",
+                "openEHR-EHR-CLUSTER.problem_qualifier.v2.adl",
+            ]
+            .contains(file)
+        }))
     {
         let archetype = openehr_adl::assemble::parse_artefact(source, Dialect::Adl14)
             .map_err(|errors| format!("{file}: {errors:?}"))?;
@@ -627,3 +629,4 @@ mod document;
 mod not_carried;
 mod received;
 mod status;
+mod steps;

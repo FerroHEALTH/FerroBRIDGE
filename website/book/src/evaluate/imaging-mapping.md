@@ -46,12 +46,30 @@ come from the event the report describes, and the identifier, the status
 and the description from the protocol outside it, through the `$archetype`
 paths FHIRconnect resolves against the archetype root.
 
-`DiagnosticReportEuImaging` and the elements of `CompositionEuImaging` the
-project writes have no place for the findings narrative, a structured
-finding, a differential diagnosis, the comparison findings, the clinical
-summary, a recommendation or a comment. Served out of openEHR, each one the
-composition records is a `warning` issue of the run's `OperationOutcome`,
-which names its openEHR path.
+Each narrative the archetype holds is a note of the report, the profile's
+`extension:note`, whose `annotationType` says what it is:
+
+| openEHR | `annotationType` |
+|---|---|
+| Clinical summary | LOINC `11329-0` |
+| Imaging findings | LOINC `59776-5` |
+| Comparison findings | LOINC `18834-2` |
+| Recommendation | LOINC `18783-1` |
+| Technique summary | LOINC `55111-9` |
+| Clinical indication, imaging differential diagnosis, comment, imaging quality and its description, confounding factors, position, procedure summary | the element's name as text |
+
+The codes are those of the profile's own value set for notes. A received
+recommendation, differential diagnosis or comment is stored as the element it
+was. A report can repeat any note, and the archetype holds one element for
+each of the other kinds, so a received note of those kinds is not stored: the
+run declares each, and the composition keeps the document as received. The
+target body site is the profile's anatomical region, out of openEHR.
+
+What has no place in the report, such as the technique, the procedure or the
+details of the study it was compared with, is a `warning` issue of the run's
+`OperationOutcome`, which names its openEHR path. The report's narrative tells
+its reader that the record holds more, and that the radiologist's words stand
+in the notes, for a reader that does not know the extension.
 
 ## Mapping out of openEHR
 

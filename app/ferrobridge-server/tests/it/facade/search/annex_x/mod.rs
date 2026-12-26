@@ -326,13 +326,21 @@ struct Group {
     searches: &'static [&'static str],
 }
 
+mod admitted;
+mod allergies;
 mod another;
 mod consent;
+mod devices;
+mod directive;
 mod dose;
 mod endpoint;
 mod groups;
+mod names;
 mod party;
 mod queries;
+mod several;
+mod sides;
+mod structures;
 mod two_entries;
 mod versions;
 mod written;

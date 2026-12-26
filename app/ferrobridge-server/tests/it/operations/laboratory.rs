@@ -391,7 +391,7 @@ pub(super) fn to_fhir_in(
     Ok(run::to_fhir(
         &programs,
         &fhir_types::r4::schema::SCHEMAS,
-        &Seams::default(),
+        &Seams::default().with_functions(&Library),
         &settings,
         &request,
     ))
@@ -660,5 +660,41 @@ fn the_annex_x_report_takes_its_results_time_and_groups_a_panel() -> Result<(), 
     let paneled = annex_x_report(&example("Bundle-BundleHepatitisPanel.json")?)??.composition;
     let analytes: Vec<usize> = events_of(&paneled).iter().map(|event| event.1).collect();
     assert_eq!(vec![0, 5], analytes, "the report's event, then the panel's");
+    Ok(())
+}
+
+#[test]
+fn several_panels_of_one_report_each_keep_their_members() -> Result<(), Box<dyn Error>> {
+    // The panels are entries of one list, `DiagnosticReport.result`, and each is
+    // an event of its own: a member of one beside a member of the other is no
+    // mixture.
+    let mut bundle = example("Bundle-BundleHepatitisPanel.json")?;
+    let entries = bundle["entry"].as_array_mut().ok_or("the entries")?;
+    let mut panel = entries
+        .iter()
+        .find(|entry| entry["resource"]["hasMember"].is_array())
+        .cloned()
+        .ok_or("the example holds a panel")?;
+    let second = "urn:uuid:5b0c3f7e-0000-4000-8000-0000000033b2";
+    panel["fullUrl"] = Value::from(second);
+    panel["resource"]["id"] = Value::from("5b0c3f7e-0000-4000-8000-0000000033b2");
+    entries.push(panel);
+    entries
+        .iter_mut()
+        .find(|entry| entry["resource"]["resourceType"] == "DiagnosticReport")
+        .and_then(|report| report["resource"]["result"].as_array_mut())
+        .ok_or("the report names its results")?
+        .push(serde_json::json!({ "reference": second }));
+    for mapped in [map_report(&bundle)??, annex_x_report(&bundle)??] {
+        let analytes: Vec<usize> = events_of(&mapped.composition)
+            .iter()
+            .map(|event| event.1)
+            .collect();
+        assert_eq!(
+            vec![0, 5, 5],
+            analytes,
+            "the report's event, then each panel's"
+        );
+    }
     Ok(())
 }

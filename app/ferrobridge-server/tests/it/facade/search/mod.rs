@@ -19,6 +19,7 @@ mod party;
 mod record;
 mod reference_identifier;
 mod sectioned;
+mod shipped_laboratory;
 mod two_roots;
 mod unknown_pseudonym;
 mod wire;
@@ -87,7 +88,7 @@ pub(super) fn row(version: &str, composition: &serde_json::Value) -> serde_json:
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn node_row(
+pub(super) fn node_row(
     version: &str,
     composition: &serde_json::Value,
     node: &serde_json::Value,
@@ -103,7 +104,7 @@ const DIAGNOSIS: &str = "openEHR-EHR-EVALUATION.problem_diagnosis.v1";
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn diagnosis(composition: &serde_json::Value) -> serde_json::Value {
+pub(super) fn diagnosis(composition: &serde_json::Value) -> serde_json::Value {
     composition["content"]
         .as_array()
         .and_then(|content| {
@@ -150,12 +151,19 @@ fn is_count(request: &wiremock::Request) -> bool {
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 pub(super) async fn mount_rows(cdr: &MockServer, rows: &[serde_json::Value]) {
+    rows_mock(rows).mount(cdr).await;
+}
+
+/// Returns the answer of every row query with `rows`, unmounted.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn rows_mock(rows: &[serde_json::Value]) -> Mock {
     Mock::given(matchers::method("POST"))
         .and(matchers::path(AQL))
         .and(|request: &wiremock::Request| !is_count(request))
         .respond_with(ResponseTemplate::new(200).set_body_json(result_set(rows)))
-        .mount(cdr)
-        .await;
 }
 
 /// Answers every count query over `compositions` as a CDR evaluates it.
@@ -266,7 +274,7 @@ fn counts(sent: &[serde_json::Value]) -> Vec<&str> {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn queries(harness: &Harness) -> Vec<serde_json::Value> {
+pub(super) async fn queries(harness: &Harness) -> Vec<serde_json::Value> {
     harness
         .cdr
         .received_requests()
@@ -299,7 +307,7 @@ async fn get(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn bound(body: &serde_json::Value) -> Vec<String> {
+pub(super) fn bound(body: &serde_json::Value) -> Vec<String> {
     body["query_parameters"]
         .as_object()
         .map_or_default(|parameters| {

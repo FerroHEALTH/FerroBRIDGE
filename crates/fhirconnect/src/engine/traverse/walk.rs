@@ -129,7 +129,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
         };
         let bindings = self.apply(mapping, parent, &admitted)?;
         for binding in &bindings {
-            self.children(mapping, binding)?;
+            self.arrivals.enter(mapping.name(), &binding.fhir);
+            let ran = self.children(mapping, binding);
+            self.arrivals.leave();
+            ran?;
         }
         Ok(Ran::Ran)
     }
@@ -154,9 +157,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 // NOTE: Conditions.adoc §targetRoot, a condition whose target is the
                 // `with` element filters that element's occurrences; the compiler
                 // decided the attachment over the anchored paths.
-                let attached = gate.attachment() == Attachment::Element;
+                if gate.attachment() != Attachment::Element {
+                    return self.gated(mapping, gate, parent, inputs);
+                }
                 let verdict =
-                    condition::evaluate(self.table, self.condition_document(gate), gate, attached)
+                    condition::evaluate(self.table, self.condition_document(gate), gate, true)
                         .map_err(|source| EngineError::Condition {
                             mapping: String::from(mapping.name()),
                             source: Box::new(source),
@@ -696,7 +701,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     .and_then(Preprocessor::hierarchy);
                 self.chain.push(name);
                 for binding in admitted {
-                    self.split_or_run(mappings, hierarchy, model.as_str(), binding)?;
+                    self.arrivals.enter(mapping.name(), &binding.fhir);
+                    let ran = self.split_or_run(mappings, hierarchy, model.as_str(), binding);
+                    self.arrivals.leave();
+                    ran?;
                 }
                 self.chain.pop();
                 Ok(bindings)
@@ -746,14 +754,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 continue;
             };
             let holds = match self.direction {
-                Direction::FhirToOpenehr => {
-                    condition::evaluate(self.table, self.condition_document(gate), gate, false)
-                        .map(|verdict| verdict.admits_any())
-                        .map_err(|source| EngineError::Condition {
-                            mapping: String::from(mapping.name()),
-                            source: Box::new(source),
-                        })?
-                }
+                Direction::FhirToOpenehr => self.fhir_holds(mapping.name(), gate, binding)?,
                 Direction::OpenehrToFhir => {
                     self.openehr_holds(preprocessor.model().as_str(), gate, binding)?
                 }

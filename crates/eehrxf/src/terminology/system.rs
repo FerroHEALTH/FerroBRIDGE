@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The FHIR `Coding.system` an openEHR terminology id is written as
-//! (feature `openehr`).
+//! (the functions of an openEHR id need feature `openehr`).
 //!
 //! FHIR R4 `Coding.system` is a `uri`, "the identification of the code
 //! system that defines the meaning of the symbol in the code"
@@ -18,8 +18,10 @@
 //!   [`archetype_local`];
 //! - an identifier of [`OPENEHR_NAMES`] is the URI it names;
 //! - an identifier that is itself an absolute URI is its own system;
-//! - any other identifier has no known system, and no coding is written
-//!   for it.
+//! - any other identifier has no known system. A coding built from it is not
+//!   written, and one a mapping wrote keeps the name until a terminology
+//!   server gives its address
+//!   ([`Translator`](crate::terminology::translation::Translator)).
 //!
 //! The version part of a terminology id, "Version of this terminology, if
 //! versioning supported, else the empty string" (openEHR BASE 1.1.0,
@@ -28,18 +30,23 @@
 //! `Coding.version`), only in the form the code system's versions take.
 //! [`fhir_version`] is that rule.
 
+use std::collections::BTreeSet;
+
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
+#[cfg(feature = "openehr")]
 use openehr_base::v1_3::base_types::definitions::definitions_impl::LOCAL_TERMINOLOGY_ID;
+#[cfg(feature = "openehr")]
 use openehr_base::v1_3::base_types::identification::archetype_id::ArchetypeId;
+#[cfg(feature = "openehr")]
 use openehr_base::v1_3::base_types::identification::lexical::IdError;
 use url::Url;
 
+use crate::terminology::Unwalkable;
 use crate::terminology::ehn;
 use crate::terminology::walk;
 use crate::terminology::walk::Coded;
 use crate::terminology::walk::Step;
-use crate::terminology::walk::Unwalkable;
 
 /// The base of the system URI of each archetype's local terminology, which
 /// the archetype id completes.
@@ -86,6 +93,7 @@ pub const OPENEHR_NAMES: [(&str, &str); 3] = [
 /// The [`IdError`] of an archetype id that is not one by the `archetype_id`
 /// syntax of openEHR BASE, whose characters are letters, digits, `_`, `-`
 /// and `.`, all of them unreserved in a URI.
+#[cfg(feature = "openehr")]
 pub fn archetype_local(archetype: &ArchetypeId) -> Result<String, IdError> {
     let checked: ArchetypeId = archetype.value.parse()?;
     Ok(format!("{ARCHETYPE_LOCAL}{}", checked.value))
@@ -101,12 +109,13 @@ pub fn archetype_local(archetype: &ArchetypeId) -> Result<String, IdError> {
 ///
 /// The [`IdError`] of [`archetype_local`] for a `local` code read in an
 /// archetype id that is not one.
+#[cfg(feature = "openehr")]
 pub fn fhir_system(name: &str, archetype: Option<&ArchetypeId>) -> Result<Option<String>, IdError> {
     if name == LOCAL_TERMINOLOGY_ID {
         return archetype.map(archetype_local).transpose();
     }
-    if let Some((_, uri)) = OPENEHR_NAMES.iter().find(|(known, _)| *known == name) {
-        return Ok(Some((*uri).to_owned()));
+    if let Some(uri) = known(name) {
+        return Ok(Some(uri));
     }
     // NOTE: a failed parse is the answer here: the identifier is a name, not a URI of its own.
     Ok(Url::parse(name).is_ok().then(|| name.to_owned()))
@@ -179,10 +188,38 @@ fn is_digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-/// Rewrites every `Coding` of `resource`, a resource of type `kind` in FHIR
-/// JSON, whose `system` is an identifier of [`OPENEHR_NAMES`], to the system
-/// URI it names, its `version` kept only in the form [`fhir_version`] admits;
-/// answers whether any coding changed.
+/// Returns the system URI [`OPENEHR_NAMES`] gives the terminology `name`.
+#[must_use]
+pub fn known(name: &str) -> Option<String> {
+    OPENEHR_NAMES
+        .iter()
+        .find(|(held, _)| *held == name)
+        .map(|(_, uri)| (*uri).to_owned())
+}
+
+/// Returns each `Coding.system` of `resource`, a resource of type `kind` in
+/// FHIR JSON, that is a name and no URI of its own, each once.
+///
+/// # Errors
+///
+/// [`Unwalkable`] for an element the R4 element table does not describe.
+pub fn names(resource: &mut Object, kind: &str) -> Result<BTreeSet<String>, Unwalkable> {
+    let mut names = BTreeSet::new();
+    each_coding(resource, kind, |coding| {
+        if let Some(Value::String(system)) = coding.get("system")
+            && Url::parse(system).is_err()
+        {
+            names.insert(system.clone());
+        }
+    })?;
+    Ok(names)
+}
+
+/// Rewrites every `Coding.system` of `resource` that `uri_of` answers to that
+/// address, and says whether any changed.
+///
+/// `resource` is a resource of type `kind` in FHIR JSON. The `version` of a
+/// rewritten coding is kept only in the form [`fhir_version`] admits.
 ///
 /// A FHIRconnect run writes a `CODE_PHRASE.terminology_id` name as the
 /// `Coding.system` it reads, so a code recorded under `SNOMED-CT` arrives
@@ -192,7 +229,25 @@ fn is_digits(text: &str) -> bool {
 /// # Errors
 ///
 /// [`Unwalkable`] for an element the R4 element table does not describe.
-pub(crate) fn rewrite_systems(resource: &mut Object, kind: &str) -> Result<bool, Unwalkable> {
+pub fn rewrite_systems(
+    resource: &mut Object,
+    kind: &str,
+    uri_of: impl Fn(&str) -> Option<String>,
+) -> Result<bool, Unwalkable> {
+    let mut changed = false;
+    each_coding(resource, kind, |coding| {
+        changed |= rewrite_coding(coding, &uri_of);
+    })?;
+    Ok(changed)
+}
+
+/// Calls `visit` with every `Coding` of `resource`, a resource of type
+/// `kind` in FHIR JSON, those of the resources it contains among them.
+fn each_coding(
+    resource: &mut Object,
+    kind: &str,
+    mut visit: impl FnMut(&mut Object),
+) -> Result<(), Unwalkable> {
     let found: Vec<(Vec<Step>, bool)> = walk::coded(resource, kind, true)?
         .into_iter()
         .filter_map(|occurrence| match occurrence.value {
@@ -201,40 +256,39 @@ pub(crate) fn rewrite_systems(resource: &mut Object, kind: &str) -> Result<bool,
             Coded::Code(_) => None,
         })
         .collect();
-    let mut changed = false;
     for (steps, concept) in found {
         let Some(Value::Object(node)) = walk::value_at(resource, &steps) else {
             continue;
         };
-        if concept {
-            if let Some(Value::Array(codings)) = node.get_mut("coding") {
-                for coding in codings {
-                    if let Value::Object(coding) = coding {
-                        changed |= rewrite_coding(coding);
-                    }
+        if !concept {
+            visit(node);
+            continue;
+        }
+        if let Some(Value::Array(codings)) = node.get_mut("coding") {
+            for coding in codings {
+                if let Value::Object(coding) = coding {
+                    visit(coding);
                 }
             }
-        } else {
-            changed |= rewrite_coding(node);
         }
     }
-    Ok(changed)
+    Ok(())
 }
 
-/// Rewrites the `system` of `coding` when it is an identifier of
-/// [`OPENEHR_NAMES`], answering whether it did.
-fn rewrite_coding(coding: &mut Object) -> bool {
+/// Rewrites the `system` of `coding` when `uri_of` answers it, saying
+/// whether it did.
+fn rewrite_coding(coding: &mut Object, uri_of: &impl Fn(&str) -> Option<String>) -> bool {
     let Some(Value::String(name)) = coding.get("system") else {
         return false;
     };
-    let Some((_, uri)) = OPENEHR_NAMES.iter().find(|(known, _)| known == name) else {
+    let Some(uri) = uri_of(name) else {
         return false;
     };
     let version = match coding.get("version") {
-        Some(Value::String(version)) => fhir_version(uri, version).map(str::to_owned),
+        Some(Value::String(version)) => fhir_version(&uri, version).map(str::to_owned),
         _ => None,
     };
-    coding.insert(String::from("system"), Value::String((*uri).to_owned()));
+    coding.insert(String::from("system"), Value::String(uri));
     match version {
         Some(version) => {
             coding.insert(String::from("version"), Value::String(version));
