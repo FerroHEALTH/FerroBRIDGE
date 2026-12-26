@@ -101,9 +101,14 @@ impl<T: Table + ?Sized> Run<'_, T> {
     ) -> Result<Vec<Binding>, EngineError> {
         match self.direction {
             Direction::FhirToOpenehr => {
-                let mut bindings = Vec::with_capacity(inputs.len());
-                for input in inputs {
-                    let binding = parent.keeping_openehr(input.clone(), mapping.fhir());
+                let bindings: Vec<Binding> = inputs
+                    .iter()
+                    .map(|input| parent.keeping_openehr(input.clone(), mapping.fhir()))
+                    .collect();
+                if inputs.len() > 1 {
+                    self.shares(mapping, inputs, &bindings);
+                }
+                for (input, binding) in inputs.iter().zip(&bindings) {
                     if let Some(node) = binding.axes.last()
                         && binding.axes.len() == binding.openehr.len()
                         && let Some(reference) = self.reference_at(mapping, input)?
@@ -115,10 +120,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
                         });
                     }
                     self.arrivals.enter(mapping.name(), input);
-                    let ran = self.enter_reference(mapping, input, resource, mappings, &binding);
+                    let ran = self.enter_reference(mapping, input, resource, mappings, binding);
                     self.arrivals.leave();
                     ran?;
-                    bindings.push(binding);
                 }
                 Ok(bindings)
             }

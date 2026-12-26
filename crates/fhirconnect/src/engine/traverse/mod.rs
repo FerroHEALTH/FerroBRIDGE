@@ -289,6 +289,7 @@ pub fn to_openehr<T: Table + ?Sized>(
     composition_program(program)?;
     let mut run = Run::inbound(program, table, index, seams, context, document);
     run.whole_program()?;
+    run.settle()?;
     let mut defaulted = run.apply_defaults(defaults)?;
     let unplaced = run.place_facility(defaults, &mut defaulted)?;
     if let Some(origin) = defaults.origin() {

@@ -555,8 +555,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
         // NOTE: no specification governs this: our own design; TransformingList.adoc has the
         // last entry mapped, and a value made of two entries is neither of them.
         if !whole && self.arrivals.is_another_entry(&slot.from) {
+            let mut of = slot.from.clone();
+            of.append(&mut written.from);
             return Err(EngineError::SeveralInOne {
                 mapping: String::from(name),
+                elements: self.arrivals.paths(&of),
                 node: written.flat_id.as_str().to_owned(),
             });
         }

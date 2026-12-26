@@ -328,6 +328,47 @@ async fn a_location_is_read_only() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_location_in_a_transaction_is_as_read_only_as_one_alone() -> Result<(), Box<dyn Error>> {
+    // A run of a mapping that only reads builds a composition with nothing of the entry in it.
+    let harness = annex_x().await?;
+    let bundle = serde_json::json!({
+        "resourceType": "Bundle",
+        "type": "transaction",
+        "entry": [{
+            "fullUrl": "urn:uuid:5b0c3f7e-0000-4000-8000-0000000033a2",
+            "resource": {
+                "resourceType": "Location",
+                "meta": { "profile": [format!("{BASE}/location-eu-core")] },
+                "name": "Ward 3"
+            },
+            "request": { "method": "POST", "url": "Location" }
+        }]
+    });
+    let (status, body) = super::super::super::call(
+        harness.app(),
+        http::Request::post("/fhir")
+            .header(http::header::CONTENT_TYPE, "application/fhir+json")
+            .body(axum::body::Body::from(bundle.to_string()))?,
+    )
+    .await?;
+    assert!(status.is_client_error(), "{status}: {body}");
+    let named = body["issue"].as_array().is_some_and(|issues| {
+        issues.iter().any(|issue| {
+            issue["code"] == "not-supported"
+                && issue["diagnostics"]
+                    .as_str()
+                    .is_some_and(|words| words.contains("read-only"))
+        })
+    });
+    assert!(named, "{body}");
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_search_reads_every_minor_version_of_the_template_the_cdr_holds()
 -> Result<(), Box<dyn Error>> {
     // openEHR AM Identification §4.4.3: a minor version is a non-breaking change, so a record
