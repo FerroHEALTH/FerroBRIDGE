@@ -204,7 +204,7 @@ pub(crate) fn administered(code: &str) -> String {
 }
 
 /// A medication action recording the medicine `code` the patient takes.
-fn taken(code: &str) -> String {
+pub(crate) fn taken(code: &str) -> String {
     format!(
         r#"{{
   "_type": "ACTION",
@@ -338,7 +338,7 @@ pub(crate) fn run(
 }
 
 /// The codes of `resource`'s medicine or vaccine.
-fn codes(resource: &Resource) -> Result<Vec<String>, Box<dyn Error>> {
+pub(crate) fn codes(resource: &Resource) -> Result<Vec<String>, Box<dyn Error>> {
     let object = serde_json::to_value(resource)?;
     let concept = if object["resourceType"] == "Immunization" {
         &object["vaccineCode"]

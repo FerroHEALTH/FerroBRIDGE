@@ -32,7 +32,7 @@ use super::eps_sections::{
     PENICILLIN, PNEUMONIA, PROBLEM_LIST, PROBLEMS_CODE, PROCEDURES, PROCEDURES_CODE, allergy,
     device, problem, procedure,
 };
-use super::problem_status::{List, cases, unnamed};
+use super::problem_status::{List, SIDES, cases, on_the_wrist, unnamed};
 use super::procedure_steps::at_step;
 
 /// A composition of another template, named "Consultation", whose content
@@ -64,11 +64,20 @@ fn parsed(entry: &str) -> Result<Value, Box<dyn Error>> {
 /// The JSON of each entry the one run of `gathered` lists under the LOINC
 /// code `code`.
 fn listed(gathered: &Gathered, code: &str) -> Result<Vec<Value>, Box<dyn Error>> {
+    listed_by(&summary()?, gathered, code)
+}
+
+/// [`listed`] by `mapping`, the EPS project compiled once for several cases.
+fn listed_by(
+    mapping: &Mapping,
+    gathered: &Gathered,
+    code: &str,
+) -> Result<Vec<Value>, Box<dyn Error>> {
     let [held] = gathered.runs.as_slice() else {
         return Err(format!("{} runs", gathered.runs.len()).into());
     };
     let resources = run(
-        &summary()?,
+        mapping,
         &held.composition(),
         call("Patient/synthetic-subject", "Device/gateway"),
     )?;
@@ -382,6 +391,7 @@ fn a_planned_procedure_is_counted_and_one_performed_is_listed() -> Result<(), Bo
 
 #[test]
 fn a_problem_stands_where_its_status_says_and_tells_it_once() -> Result<(), Box<dyn Error>> {
+    let summary = summary()?;
     for case in cases() {
         let entry = case.recorded(parsed(&problem(HYPERTENSION))?)?;
         let gathered = gather(&[consultation(std::slice::from_ref(&entry))?]);
@@ -394,8 +404,8 @@ fn a_problem_stands_where_its_status_says_and_tells_it_once() -> Result<(), Box<
             List::Current => (PROBLEMS_CODE, PAST_PROBLEMS_CODE),
             List::Past => (PAST_PROBLEMS_CODE, PROBLEMS_CODE),
         };
-        assert_eq!(0, listed(&gathered, other)?.len(), "{case:?}");
-        let entries = listed(&gathered, code)?;
+        assert_eq!(0, listed_by(&summary, &gathered, other)?.len(), "{case:?}");
+        let entries = listed_by(&summary, &gathered, code)?;
         let [condition] = entries.as_slice() else {
             return Err(format!("{} entries: {case:?}", entries.len()).into());
         };
@@ -443,6 +453,22 @@ fn a_refuted_problem_of_the_summary_template_is_counted_and_not_listed()
         vec!["1 problem is in the record marked as refuted, and not in this summary."],
         lines(&gathered.unplaced)
     );
+    Ok(())
+}
+
+#[test]
+fn a_problem_keeps_the_side_of_its_body_site() -> Result<(), Box<dyn Error>> {
+    for side in SIDES {
+        let entry = on_the_wrist(parsed(&problem(HYPERTENSION))?, side)?;
+        let gathered = gather(&[consultation(std::slice::from_ref(&entry))?]);
+        let entries = listed(&gathered, PROBLEMS_CODE)?;
+        let condition = entries.first().ok_or("the problem")?;
+        assert_eq!(
+            json!([{ "text": format!("Wrist, {}", side.1) }]),
+            condition["bodySite"],
+            "{condition}"
+        );
+    }
     Ok(())
 }
 

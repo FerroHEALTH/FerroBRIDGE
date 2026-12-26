@@ -4,7 +4,7 @@
 //! The `[terminology]` server as the terminology seam of `eehrxf`.
 //!
 //! Each call is the R4 operation the seam names, `ConceptMap/$translate`,
-//! `CodeSystem/$lookup` or `ValueSet/$validate-code`
+//! `CodeSystem/$lookup`, `ValueSet/$validate-code` or the `NamingSystem` search
 //! (<https://hl7.org/fhir/R4/terminology-service.html>). A refusal, a
 //! time-out, a transport failure and an answer that does not read are each a
 //! [`TerminologyError`] naming the operation, so no failed call reads as an
@@ -29,6 +29,7 @@ use fhir_types::r4::coding::Coding;
 use fhir_types::r4::primitives::Code;
 use fhir_types::r4::primitives::String as FhirString;
 use fhir_types::r4::primitives::Uri;
+use http::StatusCode;
 
 /// The `[terminology]` server, reached through its client.
 #[derive(Debug, Clone)]
@@ -148,6 +149,16 @@ impl TerminologyServer for Server {
             ValidateOutcome::Valid { .. } => Ok(true),
             ValidateOutcome::Invalid { .. } => Ok(false),
             _ => Err(unread(Operation::ValidateCode)),
+        }
+    }
+
+    async fn systems_named(&self, name: &str) -> Result<Vec<String>, TerminologyError> {
+        match self.client.code_systems(name).await {
+            Ok(systems) => Ok(systems),
+            // NOTE: FHIR R4 http.html, create: 404 says "resource type not supported", so this
+            // server keeps no registry of code systems.
+            Err(error) if error.upstream_status() == Some(StatusCode::NOT_FOUND) => Ok(Vec::new()),
+            Err(error) => Err(refusal(Operation::Registry, error)),
         }
     }
 }

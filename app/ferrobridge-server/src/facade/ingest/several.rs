@@ -76,7 +76,7 @@ fn counted(
     standing: &CanonicalComposition,
 ) -> Result<Option<usize>, EngineError> {
     let (mapping, index) = (program.program(), program.index());
-    let found = occurrences(mapping, index, standing)?;
+    let found = occurrences(mapping, &fhir_types::r4::schema::SCHEMAS, index, standing)?;
     let Some(own) = found
         .iter()
         .find(|occurrence| occurrence.path() == entry.identity_path())

@@ -567,12 +567,7 @@ fn read_out<T: Table + ?Sized>(
         empty_resource(program.resource().as_str()),
         Some(document),
     );
-    run.pins = root
-        .axes()
-        .iter()
-        .cloned()
-        .zip(instance.iter().copied())
-        .collect();
+    run.pin_root(instance);
     if let Some(composition) = composition {
         run.others = Others::of(program.context().as_str(), index, composition)?;
         if occurrence::about_another(root, &run.others, instance) {
@@ -707,6 +702,17 @@ struct Run<'a, T: Table + ?Sized> {
 }
 
 impl<T: Table + ?Sized> Run<'_, T> {
+    /// Pins each repeating axis of the run's root to its place in `instance`.
+    fn pin_root(&mut self, instance: &[RmPosition]) {
+        self.pins = self
+            .root
+            .axes()
+            .iter()
+            .cloned()
+            .zip(instance.iter().copied())
+            .collect();
+    }
+
     /// Runs the whole program from its start, once the program's own
     /// condition admits the input.
     fn whole_program(&mut self) -> Result<(), EngineError> {

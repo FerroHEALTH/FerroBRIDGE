@@ -750,9 +750,10 @@ and the path model resolves them when the mapping is compiled.
 
 ## Terminology
 
-The facade calls a configured FHIR terminology server for three operations:
-`$lookup` to resolve a code's display, `$translate` for a `conceptmap`
-reference, and `$validate-code`. The `$lookup` case is the common one, because
+The facade calls a configured FHIR terminology server for three operations and
+one search: `$lookup` to resolve a code's display, `$translate` for a
+`conceptmap` reference, `$validate-code`, and the `NamingSystem` search for a
+code system the record names. The `$lookup` case is the common one, because
 openEHR requires `DV_CODED_TEXT.value` while FHIR leaves `display` optional. A
 terminology failure is an error, never a coding with a missing display.
 
@@ -778,6 +779,23 @@ failed call refuses either way. With no `[terminology]` section the code
 stands as the value, and the run reports the fallback as a loss. An
 `DV_CODED_TEXT` code of an archetype-local terminology (`local` or `openehr`)
 is never looked up.
+
+### A code system the record names
+
+openEHR keeps a code under a short name of its code system, and FHIR gives the
+address. The facade writes the address in every answer: a read, a search, a
+history entry, a document and a party resource.
+
+| The name in the record | `Coding.system` in the answer |
+|---|---|
+| `SNOMED-CT`, `LOINC`, `ICD10` | The address FHIR R4 gives the code system. No terminology server is needed |
+| Any other name the terminology server registers, for one code system (`NamingSystem`) | That address, kept as `[terminology.cache]` says |
+| A name it registers for none or for several, or with no `[terminology]` section | The name as recorded |
+
+A terminology server that keeps no registry answers `404`, which registers no
+name. Any other failure answers `502`. The version of the code goes out only in
+the form the code system's versions take. No specification governs this: our own
+design.
 
 ## What the facade does not do
 

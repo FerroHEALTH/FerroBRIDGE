@@ -66,6 +66,12 @@ both. The same medication action in the immunisations section is a vaccine.
 No entry is placed by reading its content. A test holds each source to the
 vendored template.
 
+The project writes a summary and takes none in: `$toopenehr` refuses one with
+`422` and the issue code `not-supported`. A `MedicationStatement` says that
+somebody uses a medicine, and the record holds an order or an action, so a
+received statement would be stored as something the sender did not say. The
+`euvac` project is the same.
+
 The shipped `eps` mapping project has one root context,
 `ferrobridge_eu_eps.context`. It maps the composition and enters each
 section through the sub-context its section path names, as FHIRconnect's

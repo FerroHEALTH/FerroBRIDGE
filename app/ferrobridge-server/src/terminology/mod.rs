@@ -32,6 +32,7 @@
 
 pub mod cache;
 pub mod fetch;
+pub mod names;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -131,6 +132,7 @@ impl Translator {
             display_fallback: self.display_fallback,
             answers: Mutex::new(BTreeMap::new()),
             displays: Mutex::new(BTreeMap::new()),
+            names: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -168,6 +170,9 @@ pub struct Session<'t> {
     answers: Mutex<BTreeMap<Translation, Answer>>,
     /// Every `$lookup` answer this session received.
     displays: Mutex<BTreeMap<Lookup, Displayed>>,
+    /// The address of every code system name this session asked, `None` for
+    /// a name with none.
+    names: Mutex<BTreeMap<String, Option<String>>>,
 }
 
 impl Session<'_> {
