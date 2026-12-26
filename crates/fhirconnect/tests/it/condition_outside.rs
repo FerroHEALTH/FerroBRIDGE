@@ -46,7 +46,7 @@ const EVERY: &str = "ferrobridge_condition_every";
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn reading(
+pub(crate) fn reading(
     index: &WebTemplateIndex,
     events: usize,
     lots: &[&str],
@@ -199,7 +199,7 @@ fn a_condition_asks_every_occurrence_it_points_at() -> Result<(), Box<dyn Error>
             "the second lot behind one that is not known",
             first_lot_unknown(lots(second)?).ok_or("a first lot")?,
             true,
-            0,
+            1,
         ),
         (
             "no such lot",
@@ -223,6 +223,7 @@ fn a_condition_asks_every_occurrence_it_points_at() -> Result<(), Box<dyn Error>
             outbound.value()
         );
         // The fixed text stands for the lot the condition matched, and for no other.
+        // A lot that is not known is content the record holds too.
         let named = outbound
             .warnings()
             .iter()

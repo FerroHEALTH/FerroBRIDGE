@@ -725,7 +725,7 @@ pub const R4_OBSERVATION: &str = include_str!("../fixtures/fhir/r4/observation.j
 /// entry a draft `EEHRxF` Annex X data group takes from no other template:
 /// `ACTION.medication.v1` for an immunisation, `OBSERVATION.body_weight.v2`
 /// for a simple observation, and the alert, advance directive, body site,
-/// care plan, pregnancy and travel entries. A suite builds the
+/// care plan, pregnancy, travel and visit entries. A suite builds the
 /// ADL 2 operational template from it, [`CKM_MEDICATION_ARCHETYPES`] and
 /// [`CKM_EHDS_ARCHETYPES`] at test time. The template identifier is
 /// [`FERROBRIDGE_EHDS_RECORD_TEMPLATE_ID`].
@@ -740,9 +740,9 @@ pub const FERROBRIDGE_EHDS_RECORD_TEMPLATE_ID: &str =
 ///
 /// An encounter `COMPOSITION` holding the `ACTION.medication.v1` of a
 /// medication administration, its amount slot filled with
-/// `CLUSTER.dosage.v2` by a template overlay. A suite builds the ADL 2
-/// operational template from it and [`CKM_MEDICATION_ARCHETYPES`] at test
-/// time. The template identifier is
+/// `CLUSTER.dosage.v2` by a template overlay, and the category of the care it
+/// was given in. A suite builds the ADL 2 operational template from it,
+/// [`CKM_MEDICATION_ARCHETYPES`] and [`CKM_EHDS_ARCHETYPES`] at test time. The template identifier is
 /// [`FERROBRIDGE_EHDS_ADMINISTRATION_TEMPLATE_ID`].
 pub const FERROBRIDGE_EHDS_ADMINISTRATION_TEMPLATE: &str =
     include_str!("../../../crates/eehrxf/templates/ferrobridge_ehds_administration.adlt");
@@ -750,7 +750,7 @@ pub const FERROBRIDGE_EHDS_ADMINISTRATION_TEMPLATE: &str =
 /// The template identifier [`FERROBRIDGE_EHDS_ADMINISTRATION_TEMPLATE`]
 /// declares.
 pub const FERROBRIDGE_EHDS_ADMINISTRATION_TEMPLATE_ID: &str =
-    "openEHR-EHR-COMPOSITION.ferrobridge_ehds_administration.v1.0.0";
+    "openEHR-EHR-COMPOSITION.ferrobridge_ehds_administration.v1.1.0";
 
 /// The published CKM archetypes [`FERROBRIDGE_EHDS_RECORD_TEMPLATE`] adds to
 /// [`CKM_MEDICATION_ARCHETYPES`], as `(file name, ADL 1.4 source)`.
@@ -760,7 +760,7 @@ pub const FERROBRIDGE_EHDS_ADMINISTRATION_TEMPLATE_ID: &str =
 /// source and licence. The problem diagnosis, the anatomical location
 /// the template's body site places, and the organisation with its address that is
 /// the place of a vaccination come from the discharge and library sets.
-pub const CKM_EHDS_ARCHETYPES: [(&str, &str); 12] = [
+pub const CKM_EHDS_ARCHETYPES: [(&str, &str); 13] = [
     ckm_ehds!("openEHR-EHR-OBSERVATION.body_weight.v2.adl"),
     ckm_ehds!("openEHR-EHR-EVALUATION.precaution.v1.adl"),
     ckm_ehds!("openEHR-EHR-EVALUATION.advance_care_directive.v2.adl"),
@@ -769,6 +769,7 @@ pub const CKM_EHDS_ARCHETYPES: [(&str, &str); 12] = [
     ckm_ehds!("openEHR-EHR-OBSERVATION.pregnancy_assertion.v0.adl"),
     ckm_ehds!("openEHR-EHR-EVALUATION.obstetric_summary.v1.adl"),
     ckm_ehds!("openEHR-EHR-ADMIN_ENTRY.travel_event.v0.adl"),
+    ckm_ehds!("openEHR-EHR-EVALUATION.reason_for_encounter.v1.adl"),
     ckm_discharge!("openEHR-EHR-EVALUATION.problem_diagnosis.v1.adl"),
     ckm_library!("openEHR-EHR-CLUSTER.anatomical_location.v1.adl"),
     ckm_library!("openEHR-EHR-CLUSTER.organisation.v1.adl"),

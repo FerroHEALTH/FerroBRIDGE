@@ -155,7 +155,9 @@ async fn compile() -> Result<Compiled, Box<dyn Error>> {
             FERROBRIDGE_EHDS_ADMINISTRATION_TEMPLATE_ID,
             operational(
                 FERROBRIDGE_EHDS_ADMINISTRATION_TEMPLATE,
-                CKM_MEDICATION_ARCHETYPES.iter(),
+                CKM_MEDICATION_ARCHETYPES
+                    .iter()
+                    .chain(CKM_EHDS_ARCHETYPES.iter()),
             )?,
         ),
         (
