@@ -467,8 +467,15 @@ fn a_report_without_an_author_says_that_it_is_unknown() -> Result<(), Box<dyn Er
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 fn document_status(status: &str) -> Result<Option<String>, Box<dyn Error>> {
-    let (composition, _) = document();
+    let (composition, referenced) = document();
     let (program, index) = program()?;
+    let bundle = BundleReferences::new(
+        referenced
+            .into_iter()
+            .map(|(reference, resource)| (Some(reference), Value::from_serde_json(resource)))
+            .collect(),
+        &NoReferences,
+    );
     let into = to_openehr(
         &program,
         &SCHEMAS,
@@ -476,24 +483,22 @@ fn document_status(status: &str) -> Result<Option<String>, Box<dyn Error>> {
         &Value::from_serde_json(composition),
         &Seams::default()
             .with_functions(&Library)
-            .with_references(&NoReferences),
+            .with_references(&bundle),
         &laws::defaults(),
         &CallContext::new(),
     )?;
     let held = into.value();
-    let text = held.value().to_string();
-    let restated = text.replace(
-        "\"code_string\":\"final\"",
-        &format!("\"code_string\":\"{status}\""),
-    );
-    if status != "final" && restated == text {
-        return Err("the record holds the report's status".into());
-    }
-    let restated = CanonicalComposition::new(
-        serde_json::from_str(&restated)?,
-        held.template_id(),
-        held.generation(),
-    );
+    let mut restated = held.value().clone();
+    let code = restated
+        .pointer_mut("/context/other_context/items")
+        .and_then(serde_json::Value::as_array_mut)
+        .into_iter()
+        .flatten()
+        .find(|item| item["archetype_node_id"] == "at0005")
+        .and_then(|item| item.pointer_mut("/value/defining_code/code_string"))
+        .ok_or("the record holds the report's status")?;
+    *code = status.into();
+    let restated = CanonicalComposition::new(restated, held.template_id(), held.generation());
     let back = to_fhir(
         &program,
         &SCHEMAS,
