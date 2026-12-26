@@ -11,7 +11,6 @@
 
 use openehr_mapping_core::composition::CanonicalDocument;
 use openehr_mapping_core::composition::RmPosition;
-use openehr_mapping_core::index::ResolvedNode;
 use openehr_mapping_core::index::paths::FlatId;
 use openehr_mapping_core::template::PathError;
 
@@ -332,8 +331,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// Returns the instances of the input node under the parent binding.
     ///
     /// An axis the parent bound or a split pinned keeps its instance. The
-    /// composition carries no instance count, so the probe of the first free
-    /// axis stops at the first instance the read does not find.
+    /// composition carries no instance count, so the probe of a free axis stops
+    /// where its node ends, and an instance with no value is stepped over.
     pub(super) fn instances(
         &self,
         name: &str,
@@ -406,47 +405,30 @@ impl<T: Table + ?Sized> Run<'_, T> {
         input: &OpenehrTarget,
         parent: &Binding,
     ) -> Result<Vec<Vec<RmPosition>>, EngineError> {
-        let depth = input.occurrences().len();
-        // NOTE: no specification governs this: our own design, a node the
-        // composition does not hold is no input occurrence, so nothing below it runs.
-        self.instances_where(name, input, parent, |axis, positions| match axis {
-            None => self.node_held(name, input, positions),
-            Some(_) if positions.len() == depth => self.node_present(name, input, positions),
-            Some(axis) => self.axis_held(name, axis, positions),
-        })
+        let mut instances = Vec::new();
+        for positions in self.asked_instances(name, input, parent)? {
+            // NOTE: no specification governs this: our own design, a node the
+            // composition does not hold is no input occurrence, so nothing below it runs.
+            if self.node_held(name, input, &positions)? {
+                instances.push(positions);
+            }
+        }
+        Ok(instances)
     }
 
-    /// Returns the instances a condition asks of its target: every one of each
-    /// repeating node on the way to it that the parent and the pins leave free.
+    /// Returns every instance of each repeating node on the way to `target` that
+    /// the parent and the pins leave free.
     ///
     /// An instance that holds no value, such as an `ELEMENT` with a null flavour,
-    /// is one of them, so the ones behind it are asked too.
+    /// is one of them, so a condition asks the ones behind it and a mapping reads
+    /// them too.
     fn asked_instances(
         &self,
         name: &str,
         target: &OpenehrTarget,
         parent: &Binding,
     ) -> Result<Vec<Vec<RmPosition>>, EngineError> {
-        self.instances_where(name, target, parent, |axis, positions| match axis {
-            Some(axis) => self.axis_stands(name, axis, positions),
-            None => Ok(true),
-        })
-    }
-
-    /// Returns the instances of the node of `input` under the parent binding, each
-    /// free axis followed as far as `held` answers for its instance.
-    ///
-    /// `held` is given the axis and the positions down to it, and no axis where
-    /// the binding and the pins fix them all. An instance in an entry about
-    /// somebody else is passed over, and the ones behind it are followed.
-    fn instances_where(
-        &self,
-        name: &str,
-        input: &OpenehrTarget,
-        parent: &Binding,
-        held: impl Fn(Option<&FlatId>, &[RmPosition]) -> Result<bool, EngineError>,
-    ) -> Result<Vec<Vec<RmPosition>>, EngineError> {
-        let axes = input.occurrences();
+        let axes = target.occurrences();
         let depth = axes.len();
         let bound = parent.shared(axes);
         let mut prefix: Vec<RmPosition> = parent.openehr.iter().take(bound).copied().collect();
@@ -458,9 +440,6 @@ impl<T: Table + ?Sized> Run<'_, T> {
         }
         if prefix.len() >= depth {
             prefix.truncate(depth);
-            if !held(None, &prefix)? {
-                return Ok(Vec::new());
-            }
             return Ok(vec![prefix]);
         }
         let start = prefix.len();
@@ -481,7 +460,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                             })?
                         }
                     });
-                    if !held(Some(axis), &positions)? {
+                    if !self.axis_stands(name, axis, &positions)? {
                         break;
                     }
                     deeper.push(positions);
@@ -493,50 +472,16 @@ impl<T: Table + ?Sized> Run<'_, T> {
             }
             found = deeper;
         }
-        found.retain(|positions| !self.others.holds(input.node().flat_id(), positions));
+        found.retain(|positions| !self.others.holds(target.node().flat_id(), positions));
         Ok(found)
-    }
-
-    /// Returns whether the composition holds one instance of the repeating
-    /// node `axis`, a free axis above an input node.
-    ///
-    /// Each free axis is probed on its own node, outermost first, so an input
-    /// below two repeating nodes the parent did not bind reads every instance
-    /// of both, as the start archetype's instances are found.
-    fn axis_held(
-        &self,
-        name: &str,
-        axis: &FlatId,
-        positions: &[RmPosition],
-    ) -> Result<bool, EngineError> {
-        self.probed(name, axis, |composition, node| {
-            self.index.holds(composition, node, positions)
-        })
-    }
-
-    /// Returns what `probe` answers for the node `axis` in the composition, `false`
-    /// for a run that has none.
-    fn probed(
-        &self,
-        name: &str,
-        axis: &FlatId,
-        probe: impl FnOnce(&dyn CanonicalDocument, &ResolvedNode) -> Result<bool, PathError>,
-    ) -> Result<bool, EngineError> {
-        let Some(composition) = self.composition else {
-            return Ok(false);
-        };
-        self.index
-            .node_by_flat_id(axis)
-            .and_then(|node| probe(composition, node))
-            .map_err(|source| EngineError::Template {
-                mapping: String::from(name),
-                node: String::from(axis.as_str()),
-                source: Box::new(source),
-            })
     }
 
     /// Returns whether one instance of the repeating node `axis` stands in the
     /// composition, with a value or without one.
+    ///
+    /// Each free axis is probed on its own node, outermost first, so a target
+    /// below two repeating nodes the parent did not bind reads every instance
+    /// of both, as the start archetype's instances are found.
     ///
     /// The Web Template compacts an `ELEMENT` into the node of its value, so for
     /// such a node the element is asked.
@@ -546,14 +491,23 @@ impl<T: Table + ?Sized> Run<'_, T> {
         axis: &FlatId,
         positions: &[RmPosition],
     ) -> Result<bool, EngineError> {
-        self.probed(name, axis, |composition, node| {
-            match self.index.read_element(composition, node, positions) {
-                Err(PathError::NotAnElementValue { .. }) => {
-                    self.index.holds(composition, node, positions)
-                }
-                element => element.map(|element| element.is_some()),
-            }
-        })
+        let Some(composition) = self.composition else {
+            return Ok(false);
+        };
+        let refuse = |source| EngineError::Template {
+            mapping: String::from(name),
+            node: String::from(axis.as_str()),
+            source: Box::new(source),
+        };
+        let node = self.index.node_by_flat_id(axis).map_err(refuse)?;
+        match self.index.read_element(composition, node, positions) {
+            Ok(element) => Ok(element.is_some()),
+            Err(PathError::NotAnElementValue { .. }) => self
+                .index
+                .holds(composition, node, positions)
+                .map_err(refuse),
+            Err(source) => Err(refuse(source)),
+        }
     }
 
     /// Reads one instance of a target's node, or of the `ELEMENT` the node is
