@@ -5,6 +5,7 @@
 //! version of every model mapping.
 
 use core::fmt;
+use std::path::{Path, PathBuf};
 
 use openehr_mapping_core::header::archetype::ArchetypeId;
 use openehr_mapping_core::header::metadata::MappingName;
@@ -226,6 +227,7 @@ pub struct ModelBinding {
     archetype: Option<ArchetypeId>,
     revision: Pin,
     extensions: Vec<MappingName>,
+    file: Option<PathBuf>,
 }
 
 impl ModelBinding {
@@ -244,7 +246,22 @@ impl ModelBinding {
             archetype,
             revision,
             extensions,
+            file: None,
         }
+    }
+
+    /// Returns this binding compiled from `file`.
+    #[must_use]
+    pub fn with_file(mut self, file: &Path) -> Self {
+        self.file = Some(file.to_path_buf());
+        self
+    }
+
+    /// Returns the file the model mapping was compiled from, when it was read
+    /// from one.
+    #[must_use]
+    pub fn file(&self) -> Option<&Path> {
+        self.file.as_deref()
     }
 
     /// Returns the `metadata.name` of the model mapping.

@@ -238,16 +238,18 @@ impl Ingest<'_> {
     /// bridge, the source item `provenance` names, and what the face named
     /// apart from it.
     fn origin(&self, provenance: &Provenance, inbound: &Inbound) -> engine::Recorded {
+        let own = inbound.attribution();
         let recorded = engine::origin_of(
             self.settings,
             provenance.source_for(inbound.document()),
-            self.originating.as_deref(),
+            own.and_then(|own| own.originating.as_deref())
+                .or(self.originating.as_deref()),
         );
         let mut origin = recorded.origin.with_feeder_items(self.feeder_items.clone());
         if let Some(items) = self.originating_items.as_ref() {
             origin = origin.with_originating_items(items.clone());
         }
-        if let Some(provider) = self.provider.as_ref() {
+        if let Some(provider) = own.and_then(|own| own.provider.as_ref()) {
             origin = origin.with_provider(provider.clone());
         }
         if let Some(content) = inbound.original_content() {
@@ -255,8 +257,14 @@ impl Ingest<'_> {
         }
         engine::Recorded {
             origin,
-            facility: self.facility.clone(),
-            composer: inbound.author().or(self.composer.as_ref()).cloned(),
+            facility: own
+                .and_then(|own| own.facility.as_ref())
+                .or(self.facility.as_ref())
+                .cloned(),
+            composer: own
+                .and_then(|own| own.composer.as_ref())
+                .or(self.composer.as_ref())
+                .cloned(),
             part: false,
         }
     }

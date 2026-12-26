@@ -13,6 +13,7 @@ pub(super) mod answer;
 pub(super) mod bundle;
 mod changes;
 mod matching;
+mod patient;
 pub mod plan;
 pub mod read;
 mod recorded;

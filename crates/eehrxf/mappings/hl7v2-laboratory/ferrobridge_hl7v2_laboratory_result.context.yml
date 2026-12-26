@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# FerroBRIDGE's context for one result of a laboratory report that came in over
+# HL7 v2, read as an Observation of its own (#3090): each analyte of
+# ferrobridge_laboratory_report.v1.0.0, by the rows the report writes its
+# results with. It is read and searched, and never written. The profile is
+# FerroBRIDGE's own name for that Observation. No specification governs it: our
+# own design.
+grammar: FHIRConnect/v1.0.0
+type: context
+metadata:
+  name: ferrobridge_hl7v2_laboratory_result.context
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+context:
+  profile:
+    url: "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-result"
+    version: "1.0.0"
+  template:
+    id: "ferrobridge_laboratory_report.v1.0.0"
+  archetypes:
+    - "CLUSTER.laboratory_test_analyte.v1.Observation"
+    - "CLUSTER.laboratory_test_analyte.v1"
+    - "CLUSTER.device.v1"
+  start: "CLUSTER.laboratory_test_analyte.v1.Observation"

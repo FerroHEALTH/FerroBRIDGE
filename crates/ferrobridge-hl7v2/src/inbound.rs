@@ -201,7 +201,7 @@ fn reject_bytes(message: &[u8], detail: &str, stamp: Stamp<'_>) -> Received {
 fn error_of(code: ErrorCode, text: &str) -> Error {
     Error {
         severity: Severity::Error,
-        location: None,
+        locations: Vec::new(),
         code,
         text: String::from(text),
     }

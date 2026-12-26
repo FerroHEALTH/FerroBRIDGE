@@ -196,7 +196,7 @@ impl Unsettled {
     fn error(&self) -> Error {
         Error {
             severity: Severity::Error,
-            location: Some(Location::segment("PID", 1).with_field(3)),
+            locations: vec![Location::segment("PID", 1).with_field(3)],
             code: ErrorCode::Application,
             text: self.text(),
         }
@@ -224,6 +224,12 @@ pub(super) const UNTIMED: &str = "no time says when these results were measured 
 /// What the sender is told of a responsible observer who is not the author of
 /// the report.
 pub(super) const ANOTHER_OBSERVER: &str = "this responsible observer (OBX-16) is another person than the one the report is stored under: this name is not stored";
+
+/// What the sender is told of a performing organisation that a report does not name.
+pub(super) const ANOTHER_LABORATORY: &str = "this performing organisation (OBX-23) is another one than the one the report is stored under, which is the first its results name: this one is not stored. Send the results of each in an order of its own (OBR)";
+
+/// What the sender is told of the time of an analysis that is none.
+pub(super) const UNREAD_ANALYSIS: &str = "the time of this analysis (OBX-19) is no date or time that exists: the result is stored without it";
 
 /// Returns the acknowledgment code and the `ERR` segments `settled` owes.
 #[must_use]
@@ -360,15 +366,16 @@ fn of_registration(parked: Option<&str>) -> (Code, Vec<Error>) {
 /// Returns the answer to a message that names `facility`, which no listed
 /// sender does.
 fn of_facility(facility: &crate::hl7v2::origin::Facility) -> (Code, Vec<Error>) {
-    one(
-        Code::Error,
-        Some(facility.field),
-        ErrorCode::Application,
-        format!(
+    let error = Error {
+        severity: Severity::Error,
+        locations: vec![facility.at.clone()],
+        code: ErrorCode::Application,
+        text: format!(
             "{} is not a facility of a sender this receiver accepts",
             facility.display()
         ),
-    )
+    };
+    (Code::Error, vec![error])
 }
 
 /// Returns the reason code and the reason a refusal enters the failures queue
@@ -431,6 +438,10 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             Cause::PatientUnknown => Some(("patient-unknown", UNKNOWN)),
             Cause::DomainUnknown => Some(("patient-domain-unknown", DOMAIN_UNKNOWN)),
             Cause::AwaitsDecision => Some(("awaits-a-decision", AWAITS_DECISION)),
+            Cause::MergedWithoutRecord => {
+                Some(("patient-merged-without-record", MERGED_WITHOUT_RECORD))
+            }
+            Cause::TwoRecords => Some(("patient-with-two-records", TWO_RECORDS)),
             Cause::NothingMapped => None,
             Cause::ResultUnclear => {
                 Some(("correction-unclear", correction::answer::RESULT_UNCLEAR))
@@ -504,6 +515,14 @@ const DOMAIN_UNKNOWN: &str = "the identity source does not know the domain of th
 /// person changes.
 const AWAITS_DECISION: &str = "two patients were separated again and this result stands in the record of the other one: a person decides about it in the failures queue of the bridge, then send the message again";
 
+/// What has to happen before anything is stored for a survivor without a
+/// record, where the bridge makes none.
+const MERGED_WITHOUT_RECORD: &str = "the patient was merged and has no record under the current number yet, so nothing of the message is stored: create the EHR in the CDR, then send the message again";
+
+/// What a sender has to do about a message that changes both records of a
+/// merged patient.
+const TWO_RECORDS: &str = "the patient was merged and has two records, and the message changes something in each, so nothing of it is stored: send each order in a message of its own";
+
 /// What a person has to do about a withdrawn result.
 const WITHDRAWN: &str = "the sender withdraws a result it sent before as deleted or wrong, and the record still holds it: correct the record by hand";
 
@@ -515,7 +534,7 @@ const GROUPED: &str = "the report has one test in two groups, such as an antibio
 fn grouped(at: &Location) -> Error {
     Error {
         severity: Severity::Error,
-        location: Some(at.clone()),
+        locations: vec![at.clone()],
         code: ErrorCode::Application,
         text: String::from(GROUPED),
     }
@@ -525,7 +544,7 @@ fn grouped(at: &Location) -> Error {
 fn withdrawn(sequence: usize) -> (Code, Vec<Error>) {
     let error = Error {
         severity: Severity::Error,
-        location: Some(Location::segment("OBX", sequence).with_field(11)),
+        locations: vec![Location::segment("OBX", sequence).with_field(11)],
         code: ErrorCode::Application,
         text: String::from(WITHDRAWN),
     };
@@ -563,7 +582,7 @@ fn value_lost(at: &Location) -> Error {
     };
     Error {
         severity: Severity::Error,
-        location: Some(at.clone()),
+        locations: vec![at.clone()],
         code,
         text: String::from(text),
     }
@@ -594,7 +613,7 @@ fn of_specimen(specimen: &OtherSpecimen) -> (Code, Vec<Error>) {
         Code::Error,
         vec![Error {
             severity: Severity::Error,
-            location: Some(location),
+            locations: vec![location],
             code: ErrorCode::Application,
             text: format!(
                 "the specimen has the role {}, and this receiver takes results of a patient's own specimen (P) alone",
@@ -617,7 +636,10 @@ fn one(
         code,
         vec![Error {
             severity: Severity::Error,
-            location: at.map(|(segment, field)| Location::segment(segment, 1).with_field(field)),
+            locations: at
+                .map(|(segment, field)| Location::segment(segment, 1).with_field(field))
+                .into_iter()
+                .collect(),
             code: error,
             text,
         }],
@@ -649,15 +671,15 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
             String::from(text),
         );
     }
-    if refused.cause() == Some(Cause::AwaitsDecision) {
-        // NOTE: HL7 v2.5.1 §2.9.2.2: nothing is wrong with the message, so AR, and the sender keeps
-        // it and sends it again.
-        return one(
-            Code::Reject,
-            None,
-            ErrorCode::Application,
-            String::from(AWAITS_DECISION),
-        );
+    // NOTE: HL7 v2.5.1 §2.9.2.2: nothing is wrong with the message, so AR, and the sender keeps
+    // it and sends it again.
+    let waits = match refused.cause() {
+        Some(Cause::AwaitsDecision) => Some(AWAITS_DECISION),
+        Some(Cause::MergedWithoutRecord) => Some(MERGED_WITHOUT_RECORD),
+        _ => None,
+    };
+    if let Some(text) = waits {
+        return one(Code::Reject, None, ErrorCode::Application, text.to_owned());
     }
     if refused.number_reused() {
         let text = refused
@@ -697,7 +719,7 @@ fn error_of(issue: &Issue) -> Error {
     };
     Error {
         severity: Severity::Error,
-        location: None,
+        locations: Vec::new(),
         code: ErrorCode::Application,
         text,
     }
@@ -711,7 +733,7 @@ fn error_of(issue: &Issue) -> Error {
 /// condition that stops the mapper and a message that yields no
 /// `MessageHeader` are about its content, so both are `AE`.
 fn of_map_error(error: &MapError) -> (Code, Vec<Error>) {
-    let (code, error_code, location) = match error {
+    let (code, error_code, at) = match error {
         MapError::NoMessageMap { .. } => (Code::Reject, ErrorCode::UnsupportedMessageType, None),
         MapError::Terminology { .. } | MapError::Registry { .. } => {
             (Code::Reject, ErrorCode::Application, None)
@@ -727,19 +749,19 @@ fn of_map_error(error: &MapError) -> (Code, Vec<Error>) {
         code,
         vec![Error {
             severity: Severity::Error,
-            location,
+            locations: at.into_iter().collect(),
             code: error_code,
             text: error.to_string(),
         }],
     )
 }
 
-/// Returns the warning beside an `AA` that the part of the message at `at` was
+/// Returns the warning beside an `AA` that the parts of the message at `at` were
 /// left aside, and `why`.
-pub(super) fn left_aside(at: Location, why: &str) -> Error {
+pub(super) fn left_aside(at: Vec<Location>, why: &str) -> Error {
     Error {
         severity: Severity::Warning,
-        location: Some(at),
+        locations: at,
         code: ErrorCode::Application,
         text: String::from(why),
     }
@@ -749,7 +771,9 @@ pub(super) fn left_aside(at: Location, why: &str) -> Error {
 mod tests {
     use super::{Settled, acknowledgment, reason};
     use crate::facade::ingest::Refused;
+    use crate::facade::ingest::refusal::ehr_refusal;
     use crate::facade::outcome::{Issue, IssueType};
+    use crate::identity::ehr::EhrError;
     use ferrobridge_hl7v2::ack::Code;
     use ferrobridge_hl7v2::map::MapError;
     use ferrobridge_hl7v2::parse::ErrorCode;
@@ -783,8 +807,24 @@ mod tests {
         assert!(
             errors
                 .iter()
-                .all(|error| error.code == ErrorCode::Application && error.location.is_none())
+                .all(|error| error.code == ErrorCode::Application && error.locations.is_empty())
         );
+    }
+
+    #[test]
+    fn a_survivor_without_a_record_is_ar_and_asks_for_the_message_again() {
+        let refused = ehr_refusal(&EhrError::Merged);
+        let settled = Settled::Refused(refused);
+        let (code, errors) = acknowledgment(&settled);
+        assert_eq!(Code::Reject, code);
+        let text = errors.first().map(|error| error.text.as_str());
+        let text = text.expect("one error");
+        assert!(
+            text.contains("was merged") && text.contains("send the message again"),
+            "{text}"
+        );
+        let code = reason(&settled).map(|(code, _)| code);
+        assert_eq!(Some("patient-merged-without-record"), code);
     }
 
     #[test]
@@ -882,7 +922,7 @@ mod tests {
             let (code, errors) = acknowledgment(&settled);
             let error = errors.first().expect("one error");
             assert_eq!((Code::Reject, expected), (code, error.code));
-            let location = error.location.as_ref().expect("the field is named");
+            let location = error.locations.first().expect("the field is named");
             assert_eq!("MSH^1^11", location.erl('^'));
             assert!(reason(&settled).is_some(), "the operator reads why");
         }
@@ -894,7 +934,7 @@ mod tests {
         assert_eq!(Code::Reject, code);
         let location = errors
             .first()
-            .and_then(|error| error.location.as_ref())
+            .and_then(|error| error.locations.first())
             .expect("the field is named");
         assert_eq!("MSH^1^4", location.erl('^'));
     }
@@ -919,7 +959,7 @@ mod tests {
         assert_eq!(Code::Error, code);
         let location = errors
             .first()
-            .and_then(|error| error.location.as_ref())
+            .and_then(|error| error.locations.first())
             .expect("the field is named");
         assert_eq!(
             ("MSH", Some(10)),

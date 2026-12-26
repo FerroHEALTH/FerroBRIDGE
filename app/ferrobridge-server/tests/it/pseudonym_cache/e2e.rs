@@ -12,6 +12,7 @@ use std::error::Error;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use ferrobridge_server::identity::PersonId;
 use ferrobridge_server::identity_source::subscription::Subscription;
 use ferrobridge_server::identity_source::{IdentitySource, Running, feed};
 use ferrobridge_server::smart::{Smart, SmartSettings};
@@ -26,28 +27,28 @@ use reqwest::StatusCode;
 use super::{Kept, identity_of};
 
 /// The domain every seeded patient's identifier is in.
-const SUBJECTS: &str = "urn:oid:2.999.1.42";
+pub(super) const SUBJECTS: &str = "urn:oid:2.999.1.42";
 
 /// The domain `FerroPIX` answers each pseudonym in.
-const PSEUDONYMS: &str = "urn:oid:2.999.9.42";
+pub(super) const PSEUDONYMS: &str = "urn:oid:2.999.9.42";
 
 /// The bridge's client: the ITI-83 Consumer and the ITI-94 Subscriber.
-const BRIDGE: &str = "ferrobridge-e2e";
+pub(super) const BRIDGE: &str = "ferrobridge-e2e";
 
 /// The Patient Identity Source of [`SUBJECTS`], feeding over ITI-104.
 const SOURCE: &str = "ferrobridge-e2e-source";
 
 /// The client `FerroPIX` sends the feed as, which the receiver admits.
-const FEED: &str = "ferropix-e2e";
+pub(super) const FEED: &str = "ferropix-e2e";
 
 /// A client the provider knows and the receiver does not list.
 const UNLISTED: &str = "ferrobridge-e2e-unlisted";
 
 /// The one synthetic secret of every client.
-const SECRET: &str = "synthetic-e2e-secret";
+pub(super) const SECRET: &str = "synthetic-e2e-secret";
 
 /// How often the subscription's holder reads its status.
-const STATUS_EVERY: &str = "2s";
+pub(super) const STATUS_EVERY: &str = "2s";
 
 /// How long any one awaited change may take.
 const WAIT: Duration = Duration::from_secs(90);
@@ -59,7 +60,7 @@ const SETTLED: Duration = Duration::from_secs(5);
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Waits until `ready` holds, or fails naming `what`.
-async fn until(what: &str, ready: impl Fn() -> bool) -> Result<(), Box<dyn Error>> {
+pub(super) async fn until(what: &str, ready: impl Fn() -> bool) -> Result<(), Box<dyn Error>> {
     let started = Instant::now();
     while !ready() {
         if started.elapsed() > WAIT {
@@ -117,7 +118,7 @@ consumer_client_ids = ["{BRIDGE}"]
 
 /// The bridge's configuration of the identity source as `client`, with the
 /// cache and the state store on `state` when `cached`.
-fn bridge_config(
+pub(super) fn bridge_config(
     pix: &str,
     issuer: &str,
     client: (&str, &str),
@@ -364,7 +365,23 @@ impl Stack {
     /// The pseudonym of `source`.
     async fn pseudonym(&self, source: &SourceIdentifier) -> Result<String, Box<dyn Error>> {
         let person = self.identity.pseudonym(source, &OnBehalfOf::System).await?;
-        Ok(person.id().to_owned())
+        Ok(person.current().id().to_owned())
+    }
+
+    /// Asserts that either of `pseudonyms`, the current one first, leads to both
+    /// (`PIXm` 3.1.0 §2:3.83.4.2.2.1).
+    async fn both_found(&self, pseudonyms: [&str; 2]) -> Result<(), Box<dyn Error>> {
+        for held in pseudonyms {
+            let held = PersonId::new(PSEUDONYMS, held)?;
+            let person = self.identity.person_of(&held, &OnBehalfOf::System).await?;
+            let answered: Vec<&str> = person.pseudonyms().map(PersonId::id).collect();
+            assert_eq!(
+                pseudonyms.as_slice(),
+                answered,
+                "either pseudonym leads to both, the current one first"
+            );
+        }
+        Ok(())
     }
 
     /// Looks `source` up until a lookup is served from the cache, and
@@ -453,7 +470,7 @@ impl Stack {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn token(provider: &Provider, client: &str) -> Result<String, Box<dyn Error>> {
+pub(super) async fn token(provider: &Provider, client: &str) -> Result<String, Box<dyn Error>> {
     let answer: serde_json::Value = reqwest::Client::new()
         .post(provider.token_endpoint())
         .basic_auth(client, Some(SECRET))
@@ -542,6 +559,7 @@ async fn the_pseudonym_cache_follows_ferropix_through_its_pmir_feed() -> Result<
             .await?,
         "the subsumed patient resolves to the survivor's pseudonym"
     );
+    stack.both_found([&pseudonym_b, &pseudonym_a]).await?;
 
     // A revise forgets the patient it names.
     let pseudonym_c = stack.cached(&c).await?;

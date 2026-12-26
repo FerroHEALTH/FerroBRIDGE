@@ -773,7 +773,8 @@ is silent:**
   the FHIR side and by `template_id` on the openEHR side; `templateId` on the
   REST API (section 4.7) pins the choice when several contexts share a
   profile or a template, and an ambiguous selection without it is a refusal
-  naming the candidates.
+  naming the candidates. A context whose resources another one creates over the
+  same template is no candidate, and the outbound lane runs the enclosing one.
 
 ### 4.4 The interpreter: one engine, both directions
 
@@ -3488,9 +3489,11 @@ draft upstream change.
   **After an undone merge.** What came in under the number of the merged patient
   while the merge stood is in the survivor's record. `misfiled` asks the identity
   source who each number of a record is now, and calls a composition another
-  person's only when the source answers the record's own subject for some number at
-  the same moment: then two persons stand, and no merge is mistaken for an undone
-  one. No older pseudonym is needed for that. It looks on an ITI-93 update, every
+  person's only when the source answers the record's own subject at the same moment,
+  for some number or for the pseudonym the record is kept under: then two persons
+  stand, and no merge is mistaken for an undone one. While the merge stands, what
+  changes a composition goes into the EHR it stands in, that of either pseudonym, and
+  anything new into that of the current one (`Ingest::changed_in`). It looks on an ITI-93 update, every
   hour under a lease, and when an operator asks, and it writes what it finds into
   the failures queue as the lane `patient-record` in the state `needs-decision`
   (`0021_undone_merges.sql`). A person moves or dismisses each one; nothing moves by

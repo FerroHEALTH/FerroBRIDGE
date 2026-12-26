@@ -38,6 +38,7 @@ mod facade_person_e2e;
 mod facade_professional_e2e;
 mod failures;
 mod fhir_omop;
+mod gives_way;
 mod hl7v2;
 mod http;
 mod inbound;

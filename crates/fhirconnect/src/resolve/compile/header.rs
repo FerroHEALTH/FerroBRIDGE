@@ -262,18 +262,21 @@ impl<'a> Compiler<'a> {
             .iter()
             .any(|model| model.name() == name && model.extensions() == merged.applied.as_slice())
         {
-            self.models.push(ModelBinding::new(
-                name.clone(),
-                model.header().version().value().clone(),
-                archetype_of(model).cloned(),
-                Pin::new(
-                    model
-                        .header()
-                        .revision()
-                        .and_then(openehr_mapping_core::value::PositionedValue::as_text),
-                ),
-                merged.applied.clone(),
-            ));
+            self.models.push(
+                ModelBinding::new(
+                    name.clone(),
+                    model.header().version().value().clone(),
+                    archetype_of(model).cloned(),
+                    Pin::new(
+                        model
+                            .header()
+                            .revision()
+                            .and_then(openehr_mapping_core::value::PositionedValue::as_text),
+                    ),
+                    merged.applied.clone(),
+                )
+                .with_file(model.file()),
+            );
         }
         merged
     }

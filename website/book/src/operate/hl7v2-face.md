@@ -265,9 +265,19 @@ counts each such time as `clock-change`.
 | It names no zone, and neither does MSH-7 or the source | `AR` at that field, so the sender keeps the message. Set `time_zone` and let it send again | `time-zone-missing` |
 | OBX-14, OBR-7, OBR-8 or SPM-17 of a result, RXA-3 of a vaccination, or TXA-4 or TXA-6 of a document holds something that is no date or time that exists, such as a month 13, or a year that stands for no date, such as `9999` (before 1800 or from 9999 on) | `AE` at that field, and nothing of the message is stored. Correct it at the sender, or leave the field empty | `time-unreadable` |
 | OBX-14 or OBX-19 lies after MSH-7 | `AE` at that field. The clock of the device or the `time_zone` is wrong | `result-time-after-message` |
+| RXA-3 of a vaccination lies after MSH-7 | `AE` at that field, and nothing of the message is stored: nobody gave it yet | `vaccination-time-after-message` |
+| TXA-4 of a document lies after MSH-7 | `AE` at that field, and nothing of the message is stored | `document-time-after-message` |
+| RXA-3 lies more than one day before the patient was born (PID-7), such as `19000101` for no date | `AE` at that field, and nothing of the message is stored. One of the two dates is wrong | `vaccination-before-birth` |
+| OBX-19 holds something that is no date or time that exists | `AA` with a warning (`W`) at each such field. The result is stored without the time of its analysis | |
 
-A result is compared with MSH-7 to the coarser precision of the two, so one of the
-same minute passes when MSH-7 has no seconds.
+A time of the day is after its message when it is more than 15 minutes later than MSH-7,
+so the clocks of the devices and the systems that send may differ by that much. A date
+alone names no zone, so it is after its message only when it is more than one day after
+the date of MSH-7: a dose of just after midnight on the 27th passes when MSH-7 is still the
+26th in UTC. A year or a month alone is after its message when its first day is, so `2027`
+is refused in a message of 4 December 2026 and passes on the 31st. A vaccination is before
+the birth when its date is more than one day before PID-7. No specification says how far
+two clocks may differ: this is our own design.
 
 **The time of a result** is when the specimen was taken, or when the patient was
 measured. The bridge takes the first of these that the message fills:
@@ -518,16 +528,21 @@ accepts again; it never stops the bridge.
    The health care facility (`EVENT_CONTEXT.health_care_facility`) is read
    from the first field that names one: the assigned location's facility
    (PV1-3.4), the servicing facility (PV1-39), the ordering facility
-   (ORC-21), and the sending facility (MSH-4) last. A composition with no
+   (ORC-21) of its own order, and the sending facility (MSH-4) last. A composition with no
    `EVENT_CONTEXT` names it as `originating_system_audit.location` instead.
    A facility none of the source's routes names is answered `AE`
-   with an `ERR` at its field naming it, and nothing is committed. The
+   with an `ERR` at its field naming it, and nothing is committed. One ordering facility
+   (ORC-21) that no route names refuses the whole message, the other orders in it too, so
+   add a route for each facility your sender orders for.
    Each facility identifier names its issuer: a namespace id (HD.1)
    `facility_identifier_issuer`, a universal id (HD.2) its type (HD.3), and
    an organisation identifier (XON.10) its assigning authority (XON.6), or
    `facility_identifier_issuer` when it names none.
-   performing organisation (OBX-23) is `originating_system_audit.provider`,
-   never the facility or the composer.
+   The performing organisation (OBX-23) is `originating_system_audit.provider`,
+   never the facility or the composer. A report has the first one its own results name.
+   For each other one those results name, the `AA` carries one `ERR` of severity `W` with
+   every place that names it, without the name, and the record does not hold it. Let the
+   laboratory send the results of each in an order (OBR) of its own.
    The composer is the person the message names, from the first of TXA-9,
    RXA-10, OBX-16, TXA-5, ORC-12, OBR-16 and EVN-5 (`XCN`: the given and family name, XCN.1 as
    the identifier in the namespace XCN.9: its namespace id, or its universal id such as
@@ -552,17 +567,22 @@ accepts again; it never stops the bridge.
    composer from the group its resource came from, and never the name of another
    group. When its group names nobody, the composer is the operator (EVN-5), or else
    FerroBRIDGE itself, and nobody is its author.
+   The ordering facility (ORC-21), the performing organisation (OBX-23) and the device
+   (OBX-18) come from the same group, so a report never stands under the laboratory of
+   another one. A group that names no performing organisation has none.
    An ORC belongs to the first OBR after it, so each further OBR names its own ordering
-   provider in OBR-16. In a report by specimen (`OUL^R22` to `OUL^R24`) the ORC stands
+   provider in OBR-16. It has no ordering
+   facility (ORC-21) either, so without one in the PV1 its facility is the sending one (MSH-4),
+   never that of the order before it. In a report by specimen (`OUL^R22` to `OUL^R24`) the ORC stands
    after its OBR and belongs to that one. A letter (`MDM`) names its own author in the TXA.
    When TXA-9 repeats, the first person is the author, and the `AA` has a warning at each
    further one, without the name.
    Without one, a letter or a visit takes the names of the one order in its message, and with
    several orders of none. None of those is the author of the letter.
    A report has one author: the first responsible observer (OBX-16) among its results.
-   For each OBX-16 of that report that names another person, a repetition of the field
-   included, the `AA` carries an `ERR` of severity `W` at that place, and the record
-   does not hold that name. Results of
+   For each other person those results name, in a repetition of the field too, the `AA`
+   carries one `ERR` of severity `W`, whose ERR-2 repeats for every place that names them
+   (HL7 v2.5.1 §2.15.5.2), and the record does not hold that name. Results of
    another time become a report of their own, with the observer of those results.
    A message carrying a result (an `OBX`) that names nobody in these fields in any
    group is answered `AE`.
@@ -570,7 +590,7 @@ accepts again; it never stops the bridge.
    its observer (OBX-16) is not the composer of the vaccination. Who gave a vaccination
    that is told from history (RXA-9) fills in the composer and is not its author.
    A device sender's result is an act of the device: the composer is the
-   equipment instance (OBX-18), or MSH-3 when none, in the sender's
+   equipment instance (OBX-18) its own results name, or MSH-3 when none, in the sender's
    `device_identifier_issuer`, and the device is the originating system. The
    device's identifier is a composer identifier issued by
    `device_identifier_issuer`. No answer names the device as an author
@@ -761,8 +781,9 @@ reference a labelled instance of the resource type they fill:
 ## The acknowledgment
 
 The codes are HL7 table 0008 in original mode (HL7 v2.5.1 chapter 2
-§2.9.2.2). MSA-2 echoes MSH-10, and each `ERR` carries its table 0357 code in
-ERR-3 and the text in ERR-8.
+§2.9.2.2). MSA-2 echoes MSH-10, and each `ERR` carries its places in ERR-2, which
+repeats when one thing is said of several, its table 0357 code in ERR-3 and the text in
+ERR-8.
 
 | Outcome | Code | `ERR` |
 |---|---|---|
@@ -784,6 +805,7 @@ ERR-3 and the text in ERR-8.
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
 | A specimen has a role other than `P`, or a place of `control_marks` says it is a control | `AE` | `207` at the field that says so |
 | The identity source knows no patient by the number | `AE` | `204` at PID-3 |
+| The patient was merged, has no record under the current number yet, and `ehr_policy` is `existing` | `AR` | `207`, and nothing is committed |
 | The registration of the patient is on its way and did not arrive within `registration_wait` | `AR` | `204` at PID-3 |
 | The registration of the patient failed and is parked in the inbound intake | `AE` | `204` at PID-3 |
 | A vaccination sent before is changed or deleted (RXA-21 `U` or `D`) | `AE` | `207` at the RXA-21 that says so |
@@ -800,6 +822,7 @@ ERR-3 and the text in ERR-8.
 | MSH-10 empty | `AE` | `101` at MSH-10 |
 | A result whose message names no clinician, from a sender that is no device | `AE` | `101` at OBX^1^16 |
 | The time of a result, its order or its specimen (OBX-14, OBR-7, OBR-8, SPM-17) is there and is no time | `AE` | `102` at that field |
+| A result, a vaccination or a document is dated after its message, or a vaccination before the birth of the patient ([times](#times-without-a-time-zone)) | `AE` | `207` at that field, and nothing is committed |
 | A health care facility no listed sender names | `AE` | `207` at its field |
 | A condition of the guide that stops the mapper, a Bundle with no `MessageHeader` | `AE` | `101` or `207` |
 | No program maps any entry, an entry that does not map, a second subject, a conflict with the identity map | `AE` | `207`, one per refused entry, naming its `fullUrl` |
@@ -900,9 +923,9 @@ A vaccination without a whole day in RXA-3, so with none, a year or a month, is 
 for another one unless both have the same order number. `9999` is no order number here:
 
 - Two of one message that say the same are both stored.
-- A list that comes again is recognised by how many of them say the same. The sender gets a
-  warning at RXA-3 for each, since a further vaccination that says no more than a known one
-  cannot be told from it. Send its date or its number.
+- A list that comes again is recognised by how many of them say the same. The sender gets one
+  warning for all of them, which names the RXA-3 of each, since a further vaccination that
+  says no more than a known one cannot be told from it. Send its date or its number.
 - One that may be on the day of another of the same vaccine is stored, and the sender gets a
   warning at RXA-3 to look whether the two are one.
 
@@ -1091,6 +1114,7 @@ specification says how a receiver finds a result again: this is our own design.
 | `F` after a result that was not final (`P`, `R`, `S`, `I`) or could not be obtained (`X`) | The result takes its place, in a new version |
 | A result that says what the record holds already, or less | Nothing is stored, and the message is answered `AA`. A comment that stands stays |
 | `F` after `F` with the same value and something new beside it, such as a first comment or another time of analysis | It is taken in, in a new version |
+| `F` after `F` with the same value and now a time (OBX-14, OBR-7, SPM-17), where the first stated none | It is the same result. The time takes its place in a new version, which has no mark of a time that is not stated. The text below the table says when |
 | `F` after `F` with the same value and another comment, reference range, flag or method | `AE`: these change what a reader makes of the value, so they take a correction |
 | `F` from a second device (OBX-18) with the same value | A report of its own: two devices that agree are two results |
 | `F` from a second device with another value | `AE`. Measured at another time (OBX-14, OBR-7) it is a result of its own, unless both messages give one specimen number (SPM-2): then it is `AE` as well |
@@ -1108,11 +1132,37 @@ compares a second `F` with the first only when nothing says that it is another
 measurement, so a second `F` with another value is stored and not refused when:
 
 - the second names another specimen (SPM-2) or conclusion than the first,
-- the first message states no time and the second does (OBX-14, OBR-7), or
+- the first message states no time and the second does (OBX-14, OBR-7, SPM-17), or
 - both state a time, the times differ, and the messages do not name two devices
   (OBX-18) for one specimen number (SPM-2).
 
 A laboratory that means to change the first value has to send a correction (OBX-11 `C`).
+
+**A result that comes again with its time is one result.** The first message states no
+time and the second does. Both have the same order, test and value, both are `F`, and they
+do not name two specimens, devices or conclusions. A specimen, a device or a conclusion
+that only one of the two names is no other. The report then takes the time when the second
+message holds all of it: each result, specimen and conclusion that stands, with the
+comments, ranges, flags and methods. The `AA` then carries a warning (`W`) at each of
+these results that it was taken as the earlier one. When a message has the value at several
+times, one takes the place of the report without a time and the others are reports of their
+own. Three cases differ:
+
+- **The stated time is more than 15 minutes later than the first message (MSH-7).** What was
+  measured after a message cannot be in it, so this is another measurement and becomes a
+  report of its own. A period counts by its end, and a date alone by its first moment in the
+  zone the message is read in. When the first message has no MSH-7, the bridge cannot tell,
+  and takes the result as the earlier one, with the warning.
+- **The second message leaves out a part of the first report and brings nothing new.** It is
+  answered `AE` and the first report stays as it is, since nobody says the time of the rest:
+  ask the laboratory for the whole report.
+- **It leaves out a part and brings a result the first report does not have.** The new
+  result must not be lost, so the message is stored as a report of its own. The same value
+  then stands twice, and the `AA` has a warning at it: correct the record by hand when the
+  two are one measurement.
+
+A second measurement with the same value from before the first message cannot be told from
+the first one sent again, so a laboratory that measures twice has to state the time of both.
 
 The other results of the report stay as they are, with their specimen and their time,
 and the versions before stay readable in the CDR. A message that corrects one result
@@ -1139,7 +1189,8 @@ it. The old value then still stands in the record, so act on each of these:
 | `correction-unnumbered` | The order has no filler number. Correct the record by hand, and ask the laboratory to fill OBR-3 |
 | `correction-unclear` | The bridge cannot tell which result is meant, or somebody changed the composition in the CDR. Correct the record by hand |
 | `correction-ambiguous` | The order number names several results of this test. Correct the record by hand |
-| `correction-other-patient` | The result is in the record of another patient than the message names. Ask the laboratory whose it is. Nothing is changed in either record |
+| `correction-other-patient` | The result is in the record of another patient than the message names, and the patient index does not say that the two are one person. Ask the laboratory whose it is. Nothing is changed in either record |
+| `patient-with-two-records` | The patient was merged and the message changes something in both records. Ask the laboratory to send each order in a message of its own |
 | `correction-original-gone` | The bridge no longer knows where the result is. Look for it in the record, and correct it by hand |
 | `correction-other-collection` | The message corrects a part of the report and names another specimen, collection time or conclusion than the report. Ask the laboratory for the whole report, or correct the record by hand |
 | `correction-other-measurement` | The message names another specimen than the result, and not its time. Ask the laboratory which result it corrects |
@@ -1158,6 +1209,27 @@ A new result in the same message is not stored either: the sender sends it on it
 
 Check the failures queue for these reasons every day, since the sender's own screen
 may not show the refusal.
+
+#### Results of a merged patient
+
+A patient into whom another was merged has [two records](configuration.md#after-a-merge).
+The rules above hold for the reports in both, whichever of the two numbers the message
+names:
+
+| What arrives | Where it goes |
+|---|---|
+| A correction, a final result after a preliminary one, or anything else that changes a report | Into the record where the report stands, as a new version |
+| A result the record holds already | Nowhere: `AA`, and nothing is stored |
+| `F` after `F` with another value | Nowhere: `AE`, as without a merge |
+| A result of a new order | Into the record of the current number |
+| The same, and the current number has no record | With `ehr_policy = "create_on_first_write"` the bridge makes one. With `"existing"` it answers `AR` and says that the patient was merged: make the EHR in the CDR, and the sender sends the message again. The failures queue lists it as `patient-merged-without-record` |
+| Changes to a report in each of the two records, in one message | Nowhere: `AE`, `patient-with-two-records` |
+
+A new report in a message that also changes one that stands goes into the same record
+as that one, since a message is stored as a whole. Once the merge is undone they are
+two patients again, each with the reports in their own record, corrections included. What was stored
+in the wrong one is [listed](undone-merge.md). Letters and vaccinations follow the
+same rules.
 
 ### A batch file
 

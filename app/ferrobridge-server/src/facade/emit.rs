@@ -60,7 +60,9 @@ impl Resource {
 ///
 /// A composition no loaded program's template names maps to none, and an entry
 /// about somebody else than the patient is no resource of the patient, so it
-/// is counted in the log and left out.
+/// is counted in the log and left out. A program whose resources another one
+/// creates in its own run adds none, so each goes out once, with the resource
+/// that refers to it ([`fhirconnect::resolve::program::Program::creates_every`]).
 ///
 /// # Errors
 ///
@@ -92,6 +94,12 @@ pub(crate) async fn resources_of(
         .loaded()
         .iter()
         .filter(|loaded| reads(loaded.index().template_id(), &template_id))
+        .filter(|part| {
+            !programs
+                .loaded()
+                .iter()
+                .any(|whole| whole.program().creates_every(part.program()))
+        })
     {
         let program = loaded.program();
         let resource_type = program.resource().as_str();

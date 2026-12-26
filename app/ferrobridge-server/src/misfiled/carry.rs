@@ -42,6 +42,7 @@ use crate::cdr::ids::{ContributionUid, EhrId};
 use crate::facade::commit::{self, Change, Committer};
 use crate::identity::PersonId;
 use crate::identity::ehr::{self, EhrError};
+use crate::identity::person::Person;
 use crate::identity::state::misfiled::Underway;
 use crate::identity::store::{NumbersOf, Store as _, StoreError};
 
@@ -249,7 +250,7 @@ impl Misfiled {
         let to = ehr::resolve(
             self.facade.client(),
             &self.map,
-            &person,
+            &Person::from(person),
             settings.ehr_policy,
         )
         .await

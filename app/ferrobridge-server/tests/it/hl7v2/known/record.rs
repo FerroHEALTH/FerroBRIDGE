@@ -42,7 +42,7 @@ struct Record {
     cdr: containers::Cdr,
     /// The identity source and the terminology server, held so they keep
     /// answering.
-    _answering: (wiremock::MockServer, wiremock::MockServer),
+    answering: (wiremock::MockServer, wiremock::MockServer),
     /// The facade the face stores through.
     facade: Arc<Facade>,
     /// The face.
@@ -93,7 +93,7 @@ impl Record {
         let serving = Serving::start_routed(Arc::clone(&facade), wiring, None).await?;
         Ok(Some(Self {
             cdr,
-            _answering: (pix, names),
+            answering: (pix, names),
             facade,
             serving,
             source,
@@ -414,7 +414,7 @@ async fn before_a_signature_the_newer_letter_holds() -> Result<(), Box<dyn Error
     for (message, status, version) in [
         (letter("M-1", "DO", "One."), "DO", "::1"),
         (
-            at("20261204090000", letter("M-2", "IP", "Older.")),
+            at("20261204095500", letter("M-2", "IP", "Older.")),
             "DO",
             "::1",
         ),
@@ -590,5 +590,51 @@ async fn a_letter_under_the_number_of_another_patient_is_listed() -> Result<(), 
     let reasons: Vec<&str> = open.iter().map(|one| one.reason_code.as_str()).collect();
     assert_eq!(vec!["document-number-of-another-patient"], reasons);
     assert!(!open[0].reason.contains(PATIENT));
+    record.serving.stop().await
+}
+
+#[tokio::test]
+async fn a_signed_letter_after_a_merge_is_the_next_version_where_the_letter_stands()
+-> Result<(), Box<dyn Error>> {
+    let Some(record) = Record::open(DOCUMENTS).await? else {
+        return Ok(());
+    };
+    let letter = |control, status, text| mdm(control, ("DOC-0087", "", status), &[text]);
+    record.send("AA", &letter("M-1", "DI", LETTER)).await?;
+    let (first, ..) = record.letter().await?;
+    let merge = crate::support::merged(&record.answering.0, (OTHER, PATIENT)).await;
+    for (control, status, version) in [("M-2", "PA", "::2"), ("M-3", "PA", "::2")] {
+        let message = letter(control, status, LETTER).replace(PATIENT, OTHER);
+        record.send("AA", &message).await?;
+        let (stands, ..) = record.letter().await?;
+        assert!(stands.ends_with(version), "{control}: {stands}");
+        assert_eq!(first.split("::").next(), stands.split("::").next());
+    }
+    let changed = LETTER.replace("Seen today.", "Seen yesterday.");
+    let other_text = letter("M-4", "PA", &changed).replace(PATIENT, OTHER);
+    record.send("AE", &other_text).await?;
+
+    drop(merge);
+    record.send("AA", &letter("M-5", "AU", LETTER)).await?;
+    assert!(record.letter().await?.0.ends_with("::3"));
+    record.serving.stop().await
+}
+
+#[tokio::test]
+async fn a_vaccination_of_a_merged_patient_is_stored_once() -> Result<(), Box<dyn Error>> {
+    let Some(record) = Record::open(VACCINATIONS).await? else {
+        return Ok(());
+    };
+    let one = ("V-1", &[INFLUENZA][..]);
+    let new = ("V-2", &[PNEUMOCOCCAL][..]);
+    record.send("AA", &vxu("M-1", &[one])).await?;
+    let _merge = crate::support::merged(&record.answering.0, (OTHER, PATIENT)).await;
+    let of_survivor = |control, doses: &[_]| vxu(control, doses).replace(PATIENT, OTHER);
+    record.send("AA", &of_survivor("M-2", &[one])).await?;
+    assert_eq!(vec![1], record.held().await?);
+    record.send("AA", &of_survivor("M-3", &[one, new])).await?;
+    assert_eq!(vec![1, 1], record.held().await?);
+    record.send("AA", &vxu("M-4", &[one, new])).await?;
+    assert_eq!(vec![1, 1], record.held().await?);
     record.serving.stop().await
 }

@@ -164,6 +164,30 @@ fn a_time_the_sender_states_is_no_other_and_has_no_remark() -> Result<(), Box<dy
     Ok(())
 }
 
+/// The extension says something only of a report that states no time.
+#[test]
+fn a_stated_time_stands_beside_the_extension_of_one_that_is_not() -> Result<(), Box<dyn Error>> {
+    let taken = "2026-09-30T08:15:00+02:00";
+    let (composition, read, _) = there_and_back(&report(json!({
+        "effectiveDateTime": taken,
+        "extension": [{
+            "url": "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-time-not-stated",
+            "valueDateTime": LATEST}]})))?;
+    let event = &composition["content"][0]["data"]["events"][0];
+    assert_ne!(NOT_STATED, event["name"]["value"], "{event}");
+    assert!(!event.to_string().contains("did not state"), "{event}");
+    assert_eq!(
+        Some(&json!(taken)),
+        Stated::of(&composition)
+            .value()
+            .pointer("/content/0/data/events/0/time/value"),
+        "the sender stated it: {event}"
+    );
+    assert_eq!(taken, read["effectiveDateTime"], "{read}");
+    assert_eq!(None, read.get("_effectiveDateTime"), "{read}");
+    Ok(())
+}
+
 #[test]
 fn a_timed_collection_keeps_its_start_and_its_end() -> Result<(), Box<dyn Error>> {
     let (start, end) = ("2026-09-29T08:00:00+02:00", "2026-09-30T08:00:00+02:00");

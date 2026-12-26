@@ -124,12 +124,19 @@ version of each composition.
 Two persons who turn out to be one keep two EHRs in the CDR. These points are
 open:
 
-- A search, a summary and a write reach one of the two
-  ([#3090](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3090)). Do not
-  take an answer about a merged patient for the whole record.
+- A search and a summary cover both only when the patient index states every
+  pseudonym of the person, as FerroPIX does from v0.0.74
+  ([After a merge](../operate/configuration.md#after-a-merge)). With another index,
+  do not take an answer about a merged patient for the whole record before you have
+  checked it.
 - After a merge is undone, results that came in meanwhile stay in the other
-  person's EHR
-  ([#3091](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3091)).
+  person's EHR until somebody moves them
+  ([After an undone merge](../operate/undone-merge.md)).
+- A person of whom only the merged number has an EHR gets one under the current
+  pseudonym with `ehr_policy = "create_on_first_write"`. With `"existing"` a new
+  result is answered `AR` until somebody makes that EHR in the CDR
+  ([Results of a merged patient](../operate/hl7v2-face.md#results-of-a-merged-patient)).
+- One message that changes something in both records is refused.
 - The FHIR address of the merged patient keeps writing to the old EHR
   ([#3092](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3092)).
 

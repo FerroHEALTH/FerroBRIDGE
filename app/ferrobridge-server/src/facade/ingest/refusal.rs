@@ -18,6 +18,7 @@ use crate::identity::ehr;
 use crate::identity::store::StoreError;
 use ferrohealth_server::run::chain;
 
+use super::Cause;
 use super::Mapped;
 use super::Refused;
 
@@ -104,10 +105,15 @@ pub(super) fn refuse_all(
 /// Returns the refusal an EHR resolution of a single write renders as.
 pub(crate) fn ehr_refusal(error: &ehr::EhrError) -> Refused {
     match *error {
-        ehr::EhrError::Absent { .. } => Refused::new(
+        ehr::EhrError::Absent => Refused::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             Issue::error(IssueType::NotFound).diagnosing(chain(error)),
         ),
+        ehr::EhrError::Merged => Refused::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Issue::error(IssueType::NotFound).diagnosing(chain(error)),
+        )
+        .with_cause(Cause::MergedWithoutRecord),
         ehr::EhrError::Refused { .. } | ehr::EhrError::Subject { .. } => Refused::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             Issue::error(IssueType::Processing).diagnosing(chain(error)),

@@ -163,6 +163,43 @@ async fn bundles(endpoint: &MockServer) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// Returns the Bundle the lane sends for `stored`, the composition the CDR of
+/// `harness` holds at [`VERSION_ONE`], `None` unless `FERROBRIDGE_E2E=1` admits
+/// the harness.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(super) async fn sent(
+    harness: Harness,
+    stored: &serde_json::Value,
+) -> Result<Option<serde_json::Value>, Box<dyn Error>> {
+    mount_read(&harness.cdr, VERSION_ONE, stored).await;
+    let Some(lane) = lane(harness, 200).await? else {
+        return Ok(None);
+    };
+    lane.outbound.process(&event(1, "249", false)?).await?;
+    let [bundle] = <[_; 1]>::try_from(bundles(&lane.endpoint).await)
+        .map_err(|several| format!("{} Bundles, not one", several.len()))?;
+    Ok(Some(bundle))
+}
+
+/// Returns the resources of the type `kind` that `bundle` puts.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(super) fn put<'a>(bundle: &'a serde_json::Value, kind: &str) -> Vec<&'a serde_json::Value> {
+    bundle["entry"].as_array().map_or_default(|entries| {
+        entries
+            .iter()
+            .filter(|entry| entry["request"]["method"] == "PUT")
+            .map(|entry| &entry["resource"])
+            .filter(|resource| resource["resourceType"] == kind)
+            .collect()
+    })
+}
+
 /// Returns the `request.method` and `request.url` of every entry of
 /// `bundle`.
 #[expect(
@@ -540,5 +577,157 @@ async fn a_refused_delivery_keeps_the_codes_and_places_of_the_endpoints_outcome(
         !cause.contains("synthetic-"),
         "no text of the outcome: {cause}"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_copy_the_endpoint_will_not_delete_never_holds_back_what_was_corrected()
+-> Result<(), Box<dyn Error>> {
+    // R4 http.html#delete: a server may refuse a delete for referential integrity (409), and a
+    // transaction with one then fails whole.
+    let harness = harness().await;
+    let id = create_one(&harness).await?;
+    mount_read(&harness.cdr, VERSION_ONE, &harness.composition()).await;
+    let Some(lane) = lane(harness, 200).await? else {
+        return Ok(());
+    };
+    let (stands, copy) = (format!("Condition/{id}"), "Condition/second-copy");
+    sqlx::query(
+        "INSERT INTO outbound_delivered (versioned_object_id, ehr_id, refs) VALUES ($1, $2, $3)",
+    )
+    .bind(CONTAINER)
+    .bind(EHR_ID)
+    .bind(vec![stands.clone(), copy.to_owned()])
+    .execute(lane.term.pool())
+    .await?;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/fhir"))
+        .and(matchers::body_string_contains(copy))
+        .respond_with(ResponseTemplate::new(409))
+        .with_priority(1)
+        .mount(&lane.endpoint)
+        .await;
+
+    let error = lane
+        .outbound
+        .process(&event(1, "249", false)?)
+        .await
+        .expect_err("a copy that stays is told");
+    assert_eq!(Failure::Poisoned, error.failure(), "{error}");
+    let told = chain(&error);
+    assert!(told.contains(copy), "it names the copy that stays: {told}");
+    assert!(!told.contains(&stands), "and no other: {told}");
+    let put = (String::from("PUT"), stands.clone());
+    let delete = (String::from("DELETE"), copy.to_owned());
+    let sent: Vec<_> = bundles(&lane.endpoint).await.iter().map(requests).collect();
+    assert_eq!(
+        vec![
+            vec![put.clone(), delete.clone()],
+            vec![put.clone()],
+            vec![delete.clone()]
+        ],
+        sent
+    );
+    lane.commit().await?;
+    assert_eq!(
+        vec![stands.clone(), copy.to_owned()],
+        lane.recorded().await?
+    );
+
+    // Once nothing points at the copy, the event tried again takes it away.
+    lane.endpoint.reset().await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/fhir"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&lane.endpoint)
+        .await;
+    lane.outbound.process(&event(1, "249", false)?).await?;
+    let sent: Vec<_> = bundles(&lane.endpoint).await.iter().map(requests).collect();
+    assert_eq!(vec![vec![put, delete]], sent);
+    lane.commit().await?;
+    assert_eq!(vec![stands], lane.recorded().await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_deleted_report_takes_away_every_result_the_endpoint_lets_go()
+-> Result<(), Box<dyn Error>> {
+    // R4 http.html#delete, as above: the event deletes alone, one result is referred to by
+    // something else there, and a medication by the order that goes in the same event.
+    let harness = harness().await;
+    create_one(&harness).await?;
+    let Some(lane) = lane(harness, 200).await? else {
+        return Ok(());
+    };
+    let (medication, order) = ("Medication/m", "MedicationRequest/r");
+    let (referred, other) = ("Observation/referred", "Observation/other");
+    sqlx::query(
+        "INSERT INTO outbound_delivered (versioned_object_id, ehr_id, refs) VALUES ($1, $2, $3)",
+    )
+    .bind(CONTAINER)
+    .bind(EHR_ID)
+    .bind(
+        [medication, order, other, referred]
+            .map(str::to_owned)
+            .to_vec(),
+    )
+    .execute(lane.term.pool())
+    .await?;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path(format!(
+            "/ehr/{EHR_ID}/composition/{CONTAINER}"
+        )))
+        .respond_with(ResponseTemplate::new(204))
+        .with_priority(1)
+        .mount(&lane.harness.cdr)
+        .await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/fhir"))
+        .and(matchers::body_string_contains(referred))
+        .respond_with(ResponseTemplate::new(409))
+        .with_priority(1)
+        .mount(&lane.endpoint)
+        .await;
+    // The medication is refused once, while its order still stands.
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/fhir"))
+        .and(matchers::body_string_contains(medication))
+        .respond_with(ResponseTemplate::new(409))
+        .up_to_n_times(1)
+        .with_priority(2)
+        .mount(&lane.endpoint)
+        .await;
+
+    let error = lane
+        .outbound
+        .process(&event(2, "523", false)?)
+        .await
+        .expect_err("a result that stays is told");
+    assert_eq!(Failure::Poisoned, error.failure(), "{error}");
+    let told = chain(&error);
+    assert!(told.contains(referred), "it names what stays: {told}");
+    for gone in [medication, order, other] {
+        assert!(!told.contains(gone), "and not {gone}: {told}");
+    }
+    let sent: Vec<Vec<String>> = bundles(&lane.endpoint)
+        .await
+        .iter()
+        .map(|bundle| requests(bundle).into_iter().map(|(_, url)| url).collect())
+        .collect();
+    assert_eq!(
+        vec![
+            vec![medication, order, other, referred],
+            vec![medication],
+            vec![order],
+            vec![other],
+            vec![referred],
+            vec![medication],
+            vec![referred],
+            vec![referred],
+        ],
+        sent
+    );
+    lane.commit().await?;
+    assert_eq!(vec![referred.to_owned()], lane.recorded().await?);
     Ok(())
 }

@@ -28,9 +28,12 @@ use crate::facade::reply;
 use crate::facade::reply::Refusal;
 use crate::facade::request::Inbound;
 use crate::identity::PersonId;
+use crate::identity::person::Person;
 
 /// Checks that `access` lets `permission` on `resource_type` reach the data
-/// of `person`, the subject the facade resolved, `None` when it resolved none.
+/// of `person`, the pseudonym the facade resolved, `None` when it resolved none.
+///
+/// The data of a person merged into the launched patient is the patient's.
 ///
 /// The patient the token was launched for is resolved through `patients`, which
 /// reads the party as the caller, so the CDR judges whether they may see it.
@@ -50,10 +53,18 @@ pub async fn admit_person(
     match access.reach(permission, resource_type) {
         Some(Compartment::Any) => Ok(()),
         Some(Compartment::Patient(patient)) => {
+            // The patient's own record needs no question about their others.
+            if person.is_some_and(|person| patients.names(&patient, person)) {
+                return Ok(());
+            }
             // NOTE: no specification governs this: our own design, a launch patient that
             // names no person admits nothing.
             let launched = patients.known_person(&patient).await?;
-            let admitted = person.is_some_and(|person| launched.as_ref() == Some(person));
+            let admitted = person.is_some_and(|person| {
+                launched
+                    .as_ref()
+                    .is_some_and(|launched| launched.holds(person))
+            });
             if admitted {
                 Ok(())
             } else {
@@ -94,7 +105,7 @@ pub async fn admit_inbound(
         access,
         permission,
         inbound.resource_type(),
-        person.as_ref(),
+        person.as_ref().map(Person::current),
     )
     .await
 }

@@ -18,6 +18,7 @@ use ferrobridge_server::facade::Settings;
 use ferrobridge_server::identity::PersonId;
 use ferrobridge_server::identity::ehr;
 use ferrobridge_server::identity::ehr::Policy;
+use ferrobridge_server::identity::person::Person;
 use ferrobridge_server::identity::store::MemoryStore;
 use http::Request;
 use http::StatusCode;
@@ -359,7 +360,7 @@ async fn two_concurrent_creates_for_one_subject_converge_on_one_ehr() -> Result<
         .mount(&cdr)
         .await;
     let client = CdrClient::new(&CdrConfig::new(cdr.uri().parse()?))?;
-    let person = PersonId::new(NAMESPACE, PSEUDONYM)?;
+    let person = Person::from(PersonId::new(NAMESPACE, PSEUDONYM)?);
     let (first_store, second_store) = (MemoryStore::default(), MemoryStore::default());
 
     let (first, second) = tokio::join!(
@@ -395,7 +396,8 @@ async fn the_per_identifier_stub_answers_each_identifier_with_its_own_pseudonym(
         let person = link
             .identity()
             .pseudonym(&source, &ihe_atna::user::OnBehalfOf::System)
-            .await?;
+            .await?
+            .into_current();
         assert_eq!(crate::support::PSEUDONYM_DOMAIN, person.namespace());
         assert_eq!(crate::support::pseudonym_of(system, value), person.id());
         assert!(seen.insert(person.id().to_owned()), "{system}|{value}");
@@ -575,7 +577,7 @@ async fn a_lookup_finds_the_pseudonym_that_exists_and_a_write_makes_one()
         .source_domains()
         .source(Some(crate::support::SOURCE_DOMAIN), "synthetic-0001")?;
     let system = ihe_atna::user::OnBehalfOf::System;
-    let person = PersonId::new(super::summary::NAMESPACE, PSEUDONYM)?;
+    let person = Person::from(PersonId::new(super::summary::NAMESPACE, PSEUDONYM)?);
     assert_eq!(None, identity.recorded(&source, &system).await?);
     assert_eq!(person, identity.pseudonym(&source, &system).await?);
     assert_eq!(Some(person), identity.recorded(&source, &system).await?);
@@ -604,7 +606,7 @@ async fn a_patients_address_names_the_number_its_party_was_asked_with() -> Resul
         .named(Subject::Patient(super::summary::UID.to_owned()))
         .await
         .map_err(|refused| format!("the patient was refused: {refused:?}"))?;
-    assert_eq!(PSEUDONYM, named.person.id());
+    assert_eq!(PSEUDONYM, named.person.current().id());
     assert!(
         named.number.is_some(),
         "the number the identity source was asked with"

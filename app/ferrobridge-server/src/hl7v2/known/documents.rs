@@ -16,7 +16,8 @@ use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 use fhir_types::codec::Value;
 
 use super::{
-    About, New, Note, Refusal, Settling, Stands, Unsettled, Why, answer, ehr_of, first, row, stands,
+    About, New, Note, Refusal, Settling, Stands, Unsettled, Why, answer, ehrs_of, first, row,
+    stands,
 };
 use crate::facade::Facade;
 use crate::facade::ingest::Ingest;
@@ -198,17 +199,18 @@ impl<'f> Settling<'f> {
         let (_, held) = row::<Documents>(facade, &key).await?;
         let mut elsewhere = false;
         if !held.documents.is_empty() {
-            let ehr = ehr_of(ingest, bundle, run).await?;
+            let ehrs = ehrs_of(ingest, bundle, run).await?;
             for document in held.documents {
-                let update =
-                    match stands(facade, (DOCUMENT, &document.reference), ehr.as_ref()).await? {
-                        Stands::Here(update) => update,
-                        Stands::Elsewhere => {
-                            elsewhere = true;
-                            continue;
-                        }
-                        Stands::Nowhere => continue,
-                    };
+                let update = match stands(facade, (DOCUMENT, &document.reference), &ehrs).await? {
+                    Stands::Here(update) => update,
+                    Stands::Elsewhere(container) => {
+                        let decided = ingest.decided(&container).await;
+                        decided.map_err(Unsettled::Upstream)?;
+                        elsewhere = true;
+                        continue;
+                    }
+                    Stands::Nowhere => continue,
+                };
                 match decide(&document, &record) {
                     Plan::Pass => {
                         self.passed.insert(*position);

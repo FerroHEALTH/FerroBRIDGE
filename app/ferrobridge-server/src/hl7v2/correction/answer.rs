@@ -14,6 +14,16 @@ use super::stored::{Refusal, Why};
 /// the bridge left it.
 pub(in crate::hl7v2) const RESULT_UNCLEAR: &str = "this correction was not made; the old value still stands: its composition was changed in the CDR, so the bridge cannot tell which result it replaces: correct the record by hand";
 
+/// What the sender is told of results of its message, with the places of them.
+pub(in crate::hl7v2) type Aside = (Vec<Location>, &'static str);
+
+/// What the sender is told of a result that takes the place of the one that stood
+/// without a time.
+pub(super) const TAKEN_AS_EARLIER: &str = "an earlier message brought this result with the same value and no time, and it is taken as that one: it stands once, at the time this message states. If it is another measurement, send it under an order number of its own (OBR-3)";
+
+/// What the sender is told of a result that stands beside the one without a time.
+pub(super) const STORED_BESIDE: &str = "an earlier message brought this result with the same value and no time. This message brings another result with it and leaves out a part of that report, so it is stored as a report of its own and the value stands twice: correct the record by hand when the two are one measurement";
+
 /// Returns the reason code and the reason of results refused for `why`.
 pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str) {
     match why {
@@ -93,7 +103,7 @@ pub(in crate::hl7v2) fn of_results(refusal: &Refusal) -> (Code, Vec<Error>) {
     let (_, text) = of_result(refusal.why);
     let error = Error {
         severity: Severity::Error,
-        location: Some(Location::segment(segment, sequence).with_field(field)),
+        locations: vec![Location::segment(segment, sequence).with_field(field)],
         code: error,
         text: String::from(text),
     };
