@@ -72,6 +72,33 @@ fn effective(mapped: &Mapped) -> Option<String> {
         .map(str::to_owned)
 }
 
+#[tokio::test]
+async fn the_time_of_the_analysis_is_in_the_extension_that_names_it() {
+    let times = [
+        "20260925120000+0200",
+        "20260925120000+0200",
+        "20260925130000+0200",
+    ];
+    let mapped = mapped("20260925143000+0200", times, None).await;
+    let observations = resources(mapped.bundle(), "Observation");
+    let extensions = observations[0].get("extension").and_then(Value::as_array);
+    let named: Vec<_> = extensions
+        .unwrap_or_default()
+        .iter()
+        .map(|extension| {
+            let text = |name| extension.get(name).and_then(Value::as_str);
+            (text("url"), text("valueDateTime"))
+        })
+        .collect();
+    assert_eq!(
+        vec![(
+            Some("http://hl7.org/fhir/StructureDefinition/observation-analysis-date-time"),
+            Some("2026-09-25T13:00:00+02:00")
+        )],
+        named
+    );
+}
+
 /// Whether `mapped` holds a time no zone was found for.
 fn unzoned(mapped: &Mapped) -> bool {
     mapped.outcomes().iter().any(|outcome| {
