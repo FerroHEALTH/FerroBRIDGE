@@ -46,12 +46,12 @@ pub enum EngineError {
     },
     /// Several entries of a list would share one openEHR value that can hold
     /// one of them.
-    #[error(
-        "{mapping}: several entries of a list would have to share {node}, which can hold one of them"
-    )]
+    #[error("{mapping}: {elements} would have to share {node}, which can hold one of them")]
     SeveralInOne {
         /// The mapping, by its name.
         mapping: String,
+        /// The FHIR elements of the entries.
+        elements: String,
         /// The node of the template.
         node: String,
     },

@@ -161,6 +161,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
             entries.extend(self.fhir_element(mapping, target, input)?);
         }
         for binding in &bindings {
+            if inputs.len() > 1 {
+                self.joins(mapping, inputs, binding);
+            }
             let members = self.seams.functions().reads(code);
             for input in inputs {
                 if members.is_empty() {
@@ -257,6 +260,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     {
                         return EngineError::SeveralInOne {
                             mapping: String::from(mapping.name()),
+                            elements: self.arrivals.paths(&self.arrivals.now()),
                             node: String::from(target.node().aql_path().as_str()),
                         };
                     }

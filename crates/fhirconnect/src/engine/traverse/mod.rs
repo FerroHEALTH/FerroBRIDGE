@@ -296,6 +296,7 @@ pub fn to_openehr<T: Table + ?Sized>(
     composition_program(program)?;
     let mut run = Run::inbound(program, table, index, seams, context, document);
     run.whole_program()?;
+    run.settle()?;
     let mut defaulted = run.apply_defaults(defaults)?;
     let unplaced = run.place_facility(defaults, &mut defaulted)?;
     if let Some(origin) = defaults.origin() {
@@ -321,8 +322,8 @@ pub fn to_openehr<T: Table + ?Sized>(
     run.carried_whole(&built, &routed)?;
     let reached = run.reached(&built)?;
     let (arrived, displaced) = run.arrivals.held(run.written.iter().flat_map(|written| {
-        let place = Place::new(written.flat_id.clone(), written.positions.clone());
-        written.from.iter().map(move |&at| (at, place.clone()))
+        let place = || Place::new(written.flat_id.clone(), written.positions.clone());
+        written.from.iter().map(move |&at| (at, place()))
     }));
     Ok(Outcome::new(built, run.warnings)
         .with_consumed(run.consumed)
