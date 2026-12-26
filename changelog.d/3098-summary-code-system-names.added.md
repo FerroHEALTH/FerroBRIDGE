@@ -1,0 +1,1 @@
+- **A patient summary gives your own code systems by their address.** A code kept in the record under a short name of its code system now goes out by the address your terminology server registers for that name. A name nobody registers stays as recorded, and the narrative of the section says so (#3098).
