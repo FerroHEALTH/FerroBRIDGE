@@ -20,6 +20,8 @@ use ferrobridge_server::config::MappingSettings;
 use ferrobridge_server::mappings;
 use fhir_types::codec::Json as _;
 use fhir_types::r4::bundle::Bundle;
+use fhir_types::r4::reference::Reference;
+use fhirconnect::engine::context::CallContext;
 use fhirconnect::engine::library::Library;
 use fhirconnect::engine::outcome::{Location, Warning};
 use fhirconnect::engine::seam::Seams;
@@ -355,6 +357,9 @@ fn to_fhir(
 /// Runs `$tofhir` over `composition`, stamped with the version id a commit
 /// gives it, through the context `context` of the project in the first of the
 /// directories, over the template in the second.
+///
+/// The call names the patient, whom a composition does not hold and an
+/// `Immunization` has to name (R4 `Immunization.patient`, 1..1).
 pub(super) fn to_fhir_in(
     (project, templates, opt): (&str, &str, &str),
     context: &str,
@@ -386,7 +391,11 @@ pub(super) fn to_fhir_in(
     });
     let request = fhirconnect::operations::contract::ToFhirRequest::new(
         fhirconnect::operations::contract::CompositionPayload::parse(&stamped.to_string())?,
-    );
+    )
+    .with_context(CallContext::new().with_patient(Reference {
+        reference: Some("Patient/synthetic-subject".into()),
+        ..Reference::default()
+    }));
     let settings = run::Settings::new("Device/ferrobridge-test", "2026-10-01T09:00:00Z");
     Ok(run::to_fhir(
         &programs,
