@@ -402,7 +402,7 @@ pub const CKM_DISCHARGE_ARCHETYPES: [(&str, &str); 3] = [
 /// evaluation, the procedure action and the medical device summary evaluation that
 /// [`FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE`]'s problem list, allergies and
 /// intolerances, history of procedures and medical devices sections hold.
-pub const CKM_PATIENT_SUMMARY_ARCHETYPES: [(&str, &str); 6] = [
+pub const CKM_PATIENT_SUMMARY_ARCHETYPES: [(&str, &str); 7] = [
     ckm_discharge!("openEHR-EHR-EVALUATION.problem_diagnosis.v1.adl"),
     ckm_library!("openEHR-EHR-CLUSTER.anatomical_location.v1.adl"),
     ckm_library!("openEHR-EHR-CLUSTER.problem_qualifier.v2.adl"),
