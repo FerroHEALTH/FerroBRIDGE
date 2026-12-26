@@ -52,6 +52,7 @@ use super::refusal::about_another;
 use super::refusal::cdr_refusal;
 use super::refusal::ehr_refusal;
 use super::refusal::engine_refusal;
+use super::refusal::not_admitted;
 use super::refusal::precondition_refusal;
 use super::refusal::store_refusal;
 use super::refusal::upstream_refusal;
@@ -561,6 +562,9 @@ pub(super) fn splice(
     })?;
     if !target.is_about_patient() {
         return Err(about_another("the resource to update"));
+    }
+    if !target.is_admitted() {
+        return Err(not_admitted("the resource to update"));
     }
     let named = identified(program, built, target.item(&standing))?;
     let built = named.as_ref().unwrap_or(built);

@@ -504,16 +504,18 @@ pub(super) static MAP: Declared = Declared {
         DeclaredRow {
             source: "OBX-19",
             source_type: Some("DTM"),
-            target: Some("extension[2].url"),
+            target: Some("extension[3].url"),
             target_type: Some("uri"),
-            assignment: None,
+            assignment: Some(
+                "\"http://hl7.org/fhir/StructureDefinition/observation-analysis-date-time\"",
+            ),
             mapped_via: None,
             depends_on: &[],
         },
         DeclaredRow {
             source: "OBX-19",
             source_type: Some("DTM"),
-            target: Some("extension[2].valueDateTime"),
+            target: Some("extension[3].valueDateTime"),
             target_type: Some("dateTime"),
             assignment: None,
             mapped_via: None,

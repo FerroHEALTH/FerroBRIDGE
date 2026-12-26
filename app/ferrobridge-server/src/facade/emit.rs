@@ -109,14 +109,15 @@ pub(crate) async fn resources_of(
             .into_iter()
             .filter(engine::entry::Entry::is_about_patient)
             .collect();
-        if own.len() < every {
+        let left_out = every.saturating_sub(own.len());
+        if left_out > 0 {
             tracing::warn!(
                 resource_type,
-                left_out = every.saturating_sub(own.len()),
+                left_out,
                 "entries about somebody else than the patient were left out"
             );
         }
-        for entry in own {
+        for entry in own.into_iter().filter(engine::entry::Entry::is_admitted) {
             let (id, _binding) = facade
                 .ingest(client.clone())
                 .bind_entry(EntrySite {

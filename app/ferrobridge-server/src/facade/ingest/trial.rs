@@ -230,7 +230,8 @@ impl Ingest<'_> {
                 system: system.clone(),
             }));
         }
-        let (asked, sources) = committable(partition, provenance, entries)?;
+        let (asked, sources) = committable(partition, provenance, (entries, &self.matched))?;
+        super::nodes::mark_each(self.store, provenance, entries, &mut partition.mapped)?;
         let (known, committed) = self.recorded_of(&sources).await?;
         let consumed = known.iter().flatten().count();
         if (consumed > 0 && consumed == known.len()) || one_contribution(&committed).is_some() {

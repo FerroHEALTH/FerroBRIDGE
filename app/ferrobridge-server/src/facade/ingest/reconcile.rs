@@ -218,6 +218,10 @@ impl Ingest<'_> {
             losses: Vec::new(),
             number: number.cloned(),
             arrived: Vec::new(),
+            reached: Vec::new(),
+            nodes: Vec::new(),
+            corrects: false,
+            compared: None,
             missing: Vec::new(),
         }];
         let found = self
