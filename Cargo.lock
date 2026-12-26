@@ -2018,6 +2018,7 @@ dependencies = [
  "flate2",
  "futures-core",
  "futures-util",
+ "hl7v2-types",
  "http",
  "ihe-atna",
  "ihe-iti",

@@ -135,6 +135,9 @@ pub struct Attribution {
     pub composer: Option<Composer>,
     /// The health care facility.
     pub facility: Option<Party>,
+    /// Whether that facility only sent the message, and so replaces none the
+    /// record states.
+    pub place_filled: bool,
     /// Who created or handled the item in the originating system.
     pub provider: Option<Party>,
     /// The system the content originated in.

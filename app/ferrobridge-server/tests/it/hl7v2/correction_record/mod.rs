@@ -22,6 +22,7 @@ mod merged;
 mod specimens;
 mod times;
 mod tried;
+mod untold;
 
 use std::error::Error;
 use std::sync::Arc;

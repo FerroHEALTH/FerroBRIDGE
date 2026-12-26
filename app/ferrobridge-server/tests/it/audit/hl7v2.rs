@@ -102,3 +102,31 @@ async fn a_message_whose_record_the_outbox_cannot_take_is_answered_ar_and_not_co
     );
     running.stop().await
 }
+
+/// A commit whose import record fails is answered `AR`, so the answer to the message
+/// sent again is the first that can tell what is not in the record.
+#[tokio::test]
+async fn a_resend_after_a_failed_import_record_tells_what_is_not_in_the_record()
+-> Result<(), Box<dyn Error>> {
+    let Some((running, _arr, state)) = recorded().await? else {
+        return Ok(());
+    };
+    sqlx::query("ALTER TABLE audit_outbox ADD CONSTRAINT full_outbox CHECK (false) NOT VALID")
+        .execute(state.1.pool())
+        .await?;
+    // The mapping of the case stores no reference range (OBX-7).
+    let ack = running.send(&oru_r01("MSG-V2-AUDIT-3")).await?;
+    assert!(ack.contains("MSA|AR|MSG-V2-AUDIT-3"), "{ack}");
+    assert_eq!(1, running.contributions().await, "the commit stands");
+    sqlx::query("ALTER TABLE audit_outbox DROP CONSTRAINT full_outbox")
+        .execute(state.1.pool())
+        .await?;
+    for delivery in ["second", "third"] {
+        let ack = running.send(&oru_r01("MSG-V2-AUDIT-3")).await?;
+        assert!(ack.contains("MSA|AA|MSG-V2-AUDIT-3"), "{delivery}: {ack}");
+        assert!(ack.contains("ERR||OBX^1^7|"), "{delivery}: {ack}");
+        assert!(ack.contains("|W|"), "{delivery}: {ack}");
+    }
+    assert_eq!(1, running.contributions().await, "nothing is stored twice");
+    running.stop().await
+}
