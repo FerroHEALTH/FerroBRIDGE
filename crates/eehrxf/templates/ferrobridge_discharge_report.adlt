@@ -152,7 +152,7 @@ definition
             }
         }
         items matches {
-            use_archetype ACTION[at0000.2, openEHR-EHR-ACTION.procedure.v1] occurrences matches {0..*}
+            use_archetype ACTION[at0000.2, openEHR-EHR-ACTION.procedure-ferrobridge_discharge.v1] occurrences matches {0..*}
         }
     }
 
@@ -262,6 +262,49 @@ terminology
             ["at0046.1"] = <
                 text = <"Status">
                 description = <"Status">
+            >
+        >
+    >
+
+------------------------------------------------------------------------
+template_overlay
+    openEHR-EHR-ACTION.procedure-ferrobridge_discharge.v1.0.0
+
+specialize
+    openEHR-EHR-ACTION.procedure.v1
+
+language
+    original_language = <[ISO_639-1::en]>
+
+description
+    lifecycle_state = <"unmanaged">
+    original_author = <
+        ["name"] = <"FerroBRIDGE">
+    >
+    details = <
+        ["en"] = <
+            language = <[ISO_639-1::en]>
+            purpose = <"The HL7 Europe Hospital Discharge Report of FerroBRIDGE.">
+        >
+    >
+
+definition
+    ACTION[at0000.1] matches {
+        /description[at0001]/items matches {
+            use_archetype CLUSTER[at0003.1, openEHR-EHR-CLUSTER.anatomical_location.v1] occurrences matches {0..*}
+        }
+    }
+
+terminology
+    term_definitions = <
+        ["en"] = <
+            ["at0000.1"] = <
+                text = <"Procedure">
+                description = <"Procedure">
+            >
+            ["at0003.1"] = <
+                text = <"Structured body site">
+                description = <"Structured body site">
             >
         >
     >

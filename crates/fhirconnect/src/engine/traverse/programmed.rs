@@ -48,7 +48,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         ports: &[Port],
     ) -> Result<Vec<Binding>, EngineError> {
         let bindings = self.bindings(mapping, parent, inputs)?;
-        for (input, binding) in inputs.iter().zip(bindings.iter()) {
+        for (place, (input, binding)) in inputs.iter().zip(bindings.iter()).enumerate() {
             match self.direction {
                 Direction::FhirToOpenehr => {
                     self.arrives(mapping.name(), mapping.fhir(), (input, &binding.elements));
@@ -56,6 +56,16 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     self.arrivals.end();
                 }
                 Direction::OpenehrToFhir => {
+                    // NOTE: no specification governs this: our own design, a function builds a whole
+                    // element, so an input the placement dropped gives way whole to the one kept, and
+                    // no code of one stands beside the words of the other.
+                    if bindings
+                        .iter()
+                        .skip(place.saturating_add(1))
+                        .any(|later| later.fhir == binding.fhir)
+                    {
+                        continue;
+                    }
                     self.programmed_out(mapping, code, ports, input, binding)?;
                 }
             }

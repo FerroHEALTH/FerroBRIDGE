@@ -328,31 +328,33 @@ fn element(node: &str, value: &Value) -> Value {
     })
 }
 
-/// Returns `problem` with a structured body site, the wrist, on `side`, one of
-/// the archetype's codes with its words (`anatomical_location.v1` `at0002`).
-pub(crate) fn on_the_wrist(
-    mut problem: Value,
-    (code, side): (&str, &str),
-) -> Result<Value, &'static str> {
+/// The structured body site of the wrist on `side`, one of the archetype's
+/// codes with its words (`anatomical_location.v1` `at0002`).
+pub(crate) fn wrist((code, side): (&str, &str)) -> Value {
+    json!({
+        "_type": "CLUSTER", "name": { "_type": "DV_TEXT", "value": "Structured body site" },
+        "archetype_node_id": "openEHR-EHR-CLUSTER.anatomical_location.v1",
+        "archetype_details": {
+            "_type": "ARCHETYPED",
+            "archetype_id": {
+                "_type": "ARCHETYPE_ID",
+                "value": "openEHR-EHR-CLUSTER.anatomical_location.v1"
+            },
+            "rm_version": "1.1.0"
+        },
+        "items": [
+            element("at0001", &json!({ "_type": "DV_TEXT", "value": "Wrist" })),
+            element("at0002", &local(code, side))
+        ]
+    })
+}
+
+/// Returns `problem` with the structured body site [`wrist`] of `side`.
+pub(crate) fn on_the_wrist(mut problem: Value, side: (&str, &str)) -> Result<Value, &'static str> {
     problem["data"]["items"]
         .as_array_mut()
         .ok_or("the items")?
-        .push(json!({
-            "_type": "CLUSTER", "name": { "_type": "DV_TEXT", "value": "Structured body site" },
-            "archetype_node_id": "openEHR-EHR-CLUSTER.anatomical_location.v1",
-            "archetype_details": {
-                "_type": "ARCHETYPED",
-                "archetype_id": {
-                    "_type": "ARCHETYPE_ID",
-                    "value": "openEHR-EHR-CLUSTER.anatomical_location.v1"
-                },
-                "rm_version": "1.1.0"
-            },
-            "items": [
-                element("at0001", &json!({ "_type": "DV_TEXT", "value": "Wrist" })),
-                element("at0002", &local(code, side))
-            ]
-        }));
+        .push(wrist(side));
     Ok(problem)
 }
 
