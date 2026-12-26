@@ -26,7 +26,8 @@ use http::StatusCode;
 use serde_json::{Value, json};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
-use super::super::{EHR_ID, Harness, VERSION_ONE, client, harness_built, settings};
+use super::super::outbound::{put, sent};
+use super::super::{EHR_ID, Harness, VERSION_ONE, call, client, harness_built, settings};
 use super::{
     AQL, OTHER_CONTAINER, PSEUDONYM, SUBJECT, get, matches, mount_rows, node_row, result_set, row,
 };
@@ -246,5 +247,70 @@ async fn beside_the_european_set_a_search_for_results_reads_the_reports_of_hl7v2
             "a search for {resource_type} leaves out what came in over HL7 v2"
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_result_goes_out_once_with_its_report() -> Result<(), Box<dyn Error>> {
+    // The report's context and that of a single result read one analyte (#3090).
+    let stored = potassium(5.4)?;
+    let Some(bundle) = sent(laboratory().await?, &stored).await? else {
+        return Ok(());
+    };
+    let reports = put(&bundle, "DiagnosticReport");
+    let results = put(&bundle, "Observation");
+    let ([report], [one]) = (reports.as_slice(), results.as_slice()) else {
+        return Err(format!(
+            "{} reports and {} results, not one of each: {bundle}",
+            reports.len(),
+            results.len()
+        )
+        .into());
+    };
+    assert_eq!(json!(5.4), one["valueQuantity"]["value"], "{one}");
+    let id = one["id"].as_str().ok_or("the result has an id")?;
+    assert_eq!(
+        json!([format!("Observation/{id}")]),
+        json!([report["result"][0]["reference"]]),
+        "the report names the result that goes out with it"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_result_is_read_and_searched_and_never_written_on_its_own() -> Result<(), Box<dyn Error>>
+{
+    let harness = laboratory().await?;
+    let more = json!({
+        "meta": {"profile": ["https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-result"]},
+        "subject": {"reference": SUBJECT},
+        "valueQuantity": quantity(5.4, "mmol/L")
+    });
+    let (status, body) = call(
+        harness.app(),
+        http::Request::post("/fhir/Observation")
+            .header(http::header::CONTENT_TYPE, "application/fhir+json")
+            .body(axum::body::Body::from(
+                result("2823-3", "Potassium", more).to_string(),
+            ))?,
+    )
+    .await?;
+    assert_eq!(StatusCode::METHOD_NOT_ALLOWED, status, "{body}");
+    assert_eq!("not-supported", body["issue"][0]["code"], "{body}");
+    let (_, statement) = get(&harness, "metadata").await?;
+    let interactions: Vec<&Value> = statement["rest"][0]["resource"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|resource| resource["type"] == "Observation")
+        .filter_map(|resource| resource["interaction"].as_array())
+        .flatten()
+        .map(|interaction| &interaction["code"])
+        .collect();
+    assert_eq!(
+        json!(["read", "vread", "search-type"]),
+        json!(interactions),
+        "{statement}"
+    );
     Ok(())
 }

@@ -329,6 +329,27 @@ impl Program {
                 .all(|mapping| mapping.direction() == Some(Direction::OpenehrToFhir))
     }
 
+    /// Whether a run of this program out of openEHR creates the resource of
+    /// every entry `other` starts at, so `other` adds none to what a
+    /// composition of their template maps to.
+    ///
+    /// It does when at each root of `other` one of its `reference` mappings
+    /// slots that node into the resource type of `other`, and nothing on the way
+    /// there asks a condition of the record. FHIRconnect v1.0.0 is silent on two
+    /// contexts over one template: our own design.
+    #[must_use]
+    pub fn creates_every(&self, other: &Self) -> bool {
+        self.template.id() == other.template.id()
+            && other.roots().all(|held| {
+                held.node().is_some_and(|node| {
+                    self.roots().any(|root| {
+                        unconditional(root.preprocessors())
+                            && creates(root.mappings(), &other.resource, node)
+                    })
+                })
+            })
+    }
+
     /// Returns the mapping method of this dotted name, at any depth.
     ///
     /// A method is addressed by its name, and "this can be also the child
@@ -339,6 +360,66 @@ impl Program {
     pub fn mapping_named(&self, name: &str) -> Option<&Mapping> {
         walk_mappings(self.first.mappings()).find(|mapping| mapping.name() == name)
     }
+}
+
+/// Whether no preprocessor asks a condition of the record.
+fn unconditional(preprocessors: &[Preprocessor]) -> bool {
+    preprocessors
+        .iter()
+        .all(|preprocessor| preprocessor.openehr_condition().is_none())
+}
+
+/// Whether a mapping runs out of openEHR whatever the record holds.
+fn always_goes_out(mapping: &Mapping) -> bool {
+    mapping.direction() != Some(Direction::FhirToOpenehr) && mapping.openehr_condition().is_none()
+}
+
+/// Whether one of `mappings`, or a mapping under one, always creates a
+/// `resource` of the template node `node`.
+fn creates(mappings: &[Mapping], resource: &ResourceType, node: &FlatId) -> bool {
+    mappings
+        .iter()
+        .filter(|mapping| always_goes_out(mapping))
+        .any(|mapping| {
+            let inner = match mapping.method() {
+                Method::Reference {
+                    resource: created,
+                    mappings,
+                } => {
+                    (created == resource && mappings.iter().any(|held| slots(held, node)))
+                        || creates(mappings, resource, node)
+                }
+                Method::Slot {
+                    preprocessors,
+                    mappings,
+                    ..
+                }
+                | Method::SlotContext {
+                    preprocessors,
+                    mappings,
+                    ..
+                } => unconditional(preprocessors) && creates(mappings, resource, node),
+                Method::Value
+                | Method::Link { .. }
+                | Method::Programmed { .. }
+                | Method::Participation { .. } => false,
+            };
+            inner || creates(mapping.followed_by(), resource, node)
+        })
+}
+
+/// Whether `mapping` always hands the template node `node` over to a model
+/// mapping.
+fn slots(mapping: &Mapping, node: &FlatId) -> bool {
+    always_goes_out(mapping)
+        && matches!(
+            mapping.method(),
+            Method::Slot { preprocessors, .. } | Method::SlotContext { preprocessors, .. }
+                if unconditional(preprocessors)
+        )
+        && mapping
+            .openehr()
+            .is_some_and(|target| target.node().flat_id() == node)
 }
 
 /// Walks a mapping tree, parents first, through every nesting a method has.

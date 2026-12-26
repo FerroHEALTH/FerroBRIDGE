@@ -384,6 +384,15 @@ pub(super) fn to_fhir_in(
             .find(|program| program.context().as_str() == context)
             .ok_or("the report's context is loaded")?,
     ))?;
+    run_to_fhir(&programs, composition)
+}
+
+/// Runs `$tofhir` over `composition` with every context of `programs` loaded.
+pub(super) fn run_to_fhir(
+    programs: &fhirconnect::operations::programs::ProgramSet,
+    composition: &Value,
+) -> Result<Result<fhirconnect::operations::contract::ToFhirResponse, OperationError>, Box<dyn Error>>
+{
     let mut stamped = composition.clone();
     stamped["uid"] = serde_json::json!({
         "_type": "OBJECT_VERSION_ID",
@@ -398,7 +407,7 @@ pub(super) fn to_fhir_in(
     }));
     let settings = run::Settings::new("Device/ferrobridge-test", "2026-10-01T09:00:00Z");
     Ok(run::to_fhir(
-        &programs,
+        programs,
         &fhir_types::r4::schema::SCHEMAS,
         &Seams::default().with_functions(&Library),
         &settings,

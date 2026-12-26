@@ -773,7 +773,8 @@ is silent:**
   the FHIR side and by `template_id` on the openEHR side; `templateId` on the
   REST API (section 4.7) pins the choice when several contexts share a
   profile or a template, and an ambiguous selection without it is a refusal
-  naming the candidates.
+  naming the candidates. A context whose resources another one creates over the
+  same template is no candidate, and the outbound lane runs the enclosing one.
 
 ### 4.4 The interpreter: one engine, both directions
 

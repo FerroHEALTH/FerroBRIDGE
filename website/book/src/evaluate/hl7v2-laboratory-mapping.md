@@ -107,12 +107,11 @@ GET [base]/Observation?patient=Patient/[id]&category=laboratory
 GET [base]/DiagnosticReport?patient=Patient/[id]&_include=DiagnosticReport:result
 ```
 
-The two give one result under two ids, so a client that uses both must not count it twice:
-`meta.source` names the same version of the record. A result found by the first search claims
-the profile `hl7v2-laboratory-result`. The outbound lane sends both as well.
-
-`$tofhir` runs one context for a template and this one has two, so it refuses a composition of
-it as ambiguous. The facade reads it.
+The two give one result under two ids, so a client that uses both must not count it twice
+([#3397](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3397)): `meta.source` names the same version of the record. A result found by the first search claims
+the profile `hl7v2-laboratory-result`. That profile is read and searched alone: a create or
+an update under it is refused with `405`, since a result is written with its report.
+`$tofhir` and the outbound lane give the report with each of its results once.
 
 A titre goes out as `valueRatio`, with its bound on the numerator. A result with
 several answers has a `component` for each. The range is one `referenceRange` with the

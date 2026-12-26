@@ -12,9 +12,8 @@ use super::{File, Project};
 /// `templates/hl7v2-laboratory/ferrobridge_laboratory_report.opt` under the
 /// archetypes' licence. The profile it reads is FerroBRIDGE's own name for the report
 /// its HL7 v2 face builds. A second context reads each result of a report as an
-/// `Observation` of its own, so a search finds it. Both map the one template, so a caller
-/// that reads compositions narrows the project to one ([`Project::with_context`]). No
-/// specification governs the project: our own design.
+/// `Observation` of its own, so a search finds it; a composition maps by the report.
+/// No specification governs the project: our own design.
 pub const LABORATORY: Project = Project {
     directory: "hl7v2-laboratory",
     contexts: &[
@@ -47,6 +46,10 @@ pub const LABORATORY: Project = Project {
         shipped!(
             "hl7v2-laboratory",
             "ferrobridge_hl7v2_laboratory_test_analyte.v1.yml"
+        ),
+        shipped!(
+            "hl7v2-laboratory",
+            "ferrobridge_hl7v2_laboratory_test_analyte.v1.Observation.yml"
         ),
         shipped!("hl7v2-laboratory", "ferrobridge_hl7v2_specimen.v1.yml"),
         shipped!("hl7v2-laboratory", "ferrobridge_hl7v2_device.v1.yml"),

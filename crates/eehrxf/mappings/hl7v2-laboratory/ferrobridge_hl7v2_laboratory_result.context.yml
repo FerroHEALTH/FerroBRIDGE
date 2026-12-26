@@ -3,8 +3,9 @@
 # FerroBRIDGE's context for one result of a laboratory report that came in over
 # HL7 v2, read as an Observation of its own (#3090): each analyte of
 # ferrobridge_laboratory_report.v1.0.0, by the rows the report writes its
-# results with. The profile is FerroBRIDGE's own name for that Observation. No
-# specification governs it: our own design.
+# results with. It is read and searched, and never written. The profile is
+# FerroBRIDGE's own name for that Observation. No specification governs it: our
+# own design.
 grammar: FHIRConnect/v1.0.0
 type: context
 metadata:
@@ -20,6 +21,7 @@ context:
   template:
     id: "ferrobridge_laboratory_report.v1.0.0"
   archetypes:
+    - "CLUSTER.laboratory_test_analyte.v1.Observation"
     - "CLUSTER.laboratory_test_analyte.v1"
     - "CLUSTER.device.v1"
-  start: "CLUSTER.laboratory_test_analyte.v1"
+  start: "CLUSTER.laboratory_test_analyte.v1.Observation"

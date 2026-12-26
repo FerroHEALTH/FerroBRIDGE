@@ -163,6 +163,43 @@ async fn bundles(endpoint: &MockServer) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// Returns the Bundle the lane sends for `stored`, the composition the CDR of
+/// `harness` holds at [`VERSION_ONE`], `None` unless `FERROBRIDGE_E2E=1` admits
+/// the harness.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(super) async fn sent(
+    harness: Harness,
+    stored: &serde_json::Value,
+) -> Result<Option<serde_json::Value>, Box<dyn Error>> {
+    mount_read(&harness.cdr, VERSION_ONE, stored).await;
+    let Some(lane) = lane(harness, 200).await? else {
+        return Ok(None);
+    };
+    lane.outbound.process(&event(1, "249", false)?).await?;
+    let [bundle] = <[_; 1]>::try_from(bundles(&lane.endpoint).await)
+        .map_err(|several| format!("{} Bundles, not one", several.len()))?;
+    Ok(Some(bundle))
+}
+
+/// Returns the resources of the type `kind` that `bundle` puts.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(super) fn put<'a>(bundle: &'a serde_json::Value, kind: &str) -> Vec<&'a serde_json::Value> {
+    bundle["entry"].as_array().map_or_default(|entries| {
+        entries
+            .iter()
+            .filter(|entry| entry["request"]["method"] == "PUT")
+            .map(|entry| &entry["resource"])
+            .filter(|resource| resource["resourceType"] == kind)
+            .collect()
+    })
+}
+
 /// Returns the `request.method` and `request.url` of every entry of
 /// `bundle`.
 #[expect(
