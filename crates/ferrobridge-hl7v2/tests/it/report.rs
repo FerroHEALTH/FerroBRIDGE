@@ -270,6 +270,90 @@ async fn each_report_names_the_specimens_of_its_own_order() {
     );
 }
 
+// NOTE: HL7 v2.5.1 §7.4.3.17: SPM-17 is a range, whose start alone is the moment of the collection.
+#[tokio::test]
+async fn a_specimen_says_when_it_was_taken_in_every_version() {
+    let first = order("PLC-1", "FIL-1", "A");
+    let (from, to) = ("2026-09-25T07:00:00+02:00", "2026-09-25T09:00:00+02:00");
+    let at = |time: &str| time.replace(['-', ':', 'T'], "");
+    let (from_v2, to_v2) = (at(from), at(to));
+    let whole = format!("{from_v2}^{to_v2}");
+    for (event, version) in [
+        ("ORU^R01", "2.5"),
+        ("ORU^R01", "2.5.1"),
+        ("ORU^R01", "2.6"),
+        ("ORU^R01", "2.8"),
+        ("OUL^R22^OUL_R22", "2.5.1"),
+    ] {
+        for (range, moment) in [(&from_v2, true), (&whole, false)] {
+            let specimen = format!("SPM|1|SPC-1||BLD^Whole blood^HL70487|||||||||||||{range}");
+            let result = "OBX|1|NM|A1^One^L||1|mmol/L|||||F";
+            let segments = if event.starts_with("OUL") {
+                [specimen.as_str(), &first, result]
+            } else {
+                [&first, result, specimen.as_str()]
+            };
+            let mapped = run(event, version, &segments).await;
+            let named: Vec<&Value> = resources(mapped.bundle(), "Specimen")
+                .into_iter()
+                .filter(|specimen| !items(specimen, "identifier").is_empty())
+                .filter_map(|specimen| specimen.get("collection"))
+                .collect();
+            let [collection] = named.as_slice() else {
+                panic!("{event} {version}: one collection: {:?}", mapped.outcomes());
+            };
+            let period = collection.get("collectedPeriod");
+            let read = if moment {
+                (text(collection, "collectedDateTime"), None)
+            } else {
+                (
+                    period.and_then(|period| text(period, "start")),
+                    period.and_then(|period| text(period, "end")),
+                )
+            };
+            assert_eq!(
+                (Some(from), (!moment).then_some(to)),
+                read,
+                "{event} {version}: {:?}",
+                mapped.outcomes()
+            );
+        }
+    }
+}
+
+// NOTE: HL7 v2.5.1 §7.4.2.5: each value of a repeated OBX-5 is read on its own, so the unit of a number
+// is no number of the interval beside it.
+#[tokio::test]
+async fn the_unit_of_a_result_stands_with_each_value_as_that_value_is() {
+    let first = order("PLC-1", "FIL-1", "A");
+    let mapped = run(
+        "ORU^R01",
+        "2.5.1",
+        &[&first, "OBX|1|SN|A1^One^L||^5~^10^-^20|mg/L|3-25||||F"],
+    )
+    .await;
+    let results = resources(mapped.bundle(), "Observation");
+    let [result] = results.as_slice() else {
+        panic!("one result: {:?}", mapped.outcomes());
+    };
+    let [number, interval] = items(result, "component") else {
+        panic!("two values: {result:?}");
+    };
+    let unit = |quantity: Option<&Value>| {
+        quantity
+            .and_then(|quantity| text(quantity, "unit"))
+            .map(str::to_owned)
+    };
+    assert_eq!(Some("mg/L"), unit(number.get("valueQuantity")).as_deref());
+    assert!(number.get("valueRange").is_none(), "{number:?}");
+    let range = interval.get("valueRange").expect("an interval");
+    for end in ["low", "high"] {
+        assert_eq!(Some("mg/L"), unit(range.get(end)).as_deref(), "{end}");
+    }
+    assert!(interval.get("valueQuantity").is_none(), "{interval:?}");
+    assert_eq!(1, items(result, "referenceRange").len(), "{result:?}");
+}
+
 // NOTE: HL7 v2.5.1 §7.3.7: the ORDER group stands in the group of its specimen.
 #[tokio::test]
 async fn an_order_below_its_specimen_names_that_one_alone() {

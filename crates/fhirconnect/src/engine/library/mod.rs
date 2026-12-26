@@ -276,6 +276,7 @@ const FUNCTIONS: &[Function] = &[
         join: None,
         whole_list: true,
         reads: &[],
+        standing: None,
     },
     Function {
         code: names::WHOLE_NAME,
@@ -287,6 +288,7 @@ const FUNCTIONS: &[Function] = &[
         join: None,
         whole_list: true,
         reads: names::READS,
+        standing: None,
     },
 ];
 

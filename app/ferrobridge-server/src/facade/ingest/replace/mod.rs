@@ -30,6 +30,8 @@ use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::audit::COMPOSER;
+use openehr_mapping_core::index::paths::AqlPath;
+use openehr_mapping_core::template::PathError;
 use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::facade::engine;
@@ -42,6 +44,7 @@ use crate::facade::programs::Loaded;
 use super::Ingest;
 use super::Refused;
 use super::Revision;
+use super::binding::canonical_as;
 use super::binding::canonical_of;
 use super::binding::strict_read;
 use super::order::identified;
@@ -382,6 +385,45 @@ const SHARED: &str = "belongs to the whole composition, and other content of it 
 
 /// Why an update cannot leave out an element its composition states.
 const REQUIRED: &str = "is stated in the record and cannot be removed here, so nothing is changed; send the value as the server gives it, or another one";
+
+/// Returns the refusal of the update of `revision` that names each element it
+/// leaves out and its template requires, from the `error` of a run that could not
+/// build a composition without them. Nothing when the run was refused for
+/// another reason, or for a value the record does not state either.
+pub(super) fn left_out(
+    program: &Loaded,
+    revision: &Revision<'_>,
+    error: &EngineError,
+) -> Option<Refused> {
+    let EngineError::Build { source } = error else {
+        return None;
+    };
+    let PathError::InvalidComposition { missing, .. } = source.as_ref() else {
+        return None;
+    };
+    let index = program.index();
+    let standing = canonical_as(revision.standing, index.template_id(), index.generation()).ok()?;
+    let path = revision.entry_path;
+    let target = engine::entry::entry_named(program.program(), index, &standing, path).ok()??;
+    let mapped = Mapped::of(program.program());
+    let elements: BTreeSet<String> = missing
+        .iter()
+        .filter(|path| {
+            // NOTE: no specification governs this: our own design; a path that names no one place
+            // of the record shows nothing it states, so the engine's own refusal stands.
+            index
+                .node(&AqlPath::new(path.as_str()))
+                .and_then(|node| index.holds(&standing, node, &[]))
+                .unwrap_or(false)
+        })
+        .filter_map(|path| mapped.element(path))
+        .collect();
+    if elements.is_empty() {
+        return None;
+    }
+    let own = alone(program, &standing, &target).ok()?;
+    Some(refused(elements, if own { REQUIRED } else { SHARED }))
+}
 
 /// Returns the refusal of an update for each element of `elements`, for the
 /// reason `why`.

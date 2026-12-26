@@ -162,6 +162,9 @@ fn assert_no_value(input: &serde_json::Value, warnings: &[Warning]) {
 
 /// Asserts that each warning's issue carries its FHIRPath as the expression
 /// and its openEHR path as an [`OPENEHR_PATH_SYSTEM`] coding, and nothing else.
+///
+/// An element the engine filled a value in for is none the resource lost, so no
+/// expression names it, and the text does.
 fn assert_rendered(warnings: &[Warning]) {
     for warning in warnings {
         let issue = issues::of_warning(warning);
@@ -170,7 +173,9 @@ fn assert_rendered(warnings: &[Warning]) {
             .iter()
             .map(|path| path.value.as_deref())
             .collect();
-        let expected: Vec<Option<&str>> = warning.location().fhir().map(Some).into_iter().collect();
+        let filled = matches!(warning.loss(), Loss::Defaulted { .. });
+        let named = warning.location().fhir();
+        let expected: Vec<Option<&str>> = named.filter(|_| !filled).map(Some).into_iter().collect();
         assert_eq!(expressions, expected, "the expression of {warning}");
         let codings: Vec<(Option<&str>, Option<&str>)> = issue
             .details
@@ -199,7 +204,11 @@ fn assert_rendered(warnings: &[Warning]) {
                 .details
                 .and_then(|details| details.text)
                 .and_then(|text| text.value),
-            Some(warning.to_string()),
+            Some(match named.filter(|_| filled) {
+                Some(path) =>
+                    format!("{warning} because nobody stated {path}, which the resource can name"),
+                None => warning.to_string(),
+            }),
             "the text stays the loss's own sentence"
         );
     }

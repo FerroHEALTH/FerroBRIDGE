@@ -46,7 +46,7 @@ pub(super) fn bounds(document: &mut Value) -> usize {
 }
 
 /// Moves the range every component of `observation` repeats to the
-/// `Observation` itself.
+/// `Observation` itself, with its limits when one of them is a number.
 ///
 // NOTE: the guide writes the one OBX-7 beside each value of a repeated OBX-5, and R4 has
 // Observation.referenceRange for "how to interpret the value" of the result as a whole.
@@ -61,21 +61,44 @@ fn say_once(observation: &mut BTreeMap<String, Value>) {
         Value::Object(component) => component.get("referenceRange").cloned(),
         _ => None,
     };
-    let Some(shared) = components.first().and_then(range) else {
+    let Some(ranges) = components.iter().map(range).collect::<Option<Vec<_>>>() else {
         return;
     };
-    if components
-        .iter()
-        .any(|component| range(component).as_ref() != Some(&shared))
-    {
+    let mut told = ranges.iter().map(words);
+    let Some(first) = told.next() else {
+        return;
+    };
+    if told.any(|other| other != first) {
         return;
     }
+    let Some(shared) = ranges
+        .iter()
+        .find(|range| is_limited(range))
+        .or(ranges.first())
+        .cloned()
+    else {
+        return;
+    };
     for component in components {
         if let Value::Object(component) = component {
             component.remove("referenceRange");
         }
     }
     observation.insert(String::from("referenceRange"), shared);
+}
+
+/// Returns the text of each of `ranges`, a `referenceRange`.
+fn words(ranges: &Value) -> Vec<Option<&Value>> {
+    let ranges = ranges.as_array().unwrap_or_default();
+    ranges.iter().map(|range| range.get("text")).collect()
+}
+
+/// Whether one of `ranges`, a `referenceRange`, has a limit.
+fn is_limited(ranges: &Value) -> bool {
+    let ranges = ranges.as_array().unwrap_or_default();
+    ranges
+        .iter()
+        .any(|range| range.get("low").or(range.get("high")).is_some())
 }
 
 /// Reads the ranges of `element`, and returns how many stay a text alone.
@@ -320,6 +343,26 @@ mod tests {
         let mut apart: Value = serde_json::from_str(&own).expect("JSON");
         bounds(&mut apart);
         assert_eq!(own, serde_json::to_string(&apart).expect("JSON"));
+    }
+
+    #[test]
+    fn a_range_a_number_shares_with_an_interval_is_said_once_with_its_limits() {
+        let mut mixed: Value = serde_json::from_str(
+            r#"{"component":[
+                {"referenceRange":[{"text":"3-25"}],"valueRange":{"low":{"value":10}}},
+                {"referenceRange":[{"text":"3-25"}],"valueQuantity":{"unit":"mg/L","value":5}}]}"#,
+        )
+        .expect("JSON");
+        bounds(&mut mixed);
+        assert_eq!(
+            concat!(
+                r#"{"component":[{"valueRange":{"low":{"value":10}}},"#,
+                r#"{"valueQuantity":{"unit":"mg/L","value":5}}],"#,
+                r#""referenceRange":[{"high":{"unit":"mg/L","value":25},"#,
+                r#""low":{"unit":"mg/L","value":3},"text":"3-25"}]}"#
+            ),
+            serde_json::to_string(&mixed).expect("JSON")
+        );
     }
 
     #[test]

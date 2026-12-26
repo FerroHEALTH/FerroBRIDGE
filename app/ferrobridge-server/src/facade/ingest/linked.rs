@@ -28,6 +28,7 @@ use fhirconnect::engine::linked::LinkedCompositions;
 use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::seam::ReferenceError;
 use fhirconnect::engine::subject::SubjectIdentifier;
+use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_mapping_core::composition::CanonicalComposition;
@@ -45,7 +46,6 @@ use super::Provenance;
 use super::Recognised;
 use super::Refused;
 use super::binding::Engined;
-use super::refusal::engine_refusal;
 use super::refusal::store_refusal;
 use super::replace::Part;
 
@@ -143,7 +143,7 @@ impl Ingest<'_> {
     /// is what became of the order the resource writes.
     ///
     /// `part` is the one of a standing composition that `inbound` updates, when
-    /// it is no entry of its own.
+    /// it is no entry of its own. `refuse` renders why the engine refused a run.
     ///
     /// # Errors
     ///
@@ -157,6 +157,7 @@ impl Ingest<'_> {
         inbound: &Inbound,
         provenance: &Provenance,
         (part, order): (Option<&Part>, &Standing),
+        refuse: &(dyn Fn(&EngineError) -> Refused + Sync),
     ) -> Result<Built, Refused> {
         // NOTE: ITS-REST 1.1.0 `UpdateVersion` carries no `uid`, so a linked composition's
         // id exists only after its commit, and the linking run waits for it (our own design).
@@ -171,7 +172,7 @@ impl Ingest<'_> {
         } = self
             .run_linking(program, inbound, provenance, (Some(&probe), part, order))
             .await
-            .map_err(|error| engine_refusal(&error))?;
+            .map_err(|error| refuse(&error))?;
         super::meaning::kept(&missing)?;
         let asked = probe.asked();
         if asked.is_empty() {
@@ -208,7 +209,7 @@ impl Ingest<'_> {
         } = self
             .run_linking(program, inbound, provenance, (Some(&last), part, order))
             .await
-            .map_err(|error| with_committed(engine_refusal(&error), &committed))?;
+            .map_err(|error| with_committed(refuse(&error), &committed))?;
         if let Some((reference, _)) = last.asked().first() {
             return Err(with_committed(
                 Refused::new(

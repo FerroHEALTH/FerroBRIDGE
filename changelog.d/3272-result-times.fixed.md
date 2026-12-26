@@ -10,3 +10,9 @@
 - **A result never takes the place of another measurement.** A final result of nine o'clock
   leaves the preliminary one of eight o'clock standing at its own time. A correction that names
   another specimen (SPM-2) than the result, and not its time, is refused with `AE` (#3272)
+- **The values of one result each keep their own unit.** When the first value of a repeated OBX-5
+  was a number and the next an interval, the interval had no unit and the message was refused
+  with `AE`. The reference range of such a result is stored once, with its limits (#3272)
+- `ferrobridge-hl7v2` writes the start of a date range (`DR`) as a `dateTime`, so SPM-17 with one
+  moment reaches `Specimen.collection`. `openehr-mapping-core` lists the missing mandatory nodes
+  in `PathError::InvalidComposition` (#3272, #3262)
