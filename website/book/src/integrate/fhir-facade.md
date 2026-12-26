@@ -447,7 +447,8 @@ so it is answered. A new version that states the date names nothing as filled.
 A resource whose profile requires the date is refused without it, with the element's name:
 `MedicationRequest.authoredOn`, `Procedure.performed[x]`, and `effective[x]` of a laboratory
 result, a body weight, a pregnancy status and an administration. An extension on the element that
-says why the date is missing is accepted.
+says why the date is missing is accepted. The answer says `unknown` for every such reason, `masked`
+included (#3357).
 
 A search by date compares the time the record holds. It finds a record with a filled time by the
 moment of receipt, and the resource in the answer has no date.
@@ -463,6 +464,9 @@ the moment of receipt:
 
 - the time of an event or an action in a record whose start was stated;
 - the time of an entry that a later update replaced in a record of several entries.
+
+The other way round, a start that another application corrected in such a record is left out as well,
+because the record still names it as filled.
 
 Sending the resource again does not always help. The same `meta.versionId` is a replay and commits
 nothing, and a procedure or a prescription without its date is now refused. Send it as a new version
