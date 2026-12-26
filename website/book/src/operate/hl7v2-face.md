@@ -330,7 +330,7 @@ A visit is one composition in the record, however many messages tell of it. The
 bridge finds it again by the visit number (PV1-19), and each later message writes
 a new version of it. The shipped set
 [`hl7v2-visit`](../evaluate/hl7v2-visit-mapping.md) does this, and it runs when
-`[mappings]` names nothing ([what a site needs](#what-a-site-needs-before-a-result-is-stored)).
+`[mappings]` names nothing ([what a site needs](#what-a-site-needs-before-a-message-is-stored)).
 A sender that names `profiles` of its own names this one as well to keep its visits:
 
 ```json
