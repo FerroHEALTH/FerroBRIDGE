@@ -223,6 +223,7 @@ classify() {
     scripts/security/* | security/* | trivy.yaml | .trivyignore.yaml) echo inert ;;
     scripts/checks/todo-issues.sh | scripts/checks/usage-report-off.sh | scripts/checks/queue-entries-green.sh | scripts/checks/spec-patches.sh) echo inert ;;
     scripts/checks/upstream-rows.sh) echo inert ;;
+    scripts/checks/published-templates.sh | scripts/checks/published-templates.sha256) echo inert ;;
     scripts/deploy-probe.sh) echo inert ;;
     # The post-quantum inventory, its table and its badge are read by the CI
     # `versions` job alone, which runs on every change.
