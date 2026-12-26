@@ -4,8 +4,19 @@
 # (revision 2.0.4) to a FHIR R4 Consent, the draft EEHRxF Annex X data group
 # EHDSAdvanceDirective. A directive recorded as present is an `active`
 # Consent of the scope `adr` consent-eu-eps fixes and the LOINC category
-# 42348-3 (Advance directives); a directive recorded absent or unknown is no
+# 42348-3 (Advance directives), and so is one with no status, since its type or
+# its text says that there is one. A status in words, or in a code of another
+# terminology, is not read: `status` is absent with its reason and what the
+# record says stands beside it. A directive recorded absent or unknown is no
 # Consent. The digital representation slot carries the directive's document.
+#
+# What the directive says goes where consent-eu-eps has a place for it: the type
+# in `category` ("Living will type"), the condition in its related condition and
+# the comment in its note. The description, the location and a status in words
+# have none, so each has an extension of FerroBRIDGE's own (our own design): a
+# condition read as a comment would change the directive. The review due date,
+# the witness and the slots for further details are not carried, and the facade
+# says in the narrative that the record holds more.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -24,9 +35,10 @@ preprocessor:
   openehrCondition:
     targetRoot: "$archetype"
     targetAttribute: "data[at0001]/items[at0004]/value/defining_code/code_string"
-    operator: "one of"
-    criteria:
-      - "at0044"
+    operator: "not of"
+    criterias:
+      - "at0045"
+      - "at0047"
 
 mappings:
   - name: "status"
@@ -56,6 +68,59 @@ mappings:
           operator: "one of"
           criteria: "at0044"
 
+  # The entry exists for its directive, so one that names no status is present (our own design).
+  - name: "statusAbsent"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0004]"
+      operator: "empty"
+    manual:
+      - name: "active"
+        fhir:
+          - path: "status"
+            value: "active"
+
+  # NOTE: FHIR R4 extension-data-absent-reason.html: a status in words, or a code of another
+  # terminology, may say "revoked", so the code is absent and what the record says is given.
+  - name: "statusNotRead"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.status.extension"
+      openehr: "$archetype/data[at0001]/items[at0004]/value"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "url"
+            value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+          - path: "valueCode"
+            value: "unknown"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "defining_code/code_string"
+          operator: "not of"
+          criterias:
+            - "at0044"
+            - "at0045"
+            - "at0047"
+
+  - name: "statusRecorded"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.status.extension('https://ferrobridge.eu/fhir/StructureDefinition/recorded-value').value.as(CodeableConcept)"
+      openehr: "$archetype/data[at0001]/items[at0004]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0004]/value/defining_code/code_string"
+      operator: "not of"
+      criterias:
+        - "at0044"
+        - "at0045"
+        - "at0047"
+
   - name: "scope"
     unidirectional: "openehr->fhir"
     with:
@@ -79,6 +144,99 @@ mappings:
             value: "http://loinc.org"
           - path: "code"
             value: "42348-3"
+
+  # NOTE: consent-eu-eps 1.0.0-ballot, Consent.category: "Living will type". A code stands only when
+  # the record has one: none is derived from words.
+  - name: "type"
+    with:
+      fhir: "$resource.category"
+      openehr: "$archetype/data[at0001]/items[at0005]"
+    fhirCondition:
+      targetRoot: "$resource.category"
+      targetAttribute: "coding.code"
+      operator: "not of"
+      criteria: "42348-3"
+
+  - name: "description"
+    with:
+      fhir: "$resource.extension('https://ferrobridge.eu/fhir/StructureDefinition/advance-directive-description').value.as(String)"
+      openehr: "$archetype/data[at0001]/items[at0006]"
+
+  # NOTE: consent-relatedCondition (hl7.eu extensions 1.3.1): "The problem or disorder to which the
+  # living will applies"; FHIR R4 references.html: `display` is the text of a reference with no target.
+  - name: "condition"
+    with:
+      fhir: "$resource.extension('http://hl7.eu/fhir/StructureDefinition/consent-relatedCondition').value.as(Reference).display"
+      openehr: "$archetype/data[at0001]/items[at0007]"
+
+  - name: "comment"
+    with:
+      fhir: "$resource.extension('http://hl7.org/fhir/StructureDefinition/note').value.as(Annotation).text"
+      openehr: "$archetype/data[at0001]/items[at0038]"
+
+  - name: "location"
+    with:
+      fhir: "$resource.extension('https://ferrobridge.eu/fhir/StructureDefinition/advance-directive-location').value.as(String)"
+      openehr: "$archetype/protocol[at0010]/items[at0058]/items[at0030]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "protocol[at0010]/items[at0058]/items[at0030]"
+      operator: "type"
+      criterias:
+        - "DV_TEXT"
+        - "DV_CODED_TEXT"
+
+  - name: "locationAddress"
+    with:
+      fhir: "$resource.extension('https://ferrobridge.eu/fhir/StructureDefinition/advance-directive-location').value.as(Uri)"
+      openehr: "$archetype/protocol[at0010]/items[at0058]/items[at0030]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "protocol[at0010]/items[at0058]/items[at0030]"
+      operator: "type"
+      criteria: "DV_URI"
+
+  # NOTE: FHIR R4 consent.html ppc-1: "Either a Policy or PolicyRule". The mandate is the
+  # "legislation or other authoritative guidance" the directive rests on, and may be several, so
+  # each is a coding of the one rule, known by its words.
+  - name: "mandate"
+    with:
+      fhir: "$resource.policyRule.coding.display"
+      openehr: "$archetype/protocol[at0010]/items[at0027]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "protocol[at0010]/items[at0027]"
+      operator: "type"
+      criterias:
+        - "DV_TEXT"
+        - "DV_CODED_TEXT"
+
+  - name: "mandateAddress"
+    with:
+      fhir: "$resource.policy.uri"
+      openehr: "$archetype/protocol[at0010]/items[at0027]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "protocol[at0010]/items[at0027]"
+      operator: "type"
+      criteria: "DV_URI"
+
+  - name: "mandateUnknown"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.policyRule.extension"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "protocol[at0010]/items[at0027]"
+      operator: "empty"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "url"
+            value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+          - path: "valueCode"
+            value: "unknown"
 
   - name: "dateTime"
     with:
