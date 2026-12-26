@@ -324,6 +324,9 @@ something else writes no row, and the run report counts it under `left_out` by r
 - An action that was not performed (planned, scheduled, postponed or cancelled), that
   expired, or that records a stop (suspended or aborted). If your system records only
   the stop, the start is lost with it: check that count against your data.
+- A laboratory result that is not final: Registered, Partial, Preliminary, Cancelled or
+  Entered in error (`CLUSTER.laboratory_test_analyte.v1`, Result status). A result without
+  a status, or with a code of your own, is written.
 
 An action in the state active counts as performed. That is a limit of what the state can
 say: a step such as a review also leaves an action active, and each archetype gives its
