@@ -93,6 +93,13 @@ impl Face {
                             what: why.to_owned(),
                         });
                     }
+                    if let Some(sequence) = tally.another_observer {
+                        tried.losses.push(Loss {
+                            step: Step::Resource,
+                            at: format!("OBX[{sequence}]-16"),
+                            what: answer::ANOTHER_OBSERVER.to_owned(),
+                        });
+                    }
                     if let Some(what) = tally.left_out.clone() {
                         tried.losses.push(Loss {
                             step: Step::Resource,

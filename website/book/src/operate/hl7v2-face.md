@@ -262,6 +262,7 @@ counts each such time as `clock-change`.
 | A time of the message | Answer | In the failures queue |
 |---|---|---|
 | It names no zone, and neither does MSH-7 or the source | `AR` at that field, so the sender keeps the message. Set `time_zone` and let it send again | `time-zone-missing` |
+| OBX-14, OBR-7, OBR-8 or SPM-17 holds something that is no date or time that exists, such as a month 13 | `AE` at that field, and nothing of the message is stored. Correct it at the sender, or leave the field empty | `result-time-unreadable` |
 | OBX-14 or OBX-19 lies after MSH-7 | `AE` at that field. The clock of the device or the `time_zone` is wrong | `result-time-after-message` |
 
 A result is compared with MSH-7 to the coarser precision of the two, so one of the
@@ -537,8 +538,21 @@ accepts again; it never stops the bridge.
    The ordering provider of a result, a letter or a vaccination asked for it,
    and the operator (EVN-5) keyed in the event, so either only fills in
    the composer, and the `feeder_audit` says so. Which field states an author is
-   FerroBRIDGE's own design. A message
-   carrying a result (an `OBX`) that names nobody in these fields is answered `AE`.
+   FerroBRIDGE's own design.
+   **Each order names its own doctor.** A message can hold several orders or reports,
+   and each is a group of its own ORC, OBR and OBX segments. A composition takes its
+   composer from the group its resource came from, and never the name of another
+   group. When its group names nobody, the composer is the operator (EVN-5), or else
+   FerroBRIDGE itself, and nobody is its author.
+   An ORC belongs to the first OBR after it, so each further OBR names its own ordering
+   provider in OBR-16. A letter (`MDM`) or a visit takes the names of the one order in
+   its message, and with several orders of none.
+   A report has one author: the first responsible observer (OBX-16) among its results.
+   When another result of that report names another person, the `AA` carries an `ERR` of
+   severity `W` at that OBX-16, and the record does not hold that name. Results of
+   another time become a report of their own, with the observer of those results.
+   A message carrying a result (an `OBX`) that names nobody in these fields in any
+   group is answered `AE`.
    A device sender's result is an act of the device: the composer is the
    equipment instance (OBX-18), or MSH-3 when none, in the sender's
    `device_identifier_issuer`, and the device is the originating system. The
@@ -760,6 +774,7 @@ ERR-3 and the text in ERR-8.
 | A patient trigger names no identifier its event can be keyed by, or MRG-1 names another assigning authority than PID-3 | `AE` | `101` at PID-3 or MRG-1 |
 | MSH-10 empty | `AE` | `101` at MSH-10 |
 | A result whose message names no clinician, from a sender that is no device | `AE` | `101` at OBX^1^16 |
+| The time of a result, its order or its specimen (OBX-14, OBR-7, OBR-8, SPM-17) is there and is no time | `AE` | `102` at that field |
 | A health care facility no listed sender names | `AE` | `207` at its field |
 | A condition of the guide that stops the mapper, a Bundle with no `MessageHeader` | `AE` | `101` or `207` |
 | No program maps any entry, an entry that does not map, a second subject, a conflict with the identity map | `AE` | `207`, one per refused entry, naming its `fullUrl` |

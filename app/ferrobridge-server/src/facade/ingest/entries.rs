@@ -391,6 +391,7 @@ impl Ingest<'_> {
                 .at(String::from(full_url))
         })?;
         let inbound = if created { inbound.created() } else { inbound };
+        let inbound = inbound.authored(self.authors.get(full_url).cloned());
         let program = match self.program_for(&inbound, full_url)? {
             Ok(program) => program,
             Err(not_mapped) => return Ok(not_mapped),

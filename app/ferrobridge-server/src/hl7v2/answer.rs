@@ -109,7 +109,7 @@ pub enum Settled {
     /// The patient number of the message is missing, or is one its source does
     /// not take.
     PatientNumber(number::Refusal),
-    /// A time of the message names no zone, or a result is from after it.
+    /// A time of the message names no zone or is none, or a result is from after it.
     Time(times::Fault),
     /// The patient is unknown and their registration is still on its way, so
     /// the message may be sent again.
@@ -212,6 +212,10 @@ impl Unsettled {
 /// What the sender is told of results whose time nobody states.
 pub(super) const UNTIMED: &str = "no time says when these results were measured (OBX-14, OBR-7, SPM-17): they are stored as measured at a time that is not stated";
 
+/// What the sender is told of a result observed by another person than the
+/// author of its report.
+pub(super) const ANOTHER_OBSERVER: &str = "another person is responsible for this result than for the first one of its report (OBX-16): the report is stored under the first, and this name is not stored";
+
 /// What one settled message produced, for the log.
 #[derive(Debug, Default)]
 pub struct Tally {
@@ -227,6 +231,9 @@ pub struct Tally {
     pub specimen_unkept: Option<&'static str>,
     /// Whether a report has results whose time nobody states.
     pub untimed: bool,
+    /// The first OBX, from one, that names another responsible observer than the
+    /// author of its report.
+    pub another_observer: Option<usize>,
     /// What the message says of a report that stands and the record does not
     /// take in, as its sender is told it.
     pub left_out: Option<String>,
@@ -325,7 +332,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::Grouped(at) => (Code::Error, vec![grouped(at)]),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
         Settled::PatientNumber(refusal) => refused_number(refusal),
-        Settled::Time(fault) => of_times(fault),
+        Settled::Time(fault) => fault.answer(),
         Settled::Registering => of_registration(None),
         Settled::RegistrationParked(reason) => of_registration(Some(reason)),
         Settled::Visit(fault) => of_visit(fault),
@@ -416,8 +423,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             },
             of_number(refusal.why).1,
         )),
-        Settled::Time(times::Fault::NoZone(_)) => Some(("time-zone-missing", NO_TIME_ZONE)),
-        Settled::Time(times::Fault::Ahead(_)) => Some(("result-time-after-message", RESULT_AHEAD)),
+        Settled::Time(fault) => Some(fault.reason()),
         Settled::NoIntake => Some(("patient-not-registered", NO_INTAKE)),
         Settled::Registering => Some(("patient-being-registered", REGISTERING)),
         Settled::RegistrationParked(_) => Some(("registration-parked", PARKED)),
@@ -479,29 +485,6 @@ const fn of_number(why: Why) -> (ErrorCode, &'static str) {
             "the patient number names no assigning authority, and the source of this sender names no domain for it",
         ),
     }
-}
-
-/// What a person has to do about a time without a zone.
-const NO_TIME_ZONE: &str = "a time of the message names no time zone, and the source of this sender names none either: set its time_zone, such as Europe/Amsterdam, then send the message again";
-
-/// What a person has to do about a result from after its own message.
-const RESULT_AHEAD: &str = "a result is dated after the message that brings it: correct the clock of the device or the time_zone of the source, then send the message again";
-
-/// Returns the answer to a message whose times refuse it.
-// NOTE: HL7 v2.5.1 §2.9.2.2: without a zone the setting is missing and not the message's
-// content, so AR, and the sender keeps the message and sends it again.
-fn of_times(fault: &times::Fault) -> (Code, Vec<Error>) {
-    let (code, at, text) = match fault {
-        times::Fault::NoZone(at) => (Code::Reject, at, NO_TIME_ZONE),
-        times::Fault::Ahead(at) => (Code::Error, at, RESULT_AHEAD),
-    };
-    let error = Error {
-        severity: Severity::Error,
-        location: Some(at.clone()),
-        code: ErrorCode::Application,
-        text: String::from(text),
-    };
-    (code, vec![error])
 }
 
 /// What a person has to do about a patient event nothing takes.

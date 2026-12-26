@@ -11,6 +11,7 @@
 
 use fhir_types::codec::Value;
 
+use crate::facade::engine::Composer;
 use crate::identity::ExternalResourceId;
 use crate::identity::IdError;
 use crate::identity::subject::Subject;
@@ -92,6 +93,8 @@ pub struct Inbound {
     version_id: Option<String>,
     /// The canonical URLs of `meta.profile`, in document order.
     profiles: Vec<String>,
+    /// Whom the message the resource came in names as responsible for it.
+    author: Option<Composer>,
 }
 
 impl Inbound {
@@ -174,6 +177,7 @@ impl Inbound {
             id,
             version_id,
             profiles,
+            author: None,
         })
     }
 
@@ -194,6 +198,20 @@ impl Inbound {
             version_id: None,
             ..self
         }
+    }
+
+    /// Returns this resource with `author` as whom its message names as
+    /// responsible for it.
+    #[must_use]
+    pub fn authored(self, author: Option<Composer>) -> Self {
+        Self { author, ..self }
+    }
+
+    /// Returns whom the message the resource came in names as responsible for
+    /// it.
+    #[must_use]
+    pub const fn author(&self) -> Option<&Composer> {
+        self.author.as_ref()
     }
 
     /// Returns the document as the codec read it.

@@ -17,7 +17,7 @@ use ferrobridge_hl7v2::map::zone::{LocalZone, Reading, Zones};
 use ferrobridge_hl7v2::mllp::Malformed;
 use ferrobridge_hl7v2::mllp::listener::{Connection, Handler};
 use ferrobridge_hl7v2::parse::structure::structure_for;
-use ferrobridge_hl7v2::parse::{Location, Message};
+use ferrobridge_hl7v2::parse::{Location, Message, Parsed};
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::{ItemId, MessageControlId, MessageType, SourceItem};
 use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
@@ -33,8 +33,8 @@ use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
-    Face, Routed, answer, collection, control, edit, failed, groups, intake, message_type_of,
-    number, origin, repeat, route_of, wait,
+    Face, Routed, answer, author, collection, control, edit, failed, groups, intake,
+    message_type_of, number, origin, repeat, route_of, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -355,16 +355,21 @@ impl Face {
         }
     }
 
-    /// Returns who is responsible for `message`'s compositions: the facility
-    /// it names, its composer, and the device it is an act of when its sender
-    /// is a device.
+    /// Returns who is responsible for the compositions of the `checked` message
+    /// `parsed`: the facility it names, the composer of each, and the device it
+    /// is an act of when its sender is a device.
     ///
     /// # Errors
     ///
     /// Returns [`Settled::Facility`] for a facility no route of the source
     /// names, and [`Settled::NoClinician`] for a result naming no clinician
     /// from a source that is no device.
-    fn responsible(message: &Message, mllp: &Mllp) -> Result<origin::Responsible, Settled> {
+    fn responsible(
+        parsed: &Parsed,
+        checked: &Checked,
+        mllp: &Mllp,
+    ) -> Result<origin::Responsible, Settled> {
+        let message = parsed.message();
         let facility = origin::facility(message, mllp.facility_identifier_issuer.as_deref());
         let senders: Vec<Sender> = mllp
             .routes
@@ -380,19 +385,25 @@ impl Face {
             (Origin::Device, Some(issuer)) => Some(issuer),
             _ => None,
         };
-        let composer = match device {
-            Some(issuer) => origin::device(message, issuer),
-            None => origin::clinician(message),
+        let composer = device.and_then(|issuer| origin::device(message, issuer));
+        let named = match device {
+            Some(_) => composer.is_some(),
+            None => origin::clinician(message).is_some(),
         };
-        if composer.is_none() && origin::carries_results(message) {
+        if !named && origin::carries_results(message) {
             return Err(Settled::NoClinician);
         }
-        let device_id = device
-            .and(composer.as_ref())
+        let authors = match device {
+            Some(_) => author::Authors::default(),
+            None => author::authors(parsed, &checked.bundle, &checked.origins),
+        };
+        let device_id = composer
+            .as_ref()
             .and_then(|composer| composer.id.as_ref())
             .map(|id| id.id.clone());
         Ok(origin::Responsible {
             facility,
+            authors,
             composer,
             device_id,
         })
@@ -448,8 +459,9 @@ impl Face {
         Ok((control, mapped))
     }
 
-    /// Claims the profiles in `bundle`, links each resource to its subject, and
-    /// returns who is responsible for the message's compositions.
+    /// Claims the profiles in the Bundle of the `checked` message `parsed`, links
+    /// each resource to its subject, and returns who is responsible for the
+    /// message's compositions.
     ///
     /// The profiles are the source's own. A source that names none goes to the
     /// shipped HL7 v2 sets this bridge runs, so a site's mapping takes the place
@@ -458,17 +470,18 @@ impl Face {
     ///
     /// # Errors
     ///
-    /// Returns [`Settled::Lost`] for a result whose value the run lost, `lost`
-    /// naming each, and the refusal of [`Face::responsible`].
+    /// Returns [`Settled::Lost`] for a result whose value the run lost, and
+    /// the refusal of `Face::responsible`.
     pub(super) fn edited(
         &self,
-        (bundle, lost): (&mut Value, Vec<Location>),
-        message: &Message,
+        checked: &mut Checked,
+        parsed: &Parsed,
         mllp: &Mllp,
     ) -> Result<origin::Responsible, Settled> {
-        if !lost.is_empty() {
-            return Err(Settled::Lost(lost));
+        if !checked.lost.is_empty() {
+            return Err(Settled::Lost(std::mem::take(&mut checked.lost)));
         }
+        let bundle = &mut checked.bundle;
         if mllp.profiles.is_empty() {
             let shipped = messages::profiles(&self.facade.programs());
             edit::claim_profiles(bundle, &shipped);
@@ -476,7 +489,7 @@ impl Face {
             edit::claim_profiles(bundle, &mllp.profiles);
         }
         edit::link_subjects(bundle);
-        Self::responsible(message, mllp)
+        Self::responsible(parsed, checked, mllp)
     }
 
     /// Runs one parsed message through the guide and the ingest service.
@@ -620,15 +633,22 @@ impl Face {
     ) -> Result<(Ready, Option<stored::Due>), Settled> {
         let mllp = routed.mllp();
         let message = inbound.parsed().message();
+        let mut checked = checked(inbound, mapped, mllp, tally)?;
+        let (key, event) = self
+            .admitted(
+                message,
+                (&checked.message_type, &control),
+                &checked.bundle,
+                (routed, run),
+            )
+            .await?;
+        let responsible = self.edited(&mut checked, inbound.parsed(), mllp)?;
+        tally.another_observer = responsible.authors.another;
         let Checked {
             message_type,
             mut bundle,
-            lost,
-        } = checked(inbound, mapped, mllp, tally)?;
-        let (key, event) = self
-            .admitted(message, (&message_type, &control), &bundle, (routed, run))
-            .await?;
-        let responsible = self.edited((&mut bundle, lost), message, mllp)?;
+            ..
+        } = checked;
         let visit = self
             .visit(client, message, routed, &mut bundle)
             .await
@@ -790,6 +810,9 @@ pub(super) struct Checked {
     pub(super) message_type: MessageType,
     /// The message Bundle.
     pub(super) bundle: Value,
+    /// Where the first value of each entry the maps wrote came from, in entry
+    /// order.
+    pub(super) origins: Vec<Option<Location>>,
     /// Where each result is whose value the run lost.
     pub(super) lost: Vec<Location>,
 }
@@ -800,9 +823,9 @@ pub(super) struct Checked {
 /// # Errors
 ///
 /// Returns [`Settled::Unregistered`] for a PID-3 assigning authority the
-/// identifier registry left unsettled, [`Settled::Time`] for a time whose
-/// zone neither the message nor its source names and for a result from after
-/// its own message,
+/// identifier registry left unsettled, [`Settled::Time`] for the time of a
+/// result that is none, for one whose zone neither the message nor its source
+/// names and for a result from after its own message,
 /// [`Settled::PatientNumber`]
 /// for a patient number the source does not take, and [`Settled::Unkeyed`]
 /// for a message whose type cannot be read.
@@ -817,6 +840,9 @@ pub(super) fn checked(
     if !unsettled.is_empty() {
         return Err(Settled::Unregistered(unsettled));
     }
+    if let Some(at) = times::unreadable(inbound.parsed().message()) {
+        return Err(Settled::Time(times::Fault::Unreadable(at)));
+    }
     if let Some(at) = times::without_zone(mapped.outcomes()) {
         return Err(Settled::Time(times::Fault::NoZone(at)));
     }
@@ -827,6 +853,7 @@ pub(super) fn checked(
     }
     let message_type = message_type_of(inbound).ok_or(Settled::Unkeyed)?;
     let lost = lost(mapped.outcomes());
+    let origins = mapped.origins().to_vec();
     let mut bundle = mapped.into_bundle();
     let message = inbound.parsed().message();
     number::identify(&mut bundle, message, mllp.patient_number_system.as_deref())
@@ -841,6 +868,7 @@ pub(super) fn checked(
     Ok(Checked {
         message_type,
         bundle,
+        origins,
         lost,
     })
 }
@@ -901,6 +929,10 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
     if tally.untimed && code == Code::Accept {
         let at = Location::segment("OBR", 1).with_field(7);
         errors.push(answer::left_aside(at, answer::UNTIMED));
+    }
+    if let Some(sequence) = tally.another_observer.filter(|_| code == Code::Accept) {
+        let at = Location::segment("OBX", sequence).with_field(16);
+        errors.push(answer::left_aside(at, answer::ANOTHER_OBSERVER));
     }
     let left_out = tally.left_out.as_deref();
     if let Some(why) = left_out.filter(|_| code == Code::Accept) {

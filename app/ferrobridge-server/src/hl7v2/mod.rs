@@ -28,6 +28,7 @@
 //! acknowledgment code, nothing of its content.
 
 pub mod answer;
+pub mod author;
 pub mod authorities;
 mod collection;
 pub mod control;
