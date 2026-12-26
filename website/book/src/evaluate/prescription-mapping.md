@@ -65,10 +65,16 @@ The order holds the route and the maximum dose for all its dosages:
 
 - A prescription whose dosages have different routes, or a route on one of them
   only, is refused. Send one prescription per route.
-- A maximum dose on one dosage is stored for the order, and comes back on each
-  of its dosages. Two different ones are refused.
+- A prescription whose dosages have different maximum doses, or a maximum on one
+  of them only, is refused: the order would give it to all of them. For a fixed
+  dose with an extra one when needed, send one prescription for each.
 - An order with several routes or maximum doses goes out with none of them
   picked. The text of the dosage names them all.
+
+A record may number the dosages (`CLUSTER.dosage.v2` `at0164`) or the
+directions around them (`CLUSTER.therapeutic_direction.v1` `at0057`). Either goes
+out as `Dosage.sequence`. Where a dosage has both, `sequence` is its own number
+and the text names both.
 
 Every `MedicationRequest` the mapping serves carries the status `unknown`.
 The order keeps its status in the CKM order summary cluster, which the

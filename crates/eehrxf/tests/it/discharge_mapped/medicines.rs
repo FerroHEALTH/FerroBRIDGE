@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The medicines of a discharge report: what a received one says that turns
-//! the order around, and the directions both ways.
+//! the order around, and the directions both ways; and a diagnosis that was
+//! refuted.
 
 #![expect(
     clippy::disallowed_types,
@@ -28,13 +29,23 @@ fn changed(
     identifier: &str,
     change: impl Fn(&mut Value),
 ) -> Result<(String, usize), Box<dyn Error>> {
+    changed_of("MedicationRequest", identifier, change)
+}
+
+/// The document of the full report with `change` made to its resource of the
+/// type `kind`, and the place of that resource in the Bundle.
+fn changed_of(
+    kind: &str,
+    identifier: &str,
+    change: impl Fn(&mut Value),
+) -> Result<(String, usize), Box<dyn Error>> {
     let mut document: Value =
         serde_json::from_str(&sent(&mapping()?, &full_report(), identifier)?)?;
     let entries = document["entry"].as_array_mut().ok_or("the entries")?;
     let at = entries
         .iter()
-        .position(|entry| entry["resource"]["resourceType"] == "MedicationRequest")
-        .ok_or("the order")?;
+        .position(|entry| entry["resource"]["resourceType"] == kind)
+        .ok_or("the resource")?;
     change(&mut entries.get_mut(at).ok_or("the order")?["resource"]);
     Ok((document.to_string(), at))
 }
@@ -64,6 +75,8 @@ fn held(composition: &Value, node: &str) -> Option<String> {
 fn a_medicine_not_to_be_given_is_left_out_and_named() -> Result<(), Box<dyn Error>> {
     let (text, at) = changed("urn:uuid:5b0c3f7e-0000-4000-8000-00000000d201", |order| {
         order["doNotPerform"] = json!(true);
+        order["medicationCodeableConcept"] = json!({"text": "Synthetic penicillin"});
+        order["reasonCode"] = json!([{"text": "A synthetic allergy"}]);
     })?;
     let received = received(&text)?;
     let composition: Value = serde_json::from_str(received.composition())?;
@@ -82,6 +95,96 @@ fn a_medicine_not_to_be_given_is_left_out_and_named() -> Result<(), Box<dyn Erro
             "{place} (left out whole for its MedicationRequest.doNotPerform)"
         )),
         "{comment}"
+    );
+    assert!(
+        comment.contains(
+            "Not in the list: Synthetic penicillin, not to be given, reason: A synthetic allergy"
+        ),
+        "{comment}"
+    );
+    let outcome = format!("{:?} {:?}", received.outcome(), received.not_carried());
+    assert!(
+        !outcome.contains("penicillin"),
+        "a value is told: {outcome}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_refuted_diagnosis_is_left_out_and_named() -> Result<(), Box<dyn Error>> {
+    let (text, at) = changed_of(
+        "Condition",
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d207",
+        |condition| {
+            condition["code"] = json!({"text": "Synthetic asthma"});
+            condition["verificationStatus"] = json!({"coding": [{
+                "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+                "code": "refuted"
+            }]});
+        },
+    )?;
+    let received = received(&text)?;
+    let composition: Value = serde_json::from_str(received.composition())?;
+    let content = composition["content"].to_string();
+    assert!(!content.contains("Synthetic asthma"), "{content}");
+    assert!(content.contains("medication_order"), "{content}");
+    let place = format!("Bundle.entry[{at}]");
+    assert!(received.not_carried().contains(&place));
+    let comment = composition["context"]["other_context"].to_string();
+    assert!(
+        comment.contains("Not in the list: Synthetic asthma, refuted"),
+        "{comment}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_dosage_with_a_modifier_extension_leaves_its_medicine_out() -> Result<(), Box<dyn Error>> {
+    let (text, at) = changed("urn:uuid:5b0c3f7e-0000-4000-8000-00000000d208", |order| {
+        order["dosageInstruction"] = json!([{
+            "text": "One tablet",
+            "modifierExtension": [{"url": "https://example.org/unless", "valueString": "x"}]
+        }]);
+    })?;
+    let received = received(&text)?;
+    let composition: Value = serde_json::from_str(received.composition())?;
+    let content = composition["content"].to_string();
+    assert!(!content.contains("medication_order"), "{content}");
+    let place = format!("Bundle.entry[{at}]");
+    assert!(received.not_carried().contains(&place));
+    Ok(())
+}
+
+/// One medicine whose steps the record holds in words alone keeps none of the
+/// report out of it.
+#[test]
+fn steps_by_two_routes_from_two_days_are_stored_in_words() -> Result<(), Box<dyn Error>> {
+    let step = |number: u32, text: &str, route: &str, start: &str| {
+        json!({
+            "sequence": number,
+            "text": text,
+            "route": {"text": route},
+            "timing": {"repeat": {"boundsPeriod": {"start": start}}}
+        })
+    };
+    let (text, _) = changed("urn:uuid:5b0c3f7e-0000-4000-8000-00000000d209", |order| {
+        order["dosageInstruction"] = json!([
+            step(1, "1 g", "intravenous", "2026-10-20"),
+            step(2, "500 mg", "oral", "2026-10-23")
+        ]);
+    })?;
+    let composition: Value = serde_json::from_str(received(&text)?.composition())?;
+    assert_eq!(
+        held(&composition["content"], "at0009").as_deref(),
+        Some(
+            "step 1: 1 g; from 2026-10-20, route: intravenous\n\
+             step 2: 500 mg; from 2026-10-23, route: oral"
+        )
+    );
+    assert_eq!(
+        held(&composition["content"], "at0091"),
+        None,
+        "no route is picked"
     );
     Ok(())
 }
@@ -125,6 +228,32 @@ fn a_dosage_with_no_text_is_stored_in_words() -> Result<(), Box<dyn Error>> {
     assert_eq!(
         held(&composition["content"], "at0009").as_deref(),
         Some("500 mg; 4 times per 1 d; when needed")
+    );
+    Ok(())
+}
+
+#[test]
+fn a_dosage_whose_text_says_less_keeps_its_structure_in_words() -> Result<(), Box<dyn Error>> {
+    let (text, _) = changed("urn:uuid:5b0c3f7e-0000-4000-8000-00000000d210", |order| {
+        order["dosageInstruction"] = json!([{
+            "text": "Use as agreed",
+            "timing": {"repeat": {"frequency": 1, "period": 1, "periodUnit": "wk"}},
+            "doseAndRate": [{"doseQuantity": {"value": 15, "unit": "mg"}}]
+        }]);
+    })?;
+    let received = received(&text)?;
+    let composition: Value = serde_json::from_str(received.composition())?;
+    assert_eq!(
+        held(&composition["content"], "at0009").as_deref(),
+        Some("Use as agreed; 15 mg; once a week")
+    );
+    assert!(
+        !received
+            .not_carried()
+            .iter()
+            .any(|path| path.starts_with("MedicationRequest.dosageInstruction")),
+        "{:?}",
+        received.not_carried()
     );
     Ok(())
 }

@@ -150,8 +150,9 @@ mappings:
           followedBy:
             mappings:
               # The order holds its routes and maximum doses for all its dosages, so several of them
-              # are named in the text and none is given to a dosage (no specification defines the
-              # function: our own design).
+              # are named in the text and none is given to a dosage. It only reads: going in, the words
+              # of the dosages and their one route are written together above (no specification defines
+              # the function: our own design).
               - name: "orderDirections"
                 with:
                   fhir: "$fhirRoot"

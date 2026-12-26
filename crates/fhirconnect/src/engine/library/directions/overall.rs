@@ -9,7 +9,8 @@
 //! (`at0051`). None of them names the dosage it belongs to, so several routes
 //! or maximum doses are named in the text of the dosage and none is picked.
 //! Going in, a dosage that sends its structure and no text is said in words
-//! ([`in_words`]). No specification defines either: our own design.
+//! ([`in_words`]), and one that sends both keeps the structure after its text.
+//! No specification defines either: our own design.
 
 use fhir_types::codec::Value;
 use fhir_types::r4::dosage::Dosage;
@@ -30,7 +31,7 @@ use crate::engine::library::directions::limits::quantity;
 use crate::engine::library::directions::routes_out;
 use crate::engine::library::directions::words;
 use crate::engine::library::encode;
-use crate::engine::library::refused;
+use crate::engine::traverse::functions::Datum;
 use crate::engine::traverse::functions::MappingCodeError;
 use crate::engine::traverse::functions::Ports;
 
@@ -51,24 +52,6 @@ pub const PORTS: &[&str] = &[NARRATIVE, ORDER_ROUTES, ORDER_LIMITS];
 
 /// The ports the function reads one value per instance at.
 pub const REPEATING_PORTS: &[&str] = &[ORDER_ROUTES, ORDER_LIMITS];
-
-/// The members of the `Dosage` the function stores.
-pub const READS: &[&str] = &["route"];
-
-/// Writes the route of a `Dosage`; its words are written with those of the
-/// other dosages.
-///
-/// # Errors
-///
-/// Returns [`MappingCodeError`] when the element is no `Dosage` or its route
-/// holds what the cell refuses.
-pub fn to_openehr(element: &Value) -> Result<Ports, MappingCodeError> {
-    let dosage: Dosage = decode(ORDER_DIRECTIONS, "Dosage", element)?;
-    Ok(match dosage.route {
-        Some(ref route) => Ports::new().with(ORDER_ROUTES, datum("DV_TEXT", &concept_in(route)?)),
-        None => Ports::new(),
-    })
-}
 
 /// Reads the narrative, the route and the maximum dose of an order as one
 /// `Dosage`.
@@ -94,44 +77,43 @@ pub fn to_fhir(ports: &Ports) -> Result<Option<Value>, MappingCodeError> {
     encode(ORDER_DIRECTIONS, &dosage).map(Some)
 }
 
-/// Says all that `element`, a `Dosage` with no text, states beside its route,
+/// Says all that `element`, a `Dosage`, states beside its route: its text, and
+/// after it what of its structure the text does not say in the same words.
 /// `None` when it states nothing.
+///
+/// A modifier extension is not said. R4 lets nobody ignore one, so whoever
+/// stores the words asks for it ([`crate::engine::kept`]).
 ///
 /// # Errors
 ///
-/// Returns [`MappingCodeError`] when the element is no `Dosage`, and when a
-/// modifier extension changes how the medicine is to be taken.
+/// Returns [`MappingCodeError`] when the element is no `Dosage`.
 pub(in crate::engine::library) fn in_words(
     code: &str,
     element: &Value,
 ) -> Result<Option<String>, MappingCodeError> {
     let dosage: Dosage = decode(code, "Dosage", element)?;
-    let modified = !dosage.modifier_extension.is_empty()
-        || dosage
-            .timing
-            .as_ref()
-            .is_some_and(|timing| !timing.modifier_extension.is_empty());
-    if modified {
-        return Err(refused(
-            code,
-            "a modifier extension changes how the medicine is to be taken, and the record has no \
-             place for it",
-        ));
-    }
     let mut said: Vec<String> = Vec::new();
     for one in &dosage.dose_and_rate {
-        match one.dose {
-            Some(DosageDoseAndRateDose::Quantity(ref dose)) => said.push(quantity(dose)),
-            Some(DosageDoseAndRateDose::Range(ref dose)) => said.extend(range(dose)),
-            None => {}
-        }
+        // R4 `type`: "the kind of dose or rate specified, for example, ordered or calculated".
+        let kind = one
+            .r#type
+            .as_ref()
+            .map(words::concept)
+            .filter(|kind| !kind.is_empty())
+            .map_or_default(|kind| format!(" ({kind})"));
+        let dose = match one.dose {
+            Some(DosageDoseAndRateDose::Quantity(ref dose)) => Some(quantity(dose)),
+            Some(DosageDoseAndRateDose::Range(ref dose)) => range(dose),
+            None => None,
+        };
+        said.extend(dose.map(|dose| format!("{dose}{kind}")));
         let rate = match one.rate {
             Some(DosageDoseAndRateRate::Quantity(ref rate)) => Some(quantity(rate)),
             Some(DosageDoseAndRateRate::Range(ref rate)) => range(rate),
             Some(DosageDoseAndRateRate::Ratio(ref rate)) => Some(ratio(rate)),
             None => None,
         };
-        said.extend(rate.map(|rate| format!("rate: {rate}")));
+        said.extend(rate.map(|rate| format!("rate: {rate}{kind}")));
     }
     said.extend(timing(&dosage));
     match dosage.as_needed {
@@ -148,7 +130,37 @@ pub(in crate::engine::library) fn in_words(
     }
     limits::others(&dosage, &mut said);
     words::instructions(&dosage, &mut said);
-    Ok(words::beside(None, said))
+    let text = dosage.text.and_then(|text| text.value);
+    Ok(words::beside(text, said))
+}
+
+/// The route of a dosage.
+pub(in crate::engine::library) struct Route {
+    /// The value of the order's route, `None` when its cell has no place for
+    /// what the route holds.
+    pub(in crate::engine::library) held: Option<Datum>,
+    /// What it says.
+    pub(in crate::engine::library) words: String,
+}
+
+/// Reads the route of `element`, a `Dosage`.
+///
+/// # Errors
+///
+/// Returns [`MappingCodeError`] when the element is no `Dosage`.
+pub(in crate::engine::library) fn route(
+    code: &str,
+    element: &Value,
+) -> Result<Option<Route>, MappingCodeError> {
+    let dosage: Dosage = decode(code, "Dosage", element)?;
+    Ok(dosage.route.map(|route| Route {
+        // NOTE: no specification governs this: our own design, a route the cell refuses is said in
+        // words, so one route never keeps a whole document out of the record.
+        held: concept_in(&route).ok().map(|text| datum("DV_TEXT", &text)),
+        words: Some(words::concept(&route))
+            .filter(|said| !said.is_empty())
+            .unwrap_or_else(|| String::from("not stated")),
+    }))
 }
 
 /// Says when the medicine of `dosage` is taken and for how long.
@@ -248,6 +260,20 @@ mod tests {
         assert_eq!(
             said.as_deref(),
             Some("500 mg; 4 times per 1 d; when needed; at most 2 g per 1 d")
+        );
+    }
+
+    #[test]
+    fn a_text_that_says_less_than_the_structure_has_it_beside() {
+        let said = words(
+            r#"{"text":"Use as agreed",
+                "timing":{"repeat":{"frequency":1,"period":1,"periodUnit":"wk"}},
+                "doseAndRate":[{"type":{"text":"calculated"},
+                                "doseQuantity":{"value":15,"unit":"mg"}}]}"#,
+        );
+        assert_eq!(
+            said.as_deref(),
+            Some("Use as agreed; 15 mg (calculated); once a week")
         );
     }
 

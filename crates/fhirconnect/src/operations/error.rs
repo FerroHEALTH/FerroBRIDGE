@@ -12,7 +12,7 @@ use fhir_types::operation::ParametersError;
 use fhir_types::r4::operation_outcome::OperationOutcome;
 use openehr_mapping_core::template::PathError;
 
-use crate::engine::kept::medicine::Turned;
+use crate::engine::kept::turned::Turned;
 use crate::engine::seam::ReferenceError;
 use crate::engine::traverse::defaults::UncodedLanguage;
 use crate::engine::traverse::error::EngineError;
@@ -114,11 +114,12 @@ pub enum OperationError {
         /// The context mapping the program compiled from.
         context: String,
     },
-    /// The composition would hold a medicine under the opposite meaning, such as
-    /// an order to give one that is not to be given.
+    /// The composition would hold a resource under the opposite meaning, such as
+    /// an order to give a medicine that is not to be given, or a diagnosis that
+    /// was refuted.
     #[error(
-        "the composition has no place for {}, and without it would say the opposite of the \
-         medicine, so nothing is stored",
+        "the composition has no place for {}, and without it would say the opposite of what \
+         was sent, so nothing is stored",
         turned.iter().map(|one| format!("`{}`", one.path())).collect::<Vec<_>>().join(", ")
     )]
     Turned {

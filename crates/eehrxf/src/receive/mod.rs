@@ -41,7 +41,7 @@ pub mod conform;
 pub mod displays;
 mod entries;
 #[cfg(feature = "openehr")]
-mod medicine;
+mod left_out;
 #[cfg(feature = "openehr")]
 pub mod openehr;
 pub mod reference;

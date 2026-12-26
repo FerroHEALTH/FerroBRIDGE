@@ -1,0 +1,308 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! A received document with a resource the composition would hold under the
+//! opposite meaning (feature `openehr`).
+//!
+//! `$toopenehr` refuses such a resource
+//! ([`fhirconnect::engine::kept::turned`]). A document holds many resources,
+//! and one cancelled prescription or refuted diagnosis must not keep the
+//! others out of the record, so its entry is left out and the original content
+//! keeps it. The outcome names its place and its element, and never a value.
+//! The comment of the composition, where the template has one, names what was
+//! left out to the clinician who reads the record (`LeftOut::told`). The
+//! document is refused when it is the resource the composition is made of, or
+//! one no single entry holds. No specification governs either rule: our own
+//! design.
+
+use std::collections::BTreeMap;
+
+use fhir_types::codec::Object;
+use fhir_types::codec::Value;
+use fhir_types::r4::bundle::Bundle;
+use fhir_types::r4::composition::CompositionSection;
+use fhir_types::r4::operation_outcome::OperationOutcomeIssue;
+use fhir_types::r4::primitives;
+use fhir_types::r4::reference::Reference;
+use fhir_types::r4::resource::Resource;
+use fhirconnect::operations::error::OperationError;
+use fhirconnect::operations::issues::WARNING;
+use fhirconnect::operations::issues::issue;
+
+use crate::receive::reference::Entry;
+use crate::receive::reference::Target;
+use crate::receive::reference::resolve_in;
+
+/// The `IssueType` code of an element the composition does not carry
+/// (<https://hl7.org/fhir/R4/valueset-issue-type.html>).
+const INCOMPLETE: &str = "incomplete";
+
+/// An entry of a received Bundle that was left out of the composition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct LeftOut {
+    /// Its place in the Bundle as it was received.
+    place: usize,
+    /// Each element it was left out for, its path starting at the type of the
+    /// resource.
+    elements: Vec<String>,
+}
+
+impl LeftOut {
+    /// Returns the FHIRPath of its place, `Bundle.entry[7]`.
+    pub(super) fn at(&self) -> String {
+        format!("Bundle.entry[{}]", self.place)
+    }
+
+    /// Returns the issue that names it, the element and never its value.
+    ///
+    /// `commented` says whether the composition has a comment that names it to
+    /// the reader of the record; the sender is told when it has none.
+    pub(super) fn issue(&self, commented: bool) -> OperationOutcomeIssue {
+        let seen = if commented {
+            "the comment of the composition names it to the reader"
+        } else {
+            "the reader of the record is not told, since its template has no comment"
+        };
+        let mut declared = issue(
+            WARNING,
+            INCOMPLETE,
+            &format!(
+                "the resource is left out of the composition, which has no place for its {} and \
+                 would say the opposite without it; the composition's original content keeps it, \
+                 and {seen}",
+                self.elements
+                    .iter()
+                    .map(|element| format!("`{element}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        );
+        declared.expression = vec![primitives::String::from(self.at())];
+        declared
+    }
+
+    /// Returns what the comment of the composition tells its reader:
+    /// `Bundle.entry[7] (left out whole for its MedicationRequest.doNotPerform)`.
+    pub(super) fn words(&self) -> String {
+        format!(
+            "{} (left out whole for its {})",
+            self.at(),
+            self.elements.join(", ")
+        )
+    }
+
+    /// Returns what a clinician reads of it, `entries` the ones of the document
+    /// as it was received: `Not in the list: Methotrexate, status stopped,
+    /// reason: Rash`.
+    ///
+    /// It holds clinical values, so it belongs in the record alone.
+    pub(super) fn told(&self, entries: &[Entry<'_>]) -> String {
+        let Some(resource) = entries.get(self.place).and_then(|entry| entry.resource) else {
+            return format!("Not in the list: {}", self.words());
+        };
+        let name = name(resource, entries, self.place)
+            .unwrap_or_else(|| String::from("an entry the sender gave no name"));
+        let mut said = vec![format!("Not in the list: {name}")];
+        for element in &self.elements {
+            let state = state(element, resource);
+            if !said.contains(&state) {
+                said.push(state);
+            }
+        }
+        let forbidden = resource.get("doNotPerform") == Some(&Value::Bool(true));
+        let reasons: Vec<String> = [("statusReason", true), ("reasonCode", forbidden)]
+            .into_iter()
+            .filter(|&(_, counts)| counts)
+            .filter_map(|(member, _)| resource.get(member))
+            .flat_map(|held| held.as_array().unwrap_or(core::slice::from_ref(held)))
+            .filter_map(concept)
+            .collect();
+        if !reasons.is_empty() {
+            said.push(format!("reason: {}", reasons.join(", ")));
+        }
+        said.join(", ")
+    }
+}
+
+/// A received Bundle and what was left out of it.
+#[derive(Debug)]
+pub(super) struct Standing {
+    /// The entries that are left.
+    bundle: Bundle,
+    /// The place each of them was received at.
+    places: Vec<usize>,
+    /// The entries that were left out, by their place.
+    left_out: BTreeMap<usize, LeftOut>,
+}
+
+impl Standing {
+    /// Returns the whole of `bundle`.
+    pub(super) fn new(bundle: &Bundle) -> Self {
+        Self {
+            places: (0..bundle.entry.len()).collect(),
+            bundle: bundle.clone(),
+            left_out: BTreeMap::new(),
+        }
+    }
+
+    /// Returns the entries that are left.
+    pub(super) const fn bundle(&self) -> &Bundle {
+        &self.bundle
+    }
+
+    /// Returns each entry that was left out, in the order they were received.
+    pub(super) fn into_left_out(self) -> Vec<LeftOut> {
+        self.left_out.into_values().collect()
+    }
+
+    /// Leaves out each entry `refused` names, so the rest can be run again.
+    ///
+    /// # Errors
+    ///
+    /// Returns `refused` when it is about anything else, about the resource the
+    /// composition is made of, or about one that is in no entry of its own.
+    pub(super) fn leave_out(&mut self, refused: OperationError) -> Result<(), OperationError> {
+        let OperationError::Turned { ref turned } = refused else {
+            return Err(refused);
+        };
+        // The run counts the entries that hold a resource.
+        let holding: Vec<usize> = (0..self.bundle.entry.len())
+            .filter(|&at| {
+                self.bundle
+                    .entry
+                    .get(at)
+                    .is_some_and(|entry| entry.resource.is_some())
+            })
+            .collect();
+        let mut found: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+        for one in turned {
+            let Some(&at) = one.entry().and_then(|place| holding.get(place)) else {
+                return Err(refused);
+            };
+            found.entry(at).or_default().push(one.path().to_owned());
+        }
+        if found.is_empty() {
+            return Err(refused);
+        }
+        for (at, elements) in found.into_iter().rev() {
+            self.unlist(at);
+            self.bundle.entry.remove(at);
+            let place = self.places.remove(at);
+            self.left_out.insert(place, LeftOut { place, elements });
+        }
+        Ok(())
+    }
+
+    /// Takes the entry at `at` out of the sections that list it.
+    ///
+    /// Any other reference to it stays, so a resource that needs it is not
+    /// stored as if it had never named it.
+    fn unlist(&mut self, at: usize) {
+        let Some(url) = self
+            .bundle
+            .entry
+            .get(at)
+            .and_then(|entry| entry.full_url.as_ref())
+            .and_then(|url| url.value.clone())
+        else {
+            return;
+        };
+        for entry in &mut self.bundle.entry {
+            if let Some(Resource::Composition(composition)) = entry.resource.as_mut() {
+                for section in &mut composition.section {
+                    unlisted(section, &url);
+                }
+            }
+        }
+    }
+}
+
+/// Returns the name of what `resource`, the one of the entry at `holder`, is
+/// about: a medicine, a vaccine, a diagnosis or a request.
+fn name(resource: &Object, entries: &[Entry<'_>], holder: usize) -> Option<String> {
+    let own = ["medicationCodeableConcept", "vaccineCode", "code"]
+        .into_iter()
+        .find_map(|member| concept(resource.get(member)?));
+    own.or_else(|| {
+        let reference = resource.get("medicationReference")?;
+        // NOTE: a reference that resolves to no entry is no error here: its own label is the name.
+        let target = resolve_in(entries, holder, reference.as_object()?).ok();
+        let medicine = match target {
+            Some(Target::Entry(at)) => entries.get(at)?.resource?.get("code"),
+            Some(Target::Contained { ref id, .. }) => resource
+                .get("contained")
+                .and_then(Value::as_array)?
+                .iter()
+                .find(|held| held.get("id").and_then(Value::as_str) == Some(id))?
+                .get("code"),
+            None => None,
+        };
+        medicine.and_then(concept).or_else(|| {
+            let label = reference.get("display")?.as_str()?;
+            Some(label.to_owned())
+        })
+    })
+}
+
+/// Returns what the element at `path` of `resource` says of it: `status
+/// stopped`, `not to be given`, `refuted`.
+fn state(path: &str, resource: &Object) -> String {
+    let member = path.split_once('.').map_or(path, |(_, member)| member);
+    let value = resource.get(member);
+    match (member, value) {
+        ("doNotPerform", Some(_)) => {
+            let medicine = path.starts_with("Medication");
+            String::from(if medicine {
+                "not to be given"
+            } else {
+                "not to be done"
+            })
+        }
+        ("doNotPerform", None) => {
+            String::from("the sender says in an extension whether it is to be given")
+        }
+        ("status" | "intent", Some(code)) => {
+            format!("{member} {}", code.as_str().unwrap_or_default())
+        }
+        (_, Some(held)) => concept(held).unwrap_or_else(|| format!("{member} not stated")),
+        (_, None) => String::from("with an extension that changes its meaning"),
+    }
+}
+
+/// Returns the text of a `CodeableConcept`, or else the display or the code of
+/// each of its codings, `None` when it holds none.
+fn concept(held: &Value) -> Option<String> {
+    if let Some(text) = held.get("text").and_then(Value::as_str) {
+        return Some(text.to_owned());
+    }
+    let codings: Vec<&str> = held
+        .get("coding")
+        .and_then(Value::as_array)?
+        .iter()
+        .filter_map(|coding| {
+            coding
+                .get("display")
+                .or_else(|| coding.get("code"))?
+                .as_str()
+        })
+        .collect();
+    (!codings.is_empty()).then(|| codings.join(", "))
+}
+
+/// Takes the references to the entry `url` out of `section` and the sections in
+/// it.
+fn unlisted(section: &mut CompositionSection, url: &str) {
+    section.entry.retain(|entry| !names(entry, url));
+    for inner in &mut section.section {
+        unlisted(inner, url);
+    }
+}
+
+/// Whether `reference` names the entry `url`, whole or by its type and id.
+fn names(reference: &Reference, url: &str) -> bool {
+    reference
+        .reference
+        .as_ref()
+        .and_then(|literal| literal.value.as_deref())
+        .is_some_and(|literal| url == literal || url.ends_with(&format!("/{literal}")))
+}

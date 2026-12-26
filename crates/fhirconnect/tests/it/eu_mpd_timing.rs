@@ -314,7 +314,7 @@ fn a_rhythm_with_a_part_that_has_no_place_is_whole_in_words() -> Result<(), Box<
         ),
         (
             json!({ "frequency": 1, "period": 1, "periodUnit": "d", "when": ["HS"] }),
-            "once per 1 d; before going to sleep",
+            "once a day; before going to sleep",
         ),
         (
             json!({ "when": ["ACM"], "offset": 30, "dayOfWeek": ["mon"] }),
@@ -324,21 +324,21 @@ fn a_rhythm_with_a_part_that_has_no_place_is_whole_in_words() -> Result<(), Box<
             json!({
                 "frequency": 1, "period": 1, "periodUnit": "d", "count": 3, "countMax": 5
             }),
-            "once per 1 d; 3 to 5 times in all",
+            "once a day; 3 to 5 times in all",
         ),
         (
             json!({
                 "boundsRange": { "low": quantity(5, "d"), "high": quantity(7, "d") },
                 "frequency": 1, "period": 1, "periodUnit": "d"
             }),
-            "once per 1 d; for 5 d to 7 d",
+            "once a day; for 5 d to 7 d",
         ),
         (
             json!({
                 "boundsDuration": { "comparator": "<", "value": 7, "unit": "d" },
                 "frequency": 1, "period": 1, "periodUnit": "d"
             }),
-            "once per 1 d; for < 7 d",
+            "once a day; for < 7 d",
         ),
     ] {
         let held = way.one(&dosed(json!({ "timing": { "repeat": repeat } }))?)?;
@@ -456,11 +456,11 @@ fn a_node_a_timing_has_no_place_for_is_said_with_the_whole_rhythm() -> Result<()
         json!({ "_type": "DV_TEXT", "value": "Not on public holidays" }),
     );
     for (node, words) in [
-        (cycle, "once per 1 d; On / off cycle (On: 1 wk, Off: 2 wk)"),
-        (month, "once per 1 d; Specific day of month: 1"),
-        (date, "once per 1 d; Specific date: 2026-03-02"),
-        (days, "once per 1 d; Days per time period: 3 1/wk"),
-        (described, "Not on public holidays; once per 1 d"),
+        (cycle, "once a day; On / off cycle (On: 1 wk, Off: 2 wk)"),
+        (month, "once a day; Specific day of month: 1"),
+        (date, "once a day; Specific date: 2026-03-02"),
+        (days, "once a day; Days per time period: 3 1/wk"),
+        (described, "Not on public holidays; once a day"),
     ] {
         let mut record = way.stored(prescription(json!([dosed(daily.clone())?]))?)?;
         add(
@@ -548,6 +548,22 @@ fn two_maximum_doses_on_one_order_are_both_told() -> Result<(), Box<dyn Error>> 
     Ok(())
 }
 
+/// The code says the unit, and its label is for a reader.
+#[test]
+fn a_maximum_whose_period_is_labelled_in_a_word_is_kept() -> Result<(), Box<dyn Error>> {
+    let mut period = quantity(1, "d");
+    period["unit"] = json!("day");
+    let held = Way::new()?.one(&dosed(json!({
+        "maxDosePerPeriod": { "numerator": quantity(4, "g"), "denominator": period }
+    }))?)?;
+    assert_eq!(
+        json!({ "numerator": quantity(4, "g"), "denominator": quantity(1, "d") }),
+        held["maxDosePerPeriod"],
+        "{held}"
+    );
+    Ok(())
+}
+
 /// Each dosage of a prescription is stored, and comes back with what is its
 /// own.
 #[test]
@@ -612,6 +628,14 @@ fn dosages_that_differ_in_what_the_order_holds_are_refused() -> Result<(), Box<d
         (
             json!({ "maxDosePerPeriod": limit(2) }),
             json!({ "maxDosePerPeriod": limit(4) }),
+        ),
+        (
+            json!({}),
+            json!({ "asNeededBoolean": true, "maxDosePerPeriod": limit(4) }),
+        ),
+        (
+            json!({ "asNeededBoolean": true, "maxDosePerPeriod": limit(4) }),
+            json!({}),
         ),
     ] {
         let dosages = json!([dosed(first)?, dosed(second)?]);
@@ -816,6 +840,65 @@ fn directions_in_words_alone_are_the_text_of_the_dosage() -> Result<(), Box<dyn 
         json!([{ "text": NARRATIVE }]),
         read["dosageInstruction"],
         "{read}"
+    );
+    Ok(())
+}
+
+/// A record another application wrote may number its directions, and R4 reads
+/// doses without a sequence as taken together.
+#[test]
+fn the_steps_of_a_course_numbered_by_direction_keep_their_order() -> Result<(), Box<dyn Error>> {
+    let way = Way::new()?;
+    let count = |node: &str, name: &str, value: u32| {
+        element(
+            node,
+            name,
+            json!({ "_type": "DV_COUNT", "magnitude": value }),
+        )
+    };
+    let stored = way.stored(prescription(json!([dosed(json!({}))?]))?)?;
+    let mut record = stored.clone();
+    let items = record
+        .pointer_mut("/content/0/activities/0/description/items")
+        .and_then(Value::as_array_mut)
+        .ok_or("the order has items")?;
+    let one = items
+        .iter()
+        .position(|item| item["archetype_node_id"] == DIRECTION)
+        .map(|at| items.remove(at))
+        .ok_or("the direction")?;
+    for number in 1..=3 {
+        let mut direction = one.clone();
+        direction["items"]
+            .as_array_mut()
+            .ok_or("the direction has items")?
+            .insert(0, count("at0057", "Direction sequence", number));
+        items.push(direction);
+    }
+    let read = way.read(record)?;
+    let numbers: Vec<Option<u64>> = dosages_of(&read)
+        .iter()
+        .map(|dosage| dosage["sequence"].as_u64())
+        .collect();
+    assert_eq!(vec![Some(1), Some(2), Some(3)], numbers, "{read}");
+
+    let mut both = stored;
+    add(
+        &mut both,
+        &[DIRECTION],
+        count("at0057", "Direction sequence", 2),
+    )?;
+    add(
+        &mut both,
+        &[DIRECTION, DOSAGE],
+        count("at0164", "Dosage sequence", 1),
+    )?;
+    let read = way.read(both)?;
+    let held = &read["dosageInstruction"][0];
+    assert_eq!(json!(1), held["sequence"], "{held}");
+    assert_eq!(
+        "dosage 1 of direction 2 of the order", held["text"],
+        "{held}"
     );
     Ok(())
 }

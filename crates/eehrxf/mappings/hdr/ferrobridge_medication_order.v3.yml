@@ -103,18 +103,24 @@ mappings:
           followedBy:
             mappings:
               # The order holds its routes and maximum doses for all its dosages, so several of them
-              # are named in the text and none is given to a dosage (no specification defines the
-              # function: our own design).
+              # are named in the text and none is given to a dosage. It only reads: going in, the words
+              # of the dosages and their one route are written together above (no specification defines
+              # the function: our own design).
               - name: "orderDirections"
                 with:
                   fhir: "$fhirRoot"
                   openehr: "$openehrRoot"
                 mappingCode: "orderDirections"
 
+              # The order has one start, so the starts of several dosages stay in their words.
               - name: "start"
                 with:
                   fhir: "timing.repeat.bounds.as(Period).start"
                   openehr: "items[at0113]/items[at0012]"
+                fhirCondition:
+                  targetRoot: "$resource"
+                  targetAttribute: "dosageInstruction[1]"
+                  operator: "empty"
 
         # NOTE: R4 MedicationRequest.substitution: "If nothing is specified substitution may be done", so a
         # direction the record holds is never left out.

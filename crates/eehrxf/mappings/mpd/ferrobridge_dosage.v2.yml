@@ -20,6 +20,7 @@ spec:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/Dosage
 
 mappings:
+  # The place of the direction around the dosage is read by "directions" below.
   - name: "sequence"
     with:
       fhir: "$fhirRoot.sequence"
@@ -71,7 +72,7 @@ mappings:
             openehr: "$openehrRoot"
           mappingCode: "ratio_to_dosage"
 
-  # The text, the timing, when needed, the route, the maximum doses and the
+  # The text, the place of the direction, the timing, when needed, the route, the maximum doses and the
   # instructions, of which one changes what another means: the timing and the
   # text stand on the dosage, the repetition, the bounds and the count on the
   # therapeutic direction around it, the routes and the maximum doses on the

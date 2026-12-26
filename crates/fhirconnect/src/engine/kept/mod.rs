@@ -18,9 +18,9 @@
 //! which [`settled::settled`] tells. No specification governs it: our own
 //! design.
 
-pub mod medicine;
 pub mod settled;
 pub mod told;
+pub mod turned;
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;

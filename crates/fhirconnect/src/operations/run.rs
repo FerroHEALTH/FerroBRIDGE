@@ -26,8 +26,8 @@ use openehr_mapping_core::index::WebTemplateIndex;
 
 use crate::engine::context::CallContext;
 use crate::engine::identity;
-use crate::engine::kept::medicine;
 use crate::engine::kept::told;
+use crate::engine::kept::turned::turned;
 use crate::engine::origin::Origin;
 use crate::engine::origin::SourceItem;
 use crate::engine::outcome::Location;
@@ -335,7 +335,7 @@ fn refuse_duplicates(targets: &[String]) -> Result<(), OperationError> {
 /// Returns [`OperationError`] when the Bundle references more than one
 /// subject, when no single program answers it, when it carries no single
 /// resource of the mapped type, for any element the mapping cannot carry, and
-/// for a medicine the composition would hold under the opposite meaning.
+/// for a resource the composition would hold under the opposite meaning.
 pub fn to_openehr<T: Table + ?Sized>(
     programs: &ProgramSet,
     table: &T,
@@ -417,7 +417,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
     .map_err(|source| OperationError::Mapping {
         source: Box::new(source),
     })?;
-    let turned = medicine::turned(
+    let turned = turned(
         &document,
         &|literal| references.entry(literal),
         (outcome.arrived(), outcome.displaced()),

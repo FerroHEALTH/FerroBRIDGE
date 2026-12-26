@@ -37,6 +37,9 @@ use crate::engine::traverse::functions::Ports;
 /// Writes the maximum over a period in its place, and says in `beside` the
 /// maximum of one administration and of a lifetime.
 ///
+/// The order holds the maximum for all its dosages, so a dosage that names
+/// none states so: beside one that does, the run refuses them.
+///
 /// # Errors
 ///
 /// Returns [`MappingCodeError`] when the ratio names one side alone (R4
@@ -49,7 +52,7 @@ pub(super) fn to_openehr(
 ) -> Result<Ports, MappingCodeError> {
     others(dosage, beside);
     let Some(ref ratio) = dosage.max_dose_per_period else {
-        return Ok(ports);
+        return Ok(ports.with_none(LIMIT_AMOUNT).with_none(LIMIT_PERIOD));
     };
     let (Some(most), Some(over)) = (ratio.numerator.as_ref(), ratio.denominator.as_ref()) else {
         return Err(refused(
@@ -57,7 +60,12 @@ pub(super) fn to_openehr(
             "a maximum dose names both an amount and a period (R4 `rat-1`)",
         ));
     };
-    let (value, units) = ucum_amount(DIRECTIONS, over)?;
+    // The code says the unit, and its label may be a word: `1 day`, code `d`.
+    let over = Quantity {
+        unit: None,
+        ..over.clone()
+    };
+    let (value, units) = ucum_amount(DIRECTIONS, &over)?;
     let unit = TimeUnit::from_ucum(units).ok_or_else(|| {
         refused(
             DIRECTIONS,

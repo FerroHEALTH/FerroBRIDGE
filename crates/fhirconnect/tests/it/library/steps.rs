@@ -11,10 +11,12 @@ use fhirconnect::engine::traverse::functions::MappingFunctions;
 
 use super::element;
 use super::held;
-use super::refused_by;
 
 /// The function.
 const STEPS: &str = "dosageTexts";
+
+/// The routes of the order.
+const ROUTES: &str = "../items[at0091]";
 
 #[test]
 #[expect(
@@ -52,43 +54,61 @@ fn the_steps_stand_in_the_order_of_their_sequence() -> Result<(), Box<dyn Error>
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn steps_whose_order_the_text_cannot_say_are_refused() {
-    for (sent, why) in [
+fn steps_whose_order_lines_cannot_say_are_named() -> Result<(), Box<dyn Error>> {
+    for (sent, expected) in [
+        // Insulin at each meal: R4 has steps of one number "treated as concurrent".
         (
             serde_json::json!([
-                {"sequence": 1, "text": "20 mg"}, {"sequence": 1, "text": "500 mg"}
+                {"sequence": 1, "text": "6 units before breakfast"},
+                {"sequence": 1, "text": "8 units before dinner"},
+                {"sequence": 2, "text": "then 4 units"}
             ]),
-            "the same sequence number",
+            "step 1: 6 units before breakfast\n\
+             step 1, at the same time: 8 units before dinner\n\
+             step 2: then 4 units",
         ),
         (
-            serde_json::json!([{"sequence": 1, "text": "40 mg"}, {"text": "20 mg"}]),
-            "some have none",
+            serde_json::json!([{"text": "20 mg"}, {"sequence": 1, "text": "40 mg"}]),
+            "step 1: 40 mg\na step whose place is not stated: 20 mg",
         ),
         (
-            serde_json::json!([{"sequence": 1, "text": "40 mg"}, {"sequence": 2}]),
-            "says nothing",
-        ),
-        (
-            serde_json::json!([
-                {"sequence": 1, "text": "1 g", "route": {"text": "intravenous"}},
-                {"sequence": 2, "text": "500 mg", "route": {"text": "oral"}}
-            ]),
-            "differ in their route",
-        ),
-        (
-            serde_json::json!([
-                {"sequence": 1, "text": "1 g", "route": {"text": "intravenous"}},
-                {"sequence": 2, "text": "500 mg"}
-            ]),
-            "differ in their route",
+            serde_json::json!([{"text": "40 mg"}, {"route": {"text": "oral"}}]),
+            "40 mg, route not stated\nno directions stated, route: oral",
         ),
     ] {
-        let error = Library
-            .to_openehr(STEPS, &element(sent))
-            .expect_err("the order cannot be kept");
-        assert!(refused_by(&error, STEPS), "{error}");
-        assert!(error.to_string().contains(why), "{error}");
+        let ports = Library.to_openehr(STEPS, &element(sent))?;
+        let text = held(&ports, "", "DV_TEXT").ok_or("the text is written")?;
+        assert_eq!(expected, text["value"]);
     }
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn steps_by_different_routes_name_each_its_own() -> Result<(), Box<dyn Error>> {
+    let step = |sequence: u32, text: &str, route: &str| serde_json::json!({"sequence": sequence, "text": text, "route": {"text": route}});
+    let apart = serde_json::json!([step(1, "1 g", "intravenous"), step(2, "500 mg", "oral")]);
+    let ports = Library.to_openehr(STEPS, &element(apart))?;
+    assert_eq!(
+        "step 1: 1 g, route: intravenous\nstep 2: 500 mg, route: oral",
+        held(&ports, "", "DV_TEXT").ok_or("the text is written")?["value"]
+    );
+    assert!(ports.get(ROUTES).is_none(), "no route is picked");
+
+    let alike = serde_json::json!([step(1, "1 g", "oral"), step(2, "500 mg", "oral")]);
+    let ports = Library.to_openehr(STEPS, &element(alike))?;
+    assert_eq!(
+        "1 g\n500 mg",
+        held(&ports, "", "DV_TEXT").ok_or("the text is written")?["value"]
+    );
+    assert_eq!(
+        "oral",
+        held(&ports, ROUTES, "DV_TEXT").ok_or("the route is written")?["value"]
+    );
+    Ok(())
 }
 
 #[test]

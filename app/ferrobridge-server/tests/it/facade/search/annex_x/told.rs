@@ -21,6 +21,7 @@ use super::annex_x;
 use super::ensure;
 use super::group_named;
 use super::groups::diagnostic_report;
+use super::serve;
 use crate::facade::Harness;
 use crate::facade::call;
 use crate::facade::references::allowing;
@@ -86,30 +87,33 @@ async fn an_ordinary_medicine_and_an_ordinary_report_are_answered_with_no_warnin
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn what_a_dosage_loses_is_told_by_its_element_and_its_text_is_not()
--> Result<(), Box<dyn Error>> {
-    let lost = serde_json::json!({
+async fn an_instruction_beside_the_text_of_a_dosage_is_stored_with_it() -> Result<(), Box<dyn Error>>
+{
+    let instructed = serde_json::json!({
         "text": "One tablet twice a day",
         "patientInstruction": "With a glass of water"
     });
-    let kept = serde_json::json!({ "text": "Then one tablet a day" });
-    for (place, dosage) in [
-        (0, serde_json::json!([lost, kept])),
-        (1, serde_json::json!([kept, lost])),
+    let plain = serde_json::json!({ "text": "Then one tablet a day" });
+    let (first, second) = (
+        "One tablet twice a day; With a glass of water",
+        "Then one tablet a day",
+    );
+    for (dosage, text) in [
+        (
+            serde_json::json!([instructed, plain]),
+            format!("{first}\n{second}"),
+        ),
+        (
+            serde_json::json!([plain, instructed]),
+            format!("{second}\n{first}"),
+        ),
     ] {
         let mut group = group_named("EHDSMedicationUse")?;
         group.resource["dosage"] = dosage;
-        let named: Vec<String> = told(&group)
-            .await?
-            .iter()
-            .filter_map(|issue| issue["expression"][0].as_str().map(str::to_owned))
-            .collect();
-        assert_eq!(
-            vec![format!(
-                "MedicationStatement.dosage[{place}].patientInstruction"
-            )],
-            named
-        );
+        let named = told(&group).await?;
+        assert!(named.is_empty(), "nothing of it is lost: {named:#?}");
+        let read = serve(&group).await?;
+        assert_eq!(text, read["dosage"][0]["text"], "{read}");
     }
     Ok(())
 }

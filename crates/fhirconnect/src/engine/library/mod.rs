@@ -177,11 +177,12 @@ const FUNCTIONS: &[Function] = &[
         ports: directions::overall::PORTS,
         repeating: directions::overall::REPEATING_PORTS,
         to_fhir: directions::overall::to_fhir,
-        to_openehr: directions::overall::to_openehr,
+        // The function of the steps writes the route, which it alone sees of every dosage.
+        to_openehr: |_element| Ok(Ports::new()),
         subject: None,
         join: None,
         whole_list: false,
-        reads: directions::overall::READS,
+        reads: &[],
         standing: None,
     },
     Function {
@@ -258,8 +259,8 @@ const FUNCTIONS: &[Function] = &[
     },
     Function {
         code: steps::DOSAGE_TEXTS,
-        ports: joined::PORTS,
-        repeating: &[],
+        ports: steps::PORTS,
+        repeating: steps::REPEATING_PORTS,
         to_fhir: steps::to_fhir,
         to_openehr: steps::to_openehr,
         subject: None,

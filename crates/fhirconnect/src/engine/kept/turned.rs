@@ -1,17 +1,18 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The medicines of a Bundle that the composition would hold under the
+//! The resources of a Bundle that the composition would hold under the
 //! opposite meaning.
 //!
-//! "Do not give this", a cancelled prescription and a medicine the patient
-//! does not take each name a medicine, and a mapping with no place for the
-//! element that says so stores a medicine to give or to take. R4 lets no
-//! receiver ignore such an element (`conformance-rules.html` §2.1.0.4,
-//! `isModifier`). [`turned`] names each one, whether the run mapped the
-//! resource itself or reached it through a reference. No specification says
-//! which codes a reader takes a medicine to have when the record states none:
-//! our own design.
+//! "Do not give this", a cancelled prescription, a refuted diagnosis and a
+//! vaccination that was not done each name a medicine, a diagnosis or a
+//! vaccine, and a mapping with no place for the element that says so stores the
+//! positive. R4 lets no receiver ignore such an element, nor a modifier
+//! extension (`conformance-rules.html` §2.1.0.4, `isModifier`;
+//! `extensibility.html` §2.4.1.2). [`turned`] names each one, whether the run
+//! mapped the resource itself or reached it through a reference. No
+//! specification says which codes a reader takes a resource to have when the
+//! record states none: our own design.
 
 use std::collections::BTreeSet;
 
@@ -24,7 +25,8 @@ use super::local;
 use super::paths_of;
 use crate::engine::arrival::Arrival;
 
-/// The codes a reader takes a medicine to have when the record states none.
+/// The codes a reader takes a medicine to have when the record states none; any
+/// other one turns it.
 ///
 /// `unknown` is one only where openEHR stores an order or a statement: an
 /// administration and a dispense are stored as a step that was carried out.
@@ -36,10 +38,32 @@ const ASSUMED: [(&str, &[&str]); 5] = [
     ("MedicationStatement.status", &["active", "unknown"]),
 ];
 
-/// The element of a request that says "do not give this".
-const NOT_TO_BE_GIVEN: &str = "doNotPerform";
+/// The codes that turn a resource of another kind. Its other codes say less or
+/// more of the same, which the loss of the element names.
+const NEGATED: [(&str, &[&str]); 5] = [
+    (
+        "AllergyIntolerance.verificationStatus",
+        &["refuted", "entered-in-error"],
+    ),
+    (
+        "Condition.verificationStatus",
+        &["refuted", "entered-in-error"],
+    ),
+    ("Immunization.status", &["not-done", "entered-in-error"]),
+    (
+        "Procedure.status",
+        &["preparation", "not-done", "entered-in-error"],
+    ),
+    ("ServiceRequest.status", &["revoked", "entered-in-error"]),
+];
 
-/// One element that says a medicine is not what the composition would make of
+/// The element of a request that says "do not give this" or "do not do this".
+const NOT_TO_BE_DONE: &str = "doNotPerform";
+
+/// The member that holds extensions no reader may ignore.
+const MODIFIER_EXTENSION: &str = "modifierExtension";
+
+/// One element that says a resource is not what the composition would make of
 /// it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Turned {
@@ -63,7 +87,7 @@ impl Turned {
     }
 }
 
-/// Returns each element of a medicine the composition would hold under the
+/// Returns each element of a resource the composition would hold under the
 /// opposite meaning.
 ///
 /// It asks of `document`, the resource the run mapped, of what that contains,
@@ -113,10 +137,11 @@ fn of_resource(
         .get("resourceType")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let medicine = ASSUMED
+    let known = ASSUMED
         .iter()
+        .chain(&NEGATED)
         .any(|(path, _)| path.split('.').next() == Some(kind));
-    if !medicine {
+    if !known {
         return Vec::new();
     }
     let mut missing = Vec::new();
@@ -135,20 +160,44 @@ fn of_resource(
                 .strip_prefix(kind)
                 .and_then(|rest| rest.strip_prefix('.'))
                 .unwrap_or_default();
-            // NOTE: no specification governs this: our own design, a sender that says why it knows
-            // no status says no more than `unknown`, so only a stated code counts.
-            match missing.code() {
-                Some(code) => {
-                    ["status", "intent"].contains(&name)
-                        && !ASSUMED
-                            .iter()
-                            .any(|(path, codes)| *path == missing.path() && codes.contains(&code))
-                }
-                None => name == NOT_TO_BE_GIVEN && members.get(name) == Some(&Value::Bool(true)),
-            }
+            // An element that is `false` is not missing, so what is left says "do not", or says
+            // in an extension what no reader here understands.
+            name == NOT_TO_BE_DONE
+                || name
+                    .split(['.', '['])
+                    .any(|step| step == MODIFIER_EXTENSION)
+                || members
+                    .get(name)
+                    .is_some_and(|value| turns(missing.path(), value))
         })
         .map(|missing| missing.path().to_owned())
         .collect()
+}
+
+/// Whether the codes `value` holds, the element at `path`, turn its resource.
+///
+/// A sender that says why it knows no status says no more than `unknown`, so
+/// only a stated code counts. Of several codings, one that turns is enough.
+fn turns(path: &str, value: &Value) -> bool {
+    let codes = value.as_str().into_iter().chain(
+        value
+            .get("coding")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|coding| coding.get("code")?.as_str()),
+    );
+    let of = |table: &[(&str, &'static [&'static str])]| {
+        table
+            .iter()
+            .find(|(held, _)| *held == path)
+            .map(|(_, codes)| *codes)
+    };
+    match (of(&ASSUMED), of(&NEGATED)) {
+        (Some(assumed), _) => codes.into_iter().any(|code| !assumed.contains(&code)),
+        (None, Some(negated)) => codes.into_iter().any(|code| negated.contains(&code)),
+        (None, None) => false,
+    }
 }
 
 #[cfg(test)]
@@ -204,6 +253,95 @@ mod tests {
             turns(&resource, &["MedicationRequest.medication"]),
             ["MedicationRequest.doNotPerform"]
         );
+    }
+
+    /// The elements of the resource `text` holds in JSON that turn it when
+    /// `stored` of it arrived.
+    fn turns_of(text: &str, stored: &[&str]) -> Vec<String> {
+        turns(
+            &serde_json::from_str(text).expect("the resource should be JSON"),
+            stored,
+        )
+    }
+
+    #[test]
+    fn a_medicine_with_an_extension_that_cannot_be_ignored_is_named() {
+        let extension = r#"[{"url":"https://example.org/unless","valueString":"synthetic"}]"#;
+        for (member, named) in [
+            (
+                format!(r#""modifierExtension":{extension}"#),
+                "MedicationRequest.modifierExtension[0]",
+            ),
+            (
+                format!(r#""_doNotPerform":{{"extension":{extension}}}"#),
+                "MedicationRequest.doNotPerform",
+            ),
+            (
+                format!(r#""dosageInstruction":[{{"text":"a","modifierExtension":{extension}}}]"#),
+                "MedicationRequest.dosageInstruction[0].modifierExtension[0]",
+            ),
+        ] {
+            let text = format!(
+                r#"{{"resourceType":"MedicationRequest","status":"active","intent":"order",
+                    "medicationCodeableConcept":{{"text":"invented"}},{member}}}"#
+            );
+            let stored = [
+                "MedicationRequest.medication",
+                "MedicationRequest.dosageInstruction[0].text",
+            ];
+            assert_eq!(turns_of(&text, &stored), [named], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_resource_that_denies_what_it_names_is_named() {
+        let verified = |kind: &str, code: &str| {
+            format!(
+                r#"{{"resourceType":"{kind}","code":{{"text":"invented"}},
+                    "verificationStatus":{{"coding":[{{"system":"urn:local","code":"x"}},
+                                                     {{"code":"{code}"}}]}}}}"#
+            )
+        };
+        for (text, stored, named) in [
+            (
+                verified("Condition", "refuted"),
+                "Condition.code",
+                "Condition.verificationStatus",
+            ),
+            (
+                verified("AllergyIntolerance", "entered-in-error"),
+                "AllergyIntolerance.code",
+                "AllergyIntolerance.verificationStatus",
+            ),
+            (
+                String::from(
+                    r#"{"resourceType":"Immunization","status":"not-done",
+                        "vaccineCode":{"text":"invented"}}"#,
+                ),
+                "Immunization.vaccineCode",
+                "Immunization.status",
+            ),
+            (
+                String::from(
+                    r#"{"resourceType":"ServiceRequest","status":"active","intent":"order",
+                        "doNotPerform":true,"code":{"text":"invented"}}"#,
+                ),
+                "ServiceRequest.code",
+                "ServiceRequest.doNotPerform",
+            ),
+        ] {
+            assert_eq!(turns_of(&text, &[stored]), [named], "{text}");
+            assert!(
+                turns_of(&text, &[stored, named]).is_empty(),
+                "the record holds the element: {text}"
+            );
+        }
+        for code in ["confirmed", "provisional"] {
+            assert!(
+                turns_of(&verified("Condition", code), &["Condition.code"]).is_empty(),
+                "{code} denies nothing"
+            );
+        }
     }
 
     #[test]

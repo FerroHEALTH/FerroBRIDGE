@@ -19,6 +19,7 @@ use serde_json::Value;
 
 use crate::engine::library::directions::DIRECTIONS;
 use crate::engine::library::duration;
+use crate::engine::library::duration::TimeUnit;
 
 /// What stands between two things said.
 pub(super) const AND: &str = "; ";
@@ -189,7 +190,8 @@ pub(super) fn repeat(repeat: &TimingRepeat) -> Vec<String> {
     said
 }
 
-/// Says how often `repeat` occurs: `3 times per 1 d`, `every 6 h`.
+/// Says how often `repeat` occurs: `once a week`, `3 times per 1 d`,
+/// `every 6 h`.
 pub(super) fn often(repeat: &TimingRepeat) -> String {
     let times = count(repeat.frequency.as_ref());
     let most = count(repeat.frequency_max.as_ref());
@@ -199,7 +201,10 @@ pub(super) fn often(repeat: &TimingRepeat) -> String {
     let once = times.as_deref().is_none_or(|times| times == "1") && most.is_none();
     match period {
         Some(period) if once && period != "1" => format!("every {period} {unit}"),
-        Some(period) if once => format!("once per {period} {unit}"),
+        Some(_) if once => TimeUnit::from_ucum(unit).map_or_else(
+            || format!("once per 1 {unit}"),
+            |unit| once_a(unit).to_owned(),
+        ),
         Some(period) => format!(
             "{} times per {period} {unit}",
             range(times.as_deref().unwrap_or("1"), most.as_deref())
@@ -208,6 +213,19 @@ pub(super) fn often(repeat: &TimingRepeat) -> String {
             "{} times",
             range(times.as_deref().unwrap_or("1"), most.as_deref())
         ),
+    }
+}
+
+/// Says that something occurs once in each `unit`.
+const fn once_a(unit: TimeUnit) -> &'static str {
+    match unit {
+        TimeUnit::Second => "once a second",
+        TimeUnit::Minute => "once a minute",
+        TimeUnit::Hour => "once an hour",
+        TimeUnit::Day => "once a day",
+        TimeUnit::Week => "once a week",
+        TimeUnit::Month => "once a month",
+        TimeUnit::Year => "once a year",
     }
 }
 
