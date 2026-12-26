@@ -181,12 +181,16 @@ impl Face {
                     tracing::warn!("the message names no readable header and is not answered");
                     None
                 }
-                Received::Answered { code, reply, .. } => {
+                Received::Answered {
+                    code,
+                    errors,
+                    reply,
+                } => {
                     tracing::info!(ack = code.as_str(), "answered before mapping");
                     Some(Answered {
                         code,
                         reply,
-                        reason: None,
+                        reason: failed::before_mapping(&errors),
                         open: Vec::new(),
                     })
                 }

@@ -111,6 +111,8 @@ async fn the_failures_queue_says_why_a_message_was_refused() -> Result<(), Box<d
     running.send(&edited("|5.4|", "|9.1|")?).await?;
     let control = edited(&format!("|{CONTROL_ID}|P|"), "|MSG-V2-Q|Q|")?;
     running.send(&control).await?;
+    let old = edited(&format!("|{CONTROL_ID}|P|2.5.1"), "|MSG-V2-22|P|2.2")?;
+    running.send(&old).await?;
     let page = queue
         .page(&Filter {
             limit: 50,
@@ -126,6 +128,7 @@ async fn the_failures_queue_says_why_a_message_was_refused() -> Result<(), Box<d
     assert_eq!(
         vec![
             (CONTROL_ID, "message-number-reused"),
+            ("MSG-V2-22", "version-not-read"),
             ("MSG-V2-Q", "not-production"),
         ],
         reasons

@@ -709,6 +709,7 @@ The structure corrections built into the bridge:
 | `datatype-cwe-to-quantity` | override | Names the targets `code`, `unit` and `system`, where the guide writes `Quantity.code` and so on, which the element table cannot find under the Quantity the row fills; OBX-6 units are kept (#332) |
 | `datatype-hd-name-to-messageheader-source` | override | Drops the row that writes HD.2, a universal ID, into `MessageHeader.source.software`, which R4 defines as the software's name (#324) |
 | `datatype-hd-name-to-messageheader-destination` | override | Writes HD.1 into `destination.name`, as the endpoint map does, where the guide writes HD.2 and the two maps disagree (#332) |
+| `datatype-xpn-to-humanname` | override | Writes `use` `old` for a name of the type `NOUSE` (XPN.7, table 0200), "No Longer To Be Used", for which the guide's table has no target, so the name read as a current one. `A`, `B`, `C`, `F`, `I`, `K`, `NB`, `P`, `REL`, `S`, `T` and `U` have no target either: such a name has no `use`, and the code stands beside it in the extension `alternate-codes` (#3297) |
 | `datatype-xtn-to-contactpoint` | override | Writes XTN.3 into `use` through `table-hl70202-to-contact-point-use` when XTN.2 is empty, so a cell phone is a phone in mobile use, and writes a `system` with no XTN.3 and no XTN.4 as the R4 data-absent-reason extension in the two-row form the MSH-24 rows use, so the ContactPoint keeps `cpt-2` (#1762, #1763) |
 | `datatype-pl-to-location` | override | Links the six Locations of a PL (bed, room, point of care, floor, building, facility) into one `partOf` chain in the order the guide's PL.10 rows give the finest level, where the guide's `partOf` rows disagree with it and the building's names itself; writes the point of care's `mode` and `physicalType` (`wa`, the code the guide repository's MDM^T02 sample gives PL.1) at elements Location has; names the point of care and the building in the PL.10 rows as their second set does; and writes PL.9 into the finest valued level (#342, #332) |
 | `segment-msh-to-messageheader` | override | With both MSH-3 and MSH-24 valued, MSH-3 names the source and MSH-24 gives its endpoint; with one of them empty, the other runs as the guide writes it (#311) |
@@ -810,7 +811,8 @@ ERR-8.
 | The registration of the patient failed and is parked in the inbound intake | `AE` | `204` at PID-3 |
 | A vaccination sent before is changed or deleted (RXA-21 `U` or `D`) | `AE` | `207` at the RXA-21 that says so |
 | No header can be read at all | none | the connection closes unanswered |
-| Delimiters that do not declare themselves, a byte outside the declared character set, a version outside 2.x | `AR` | `207` or `203` |
+| Delimiters that do not declare themselves, a byte outside the declared character set | `AR` | `207` |
+| MSH-12 is empty or names a version of HL7 the face has no tables of, such as 2.1 or 2.2, where a field can mean something else. The face reads 2.3, 2.3.1, 2.4, 2.5, 2.5.1, 2.6, 2.7, 2.7.1, 2.8, 2.8.1, 2.8.2, 2.9, 2.9.1 and later ones, the later ones with the tables of 2.9.1 | `AR` | `203` at MSH^1^12 |
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
 | A required field or segment missing, an RXA without a place of its own ([vaccinations](#vaccinations)), an undecoded escape | `AE` | `101`, `100` or `102`, located |
 | MSH-3 and MSH-4 name a sender no enabled route takes | `AR` | `207` at MSH^1^4 |

@@ -245,7 +245,7 @@ mod tests {
                 errors: vec![AckError {
                     location: None,
                     code: String::from("203"),
-                    text: String::from("MSH-12 names no HL7 version 2.x"),
+                    text: String::from("MSH-12 names no HL7 version this server has the tables of"),
                 }],
             }),
             ..Transformed::default()
