@@ -12,6 +12,7 @@
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
 
+use crate::engine::arrival::Entered;
 use crate::engine::fhir::FhirKind;
 use crate::engine::outcome::Loss;
 use crate::engine::outcome::SkipReason;
@@ -103,6 +104,16 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 let mut bindings = Vec::with_capacity(inputs.len());
                 for input in inputs {
                     let binding = parent.keeping_openehr(input.clone(), mapping.fhir());
+                    if let Some(node) = binding.axes.last()
+                        && binding.axes.len() == binding.openehr.len()
+                        && let Some(reference) = self.reference_at(mapping, input)?
+                    {
+                        self.entered.push(Entered {
+                            reference,
+                            node: node.clone(),
+                            positions: binding.openehr.clone(),
+                        });
+                    }
                     self.enter_reference(mapping, input, resource, mappings, &binding)?;
                     bindings.push(binding);
                 }

@@ -12,6 +12,8 @@
 //! Every other parameter becomes one `WHERE` condition over the declaration's
 //! paths, its values bound as AQL parameters.
 
+use eehrxf::terminology::system::OPENEHR_NAMES;
+
 use crate::cdr::ids::EhrId;
 use crate::cdr::versions::reads;
 use crate::facade::search::Declared;
@@ -216,11 +218,11 @@ fn token_condition(
     name: &str,
 ) -> Result<Vec<WhereExpr>, CriteriaError> {
     // NOTE: FHIRconnect CODE_PHRASE.adoc writes `Coding.system` as the terminology id, and
-    // a record other systems wrote names its own, the declaration's `systems` table.
+    // a record other systems wrote names its own: the name openEHR gives the system, and
+    // the one of the declaration's `systems` table.
     let named: Vec<String> = match token.system() {
-        System::Is(uri) => [Some(uri), parameter.systems().get(uri).map(String::as_str)]
+        System::Is(uri) => names_of(uri, parameter)
             .into_iter()
-            .flatten()
             .map(|terminology| conditions.bind(terminology))
             .collect(),
         System::Any | System::Absent => Vec::new(),
@@ -282,6 +284,24 @@ fn token_condition(
         });
     }
     Ok(held)
+}
+
+/// Returns every terminology id a record may keep a code of `uri` under: the
+/// address itself, the name the declaration of `parameter` gives, and the name
+/// openEHR gives the system ([`OPENEHR_NAMES`]), each once.
+fn names_of<'a>(uri: &'a str, parameter: &'a Parameter) -> Vec<&'a str> {
+    let mut names = vec![uri];
+    let declared = parameter.systems().get(uri).map(String::as_str);
+    let published = OPENEHR_NAMES
+        .iter()
+        .filter(|(_, address)| *address == uri)
+        .map(|(name, _)| *name);
+    for name in declared.into_iter().chain(published) {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
 }
 
 /// Returns the condition of one date value over `path`.

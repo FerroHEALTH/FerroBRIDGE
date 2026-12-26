@@ -1,0 +1,19 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A result that corrects or completes one sent before.
+//!
+//! OBX-11 `C` says that "the record coming over is a correction and thus
+//! replaces a final result" (HL7 table 0085), and a preliminary result is
+//! followed by the final one. Such a result takes the place of the one that
+//! stands, in a new version of its composition, and the other results of the
+//! report stay as they are.
+
+pub(super) mod answer;
+mod bundle;
+mod changes;
+mod matching;
+pub mod plan;
+pub mod read;
+mod recorded;
+pub mod stored;

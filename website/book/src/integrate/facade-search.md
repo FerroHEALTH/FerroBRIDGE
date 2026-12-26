@@ -134,7 +134,7 @@ key that is unique per composition.
 
 | Parameter | What it does |
 |---|---|
-| a declared `token` | `[code]`, `[system]\|[code]`, `\|[code]` and `[system]\|`; a code matches under the system URI, as the facade stores it, and under the openEHR terminology id `systems` gives for that URI. A coding a plain text keeps in its `mappings` matches as well as a `defining_code`, its code and its system on one mapping |
+| a declared `token` | `[code]`, `[system]\|[code]`, `\|[code]` and `[system]\|`; a code matches under the system URI, as the facade stores it, under the name openEHR gives SNOMED CT, LOINC and ICD-10 (`SNOMED-CT`, `LOINC`, `ICD10`), and under the terminology id `systems` gives for that URI. State any other name your record uses under `systems`: a search does not ask the terminology server for it. A coding a plain text keeps in its `mappings` matches as well as a `defining_code`, its code and its system on one mapping |
 | a declared `string` | starts-with by default, `:contains` and `:exact` |
 | a declared `date` | the range of the value's precision, with the prefixes `eq`, `ne`, `gt`, `lt`, `ge`, `le`, `sa` and `eb` |
 | `patient`, `subject` (as declared) | `[id]`, `Patient/[id]`, an absolute URL on this server, or the `:Patient` modifier, resolved to the EHR through the identity map and, on a miss, the CDR |

@@ -161,6 +161,10 @@ from the latest information the CDR holds. Name the patient in one of two ways:
   the eHealth Network Guidelines on Patient Summary is asked of the
   terminology server's `ConceptMap/$translate`, and every `equivalent` or
   `equal` match is added beside the recorded code.
+- A code system the record keeps under a short name, such as an openEHR
+  terminology id, goes out by the address the terminology server registers for
+  that name (`NamingSystem` search). SNOMED CT, LOINC and ICD-10 need no server.
+  A name nobody registers stays as recorded, and the section's narrative says so.
 - The project feeds the problems, the allergies and intolerances, the
   medication summary, the history of procedures, the medical devices and the
   immunisations, which covers every section either form requires.
@@ -363,6 +367,28 @@ code `29463-7` the profile fixes, so both are `fixed` tokens. The pregnancy
 and travel observations carry the category `social-history` and their LOINC
 codes, `82810-3`, `11636-8` (live births) and `94651-7`, as `fixed` tokens
 too.
+
+An advance directive says what it decides in these places:
+
+| In the record | In `Consent` |
+|---|---|
+| Type of directive | a second `category`, with its code when the record has one |
+| Description | the extension `https://ferrobridge.eu/fhir/StructureDefinition/advance-directive-description` |
+| Condition | HL7 Europe's `consent-relatedCondition`, as the `display` of its reference |
+| Comment | HL7's `note` extension |
+| Location | the extension `…/advance-directive-location`, a string or a URI |
+| Mandate | the `display` of a `policyRule.coding` for each, or `policy.uri` for an address; without one `policyRule` has the data-absent-reason `unknown` |
+| Status Present, or none | `status` `active` |
+| Status in words, or in a code of another terminology | no `status` code but a data-absent-reason, with what the record says beside it, in the extension `…/recorded-value` of `status` |
+
+R4 has no element for the description, the location and the words of a status,
+so those three extensions are FerroBRIDGE's own. A reader that does not know an
+extension still shows the narrative (`text`), which holds each of them under
+its label. A status that is no code stands first in it. A directive the record calls absent or unknown is never given out.
+Its review due date, its witness and its slots for further details are not
+carried, and when the record holds one the narrative says that it holds more. A write whose `category` or `provision` the
+record cannot hold answers `422`, and so does one whose status is only words, or
+only a reason why it is not known.
 
 The CKM publishes no alert archetype, so the precaution
 (`EVALUATION.precaution.v1`), a warning to heed in the care of the patient,

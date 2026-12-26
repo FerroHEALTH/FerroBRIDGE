@@ -6,6 +6,7 @@
 //! and the scope a nested mapping binds in.
 
 use super::{Binding, Frame, Run, openehr_path};
+use crate::engine::arrival::{Entered, Reached};
 use crate::engine::condition;
 use crate::engine::lens::Fallback;
 use crate::engine::outcome::Location;
@@ -24,7 +25,7 @@ use crate::tree::read::Match;
 use crate::tree::read::read;
 use crate::tree::write::write;
 use fhir_types::codec::Value;
-use openehr_mapping_core::composition::RmPosition;
+use openehr_mapping_core::composition::{CanonicalComposition, RmPosition};
 use std::collections::BTreeMap;
 
 impl Binding {
@@ -95,6 +96,53 @@ impl<T: Table + ?Sized> Run<'_, T> {
             reference,
             location,
         );
+    }
+
+    /// Returns where in `built` each resource stands that the run reached
+    /// through a reference and wrote into a node of its own.
+    pub(super) fn reached(
+        &self,
+        built: &CanonicalComposition,
+    ) -> Result<Vec<Reached>, EngineError> {
+        let refuse = |source| EngineError::Build {
+            source: Box::new(source),
+        };
+        let mut found = Vec::with_capacity(self.entered.len());
+        for entered in &self.entered {
+            let shared = self.entered.iter().any(|other| {
+                other.reference != entered.reference
+                    && other.node == entered.node
+                    && other.positions == entered.positions
+            });
+            if shared || self.root_writes_in(entered) {
+                continue;
+            }
+            let node = self.index.node_by_flat_id(&entered.node).map_err(refuse)?;
+            // NOTE: a resource none of whose elements was written legitimately has no node.
+            let pointer = self
+                .index
+                .entry_pointer(built, node, &entered.positions)
+                .map_err(refuse)?;
+            if let Some(pointer) = pointer {
+                found.push(Reached::new(entered.reference.clone(), pointer));
+            }
+        }
+        Ok(found)
+    }
+
+    /// Whether a value of the resource the run maps stands in the node instance
+    /// `entered` names.
+    fn root_writes_in(&self, entered: &Entered) -> bool {
+        self.written.iter().any(|written| {
+            let below = written
+                .flat_id
+                .as_str()
+                .strip_prefix(entered.node.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+            below
+                && written.positions.starts_with(&entered.positions)
+                && written.from.iter().any(|at| self.arrivals.of_the_root(*at))
+        })
     }
 
     /// Warns of each one-way row a cell took for `mapping` at `occurrence`.

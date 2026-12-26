@@ -215,7 +215,7 @@ fn each_occurrence_of_the_start_archetype_is_its_own_resource() -> Result<(), Bo
 fn the_occurrences_are_named_as_each_run_names_them() -> Result<(), Box<dyn Error>> {
     let (program, index) = eu_condition_program()?;
     let composition = two_diagnoses(&program, &index)?;
-    let named: Vec<(Vec<u32>, String)> = occurrences(&program, &index, &composition)?
+    let named: Vec<(Vec<u32>, String)> = occurrences(&program, &SCHEMAS, &index, &composition)?
         .iter()
         .map(|one| (one.positions().to_vec(), one.path().to_owned()))
         .collect();
