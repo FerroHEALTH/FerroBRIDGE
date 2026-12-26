@@ -7,8 +7,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ferrobridge_hl7v2::parse::Message;
 use fhir_types::codec::Value;
 
+use super::read::{codes, taken_back_in_silence};
 use crate::identity::placed::Digest;
 use crate::identity::result::Frame;
 use crate::identity::store::Store;
@@ -20,10 +22,10 @@ const SPECIMEN: &str = "Specimen";
 const FRAME: &str = "placed.result.frame";
 
 /// One entry of a Bundle: its place, its `fullUrl` and its resource.
-pub(super) type Entry<'b> = (usize, &'b str, &'b Value);
+pub(in crate::hl7v2) type Entry<'b> = (usize, &'b str, &'b Value);
 
 /// The entries of `bundle` that hold a resource of the type `kind`.
-pub(super) fn of_kind<'b>(bundle: &'b Value, kind: &str) -> Vec<Entry<'b>> {
+pub(in crate::hl7v2) fn of_kind<'b>(bundle: &'b Value, kind: &str) -> Vec<Entry<'b>> {
     let entries = bundle
         .get("entry")
         .and_then(Value::as_array)
@@ -77,7 +79,7 @@ pub(super) fn report_of(reports: &[Entry<'_>], urls: &[String]) -> Option<usize>
 /// The maps keep the order, and leave out a result with nothing to say, such as
 /// one that is still pending. The entries are lined up from the first and from
 /// the last, and only a pairing both agree on is certain.
-pub(super) fn aligned<'b>(codes: &[&str], results: &[Entry<'b>]) -> Option<Vec<Option<Entry<'b>>>> {
+fn aligned<'b>(codes: &[&str], results: &[Entry<'b>]) -> Option<Vec<Option<Entry<'b>>>> {
     let forward = matched(codes.iter(), results.iter())?;
     let mut backward = matched(codes.iter().rev(), results.iter().rev())?;
     backward.reverse();
@@ -85,6 +87,28 @@ pub(super) fn aligned<'b>(codes: &[&str], results: &[Entry<'b>]) -> Option<Vec<O
         pairs.iter().map(|pair| pair.map(|entry| entry.0)).collect()
     };
     (places(&forward) == places(&backward)).then_some(forward)
+}
+
+/// The entry of each OBX of `message` among `results`; `None` for one the maps
+/// left out, and for all of them when the pairing is not certain.
+///
+/// The maps write nothing for a result that is taken back without its value, so
+/// such a one is left out first when the pairing is not certain with it.
+pub(in crate::hl7v2) fn paired<'b>(
+    message: &Message,
+    results: &[Entry<'b>],
+) -> Option<Vec<Option<Entry<'b>>>> {
+    let codes = codes(message);
+    aligned(&codes, results).or_else(|| {
+        let silent = taken_back_in_silence(message);
+        let told = codes.iter().zip(&silent).filter(|(_, silent)| !**silent);
+        let told: Vec<&str> = told.map(|(code, _)| *code).collect();
+        let mut found = aligned(&told, results)?.into_iter();
+        let pairs = silent
+            .iter()
+            .map(|silent| if *silent { None } else { found.next()? });
+        Some(pairs.collect())
+    })
 }
 
 /// Gives each of `codes` the next of `results` when it is of that test; `None`
@@ -101,7 +125,7 @@ fn matched<'c, 'b: 'c>(
 }
 
 /// Returns what `resource`, a report or a result of `bundle`, says of all its
-/// results together, digested by `store`.
+/// results together but their time, digested by `store`.
 ///
 /// A specimen is known by its identifiers, or by all it says when it has none,
 /// and is told of element by element, so that one left empty says nothing.
@@ -109,13 +133,6 @@ pub(super) fn frame(store: &dyn Store, bundle: &Value, resource: &Value) -> Fram
     let digest = |value: &Value| {
         let text = serde_json::to_string(value).ok()?;
         Some(Digest::of(&store.digest(FRAME, &text)))
-    };
-    let time = match resource {
-        Value::Object(members) => members
-            .iter()
-            .find(|(name, _)| name.starts_with("effective"))
-            .and_then(|(_, value)| digest(value)),
-        _ => None,
     };
     let specimens = of_kind(bundle, SPECIMEN);
     let referred = match resource.get("specimen") {
@@ -166,7 +183,7 @@ pub(super) fn frame(store: &dyn Store, bundle: &Value, resource: &Value) -> Fram
         }
     }
     Frame {
-        time,
+        time: None,
         specimens: referred.into_iter().filter_map(known_by).collect(),
         conclusion: resource.get("conclusion").and_then(digest),
         numbers,

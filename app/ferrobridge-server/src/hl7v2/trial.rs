@@ -21,7 +21,7 @@ use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
 use ferrobridge_hl7v2::map::Outcome;
 use ferrobridge_hl7v2::parse::structure::structure_for;
 use ferrobridge_operator_api::trial::{
-    Composed, Failure, Loss, Patient, Record, Step, Tried, Visit,
+    Composed, Failure, Loss, Patient, Record, Step, TakenBack, Tried, Visit,
 };
 use ihe_atna::user::OnBehalfOf;
 use serde_json::value::RawValue;
@@ -78,6 +78,13 @@ impl Face {
                             step: Step::Resource,
                             at: String::from("PV1[1]-19"),
                             what: why.to_owned(),
+                        });
+                    }
+                    if tally.untimed {
+                        tried.losses.push(Loss {
+                            step: Step::Resource,
+                            at: String::from("OBR[1]-7"),
+                            what: answer::UNTIMED.to_owned(),
                         });
                     }
                     if let Some(why) = tally.specimen_unkept {
@@ -164,6 +171,8 @@ impl Face {
             stored::Change::Withdrawn => Visit::Withdrawn,
             stored::Change::Unchanged => Visit::Unchanged,
         });
+        // The maps write the time of an analysis where a result states none.
+        tried.results = results::rows(&ready.bundle);
         tried.patient_event = ready.stores_patient();
         tried.bundle =
             Some(serde_json::value::to_raw_value(&ready.bundle).map_err(DryRunError::Bundle)?);
@@ -183,8 +192,8 @@ impl Face {
             Ok(results) => results,
             Err(settled) => return Ok(Some(settled)),
         };
-        tally.specimen_unkept = results.unkept();
-        tally.left_out = correction::answer::left_out(results.left_out());
+        tried.taken_back = taken_back(&results);
+        tally.settled(&results, &ready.bundle);
         let stated = results.stated(&ready.bundle);
         let restated = references_of(&stated);
         let ingest = results.apply_to(made()).with_references(&restated);
@@ -220,7 +229,7 @@ impl Face {
             return Ok(None);
         };
         if results.whole() && refused.cause() == Some(Cause::NothingMapped) {
-            tried.repeated = true;
+            tried.repeated = results.emptied().is_empty();
             return Ok(None);
         }
         if let Some(visit) = visit.filter(|_| alone(&refused, message)) {
@@ -229,6 +238,14 @@ impl Face {
         }
         let settled = registered(refused, message, ready.event);
         Ok(Some(settled).filter(|settled| !matches!(settled, Settled::Registered { .. })))
+    }
+}
+
+/// Returns what `results` take back of those that stand.
+fn taken_back(results: &correction::stored::Settling<'_>) -> TakenBack {
+    TakenBack {
+        results: results.taken_back(),
+        compositions: results.emptied().len(),
     }
 }
 

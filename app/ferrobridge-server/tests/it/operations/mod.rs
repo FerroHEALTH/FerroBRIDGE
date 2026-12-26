@@ -12,6 +12,7 @@ mod answers;
 mod display;
 pub(crate) mod hl7v2_laboratory;
 pub(crate) mod hl7v2_laboratory_out;
+mod hl7v2_laboratory_time;
 mod hl7v2_visit;
 mod laboratory;
 mod lane;

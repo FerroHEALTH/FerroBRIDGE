@@ -7,17 +7,17 @@
 
 use std::error::Error;
 
-use super::apart::{MEASURED, POTASSIUM_ALONE, potassium};
+use super::apart::{END, POTASSIUM_ALONE, ending, potassium};
 use super::{CHLORIDE, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte, nodes};
 
 /// The edit that adds a time of analysis (OBX-19) to each result.
 fn analysed() -> String {
-    format!("{MEASURED}|||||20260925133000+0200")
+    ending("|||||20260925133000+0200")
 }
 
 impl Laboratory {
     /// Whether the status of the one report says that it was corrected.
-    async fn is_corrected(&self) -> Result<bool, Box<dyn Error>> {
+    pub(super) async fn is_corrected(&self) -> Result<bool, Box<dyn Error>> {
         let rows = self
             .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
             .await?;
@@ -43,7 +43,7 @@ async fn a_corrected_result_stays_corrected_when_more_is_said_of_it() -> Result<
         ..PANEL
     };
     laboratory
-        .accepted_edited(again, &[(MEASURED, &analysed())])
+        .accepted_edited(again, &[(END, &analysed())])
         .await?;
     assert_eq!(
         potassium("3", 4.5, "Corrected"),
@@ -69,7 +69,7 @@ async fn a_corrected_panel_stays_corrected_when_it_comes_again_as_final()
         ..PANEL
     };
     laboratory
-        .accepted_edited(again, &[(MEASURED, &analysed())])
+        .accepted_edited(again, &[(END, &analysed())])
         .await?;
     let (_, results) = laboratory.report().await?;
     assert_eq!(

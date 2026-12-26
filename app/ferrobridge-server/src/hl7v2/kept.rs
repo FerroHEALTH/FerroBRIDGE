@@ -156,7 +156,7 @@ impl Face {
         .await;
         let meets = match &settled {
             Ok(settling) => settling.meets(),
-            Err(unsettled) => matches!(unsettled, correction::stored::Unsettled::Refused(_)),
+            Err(unsettled) => matches!(unsettled, correction::refusal::Unsettled::Refused(_)),
         };
         if meets && let Provenance::Message { key, .. } = &ready.provenance {
             // NOTE: no specification governs this: our own design; a message stored before is
@@ -169,9 +169,9 @@ impl Face {
             judged.map_err(Settled::Refused)?;
         }
         let mut settling = settled.map_err(|unsettled| match unsettled {
-            correction::stored::Unsettled::Refused(refusal) => Settled::Results(refusal),
-            correction::stored::Unsettled::Upstream(refused) => Settled::Refused(refused),
-            correction::stored::Unsettled::State(error) => {
+            correction::refusal::Unsettled::Refused(refusal) => Settled::Results(refusal),
+            correction::refusal::Unsettled::Upstream(refused) => Settled::Refused(refused),
+            correction::refusal::Unsettled::State(error) => {
                 tracing::warn!(error = %ferrohealth_server::run::chain(&error), "where the results of an order stand could not be read");
                 Settled::Unstored
             }
@@ -284,7 +284,7 @@ impl Face {
             tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a committed message is not acknowledged: its import record could not be stored");
             return Settled::Unrecorded;
         }
-        match results.record(&self.facade, &ingested).await {
+        match results.record(&self.facade, Some(&ingested)).await {
             Ok(true) => {}
             Ok(false) => {
                 tracing::warn!(
@@ -303,6 +303,56 @@ impl Face {
             return Settled::Visit(fault);
         }
         Settled::Ingested(Box::new(ingested))
+    }
+
+    /// Settles a message that only takes results back, whose compositions hold
+    /// nothing else: they are deleted, and that is recorded.
+    pub(super) async fn taken_back(
+        &self,
+        results: correction::stored::Settling<'_>,
+        ingest: &Ingest<'_>,
+        (place, message, peer): (Place, &Message, Option<SocketAddr>),
+    ) -> Settled {
+        let emptied = results.emptied().to_vec();
+        let Some(first) = emptied.first() else {
+            return Settled::Repeated;
+        };
+        let containers: Vec<_> = emptied.iter().map(|one| one.container.clone()).collect();
+        let withdrawn = match ingest.withdraw(&first.ehr_id, &containers).await {
+            Ok(withdrawn) => withdrawn,
+            // Somebody else wrote a version since the last one was checked.
+            Err(refused) if refused.status() == http::StatusCode::PRECONDITION_FAILED => {
+                return Settled::Results(correction::refusal::Refusal {
+                    why: correction::refusal::Why::Shared,
+                    at: ("OBX", first.sequence, 11),
+                });
+            }
+            Err(refused) => return Settled::Refused(refused),
+        };
+        let versions = withdrawn.versions.iter().filter_map(|version| {
+            let container = version.versioned_object_id();
+            let one = emptied.iter().find(|one| one.container == container)?;
+            Some(crate::audit::hl7v2::Imported {
+                version: version.value(),
+                template_id: &one.template_id,
+            })
+        });
+        let stored = withdrawn.contribution.is_some().then(|| Stored {
+            ehr_id: &first.ehr_id,
+            versions: versions.collect(),
+        });
+        if let Err(error) = self.record(place, message, peer, stored).await {
+            tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a withdrawn result is not acknowledged: its import record could not be stored");
+            return Settled::Unrecorded;
+        }
+        match results.record(&self.facade, None).await {
+            Ok(true) => Settled::Registered { untaken: 0 },
+            Ok(false) => Settled::Unrecorded,
+            Err(error) => {
+                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a withdrawn result is not acknowledged: that it is taken back could not be stored");
+                Settled::Unrecorded
+            }
+        }
     }
 
     /// Settles a message nothing of which is stored but what it does to its

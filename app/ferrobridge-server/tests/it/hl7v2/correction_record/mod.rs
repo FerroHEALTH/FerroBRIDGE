@@ -15,8 +15,12 @@
 
 mod apart;
 mod kept;
+mod points;
 mod specimens;
+mod taken_back;
+mod times;
 mod tried;
+mod withdrawn;
 
 use std::error::Error;
 use std::sync::Arc;
@@ -84,9 +88,16 @@ struct Oru<'a> {
     results: &'a [(&'a str, &'a str, &'a str)],
     /// The comment of the last result (NTE-3), empty for none.
     comment: &'a str,
-    /// OBR-7, the hour of 25 September 2026 the specimen was taken, empty for
-    /// none.
+    /// OBR-7, the hour of 25 September 2026 the specimen was taken, `day` for that
+    /// day alone, empty for none.
     collected: &'a str,
+    /// OBX-14 of each result, the hour of that day it was measured, empty or left
+    /// out for none.
+    measured: &'a [&'a str],
+    /// Whether OBX-14 leaves the seconds out.
+    to_the_minute: bool,
+    /// SPM-17, the hour of that day each specimen was taken, empty for none.
+    drawn: &'a str,
     /// The number of each specimen (SPM-2).
     specimens: &'a [&'a str],
     /// The body site of each specimen (SPM-8), empty for none.
@@ -103,6 +114,9 @@ const PANEL: Oru<'static> = Oru {
     results: &[(POTASSIUM, "5.4", "F"), (SODIUM, "140", "F")],
     comment: "",
     collected: "12",
+    measured: &[],
+    to_the_minute: false,
+    drawn: "",
     specimens: &[],
     site: "",
 };
@@ -139,14 +153,18 @@ impl Oru<'_> {
             results,
             comment,
             collected,
+            measured,
+            to_the_minute,
+            drawn,
             specimens,
             site,
         } = self;
-        let collected = if collected.is_empty() {
-            String::new()
-        } else {
-            format!("20260925{collected}0000+0200")
+        let hour = |hour: &str| match hour {
+            "" => String::new(),
+            "day" => String::from("20260925"),
+            hour => format!("20260925{hour}0000+0200"),
         };
+        let (collected, drawn) = (hour(collected), hour(drawn));
         let mut message = vec![
             format!(
                 "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|2026092514{minute:02}00+0200||ORU^R01^ORU_R01|{control}|P|2.5.1"
@@ -156,16 +174,22 @@ impl Oru<'_> {
                 "OBR|1|PLACED-1|{filler}|PANEL^Synthetic panel^L|||{collected}|||||||||DR-1^Doctor^Dana^^^^^^NORTHLAB|||||||||{status}"
             ),
         ];
-        message.extend((1..).zip(results).map(|(place, (code, value, status))| {
+        message.extend((1_usize..).zip(results).map(|(place, (code, value, status))| {
+            let measured = hour(measured.get(place - 1).copied().unwrap_or_default());
+            let measured = if to_the_minute {
+                measured.replace("0000+", "00+")
+            } else {
+                measured
+            };
             format!(
-                "OBX|{place}|NM|{code}^Synthetic {code}^LN||{value}|mmol/L|||||{status}|||20260925130000+0200"
+                "OBX|{place}|NM|{code}^Synthetic {code}^LN||{value}|mmol/L|||||{status}|||{measured}"
             )
         }));
         if !comment.is_empty() {
             message.push(format!("NTE|1||{comment}"));
         }
         message.extend((1..).zip(specimens).map(|(place, number)| {
-            format!("SPM|{place}|{number}||BLD^Whole blood^HL70487||||{site}|||P")
+            format!("SPM|{place}|{number}||BLD^Whole blood^HL70487||||{site}|||P||||||{drawn}")
         }));
         message.join("\r") + "\r"
     }

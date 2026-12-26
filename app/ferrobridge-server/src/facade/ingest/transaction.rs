@@ -590,9 +590,11 @@ impl Ingest<'_> {
                 let written = |composition| canonical_of(composition, &entry.built);
                 let (before, after) = (written(&standing)?, written(&changed)?);
                 let said = written(&entry.composition)?;
+                let part = correction.and_then(|correction| correction.part.as_ref());
+                let told = part.map(|part| nodes::without_gone(said.value(), entry, part));
                 entry.compared = Some(compared(
                     (before.value(), after.value()),
-                    said.value(),
+                    told.as_ref().unwrap_or(said.value()),
                     &entry.instant,
                 ));
             }

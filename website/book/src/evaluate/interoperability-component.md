@@ -238,6 +238,11 @@ publishes both under its own domain:
   `https://ferrobridge.eu/fhir/StructureDefinition/limit-included` with
   `valueBoolean` false on such a range, and the shipped mapping stores it as
   `lower_included` or `upper_included`.
+- **The time-not-stated extension:** a laboratory report whose sender does not say
+  when the specimen was taken has `data-absent-reason` `unknown` as its time.
+  `https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-time-not-stated` beside
+  it holds the latest it can be, as a `valueDateTime`, which openEHR needs for the
+  event.
 - **The profiles of its own:** some shipped mappings claim a profile that no
   published guide has, because a report or a visit that came in over HL7 v2
   lacks what the national and European profiles require. They are `ecg-report`,

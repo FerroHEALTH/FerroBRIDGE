@@ -58,14 +58,28 @@ pub(super) fn aggregate(changes: &[commit::Change]) -> commit::Change {
 }
 
 impl Ingest<'_> {
-    /// Returns this ingest withdrawing the compositions `containers` name in
+    /// Returns this ingest also withdrawing the compositions `containers` name in
     /// the CONTRIBUTION [`Ingest::ingest_bundle`] commits.
     ///
     /// They live in the Bundle's EHR. One that is deleted already is passed
     /// over, and an entry that updates one of them refuses the Bundle.
     #[must_use]
     pub fn with_withdrawals(mut self, containers: Vec<HierObjectId>) -> Self {
-        self.withdrawals = containers;
+        self.withdrawals.extend(containers);
+        self
+    }
+
+    /// Returns this ingest withdrawing each composition of `versions` at that
+    /// version, for a caller that read it before it decided.
+    ///
+    /// The CDR refuses the deletion when somebody else wrote a later one
+    /// meanwhile.
+    #[must_use]
+    pub fn with_checked(mut self, versions: Vec<ObjectVersionId>) -> Self {
+        self.checked.extend(versions.into_iter().map(|version| {
+            let container = version.versioned_object_id().value().to_owned();
+            (container, version)
+        }));
         self
     }
 
@@ -139,7 +153,8 @@ impl Ingest<'_> {
     }
 
     /// Returns the latest version of each composition `containers` name, each
-    /// once, leaving out one the CDR reports deleted.
+    /// once, leaving out one the CDR reports deleted. Of one the caller checked it
+    /// is the version that was checked.
     pub(super) async fn standing_versions(
         &self,
         ehr_id: &EhrId,
@@ -154,6 +169,10 @@ impl Ingest<'_> {
                 continue;
             }
             self.decided(container).await?;
+            if let Some(checked) = self.checked.get(container.value()) {
+                versions.push(checked.clone());
+                continue;
+            }
             let uid = UidBasedId::HierObjectId(container.clone());
             let answered = self
                 .client

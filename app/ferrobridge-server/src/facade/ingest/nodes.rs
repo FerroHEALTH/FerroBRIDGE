@@ -56,6 +56,9 @@ pub struct Part {
     /// Whether what the message says of the report itself takes the place of
     /// what stands, as a correction does. It only adds to it otherwise.
     pub restates: bool,
+    /// The `fullUrl` of each `Observation` of the message that is taken back, so
+    /// that nothing of it is to stand.
+    pub gone: Vec<String>,
 }
 
 /// One result of a message and the one it takes the place of.
@@ -254,6 +257,20 @@ fn unclear(full_url: &str) -> Refused {
             .at(full_url),
     )
     .with_cause(Cause::ResultUnclear)
+}
+
+/// Returns `said`, what `mapped` says, without the results `part` takes back,
+/// which nobody is told of as left out.
+pub(super) fn without_gone(said: &Value, mapped: &Mapped, part: &Part) -> Value {
+    let gone: BTreeSet<&str> = mapped
+        .nodes
+        .iter()
+        .filter(|(url, _)| part.gone.contains(url))
+        .map(|(_, uid)| uid.as_str())
+        .collect();
+    let mut said = said.clone();
+    take(&mut said, &gone, &mut BTreeMap::new());
+    said
 }
 
 /// Returns the `uid` of the node `value`.

@@ -162,8 +162,26 @@ fn segments<'a>(ack: &'a str, id: &str) -> Vec<&'a str> {
 /// The table values the stub terminology server translates: the map, the code
 /// and the system, code and display it becomes. As `FerroTERM` over the published maps, a
 /// translation has no display, and a `$lookup` of the code has it. A result needs OBX-11 and
-/// OBR-25, each `F`, `P` or `C`, and the visit PV1-2 `I` and PV1-4 `R`.
-const TRANSLATED: [(&str, &str, [&str; 3]); 8] = [
+/// OBR-25, each `F`, `P` or `C`, OBX-11 also `D` and `W`, and the visit PV1-2 `I` and PV1-4 `R`.
+const TRANSLATED: [(&str, &str, [&str; 3]); 10] = [
+    (
+        "/table-hl70085-to-observation-status",
+        "D",
+        [
+            "http://hl7.org/fhir/observation-status",
+            "entered-in-error",
+            "Entered in Error",
+        ],
+    ),
+    (
+        "/table-hl70085-to-observation-status",
+        "W",
+        [
+            "http://hl7.org/fhir/observation-status",
+            "entered-in-error",
+            "Entered in Error",
+        ],
+    ),
     (
         "/table-hl70085-to-observation-status",
         "P",

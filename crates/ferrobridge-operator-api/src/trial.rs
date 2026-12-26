@@ -46,6 +46,8 @@ pub struct Tried {
     /// Whether an earlier delivery stored the message, so a delivery is taken
     /// and stores nothing.
     pub repeated: bool,
+    /// What the message would take back of the results that stand.
+    pub taken_back: TakenBack,
     /// The results of the message, in its order.
     pub results: Vec<Observed>,
     /// The compositions a delivery would commit.
@@ -54,6 +56,16 @@ pub struct Tried {
     pub losses: Vec<Loss>,
     /// The message Bundle, as its JSON text, once the message mapped.
     pub bundle: Option<Box<RawValue>>,
+}
+
+/// What a message takes back.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TakenBack {
+    /// How many results leave their report.
+    pub results: usize,
+    /// How many compositions are deleted, since nothing is left in them.
+    pub compositions: usize,
 }
 
 /// What a message does to the composition of its visit.

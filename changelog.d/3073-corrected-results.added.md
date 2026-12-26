@@ -11,4 +11,4 @@
   stands. **For a sender:** a final result sent again with another value and without `C` is
   now refused with `AE`, where it was stored beside the first. **At the upgrade:** when your
   CDR has its sign-in on, give the bridge the right to change a composition as well
-  (`system/composition-*.cru`), or the CDR refuses a correction (#3073)
+  (`system/composition-*.crud`), or the CDR refuses a correction (#3073)

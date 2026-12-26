@@ -29,6 +29,7 @@
 
 pub mod answer;
 pub mod authorities;
+mod collection;
 pub mod control;
 pub mod correction;
 pub mod directory;
@@ -40,6 +41,7 @@ mod failed;
 pub mod groups;
 pub mod intake;
 mod kept;
+mod measured;
 pub mod messages;
 pub mod number;
 pub mod origin;

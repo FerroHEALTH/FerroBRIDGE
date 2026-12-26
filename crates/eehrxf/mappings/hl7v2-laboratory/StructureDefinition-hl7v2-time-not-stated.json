@@ -1,0 +1,60 @@
+{
+  "resourceType": "StructureDefinition",
+  "id": "hl7v2-time-not-stated",
+  "url": "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-time-not-stated",
+  "version": "1.0.0",
+  "name": "Hl7v2TimeNotStated",
+  "title": "Latest time of a report whose time is not stated",
+  "status": "active",
+  "experimental": false,
+  "date": "2026-12-26",
+  "publisher": "Cadasto B.V.",
+  "description": "The latest time the specimen of a laboratory report can have been taken, for an HL7 v2 message that does not state when it was: the time of the analysis (OBX-19), or else when the message was made (MSH-7). It is never the time of the measurement, which the report gives as unknown.",
+  "copyright": "Cadasto B.V., under the MIT License or the Apache License 2.0.",
+  "fhirVersion": "4.0.1",
+  "kind": "complex-type",
+  "abstract": false,
+  "context": [
+    {
+      "type": "element",
+      "expression": "DiagnosticReport"
+    }
+  ],
+  "type": "Extension",
+  "baseDefinition": "http://hl7.org/fhir/StructureDefinition/Extension",
+  "derivation": "constraint",
+  "differential": {
+    "element": [
+      {
+        "id": "Extension",
+        "path": "Extension",
+        "short": "Latest time the report can be of",
+        "definition": "The latest time the specimen can have been taken, when the sender does not state its time.",
+        "min": 0,
+        "max": "1"
+      },
+      {
+        "id": "Extension.extension",
+        "path": "Extension.extension",
+        "max": "0"
+      },
+      {
+        "id": "Extension.url",
+        "path": "Extension.url",
+        "fixedUri": "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-time-not-stated"
+      },
+      {
+        "id": "Extension.value[x]",
+        "path": "Extension.value[x]",
+        "short": "The latest time",
+        "definition": "The time of the first analysis of a result (OBX-19), or else when the message was made (MSH-7).",
+        "min": 1,
+        "type": [
+          {
+            "code": "dateTime"
+          }
+        ]
+      }
+    ]
+  }
+}

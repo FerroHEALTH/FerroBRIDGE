@@ -103,6 +103,22 @@ pub fn instant(text: &str, zones: &Zones<'_>) -> Option<Timestamp> {
     converted.as_str()?.parse().ok()
 }
 
+/// Returns the last instant the time stamp `text` can mean in `zones`: the end of
+/// its day, hour, minute or second, whichever it states.
+pub(super) fn latest(text: &str, zones: &Zones<'_>) -> Option<Timestamp> {
+    let stated = digits(text);
+    let (at, rest) = match stated {
+        ..=9 => {
+            let (day, zone) = (text.get(..8)?, text.get(stated..)?);
+            (instant(&format!("{day}235959{zone}"), zones)?, 0)
+        }
+        10 | 11 => (instant(text, zones)?, 3599),
+        12 | 13 => (instant(text, zones)?, 59),
+        _ => (instant(text, zones)?, 0),
+    };
+    Timestamp::new(at.as_second().checked_add(rest)?, 999_999_999).ok()
+}
+
 /// Returns when the event of `message` was recorded: EVN-2, or MSH-7 when it
 /// names no instant, as a date alone does not.
 #[must_use]
@@ -158,6 +174,23 @@ fn after(time: &str, made: &str, zones: &Zones<'_>) -> bool {
         (Some(time), Some(made)) => time > made,
         _ => false,
     }
+}
+
+/// Returns the moment the time stamp `text` names at each precision it has, the
+/// coarsest first: the year, the month, the day, the hour, the minute and the
+/// second. None is made up for a part it leaves out.
+pub(super) fn levels(text: &str, zones: &Zones<'_>) -> Vec<String> {
+    let digits = digits(text);
+    let days = [4, 6, 8]
+        .into_iter()
+        .filter(|end| digits >= *end)
+        .filter_map(|end| text.get(..end).map(str::to_owned));
+    let at = instant(text, zones).map(Timestamp::as_second);
+    let clock = [(10, 3600), (12, 60), (14, 1)]
+        .into_iter()
+        .filter(|(end, _)| digits >= *end)
+        .filter_map(|(_, unit)| Some(format!("{unit}:{}", at?.div_euclid(unit))));
+    days.chain(clock).collect()
 }
 
 /// Returns how many digits the time stamp `text` opens with, its precision.

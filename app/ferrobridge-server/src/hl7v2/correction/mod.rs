@@ -10,10 +10,14 @@
 //! report stay as they are.
 
 pub(super) mod answer;
-mod bundle;
+pub(super) mod bundle;
 mod changes;
 mod matching;
+mod patient;
 pub mod plan;
 pub mod read;
 mod recorded;
+pub mod refusal;
+mod sent;
 pub mod stored;
+pub mod withdrawn;

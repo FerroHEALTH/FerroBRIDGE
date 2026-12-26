@@ -29,6 +29,9 @@ pub enum Status {
     Final,
     /// It corrects one sent before: `C`, and `A` that amends one.
     Corrects,
+    /// It takes one sent before back: `D` "Deletes the OBX record", and `W`
+    /// "Post original as wrong, e.g., transmitted for wrong patient".
+    Withdraws,
 }
 
 impl Status {
@@ -39,8 +42,15 @@ impl Status {
             Some("P" | "R" | "S" | "I") => Self::Open,
             Some("X") => Self::Absent,
             Some("C" | "A") => Self::Corrects,
+            Some("D" | "W") => Self::Withdraws,
             _ => Self::Final,
         }
+    }
+
+    /// Whether it says something of a result sent before.
+    #[must_use]
+    pub const fn reaches_back(self) -> bool {
+        matches!(self, Self::Corrects | Self::Withdraws)
     }
 
     /// Returns what a result with this status is once it is stored.
@@ -50,6 +60,7 @@ impl Status {
             Self::Open => Finality::Open,
             Self::Absent => Finality::Absent,
             Self::Final | Self::Corrects => Finality::Final,
+            Self::Withdraws => Finality::Withdrawn,
         }
     }
 }
@@ -61,14 +72,16 @@ pub struct Said {
     pub status: Status,
     /// The test and its sub-ID.
     pub what: Digest,
-    /// The value with its unit and its time, `None` without a value.
+    /// The value with its unit, `None` without a value.
     pub value: Option<Digest>,
     /// Each thing it says but the status.
     pub content: BTreeSet<Digest>,
-    /// What tells it from another, and what a reader judges it by.
+    /// The device that measured it, and what a reader judges it by.
     pub mark: Mark,
     /// When the message was made (MSH-7), when it says.
     pub at: Option<Timestamp>,
+    /// The last instant that can mean, to the precision it has.
+    pub until: Option<Timestamp>,
 }
 
 /// What a result does to the one that stands.
@@ -79,6 +92,10 @@ pub enum Plan {
         /// Whether it corrects a result that was final.
         corrects: bool,
     },
+    /// It takes it back, so nothing of it stands.
+    Withdraw,
+    /// It is a new result: the laboratory took the one before it back.
+    Anew,
     /// What stands says the same, or more.
     Same,
     /// What stands stays, and the message says something else beside its value
@@ -100,9 +117,12 @@ pub enum Refusal {
     ReadsOtherwise,
     /// Another device gives another value for a final result.
     OtherDevice,
-    /// A correction is dated before the message that set the result, and says
-    /// something else.
+    /// A correction or a withdrawal is dated before the message that set the
+    /// result, and would change it.
     OlderCorrection,
+    /// The result was taken back, and the message does not say that it was made
+    /// after that.
+    NotAfterWithdrawal,
 }
 
 /// Returns what `said` does to `stored`, the same result as it stands.
@@ -113,21 +133,35 @@ pub enum Refusal {
 pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
     let corrects = said.status == Status::Corrects;
     let adds = !said.content.is_subset(&stored.content);
-    let older = matches!((stored.at, said.at), (Some(set), Some(at)) if at < set);
+    let gone = stored.finality == Finality::Withdrawn;
+    // One made in the minute of a withdrawal is neither older nor later for certain.
+    let made = if gone { said.until } else { said.at };
+    let older = matches!((stored.at, made), (Some(set), Some(made)) if made < set);
+    let later = matches!((stored.until, said.at), (Some(set), Some(at)) if at > set);
     // NOTE: no specification governs this: our own design; the clock of a sender can be wrong, so
     // a correction that would be passed over for its time alone is shown to a person.
-    if older && corrects {
-        return if adds {
+    let withdraws = said.status == Status::Withdraws && !gone;
+    if older && (corrects || withdraws) {
+        return if gone && adds {
+            Err(Refusal::NotAfterWithdrawal)
+        } else if adds || withdraws {
             Err(Refusal::OlderCorrection)
         } else {
             Ok(Plan::Older)
         };
     }
-    // A final result that nobody corrected and that arrives late is judged as any other.
-    if older && (stored.corrected.is_some() || said.status != Status::Final) {
+    // A final result that nobody corrected or took back and that arrives late is judged as any other.
+    if older && (gone || stored.corrected.is_some() || said.status != Status::Final) {
         return Ok(Plan::Older);
     }
     match (stored.finality, said.status) {
+        (Finality::Withdrawn, Status::Withdraws) => Ok(Plan::Same),
+        // NOTE: no specification governs this: our own design; one of the same time, or of none, can be
+        // the old result that comes late as well as a new one.
+        (Finality::Withdrawn, _) if !later => Err(Refusal::NotAfterWithdrawal),
+        // NOTE: HL7 v2.5.1 §7.4.2.11, `W`: "a replacement (corrected) result may be transmitted later."
+        (Finality::Withdrawn, _) => Ok(Plan::Anew),
+        (_, Status::Withdraws) => Ok(Plan::Withdraw),
         _ if corrects && stored.content != said.content => Ok(Plan::Replace { corrects }),
         // An open result without a value says nothing of the value that stands.
         (_, Status::Open) if said.value.is_none() && stored.value.is_some() => {
@@ -174,29 +208,24 @@ fn beside_the_value(
     }
 }
 
-/// Whether `said`, a result of the report that holds `stored`, is a result of
-/// its own because another device measured it. `specimen` holds when the
-/// message or the report names a specimen.
-///
-/// Two devices that agree are two findings. Two that differ are two only when
-/// they measured at two times and nobody named a specimen, as at the bedside.
+/// Whether `said`, which is of the time or the specimen of `stored`, is a
+/// result of its own because another device measured it: two devices that agree
+/// are two findings.
 ///
 /// # Errors
 ///
-/// Returns [`Refusal::OtherDevice`] for another value of the same specimen or
-/// time, which is a rerun nobody marked as a correction.
+/// Returns [`Refusal::OtherDevice`] for another value, which is a rerun nobody
+/// marked as a correction.
 // NOTE: no specification governs this: our own design; HL7 table 0085 lets a correction alone
 // change a final result.
-pub fn is_apart(stored: &Stored, said: &Said, specimen: bool) -> Result<bool, Refusal> {
-    let (stands, told) = (&stored.mark, &said.mark);
+pub fn is_apart(stored: &Stored, said: &Said) -> Result<bool, Refusal> {
     if stored.finality != Finality::Final
         || said.status != Status::Final
-        || !stands.is_of_another_device(told)
+        || !stored.mark.is_of_another_device(&said.mark)
     {
         return Ok(false);
     }
-    let another_time = stands.time.is_some() && told.time.is_some() && stands.time != told.time;
-    if stands.measure == told.measure || (another_time && !specimen) {
+    if stored.value == said.value {
         Ok(true)
     } else {
         Err(Refusal::OtherDevice)
@@ -215,6 +244,11 @@ mod tests {
         commented(status, (value, &[]), minute)
     }
 
+    /// When a message of `minute` was made.
+    fn made(minute: u8) -> Option<jiff::Timestamp> {
+        format!("2026-12-04T09:{minute:02}:00Z").parse().ok()
+    }
+
     /// What a message of `minute` says with the OBX-11 `status`, `value` and
     /// `comments`.
     fn commented(status: &str, (value, comments): (&str, &[&str]), minute: u8) -> Said {
@@ -224,7 +258,6 @@ mod tests {
             .map(|comment| Digest::of(comment.as_bytes()));
         Said {
             mark: Mark {
-                measure: value.clone(),
                 read: read.collect(),
                 ..Mark::default()
             },
@@ -236,7 +269,8 @@ mod tests {
                 .chain(value.clone())
                 .collect(),
             value,
-            at: format!("2026-12-04T09:{minute:02}:00Z").parse().ok(),
+            at: made(minute),
+            until: made(minute),
         }
     }
 
@@ -250,6 +284,8 @@ mod tests {
             finality: said.status.finality(),
             corrected: (said.status == Status::Corrects).then(|| String::from("corrected")),
             at: said.at,
+            until: said.until,
+            timed: false,
             nodes: Vec::new(),
         }
     }
@@ -435,12 +471,10 @@ mod tests {
         );
     }
 
-    /// `said` measured by `device` at `time`, each empty for not named.
-    fn measured(said: Said, device: &str, time: &str) -> Said {
-        let some = |text: &str| (!text.is_empty()).then(|| Digest::of(text.as_bytes()));
+    /// `said` measured by `device`, empty for not named.
+    fn measured(said: Said, device: &str) -> Said {
         let mark = Mark {
-            device: some(device),
-            time: some(time),
+            device: (!device.is_empty()).then(|| Digest::of(device.as_bytes())),
             ..said.mark
         };
         Said { mark, ..said }
@@ -448,51 +482,89 @@ mod tests {
 
     #[test]
     fn two_devices_that_agree_are_two_results() {
-        let first = stored(&measured(said("F", "5.4", 10), "A", "08:00"));
-        let by = |device, value, time| measured(said("F", value, 20), device, time);
-        for specimen in [true, false] {
-            assert_eq!(
-                Ok(true),
-                is_apart(&first, &by("B", "5.4", "08:00"), specimen)
-            );
-            assert_eq!(
-                Ok(false),
-                is_apart(&first, &by("A", "5.4", "08:00"), specimen)
-            );
-            assert_eq!(
-                Ok(false),
-                is_apart(&first, &by("", "5.4", "08:00"), specimen),
-                "silence is no other device"
-            );
-        }
+        let first = stored(&measured(said("F", "5.4", 10), "A"));
+        let by = |device| measured(said("F", "5.4", 20), device);
+        assert_eq!(Ok(true), is_apart(&first, &by("B")));
+        assert_eq!(Ok(false), is_apart(&first, &by("A")));
+        assert_eq!(
+            Ok(false),
+            is_apart(&first, &by("")),
+            "silence is no other device"
+        );
     }
 
     #[test]
-    fn two_devices_that_differ_are_two_results_at_two_times_without_a_specimen() {
-        let first = stored(&measured(said("F", "5.4", 10), "A", "08:00"));
-        let by = |time| measured(said("F", "9.1", 20), "B", time);
-        assert_eq!(Ok(true), is_apart(&first, &by("08:05"), false));
-        for (time, specimen) in [("08:05", true), ("08:00", false), ("", false)] {
-            assert_eq!(
-                Err(Refusal::OtherDevice),
-                is_apart(&first, &by(time), specimen),
-                "{time} {specimen}: a rerun that nobody marked as a correction"
-            );
-        }
+    fn a_second_device_that_differs_is_a_rerun_nobody_marked_as_a_correction() {
+        let first = stored(&measured(said("F", "5.4", 10), "A"));
+        let by = |device| measured(said("F", "9.1", 20), device);
+        assert_eq!(Err(Refusal::OtherDevice), is_apart(&first, &by("B")));
+        assert_eq!(Ok(false), is_apart(&first, &by("A")));
     }
 
     #[test]
     fn a_correction_or_an_open_result_meets_no_other_device() {
-        let by = |status, minute| measured(said(status, "5.4", minute), "B", "08:00");
-        let first = |status| stored(&measured(said(status, "4.5", 10), "A", "08:00"));
-        assert_eq!(Ok(false), is_apart(&first("F"), &by("C", 20), true));
-        assert_eq!(Ok(false), is_apart(&first("P"), &by("F", 20), true));
+        let by = |status, minute| measured(said(status, "5.4", minute), "B");
+        let first = |status| stored(&measured(said(status, "4.5", 10), "A"));
+        assert_eq!(Ok(false), is_apart(&first("F"), &by("C", 20)));
+        assert_eq!(Ok(false), is_apart(&first("P"), &by("F", 20)));
+    }
+
+    #[test]
+    fn a_withdrawal_takes_whatever_stands_back_and_does_it_once() {
+        for withdraws in ["D", "W"] {
+            for before in ["F", "C", "P", "X"] {
+                for value in ["", "5.4"] {
+                    assert_eq!(
+                        Ok(Plan::Withdraw),
+                        decide(
+                            &stored(&said(before, "5.4", 10)),
+                            &said(withdraws, value, 20)
+                        ),
+                        "{withdraws} {value} after {before}"
+                    );
+                }
+            }
+            let withdrawn = stored(&said(withdraws, "5.4", 10));
+            assert_eq!(Ok(Plan::Same), decide(&withdrawn, &said("W", "5.4", 20)));
+            assert_eq!(
+                Err(Refusal::OlderCorrection),
+                decide(&stored(&said("F", "5.4", 10)), &said(withdraws, "5.4", 5)),
+                "an older {withdraws} is shown to a person"
+            );
+        }
+    }
+
+    #[test]
+    fn after_a_withdrawal_a_newer_result_is_new_and_the_late_original_is_not_stored() {
+        let withdrawn = stored(&said("W", "5.4", 10));
+        for status in ["F", "C", "P"] {
+            assert_eq!(Ok(Plan::Anew), decide(&withdrawn, &said(status, "4.5", 20)));
+        }
+        assert_eq!(Ok(Plan::Older), decide(&withdrawn, &said("F", "5.4", 5)));
+        let mut undated = said("F", "4.5", 20);
+        undated.at = None;
+        undated.until = None;
+        let mut to_the_hour = said("F", "4.5", 0);
+        to_the_hour.until = made(59);
+        for unclear in [
+            said("F", "5.4", 10),
+            said("C", "4.5", 10),
+            undated,
+            to_the_hour,
+        ] {
+            assert_eq!(
+                Err(Refusal::NotAfterWithdrawal),
+                decide(&withdrawn, &unclear),
+                "nothing says that it was made after the withdrawal"
+            );
+        }
     }
 
     #[test]
     fn a_message_without_a_time_is_no_older_one() {
         let mut undated = said("F", "5.4", 5);
         undated.at = None;
+        undated.until = None;
         assert_eq!(
             Err(Refusal::AlreadyFinal),
             decide(&stored(&said("C", "4.5", 10)), &undated)

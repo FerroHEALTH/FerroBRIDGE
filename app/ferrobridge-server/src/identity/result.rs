@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::identity::hands::Hands;
 use crate::identity::placed::{Digest, Record};
 
 /// Whether a later result may take the place of one without saying that it
@@ -29,17 +30,15 @@ pub enum Finality {
     Absent,
     /// It "can only be changed with a corrected result" (HL7 table 0085, `F`).
     Final,
+    /// The laboratory took it back, so nothing stands.
+    Withdrawn,
 }
 
-/// What a message says of one result that tells it from another, and what a
-/// reader judges its value by.
+/// Which device a message says measured one result, and what a reader judges its
+/// value by.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Mark {
-    /// The value with its unit, without its time.
-    pub measure: Option<Digest>,
-    /// When it was measured (OBX-14).
-    pub time: Option<Digest>,
     /// The device that measured it (OBX-18).
     pub device: Option<Digest>,
     /// The reference range (OBX-7), the flags (OBX-8), the method (OBX-17) and
@@ -62,7 +61,7 @@ impl Mark {
 pub struct Stored {
     /// The test and its sub-ID.
     pub what: Digest,
-    /// The value with its unit and its time, `None` without a value.
+    /// The value with its unit, `None` without a value.
     pub value: Option<Digest>,
     /// Each thing the message said of it but its status, so that a later one is
     /// seen to say less.
@@ -76,9 +75,45 @@ pub struct Stored {
     pub corrected: Option<String>,
     /// When the message that last set it was made (MSH-7), when it says.
     pub at: Option<Timestamp>,
+    /// The last instant MSH-7 of that message can mean, to the precision it has.
+    pub until: Option<Timestamp>,
+    /// Whether it was told with a time of its own (OBX-14), and not that of its
+    /// order alone.
+    pub timed: bool,
     /// The `uid` of each node of the composition that holds it; empty for a
     /// result that has a composition to itself.
     pub nodes: Vec<String>,
+}
+
+/// When results were measured: a digest of the moment at each precision the
+/// message gave it, the coarsest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Measured {
+    /// The moment, or the start of a period.
+    pub from: Vec<Digest>,
+    /// The end of a period, empty for a moment.
+    pub to: Vec<Digest>,
+}
+
+impl Measured {
+    /// Whether this is the time `other` is, to the coarser precision of the two.
+    #[must_use]
+    pub fn is(&self, other: &Self) -> bool {
+        let agree = |one: &[Digest], other: &[Digest]| {
+            let last = one.len().min(other.len()).checked_sub(1);
+            last.map_or(one.len() == other.len(), |last| {
+                one.get(last) == other.get(last)
+            })
+        };
+        agree(&self.from, &other.from) && agree(&self.to, &other.to)
+    }
+
+    /// Whether this is the time `other` is, told less precisely.
+    #[must_use]
+    pub fn is_coarser_than(&self, other: &Self) -> bool {
+        self.is(other) && (self.from.len() < other.from.len() || self.to.len() < other.to.len())
+    }
 }
 
 /// What a report says of all its results together, each as a digest.
@@ -86,7 +121,7 @@ pub struct Stored {
 #[serde(deny_unknown_fields)]
 pub struct Frame {
     /// When the specimen was taken, when the message says.
-    pub time: Option<Digest>,
+    pub time: Option<Measured>,
     /// Each specimen by its identifier, with what the message says of it: the
     /// digest of each element, by the element's name.
     pub specimens: BTreeMap<Digest, BTreeMap<String, Digest>>,
@@ -105,7 +140,7 @@ impl Frame {
     #[must_use]
     pub fn takes(&self, said: &Self) -> bool {
         let other = |mine: &Option<Digest>, its: &Option<Digest>| its.is_some() && mine != its;
-        !other(&self.time, &said.time)
+        !self.is_of_another_time(said)
             && said.specimens.iter().all(|(id, told)| {
                 self.specimens.get(id).is_some_and(|stands| {
                     told.iter()
@@ -115,16 +150,57 @@ impl Frame {
             && !(self.conclusion.is_some() && other(&self.conclusion, &said.conclusion))
     }
 
+    /// Whether `said` names another time than this report has. One that names
+    /// none is of no other.
+    #[must_use]
+    pub fn is_of_another_time(&self, said: &Self) -> bool {
+        match (&self.time, &said.time) {
+            (Some(mine), Some(its)) => !mine.is(its),
+            (mine, its) => mine.is_none() && its.is_some(),
+        }
+    }
+
+    /// Whether `said` names one time and this report has another.
+    #[must_use]
+    pub fn is_at_two_times(&self, said: &Self) -> bool {
+        self.time.is_some() && said.time.is_some() && self.is_of_another_time(said)
+    }
+
+    /// Whether nothing says that `said` is of the measurement of this report: it
+    /// names a specimen the report does not have, and not the time it has.
+    #[must_use]
+    pub fn is_of_another_measurement(&self, said: &Self) -> bool {
+        let another = !said.specimens.is_empty()
+            && !said
+                .specimens
+                .keys()
+                .any(|id| self.specimens.contains_key(id))
+            && !self.is_of_one_specimen(said);
+        another && (self.time.is_none() || self.time != said.time)
+    }
+
+    /// The numbers of the specimens of both, by each who numbered both.
+    fn numbered<'n>(
+        &'n self,
+        said: &'n Self,
+    ) -> impl Iterator<Item = (&'n BTreeSet<Digest>, &'n BTreeSet<Digest>)> {
+        let mine = self.numbers.iter();
+        mine.filter_map(|(by, mine)| Some((mine, said.numbers.get(by)?)))
+    }
+
     /// Whether `said` is of another specimen: both number theirs, somebody
     /// numbered both, and no number is the same.
     #[must_use]
     pub fn is_of_another_specimen(&self, said: &Self) -> bool {
-        let mut shared = self
-            .numbers
-            .iter()
-            .filter_map(|(by, mine)| Some((mine, said.numbers.get(by)?)))
-            .peekable();
+        let mut shared = self.numbered(said).peekable();
         shared.peek().is_some() && shared.all(|(mine, its)| mine.is_disjoint(its))
+    }
+
+    /// Whether `said` is of a specimen of this report: one number is the same.
+    #[must_use]
+    pub fn is_of_one_specimen(&self, said: &Self) -> bool {
+        let mut shared = self.numbered(said);
+        shared.any(|(mine, its)| !mine.is_disjoint(its))
     }
 
     /// Whether `said` tells more of a specimen of this report than stands.
@@ -141,15 +217,18 @@ impl Frame {
     /// conclusion and its specimens, or others in their place.
     ///
     /// A message that names some of the specimens and no other leaves the rest
-    /// out, so it tells a part.
+    /// out, so it tells a part. So does one that tells the time less precisely.
     #[must_use]
     pub fn is_told_by(&self, said: &Self) -> bool {
         let (mine, its) = (&self.specimens, &said.specimens);
         let each = mine.keys().all(|id| its.contains_key(id));
         let others = its.keys().any(|id| !mine.contains_key(id));
-        (self.time.is_none() || said.time.is_some())
-            && (each || others)
-            && (self.conclusion.is_none() || said.conclusion.is_some())
+        let time = match (&self.time, &said.time) {
+            (None, _) => true,
+            (Some(_), None) => false,
+            (Some(mine), Some(its)) => !its.is_coarser_than(mine),
+        };
+        time && (each || others) && (self.conclusion.is_none() || said.conclusion.is_some())
     }
 }
 
@@ -167,6 +246,9 @@ pub struct Report {
     pub frame: Frame,
     /// Its results, in the order the bridge met them.
     pub results: Vec<Stored>,
+    /// Who wrote its composition. A row without it says nothing of others.
+    #[serde(default)]
+    pub hands: Hands,
 }
 
 /// What the bridge knows of the results one order number names.
@@ -185,7 +267,7 @@ impl Record for ResultRecord {
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::Frame;
+    use super::{Frame, Measured};
     use crate::identity::placed::Digest;
 
     /// The frame of the time, the specimens and the conclusion given, each empty
@@ -193,7 +275,10 @@ mod tests {
     fn frame(time: &str, specimens: &[&str], conclusion: &str) -> Frame {
         let some = |text: &str| (!text.is_empty()).then(|| Digest::of(text.as_bytes()));
         Frame {
-            time: some(time),
+            time: some(time).map(|time| Measured {
+                from: vec![time],
+                to: Vec::new(),
+            }),
             specimens: specimens
                 .iter()
                 .map(|id| (Digest::of(id.as_bytes()), BTreeMap::new()))
@@ -223,6 +308,14 @@ mod tests {
         ] {
             assert_eq!(another, stands.is_of_another_specimen(&said), "{said:?}");
         }
+        for (said, one) in [
+            (numbered(&[("placer", "A"), ("filler", "2")]), true),
+            (numbered(&[("placer", "B"), ("filler", "2")]), false),
+            (numbered(&[("third", "A")]), false),
+            (numbered(&[]), false),
+        ] {
+            assert_eq!(one, stands.is_of_one_specimen(&said), "{said:?}");
+        }
     }
 
     #[test]
@@ -235,6 +328,46 @@ mod tests {
             frame("", &[], "a conclusion where there was none"),
         ] {
             assert!(report.takes(&said), "{said:?}");
+        }
+    }
+
+    #[test]
+    fn a_time_without_its_seconds_is_the_one_that_has_them() {
+        let at = |levels: &[&str]| Measured {
+            from: levels
+                .iter()
+                .map(|level| Digest::of(level.as_bytes()))
+                .collect(),
+            to: Vec::new(),
+        };
+        let stands = at(&["day", "08:15", "08:15:30"]);
+        for (said, is) in [
+            (at(&["day", "08:15"]), true),
+            (at(&["day"]), true),
+            (at(&["day", "08:16"]), false),
+            (at(&["day", "08:15", "08:15:40"]), false),
+        ] {
+            assert_eq!(is, stands.is(&said), "{said:?}");
+            assert_eq!(is, said.is(&stands), "{said:?}");
+        }
+        let period = Measured {
+            to: at(&["day"]).from,
+            ..at(&["day"])
+        };
+        assert!(!stands.is(&period), "a period is no moment");
+
+        let report = |time: Measured| Frame {
+            time: Some(time),
+            ..frame("", &["A"], "")
+        };
+        let exact = report(stands.clone());
+        for (said, told) in [
+            (stands, true),
+            (at(&["day", "08:15"]), false),
+            (at(&["day"]), false),
+            (at(&["another day"]), true),
+        ] {
+            assert_eq!(told, exact.is_told_by(&report(said.clone())), "{said:?}");
         }
     }
 
@@ -253,6 +386,31 @@ mod tests {
             !frame("", &[], "").takes(&frame("", &["B"], "")),
             "nobody said that the standing results are of specimen B"
         );
+    }
+
+    #[test]
+    fn another_specimen_at_a_time_nobody_confirms_is_another_measurement() {
+        let stands = frame("08:00", &["A"], "");
+        for (said, another) in [
+            (frame("09:00", &["B"], ""), true),
+            (frame("", &["B"], ""), true),
+            (frame("08:00", &["B"], ""), false),
+            (frame("09:00", &["A"], ""), false),
+            (frame("09:00", &[], ""), false),
+        ] {
+            assert_eq!(another, stands.is_of_another_measurement(&said), "{said:?}");
+        }
+        let untimed = frame("", &["A"], "");
+        assert!(untimed.is_of_another_measurement(&frame("", &["B"], "")));
+        for (stood, said, two) in [
+            ("08:00", "09:00", true),
+            ("08:00", "08:00", false),
+            ("", "09:00", false),
+            ("08:00", "", false),
+        ] {
+            let (stood, said) = (frame(stood, &[], ""), frame(said, &[], ""));
+            assert_eq!(two, stood.is_at_two_times(&said), "{said:?}");
+        }
     }
 
     /// The frame of the specimen `A` of which `told` is said.
