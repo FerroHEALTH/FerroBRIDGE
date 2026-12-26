@@ -3385,6 +3385,9 @@ callers. No specification governs the split: our own design.
   passed over, and other content under a known number refuses the message (no
   specification governs a repeat in a new message: our own design, #3087,
   #3088).
+  A message about a document or vaccinations that another one is storing waits
+  for it as one about an order does, and is answered `AR`, reason
+  `sent-at-the-same-time`, when that one still holds them.
 - `hl7v2::wait` to the inbound intake: a message whose patient the identity
   source does not know asks the intake for a registration of the same
   identifier (`inbound_work`, by `inbound_work_entity`, `0019`), waits for it no

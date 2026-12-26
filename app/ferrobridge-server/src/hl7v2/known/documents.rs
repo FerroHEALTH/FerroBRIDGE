@@ -147,7 +147,7 @@ impl<'f> Settling<'f> {
             return Ok(());
         };
         let key = Key::of::<Documents>(facade.store(), issuer, number);
-        self.claim(facade, ([key.claim()], run), &at)?;
+        self.claim(facade, ([key.claim()], run), &at).await?;
         let mut record = said(facade.store(), message, zones);
         let (_, held) = row::<Documents>(facade, &key).await?;
         let mut elsewhere = false;

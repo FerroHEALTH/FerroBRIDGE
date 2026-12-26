@@ -30,6 +30,7 @@ use crate::facade::Facade;
 use crate::facade::ingest::nodes::Correction;
 use crate::facade::ingest::{Cause, Ingest, Ingested, Refused, Update};
 use crate::hl7v2::correction::bundle::of_kind;
+use crate::hl7v2::correction::stored::ORDER_WAIT;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::said::digest;
 use crate::identity::FhirResourceId;
@@ -265,8 +266,9 @@ async fn row<R: Record + Default>(
 }
 
 impl<'f> Settling<'f> {
-    /// Claims `names` for the message, unless it is only tried.
-    fn claim(
+    /// Claims `names` for the message, unless it is only tried. It waits for
+    /// another message that holds one of them, [`ORDER_WAIT`] at most.
+    async fn claim(
         &mut self,
         facade: &'f Facade,
         (names, run): (impl IntoIterator<Item = String>, Run),
@@ -277,7 +279,8 @@ impl<'f> Settling<'f> {
         }
         let claim = facade
             .claims()
-            .claim(names)
+            .claim_within(names.into_iter().collect(), ORDER_WAIT)
+            .await
             .map_err(|_held| Unsettled::Refused(Box::new(Refusal::new(Why::Busy, at.clone()))))?;
         self.claims.push(claim);
         Ok(())
@@ -327,7 +330,7 @@ impl<'f> Settling<'f> {
         let claimed = [format!("{PATIENT}/{patient}")]
             .into_iter()
             .chain(key.as_ref().map(Key::claim));
-        self.claim(facade, (claimed, run), &first_one)?;
+        self.claim(facade, (claimed, run), &first_one).await?;
         let held = match (&key, &ehr) {
             (Some(key), Some(ehr)) => standing(facade, key, ehr, &said).await?,
             _ => BTreeMap::new(),
