@@ -43,6 +43,9 @@ pub enum State {
     Standby,
     /// The last pass completed.
     Following,
+    /// The CDR removed events the consumer had not read, and the consumer is
+    /// making up for them; the line says which.
+    MakingUp(String),
     /// The last pass failed, for the reason held.
     Stalled(String),
     /// The `general` register switches the change feed off.
@@ -105,6 +108,20 @@ impl Following {
         self.with(|status| status.state = State::Following);
     }
 
+    /// Records that the consumer is making up for the events `missed` names.
+    /// The line stays the last failure once it is done.
+    pub fn making_up(&self, missed: &str) {
+        self.with(|status| {
+            if status.state != State::MakingUp(missed.to_owned()) {
+                status.last_failure = Some(Failure {
+                    at: jiff::Timestamp::now(),
+                    cause: missed.to_owned(),
+                });
+                status.state = State::MakingUp(missed.to_owned());
+            }
+        });
+    }
+
     /// Records a pass that failed for `reason`, a line that carries no
     /// event body.
     pub fn stalled(&self, reason: impl Into<String>) {
@@ -154,7 +171,7 @@ impl Following {
                 Outcome::degraded("the change feed is switched off in the bridge's settings")
             }
             State::Starting => Outcome::degraded("the consumer has not read its feed yet"),
-            State::Stalled(reason) => Outcome::degraded(reason),
+            State::MakingUp(reason) | State::Stalled(reason) => Outcome::degraded(reason),
         }
     }
 
@@ -194,6 +211,19 @@ mod tests {
             Some("the feed answered 503 Service Unavailable"),
             outcome.detail()
         );
+    }
+
+    #[test]
+    fn missed_events_degrade_the_consumer_and_stay_its_last_failure() {
+        let following = Following::new("change-feed-test");
+        following.making_up("the CDR removed clinical events through seq 40");
+        assert_eq!(State::Degraded, following.outcome().state());
+        let found = following.status().last_failure;
+        following.making_up("the CDR removed clinical events through seq 40");
+        assert_eq!(found, following.status().last_failure, "said once");
+        following.followed();
+        assert_eq!(State::Up, following.outcome().state());
+        assert_eq!(found, following.status().last_failure);
     }
 
     #[test]

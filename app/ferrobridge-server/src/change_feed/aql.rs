@@ -125,79 +125,7 @@ impl ChangeFeed for AqlFeed {
                 reader: reader.clone(),
             });
         }
-        let seen = watermark.as_ref().map_or(0, |at| at.versions().len());
-        // NOTE: no specification governs this: our own design; the versions
-        // finished at the watermark instant answer again, so the read asks for them too.
-        let fetch = i64::from(limit.get()).saturating_add(i64::try_from(seen).unwrap_or(i64::MAX));
-        let request = AdhocQueryExecute {
-            q: match watermark {
-                Some(_) => {
-                    format!("{SELECT} WHERE v/commit_audit/time_committed/value >= ${SINCE}{ORDER}")
-                }
-                None => format!("{SELECT}{ORDER}"),
-            },
-            offset: Some(0),
-            fetch: Some(fetch),
-            query_parameters: watermark.as_ref().map(|at| {
-                BTreeMap::from([(
-                    String::from(SINCE),
-                    serde_json::Value::String(at.text().to_owned()),
-                )])
-            }),
-            additional_properties: BTreeMap::new(),
-        };
-        let rows = self
-            .cdr
-            .query_aql_result(&request)
-            .await
-            .map_err(|error| match error {
-                QueryPageError::Refused(upstream) => FeedError::Query { upstream },
-                QueryPageError::Call(CdrError::Client {
-                    upstream: Some(upstream),
-                    ..
-                }) if is_refusal(upstream.status()) => FeedError::Refused { upstream },
-                QueryPageError::Call(CdrError::Client {
-                    upstream: Some(upstream),
-                    ..
-                }) if upstream.status().is_server_error() => FeedError::Unavailable { upstream },
-                QueryPageError::Call(source) => FeedError::Cdr { source },
-            })?;
-        let mut events = Vec::new();
-        let mut position = watermark;
-        for row in rows {
-            let read = read_row(&row)?;
-            if let Some(at) = position.as_ref() {
-                if read.at < at.at() {
-                    return Err(FeedError::Malformed {
-                        reason: String::from(
-                            "the CDR answered a version committed before the one it answered last",
-                        ),
-                        source: None,
-                    });
-                }
-                if read.at == at.at() && at.versions().contains(&read.version_uid) {
-                    continue;
-                }
-            }
-            if events.len() >= usize::from(limit.get()) {
-                break;
-            }
-            let next = match position.take() {
-                Some(at) if read.at == at.at() => {
-                    let mut versions = at.versions().clone();
-                    versions.insert(read.version_uid.clone());
-                    Committed::new(at.at(), at.text().to_owned(), versions)
-                }
-                _ => Committed::new(
-                    read.at,
-                    read.at_text.clone(),
-                    BTreeSet::from([read.version_uid.clone()]),
-                ),
-            };
-            events.push(read.event(Position::Committed(next.clone())));
-            position = Some(next);
-        }
-        Ok(Page { events })
+        page_after(&self.cdr, watermark, limit).await
     }
 
     async fn positions(&self, reader: &ReaderName) -> Result<Vec<Position>, FeedError> {
@@ -224,6 +152,91 @@ impl ChangeFeed for AqlFeed {
         let term = ledger.term().clone();
         Watermarks::set(ledger.connection().await?, reader, watermark, &term).await
     }
+}
+
+/// Returns up to `limit` composition versions `cdr` committed after
+/// `watermark`, in commit-instant order, from the first one without a
+/// watermark.
+///
+/// # Errors
+/// Returns [`FeedError`] for every answer that is not such a page.
+pub(super) async fn page_after(
+    cdr: &CdrClient,
+    watermark: Option<Committed>,
+    limit: PageSize,
+) -> Result<Page, FeedError> {
+    let seen = watermark.as_ref().map_or(0, |at| at.versions().len());
+    // NOTE: no specification governs this: our own design; the versions
+    // finished at the watermark instant answer again, so the read asks for them too.
+    let fetch = i64::from(limit.get()).saturating_add(i64::try_from(seen).unwrap_or(i64::MAX));
+    let request = AdhocQueryExecute {
+        q: match watermark {
+            Some(_) => {
+                format!("{SELECT} WHERE v/commit_audit/time_committed/value >= ${SINCE}{ORDER}")
+            }
+            None => format!("{SELECT}{ORDER}"),
+        },
+        offset: Some(0),
+        fetch: Some(fetch),
+        query_parameters: watermark.as_ref().map(|at| {
+            BTreeMap::from([(
+                String::from(SINCE),
+                serde_json::Value::String(at.text().to_owned()),
+            )])
+        }),
+        additional_properties: BTreeMap::new(),
+    };
+    let rows = cdr
+        .query_aql_result(&request)
+        .await
+        .map_err(|error| match error {
+            QueryPageError::Refused(upstream) => FeedError::Query { upstream },
+            QueryPageError::Call(CdrError::Client {
+                upstream: Some(upstream),
+                ..
+            }) if is_refusal(upstream.status()) => FeedError::Refused { upstream },
+            QueryPageError::Call(CdrError::Client {
+                upstream: Some(upstream),
+                ..
+            }) if upstream.status().is_server_error() => FeedError::Unavailable { upstream },
+            QueryPageError::Call(source) => FeedError::Cdr { source },
+        })?;
+    let mut events = Vec::new();
+    let mut position = watermark;
+    for row in rows {
+        let read = read_row(&row)?;
+        if let Some(at) = position.as_ref() {
+            if read.at < at.at() {
+                return Err(FeedError::Malformed {
+                    reason: String::from(
+                        "the CDR answered a version committed before the one it answered last",
+                    ),
+                    source: None,
+                });
+            }
+            if read.at == at.at() && at.versions().contains(&read.version_uid) {
+                continue;
+            }
+        }
+        if events.len() >= usize::from(limit.get()) {
+            break;
+        }
+        let next = match position.take() {
+            Some(at) if read.at == at.at() => {
+                let mut versions = at.versions().clone();
+                versions.insert(read.version_uid.clone());
+                Committed::new(at.at(), at.text().to_owned(), versions)
+            }
+            _ => Committed::new(
+                read.at,
+                read.at_text.clone(),
+                BTreeSet::from([read.version_uid.clone()]),
+            ),
+        };
+        events.push(read.event(Position::Committed(next.clone())));
+        position = Some(next);
+    }
+    Ok(Page { events })
 }
 
 /// Returns whether `status` refuses the credentials.

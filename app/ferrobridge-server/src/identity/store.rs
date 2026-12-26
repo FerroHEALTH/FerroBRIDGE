@@ -366,6 +366,18 @@ pub trait Store: fmt::Debug + Send + Sync + Rows {
         number: &SourceIdentifier,
     ) -> Result<(), StoreError>;
 
+    /// Returns at most `limit` compositions a number is kept for, each as its
+    /// EHR and its versioned object, ordered by versioned object after `after`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read.
+    async fn numbered(
+        &self,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<(String, String)>, StoreError>;
+
     /// Forgets under which numbers the compositions `of` names came in, and
     /// each number no other composition came in under.
     ///
@@ -547,6 +559,24 @@ impl Store for MemoryStore {
                 numbers.push(number.clone());
                 numbers.sort_by(|one, other| one.system().cmp(other.system()));
             }
+        })
+    }
+
+    async fn numbered(
+        &self,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<(String, String)>, StoreError> {
+        self.with(|tables| {
+            let mut rows: Vec<(String, String)> = tables
+                .numbers
+                .iter()
+                .filter(|(container, _)| after.is_none_or(|after| container.as_str() > after))
+                .map(|(container, (ehr, _))| (ehr.clone(), container.clone()))
+                .collect();
+            rows.sort_by(|one, other| one.1.cmp(&other.1));
+            rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+            rows
         })
     }
 

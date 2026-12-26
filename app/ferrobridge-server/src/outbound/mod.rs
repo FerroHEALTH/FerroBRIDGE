@@ -42,8 +42,7 @@ use crate::cdr::ids::EhrId;
 use crate::change_feed::Event;
 use crate::change_feed::Ledger;
 use crate::change_feed::ReaderName;
-use crate::change_feed::follow::Consumer;
-use crate::change_feed::follow::ConsumerError;
+use crate::change_feed::follow::{Consumer, ConsumerError, HELD_PAGE, HeldPage};
 use crate::change_feed::health::Following;
 use crate::facade::Facade;
 use crate::outcome_excerpt::OutcomeExcerpt;
@@ -433,6 +432,15 @@ impl Consumer for Outbound {
 
     fn discard(&self) {
         self.delivered.discard();
+    }
+
+    async fn held(&self, after: Option<&str>) -> Result<HeldPage, ConsumerError> {
+        let rows = self
+            .delivered
+            .held(after, HELD_PAGE)
+            .await
+            .map_err(ConsumerError::transient)?;
+        HeldPage::of(&rows, false)
     }
 
     async fn commit(&self, ledger: &mut Ledger<'_>) -> Result<(), ConsumerError> {

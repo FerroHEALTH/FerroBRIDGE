@@ -254,11 +254,15 @@ async fn each_row_is_one_composition_event_with_the_versions_at_its_instant()
                 "both versions of the instant are finished here"
             );
         }
-        Position::Outbox { .. } => return Err("an AQL event has no seq".into()),
+        Position::Outbox { .. } | Position::Unanswered { .. } => {
+            return Err("an AQL event has no seq".into());
+        }
     }
     match &read.events.get(2).ok_or("a third event")?.position {
         Position::Committed(at) => assert_eq!(1, at.versions().len()),
-        Position::Outbox { .. } => return Err("an AQL event has no seq".into()),
+        Position::Outbox { .. } | Position::Unanswered { .. } => {
+            return Err("an AQL event has no seq".into());
+        }
     }
     Ok(())
 }
