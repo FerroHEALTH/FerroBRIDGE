@@ -211,22 +211,49 @@ async fn each_category_goes_in_and_comes_back() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
-async fn of_two_categories_the_last_is_kept_and_the_other_named() -> Result<(), Box<dyn Error>> {
-    // CKM adverse_reaction_risk.v2 holds one category (at0120, 0..1).
+async fn of_two_categories_neither_is_kept_and_both_are_named() -> Result<(), Box<dyn Error>> {
+    // CKM adverse_reaction_risk.v2 holds one category (at0120, 0..1), and one of two alone
+    // would be wrong.
     let harness = annex_x().await?;
-    for sent in [["food", "medication"], ["medication", "food"]] {
+    for sent in [
+        ["food", "medication"],
+        ["medication", "food"],
+        ["food", "environment"],
+        ["biologic", "medication"],
+    ] {
         let resource = allergy(json!({ "category": sent }));
         let body = told(&harness, &resource).await?;
-        assert!(
-            body["issue"].as_array().into_iter().flatten().any(|issue| {
-                issue["severity"] == "warning"
-                    && issue.to_string().contains("AllergyIntolerance.category")
-            }),
-            "{sent:?}: {body}"
-        );
+        for left_out in [
+            "AllergyIntolerance.category[0]",
+            "AllergyIntolerance.category[1]",
+        ] {
+            assert!(
+                body["issue"].as_array().into_iter().flatten().any(|issue| {
+                    issue["severity"] == "warning" && issue.to_string().contains(left_out)
+                }),
+                "{sent:?}: {left_out} in {body}"
+            );
+        }
         let back = read_back(&harness, harness.composition_under(CONTEXT, &resource))?;
-        assert_eq!(json!([sent[1]]), back["category"], "{sent:?}: {back}");
+        assert!(back["category"].is_null(), "{sent:?}: {back}");
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn every_note_of_a_reaction_is_kept_in_its_order() -> Result<(), Box<dyn Error>> {
+    // CKM adverse_reaction_event.v1 holds one comment (at0024, 0..1), R4 reaction.note is 0..*.
+    let harness = annex_x().await?;
+    let sent = allergy(json!({ "reaction": [{
+        "manifestation": [finding("39579001", "Anaphylaxis")],
+        "note": [{ "text": "The first synthetic note" }, { "text": "The second synthetic note" }]
+    }]}));
+    let back = read_back(&harness, harness.composition_under(CONTEXT, &sent))?;
+    assert_eq!(
+        json!([{ "text": "The first synthetic note\nThe second synthetic note" }]),
+        back["reaction"][0]["note"],
+        "{back}"
+    );
     Ok(())
 }
 

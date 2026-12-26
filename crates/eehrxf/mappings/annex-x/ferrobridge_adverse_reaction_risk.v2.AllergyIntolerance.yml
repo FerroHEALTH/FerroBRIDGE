@@ -321,11 +321,14 @@ mappings:
           operator: "one of"
           criteria: "at0124"
 
+  # The archetype holds one category and R4 allows several, so an allergy with several has none
+  # here: one of them alone would be wrong. `code` says what the allergy is to.
   - name: "category"
     with:
       fhir: "$resource.category"
       openehr: "$archetype/data[at0001]/items[at0120]"
       type: "NONE"
+    mappingCode: "singleValue"
     manual:
       - name: "food"
         openehr:
@@ -480,6 +483,7 @@ mappings:
     with:
       fhir: "$resource.note.text"
       openehr: "$archetype/data[at0001]/items[at0006]"
+    mappingCode: "joinedTexts"
 
   # NOTE: CKM CLUSTER.adverse_reaction_event.v1 at0027: that the exposure caused this reaction is
   # "disputed or disproven", which R4 AllergyIntolerance.reaction has no element for.

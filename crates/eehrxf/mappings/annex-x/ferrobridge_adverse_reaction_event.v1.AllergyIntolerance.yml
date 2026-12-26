@@ -8,8 +8,9 @@
 # Changed: the `severity` rows write `defining_code/terminology_id/value`, the
 # form types-of-mappings/concept-type/manual.adoc writes; the paths name the
 # reaction the slot hands over as `$fhirRoot`, where the source names the root
-# resource (#101); and a reaction recorded with no manifestation, which R4
-# `AllergyIntolerance.reaction.manifestation` requires, says that it is unknown.
+# resource (#101); a reaction recorded with no manifestation, which R4
+# `AllergyIntolerance.reaction.manifestation` requires, says that it is unknown;
+# and every note of a reaction stands in the one text at at0024.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -144,3 +145,4 @@ mappings:
     with:
       fhir: "$fhirRoot.note.text"
       openehr: "$archetype/items[at0024]"
+    mappingCode: "joinedTexts"

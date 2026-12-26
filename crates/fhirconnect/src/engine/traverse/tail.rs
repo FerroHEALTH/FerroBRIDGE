@@ -249,13 +249,13 @@ impl<T: Table + ?Sized> Run<'_, T> {
             String::from("_type"),
             serde_json::Value::String(kept.unwrap_or_else(|| String::from(class))),
         );
-        self.store(Written {
+        let written = Written {
             flat_id: node.flat_id().clone(),
             positions: binding.openehr.clone(),
             value: Held::Partial(object),
             from: self.arrivals.now(),
-        });
-        Ok(())
+        };
+        self.store(mapping.name(), written)
     }
 
     /// Returns the JSON a FHIR value writes into one scalar attribute of

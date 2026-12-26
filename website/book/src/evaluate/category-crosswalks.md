@@ -88,14 +88,25 @@ entries:
   mapping library's `adverse_reaction_risk.v2` and `adverse_reaction_event.v1`
   models.
 - `ferrobridge_eu_eps_procedures.context` maps each procedure to a
-  `procedure-eu-eps`: its name, the time of its careflow step, its body
-  site, reasons, outcomes, complications and comment.
-- `ferrobridge_eu_eps_devices.context` maps each medical device summary to
-  a `deviceUseStatement-eu-eps`: its status (a current device is `active`, a
-  previous one `completed`), the start and end dates of its device details
-  as the timing period, its body site and description, and a
-  `device-eu-eps` `Device` whose type is the summary's device type, the SNOMED
-  CT code the IPS medical devices value set binds.
+  `procedure-eu-eps`: its name, its start and end or else the time of its
+  careflow step, its body site, outcomes, complications and comment. The
+  indication is its `reasonCode`, and the reason a step was carried out, such
+  as why it was stopped, its `statusReason`. A procedure performed or
+  completed is `completed`, one commenced `in-progress`, one suspended
+  `on-hold`, one aborted `stopped` and one cancelled `not-done`. One that is
+  only planned, requested, scheduled or postponed is not listed, and the
+  summary counts it. One with no recorded step is `unknown`. The date of a
+  `not-done` procedure is the day it was cancelled, which nothing else in the
+  resource says.
+- `ferrobridge_eu_eps_devices.context` maps each device a medical device
+  summary details to a `deviceUseStatement-eu-eps` of its own: its start and
+  end dates as the timing period, its body site, the description of the use,
+  and a `device-eu-eps` `Device` with its name, its description and the
+  summary's device type, the SNOMED CT code the IPS medical devices value set
+  binds. A device with an end date is `completed`; any other takes the status
+  of the type (current is `active`, previous `completed`). A device with no
+  date or no status says that it is unknown. A type the patient never had is no
+  device: the summary quotes it, and it says nothing of other devices.
 - `ferrobridge_eu_eps_medication.context` maps each order and each action
   of the medication summary section to a `MedicationStatement-eu-eps`. An
   order's status is `unknown`, because no published crosswalk pairs an order

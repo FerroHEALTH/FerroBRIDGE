@@ -243,7 +243,9 @@ maps the parent's entry again and returns the created resource of that id,
 with the parent's `meta.versionId` and `meta.source` and no `meta.profile`.
 A version that no longer creates it answers `404`. A `PUT` of a created
 resource answers `405 Method Not Allowed` with `not-supported`, because its
-content is the parent's entry: update the parent. A search of the parent's
+content is the parent's entry: update the parent. Several devices of one type
+can stand in one entry of the record. An update of one of them is refused with
+`422` or `405` and changes nothing, because it would take the others out. A search of the parent's
 type lists every split occurrence beside the entry's own resource, each
 once: a page holds at most `_count` resources and may end between two
 occurrences of one entry, `Bundle.total` counts every resource, and an

@@ -228,20 +228,21 @@ impl<T: Table + ?Sized> Run<'_, T> {
         ))
     }
 
-    /// Writes one openEHR value at `target`, overwriting what the same place
-    /// holds.
+    /// Writes one openEHR value of the mapping `name` at `target`
+    /// ([`Self::store`]).
     pub(super) fn put_openehr_at(
         &mut self,
+        name: &str,
         target: &OpenehrTarget,
-        binding: &Binding,
-        value: RmValue,
-    ) {
-        self.store(Written {
+        (binding, value): (&Binding, RmValue),
+    ) -> Result<(), EngineError> {
+        let written = Written {
             flat_id: target.node().flat_id().clone(),
             positions: binding.openehr.clone(),
             value: Held::Value(value),
             from: self.arrivals.now(),
-        });
+        };
+        self.store(name, written)
     }
 
     /// Writes one FHIR element through `target` at the occurrence its
@@ -571,10 +572,10 @@ fn render(indices: &[usize]) -> String {
 }
 
 /// The class of a coded text.
-const CODED_TEXT: &str = "DV_CODED_TEXT";
+pub(super) const CODED_TEXT: &str = "DV_CODED_TEXT";
 
 /// The class of a free text.
-const TEXT: &str = "DV_TEXT";
+pub(super) const TEXT: &str = "DV_TEXT";
 
 /// Whether `view` is a concept that names no code, only its text.
 fn uncoded(view: &FhirValue) -> bool {

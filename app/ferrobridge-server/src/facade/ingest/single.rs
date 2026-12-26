@@ -549,6 +549,7 @@ pub(super) fn splice(
     if !target.is_admitted() {
         return Err(not_admitted("the resource to update"));
     }
+    super::several::refuse(program, &target, &standing)?;
     if engine::entry::entries_of(program.program(), program.index(), &standing)?.len() <= 1 {
         return Ok(built.clone());
     }
