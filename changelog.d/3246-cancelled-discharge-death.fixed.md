@@ -1,0 +1,1 @@
+- **A cancelled discharge (A13) no longer leaves a patient recorded as dead who is not.** The death its A03 stated goes with it, in the patient index and in the visit. A death another message stated stays, and the message is listed as `death-still-stated`. PID-30 in any message about a visit now reaches the index as well as the visit (#3246).

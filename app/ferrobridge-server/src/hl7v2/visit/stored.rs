@@ -14,12 +14,15 @@
 use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::map::zone::Zones;
-use ferrobridge_hl7v2::parse::Message;
+use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::ItemId;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 
 use super::encounter;
+use super::moments;
+use super::places;
 use super::plan::{self, Plan, Refusal};
 use super::read::{self, Edit, NoVisit, Unreadable};
 use crate::cdr::CdrClient;
@@ -28,11 +31,15 @@ use crate::facade::Facade;
 use crate::facade::emit;
 use crate::facade::ingest::withdrawal::Withdrawn;
 use crate::facade::ingest::{EntryOutcome, Ingest, Ingested, Refused, Update};
+use crate::hl7v2::answer::tally::Tally;
+use crate::hl7v2::death::{self, Outcome};
+use crate::hl7v2::intake;
+use crate::hl7v2::known::open::Open;
 use crate::identity::FhirResourceId;
-use crate::identity::placed::{self, Issuer, Key};
+use crate::identity::placed::{self, Digest, Issuer, Key};
 use crate::identity::record::CompositionBinding;
 use crate::identity::store::StoreError;
-use crate::identity::visit::{VisitField, VisitRecord};
+use crate::identity::visit::{Holds, VisitField, VisitRecord};
 
 /// The profile the shipped visit mapping answers for.
 pub const PROFILE: &str = "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-visit";
@@ -78,6 +85,8 @@ struct Held {
     container: HierObjectId,
     /// Its template.
     template_id: String,
+    /// The version the bridge stored last.
+    version: Option<String>,
 }
 
 impl Held {
@@ -88,6 +97,7 @@ impl Held {
             ehr_id: binding.ehr(id)?,
             container: binding.container(id)?,
             template_id: binding.template_id.clone(),
+            version: None,
         })
     }
 
@@ -143,15 +153,36 @@ pub struct Due {
     update: Option<(usize, Update)>,
     /// The composition that is withdrawn.
     withdrawn: Option<Held>,
+    /// Why a person should look at the message, which is taken all the same.
+    notice: Option<&'static str>,
+    /// What the message does to the death of the patient.
+    death: Outcome,
 }
 
 impl Due {
+    /// Notes in `tally` why a person should look at the message.
+    pub fn tell(&self, tally: &mut Tally) {
+        if let Some(why) = self.notice {
+            let at = Location::segment("PV1", 1).with_field(19);
+            tally.notices.push((at, why));
+        }
+        tell(self.death, tally);
+        if self.death == Outcome::StillStated {
+            tally.open.push(Open {
+                key: format!("{}/death", self.key.claim()),
+                reason: ("death-still-stated", death::STILL_STATED),
+                composition: None,
+            });
+        }
+    }
+
     /// Adds the visit number to the identifiers of the sending system, and what
     /// each of the visit's times was read from to those of the bridge.
     pub fn name(&self, (sent, received): &mut (Vec<ItemId>, Vec<ItemId>), issuer: Option<&str>) {
         sent.push(self.number.clone());
         if let Some(next) = &self.next {
-            received.extend(plan::time_items(next, issuer));
+            received.extend(moments::time_items(next, issuer));
+            received.extend(places::place_items(next, issuer));
         }
     }
 
@@ -164,7 +195,9 @@ impl Due {
         }
         if let Some(held) = &self.withdrawn {
             let withdrawn = vec![held.container.clone()];
-            ingest = ingest.with_withdrawals(held.ehr_id.clone(), withdrawn);
+            ingest = ingest
+                .with_withdrawals(held.ehr_id.clone(), withdrawn)
+                .withdrawn_at(held.version.clone());
         }
         ingest
     }
@@ -240,9 +273,17 @@ impl Due {
             return Ok(());
         };
         let next = match self.opened {
-            None => next,
+            None => match self.update.as_ref() {
+                Some((position, _)) => {
+                    next.rewritten(ingested.and_then(|of| version(of, *position, false)))
+                }
+                None => next,
+            },
             Some(position) => match ingested.and_then(|ingested| stored(ingested, position)) {
-                Some(id) => next.stored_as(id),
+                Some(id) => {
+                    let written = ingested.and_then(|of| version(of, position, true));
+                    next.stored_as(id).rewritten(written)
+                }
                 None => return Ok(()),
             },
         };
@@ -262,6 +303,52 @@ fn stored(ingested: &Ingested, position: usize) -> Option<&FhirResourceId> {
     }
 }
 
+/// Returns the version the entry at `position` stands at, when this delivery
+/// committed it, or `first` asks for one an earlier delivery did.
+fn version(ingested: &Ingested, position: usize, first: bool) -> Option<&ObjectVersionId> {
+    match ingested.entries().get(position)? {
+        EntryOutcome::Committed(committed) => {
+            (first || committed.change.is_some()).then_some(&committed.version)
+        }
+        EntryOutcome::Skipped(_) | EntryOutcome::Consumed(_) => None,
+    }
+}
+
+/// Notes in `tally` what a person has to know of the death of the patient, as
+/// `outcome` says.
+pub fn tell(outcome: Outcome, tally: &mut Tally) {
+    let why = match outcome {
+        Outcome::StillStated => death::STILL_STATED,
+        Outcome::Cancelled => death::CANCELLED,
+        Outcome::AsSaid | Outcome::TakenBack | Outcome::Gone | Outcome::Unknown => return,
+    };
+    let at = Location::segment("PID", 1).with_field(intake::PID_30);
+    tally.notices.push((at, why));
+}
+
+/// Applies `outcome`, what the message does to the death of its patient, to what
+/// `said` says of the visit `record`, and returns what a person has to know.
+///
+/// The visit follows the decision the patient index followed, so the two never
+/// say another thing of one message.
+fn agreed(outcome: Outcome, said: &mut read::Said, record: Option<&VisitRecord>) -> Outcome {
+    let holds = record
+        .and_then(|record| record.marks.get(&VisitField::Death))
+        .is_some_and(|mark| mark.holds != Holds::Nothing);
+    match outcome {
+        Outcome::TakenBack | Outcome::Gone => {
+            said.edits.insert(VisitField::Death, Edit::Clear);
+        }
+        Outcome::Cancelled => {
+            said.edits.remove(&VisitField::Death);
+        }
+        // The visit holds a death, and nothing says that the cancelled discharge told it.
+        Outcome::Unknown if holds => return Outcome::StillStated,
+        Outcome::AsSaid | Outcome::StillStated | Outcome::Unknown => {}
+    }
+    outcome
+}
+
 /// Reads what `message` does to its visit and puts the `Encounter` that is
 /// stored for it in `bundle`; `None` when the message has no visit to store.
 ///
@@ -274,7 +361,7 @@ fn stored(ingested: &Ingested, position: usize) -> Option<&FhirResourceId> {
 /// or the record cannot be read.
 pub async fn due(
     (facade, client): (&Facade, &CdrClient),
-    (message, zones): (&Message, &Zones<'_>),
+    (message, zones, death): (&Message, &Zones<'_>, Outcome),
     sender: (&str, &str),
     bundle: &mut Value,
 ) -> Result<Option<Due>, Fault> {
@@ -306,7 +393,11 @@ pub async fn due(
     };
     let key = Key::of::<VisitRecord>(facade.store(), issuer, number);
     let held = placed::read::<VisitRecord>(facade.store(), &key).await?;
-    let said = read::said(message, trigger, zones)?;
+    let mut said = read::said(message, trigger, zones)?;
+    let ward = encounter::visit_field(message, 3).map(|place| encounter::parts(message, place));
+    said.ward =
+        ward.map(|ward| Digest::of(&facade.store().digest("visit.place", &ward.join("\n"))));
+    let death = agreed(death, &mut said, held.as_ref().map(|visit| &visit.record));
     let decided = plan::decide(held.as_ref().map(|visit| &visit.record), &said)?;
     let mut due = Due {
         number: item,
@@ -316,7 +407,14 @@ pub async fn due(
         opened: None,
         update: None,
         withdrawn: None,
+        notice: held
+            .as_ref()
+            .and_then(|visit| plan::after_the_end(&visit.record, &said)),
+        death,
     };
+    let written = held
+        .as_ref()
+        .and_then(|visit| visit.record.written.version.clone());
     let encounter = held.and_then(|visit| visit.record.encounter);
     match decided {
         Plan::Open { edits, next } => {
@@ -335,7 +433,10 @@ pub async fn due(
         Plan::Withdraw { next } => {
             let (id, binding) = bound(facade, encounter.as_deref()).await?;
             replace(bundle, position, unclaimed(told));
-            due.withdrawn = Some(Held::of((&id, &binding))?);
+            let mut held = Held::of((&id, &binding))?;
+            held.version = written;
+            unshared((facade, client), &held).await?;
+            due.withdrawn = Some(held);
             due.next = Some(next);
         }
         Plan::Remember { next } => {
@@ -345,6 +446,23 @@ pub async fn due(
         Plan::Superseded => replace(bundle, position, unclaimed(told)),
     }
     Ok(Some(due))
+}
+
+/// Refuses to withdraw a composition whose latest version the bridge did not
+/// store: whatever another application wrote into it would go with the visit.
+async fn unshared((facade, client): (&Facade, &CdrClient), held: &Held) -> Result<(), Fault> {
+    let ingest = facade.ingest(client.clone());
+    let latest = match ingest.latest(&held.ehr_id, &held.container).await {
+        Ok((latest, _)) => latest,
+        // It is deleted already, so nothing goes with it.
+        Err(refused) if refused.status() == http::StatusCode::GONE => return Ok(()),
+        Err(refused) => return Err(Fault::Record(refused)),
+    };
+    if held.version.as_deref() == Some(latest.value()) {
+        Ok(())
+    } else {
+        Err(Fault::Refused(Refusal::Shared))
+    }
 }
 
 /// Returns the id and the place of the stored `encounter`.

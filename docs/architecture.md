@@ -3033,7 +3033,10 @@ discards its park, and once it has been parked past
 `[inbound] parked_body_retention` (GDPR Art 5(1)(c) and (e)); an event
 carrying a body whose stamp is older than the one its patient applied or
 waits on is stored as superseded, with no body, and moves no item.
-An A03 enters the intake when PID-29 or PID-30 says anything of a death. The face
+An A02, A03, A11, A12 or A13 enters the intake when PID-29 or PID-30 says anything
+of a death, and so does an A13 that cancels the discharge which had the last word
+about it. A row for each patient number (`placed`, kind `death`) names that word by
+digest and time, and the visit follows the same decision. The face
 answers `AA` only after the store commits and `AE` when it cannot, so the
 sender sends the message again. The trigger set and the storage rule are
 our own design.
@@ -3062,7 +3065,9 @@ A visit (ADT) is mapped by `hl7v2-visit` onto `ferrobridge_visit.v1.0.0`:
 `COMPOSITION.encounter.v1` with its times, place and clinicians in the event
 context, and its class, admission type and reason in one
 `EVALUATION.reason_for_encounter.v1`, and a death in one
-`EVALUATION.death_summary.v1`. The hospital service and the discharge
+`EVALUATION.death_summary.v1`. The places are ordered by when each event happened,
+and a cancelled admission withdraws the composition only while every version of it
+is the bridge's own. The hospital service and the discharge
 disposition have no published archetype and are declared as losses. Our own design
 (#3086).
 Recovery is the receiver's job for a webhook source that retries nothing on

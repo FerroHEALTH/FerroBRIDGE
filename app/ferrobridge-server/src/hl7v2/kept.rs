@@ -16,6 +16,7 @@ use crate::cdr::ids::EhrId;
 use crate::facade::ingest::{Cause, Ingest, Ingested, Provenance, Refused};
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::correction;
+use crate::hl7v2::death::Outcome;
 use crate::hl7v2::exchange::{Ready, Run, local, references_of};
 use crate::hl7v2::known;
 use crate::hl7v2::visit::stored;
@@ -271,14 +272,14 @@ impl Face {
         &self,
         client: &CdrClient,
         message: &Message,
-        routed: &Routed,
+        (routed, death): (&Routed, Outcome),
         bundle: &mut Value,
     ) -> Result<Option<stored::Due>, stored::Fault> {
         let zone = routed.mllp().zone();
         let zones = Zones::of(message, local(zone.as_ref()));
         stored::due(
             (&self.facade, client),
-            (message, &zones),
+            (message, &zones, death),
             sender_of(routed),
             bundle,
         )

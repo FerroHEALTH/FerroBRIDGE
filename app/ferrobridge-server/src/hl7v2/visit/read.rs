@@ -11,8 +11,8 @@ use ferrobridge_hl7v2::parse::{Field, Message, Segment};
 use jiff::Timestamp;
 
 use crate::hl7v2::times;
-use crate::identity::placed::Issuer;
-use crate::identity::visit::{TimeSource, VisitField};
+use crate::identity::placed::{Digest, Issuer};
+use crate::identity::visit::{TimeSource, Told, VisitField};
 
 /// What an ADT trigger does to a visit (HL7 v2.4 §3.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +58,21 @@ pub struct Said {
     pub at: Timestamp,
     /// What it does to each part it names.
     pub edits: BTreeMap<VisitField, Edit>,
+    /// When its event took place, `None` when EVN does not say it.
+    pub event: Option<Told>,
+    /// The digest of the place it names, once the store has made one.
+    pub ward: Option<Digest>,
+}
+
+impl Said {
+    /// Returns when the event took place, or was recorded when nothing names an
+    /// instant for it.
+    #[must_use]
+    pub fn happened(&self) -> Timestamp {
+        let told = self.event.as_ref();
+        told.and_then(|told| told.text.parse().ok())
+            .unwrap_or(self.at)
+    }
 }
 
 /// Why a message of a visit trigger tells of no visit to store.
@@ -193,7 +208,19 @@ pub fn said(message: &Message, trigger: Trigger, zones: &Zones<'_>) -> Result<Sa
     if let Some(death) = death(message, zones)? {
         edits.insert(VisitField::Death, death);
     }
-    Ok(Said { trigger, at, edits })
+    let event = match event_time(message, zones) {
+        Ok(Some(Edit::Time { text, source })) => Some(Told { at, text, source }),
+        // The time of a transfer is what orders it, so one that is none refuses it.
+        Err(unreadable) if trigger == Trigger::Transfer => return Err(unreadable),
+        _ => None,
+    };
+    Ok(Said {
+        trigger,
+        at,
+        edits,
+        event,
+        ward: None,
+    })
 }
 
 /// Returns the first segment of `message` with id `id`.
@@ -291,6 +318,13 @@ fn end(message: &Message, trigger: Trigger, zones: &Zones<'_>) -> Result<Option<
     match (stated, trigger) {
         (Some(text), _) => time(text, TimeSource::Stated, ("PV1", 45), zones).map(Some),
         (None, Trigger::Discharge) => event_time(message, zones),
-        (None, _) => Ok(field.and_then(edit)),
+        (None, _) => match field.and_then(edit) {
+            // A field with a value and no time in it says nothing the visit could take.
+            Some(Edit::Take | Edit::Time { .. }) => Err(Unreadable::Time {
+                segment: "PV1",
+                field: 45,
+            }),
+            cleared => Ok(cleared),
+        },
     }
 }

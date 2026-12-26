@@ -10,16 +10,18 @@
 //! messages that arrive out of order leave the visit as the newest one said.
 //!
 //! The number is stored as its digest, and the row holds no value of a
-//! message but the times the messages were recorded at. No specification
-//! governs how a receiver finds a visit again: our own design.
+//! message but times: when the messages were recorded, and when they say the
+//! visit began and ended and the patient moved. No specification governs how a receiver finds a visit
+//! again: our own design.
 
 use std::collections::BTreeMap;
 
 use jiff::Timestamp;
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use serde::{Deserialize, Serialize};
 
 use crate::identity::FhirResourceId;
-use crate::identity::placed::Record;
+use crate::identity::placed::{Digest, Record};
 
 /// One part of a visit that a message can set on its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -86,6 +88,69 @@ pub struct Mark {
     pub holds: Holds,
 }
 
+/// A time a message named for the start or the end of its visit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Told {
+    /// When the message's event was recorded.
+    pub at: Timestamp,
+    /// The time, a FHIR `dateTime`.
+    pub text: String,
+    /// Where it was read from.
+    pub source: TimeSource,
+}
+
+/// The times the messages of a visit named for its start and its end, as far as
+/// one of them stands or can still come to stand.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Times {
+    /// The start.
+    pub start: Option<Told>,
+    /// The ends no message took back.
+    pub ends: Vec<Told>,
+    /// When the newest message that took an end back was recorded.
+    pub reopened: Option<Timestamp>,
+}
+
+/// One place a message named for its visit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Move {
+    /// When the message's event was recorded.
+    pub at: Timestamp,
+    /// When the newest event that names the patient there happened, which orders
+    /// the places.
+    pub happened: Timestamp,
+    /// When the patient came there, `None` when no message says it.
+    pub since: Option<Told>,
+    /// Whether a transfer (A02) brought the patient there.
+    pub transfer: bool,
+    /// The digest of the place, `None` for one a message took away.
+    pub ward: Option<Digest>,
+}
+
+/// The places the messages of a visit named, but those a cancel took back.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Places {
+    /// The places.
+    pub moves: Vec<Move>,
+    /// When each cancel was recorded whose transfer has not arrived.
+    pub cancels: Vec<Timestamp>,
+}
+
+/// Which version of its composition the bridge stored last.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Written {
+    /// The version, `None` for a visit that is not stored.
+    pub version: Option<String>,
+    /// Whether somebody else stored a version in between, so the composition can
+    /// hold what no message said.
+    pub shared: bool,
+}
+
 /// Whether a visit stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -109,6 +174,12 @@ pub struct VisitRecord {
     pub since: Timestamp,
     /// The message that last set each part.
     pub marks: BTreeMap<VisitField, Mark>,
+    /// The times of the visit.
+    pub times: Times,
+    /// Where the patient was and is.
+    pub places: Places,
+    /// What the bridge itself stored of it.
+    pub written: Written,
 }
 
 impl VisitRecord {
@@ -117,6 +188,28 @@ impl VisitRecord {
     #[must_use]
     pub fn stored_as(mut self, encounter: &FhirResourceId) -> Self {
         self.encounter = Some(encounter.as_str().to_owned());
+        self
+    }
+
+    /// Returns this record naming `version` as the one the bridge stored last,
+    /// `None` when it stored none.
+    ///
+    /// A version that does not follow the last one of the bridge follows one of
+    /// somebody else.
+    #[must_use]
+    pub fn rewritten(mut self, version: Option<&ObjectVersionId>) -> Self {
+        let Some(version) = version else {
+            return self;
+        };
+        let count = |uid: &str| uid.rsplit("::").next()?.parse::<u64>().ok();
+        let next = version.value().to_owned();
+        let held = self.written.version.as_deref();
+        if held != Some(next.as_str()) {
+            let after = held.map_or(Some(0), count);
+            let follows = after.and_then(|held| held.checked_add(1)) == count(&next);
+            self.written.shared |= !follows;
+        }
+        self.written.version = Some(next);
         self
     }
 
@@ -136,7 +229,9 @@ impl Record for VisitRecord {
 
 #[cfg(test)]
 mod tests {
-    use super::{Holds, Mark, Standing, TimeSource, VisitField, VisitRecord};
+    use super::{
+        Holds, Mark, Places, Standing, TimeSource, Times, VisitField, VisitRecord, Written,
+    };
     use std::collections::BTreeMap;
 
     /// A record of an open visit whose start was read from `source`.
@@ -153,6 +248,9 @@ mod tests {
                     holds: Holds::Time(source),
                 },
             )]),
+            times: Times::default(),
+            places: Places::default(),
+            written: Written::default(),
         }
     }
 

@@ -321,12 +321,17 @@ the patient with the identity source and ensure its one EHR
   gender, deceased status and multiple birth (PID-24 and PID-25), and its
   identifiers in the source's `patient_domains`. The birth order is among them
   because twins who are not named yet can agree on everything else.
-- An A03 that says whether the patient died (PID-29 or PID-30) stores the
-  `Patient` too, so the death reaches the identity source. PID-30 `N` takes an
-  earlier death back. The death stands in the visit as well, when the
-  sender's [visits](#visits) are stored. Without them the message itself is
-  still answered `AE`. With `[inbound]` off it is answered `AE` at PID-30 and
-  listed as `death-not-registered`.
+- A message about a visit (A02, A03, A11, A12, A13) that says whether the patient
+  died (PID-29 or PID-30) stores the `Patient` too, so the death reaches the
+  identity source. PID-30 `N` takes an earlier death back. The death stands in the
+  visit as well, when the sender's [visits](#visits) are stored. Without them an A03
+  itself is still answered `AE`. With `[inbound]` off it is answered `AE` at PID-30
+  and listed as `death-not-registered`.
+- **A cancelled discharge (A13) takes its death along**, in the identity source and
+  in the visit, when it says nothing of the death and that discharge had the last
+  word about it. The patient is then stated neither dead nor alive. A death another
+  message stated, such as an A08, stays: the A13 is answered `AA` with a warning at
+  PID-30 and listed as `death-still-stated`. A PID-30 in the A13 itself decides.
 - **Known gap:** a message that leaves a field out also takes its value away in
   the patient index, although HL7 v2 calls it unchanged (v2.4 §2.7). An A08
   without PID-29 and PID-30 removes a death stated before, and one without PID-7
@@ -384,20 +389,35 @@ a visit without a number and for a planned one, where the `ERR` says which it is
 | Message | What it does to the visit |
 |---|---|
 | A01, A04 | Opens it |
-| A02, A12 | Changes the place |
+| A02 | Changes the place |
+| A12 | Takes the last transfer back: the patient is at the place it names (PV1-3) |
 | A03 | Ends it |
-| A13 | Takes the end back |
+| A13 | Takes the end back, and a death the discharge stated |
 | A08 | Changes what the message names |
-| A11 | Withdraws it: a deletion, and the earlier versions stay readable |
+| A11 | Withdraws it: a deletion, and the earlier versions stay readable. A visit another application wrote into stays, and the message is refused |
 
 - **A message changes only what it names.** What it leaves out stays, and `""`
   takes a value away (HL7 v2.4 §2.7).
 - **The order of arrival does not matter.** The bridge remembers when the message
   that last set each part was recorded (EVN-2, or MSH-7 without it). An older
   message changes nothing a newer one set, and is answered `AA`.
+- **The place** is ordered by when each event happened (EVN-6, or EVN-2 without it), so
+  a transfer entered late moves nobody back to a ward they left. The record holds one
+  place, and its `FEEDER_AUDIT` says since when the patient is there
+  (`visit-place-since`) and which field said so. The places before it are in the
+  earlier versions of the composition.
 - **The start** is PV1-44. Without it the event's own time stands in: EVN-6, or else
   EVN-2. The composition says in its `FEEDER_AUDIT` which one it was, so nobody
   takes the time of entry for a stated admission. The end (PV1-45) works the same.
+- **A message sent again moves neither.** Of the times nobody stated, the earliest
+  one is the start: an arrival at 10:00 and an admission at 14:00 are one visit that
+  began at 10:00. A second A03 without a time of its own leaves the end where it is,
+  and one with another EVN-6 or PV1-45 corrects it. An A13 takes back the discharges
+  up to it, not those after it.
+- **An A01 or A04 after the end** that says when the patient came is refused, so the
+  record never says that a visit is over while the patient is in bed. One without that
+  time can be the first admission sent again. It is answered `AA`, the end stays, and
+  an `ERR` with severity `W` asks to look.
 - **A death** (PID-29, PID-30) stands in the visit with its time. When the message
   gives no time, the record says that it is unknown.
 - **The patient class and the admission type** are stored as the terminology server
@@ -418,6 +438,11 @@ A message that does not fit its visit is refused, and is listed under **Failures
 | `visit-time-missing` | The message has no readable time for the start, the end or the event |
 | `visit-cancelled` | A change to a visit that was cancelled before |
 | `visit-changed-since` | A cancel of a visit that a later message changed |
+| `visit-ends-before-start` | The visit would end before it began |
+| `visit-ended` | An admission or arrival after the end of the visit |
+| `visit-shared` | A cancel of a visit into which another application wrote |
+| `visit-place-unnamed` | A cancelled transfer that does not say where the patient is |
+| `death-still-stated` | A cancelled discharge or admission of a patient who stays recorded as dead. The message itself is taken |
 | `visit-not-in-record` | The composition was removed from the record |
 | `visit-of-another-patient` | A cancel of a visit that belongs to another patient |
 

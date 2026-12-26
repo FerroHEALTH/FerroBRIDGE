@@ -13,7 +13,7 @@ use ferrobridge_hl7v2::decode::Charset;
 use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
 use ferrobridge_hl7v2::map::Mapped;
 use ferrobridge_hl7v2::map::maps::Maps;
-use ferrobridge_hl7v2::map::zone::{LocalZone, Reading, Zones};
+use ferrobridge_hl7v2::map::zone::{LocalZone, Reading};
 use ferrobridge_hl7v2::mllp::Malformed;
 use ferrobridge_hl7v2::mllp::listener::{Connection, Handler};
 use ferrobridge_hl7v2::parse::structure::structure_for;
@@ -29,6 +29,7 @@ use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::beside::Beside;
 use crate::hl7v2::checked::{Checked, checked};
+use crate::hl7v2::death::Outcome;
 use crate::hl7v2::kept::{Attempt, attributed, sender_of, waits};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::stamped::Stamped;
@@ -36,8 +37,8 @@ use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
-    Face, Routed, administered, answer, beside, control, document, edit, failed, groups, intake,
-    known, origin, parties, repeat, route_of, vaccination, wait,
+    Face, Routed, administered, answer, beside, control, document, edit, failed, groups, known,
+    origin, parties, repeat, route_of, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -490,7 +491,7 @@ impl Face {
         self.directory.served(guided.1.applied());
         let client = self.client(stamped);
         let run = (routed, Run::Delivery, &client);
-        let (ready, visit) = match self.ready(inbound, guided, run, &mut tally).await {
+        let (ready, visit) = match Box::pin(self.ready(inbound, guided, run, &mut tally)).await {
             Ok(ready) => ready,
             Err(settled) => return (settled, tally),
         };
@@ -622,7 +623,7 @@ impl Face {
         let mllp = routed.mllp();
         let message = inbound.parsed().message();
         let mut checked = checked(inbound, mapped, mllp, tally)?;
-        let (key, event) = self
+        let (key, event, death) = self
             .admitted(
                 message,
                 (&checked.message_type, &control),
@@ -645,13 +646,15 @@ impl Face {
             ..
         } = checked;
         let visit = self
-            .visit(client, message, routed, &mut bundle)
+            .visit(client, message, (routed, death), &mut bundle)
             .await
             .map_err(Settled::Visit)?;
-        tally.visit_unkept = match visit {
-            Some(_) => None,
-            None => stored::unkept(message, sender_of(routed)),
-        };
+        if let Some(due) = &visit {
+            due.tell(tally);
+        } else {
+            stored::tell(death, tally);
+            tally.visit_unkept = stored::unkept(message, sender_of(routed));
+        }
         let sending = origin::sending_system(message);
         let control_item =
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
@@ -683,68 +686,16 @@ impl Face {
         (message_type, control): (&MessageType, &MessageControlId),
         bundle: &Value,
         (routed, run): (&Routed, Run),
-    ) -> Result<(MessageKey, Registration), Settled> {
+    ) -> Result<(MessageKey, Registration, Outcome), Settled> {
         let named = (message_type.as_str(), control.as_str());
         // NOTE: no specification governs this: our own design; a control character is the
         // one thing a part of the key refuses, so the message has no usable number.
         let key = repeat::key_of(message, named, &routed.route, self.facade.store())
             .map_err(|_control_character| Settled::Unkeyed)?;
-        let event = self
+        let (event, death) = self
             .store_patient(message, bundle, (routed, run), &key)
             .await?;
-        Ok((key, event))
-    }
-
-    /// Stores the patient events of `message`, an ADT patient trigger whose
-    /// maps wrote `bundle`, in the inbound intake before the message is
-    /// answered; any other message, a face with no intake, or a
-    /// [`Run::Trial`], stores none.
-    async fn store_patient(
-        &self,
-        message: &Message,
-        bundle: &Value,
-        (routed, run): (&Routed, Run),
-        key: &MessageKey,
-    ) -> Result<Registration, Settled> {
-        let Some(trigger) = intake::trigger(message) else {
-            return Ok(Registration::None);
-        };
-        let Some(inbox) = self.inbox.as_ref() else {
-            if trigger == intake::Trigger::Death {
-                return Err(Settled::NoDeath);
-            }
-            return Ok(Registration::NoIntake);
-        };
-        let mut events = intake::events(message, bundle, (trigger, &routed.mllp().domains()), key)
-            .map_err(Settled::Unidentified)?;
-        let stored = match trigger {
-            intake::Trigger::Death => Registration::Death,
-            intake::Trigger::Upsert | intake::Trigger::Merge => Registration::Stored,
-        };
-        if run == Run::Trial {
-            return Ok(stored);
-        }
-        let zone = routed.mllp().zone();
-        let zones = Zones::of(message, local(zone.as_ref()));
-        let recorded = times::recorded(message, &zones).map(|at| at.to_string());
-        for patient in &mut events {
-            patient.event.stamp.clone_from(&recorded);
-        }
-        for patient in &events {
-            if let Err(error) = inbox
-                .accept_with_body(
-                    routed.source.id,
-                    &patient.tenant,
-                    &patient.event,
-                    &patient.body,
-                )
-                .await
-            {
-                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a patient event could not be stored");
-                return Err(Settled::Unstored);
-            }
-        }
-        Ok(stored)
+        Ok((key, event, death))
     }
 }
 
@@ -850,6 +801,10 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
         errors
             .extend(places.map(|at| answer::left_aside(vec![at.clone()], administered::NOT_KEPT)));
         errors.extend(known::answer::told(&tally.notes));
+    }
+    if code == Code::Accept {
+        let notices = tally.notices.iter().cloned();
+        errors.extend(notices.map(|(at, why)| answer::left_aside(vec![at], why)));
     }
     if let Some(why) = tally.visit_unkept {
         let visit = answer::left_aside(vec![Location::segment("PV1", 1).with_field(19)], why);

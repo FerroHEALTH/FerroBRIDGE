@@ -136,7 +136,7 @@ impl Face {
             .collect();
         let client = self.facade.client().clone();
         let run = (&routed, Run::Trial, &client);
-        let (ready, visit) = match self.ready(inbound, guided, run, tally).await {
+        let (ready, visit) = match Box::pin(self.ready(inbound, guided, run, tally)).await {
             Ok(ready) => ready,
             Err(settled) => return Ok(Some(settled)),
         };
@@ -242,6 +242,7 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     .chain(laboratories.filter_map(|at| several(at, answer::ANOTHER_LABORATORY)))
     .chain(again.filter_map(|(at, why)| several(at, why)))
     .chain(unread)
+    .chain((tally.notices.iter()).filter_map(|(at, why)| several(std::slice::from_ref(at), why)))
     .chain((notes.iter()).filter_map(|(at, note)| several(at, known::answer::text(*note))))
     .collect()
 }

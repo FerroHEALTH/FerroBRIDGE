@@ -623,7 +623,7 @@ fn record(message: &Message, trigger: Trigger) -> Result<Value, Box<dyn std::err
 }
 
 #[test]
-fn a_discharge_enters_the_intake_only_when_it_speaks_of_a_death() {
+fn a_message_about_a_visit_enters_the_intake_only_when_it_speaks_of_a_death() {
     for (at, indicator) in [
         ("20260925080000+0200", "Y"),
         ("20260925080000+0200", ""),
@@ -637,8 +637,23 @@ fn a_discharge_enters_the_intake_only_when_it_speaks_of_a_death() {
             "PID-29 {at}, PID-30 {indicator}"
         );
     }
-    assert_eq!(None, trigger(&stating("A03", "19920304", "", "")));
-    assert_eq!(None, trigger(&stating("A02", "19920304", "", "Y")));
+    // The visit takes the death from each of these, so the patient index hears it too.
+    for event in ["A02", "A03", "A11", "A12", "A13"] {
+        for indicator in ["Y", "N", "\"\""] {
+            let message = stating(event, "19920304", "", indicator);
+            assert_eq!(Some(Trigger::Death), trigger(&message), "{event}");
+        }
+        assert_eq!(None, trigger(&stating(event, "19920304", "", "")));
+    }
+}
+
+#[test]
+fn a_cancelled_discharge_hands_the_patient_on_without_a_death()
+-> Result<(), Box<dyn std::error::Error>> {
+    let told = record(&stating("A13", "19920304", "", ""), Trigger::Death)?;
+    assert_eq!(None, told.get("deceasedBoolean"), "nobody said they live");
+    assert_eq!(None, told.get("deceasedDateTime"));
+    Ok(())
 }
 
 #[test]

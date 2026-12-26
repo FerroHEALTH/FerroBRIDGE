@@ -1,0 +1,1 @@
+- **A cancelled admission (A11) no longer removes what another application wrote into the visit.** Such a visit stays as it is, and the message is refused and listed as `visit-shared` (#3269).

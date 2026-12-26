@@ -4,9 +4,10 @@
 //! The ADT patient triggers the face stores in the inbound intake.
 //!
 //! A01, A04, A05 and A08 (IHE ITI-8) and A28 and A31 (IHE ITI-30) store the
-//! message's `Patient` as an upsert, and so does an A03 that states whether
-//! the patient died (HL7 v2.4 §3.3.3: "To indicate that a patient has expired,
-//! use an A03 event with the PID-29 ... and PID-30 ... filled in"); A40 and A47 store the source's own
+//! message's `Patient` as an upsert, and so does a message about a visit that states
+//! whether the patient died (HL7 v2.4 §3.3.3: "To indicate that a patient has expired,
+//! use an A03 event with the PID-29 ... and PID-30 ... filled in") or cancels the
+//! discharge that did ([`crate::hl7v2::death`]); A40 and A47 store the source's own
 //! merge statement, the prior identifier of MRG-1 `replaced-by` the
 //! identifier of PID-3, which the one handler forwards as Resolve Duplicate.
 //! The de-duplication key is MSH-10 and the stamp EVN-2, or MSH-7 without
@@ -33,12 +34,12 @@ use crate::sources::document::Tenant;
 /// The triggers whose `Patient` is stored as an upsert.
 const UPSERTS: [&str; 6] = ["A01", "A04", "A05", "A08", "A28", "A31"];
 
-/// The discharge, whose `Patient` is stored when it states a death or takes one
-/// back.
-const DISCHARGE: &str = "A03";
+/// The triggers about a visit, whose `Patient` is stored when they state a death
+/// or take one back, so the patient index never says another thing than the visit.
+const VISITS: [&str; 5] = ["A02", "A03", "A11", "A12", "A13"];
 
 /// PID-29, the patient death date and time.
-const PID_29: usize = 29;
+pub const PID_29: usize = 29;
 
 /// PID-30, the patient death indicator.
 pub const PID_30: usize = 30;
@@ -60,7 +61,7 @@ const MERGES: [&str; 2] = ["A40", "A47"];
 pub enum Trigger {
     /// Register or update the patient.
     Upsert,
-    /// The discharge says whether the patient died.
+    /// The message is about a visit and says whether the patient died.
     Death,
     /// The source merged the prior identifier into the patient.
     Merge,
@@ -101,7 +102,7 @@ pub fn trigger(message: &Message) -> Option<Trigger> {
         Some(Trigger::Upsert)
     } else if MERGES.contains(&event) {
         Some(Trigger::Merge)
-    } else if event == DISCHARGE && states_death(message) {
+    } else if VISITS.contains(&event) && states_death(message) {
         Some(Trigger::Death)
     } else {
         None
@@ -210,13 +211,15 @@ fn pid(message: &Message, field: usize) -> Option<&Field> {
 
 /// Returns the first value of field `field` of the message's PID, `None` when
 /// it holds none.
-fn told(message: &Message, field: usize) -> Option<&str> {
+#[must_use]
+pub fn told(message: &Message, field: usize) -> Option<&str> {
     let first = pid(message, field)?.repetitions().first()?;
     first.component(1)?.subcomponent(1)
 }
 
 /// Whether the sender deletes field `field` of the message's PID.
-fn deleted(message: &Message, field: usize) -> bool {
+#[must_use]
+pub fn deleted(message: &Message, field: usize) -> bool {
     pid(message, field).is_some_and(|field| field.written() == NULL)
 }
 

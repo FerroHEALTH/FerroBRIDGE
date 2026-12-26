@@ -24,7 +24,11 @@ pub(super) fn of_visit(fault: &stored::Fault) -> (Code, Vec<Error>) {
         stored::Fault::Refused(Refusal::Unknown | Refusal::Unstarted) => {
             (Code::Error, Some(("PV1", 44)))
         }
-        stored::Fault::Refused(Refusal::Cancelled | Refusal::ChangedSince)
+        stored::Fault::Refused(Refusal::EndsBeforeStart) => (Code::Error, Some(("PV1", 45))),
+        stored::Fault::Refused(Refusal::Unplaced) => (Code::Error, Some(("PV1", 3))),
+        stored::Fault::Refused(
+            Refusal::Cancelled | Refusal::ChangedSince | Refusal::Ended | Refusal::Shared,
+        )
         | stored::Fault::Gone
         | stored::Fault::OtherPatient => (Code::Error, Some(("PV1", 19))),
     };
@@ -50,6 +54,22 @@ pub(super) fn reason_of_visit(fault: &stored::Fault) -> Option<(&'static str, &'
         stored::Fault::Refused(Refusal::ChangedSince) => Some((
             "visit-changed-since",
             "the message cancels a visit that a later message changed: check at the sender whether the visit took place",
+        )),
+        stored::Fault::Refused(Refusal::EndsBeforeStart) => Some((
+            "visit-ends-before-start",
+            "the visit would end before it began: send the admission first, or correct PV1-44 or PV1-45 at the sender",
+        )),
+        stored::Fault::Refused(Refusal::Ended) => Some((
+            "visit-ended",
+            "the patient was admitted or came again after the visit ended: send it under a new visit number, or cancel the discharge first",
+        )),
+        stored::Fault::Refused(Refusal::Shared) => Some((
+            "visit-shared",
+            "the message cancels a visit into which another application wrote too, so nothing is withdrawn: look at what it wrote, then withdraw the visit by hand",
+        )),
+        stored::Fault::Refused(Refusal::Unplaced) => Some((
+            "visit-place-unnamed",
+            "the message cancels a transfer and does not name the place the patient is at (PV1-3): complete it at the sender and send it again",
         )),
         stored::Fault::Gone => Some((
             "visit-not-in-record",
