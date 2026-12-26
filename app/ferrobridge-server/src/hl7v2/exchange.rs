@@ -13,7 +13,7 @@ use ferrobridge_hl7v2::decode::Charset;
 use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
 use ferrobridge_hl7v2::map::Mapped;
 use ferrobridge_hl7v2::map::maps::Maps;
-use ferrobridge_hl7v2::map::zone::{LocalZone, Reading, Zones};
+use ferrobridge_hl7v2::map::zone::{LocalZone, Reading};
 use ferrobridge_hl7v2::mllp::Malformed;
 use ferrobridge_hl7v2::mllp::listener::{Connection, Handler};
 use ferrobridge_hl7v2::parse::structure::structure_for;
@@ -32,6 +32,7 @@ use crate::hl7v2::beside::Beside;
 use crate::hl7v2::checked::{Checked, checked};
 use crate::hl7v2::kept::{Attempt, attributed, sender_of, waits};
 use crate::hl7v2::known::open::Open;
+use crate::hl7v2::patient::Admitted;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
@@ -67,8 +68,11 @@ pub(super) enum Registration {
     NoIntake,
     /// The intake stored the event, or would store it in a trial.
     Stored,
-    /// The intake stored the death a discharge states. The visit it ends has no
-    /// place yet, so the discharge itself is still to be taken.
+    /// The index was given a detail of the patient that the message leaves out, and
+    /// holds the death that stands, so nothing is handed on to it.
+    Withheld,
+    /// The intake stored the death that stands, or its end, as a message about a
+    /// visit leaves it. What the message does to the visit is still to be taken.
     Death,
 }
 
@@ -146,6 +150,8 @@ struct Answered {
     reason: Option<(&'static str, &'static str)>,
     /// What of the message the queue lists for a person, whatever its code.
     open: Vec<Open>,
+    /// What it lists of the patient, beside the message itself when that is refused.
+    patient: Vec<Open>,
 }
 
 impl Answered {
@@ -160,6 +166,7 @@ impl Answered {
             reply,
             reason,
             open: Vec::new(),
+            patient: Vec::new(),
         }
     }
 }
@@ -272,18 +279,7 @@ impl Face {
             );
         }
         if let (Some(answered), Some(queue)) = (answered.as_ref(), self.failures.as_deref()) {
-            if !answered.open.is_empty() {
-                failed::listed(queue, header.as_ref(), &answered.open).await;
-            } else if answered.code != Code::Accept {
-                failed::queued(
-                    queue,
-                    message,
-                    header.as_ref(),
-                    answered.code,
-                    answered.reason,
-                )
-                .await;
-            }
+            noted(queue, message, header.as_ref(), answered).await;
         }
         answered.map(|answered| answered.reply)
     }
@@ -378,15 +374,17 @@ impl Face {
                 tracing::debug!(outcome = kind, count, "counted outcome of the run");
             }
         }
+        let open = match settled {
+            Settled::Known(refusal) => refusal.open.clone(),
+            _ if code == Code::Accept => tally.open.clone(),
+            _ => Vec::new(),
+        };
         match inbound.answer(code, &errors, stamped.stamp()) {
             Ok(reply) => Some(Answered {
                 code,
                 reply,
-                open: match settled {
-                    Settled::Known(refusal) => refusal.open.clone(),
-                    _ if code == Code::Accept => tally.open.clone(),
-                    _ => Vec::new(),
-                },
+                open,
+                patient: tally.patient.clone(),
                 reason,
             }),
             Err(error) => {
@@ -516,7 +514,7 @@ impl Face {
         self.directory.served(guided.1.applied());
         let client = self.client(stamped);
         let run = (routed, Run::Delivery, &client);
-        let (ready, visit) = match self.ready(inbound, guided, run, &mut tally).await {
+        let (ready, visit) = match Box::pin(self.ready(inbound, guided, run, &mut tally)).await {
             Ok(ready) => ready,
             Err(settled) => return (settled, tally),
         };
@@ -653,7 +651,7 @@ impl Face {
         let message = inbound.parsed().message();
         tally.about.carried = mapped.carried().to_vec();
         let mut checked = checked(inbound, mapped, mllp, tally)?;
-        let (key, event) = self
+        let (key, patient) = self
             .admitted(
                 message,
                 (&checked.message_type, &control),
@@ -661,7 +659,13 @@ impl Face {
                 (routed, run),
             )
             .await?;
-        let (responsible, beside, places) = self.edited(&mut checked, inbound.parsed(), mllp)?;
+        // The patient is stored by now, so what became of it is told of a refused message too.
+        patient.tell(tally);
+        let edited = self.edited(&mut checked, inbound.parsed(), mllp);
+        if edited.is_err() {
+            patient.death.tell(patient.key.as_deref(), tally);
+        }
+        let (responsible, beside, places) = edited?;
         tally.beside = beside.told();
         tally.places = places;
         tally.unknown_amounts = vaccination::unknown_amounts(message, &checked.bundle);
@@ -676,20 +680,30 @@ impl Face {
             ..
         } = checked;
         let visit = self
-            .visit(client, message, routed, &mut bundle)
-            .await
-            .map_err(Settled::Visit)?;
-        tally.visit_unkept = match visit {
-            Some(_) => None,
-            None => stored::unkept(message, sender_of(routed)),
-        };
+            .visit(client, message, (routed, patient.death), &mut bundle)
+            .await;
+        if !matches!(visit, Ok(Some(_))) {
+            patient.death.tell(patient.key.as_deref(), tally);
+        }
+        let visit = visit.map_err(Settled::Visit)?;
+        if let Some(due) = &visit {
+            due.tell(tally);
+        } else {
+            tally.visit_unkept = stored::unkept(message, sender_of(routed));
+        }
         tally.about.visit = match visit.as_ref().map(stored::Due::change) {
             Some(stored::Change::Withdrawn) => untold::Visit::Answered,
             Some(stored::Change::Opened | stored::Change::Changed) => untold::Visit::Written,
             Some(stored::Change::Unchanged) | None => untold::Visit::Named,
         };
-        tally.about.is_death_told =
-            visit.is_some() || matches!(event, Registration::Stored | Registration::Death);
+        tally.about.is_death_told = visit.is_some()
+            || matches!(
+                patient.registration,
+                Registration::Stored | Registration::Death | Registration::Withheld
+            )
+            || tally.notices.iter().any(|(at, _)| {
+                at.segment == "PID" && matches!(at.field, Some(intake::PID_29 | intake::PID_30))
+            });
         let sending = origin::sending_system(message);
         let control_item =
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
@@ -704,7 +718,7 @@ impl Face {
                 item: SourceItem::message(control, message_type),
                 key,
             },
-            event,
+            event: patient.registration,
             settings,
             responsible,
             beside,
@@ -721,68 +735,16 @@ impl Face {
         (message_type, control): (&MessageType, &MessageControlId),
         bundle: &Value,
         (routed, run): (&Routed, Run),
-    ) -> Result<(MessageKey, Registration), Settled> {
+    ) -> Result<(MessageKey, Admitted), Settled> {
         let named = (message_type.as_str(), control.as_str());
         // NOTE: no specification governs this: our own design; a control character is the
         // one thing a part of the key refuses, so the message has no usable number.
         let key = repeat::key_of(message, named, &routed.route, self.facade.store())
             .map_err(|_control_character| Settled::Unkeyed)?;
-        let event = self
+        let patient = self
             .store_patient(message, bundle, (routed, run), &key)
             .await?;
-        Ok((key, event))
-    }
-
-    /// Stores the patient events of `message`, an ADT patient trigger whose
-    /// maps wrote `bundle`, in the inbound intake before the message is
-    /// answered; any other message, a face with no intake, or a
-    /// [`Run::Trial`], stores none.
-    async fn store_patient(
-        &self,
-        message: &Message,
-        bundle: &Value,
-        (routed, run): (&Routed, Run),
-        key: &MessageKey,
-    ) -> Result<Registration, Settled> {
-        let Some(trigger) = intake::trigger(message) else {
-            return Ok(Registration::None);
-        };
-        let Some(inbox) = self.inbox.as_ref() else {
-            if trigger == intake::Trigger::Death {
-                return Err(Settled::NoDeath);
-            }
-            return Ok(Registration::NoIntake);
-        };
-        let mut events = intake::events(message, bundle, (trigger, &routed.mllp().domains()), key)
-            .map_err(Settled::Unidentified)?;
-        let stored = match trigger {
-            intake::Trigger::Death => Registration::Death,
-            intake::Trigger::Upsert | intake::Trigger::Merge => Registration::Stored,
-        };
-        if run == Run::Trial {
-            return Ok(stored);
-        }
-        let zone = routed.mllp().zone();
-        let zones = Zones::of(message, local(zone.as_ref()));
-        let recorded = times::recorded(message, &zones).map(|at| at.to_string());
-        for patient in &mut events {
-            patient.event.stamp.clone_from(&recorded);
-        }
-        for patient in &events {
-            if let Err(error) = inbox
-                .accept_with_body(
-                    routed.source.id,
-                    &patient.tenant,
-                    &patient.event,
-                    &patient.body,
-                )
-                .await
-            {
-                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a patient event could not be stored");
-                return Err(Settled::Unstored);
-            }
-        }
-        Ok(stored)
+        Ok((key, patient))
     }
 }
 
@@ -820,6 +782,24 @@ impl Handler for Face {
             self.count(Code::Reject);
         }
         reply
+    }
+}
+
+/// Lists in `queue` what a person has to look at of the `message` that is `answered`:
+/// the message itself when it is refused, and what stands of its patient.
+async fn noted(
+    queue: &crate::failures::queue::Queue,
+    message: &[u8],
+    header: Option<&Header>,
+    answered: &Answered,
+) {
+    if !answered.open.is_empty() {
+        failed::listed(queue, header, &answered.open).await;
+    } else if answered.code != Code::Accept {
+        failed::queued(queue, message, header, answered.code, answered.reason).await;
+    }
+    if !answered.patient.is_empty() {
+        failed::listed(queue, header, &answered.patient).await;
     }
 }
 
@@ -891,6 +871,10 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
         let untold = tally.untold.iter().cloned();
         errors.extend(untold.map(|(at, why)| answer::left_aside(at, why.text())));
     }
+    // What is said of the patient (PID) stands when the rest of the message is refused.
+    let notices = tally.notices.iter().cloned();
+    let notices = notices.filter(|(at, _)| code == Code::Accept || at.segment == "PID");
+    errors.extend(notices.map(|(at, why)| answer::left_aside(vec![at], why)));
     if let Some(why) = tally.visit_unkept {
         let visit = answer::left_aside(vec![Location::segment("PV1", 1).with_field(19)], why);
         match settled {
@@ -947,7 +931,7 @@ pub(super) fn registered(refused: Refused, message: &Message, event: Registratio
         return Settled::Refused(refused);
     }
     match event {
-        Registration::Stored => Settled::Registered {
+        Registration::Stored | Registration::Withheld => Settled::Registered {
             untaken: refused.issues().len().saturating_sub(1),
         },
         Registration::NoIntake => Settled::NoIntake,

@@ -35,6 +35,9 @@ pub struct Tally {
     pub places: Vec<Location>,
     /// Why the visit the message tells of is not kept, when it is not.
     pub visit_unkept: Option<&'static str>,
+    /// Why a person should look at the visit or the death the message tells of,
+    /// each with its place.
+    pub notices: Vec<(Location, &'static str)>,
     /// Why something the message says of a specimen is not kept, when it is not.
     pub specimen_unkept: Option<&'static str>,
     /// Whether a report has results whose time nobody states.
@@ -57,6 +60,9 @@ pub struct Tally {
     pub notes: Vec<(Location, known::Note)>,
     /// What of the message a person has to look at.
     pub open: Vec<Open>,
+    /// What a person has to know of the patient, which stands when the rest of the
+    /// message is refused too.
+    pub patient: Vec<Open>,
     /// What the answer needs to tell what of the message is not in the record.
     pub about: untold::About,
     /// What of the message is not in the record.
@@ -82,7 +88,7 @@ impl Tally {
         self.about.told.extend(told);
         self.beside.retain(|(rxa, _)| !known.unkept().contains(rxa));
         self.notes = known.notes().to_vec();
-        self.open = known.open().to_vec();
+        self.open.extend(known.open().iter().cloned());
     }
 
     /// Counts what `ingested` stored. A visit a mapping of the site's own took is

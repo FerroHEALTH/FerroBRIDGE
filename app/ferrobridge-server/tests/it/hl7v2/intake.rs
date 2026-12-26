@@ -8,6 +8,7 @@
 use ferrobridge_hl7v2::decode::{self, Charset};
 use ferrobridge_hl7v2::parse::Message;
 use ferrobridge_server::hl7v2::intake::{Trigger, Unidentified, events, trigger};
+use ferrobridge_server::identity::death::Death;
 use ferrobridge_server::identity::message::{MessageKey, MessageSender};
 use ferrobridge_server::identity_source::domains::Domains;
 use fhir_types::codec::Value;
@@ -137,7 +138,7 @@ fn an_upsert_is_keyed_by_its_message_stamped_by_evn_2_and_carries_the_minimised_
         Some(patient.event.dedupe_key),
         "other content under one MSH-10 is another event"
     );
-    let body: serde_json::Value = serde_json::from_slice(patient.body.as_bytes())?;
+    let body: serde_json::Value = serde_json::from_slice(patient.body().as_bytes())?;
     assert_eq!(None, body.get("address"), "the record is minimised: {body}");
     assert_eq!(serde_json::json!("1992-03-04"), body["birthDate"]);
     Ok(())
@@ -176,7 +177,7 @@ fn a_newborn_enters_with_its_birth_order_and_without_a_name()
         let [event] = stored.as_slice() else {
             return Err(format!("one event, got {stored:?}").into());
         };
-        let body: serde_json::Value = serde_json::from_slice(event.body.as_bytes())?;
+        let body: serde_json::Value = serde_json::from_slice(event.body().as_bytes())?;
         assert_eq!(value, body[member], "{body}");
         assert!(body.get("name").is_none(), "{body}");
     }
@@ -249,7 +250,7 @@ fn a40_states_the_prior_identifier_replaced_by_the_patient()
     };
     assert_eq!("PAT-0001", statement.event.entity);
     assert_eq!(SYSTEM, statement.tenant);
-    let body: serde_json::Value = serde_json::from_slice(statement.body.as_bytes())?;
+    let body: serde_json::Value = serde_json::from_slice(statement.body().as_bytes())?;
     assert_eq!(
         serde_json::json!([{
             "other": {"identifier": {"system": SYSTEM, "value": "PAT-0002"}},
@@ -340,7 +341,7 @@ fn an_upsert_takes_its_own_domain_and_tells_nothing_of_another()
         (SYSTEM, "PAT-0003"),
         (patient.tenant.as_str(), patient.event.entity.as_str())
     );
-    let body: serde_json::Value = serde_json::from_slice(patient.body.as_bytes())?;
+    let body: serde_json::Value = serde_json::from_slice(patient.body().as_bytes())?;
     assert_eq!(
         serde_json::json!([{"system": SYSTEM, "value": "PAT-0003"}]),
         body["identifier"]
@@ -619,11 +620,11 @@ fn record(message: &Message, trigger: Trigger) -> Result<Value, Box<dyn std::err
     let [patient] = stored.as_slice() else {
         return Err(format!("one event, got {stored:?}").into());
     };
-    Ok(serde_json::from_slice(patient.body.as_bytes())?)
+    Ok(serde_json::from_slice(patient.body().as_bytes())?)
 }
 
 #[test]
-fn a_discharge_enters_the_intake_only_when_it_speaks_of_a_death() {
+fn a_message_about_a_visit_enters_the_intake_only_when_it_speaks_of_a_death() {
     for (at, indicator) in [
         ("20260925080000+0200", "Y"),
         ("20260925080000+0200", ""),
@@ -637,8 +638,47 @@ fn a_discharge_enters_the_intake_only_when_it_speaks_of_a_death() {
             "PID-29 {at}, PID-30 {indicator}"
         );
     }
-    assert_eq!(None, trigger(&stating("A03", "19920304", "", "")));
-    assert_eq!(None, trigger(&stating("A02", "19920304", "", "Y")));
+    // The visit takes the death from each of these, so the patient index hears it too.
+    for event in ["A02", "A03", "A11", "A12", "A13"] {
+        for indicator in ["Y", "N", "\"\""] {
+            let message = stating(event, "19920304", "", indicator);
+            assert_eq!(Some(Trigger::Death), trigger(&message), "{event}");
+        }
+        assert_eq!(None, trigger(&stating(event, "19920304", "", "")));
+    }
+}
+
+#[test]
+fn a_cancelled_discharge_hands_the_patient_on_without_a_death()
+-> Result<(), Box<dyn std::error::Error>> {
+    let told = record(&stating("A13", "19920304", "", ""), Trigger::Death)?;
+    assert_eq!(None, told.get("deceasedBoolean"), "nobody said they live");
+    assert_eq!(None, told.get("deceasedDateTime"));
+    Ok(())
+}
+
+/// A death a newer message took back leaves the record of an older one.
+#[test]
+fn a_record_follows_the_death_that_stands_and_its_debug_names_nobody()
+-> Result<(), Box<dyn std::error::Error>> {
+    let died = stating("A03", "19920304", "20260925080000+0200", "Y");
+    let mut stored = events(
+        &died,
+        &bundle(&["PAT-0002"]),
+        (Trigger::Death, &domains()),
+        &key(1),
+    )?;
+    let patient = stored.first_mut().ok_or("one event")?;
+    assert_eq!("PatientEvent(..)", format!("{patient:?}"));
+    patient.follow(Some(&Death { time: None }));
+    assert_eq!(None, patient.died_at());
+    assert_eq!(
+        Some(&Value::Bool(true)),
+        patient.patient.get("deceasedBoolean")
+    );
+    patient.follow(None);
+    assert!(patient.patient.get("deceasedBoolean").is_none());
+    Ok(())
 }
 
 #[test]
