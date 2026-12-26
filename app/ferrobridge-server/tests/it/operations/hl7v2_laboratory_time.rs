@@ -37,14 +37,18 @@ fn report(time: Value) -> Value {
     bundle
 }
 
-/// The composition of `bundle` and the report it is read back as.
-fn there_and_back(bundle: &Value) -> Result<(Value, Value), Box<dyn Error>> {
+/// The composition of `bundle`, the report it is read back as and its one result.
+fn there_and_back(bundle: &Value) -> Result<(Value, Value, Value), Box<dyn Error>> {
     let composition = stored(bundle)?;
-    let read = answered(&composition)?
-        .into_iter()
-        .find(|resource| resource["resourceType"] == "DiagnosticReport")
-        .ok_or("the report")?;
-    Ok((composition, read))
+    let read = answered(&composition)?;
+    let of = |kind: &str| {
+        read.iter()
+            .find(|resource| resource["resourceType"] == kind)
+            .cloned()
+    };
+    let report = of("DiagnosticReport").ok_or("the report")?;
+    let result = of("Observation").ok_or("the result")?;
+    Ok((composition, report, result))
 }
 
 #[test]
@@ -53,7 +57,7 @@ fn a_time_nobody_states_is_said_to_be_so_in_the_record_and_over_fhir() -> Result
     let absent = json!({"extension": [{
         "url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
         "valueCode": "unknown"}]});
-    let (composition, read) = there_and_back(&report(json!({
+    let (composition, read, result) = there_and_back(&report(json!({
         "_effectiveDateTime": absent,
         "extension": [{
             "url": "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-time-not-stated",
@@ -77,13 +81,15 @@ fn a_time_nobody_states_is_said_to_be_so_in_the_record_and_over_fhir() -> Result
     assert!(said.contains("did not state"), "{said}");
     assert_eq!(None, read.get("effectiveDateTime"), "{read}");
     assert_eq!(absent, read["_effectiveDateTime"], "{read}");
+    assert_eq!(None, result.get("effectiveDateTime"), "{result}");
+    assert_eq!(absent, result["_effectiveDateTime"], "{result}");
     Ok(())
 }
 
 #[test]
 fn a_time_the_sender_states_is_no_other_and_has_no_remark() -> Result<(), Box<dyn Error>> {
     let taken = "2026-09-30T08:15:00+02:00";
-    let (composition, read) = there_and_back(&report(json!({"effectiveDateTime": taken})))?;
+    let (composition, read, result) = there_and_back(&report(json!({"effectiveDateTime": taken})))?;
     let history = &composition["content"][0]["data"];
     let event = &history["events"][0];
     assert_eq!(taken, event["time"]["value"], "{event}");
@@ -93,6 +99,8 @@ fn a_time_the_sender_states_is_no_other_and_has_no_remark() -> Result<(), Box<dy
     nodes(event, "at0101", &mut comments);
     assert!(comments.is_empty(), "{comments:?}");
     assert_eq!(taken, read["effectiveDateTime"], "{read}");
+    assert_eq!(taken, result["effectiveDateTime"], "{result}");
+    assert_eq!(None, result.get("_effectiveDateTime"), "{result}");
     assert_eq!(None, read.get("_effectiveDateTime"), "{read}");
     Ok(())
 }
@@ -101,7 +109,7 @@ fn a_time_the_sender_states_is_no_other_and_has_no_remark() -> Result<(), Box<dy
 fn a_timed_collection_keeps_its_start_and_its_end() -> Result<(), Box<dyn Error>> {
     let (start, end) = ("2026-09-29T08:00:00+02:00", "2026-09-30T08:00:00+02:00");
     let period = json!({"start": start, "end": end});
-    let (composition, read) = there_and_back(&report(json!({"effectivePeriod": period})))?;
+    let (composition, read, result) = there_and_back(&report(json!({"effectivePeriod": period})))?;
     let history = &composition["content"][0]["data"];
     let event = &history["events"][0];
     assert_eq!("INTERVAL_EVENT", event["_type"], "{event}");
@@ -111,5 +119,6 @@ fn a_timed_collection_keeps_its_start_and_its_end() -> Result<(), Box<dyn Error>
         "a search finds its start"
     );
     assert_eq!(period, read["effectivePeriod"], "{read}");
+    assert_eq!(end, result["effectiveDateTime"], "{result}");
     Ok(())
 }

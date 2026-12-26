@@ -242,7 +242,8 @@ publishes both under its own domain:
   when the specimen was taken has `data-absent-reason` `unknown` as its time.
   `https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-time-not-stated` beside
   it holds the latest it can be, as a `valueDateTime`, which openEHR needs for the
-  event.
+  event. Read back, the report and each of its results have `unknown` as their time,
+  and the extension is left out.
 - **The profiles of its own:** some shipped mappings claim a profile that no
   published guide has, because a report or a visit that came in over HL7 v2
   lacks what the national and European profiles require. They are `ecg-report`,

@@ -48,6 +48,29 @@ mappings:
     with:
       fhir: "$resource.effective.as(DateTime)"
       openehr: "$archetype/../../time"
+    openehrCondition:
+      targetRoot: "$archetype/../.."
+      targetAttribute: "name/value"
+      operator: "not of"
+      criteria: "Time of measurement not stated"
+
+  # The time of such an event is the latest it can be, and no time the result was measured at.
+  - name: "eventTimeNotStated"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource"
+    manual:
+      - name: "notStated"
+        fhir:
+          - path: "effective.as(DateTime).extension.url"
+            value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+          - path: "effective.as(DateTime).extension.valueCode"
+            value: "unknown"
+        openehrCondition:
+          targetRoot: "$archetype/../.."
+          targetAttribute: "name/value"
+          operator: "one of"
+          criteria: "Time of measurement not stated"
 
   # A proportion is the row `ratio`, both ways.
   - name: "value"
