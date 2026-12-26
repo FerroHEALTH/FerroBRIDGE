@@ -97,8 +97,16 @@ impl Terminology for States {
         let uri = |uri: &Option<fhir_types::r4::primitives::Uri>| {
             uri.as_ref().and_then(|uri| uri.value.clone())
         };
-        assert_eq!(Some(STATES_TO_REQUEST_STATUS), uri(&request.url).as_deref());
-        assert_eq!(Some(INSTRUCTION_STATES), uri(&request.system).as_deref());
+        assert_eq!(
+            Some(STATES_TO_REQUEST_STATUS),
+            uri(&request.url).as_deref(),
+            "the map"
+        );
+        assert_eq!(
+            Some(INSTRUCTION_STATES),
+            uri(&request.system).as_deref(),
+            "the system"
+        );
         let code = request.code.as_ref().and_then(|code| code.value.as_deref());
         let row = ROWS.iter().find(|(state, _, _)| Some(*state) == code);
         Ok(ConceptMapTranslateResponse {
