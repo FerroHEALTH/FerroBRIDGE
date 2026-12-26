@@ -450,7 +450,7 @@ fn elsewhere<'a>(
             .extend(sections.iter().map(|home| Exclusion {
                 slice: home.slice,
                 text: text.clone(),
-                origin: Origin::of(composition),
+                origin: Origin::of(&Stated::of(composition)),
                 whole: false,
             }));
     } else if is_refuted(entry) {
