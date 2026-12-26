@@ -9,7 +9,8 @@
 //! cannot carry, so the resource conforms and says the value is missing
 //! (<https://hl7.org/fhir/R4/extension-data-absent-reason.html>). The run
 //! declares each as [`Loss::Absent`](crate::engine::outcome::Loss::Absent),
-//! so the gap stays as visible as every other loss. A data-absent reason read
+//! so the gap stays visible; the record held nothing there, so it reaches a
+//! reader as information and not as a warning. A data-absent reason read
 //! from a `NULL_FLAVOUR` carries recorded content and is no loss. No
 //! specification governs declaring it: our own design.
 
