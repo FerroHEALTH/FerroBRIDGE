@@ -262,8 +262,6 @@ const KNOWN: &[&str] = &[
     // Two structures: refused, since one body site never passes for two.
     "ferrobridge_ehds_body_structure.context: includedStructure.structure.structureValue takes BodyStructure.extension.extension into /content[openEHR-EHR-EVALUATION.problem_diagnosis.v1]/data[at0001]/items[openEHR-EHR-CLUSTER.anatomical_location.v1]/items[at0001]/value",
     "ferrobridge_ehds_body_structure.context: includedStructure.laterality.lateralityCode takes BodyStructure.extension into /content[openEHR-EHR-EVALUATION.problem_diagnosis.v1]/data[at0001]/items[openEHR-EHR-CLUSTER.anatomical_location.v1]/items[at0002]/value",
-    // Two categories: neither is stored, and the answer says so.
-    "ferrobridge_ehds_allergy_intolerance.context: category takes AllergyIntolerance.category into /content[openEHR-EHR-SECTION.adhoc.v1,'Allergies and intolerances']/items[openEHR-EHR-EVALUATION.adverse_reaction_risk.v2]/data[at0001]/items[at0120]/value",
     // Numbers and names the HL7 v2 face writes once, or a condition picks by type.
     "ferrobridge_hl7v2_laboratory.context: name takes Device.deviceName into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[openEHR-EHR-CLUSTER.device.v1]/items[at0001]/value",
     "ferrobridge_hl7v2_laboratory.context: nameFromIdentifier takes Device.identifier into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[openEHR-EHR-CLUSTER.device.v1]/items[at0001]/value (one is chosen by a condition)",

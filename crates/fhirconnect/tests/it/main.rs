@@ -22,6 +22,7 @@ macro_rules! json_snapshot {
 
 mod action_time;
 mod another_subject;
+mod condition_instance;
 mod condition_outside;
 mod corpus;
 mod derive;

@@ -439,7 +439,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                         },
                     )?);
                 }
-                Ok(parent.of_openehr(mapping.openehr(), input.clone(), positions, level))
+                Ok(Binding {
+                    fhir_axes: parent.fhir_axes_of(input, mapping.fhir()),
+                    ..parent.of_openehr(mapping.openehr(), input.clone(), positions, level)
+                })
             }
             Direction::OpenehrToFhir => {
                 let openehr = rm_positions(mapping.name(), input.indices())?;
