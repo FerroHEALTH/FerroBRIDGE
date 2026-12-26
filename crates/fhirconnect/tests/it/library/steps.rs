@@ -66,7 +66,21 @@ fn steps_whose_order_the_text_cannot_say_are_refused() {
         ),
         (
             serde_json::json!([{"sequence": 1, "text": "40 mg"}, {"sequence": 2}]),
-            "without a text",
+            "says nothing",
+        ),
+        (
+            serde_json::json!([
+                {"sequence": 1, "text": "1 g", "route": {"text": "intravenous"}},
+                {"sequence": 2, "text": "500 mg", "route": {"text": "oral"}}
+            ]),
+            "differ in their route",
+        ),
+        (
+            serde_json::json!([
+                {"sequence": 1, "text": "1 g", "route": {"text": "intravenous"}},
+                {"sequence": 2, "text": "500 mg"}
+            ]),
+            "differ in their route",
         ),
     ] {
         let error = Library
@@ -85,5 +99,22 @@ fn steps_whose_order_the_text_cannot_say_are_refused() {
 fn a_single_step_without_words_writes_nothing() -> Result<(), Box<dyn Error>> {
     let ports = Library.to_openehr(STEPS, &element(serde_json::json!([{"sequence": 1}])))?;
     assert!(ports.is_empty());
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_dose_sent_in_structure_alone_is_said_in_words() -> Result<(), Box<dyn Error>> {
+    let sent = serde_json::json!([{
+        "asNeededBoolean": true,
+        "timing": {"repeat": {"frequency": 4, "period": 1, "periodUnit": "d"}},
+        "doseAndRate": [{"doseQuantity": {"value": 500, "unit": "mg"}}]
+    }]);
+    let ports = Library.to_openehr(STEPS, &element(sent))?;
+    let text = held(&ports, "", "DV_TEXT").ok_or("the words are written")?;
+    assert_eq!(text["value"], "500 mg; 4 times per 1 d; when needed");
     Ok(())
 }

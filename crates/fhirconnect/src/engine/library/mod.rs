@@ -19,6 +19,7 @@
 
 pub mod choice;
 pub mod daily;
+pub mod directions;
 pub mod dosage;
 pub mod duration;
 pub mod ehr_status;
@@ -89,7 +90,8 @@ struct Function {
     join: Option<Join>,
     /// Whether the function takes every entry of the FHIR list at once.
     whole_list: bool,
-    /// The members of each entry it reads, none for the entry itself.
+    /// The members it reads of its element, or of each entry of the list it
+    /// takes whole, none for the element itself.
     reads: &'static [&'static str],
     /// The direction out of openEHR of a function that reads what became of the
     /// order, `None` for one the composition alone answers.
@@ -156,6 +158,30 @@ const FUNCTIONS: &[Function] = &[
         join: None,
         whole_list: false,
         reads: &[],
+        standing: None,
+    },
+    Function {
+        code: directions::DIRECTIONS,
+        ports: directions::PORTS,
+        repeating: directions::REPEATING_PORTS,
+        to_fhir: directions::to_fhir,
+        to_openehr: directions::to_openehr,
+        subject: None,
+        join: None,
+        whole_list: false,
+        reads: directions::MEMBERS,
+        standing: None,
+    },
+    Function {
+        code: directions::overall::ORDER_DIRECTIONS,
+        ports: directions::overall::PORTS,
+        repeating: directions::overall::REPEATING_PORTS,
+        to_fhir: directions::overall::to_fhir,
+        to_openehr: directions::overall::to_openehr,
+        subject: None,
+        join: None,
+        whole_list: false,
+        reads: directions::overall::READS,
         standing: None,
     },
     Function {

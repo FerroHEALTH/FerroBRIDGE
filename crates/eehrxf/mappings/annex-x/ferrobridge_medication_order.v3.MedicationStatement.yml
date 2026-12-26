@@ -137,13 +137,11 @@ mappings:
             type: "NONE"
           followedBy:
             mappings:
-              - name: "text"
-                unidirectional: "openEHR->fhir"
+              # The order holds its routes and maximum doses for all its dosages, so several of them
+              # are named in the text and none is given to a dosage (no specification defines the
+              # function: our own design).
+              - name: "orderDirections"
                 with:
-                  fhir: "text"
-                  openehr: "items[at0009]"
-
-              - name: "route"
-                with:
-                  fhir: "route"
-                  openehr: "items[at0091]"
+                  fhir: "$fhirRoot"
+                  openehr: "$openehrRoot"
+                mappingCode: "orderDirections"

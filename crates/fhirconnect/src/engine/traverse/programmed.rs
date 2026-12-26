@@ -42,6 +42,20 @@ use crate::engine::traverse::place::TEXT;
 use crate::engine::traverse::place::rm_positions;
 use crate::engine::traverse::unread;
 
+/// The class of a cluster, which a port reads with all it holds.
+const CLUSTER: &str = "CLUSTER";
+
+/// What one element stated for a node several elements share.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Shared {
+    /// The name of the port.
+    port: &'static str,
+    /// The instance of each repeating node above it.
+    at: Vec<RmPosition>,
+    /// The values stated there, in order.
+    data: Vec<Datum>,
+}
+
 /// What a function told of one input going out of openEHR.
 struct Told {
     /// The FHIR element, `None` when the function writes nothing.
@@ -75,13 +89,25 @@ impl<T: Table + ?Sized> Run<'_, T> {
             return self.programmed_out(mapping, parent, inputs, (code, ports));
         }
         let bindings = self.bindings(mapping, parent, inputs)?;
+        let members = self.seams.functions().reads(code);
         for (input, binding) in inputs.iter().zip(bindings.iter()) {
-            self.arrives(mapping.name(), mapping.fhir(), (input, &binding.elements));
-            if let Some(target) = mapping.fhir()
-                && let Some(element) = self.fhir_element(mapping, target, input)?
-                && self.programmed_in(mapping, code, ports, &element, binding)?
-            {
-                self.takes(mapping, input, &[]);
+            let Some(target) = mapping.fhir() else {
+                continue;
+            };
+            let Some(element) = self.fhir_element(mapping, target, input)? else {
+                continue;
+            };
+            let held = held_members(&element, members);
+            if members.is_empty() {
+                self.arrives(mapping.name(), Some(target), (input, &binding.elements));
+            }
+            for member in &held {
+                self.arrives(mapping.name(), Some(target), (input, &binding.elements));
+                self.arrivals.narrow(member);
+            }
+            let wrote = self.programmed_in(mapping, code, ports, &element, binding)?;
+            if wrote && (members.is_empty() || !held.is_empty()) {
+                self.takes(mapping, input, &held);
             }
             self.arrivals.end();
         }
@@ -333,6 +359,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     },
                 ));
             }
+            self.states_for_all((mapping, code), port, data, &binding.openehr)?;
             for (index, datum) in data.iter().enumerate() {
                 let node = admitted(port, datum.class()).ok_or_else(|| {
                     if let Some((_, target)) = port.values().next()
@@ -354,7 +381,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                         },
                     )
                 })?;
-                let mut positions = binding.openehr.clone();
+                let mut positions = above(&binding.openehr, mapping, port, node);
                 if port.repeats() {
                     positions.push(instance(mapping, index)?);
                 }
@@ -369,6 +396,53 @@ impl<T: Table + ?Sized> Run<'_, T> {
             }
         }
         Ok(wrote)
+    }
+
+    /// Refuses a value for a node above the mapping's own when another element
+    /// of the resource stated another one there, or none.
+    ///
+    /// Such a node holds one value for all of them, so a second value would
+    /// take the place of the first, or stand beside it with nothing to say
+    /// which element it belongs to. No specification governs this: our own
+    /// design.
+    fn states_for_all(
+        &mut self,
+        (mapping, code): (&Mapping, &str),
+        port: &Port,
+        data: &[Datum],
+        bound: &[RmPosition],
+    ) -> Result<(), EngineError> {
+        let Some((_, node)) = port.values().next() else {
+            return Ok(());
+        };
+        let at = above(bound, mapping, port, node);
+        if at.len() == bound.len() {
+            return Ok(());
+        }
+        let stated = Shared {
+            port: port.name(),
+            at,
+            data: data.to_vec(),
+        };
+        let earlier = self
+            .shared
+            .iter()
+            .find(|held| held.port == stated.port && held.at == stated.at);
+        match earlier {
+            Some(earlier) if *earlier != stated => Err(refusal(
+                mapping,
+                code,
+                MappingCodeError::Shared {
+                    code: String::from(code),
+                    port: String::from(port.name()),
+                },
+            )),
+            Some(_) => Ok(()),
+            None => {
+                self.shared.push(stated);
+                Ok(())
+            }
+        }
     }
 
     /// Reads the values at the function's ports for one input instance and
@@ -411,15 +485,20 @@ impl<T: Table + ?Sized> Run<'_, T> {
             for port in ports {
                 let mut data = Vec::new();
                 for index in 0.. {
-                    let mut at = positions.clone();
-                    if port.repeats() {
-                        at.push(instance(mapping, index)?);
-                    } else if index > 0 {
+                    if !port.repeats() && index > 0 {
                         break;
                     }
                     let mut found = None;
                     for (class, node) in port.values() {
+                        let mut at = above(&positions, mapping, port, node);
+                        if port.repeats() {
+                            at.push(instance(mapping, index)?);
+                        }
                         if let Some(value) = self.node_value(mapping.name(), node, &at)? {
+                            if class == CLUSTER {
+                                let read = unread::instance_of(node.node().flat_id(), &at);
+                                self.whole.borrow_mut().push(read);
+                            }
                             found = Some(Datum::new(class, value));
                             break;
                         }
@@ -489,6 +568,46 @@ fn admitted<'port>(port: &'port Port, class: &str) -> Option<&'port OpenehrTarge
         port.value_of(CODED_TEXT)
             .filter(|target| class == TEXT && target.node().list_open())
     })
+}
+
+/// Returns `bound` as far as the node of `port` stands in it: each axis below a
+/// node above the one the mapping binds is dropped, and so is the port's own.
+fn above(
+    bound: &[RmPosition],
+    mapping: &Mapping,
+    port: &Port,
+    node: &OpenehrTarget,
+) -> Vec<RmPosition> {
+    let own = usize::from(port.repeats());
+    let depth = node.occurrences().len().saturating_sub(own);
+    let mut positions = bound.to_vec();
+    if mapping
+        .openehr()
+        .is_some_and(|anchor| depth < anchor.occurrences().len())
+    {
+        positions.truncate(depth);
+    }
+    positions
+}
+
+/// Returns each of `members` that `element` holds, a choice by its name
+/// without the type.
+fn held_members(element: &Value, members: &[&'static str]) -> Vec<&'static str> {
+    let Value::Object(held) = element else {
+        return Vec::new();
+    };
+    let holds = |member: &str| {
+        held.keys().any(|key| {
+            key.strip_prefix(member).is_some_and(|rest| {
+                rest.is_empty() || rest.starts_with(|first: char| first.is_ascii_uppercase())
+            })
+        })
+    };
+    members
+        .iter()
+        .copied()
+        .filter(|member| holds(member))
+        .collect()
 }
 
 /// Returns the position of the `index`th instance, counted from zero, of a

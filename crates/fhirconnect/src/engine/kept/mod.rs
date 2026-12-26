@@ -18,6 +18,7 @@
 //! which [`settled::settled`] tells. No specification governs it: our own
 //! design.
 
+pub mod medicine;
 pub mod settled;
 pub mod told;
 
@@ -80,8 +81,9 @@ const ABOUT: [(&str, &[&str]); 16] = [
 /// modifier "because applications should not mistake a temporary or old name
 /// etc. for a current/permanent one", so a current one is told from no `use`
 /// by its label alone.
-const AS_MISSING: [(&str, &str, &[&str]); 7] = [
+const AS_MISSING: [(&str, &str, &[&str]); 8] = [
     ("Patient", "active", &["true"]),
+    ("MedicationRequest", "doNotPerform", &["false"]),
     ("ServiceRequest", "doNotPerform", &["false"]),
     ("Immunization", "isSubpotent", &["false"]),
     ("HumanName", "use", &["usual", "official"]),

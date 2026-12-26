@@ -18,7 +18,7 @@ context:
     url: "http://hl7.eu/fhir/mpd/StructureDefinition/MedicationDispense-eu-mpd"
     version: "1.0.0"
   template:
-    id: "openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.0.0"
+    id: "openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.1.0"
   archetypes:
     - "ACTION.medication.v1"
     - "CLUSTER.medication.v2"

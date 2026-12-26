@@ -15,7 +15,7 @@ context:
   profile:
     url: "http://example.org/fhir/StructureDefinition/ferrobridge-unread-order"
   template:
-    id: "openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.0.0"
+    id: "openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.1.0"
   archetypes:
     - "ferrobridge_unread_order"
   start: "ferrobridge_unread_order"

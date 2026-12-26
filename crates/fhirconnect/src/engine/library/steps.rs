@@ -12,11 +12,13 @@
 //! sequential" (<https://hl7.org/fhir/R4/dosage-definitions.html>). The steps stand in that
 //! order, a line each; steps that name no number at all stand as they were sent.
 //! A text cannot say that two steps run at once, so those are refused, and so
-//! are steps of which some name a number and some do not, and a step with no
-//! words beside others. No specification defines the function: our own design.
+//! are steps of which some name a number and some do not, steps by different
+//! routes, and a step that says nothing beside others. A step with no text is
+//! said in words from its structure. No specification defines the function: our own design.
 
 use fhir_types::codec::Value;
 
+use crate::engine::library::directions::overall;
 use crate::engine::library::joined;
 use crate::engine::library::refused;
 use crate::engine::traverse::functions::MappingCodeError;
@@ -31,6 +33,9 @@ pub const READS: &[&str] = &[TEXT, SEQUENCE];
 /// The words of a step.
 const TEXT: &str = "text";
 
+/// The route of a step.
+const ROUTE: &str = "route";
+
 /// The number of a step.
 const SEQUENCE: &str = "sequence";
 
@@ -43,16 +48,26 @@ const SEQUENCE: &str = "sequence";
 pub fn to_openehr(element: &Value) -> Result<Ports, MappingCodeError> {
     let steps = element.as_array().unwrap_or_default();
     if let [only] = steps {
-        return only
-            .get(TEXT)
+        return said(only)?
+            .as_ref()
             .map_or_else(|| Ok(Ports::new()), joined::to_openehr);
+    }
+    if steps
+        .iter()
+        .any(|step| step.get(ROUTE) != steps.first().and_then(|first| first.get(ROUTE)))
+    {
+        return Err(refused(
+            DOSAGE_TEXTS,
+            "the dose steps differ in their route, and the order holds the route for all of them, \
+             so the record could not say which belongs to which",
+        ));
     }
     let mut numbered: Vec<(Option<u64>, Value)> = Vec::with_capacity(steps.len());
     for step in steps {
-        let text = step.get(TEXT).cloned().ok_or_else(|| {
+        let text = said(step)?.ok_or_else(|| {
             refused(
                 DOSAGE_TEXTS,
-                "a dose step without a text stands beside others, and the one text of the order \
+                "a dose step that says nothing stands beside others, and the one text of the order \
                  would not name it",
             )
         })?;
@@ -79,6 +94,15 @@ pub fn to_openehr(element: &Value) -> Result<Ports, MappingCodeError> {
     }
     let texts = numbered.into_iter().map(|(_, text)| text).collect();
     joined::to_openehr(&Value::Array(texts))
+}
+
+/// Returns the words of `step`: its text, or what its structure says when it
+/// has none, so a dose sent without a text is not lost.
+fn said(step: &Value) -> Result<Option<Value>, MappingCodeError> {
+    if let Some(text) = step.get(TEXT) {
+        return Ok(Some(text.clone()));
+    }
+    Ok(overall::in_words(DOSAGE_TEXTS, step)?.map(Value::String))
 }
 
 /// Returns the sequence number of `step`, `None` when it names none.

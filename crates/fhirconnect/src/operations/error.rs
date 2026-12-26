@@ -12,6 +12,7 @@ use fhir_types::operation::ParametersError;
 use fhir_types::r4::operation_outcome::OperationOutcome;
 use openehr_mapping_core::template::PathError;
 
+use crate::engine::kept::medicine::Turned;
 use crate::engine::seam::ReferenceError;
 use crate::engine::traverse::defaults::UncodedLanguage;
 use crate::engine::traverse::error::EngineError;
@@ -112,6 +113,17 @@ pub enum OperationError {
         resource: String,
         /// The context mapping the program compiled from.
         context: String,
+    },
+    /// The composition would hold a medicine under the opposite meaning, such as
+    /// an order to give one that is not to be given.
+    #[error(
+        "the composition has no place for {}, and without it would say the opposite of the \
+         medicine, so nothing is stored",
+        turned.iter().map(|one| format!("`{}`", one.path())).collect::<Vec<_>>().join(", ")
+    )]
+    Turned {
+        /// Each element that says so.
+        turned: Vec<Turned>,
     },
     /// The bundle carries more than one resource of the mapped type.
     #[error("the bundle carries {count} {resource} resources, and one run maps one")]
@@ -243,7 +255,7 @@ impl OperationError {
                 SelectError::Ambiguous { .. } => "multiple-matches",
                 SelectError::NoMatch { .. } | SelectError::ProfileVersion { .. } => "not-found",
             },
-            Self::ReadOnly { .. } => "not-supported",
+            Self::ReadOnly { .. } | Self::Turned { .. } => "not-supported",
             Self::SeveralSubjectResources { .. } | Self::SeveralSubjects { .. } => "business-rule",
             Self::Mapping { .. }
             | Self::Serialization { .. }

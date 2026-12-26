@@ -43,9 +43,11 @@ use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::operations::contract::ToOpenehrRequest;
+use fhirconnect::operations::contract::ToOpenehrResponse;
 use fhirconnect::operations::error::OperationError;
 use fhirconnect::operations::run;
 use fhirconnect::operations::run::Settings;
+use fhirconnect::operations::run::Transformed;
 use openehr_base::containers::NonEmptyVec;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_mapping_core::composition::audit::FILLED_VALUE;
@@ -69,6 +71,8 @@ use crate::mappings::Note;
 use crate::receive::ReceivedDocument;
 use crate::receive::ReceivedResources;
 use crate::receive::accounted;
+use crate::receive::medicine::LeftOut;
+use crate::receive::medicine::Standing;
 
 /// The media type of FHIR JSON (<https://hl7.org/fhir/R4/json.html>), the
 /// `DV_PARSABLE.formalism` the original document is kept under.
@@ -220,7 +224,8 @@ impl Mapping {
         self.compose(resources.bundle(), resources.original(), settings)
     }
 
-    /// Maps `bundle` into one composition, `original` kept as its original
+    /// Maps `bundle` into one composition, a medicine it would hold under the
+    /// opposite meaning left out and named ([`Standing`]), `original` kept as its original
     /// content.
     fn compose(
         &self,
@@ -228,20 +233,7 @@ impl Mapping {
         original: &str,
         settings: &Settings,
     ) -> Result<ReceivedComposition, ReceiveMappingError> {
-        let request =
-            ToOpenehrRequest::new(bundle.clone()).with_template_id(self.template().clone());
-        let transformed = run::to_openehr_with_warnings(
-            self.programs(),
-            &SCHEMAS,
-            &Seams::default()
-                .with_references(&NoReferences)
-                .with_functions(&Library),
-            settings,
-            &request,
-        )
-        .map_err(|source| ReceiveMappingError::Run {
-            source: Box::new(source),
-        })?;
+        let (transformed, left_out) = self.run(bundle, settings)?;
         whole(transformed.displaced())?;
         let received: Value = serde_json::from_str(original)
             .map_err(|source| ReceiveMappingError::Original { source })?;
@@ -251,6 +243,11 @@ impl Mapping {
             self.followed(),
             transformed.reads(),
         );
+        let not_carried: Vec<OperationOutcomeIssue> = left_out
+            .iter()
+            .map(LeftOut::issue)
+            .chain(not_carried)
+            .collect();
         let lost = lost_paths(&not_carried);
         let response = transformed.into_response();
         let mut outcome = response.outcome().cloned();
@@ -312,7 +309,16 @@ impl Mapping {
         if let Some(note) = self.note()
             && !lost.is_empty()
         {
-            comment(&mut composition, &note, &lost)?;
+            let told: Vec<String> = lost
+                .iter()
+                .map(|path| {
+                    left_out
+                        .iter()
+                        .find(|one| one.at() == *path)
+                        .map_or_else(|| path.clone(), LeftOut::words)
+                })
+                .collect();
+            comment(&mut composition, &note, &told)?;
         }
         let canonical = serde_json::to_string(&composition)
             .map_err(|source| ReceiveMappingError::Encode { source })?;
@@ -323,6 +329,36 @@ impl Mapping {
             outcome,
             not_carried: lost,
         })
+    }
+
+    /// Runs `$toopenehr` over `bundle`, leaving out each medicine the
+    /// composition would hold under the opposite meaning.
+    fn run(
+        &self,
+        bundle: &Bundle,
+        settings: &Settings,
+    ) -> Result<(Transformed<ToOpenehrResponse>, Vec<LeftOut>), ReceiveMappingError> {
+        let refuse = |source| ReceiveMappingError::Run {
+            source: Box::new(source),
+        };
+        let mut standing = Standing::new(bundle);
+        loop {
+            let request = ToOpenehrRequest::new(standing.bundle().clone())
+                .with_template_id(self.template().clone());
+            let ran = run::to_openehr_with_warnings(
+                self.programs(),
+                &SCHEMAS,
+                &Seams::default()
+                    .with_references(&NoReferences)
+                    .with_functions(&Library),
+                settings,
+                &request,
+            );
+            match ran {
+                Ok(transformed) => return Ok((transformed, standing.into_left_out())),
+                Err(refused) => standing.leave_out(refused).map_err(refuse)?,
+            }
+        }
     }
 }
 
