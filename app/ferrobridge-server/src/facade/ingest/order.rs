@@ -19,6 +19,7 @@ use super::Ingest;
 use super::Refused;
 use super::Revision;
 use super::binding::canonical_as;
+use super::refusal::query_refusal;
 use super::refusal::stored_identifier;
 use crate::facade::engine::entry::{entries_of, entry_named};
 use crate::facade::orders::Orders;
@@ -42,7 +43,8 @@ impl Ingest<'_> {
     /// # Errors
     ///
     /// Returns a `500` [`Refused`] for a standing composition that does not
-    /// read, or whose entries cannot be named.
+    /// read, or whose entries cannot be named, and the refusal of the status
+    /// table, a `502`, for a CDR that does not say what became of the order.
     pub(super) async fn order_under(
         &self,
         program: &Loaded,
@@ -57,13 +59,14 @@ impl Ingest<'_> {
         let Some(entry) = entry else {
             return Ok(just_written());
         };
-        let orders = Orders::of(
+        let orders = Orders::answered(
             &self.settings.system_id,
             &self.client,
             program.program(),
             &[(revision.ehr_id, revision.preceding)],
         )
-        .await;
+        .await
+        .map_err(|error| query_refusal(&error))?;
         let standing = orders.standing(&composition, revision.preceding, &entry);
         // An order alone in its composition is replaced with the whole of it, by one written here.
         let alone = entries_of(program.program(), index, &composition)?.len() <= 1;

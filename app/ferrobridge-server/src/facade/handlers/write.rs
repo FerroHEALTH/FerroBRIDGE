@@ -342,8 +342,14 @@ async fn answer(
         }
         media::Prefer::Representation => {
             let subject = render::subject_of(facade, &written.ehr_id).await?;
-            let entry = entry_of(program.program(), program.index(), &written.composition)
-                .map_err(|error| Refusal::from(Refused::from(error)))?;
+            let first;
+            let entry = if let Some(entry) = written.entry.as_ref() {
+                Some(entry)
+            } else {
+                first = entry_of(program.program(), program.index(), &written.composition)
+                    .map_err(|error| Refusal::from(Refused::from(error)))?;
+                first.as_ref()
+            };
             let order = match entry {
                 Some(entry) => {
                     orders::standing_of(
@@ -352,16 +358,20 @@ async fn answer(
                         program.program(),
                         (&written.ehr_id, &written.version),
                         &written.composition,
-                        &entry,
+                        entry,
                     )
                     .await
                 }
                 None => Standing::default(),
             };
+            let one = written
+                .entry
+                .as_ref()
+                .map(|entry| entry.isolate(&written.composition));
             let rendered = render::render(
                 program.program(),
                 program.index(),
-                &written.composition,
+                one.as_ref().unwrap_or(&written.composition),
                 render::Origin::new(
                     facade,
                     &written.id,

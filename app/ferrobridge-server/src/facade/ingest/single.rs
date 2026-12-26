@@ -120,7 +120,7 @@ impl Ingest<'_> {
                     .standing_entry(program, inbound, &standing, &built)
                     .await?
                 {
-                    Some((whole, entry)) => standing.replayed(entry.isolate(&whole)),
+                    Some((whole, entry)) => standing.replayed(whole, Some(entry)),
                     None => standing.written(&built)?,
                 };
                 return Ok(Recognised::Replayed(written));
@@ -175,9 +175,7 @@ impl Ingest<'_> {
             return Ok(Recognised::Revised(known));
         };
         if same_content(&committed, &instant, &standing.composition) {
-            return Ok(Recognised::Replayed(
-                standing.replayed(entry.isolate(&whole)),
-            ));
+            return Ok(Recognised::Replayed(standing.replayed(whole, Some(entry))));
         }
         Ok(Recognised::Revised(known))
     }

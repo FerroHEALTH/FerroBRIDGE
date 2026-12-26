@@ -62,6 +62,7 @@ use crate::facade::Settings;
 use crate::facade::commit;
 use crate::facade::commit::Committer;
 use crate::facade::engine::Composer;
+use crate::facade::engine::entry::Entry;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
@@ -261,8 +262,11 @@ pub struct Written {
     pub ehr_id: EhrId,
     /// The composition version the commit produced.
     pub version: ObjectVersionId,
-    /// The composition as it now stands.
+    /// The composition as it now stands, with every entry it holds.
     pub composition: CanonicalComposition,
+    /// The entry the resource is, when the write named one of the composition;
+    /// `None` for a composition written for the resource alone.
+    pub entry: Option<Entry>,
     /// Whether this write committed the composition or found it committed.
     pub delivery: Delivery,
     /// The losses the mapping this write committed declared, in the order it

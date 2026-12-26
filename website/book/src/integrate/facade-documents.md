@@ -372,7 +372,10 @@ The record holds no status for a care plan: what became of it stands in the
 `ACTION`s recorded later, each of which may name the plan it carries out
 (`instruction_details`). A read asks the CDR for them in one query, and so does
 each page of a search, whatever it holds. The latest step of each of its activities gives
-the status, and a plan is over only when all of them are:
+the status, and a plan is over only when all of them are. openEHR calls completed,
+cancelled and aborted terminal states, so a step that led to one of them is the end,
+also when another step has a later time: a plan that is cancelled today is `revoked`,
+whatever was booked for next month.
 
 | The latest step led to | `CarePlan.status` |
 |---|---|
@@ -381,7 +384,7 @@ the status, and a plan is over only when all of them are:
 | completed | `completed` |
 | cancelled or aborted | `revoked` |
 | expired | `unknown`: it may have been done, cancelled or never begun |
-| no step, and the plan was written through this bridge | `active` |
+| no step, and the plan was written through this bridge, by a person or by an application | `active` |
 | no step, and another application wrote the plan | `unknown` |
 
 What a state is in FHIR stands in a concept map of the terminology server:
@@ -395,15 +398,26 @@ configured and does not answer, or does not hold the map, makes the read or the
 search a `502`.
 
 A plan of another application may have ended without a step that says so, so
-FerroBRIDGE does not call it active. The status is `unknown` as well when the CDR
-does not answer the query, and when more than 1000 steps name the plans of one
-answer and none of the newest is of this plan. It is `unknown` too when two steps of
-one moment end the plan in different ways, one completed and one cancelled.
+FerroBRIDGE does not call it active. The status is `unknown` as well when:
+
+- the CDR does not answer the query;
+- more than 1000 steps name the plans of one answer, and none of the newest ended
+  this plan;
+- two steps of one moment end the plan in different ways, one completed and one
+  cancelled;
+- one activity is on hold and how another went is not known;
+- a step does not say which plan of the composition it carries out. FerroBRIDGE reads
+  the link in the version it names and follows the plan from there, so it needs that
+  version, and a link with a path that reaches a plan in it;
+- a draft stands over a finished version of a step. A step that was never more than a
+  draft (`incomplete` or `abandoned`) does not count.
 
 An update is held against the same steps. A plan that a step completed is accepted
 when it is sent back as `completed`, and refused with `422` when it is sent as
-`active`: it would read as `completed` all the same. To open it again, record the
-step that says so.
+`active`: it would read as `completed` all the same. A plan that ended is not opened
+again. Care that goes on is a new plan, and a step that was recorded by mistake is
+corrected in the record. When the CDR does not say what became of the plan, the update
+is a `502` and nothing is stored: send it again.
 An update whose status cannot be held against the record is refused in the same way:
 without a terminology server that is every status but `unknown` for a plan that a step
 names.
@@ -411,6 +425,10 @@ names.
 A plan of another application that no step names reads `unknown`. When it is alone in
 its composition, an update makes it a plan written here, which reads `active`, so one
 that sends `unknown` back is refused with `422`: state the status.
+
+A plan cannot be withdrawn over the facade. `entered-in-error` is refused with `422`,
+since the record has no place for it, and a `CarePlan` has no `DELETE`. A plan that was
+written by mistake keeps its status until its composition is deleted in the CDR.
 
 Two things to know when you follow plans:
 

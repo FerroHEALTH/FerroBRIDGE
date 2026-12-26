@@ -15,9 +15,10 @@
 //! Machine). What that state is in FHIR stands in a concept map of the
 //! terminology server ([`STATES_TO_REQUEST_STATUS`]), and this module weighs
 //! the statuses of the activities of one order against each other. A state the
-//! map has no status for, as `expired`, leaves the status not known: such an
-//! activity "may have completed, been cancelled, or never occurred". No
-//! specification governs the weighing: our own design.
+//! map has no status for, as `expired`, leaves the status not known unless
+//! another activity still stands: such an activity "may have completed, been
+//! cancelled, or never occurred". No specification governs the weighing: our own
+//! design.
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
@@ -142,10 +143,10 @@ pub(super) enum Became {
     Unknown,
     /// It still holds.
     Stands,
-    /// It is put off for a time.
-    OnHold,
     /// The map has no status for its state: how it went is not known.
     NoStatus,
+    /// It is put off for a time.
+    OnHold,
     /// It was ended before it was done.
     Ended,
     /// It was done.
@@ -169,14 +170,15 @@ impl Following<'_> {
                         .iter()
                         .map(|step| self.state(code, step))
                         .collect::<Result<Vec<Became>, MappingCodeError>>()?;
-                    ended_first(&states)
+                    at_once(&states)
                 }
                 Later::NoneFound if self.standing.own => Became::Stands,
                 Later::NoneFound | Later::Unknown => Became::Unknown,
             });
         }
         // The variants are in the order the activities weigh, so the least one is the answer: one
-        // nobody knows of leaves the whole unknown.
+        // nobody knows of leaves the whole unknown, and so does one without a status unless another
+        // still stands.
         Ok(activities.into_iter().min().unwrap_or(Became::Unknown))
     }
 
@@ -221,16 +223,18 @@ impl Following<'_> {
 
 /// Returns what `states` say, which are of one moment.
 ///
-/// An order shown as valid after its end is the worse mistake, so a step that
-/// ends it wins over one that does not. Two that end it in different ways say
-/// opposite things, and nobody knows which of them holds.
-fn ended_first(states: &[Became]) -> Became {
-    if states.contains(&Became::Unknown) {
-        return Became::Unknown;
+/// They all ended the order or none of them did
+/// ([`openehr_mapping_core::steps`]). Two that ended it in different ways say
+/// opposite things, and nobody knows which of them holds. Of two that did not,
+/// the one that puts it off wins.
+fn at_once(states: &[Became]) -> Became {
+    for unsaid in [Became::Unknown, Became::NoStatus] {
+        if states.contains(&unsaid) {
+            return unsaid;
+        }
     }
     let last = states.iter().max().copied().unwrap_or(Became::Unknown);
-    let ended = |state: &Became| *state >= Became::NoStatus;
-    if states.iter().any(|state| ended(state) && *state != last) {
+    if last >= Became::Ended && states.iter().any(|state| *state != last) {
         return Became::Unknown;
     }
     last

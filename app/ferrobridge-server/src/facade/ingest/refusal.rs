@@ -9,6 +9,7 @@ use http::StatusCode;
 
 use crate::cdr::error::CdrError;
 use crate::cdr::ids::ContributionUid;
+use crate::cdr::query::QueryPageError;
 use crate::facade::engine;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
@@ -24,6 +25,18 @@ use super::Refused;
 /// renders as, through the status table.
 pub(super) fn cdr_refusal(error: &CdrError) -> Refused {
     Refused::of_answer(&status::of_client_error(error)).with_upstream(error.upstream_status())
+}
+
+/// Returns the refusal a CDR query that brought no rows renders as, through the
+/// status table.
+pub(super) fn query_refusal(error: &QueryPageError) -> Refused {
+    match error {
+        QueryPageError::Refused(upstream) => {
+            Refused::of_answer(&status::of_query_refusal(upstream))
+                .with_upstream(Some(upstream.status()))
+        }
+        QueryPageError::Call(error) => cdr_refusal(error),
+    }
 }
 
 /// Returns the refusal a documented CDR `answered` refusal with `body` decides

@@ -10,6 +10,7 @@
 )]
 
 use core::fmt;
+use std::collections::BTreeMap;
 
 use fhir_types::r4::coding::Coding;
 use fhir_types::r4::operations::concept_map_translate::ConceptMapTranslateRequest;
@@ -57,6 +58,7 @@ fn after(terminology: &str, states: &[&str]) -> Later {
                 Source {
                     version: "action-1",
                     committed: None,
+                    draft: false,
                 },
             )
             .expect("the step reads")
@@ -68,7 +70,7 @@ fn after(terminology: &str, states: &[&str]) -> Later {
         uid: "order-1",
         entry: &plan,
     }
-    .later(&Acts::All(acts))
+    .later(&Acts::All(acts), &BTreeMap::new())
     .remove(0)
 }
 
@@ -244,10 +246,37 @@ fn a_plan_stands_while_one_activity_does_and_an_end_wins_in_one_moment()
     assert_eq!("unknown", of(vec![expired, after("openehr", &["528"])])?);
     assert_eq!("completed", of(vec![after("openehr", &["245", "532"])])?);
     assert_eq!("revoked", of(vec![after("openehr", &["530", "531"])])?);
+    // RM EHR 1.1.0, §The Standard Instruction State Machine: an expired order
+    // may still be found completed, and a completed one is at its end.
+    assert_eq!("completed", of(vec![after("openehr", &["533", "532"])])?);
     // Done and cancelled at once: nobody can say which.
-    for both in [["532", "531"], ["528", "532"], ["533", "532"]] {
+    for both in [["532", "531"], ["528", "532"]] {
         assert_eq!("unknown", of(vec![after("openehr", &both)])?, "{both:?}");
     }
+    Ok(())
+}
+
+#[test]
+fn on_hold_beside_a_state_the_map_does_not_know_is_unknown()
+-> Result<(), Box<dyn core::error::Error>> {
+    let of = |later: Vec<Later>| status(&Standing { own: true, later });
+    let postponed = after("openehr", &["527"]);
+    for unmapped in ["533", "999"] {
+        let beside = after("openehr", &[unmapped]);
+        assert_eq!(
+            "unknown",
+            of(vec![postponed.clone(), beside])?,
+            "{unmapped}"
+        );
+        assert_eq!(
+            "unknown",
+            of(vec![after("openehr", &["527", unmapped])])?,
+            "{unmapped} in one moment"
+        );
+    }
+    let suspended = after("openehr", &["530"]);
+    let done = after("openehr", &["532"]);
+    assert_eq!("on-hold", of(vec![postponed, suspended, done])?);
     Ok(())
 }
 

@@ -7,8 +7,9 @@
 //! ([`fhirconnect::engine::library::request`]) needs the later `ACTION`s of
 //! the record. They are asked for once for everything one answer holds, and a
 //! program that uses no such function asks for nothing. The matching is
-//! [`openehr_mapping_core::steps`]. No specification governs the asking: our
-//! own design.
+//! [`openehr_mapping_core::steps`], which reads a link in the version it names,
+//! so a version other than the one answered is read as well. No specification
+//! governs the asking: our own design.
 
 #![expect(
     clippy::disallowed_types,
@@ -22,6 +23,8 @@ use fhirconnect::engine::library::request;
 use fhirconnect::engine::library::request::Standing;
 use fhirconnect::resolve::program::Program;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
+use openehr_its::rest::generated::ehr::client::CompositionGetOutcome;
 use openehr_its::rest::generated::query::AdhocQueryExecute;
 use openehr_its::rest::generated::query::ResultSetRow;
 use openehr_mapping_core::composition::CanonicalComposition;
@@ -30,15 +33,18 @@ use openehr_mapping_core::steps::Acts;
 use openehr_mapping_core::steps::Request;
 use openehr_mapping_core::steps::Source;
 use openehr_mapping_core::steps::Unreadable;
+use openehr_term::codes::VersionLifecycleState;
 use serde_json::Value;
 
 use crate::cdr::CdrClient;
+use crate::cdr::error::CdrError;
 use crate::cdr::ids::EhrId;
+use crate::cdr::query::QueryPageError;
 use crate::facade::Facade;
 use crate::facade::engine::entry::Entry;
 
-/// The most steps one answer reads, the newest first. An order whose newest
-/// step is older than all of them is one nobody knows of.
+/// The most steps one answer reads, the newest first. When there are more, an
+/// order that none of them ended is one nobody knows of.
 const MOST: i64 = 1000;
 
 /// What the record says became of the orders of one answer.
@@ -48,6 +54,8 @@ pub(crate) struct Orders<'a> {
     system: &'a str,
     /// The steps; `None` for a program that asks for none.
     acts: Option<Acts>,
+    /// The versions the steps name beside those of the answer, by their uid.
+    others: BTreeMap<String, Value>,
 }
 
 impl<'a> Orders<'a> {
@@ -62,30 +70,56 @@ impl<'a> Orders<'a> {
         program: &Program,
         held: &[(&EhrId, &ObjectVersionId)],
     ) -> Self {
-        if held.is_empty() || !request::reads_standing(program) {
-            return Self { system, acts: None };
-        }
-        let acts = match client.query_aql_result(&asked(held)).await {
-            Ok(rows) => read(&rows).unwrap_or_else(|error| {
-                tracing::warn!(%error, "a step that names an order could not be read, so no order of this answer has a known status");
-                Acts::NotAsked
-            }),
-            Err(error) => {
+        Self::answered(system, client, program, held)
+            .await
+            .unwrap_or_else(|error| {
                 tracing::warn!(
                     reason = %crate::indicators::reason(&error),
                     "the CDR did not say what became of the orders of this answer, so their status is not known"
                 );
-                Acts::NotAsked
-            }
-        };
-        Self {
+                Self {
+                    system,
+                    acts: Some(Acts::NotAsked),
+                    others: BTreeMap::new(),
+                }
+            })
+    }
+
+    /// Asks what `Orders::of` asks, for a caller that cannot go on without
+    /// the answer.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`QueryPageError`] of a CDR that did not answer.
+    pub(crate) async fn answered(
+        system: &'a str,
+        client: &CdrClient,
+        program: &Program,
+        held: &[(&EhrId, &ObjectVersionId)],
+    ) -> Result<Self, QueryPageError> {
+        if held.is_empty() || !request::reads_standing(program) {
+            return Ok(Self {
+                system,
+                acts: None,
+                others: BTreeMap::new(),
+            });
+        }
+        let rows = client.query_aql_result(&asked(held)).await?;
+        let acts = read(&rows).unwrap_or_else(|error| {
+            tracing::warn!(%error, "a step that names an order could not be read, so no order of this answer has a known status");
+            Acts::NotAsked
+        });
+        let others = named_by(&acts, client, held).await?;
+        Ok(Self {
             system,
             acts: Some(acts),
-        }
+            others,
+        })
     }
 
     /// Returns what became of the order `entry` is in `composition`, read as
-    /// `version`.
+    /// `version` and whole: one narrowed to the entry
+    /// ([`Entry::isolate`]) lacks the orders a step may name instead.
     pub(crate) fn standing(
         &self,
         composition: &CanonicalComposition,
@@ -96,13 +130,13 @@ impl<'a> Orders<'a> {
             return Standing::default();
         };
         Standing {
-            own: originated(composition.value()) == Some(self.system),
+            own: written_here(composition.value(), self.system),
             later: Request {
                 composition: composition.value(),
                 uid: version.value(),
                 entry,
             }
-            .later(acts),
+            .later(acts, &self.others),
         }
     }
 }
@@ -122,13 +156,54 @@ pub(crate) async fn standing_of(
     orders.standing(composition, version, entry)
 }
 
-/// Returns the system the content of `composition` originated in
-/// (`FEEDER_AUDIT.originating_system_audit`), which the bridge writes as itself
-/// for a resource a client sent it.
-fn originated(composition: &Value) -> Option<&str> {
-    composition
-        .pointer("/feeder_audit/originating_system_audit/system_id")
-        .and_then(Value::as_str)
+/// Whether the bridge, `system`, wrote `composition`: it names itself as the
+/// originating system for a person's write, and as the feeder system for a
+/// machine's ([`crate::facade::commit::originating_system`]).
+fn written_here(composition: &Value, system: &str) -> bool {
+    [
+        "/feeder_audit/originating_system_audit/system_id",
+        "/feeder_audit/feeder_system_audit/system_id",
+    ]
+    .iter()
+    .any(|audit| composition.pointer(audit).and_then(Value::as_str) == Some(system))
+}
+
+/// Reads each version of the compositions of `held` that a step of `acts`
+/// names and `held` does not have, by its uid.
+///
+/// A version the CDR does not hold, or holds as deleted, is left out, and what
+/// the step says is then not known.
+async fn named_by(
+    acts: &Acts,
+    client: &CdrClient,
+    held: &[(&EhrId, &ObjectVersionId)],
+) -> Result<BTreeMap<String, Value>, CdrError> {
+    let (Acts::All(acts) | Acts::Newest(acts)) = acts else {
+        return Ok(BTreeMap::new());
+    };
+    let named: BTreeSet<&str> = acts.iter().map(Act::named).collect();
+    let mut others = BTreeMap::new();
+    for uid in named {
+        let Some((ehr, _)) = held.iter().find(|(_, version)| {
+            container(version.value()) == container(uid) && version.value() != uid
+        }) else {
+            continue;
+        };
+        // NOTE: a link may name the versioned object alone, which is no version to read.
+        let Ok(version) = ObjectVersionId::new(uid) else {
+            continue;
+        };
+        let answered = client
+            .composition(ehr, &UidBasedId::ObjectVersionId(version), None)
+            .await?;
+        match answered.outcome {
+            CompositionGetOutcome::Ok { body, .. } => {
+                others.insert(uid.to_owned(), openehr_its::json::to_canonical_value(&body));
+            }
+            CompositionGetOutcome::NoContent | CompositionGetOutcome::NotFound { .. } => {}
+        }
+    }
+    Ok(others)
 }
 
 /// Returns the query for the steps that name one of `held`.
@@ -162,7 +237,7 @@ fn asked(held: &[(&EhrId, &ObjectVersionId)]) -> AdhocQueryExecute {
     AdhocQueryExecute {
         q: format!(
             "SELECT a/instruction_details, a/ism_transition, a/time, v/uid/value, \
-             v/commit_audit/time_committed/value \
+             v/commit_audit/time_committed/value, v/lifecycle_state/defining_code/code_string \
              FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c CONTAINS ACTION a \
              WHERE e/ehr_id/value matches {{{}}} AND ({}) ORDER BY a/time/value DESC",
             ehrs.join(", "),
@@ -190,6 +265,11 @@ fn read(rows: &[ResultSetRow]) -> Result<Acts, Unreadable> {
                 Source {
                     version: column(3).as_str().ok_or(Unreadable("version"))?,
                     committed: column(4).as_str(),
+                    draft: column(5)
+                        .as_str()
+                        .and_then(VersionLifecycleState::from_code)
+                        .map(is_draft)
+                        .ok_or(Unreadable("lifecycle_state"))?,
                 },
             )
         })
@@ -199,6 +279,16 @@ fn read(rows: &[ResultSetRow]) -> Result<Acts, Unreadable> {
     } else {
         Acts::All(acts)
     })
+}
+
+/// Whether a version in `state` is a draft: an `incomplete` one, or one that
+/// was `abandoned`, which only an incomplete one can be (RM Common 1.1.0,
+/// §Version Lifecycle).
+fn is_draft(state: VersionLifecycleState) -> bool {
+    matches!(
+        state,
+        VersionLifecycleState::Incomplete | VersionLifecycleState::Abandoned
+    )
 }
 
 /// Returns the versioned object the version `uid` is of.
@@ -226,6 +316,13 @@ mod tests {
         let held: Vec<_> = versions.iter().map(|version| (&ehr, version)).collect();
         let request = asked(&held);
         openehr_query::parser::parse_str(&request.q).expect("the query is AQL");
+        assert!(
+            request
+                .q
+                .contains("v/lifecycle_state/defining_code/code_string"),
+            "a draft is told from a finished step: {}",
+            request.q
+        );
         assert_eq!(2, request.q.matches("LIKE").count(), "{}", request.q);
         let parameters = request.query_parameters.expect("the parameters");
         assert_eq!(3, parameters.len(), "one EHR and two orders");

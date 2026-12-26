@@ -377,14 +377,14 @@ impl Ingest<'_> {
             (ehr_id, version),
             composition,
             &entry,
-            composition.clone(),
+            None,
         )
         .await
     }
 
     /// Records the identity of a committed update of the entry `path` names,
-    /// which came in under `number`, and returns what stands, narrowed to
-    /// that entry.
+    /// which came in under `number`, and returns what stands, with the entry
+    /// the resource is.
     ///
     /// # Errors
     ///
@@ -407,14 +407,13 @@ impl Ingest<'_> {
                 ),
             )
         })?;
-        let narrowed = entry.isolate(composition);
         self.written_entry(
             program,
             (inbound, number),
             (ehr_id, version),
             composition,
             &entry,
-            narrowed,
+            Some(entry.clone()),
         )
         .await
     }
@@ -524,7 +523,7 @@ impl Ingest<'_> {
     }
 
     /// Records the entry of a written resource with the source it names,
-    /// and returns the committed write of `narrowed`.
+    /// and returns the committed write, which names the entry as `one`.
     async fn written_entry(
         &self,
         program: &Loaded,
@@ -532,7 +531,7 @@ impl Ingest<'_> {
         (ehr_id, version): (&EhrId, &ObjectVersionId),
         composition: &CanonicalComposition,
         entry: &engine::entry::Entry,
-        narrowed: CanonicalComposition,
+        one: Option<engine::entry::Entry>,
     ) -> Result<Written, Refused> {
         let source = resource_source(inbound);
         let (id, _stood) = self
@@ -549,7 +548,8 @@ impl Ingest<'_> {
             id,
             ehr_id: ehr_id.clone(),
             version: version.clone(),
-            composition: narrowed,
+            composition: composition.clone(),
+            entry: one,
             delivery: Delivery::Committed,
             losses: Vec::new(),
         })

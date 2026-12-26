@@ -9,21 +9,37 @@
 //! `INSTRUCTION_DETAILS`). [`Request::later`] matches the two and answers for
 //! every `ACTIVITY` apart.
 //!
-//! It gives each step as the record has it. Which step ends an order is for
-//! the mapping that reads the answer, since a step means what its archetype
-//! says. No specification governs the matching where a link is loose: our own
-//! design.
+//! A step that ended an order ends it for good: "`CANCELLED`, `ABORTED`,
+//! `COMPLETED` are all terminal states" (RM EHR 1.1.0, §The Standard Instruction
+//! State Machine). So once there is one, no other step counts, whatever its
+//! time says: a booking for next month does not outlive its cancellation today.
+//!
+//! A link is read in the version it names, and what it reaches there is
+//! followed to the version that is asked about: the same place or the same
+//! path may hold another order by then. No specification governs the
+//! following: our own design.
 
 #![expect(
     clippy::disallowed_types,
     reason = "the steps are read from canonical JSON, the value seam of this crate"
 )]
 
+use std::collections::BTreeMap;
+
 use openehr_its::json::from_canonical_value;
 use openehr_rm::v1_2::data_types::quantity::date_time::dv_date_time::DvDateTime;
 use openehr_rm::v1_2::paths::RmPath;
-use openehr_rm::v1_2::paths::items_at_path;
+use openehr_rm::v1_2::paths::select_children;
 use serde_json::Value;
+
+use crate::index::matching::node_id_matches;
+
+/// The terminology the instruction states are codes of.
+const OPENEHR: &str = "openehr";
+
+/// The instruction states no transition leaves: cancelled, aborted and
+/// completed.
+const TERMINAL: [&str; 3] = ["528", "531", "532"];
 
 /// A code and the terminology it is of.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +69,13 @@ pub struct Step {
     pub version: String,
 }
 
+impl Step {
+    /// Whether the step ended its order for good.
+    fn ends(&self) -> bool {
+        self.state.terminology == OPENEHR && TERMINAL.contains(&self.state.code.as_str())
+    }
+}
+
 impl core::fmt::Debug for Step {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Step")
@@ -65,12 +88,14 @@ impl core::fmt::Debug for Step {
 /// One `ACTION` that names the `INSTRUCTION` it carries out.
 #[derive(Clone, PartialEq)]
 pub struct Act {
-    /// The versioned object that holds the instruction.
-    container: String,
+    /// The version that holds the instruction, or its versioned object alone.
+    named: String,
     /// Where the instruction stands in it, when the link says so.
     path: Option<String>,
     /// The activity it carries out (`INSTRUCTION_DETAILS.activity_id`).
     activity: String,
+    /// Whether the version it stands in is a draft.
+    draft: bool,
     /// What it recorded.
     step: Step,
 }
@@ -96,9 +121,19 @@ pub struct Source<'a> {
     pub version: &'a str,
     /// When that version was committed, as the record writes it.
     pub committed: Option<&'a str>,
+    /// Whether that version is a draft, `incomplete` or `abandoned` (RM Common
+    /// 1.1.0, §Version Lifecycle).
+    pub draft: bool,
 }
 
 impl Act {
+    /// Returns the version its link names, or the versioned object alone when
+    /// it names no version.
+    #[must_use]
+    pub fn named(&self) -> &str {
+        &self.named
+    }
+
     /// Reads an `ACTION` in canonical JSON, `None` for one that names no
     /// instruction.
     ///
@@ -146,9 +181,10 @@ impl Act {
             .ok_or(Unreadable("ism_transition/current_state"))?;
         let careflow = transition.get("careflow_step");
         Ok(Self {
-            container: container_of(id).to_owned(),
+            named: id.to_owned(),
             path: text(link.get("path")).map(str::to_owned),
             activity: activity.to_owned(),
+            draft: source.draft,
             step: Step {
                 state,
                 careflow: careflow.and_then(code),
@@ -177,14 +213,14 @@ pub enum Acts {
 /// What became of one activity.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Later {
-    /// A step was recorded for the activity: the latest one, whether or not it
-    /// ends it. There are several only when neither their times nor their
-    /// commits say which is later.
+    /// A step was recorded for the activity: the latest of those that ended it,
+    /// or the latest of all when none did. There are several only when neither
+    /// their times nor their commits say which is later.
     Latest(Vec<Step>),
     /// The record was asked, and no step names the activity.
     NoneFound,
-    /// Nobody knows: the record was not asked, or a step names the
-    /// composition and not which of its activities it carries out.
+    /// Nobody knows: the record was not asked, a step does not say which of the
+    /// activities it carries out, or a draft stands over a finished step.
     Unknown,
 }
 
@@ -192,9 +228,10 @@ pub enum Later {
 /// `ACTIVITY` of it.
 #[derive(Clone, Copy)]
 pub struct Request<'a> {
-    /// The composition, in canonical JSON.
+    /// The whole composition, in canonical JSON. One that lacks an order beside
+    /// the entry cannot say that a step is of that other order.
     pub composition: &'a Value,
-    /// The composition's version or its versioned object.
+    /// The composition's version.
     pub uid: &'a str,
     /// The entry, a node of `composition` itself and never a copy of one.
     pub entry: &'a Value,
@@ -212,13 +249,12 @@ impl Request<'_> {
     /// Returns what became of each activity of the entry, in its order; none
     /// for an entry that orders nothing.
     ///
-    /// A step belongs to the request when it names its versioned object,
-    /// whichever version, and the instruction and the activity by any path
-    /// that reaches them.
+    /// `others` holds the other versions of the composition the steps name
+    /// ([`Act::named`]), by their uid. A step whose version is not there leaves
+    /// the answer unknown.
     #[must_use]
-    pub fn later(&self, acts: &Acts) -> Vec<Later> {
-        let mut instructions = Vec::new();
-        collect(self.composition, &mut instructions);
+    pub fn later(&self, acts: &Acts, others: &BTreeMap<String, Value>) -> Vec<Later> {
+        let instructions = instructions(self.composition);
         let holding = instructions.iter().find_map(|instruction| {
             let held = activities(instruction);
             if core::ptr::eq(*instruction, self.entry) {
@@ -232,82 +268,202 @@ impl Request<'_> {
         let Some((instruction, asked)) = holding else {
             return Vec::new();
         };
-        let alone = instructions.len() == 1;
         asked
             .into_iter()
-            .map(|activity| self.became((instruction, alone), activity, acts))
+            .map(|activity| self.became((instruction, activity), acts, others))
             .collect()
     }
 
-    /// Returns what became of `activity` of `instruction`, which stands
-    /// `alone` when the composition has no other.
-    fn became(&self, (instruction, alone): (&Value, bool), activity: &Value, acts: &Acts) -> Later {
+    /// Returns what became of `activity` of `instruction`.
+    fn became(
+        &self,
+        (instruction, activity): (&Value, &Value),
+        acts: &Acts,
+        others: &BTreeMap<String, Value>,
+    ) -> Later {
         let (read, whole) = match acts {
             Acts::All(read) => (read, true),
             Acts::Newest(read) => (read, false),
             Acts::NotAsked => return Later::Unknown,
         };
-        let one = activities(instruction).len() == 1;
         let mut steps = Vec::new();
-        for act in read
-            .iter()
-            .filter(|act| act.container == container_of(self.uid))
-        {
-            let mut reach = reaches(self.composition, act.path.as_deref(), instruction, alone);
-            if reach == Reach::It {
-                reach = reaches(instruction, Some(&act.activity), activity, one);
-            }
-            match reach {
+        for act in read.iter().filter(|act| {
+            container_of(&act.named) == container_of(self.uid)
+                && !(act.draft && first_version(&act.step.version))
+        }) {
+            match self.reached(act, (instruction, activity), others) {
+                // NOTE: our own design; a draft over a finished version hides what that one says.
+                Reach::It if act.draft => return Later::Unknown,
                 Reach::It => steps.push(&act.step),
                 Reach::Another => {}
                 Reach::Unclear => return Later::Unknown,
             }
         }
-        if steps.is_empty() {
-            return if whole {
-                Later::NoneFound
-            } else {
-                Later::Unknown
-            };
+        let ended = steps.iter().any(|step| step.ends());
+        if !ended && !whole {
+            // An older step, which was not read, may have ended it.
+            return Later::Unknown;
         }
+        if steps.is_empty() {
+            return Later::NoneFound;
+        }
+        steps.retain(|step| step.ends() == ended);
         let latest = steps
             .iter()
             .filter(|step| !steps.iter().any(|other| follows(other, step)));
         Later::Latest(latest.map(|step| Step::clone(step)).collect())
     }
+
+    /// Returns whether `act` carries out `activity` of `instruction`.
+    fn reached(
+        &self,
+        act: &Act,
+        (instruction, activity): (&Value, &Value),
+        others: &BTreeMap<String, Value>,
+    ) -> Reach {
+        let path = act
+            .path
+            .as_deref()
+            .filter(|path| !path.trim_matches('/').is_empty());
+        let named = if act.named == self.uid {
+            self.composition
+        } else if act.named.contains("::") {
+            let Some(other) = others.get(&act.named) else {
+                return Reach::Unclear;
+            };
+            other
+        } else if path.is_some_and(lasts) {
+            self.composition
+        } else {
+            return Reach::Unclear;
+        };
+        let stood = instructions(named);
+        let Some(ordered) = node_named(named, path, &stood) else {
+            return Reach::Unclear;
+        };
+        let now = instructions(self.composition);
+        let reach = followed((&stood, ordered), (&now, instruction));
+        if reach != Reach::It {
+            return reach;
+        }
+        let stood = activities(ordered);
+        // An instruction of one activity leaves no choice, however the link spells it.
+        let path = (stood.len() > 1).then_some(act.activity.as_str());
+        let Some(carried) = node_named(ordered, path, &stood) else {
+            return Reach::Unclear;
+        };
+        followed((&stood, carried), (&activities(instruction), activity))
+    }
 }
 
-/// Whether a path names a node.
+/// Whether a link names an order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reach {
     /// It names it.
     It,
     /// It names another.
     Another,
-    /// It names no node, or more than one.
+    /// It does not say which.
     Unclear,
 }
 
-/// Returns whether `path` from `root` names `node`, which is `alone` when
-/// `root` holds no other of its kind.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the path is the record's own, in the terms of the data; one that names no node of it is unclear, never another order"
-)]
-fn reaches(root: &Value, path: Option<&str>, node: &Value, alone: bool) -> Reach {
-    // NOTE: our own design; a link that names no node of this version, as one to an earlier version
-    // may, can only mean the one there is.
-    if alone {
-        return Reach::It;
+/// Returns the one of `among` that `path` names from `root`; with no path the
+/// only one there is.
+fn node_named<'v>(root: &'v Value, path: Option<&str>, among: &[&'v Value]) -> Option<&'v Value> {
+    let found = match path {
+        // NOTE: a path that does not read names nothing, which leaves the order unclear.
+        Some(path) => nodes_at(root, &path.parse::<RmPath>().ok()?),
+        None => among.to_vec(),
+    };
+    let [one] = found.as_slice() else {
+        return None;
+    };
+    among
+        .iter()
+        .copied()
+        .find(|node| core::ptr::eq(*node, *one))
+}
+
+/// Returns the nodes at `path` from `root`, an archetype by its interface
+/// form: a link may say `care_plan_request.v0` where the data says
+/// `care_plan_request.v0.0.1-alpha`.
+fn nodes_at<'v>(root: &'v Value, path: &RmPath) -> Vec<&'v Value> {
+    let mut found = vec![root];
+    for segment in &path.segments {
+        let mut any = segment.clone();
+        let wanted = any.predicate.archetype_node_id.take();
+        found = found
+            .into_iter()
+            .flat_map(|node| select_children(node, &any))
+            .filter(|node| {
+                wanted.as_deref().is_none_or(|wanted| {
+                    text(node.get("archetype_node_id"))
+                        .is_some_and(|carried| node_id_matches(wanted, carried))
+                })
+            })
+            .collect();
     }
-    let parsed = path.and_then(|path| path.parse::<RmPath>().ok());
-    let found = parsed.map_or_else(Vec::new, |path| items_at_path(root, &path));
-    let named = found.iter().any(|one| core::ptr::eq(*one, node));
-    match (found.len(), named) {
-        (1, true) => Reach::It,
-        (0, _) | (_, true) => Reach::Unclear,
-        (_, false) => Reach::Another,
+    found
+}
+
+/// Whether `path` names its node by what it is and never by its place, so
+/// that it may be read in another version than the one it was written for.
+fn lasts(path: &str) -> bool {
+    path.parse::<RmPath>().is_ok_and(|path| {
+        path.segments
+            .iter()
+            .all(|segment| segment.predicate.position.is_none())
+    })
+}
+
+/// Returns whether `one`, which stood among `stood`, is `asked`, which stands
+/// among `now` in this or another version.
+///
+/// A node that is unchanged is the same one. One that changed is followed only
+/// when it is the only one that is gone and `asked` the only one that is new.
+fn followed((stood, one): (&[&Value], &Value), (now, asked): (&[&Value], &Value)) -> Reach {
+    if now.iter().any(|node| core::ptr::eq(*node, one)) {
+        return if core::ptr::eq(one, asked) {
+            Reach::It
+        } else {
+            Reach::Another
+        };
     }
+    let is_asked = same(one, asked);
+    let twins = |among: &[&Value]| among.iter().filter(|node| same(node, one)).count();
+    if is_asked {
+        return if twins(stood) == 1 && twins(now) == 1 {
+            Reach::It
+        } else {
+            Reach::Unclear
+        };
+    }
+    if twins(now) > 0 || stood.iter().any(|node| same(node, asked)) {
+        return Reach::Another;
+    }
+    let missing = |from: &[&Value], other: &[&Value]| {
+        from.iter()
+            .filter(|node| !other.iter().any(|kept| same(node, kept)))
+            .count()
+    };
+    let kind = |node: &Value| text(node.get("archetype_node_id")).map(str::to_owned);
+    if missing(stood, now) == 1 && missing(now, stood) == 1 && kind(one) == kind(asked) {
+        Reach::It
+    } else {
+        Reach::Unclear
+    }
+}
+
+/// Whether two nodes of two versions are one: by their `uid`, or by all they
+/// hold.
+fn same(one: &Value, other: &Value) -> bool {
+    let uid = |node: &Value| text(node.pointer("/uid/value")).map(str::to_owned);
+    one == other || uid(one).is_some_and(|one| uid(other) == Some(one))
+}
+
+/// Whether `version` is the first of its versioned object, with none below it.
+fn first_version(version: &str) -> bool {
+    version.rsplit("::").next() == Some("1")
 }
 
 /// Whether `step` came after `other`: by its time, and by its commit when the
@@ -325,6 +481,13 @@ fn follows(step: &Step, other: &Step) -> bool {
             .is_some_and(|(other, step)| other.less_than(step) == Some(true)),
         _ => false,
     }
+}
+
+/// Returns every `INSTRUCTION` of `composition`, in document order.
+fn instructions(composition: &Value) -> Vec<&Value> {
+    let mut found = Vec::new();
+    collect(composition, &mut found);
+    found
 }
 
 /// Collects every `INSTRUCTION` of `value`, in document order.
