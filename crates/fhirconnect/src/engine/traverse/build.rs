@@ -14,6 +14,7 @@ use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyI
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::NodeValue;
 use openehr_mapping_core::composition::RmPosition;
+use openehr_mapping_core::composition::audit::COMPOSER;
 use openehr_mapping_core::composition::filled::MandatoryTime;
 use openehr_mapping_core::index::ResolvedNode;
 use openehr_mapping_core::index::paths::AqlPath;
@@ -41,9 +42,6 @@ use crate::engine::traverse::defaults::Defaults;
 use crate::engine::traverse::error::EngineError;
 use crate::engine::traverse::times;
 use crate::resolve::compile::openehr::occurrences;
-
-/// The archetype path of `COMPOSITION.composer`.
-pub(super) const COMPOSER: &str = "/composer";
 
 /// The archetype path of `COMPOSITION.context`.
 const CONTEXT: &str = "/context";
@@ -79,34 +77,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
     ) -> Result<Vec<String>, EngineError> {
         let mut filled = Vec::new();
         self.release_void_composer()?;
-        let identified = self
-            .unwritten(COMPOSER)?
-            .filter(|_| !defaults.composer_identifiers.is_empty());
-        if let Some(node) = identified {
-            self.families.push(family::composer(
-                node,
-                &defaults.composer,
-                defaults.composer_id.as_ref(),
-                &defaults.composer_identifiers,
-            ));
-            self.defaulted(&mut filled, COMPOSER);
-        } else {
-            if self.unwritten(COMPOSER)?.is_some()
-                && let Some(id) = defaults.composer_id.as_ref()
-            {
-                for (field, value) in [
-                    ("composer_id", &id.id),
-                    ("id_namespace", &id.namespace),
-                    ("id_scheme", &id.scheme),
-                ] {
-                    self.context_keys.push(NodeValue::context(
-                        field,
-                        serde_json::Value::String(value.clone()),
-                    ));
-                }
-            }
-            self.default_context(&mut filled, COMPOSER, "composer_name", &defaults.composer)?;
-        }
+        self.fill_composer(defaults, &mut filled)?;
         self.default_context(&mut filled, "/context/start_time", "time", start_time)?;
         if let Some(node) = self.unwritten("/context/setting")? {
             let setting = defaults.setting.clone();
@@ -150,6 +121,53 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
         }
         self.declare_narratives(&mut filled)?;
         Ok(filled)
+    }
+
+    /// Fills the composer when no mapping wrote it, with the default one: whole
+    /// where it has identifiers, which the `ctx/` keys cannot carry, and as those
+    /// keys otherwise. One the content names is no default
+    /// ([`Defaults::with_stated_composer`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Template`] when the template cannot answer for
+    /// the composer.
+    fn fill_composer(
+        &mut self,
+        defaults: &Defaults,
+        filled: &mut Vec<String>,
+    ) -> Result<(), EngineError> {
+        let Some(node) = self.unwritten(COMPOSER)? else {
+            return Ok(());
+        };
+        if defaults.composer_identifiers.is_empty() {
+            let id = defaults.composer_id.as_ref();
+            let id = id.map(|id| {
+                [
+                    ("composer_id", &id.id),
+                    ("id_namespace", &id.namespace),
+                    ("id_scheme", &id.scheme),
+                ]
+            });
+            let name = ("composer_name", &defaults.composer);
+            for (field, value) in id.into_iter().flatten().chain([name]) {
+                self.context_keys.push(NodeValue::context(
+                    field,
+                    serde_json::Value::String(value.clone()),
+                ));
+            }
+        } else {
+            self.families.push(family::composer(
+                node,
+                &defaults.composer,
+                defaults.composer_id.as_ref(),
+                &defaults.composer_identifiers,
+            ));
+        }
+        if !defaults.composer_is_stated {
+            self.defaulted(filled, COMPOSER);
+        }
+        Ok(())
     }
 
     /// Declares every mandatory time of `draft` the run wrote no value for as a

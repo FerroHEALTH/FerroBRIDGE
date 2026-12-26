@@ -15,6 +15,7 @@ use ferrobridge_server::smart::SmartSettings;
 use ferrohealth_smart::federation::Field;
 use ferrohealth_smart::federation::Source;
 use ferrohealth_smart::federation::person::AttributesSection;
+use openehr_mapping_core::composition::filled::Stated;
 
 use http::StatusCode;
 use http::header;
@@ -54,6 +55,24 @@ async fn posted(cdr: &wiremock::MockServer) -> Result<serde_json::Value, Box<dyn
         .find(|request| request.method.as_str() == "POST" && request.url.path() == path)
         .ok_or("the create sent a composition")?;
     Ok(serde_json::from_slice(&commit.body)?)
+}
+
+/// Returns the names under which the audit of `composition` holds what its
+/// composer was filled with, and whether a reader finds a stated composer.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn filled_composer(composition: &serde_json::Value) -> (Vec<&str>, bool) {
+    let named = composition["feeder_audit"]["feeder_system_audit"]["other_details"]["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item["name"]["value"].as_str())
+        .filter(|name| name.starts_with("/composer"))
+        .collect();
+    let stated = Stated::of(composition).value().get("composer").is_some();
+    (named, stated)
 }
 
 /// Returns how many requests the stub CDR has received.
@@ -103,6 +122,11 @@ async fn a_professional_s_write_names_them_as_the_composer() -> Result<(), Box<d
         identified(&issuer.uri(), PRACTITIONER),
         composition["composer"],
         "the composer names the professional by an identifier"
+    );
+    assert_eq!(
+        (vec!["/composer/name", "/composer/identifiers"], false),
+        filled_composer(&composition),
+        "who sends a resource is no author of it"
     );
     Ok(())
 }
@@ -198,6 +222,11 @@ async fn a_machine_s_write_names_the_machine_as_the_composer() -> Result<(), Box
         }),
         composition["composer"],
         "the composer names the machine its originating system names"
+    );
+    assert_eq!(
+        (vec!["/composer/name", "/composer/identifiers"], false),
+        filled_composer(&composition),
+        "a machine that sends a resource is no author of it"
     );
     assert_eq!(
         serde_json::json!({

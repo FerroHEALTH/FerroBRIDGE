@@ -22,6 +22,7 @@ use eehrxf::mappings::HDR;
 use eehrxf::receive::ReceivedDocument;
 use eehrxf::receive::openehr::{COMMENT_LEAD, DECLARATION, NOT_CARRIED, ReceivedComposition};
 use ferrobridge_testkit::fixtures::FERROBRIDGE_DISCHARGE_REPORT_TEMPLATE;
+use openehr_mapping_core::composition::audit::FILLED_VALUE;
 use openehr_mapping_core::index::WebTemplateIndex;
 use serde_json::Value;
 
@@ -86,9 +87,20 @@ fn an_element_the_composition_does_not_carry_is_named_in_its_feeder_audit()
     );
     let declared = &audit["feeder_system_audit"]["other_details"];
     assert_eq!(declared["name"]["value"], DECLARATION, "{declared}");
-    let items = declared["items"]
+    let (items, filled): (Vec<&Value>, Vec<&Value>) = declared["items"]
         .as_array()
-        .ok_or("the declared elements")?;
+        .ok_or("the declared elements")?
+        .iter()
+        .partition(|item| item["archetype_node_id"] != FILLED_VALUE);
+    assert_eq!(
+        ["/composer/name"],
+        filled
+            .iter()
+            .filter_map(|item| item["name"]["value"].as_str())
+            .collect::<Vec<_>>()
+            .as_slice(),
+        "what the run filled in stays beside the declaration: {declared}"
+    );
     let named: Vec<&str> = items
         .iter()
         .filter_map(|item| item["name"]["value"].as_str())
@@ -175,9 +187,15 @@ fn a_report_that_loses_nothing_has_no_comment() -> Result<(), Box<dyn Error>> {
                 .count()
         });
     assert_eq!(comments, 0, "{canonical}");
+    let details = &canonical["feeder_audit"]["feeder_system_audit"]["other_details"];
+    assert_ne!(details["name"]["value"], DECLARATION, "{canonical}");
     assert!(
-        canonical["feeder_audit"]["feeder_system_audit"]["other_details"].is_null(),
-        "{canonical}"
+        details["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .all(|item| item["archetype_node_id"] == FILLED_VALUE),
+        "nothing is declared as not carried: {canonical}"
     );
     Ok(())
 }

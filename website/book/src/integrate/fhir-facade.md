@@ -405,6 +405,9 @@ off the surface has no caller, and the facade names its default composer,
 `FerroBRIDGE`. Naming the party by its professional identifier, its
 `fhirUser` or its client is FerroBRIDGE's own design.
 
+Such a composer registered the resource. An answer never gives them as its author:
+see [An author nobody stated](#an-author-nobody-stated).
+
 ### Healthcare provider
 
 Art 13(4) has the record identify the healthcare provider as well. When a
@@ -432,8 +435,43 @@ that holds the time says that it was filled:
 - `feeder_system_item_ids` names the time, with the type `defaulted`: `/time` of an action or an
   event, `/origin` of a history. The start of the composition is `/context/start_time` in the
   `feeder_audit` of the composition.
-- `feeder_system_audit.time` holds the value it was filled with. For a laboratory report over HL7 v2
-  whose sender states no time, that value is the latest the result can be of (OBX-19, or else MSH-7).
+- `feeder_system_audit.other_details` holds the value it was filled with, in an `ELEMENT` with that
+  name and the node id `at0002`. For a laboratory report over HL7 v2 whose sender states no time, that
+  value is the latest the result can be of (OBX-19, or else MSH-7).
+- `feeder_system_audit.time` is the moment FerroBRIDGE handled the message, as in every record it
+  writes. It says nothing about the filled value.
+
+An action handled at 11:00 whose time was filled with 10:30 reads:
+
+```json
+"feeder_audit": {
+  "_type": "FEEDER_AUDIT",
+  "originating_system_audit": { "_type": "FEEDER_AUDIT_DETAILS", "system_id": "LAB" },
+  "feeder_system_item_ids": [
+    { "_type": "DV_IDENTIFIER", "issuer": "ferrobridge.example", "id": "/time", "type": "defaulted" }
+  ],
+  "feeder_system_audit": {
+    "_type": "FEEDER_AUDIT_DETAILS",
+    "system_id": "ferrobridge.example",
+    "time": { "_type": "DV_DATE_TIME", "value": "2026-09-25T11:00:00Z" },
+    "other_details": {
+      "_type": "ITEM_TREE",
+      "archetype_node_id": "at0000",
+      "name": { "_type": "DV_TEXT", "value": "Values nobody stated, as they were filled in" },
+      "items": [{
+        "_type": "ELEMENT",
+        "archetype_node_id": "at0002",
+        "name": { "_type": "DV_TEXT", "value": "/time" },
+        "value": { "_type": "DV_DATE_TIME", "value": "2026-09-25T10:30:00Z" }
+      }]
+    }
+  }
+}
+```
+
+The openEHR Reference Model gives `other_details` to "any custom meta-data" and defines no names in
+it, so this form is FerroBRIDGE's own design. A received document names the elements the composition
+does not carry in the same tree, under the node id `at0001`; the tree then has the name of that list.
 
 Each node carries its own record, so it stays true when another entry is added, removed or
 replaced. FLAT and STRUCTURED have no key for the `feeder_audit` of a history, so read the record
@@ -445,8 +483,8 @@ or the International Patient Summary requires the element, it is there with the 
 `unknown` and no date: `Composition.date`, `Immunization.occurrence[x]`,
 `MedicationAdministration.effective[x]`, `Procedure.performed[x]`, and `Observation.effective[x]` of
 a laboratory result.
-A time somebody corrects in the record afterwards is no longer equal to that value,
-so it is answered. A new version that states the date names nothing as filled.
+A time somebody corrects in the record afterwards is no longer equal to the value it was filled
+with, so it is answered. A new version that states the date names nothing as filled.
 
 A resource whose profile requires the date is refused without it, with the element's name:
 `MedicationRequest.authoredOn`, `Procedure.performed[x]`, and `effective[x]` of a laboratory
@@ -504,12 +542,38 @@ FROM EHR e CONTAINS COMPOSITION c CONTAINS ACTION a[openEHR-EHR-ACTION.procedure
 WHERE e/ehr_id/value = $ehr_id
 ```
 
-`performed` is filled when `action_audit` names `/time` as `defaulted` and its
-`feeder_system_audit.time` equals `performed`. In a record of release 0.0.43 or earlier it is filled
+`performed` is filled when `action_audit` names `/time` as `defaulted` and the element `/time` of its
+`feeder_system_audit.other_details` equals `performed`. In a record of release 0.0.43 or earlier it is filled
 when it equals a `started` that `composition_audit` names.
 
 Do not sort by a filled time, show it in a trend or compute a duration with it. The offset of a
 filled event from the origin of its history says nothing about when it was measured.
+
+### An author nobody stated
+
+An openEHR record needs a composer, "the person primarily responsible for the content". When a
+resource names no author, FerroBRIDGE fills in who sent it, as the table under
+[Composer](#composer) says, or `FerroBRIDGE` itself. Who sends a prescription is not always who asked
+for the medicine, so an answer names nobody:
+
+- `MedicationRequest.requester` of a prescription under the HL7 Europe profile, which requires it, and
+  `Composition.author` of a laboratory report have the data-absent-reason `unknown`;
+- `MedicationDispense.performer` is left out.
+
+This holds for a professional who signed in and sent the resource too: to stand as the requester, the
+resource has to name them. A create without a requester is stored and not refused. A clinician an HL7
+v2 message names is stated, and is answered. A device that sends its own results is not.
+
+The `feeder_audit` of the composition lists such a composer as `/composer`, with the type
+`defaulted`, and its `other_details` holds the elements `/composer/name` and, for each identifier,
+`/composer/identifiers`. A composer somebody corrects in the record afterwards differs from those and is
+answered. No specification says what is read from a composer that was filled in: this is
+FerroBRIDGE's own design.
+
+A record of release 0.0.43 or earlier lists every composer that no element of the resource gave, a
+clinician of an HL7 v2 message included, and does not say which it was. FerroBRIDGE reads none of
+them as the author: a missing name can be looked up, and a wrong one is taken for who prescribed.
+The composer is still in the record in the CDR.
 
 ## Writes
 

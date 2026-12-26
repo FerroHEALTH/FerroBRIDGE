@@ -29,6 +29,7 @@ use super::FlatIndex;
 use super::NodeValue;
 use super::Place;
 use super::RmPosition;
+use super::audit::composer_is_filled;
 
 /// The family a structural node's name travels under.
 const NAME_FAMILY: &str = "_name";
@@ -459,7 +460,14 @@ impl WebTemplateIndex {
     ///
     /// NOTE: no specification governs this: our own design, an absent optional
     /// node is a legitimate absence and never a defect, so it reads as `None`.
+    /// So does a composer nobody stated ([`crate::composition::audit`]).
     fn walk(&self, document: &Value, segments: &[PathSegment]) -> Option<Value> {
+        let composer = segments
+            .first()
+            .is_some_and(|segment| segment.attribute == "composer");
+        if composer && composer_is_filled(document) {
+            return None;
+        }
         self.navigator()
             .descend(&Instance::root(document), segments)
             .first()

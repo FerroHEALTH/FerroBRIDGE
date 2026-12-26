@@ -15,9 +15,11 @@ use fhir_types::codec::Value;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::context::CallContext;
 use fhirconnect::engine::library::Library;
+use fhirconnect::engine::origin::Origin;
 use fhirconnect::engine::seam::BundleReferences;
 use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
+use fhirconnect::engine::traverse::defaults::Defaults;
 use fhirconnect::engine::traverse::to_fhir;
 use fhirconnect::engine::traverse::to_openehr;
 use fhirconnect::model::load::load_set;
@@ -169,8 +171,20 @@ fn document() -> (serde_json::Value, Vec<(String, serde_json::Value)>) {
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 fn round_trip() -> Result<(serde_json::Value, Vec<serde_json::Value>), Box<dyn Error>> {
+    round_trip_of(document(), &laws::defaults())
+}
+
+/// Runs a document, its Composition and the resources it references, into
+/// openEHR under `defaults` and back, as [`round_trip`] does.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn round_trip_of(
+    (composition, referenced): (serde_json::Value, Vec<(String, serde_json::Value)>),
+    defaults: &Defaults,
+) -> Result<(serde_json::Value, Vec<serde_json::Value>), Box<dyn Error>> {
     let (program, index) = program()?;
-    let (composition, referenced) = document();
     let bundle = BundleReferences::new(
         referenced
             .into_iter()
@@ -186,7 +200,7 @@ fn round_trip() -> Result<(serde_json::Value, Vec<serde_json::Value>), Box<dyn E
         &Seams::default()
             .with_functions(&Library)
             .with_references(&bundle),
-        &laws::defaults(),
+        defaults,
         &CallContext::new(),
     )?;
     let back = to_fhir(
@@ -315,5 +329,35 @@ fn the_report_of_the_document_carries_the_report_status_and_identifier()
         );
     }
     assert_eq!(of_kind(&created, "Observation").len(), 1, "one result");
+    Ok(())
+}
+
+/// R4 has `Composition.author` 1..*, so a report for which nobody states one
+/// says that it is unknown, and never names who sent it (#3363).
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_report_without_an_author_says_that_it_is_unknown() -> Result<(), Box<dyn Error>> {
+    let defaults = laws::defaults()
+        .with_origin(Origin::new("ferrobridge.test"))
+        .with_composer("synthetic-machine-client");
+    let (stated, _) = round_trip_of(document(), &defaults)?;
+    assert_eq!("Synthetic Laboratory", stated["author"][0]["display"]);
+    let (mut composition, referenced) = document();
+    composition
+        .as_object_mut()
+        .ok_or("the composition")?
+        .remove("author");
+    let (read, _) = round_trip_of((composition, referenced), &defaults)?;
+    assert_eq!(
+        serde_json::json!([{"extension": [{
+            "url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+            "valueCode": "unknown"
+        }]}]),
+        read["author"],
+        "{read}"
+    );
     Ok(())
 }

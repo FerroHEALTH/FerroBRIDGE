@@ -58,6 +58,20 @@ fn filled(composition: &serde_json::Value) -> Vec<&str> {
     found
 }
 
+/// Returns the value the audit of `composition` says `name` was filled with.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn filled_with(composition: &serde_json::Value, name: &str) -> serde_json::Value {
+    composition["feeder_audit"]["feeder_system_audit"]["other_details"]["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|item| item["name"]["value"] == name)
+        .map_or_default(|item| item["value"]["value"].clone())
+}
+
 /// Returns `group` without the member `name` of its resource.
 fn without(mut group: Group, name: &str) -> Result<Group, Box<dyn Error>> {
     group
@@ -75,7 +89,7 @@ async fn an_order_without_its_date_reads_back_without_one() -> Result<(), Box<dy
     assert!(filled(&composition).contains(&"/context/start_time"));
     assert_eq!(
         composition["context"]["start_time"]["value"],
-        composition["feeder_audit"]["feeder_system_audit"]["time"]["value"],
+        filled_with(&composition, "/context/start_time"),
         "the audit holds the time that was filled in"
     );
     let read = serve(&group).await?;

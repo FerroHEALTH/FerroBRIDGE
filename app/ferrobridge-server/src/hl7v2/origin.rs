@@ -362,6 +362,7 @@ pub(super) fn person(xcn: &ferrobridge_hl7v2::parse::Repetition) -> Option<Compo
     let authority = authority(|sub| part(9, sub));
     Some(Composer {
         name,
+        stated: true,
         id: id.map(|id| ComposerId {
             id: id.to_owned(),
             namespace: authority.clone().unwrap_or_else(|| NO_AUTHORITY.to_owned()),
@@ -500,6 +501,7 @@ pub fn device(message: &Message, issuer: &str) -> Option<Composer> {
             namespace: issuer.to_owned(),
             scheme: String::from(DEVICE),
         }),
+        stated: false,
     })
 }
 

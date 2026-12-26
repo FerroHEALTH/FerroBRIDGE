@@ -48,6 +48,7 @@ use fhirconnect::operations::run;
 use fhirconnect::operations::run::Settings;
 use openehr_base::containers::NonEmptyVec;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
+use openehr_mapping_core::composition::audit::FILLED_VALUE;
 use openehr_rm::v1_2::common::archetyped::feeder_audit::FeederAudit;
 use openehr_rm::v1_2::common::archetyped::feeder_audit_details::FeederAuditDetails;
 use openehr_rm::v1_2::common::generic::party_identified::{PartyIdentified, PartyIdentifiedData};
@@ -299,10 +300,8 @@ impl Mapping {
                     other_details: None,
                 })
             });
-            if feeder.other_details.is_some() {
-                return Err(ReceiveMappingError::DeclarationTaken);
-            }
-            feeder.other_details = Some(Box::new(declaration(&lost)?));
+            let filled = filled_values(feeder.other_details.take())?;
+            feeder.other_details = Some(Box::new(declaration(&lost, filled)?));
         }
         audit.original_content = Some(Box::new(DvEncapsulated::DvParsable(DvParsable {
             charset: None,
@@ -356,10 +355,31 @@ fn lost_paths(issues: &[OperationOutcomeIssue]) -> Vec<String> {
     lost
 }
 
+/// The values `details` says the run filled in because nobody stated them
+/// ([`FILLED_VALUE`]), which stay beside the declaration.
+///
+/// # Errors
+///
+/// Returns [`ReceiveMappingError::DeclarationTaken`] when `details` holds
+/// anything else.
+fn filled_values(details: Option<Box<ItemStructure>>) -> Result<Vec<Item>, ReceiveMappingError> {
+    let items = match details.map(|details| *details) {
+        None => Vec::new(),
+        Some(ItemStructure::ItemTree(tree)) => tree.items.unwrap_or_default(),
+        Some(_) => return Err(ReceiveMappingError::DeclarationTaken),
+    };
+    let filled = |item: &Item| matches!(item, Item::Element(element) if element.archetype_node_id == FILLED_VALUE);
+    if items.iter().all(filled) {
+        Ok(items)
+    } else {
+        Err(ReceiveMappingError::DeclarationTaken)
+    }
+}
+
 /// The declaration of the elements `lost` names, an `ITEM_TREE` of one
 /// `ELEMENT` per element, named by its FHIRPath and saying that the
-/// composition's original content keeps it.
-fn declaration(lost: &[String]) -> Result<ItemStructure, ReceiveMappingError> {
+/// composition's original content keeps it, with the `filled` values after them.
+fn declaration(lost: &[String], filled: Vec<Item>) -> Result<ItemStructure, ReceiveMappingError> {
     let items: Vec<serde_json::Value> = lost
         .iter()
         .map(|path| {
@@ -371,13 +391,15 @@ fn declaration(lost: &[String]) -> Result<ItemStructure, ReceiveMappingError> {
             })
         })
         .collect();
-    serde_json::from_value(serde_json::json!({
+    let mut tree: ItemTree = serde_json::from_value(serde_json::json!({
         "_type": "ITEM_TREE",
         "name": {"_type": "DV_TEXT", "value": DECLARATION},
         "archetype_node_id": DECLARATION_TREE,
         "items": items,
     }))
-    .map_err(|source| ReceiveMappingError::Encode { source })
+    .map_err(|source| ReceiveMappingError::Encode { source })?;
+    tree.items.get_or_insert_with(Vec::new).extend(filled);
+    Ok(ItemStructure::from(tree))
 }
 
 /// Writes the comment `note` declares into `composition`'s

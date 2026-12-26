@@ -120,14 +120,14 @@ impl Entry {
 
     /// Returns `composition` as a reader of this entry is shown it: the entry
     /// alone ([`Self::isolate`]), without the times nobody stated
-    /// ([`CanonicalComposition::stated`]).
+    /// ([`CanonicalComposition::with_stated_times`]).
     ///
     /// It is copied once at most, and not at all when it holds this entry alone
     /// and no such time.
     #[must_use]
     pub fn view<'c>(&self, composition: &'c CanonicalComposition) -> Cow<'c, CanonicalComposition> {
         if self.is_alone() {
-            composition.stated()
+            composition.with_stated_times()
         } else {
             Cow::Owned(self.isolate(composition).into_stated())
         }

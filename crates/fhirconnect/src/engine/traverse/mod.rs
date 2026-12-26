@@ -59,6 +59,7 @@ use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::CanonicalDocument;
 use openehr_mapping_core::composition::NodeValue;
 use openehr_mapping_core::composition::RmPosition;
+use openehr_mapping_core::composition::audit::Handling;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::paths::FlatId;
 
@@ -67,7 +68,6 @@ use crate::engine::context::CallContext;
 use crate::engine::family;
 use crate::engine::invariant;
 use crate::engine::lens::null_flavour::NullFlavour;
-use crate::engine::origin::Origin;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Outcome;
 use crate::engine::outcome::Warning;
@@ -310,6 +310,7 @@ pub fn to_openehr<T: Table + ?Sized>(
         run.families.extend(family::feeder_audit(
             index.root(),
             origin,
+            defaults.start_time.as_str(),
             &defaulted,
             defaults.facility.as_ref().filter(|_| unplaced),
         ));
@@ -318,7 +319,11 @@ pub fn to_openehr<T: Table + ?Sized>(
     let built = index
         .build_filled(
             &values,
-            (filled_with, defaults.origin().map(Origin::system_id)),
+            filled_with,
+            defaults.origin().map(|origin| Handling {
+                system_id: origin.system_id(),
+                at: defaults.start_time.as_str(),
+            }),
             |draft| run.declare_times(draft, &mut defaulted),
         )
         .map_err(|source| EngineError::Build {
@@ -351,7 +356,7 @@ pub fn to_openehr<T: Table + ?Sized>(
 /// mixed into the resource; [`to_fhir_each`] maps every occurrence on its own.
 /// An occurrence about somebody else than the patient is passed over and
 /// declared as [`crate::engine::outcome::Loss::AnotherSubject`].
-/// A time the composition names as filled is no value of it
+/// A time or a composer the composition names as filled is no value of it
 /// ([`CanonicalComposition::stated`]), so no element states it.
 ///
 /// `seams` carries what the run calls out to: the `mappingCode` registry and
@@ -381,7 +386,7 @@ pub fn to_fhir<T: Table + ?Sized>(
     context: &CallContext,
 ) -> Result<Outcome<Value>, EngineError> {
     composition_program(program)?;
-    let stated = composition.stated();
+    let stated = composition.with_stated_times();
     let composition = stated.as_ref();
     let others = Others::of(program.context().as_str(), index, composition)?;
     let mut instances = Vec::new();
@@ -511,7 +516,7 @@ pub fn to_fhir_each<T: Table + ?Sized>(
     context: &CallContext,
 ) -> Result<Vec<Each>, EngineError> {
     composition_program(program)?;
-    let stated = composition.stated();
+    let stated = composition.with_stated_times();
     let composition = stated.as_ref();
     let mut each = Vec::new();
     for (_, root, instance) in occurrence::root_instances(program, index, composition)? {

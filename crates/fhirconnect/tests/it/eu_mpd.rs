@@ -48,6 +48,8 @@ use crate::laws;
 use crate::support::SHIPPED;
 use crate::support::render;
 
+mod unauthored;
+
 /// The shipped project directory FerroBRIDGE authored for the profiles.
 const PROJECT_DIR: &str = "mpd";
 

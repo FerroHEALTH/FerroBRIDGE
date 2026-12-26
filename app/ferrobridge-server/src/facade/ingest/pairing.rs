@@ -10,6 +10,7 @@
 )]
 
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+use openehr_mapping_core::composition::audit::unhandled;
 use openehr_mapping_core::composition::filled::unrecorded;
 use openehr_rm::v1_2::composition::composition::Composition;
 
@@ -92,7 +93,9 @@ fn clock_filled(composition: &serde_json::Value, instant: &str) -> Vec<String> {
 /// carry the same content.
 ///
 /// The comparison masks what differs between two mappings of one resource and
-/// is no content of the source: the `uid` the CDR assigns, and every time the
+/// is no content of the source: the `uid` the CDR assigns, the time the bridge
+/// handled it at and who stands as the composer because nobody stated one
+/// ([`unhandled`]), and every time the
 /// run filled from its clock ([`clock_filled`]), whatever the stored
 /// composition holds at that place. What says that a time was filled is
 /// compared: a time stated before and left out now is a change, and so is one
@@ -114,7 +117,8 @@ fn same_entry(sent: &Composition, instant: &str, stored: &Composition) -> bool {
     }
 }
 
-/// Returns `composition` as canonical JSON without its `uid`.
+/// Returns `composition` as canonical JSON without its `uid` and without what
+/// its audit says of the handling alone.
 fn canonical(composition: &Composition) -> Option<serde_json::Value> {
     let mut composition = composition.clone();
     composition.uid = None;
@@ -123,6 +127,7 @@ fn canonical(composition: &Composition) -> Option<serde_json::Value> {
     openehr_its::json::to_canonical_json(&composition)
         .parse()
         .ok()
+        .map(unhandled)
 }
 
 /// Whether `sent`, mapped at `instant`, and `held` are the same but for the

@@ -7,14 +7,12 @@
 //! `ACTION.time` are mandatory (openEHR RM Release 1.1.0), so a build fills
 //! each one no value was given for with the time it handled the content at, or
 //! with the latest time the content can be of where the sender gives that.
-//! The `FEEDER_AUDIT` of the node that holds the time says so: it names the
-//! time as a [`DEFAULTED`] item of `feeder_system_item_ids`, and its
-//! `feeder_system_audit.time`, "Time of handling the item by this system",
-//! is that value. An `EVENT_CONTEXT` is no `LOCATABLE` and has no audit, so
+//! The `FEEDER_AUDIT` of the node that holds the time says so
+//! ([`super::audit`]). An `EVENT_CONTEXT` is no `LOCATABLE` and has no audit, so
 //! [`START`] is named in the one of the composition. Each node carries its own
 //! record, so it stays true when the entry is cut out, replaced or moved. A
-//! reader asks for the [`Stated`] of a composition, the one door to a time in
-//! it, and finds no filled time there. No specification governs the record of a
+//! reader asks for the [`Stated`] of a composition, the one door to a time or an
+//! author in it, and finds no filled one there. No specification governs the record of a
 //! filled time: our own design.
 
 use std::borrow::Cow;
@@ -23,24 +21,24 @@ use std::fmt;
 
 use serde_json::Map;
 use serde_json::Value;
-use serde_json::json;
 
 use crate::composition::CanonicalComposition;
 use crate::composition::NodeValue;
+use crate::composition::audit::AUDIT;
+use crate::composition::audit::Handling;
+use crate::composition::audit::composer_is_filled;
+use crate::composition::audit::date_time;
+use crate::composition::audit::forget;
+use crate::composition::audit::forget_handling;
+use crate::composition::audit::names_filled;
+use crate::composition::audit::record_composer;
+use crate::composition::audit::record_time;
 use crate::composition::unstated;
 use crate::index::WebTemplateIndex;
 use crate::template::PathError;
 
-/// The `feeder_system_item_ids` type every defaulted field is recorded under.
-///
-/// No specification governs the spelling: our own design.
-pub const DEFAULTED: &str = "defaulted";
-
 /// The path the start of a composition is named by in its `FEEDER_AUDIT`.
 pub const START: &str = "/context/start_time";
-
-/// The attribute that holds the audit of a `LOCATABLE`.
-pub(super) const AUDIT: &str = "feeder_audit";
 
 /// One mandatory time a composition holds.
 #[derive(Debug)]
@@ -85,11 +83,11 @@ impl MandatoryTime {
     }
 }
 
-/// A composition as a reader may take a time from it: without the times that
-/// nobody stated.
+/// A composition as a reader may take a time or its author from it: without the
+/// times and the composer that nobody stated.
 ///
-/// Every reader of a stored composition that shows, compares or loads a time
-/// goes through it, so a function that reads one takes a [`Stated`].
+/// Every reader of a stored composition that shows, compares or loads one goes
+/// through it, so a function that reads one takes a [`Stated`].
 #[derive(Clone, PartialEq, Eq)]
 pub struct Stated<'a>(Cow<'a, Value>);
 
@@ -102,10 +100,11 @@ impl fmt::Debug for Stated<'_> {
 }
 
 impl<'a> Stated<'a> {
-    /// Reads `composition`, canonical JSON, without its filled times.
+    /// Reads `composition`, canonical JSON, without its filled times and
+    /// without a filled composer.
     #[must_use]
     pub fn of(composition: &'a Value) -> Self {
-        if !unstated::holds_filled(composition) {
+        if !composer_is_filled(composition) && !unstated::holds_filled(composition) {
             return Self(Cow::Borrowed(composition));
         }
         let mut stated = composition.clone();
@@ -113,7 +112,7 @@ impl<'a> Stated<'a> {
         Self(Cow::Owned(stated))
     }
 
-    /// Returns the composition without its filled times.
+    /// Returns the composition without what nobody stated.
     #[must_use]
     pub fn value(&self) -> &Value {
         &self.0
@@ -131,35 +130,6 @@ impl<'a> Stated<'a> {
     pub fn start_in(composition: &'a Value) -> Option<&'a str> {
         unstated::start_of(composition).filter(|_| unstated::filled_start(composition).is_none())
     }
-}
-
-/// Returns whether `audit`, a `FEEDER_AUDIT`, says that nobody stated the time
-/// `value` it names `name`.
-///
-/// A time counts as filled while it holds the value it was filled with, so one
-/// somebody corrected since is a stated one.
-#[must_use]
-pub fn names_filled(audit: &Value, name: &str, value: &str) -> bool {
-    // NOTE: no specification governs this: our own design, an audit with no time was written
-    // before the time was recorded, and there the name alone says that the time was filled.
-    is_named(audit, name)
-        && audit
-            .get("feeder_system_audit")
-            .and_then(|feeder| feeder.get("time")?.get("value")?.as_str())
-            .is_none_or(|handled| handled == value)
-}
-
-/// Returns whether `audit` names `name` as a defaulted field.
-pub(super) fn is_named(audit: &Value, name: &str) -> bool {
-    audit
-        .get("feeder_system_item_ids")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .any(|item| {
-            item.get("type").and_then(Value::as_str) == Some(DEFAULTED)
-                && item.get("id").and_then(Value::as_str) == Some(name)
-        })
 }
 
 impl CanonicalComposition {
@@ -191,8 +161,8 @@ impl CanonicalComposition {
 impl WebTemplateIndex {
     /// Builds a canonical composition from `values` as
     /// [`Self::build_composition`] does, with each time that `unstated` names in
-    /// what was built filled with `now` by `system_id` ([`Self::fill_times`]).
-    /// With no system to name, no time is filled.
+    /// what was built filled with `filled` ([`Self::fill_times`]). With no
+    /// `handling`, so no system to name, no time is filled.
     ///
     /// The times are filled before the composition is validated, so it is
     /// validated once.
@@ -203,23 +173,24 @@ impl WebTemplateIndex {
     pub fn build_filled(
         &self,
         values: &[NodeValue],
-        (now, system_id): (&str, Option<&str>),
+        filled: &str,
+        handling: Option<Handling<'_>>,
         unstated: impl FnOnce(&CanonicalComposition) -> Result<Vec<MandatoryTime>, PathError>,
     ) -> Result<CanonicalComposition, PathError> {
-        let draft = self.draft_composition(values, now)?;
+        let draft = self.draft_composition(values, filled)?;
         let unstated = unstated(&draft)?;
-        match system_id {
-            Some(system_id) => self.fill_times(draft, &unstated, (now, system_id)),
+        match handling {
+            Some(handling) => self.fill_times(draft, &unstated, filled, handling),
             None => self.accept(draft.value),
         }
     }
 
-    /// Returns `composition` with each of `unstated` filled with `handled`, the
-    /// time `system_id` handled the content at, and named as filled, validated
-    /// against this template.
+    /// Returns `composition` with each of `unstated` filled with `filled` and
+    /// named as filled by `handling`, validated against this template.
     ///
     /// Whatever value the build gave such a time, it was no statement about it,
-    /// so the time of handling takes its place. A composition that carries no
+    /// so `filled` takes its place. A composer the audit names as filled has
+    /// what it was filled with recorded beside the times. A composition that carries no
     /// `FEEDER_AUDIT` is returned as it is, since nothing in it says who built
     /// it.
     ///
@@ -231,7 +202,8 @@ impl WebTemplateIndex {
         &self,
         composition: CanonicalComposition,
         unstated: &[MandatoryTime],
-        (handled, system_id): (&str, &str),
+        filled: &str,
+        handling: Handling<'_>,
     ) -> Result<CanonicalComposition, PathError> {
         let mut value = composition.into_value();
         let Some(originating) = value
@@ -246,13 +218,14 @@ impl WebTemplateIndex {
                 .pointer_mut(&time.holder)
                 .and_then(Value::as_object_mut)
             {
-                holder.insert(String::from(time.attribute), date_time(handled));
+                holder.insert(String::from(time.attribute), date_time(filled));
             }
             let (node, name) = time.record();
             if let Some(node) = value.pointer_mut(node).and_then(Value::as_object_mut) {
-                record(node, &name, handled, (system_id, &originating));
+                record_time(node, (&name, filled), handling, &originating);
             }
         }
+        record_composer(&mut value, handling);
         self.accept(value)
     }
 }
@@ -278,14 +251,19 @@ pub fn keep_filled_times(standing: &Value, merged: &mut Value) {
     let Some(originating) = system("/originating_system_audit/system_id") else {
         return;
     };
-    let feeder = system("/feeder_system_audit/system_id").unwrap_or(originating);
+    // NOTE: no specification governs this: our own design; a release up to 0.0.43 recorded no
+    // time of handling and filled each time with it.
+    let handling = Handling {
+        system_id: system("/feeder_system_audit/system_id").unwrap_or(originating),
+        at: system("/feeder_system_audit/time/value").unwrap_or(filled),
+    };
     for time in times(merged) {
         if time.value(merged) != Some(filled) {
             continue;
         }
         let (node, name) = time.record();
         if let Some(node) = merged.pointer_mut(node).and_then(Value::as_object_mut) {
-            record(node, &name, filled, (feeder, originating));
+            record_time(node, (&name, filled), handling, originating);
         }
     }
 }
@@ -301,77 +279,20 @@ pub fn unrecorded(mut composition: Value) -> Value {
         let Some(node) = composition.pointer_mut(node).and_then(Value::as_object_mut) else {
             continue;
         };
-        let Some(audit) = node.get_mut(AUDIT).and_then(Value::as_object_mut) else {
+        let Some(audit) = node.get_mut(AUDIT) else {
             continue;
         };
-        if let Some(items) = audit
-            .get_mut("feeder_system_item_ids")
-            .and_then(Value::as_array_mut)
-        {
-            items.retain(|item| item.get("id").and_then(Value::as_str) != Some(name.as_str()));
-            if items.is_empty() {
-                audit.remove("feeder_system_item_ids");
-            }
-        }
-        if let Some(feeder) = audit
-            .get_mut("feeder_system_audit")
-            .and_then(Value::as_object_mut)
-        {
-            feeder.remove("time");
-        }
+        forget(audit, &name);
+        forget_handling(audit);
+        let audit = audit.as_object();
         let says_more = ["ids", "original_content"]
             .iter()
-            .any(|end| audit.keys().any(|key| key.ends_with(end)));
+            .any(|end| audit.is_some_and(|audit| audit.keys().any(|key| key.ends_with(end))));
         if name != START && !says_more {
             node.remove(AUDIT);
         }
     }
     composition
-}
-
-/// Returns `value` as a `DV_DATE_TIME`.
-fn date_time(value: &str) -> Value {
-    json!({"_type": "DV_DATE_TIME", "value": value})
-}
-
-/// Names the time `name` in the `FEEDER_AUDIT` of `node` as filled with
-/// `handled` by the first of the two systems, the feeder and the originating
-/// one, giving the node an audit when it has none.
-fn record(
-    node: &mut Map<String, Value>,
-    name: &str,
-    handled: &str,
-    (system_id, originating): (&str, &str),
-) {
-    let audit = node.entry(AUDIT).or_insert_with(|| {
-        json!({
-            "_type": "FEEDER_AUDIT",
-            "originating_system_audit": {
-                "_type": "FEEDER_AUDIT_DETAILS", "system_id": originating
-            }
-        })
-    });
-    let named = is_named(audit, name);
-    let Some(audit) = audit.as_object_mut() else {
-        return;
-    };
-    if !named
-        && let Some(items) = audit
-            .entry("feeder_system_item_ids")
-            .or_insert_with(|| Value::Array(Vec::new()))
-            .as_array_mut()
-    {
-        items.push(json!({
-            "_type": "DV_IDENTIFIER", "issuer": system_id, "id": name, "type": DEFAULTED
-        }));
-    }
-    if let Some(feeder) = audit
-        .entry("feeder_system_audit")
-        .or_insert_with(|| json!({"_type": "FEEDER_AUDIT_DETAILS", "system_id": system_id}))
-        .as_object_mut()
-    {
-        feeder.insert(String::from("time"), date_time(handled));
-    }
 }
 
 /// Returns every mandatory time `composition` holds, in the order of the
@@ -497,11 +418,12 @@ mod tests {
     use super::MandatoryTime;
     use super::START;
     use super::Stated;
-    use super::date_time;
     use super::keep_filled_times;
-    use super::record;
     use super::unrecorded;
     use crate::composition::CanonicalComposition;
+    use crate::composition::audit::Handling;
+    use crate::composition::audit::date_time;
+    use crate::composition::audit::record_time;
     use crate::template::Generation;
 
     /// The time the bridge handled the record at.
@@ -509,11 +431,14 @@ mod tests {
     /// A time a sender stated.
     const STATED: &str = "2019-03-01T08:00:00Z";
     /// The bridge, which the content also came from.
-    const SYSTEMS: (&str, &str) = ("bridge", "bridge");
+    const BRIDGE: Handling<'static> = Handling {
+        system_id: "bridge",
+        at: "2026-09-25T10:00:01Z",
+    };
 
     /// A composition with two actions and an observation of two events, each
-    /// time `value`, that names each time at `filled` as filled at `handled`.
-    fn composition(value: &str, filled: &[&str], handled: &str) -> CanonicalComposition {
+    /// time `value`, that names each time at `filled` as filled with `with`.
+    fn composition(value: &str, filled: &[&str], with: &str) -> CanonicalComposition {
         let action = json!({
             "_type": "ACTION", "archetype_node_id": "openEHR-EHR-ACTION.procedure.v1",
             "time": date_time(value)
@@ -538,26 +463,28 @@ mod tests {
         });
         for time in super::times(&document) {
             if filled.contains(&time.path()) {
-                mark(&mut document, &time, handled);
+                mark(&mut document, &time, with);
             }
         }
         CanonicalComposition::new(document, "synthetic", Generation::Adl14)
     }
 
-    fn mark(document: &mut Value, time: &MandatoryTime, handled: &str) {
+    fn mark(document: &mut Value, time: &MandatoryTime, with: &str) {
         let (node, name) = time.record();
         let node = document.pointer_mut(node).and_then(Value::as_object_mut);
-        record(node.expect("the node"), &name, handled, SYSTEMS);
+        let node = node.expect("the node");
+        record_time(node, (&name, with), BRIDGE, BRIDGE.system_id);
     }
 
     /// The composition as FerroBRIDGE 0.0.43 stored it: each time filled, and
-    /// the start alone named, with no time beside the name.
+    /// the start alone named, with no value beside the name.
     fn earlier() -> Value {
         let mut value = composition(HANDLED, &[START], HANDLED).into_value();
-        value["feeder_audit"]["feeder_system_audit"]
+        let audit = value["feeder_audit"]["feeder_system_audit"]
             .as_object_mut()
-            .expect("the audit")
-            .remove("time");
+            .expect("the audit");
+        audit.remove("time");
+        audit.remove("other_details");
         value
     }
 

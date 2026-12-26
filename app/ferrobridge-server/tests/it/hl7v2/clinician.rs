@@ -9,6 +9,7 @@
 use std::error::Error;
 use std::time::Duration;
 
+use openehr_mapping_core::composition::filled::Stated;
 use wiremock::ResponseTemplate;
 
 use super::{CONTROL_ID, Running, adt_a01, face_settings, oru_r01, segments};
@@ -68,6 +69,10 @@ async fn the_ordering_provider_is_the_composer() -> Result<(), Box<dyn Error>> {
                 .pointer("/external_ref/namespace")
                 .and_then(serde_json::Value::as_str),
             "XCN.9 is the namespace: {composer}"
+        );
+        assert!(
+            Stated::of(composition).value().get("composer").is_some(),
+            "the message names its clinician, so nothing was filled in: {composition}"
         );
     }
     running.stop().await
@@ -195,6 +200,10 @@ async fn a_device_sender_s_result_commits_as_a_device_act() -> Result<(), Box<dy
                 .pointer("/feeder_audit/originating_system_audit/system_id")
                 .and_then(serde_json::Value::as_str),
             "the device is the originating system: {composition}"
+        );
+        assert!(
+            Stated::of(&composition).value().get("composer").is_none(),
+            "a device that sends a result is no author: {composition}"
         );
     }
     running.stop().await

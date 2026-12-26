@@ -72,6 +72,12 @@ async fn an_oru_records_its_sender_orders_and_control_id_in_feeder_audit()
             audit["feeder_system_audit"]["system_id"].as_str(),
             "the bridge is the feeder: {audit}"
         );
+        assert!(
+            audit["feeder_system_audit"]["time"]["value"]
+                .as_str()
+                .is_some_and(|time| time.parse::<jiff::Timestamp>().is_ok()),
+            "the audit says when the bridge handled the message: {audit}"
+        );
         // ORC-2 and OBR-2 carry the same placer number, ORC-3 and OBR-3 the
         // same filler number, each recorded once (HL7 table 0203 PLAC, FILL).
         assert_eq!(

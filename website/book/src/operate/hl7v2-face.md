@@ -530,13 +530,15 @@ accepts again; it never stops the bridge.
    `urn:oid:2.999.8` when it names none), never the committer. With an
    assigning authority (XCN.9) the composer also carries XCN.1 as an
    identifier issued by it, typed by XCN.13 or `XCN`, so a CDR that checks
-   for the professional finds one. A message
+   for the professional finds one. The message states this composer, so an
+   answer over FHIR may name them as the author. A message
    carrying a result (an `OBX`) that names no clinician is answered `AE`.
    A device sender's result is an act of the device: the composer is the
    equipment instance (OBX-18), or MSH-3 when none, in the sender's
    `device_identifier_issuer`, and the device is the originating system. The
    device's identifier is a composer identifier issued by
-   `device_identifier_issuer`.
+   `device_identifier_issuer`. No answer names the device as an author
+   ([An author nobody stated](../integrate/fhir-facade.md#an-author-nobody-stated)).
 8. The acknowledgment is sent once the ingest settled, so `AA` means the CDR
    holds the message's compositions.
 

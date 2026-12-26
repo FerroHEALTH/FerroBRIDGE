@@ -3654,7 +3654,10 @@ draft upstream change.
 - **Provenance.** Inbound, every defaulted or engine-set value is recorded in
   `FEEDER_AUDIT` (`originating_system_item_ids` carrying the source resource
   `id` and type, `originating_system_audit.version_id` carrying
-  `meta.versionId`, `system_id` naming the bridge); outbound, a `Provenance`
+  `meta.versionId`, `system_id` naming the bridge, `feeder_system_audit.time`
+  the moment it handled the content, and `other_details` of the same audit
+  what a time or a composer nobody stated was filled with, which no reader
+  takes for a stated one); outbound, a `Provenance`
   resource with `entity.role = derivation` names the composition version and
   is present in every `$tofhir` Bundle (<https://hl7.org/fhir/R4/provenance.html>).
   The CDM has no provenance element, so the OMOP side records provenance in

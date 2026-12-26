@@ -49,6 +49,7 @@ use fhirconnect::engine::traverse::defaults::Defaults;
 use fhirconnect::operations::run::Settings;
 use openehr_adl::artefact::ArchetypeRepository;
 use openehr_adl::parse::Dialect;
+use openehr_mapping_core::composition::filled::Stated;
 use openehr_mapping_core::template::TemplateSource;
 use serde_json::Value;
 use std::sync::Arc;
@@ -564,7 +565,7 @@ async fn sent_myhealtheu(
     let mut record: Value = serde_json::from_str(composition)?;
     record["territory"]["code_string"] = Value::from("GB");
     let composition = &serde_json::to_string(&record)?;
-    let author = document.with_author(&recorded_author(&record)?)?;
+    let author = document.with_author(&recorded_author(&Stated::of(&record))?)?;
     let terminology = Terminology::server(Arc::new(Scripted(Script::Valid(true))));
     document.with_held_language(
         DocumentLanguage::of_composition(&record)?

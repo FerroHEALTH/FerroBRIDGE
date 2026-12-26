@@ -73,6 +73,25 @@ fn a_time_nobody_states_is_said_to_be_so_in_the_record_and_over_fhir() -> Result
     ] {
         assert_eq!(LATEST, time["value"], "{what} has the one time");
     }
+    for (node, name) in [
+        (event, "/time"),
+        (history, "/origin"),
+        (&composition, "/context/start_time"),
+    ] {
+        let audit = &node["feeder_audit"]["feeder_system_audit"];
+        assert_ne!(
+            LATEST, audit["time"]["value"],
+            "the bridge handled the message at another time: {audit}"
+        );
+        assert!(audit["time"]["value"].is_string(), "{audit}");
+        let filled = audit["other_details"]["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|item| item["name"]["value"] == name)
+            .ok_or("what the time was filled with")?;
+        assert_eq!(LATEST, filled["value"]["value"], "{audit}");
+    }
     assert_eq!(
         None,
         Stated::start_in(&composition),
