@@ -33,6 +33,7 @@ use crate::tree::Occurrence;
 
 use crate::tree::element;
 use crate::tree::element::Table;
+use crate::tree::read::Selected;
 
 use crate::engine::traverse::Binding;
 use crate::engine::traverse::Held;
@@ -68,7 +69,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         }
         match self.direction {
             Direction::FhirToOpenehr => {
-                self.manual_reads(mapping, entry, binding);
+                self.manual_reads(mapping, entry, binding)?;
                 self.manual_openehr(mapping, entry, binding)
             }
             Direction::OpenehrToFhir => self.manual_fhir(mapping, entry, binding),
@@ -100,9 +101,16 @@ impl<T: Table + ?Sized> Run<'_, T> {
     ///
     /// The FHIR paths of an entry name the element the entry stands for
     /// (`types-of-mappings/concept-type/manual.adoc`), so an admitted entry
-    /// carries that element. An entry with no FHIR path reads nothing. No
+    /// carries that element. Of a repeating element below the binding it reads
+    /// each instance that holds the fixed value, and names the element with no
+    /// index where none does. An entry with no FHIR path reads nothing. No
     /// specification defines a read: our own design.
-    fn manual_reads(&mut self, mapping: &Mapping, entry: &Manual, binding: &Binding) {
+    fn manual_reads(
+        &mut self,
+        mapping: &Mapping,
+        entry: &Manual,
+        binding: &Binding,
+    ) -> Result<(), EngineError> {
         for path in entry.fhir() {
             let Target::Fhir(ref target) = *path.target() else {
                 continue;
@@ -113,9 +121,30 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 Some(target.as_ref()),
                 (&binding.fhir, &binding.elements),
             );
-            let location = self.locate_targets(Some(target.as_ref()), &binding.fhir, None);
-            self.reads.push(location);
+            let mut holding = Vec::new();
+            if fhir_axes(target).len() > binding.fhir.depth() {
+                let fixed = self.manual_text(mapping, entry, path.value())?;
+                for matched in self.matches_of(mapping.name(), target)? {
+                    if matched
+                        .occurrence()
+                        .indices()
+                        .starts_with(binding.fhir.indices())
+                        && let Selected::Value(value) = *matched.selected()
+                        && condition::scalar(value).as_deref() == Some(fixed)
+                    {
+                        holding.push(matched.occurrence().clone());
+                    }
+                }
+            }
+            if holding.is_empty() {
+                holding.push(binding.fhir.clone());
+            }
+            for occurrence in holding {
+                let location = self.locate_targets(Some(target.as_ref()), &occurrence, None);
+                self.reads.push(location);
+            }
         }
+        Ok(())
     }
 
     /// Returns whether the input-side conditions admit a manual entry.
