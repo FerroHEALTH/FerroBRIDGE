@@ -35,6 +35,7 @@ use crate::facade::handlers::write;
 use crate::facade::handlers::{readable, supported};
 use crate::facade::ingest::Refused;
 use crate::facade::ingest::refusal::about_another;
+use crate::facade::ingest::refusal::not_admitted;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
@@ -574,8 +575,9 @@ pub(crate) fn program_of(facade: &Facade, binding: &CompositionBinding) -> Resul
 /// resource answered is that entry's.
 ///
 /// A version that no longer holds the entry holds no such resource, so it is
-/// `404`, and so is an entry about somebody else than the patient (no
-/// specification governs the entry identity: our own design).
+/// `404`, and so is an entry about somebody else than the patient or one the
+/// condition of its context does not admit (no specification governs the entry
+/// identity: our own design).
 pub(crate) fn entry_view(
     program: &Loaded,
     composition: &CanonicalComposition,
@@ -602,6 +604,10 @@ pub(crate) fn entry_view(
     if !entry.is_about_patient() {
         let named = format!("{}/{}", binding.resource_type, id.as_str());
         return Err(about_another(&named).into());
+    }
+    if !entry.is_admitted() {
+        let named = format!("{}/{}", binding.resource_type, id.as_str());
+        return Err(not_admitted(&named).into());
     }
     Ok(entry.isolate(composition))
 }

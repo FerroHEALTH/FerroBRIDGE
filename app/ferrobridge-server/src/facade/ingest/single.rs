@@ -50,6 +50,7 @@ use super::refusal::about_another;
 use super::refusal::cdr_refusal;
 use super::refusal::ehr_refusal;
 use super::refusal::engine_refusal;
+use super::refusal::not_admitted;
 use super::refusal::precondition_refusal;
 use super::refusal::store_refusal;
 use super::refusal::upstream_refusal;
@@ -545,6 +546,10 @@ pub(super) fn splice(
     if !target.is_about_patient() {
         return Err(about_another("the resource to update"));
     }
+    if !target.is_admitted() {
+        return Err(not_admitted("the resource to update"));
+    }
+    super::several::refuse(program, &target, &standing)?;
     if engine::entry::entries_of(program.program(), program.index(), &standing)?.len() <= 1 {
         return Ok(built.clone());
     }

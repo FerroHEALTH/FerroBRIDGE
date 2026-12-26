@@ -639,6 +639,18 @@ fn an_admitted_manual_entry_reads_the_element_it_stands_for() -> Result<(), Box<
 }
 
 #[test]
+fn a_manual_entry_reads_the_instance_that_holds_its_value() -> Result<(), Box<dyn Error>> {
+    let reads = manual_reads("confirmed")?;
+    assert!(
+        reads
+            .iter()
+            .any(|read| read == "Condition.verificationStatus.coding[0].code"),
+        "{reads:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_manual_entry_its_condition_refuses_reads_nothing() -> Result<(), Box<dyn Error>> {
     let reads = manual_reads("refuted")?;
     assert!(

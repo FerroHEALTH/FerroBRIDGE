@@ -228,20 +228,21 @@ impl<T: Table + ?Sized> Run<'_, T> {
         ))
     }
 
-    /// Writes one openEHR value at `target`, overwriting what the same place
-    /// holds.
+    /// Writes one openEHR value of the mapping `name` at `target`
+    /// ([`Self::store`]).
     pub(super) fn put_openehr_at(
         &mut self,
+        name: &str,
         target: &OpenehrTarget,
-        binding: &Binding,
-        value: RmValue,
-    ) {
-        self.store(Written {
+        (binding, value): (&Binding, RmValue),
+    ) -> Result<(), EngineError> {
+        let written = Written {
             flat_id: target.node().flat_id().clone(),
             positions: binding.openehr.clone(),
             value: Held::Value(value),
             from: self.arrivals.now(),
-        });
+        };
+        self.store(name, written)
     }
 
     /// Writes one FHIR element through `target` at the occurrence its
@@ -394,32 +395,26 @@ impl<T: Table + ?Sized> Run<'_, T> {
             Direction::OpenehrToFhir => parent.fhir.indices().to_vec(),
         };
         indices.truncate(bound);
-        if taken.is_some() {
-            let mut fresh = false;
-            for axis in axes.iter().skip(bound) {
-                let index = if let Some(pinned) = self.pin(axis) {
-                    usize::try_from(FlatIndex::from(pinned).get()).map_err(|_refused| {
-                        EngineError::Position {
-                            mapping: String::from(mapping.name()),
-                            source: PositionError::Overflow,
-                        }
-                    })?
-                } else if fresh {
-                    0
-                } else {
-                    fresh = true;
-                    let key = (axis.clone(), render(&indices));
-                    let counters = match self.direction {
-                        Direction::FhirToOpenehr => &mut self.counters,
-                        Direction::OpenehrToFhir => self.counters_at(level),
-                    };
-                    let next = counters.entry(key).or_insert(0);
-                    let taken = *next;
-                    *next = next.saturating_add(1);
-                    taken
-                };
-                indices.push(index);
-            }
+        let mut fresh = false;
+        for axis in axes.iter().skip(bound) {
+            // NOTE: no specification governs this: our own design, an input the placement dropped
+            // stands at the one place there is, so the input after it is written over it.
+            let index = if let Some(pinned) = self.pin(axis) {
+                usize::try_from(FlatIndex::from(pinned).get()).map_err(|_refused| {
+                    EngineError::Position {
+                        mapping: String::from(mapping.name()),
+                        source: PositionError::Overflow,
+                    }
+                })?
+            } else if taken.is_none() {
+                break;
+            } else if fresh {
+                0
+            } else {
+                fresh = true;
+                self.next_index(level, axis, &indices)
+            };
+            indices.push(index);
         }
         match self.direction {
             Direction::FhirToOpenehr => {
@@ -574,10 +569,10 @@ fn render(indices: &[usize]) -> String {
 }
 
 /// The class of a coded text.
-const CODED_TEXT: &str = "DV_CODED_TEXT";
+pub(super) const CODED_TEXT: &str = "DV_CODED_TEXT";
 
 /// The class of a free text.
-const TEXT: &str = "DV_TEXT";
+pub(super) const TEXT: &str = "DV_TEXT";
 
 /// Whether `view` is a concept that names no code, only its text.
 fn uncoded(view: &FhirValue) -> bool {

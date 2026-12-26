@@ -446,16 +446,16 @@ pub fn other_specimen(message: &Message) -> Option<OtherSpecimen> {
 /// The codes of HL7 table 0085 that withdraw a result sent before: `D`
 /// "Deletes the OBX record", `W` "Post original as wrong, e.g., transmitted for
 /// wrong patient".
-const WITHDRAWN: [&str; 2] = ["D", "W"];
-
-/// Returns the place of the first OBX of `message` that withdraws a result
-/// sent before, from 1.
 ///
-/// Its value is the one that is deleted or wrong (HL7 v2.5.1 §7.4.2.11), so it
-/// is never a result to store. A `C` carries the value that replaces the
-/// earlier one and is no withdrawal.
+/// The value of such a result is the one that is deleted or wrong (HL7 v2.5.1
+/// §7.4.2.11), so it is never one to store. A `C` carries the value that
+/// replaces the earlier one and is none of them.
+pub(super) const WITHDRAWN: [&str; 2] = ["D", "W"];
+
+/// Returns the place of the first OBX of `message`, from one, whose status
+/// (OBX-11) is one of `codes`.
 #[must_use]
-pub fn withdrawal(message: &Message) -> Option<usize> {
+pub(super) fn with_status(message: &Message, codes: &[&str]) -> Option<usize> {
     let results = message
         .segments()
         .iter()
@@ -465,7 +465,7 @@ pub fn withdrawal(message: &Message) -> Option<usize> {
         .find(|(_, result)| {
             result
                 .text(11)
-                .is_some_and(|status| WITHDRAWN.contains(&status))
+                .is_some_and(|status| codes.contains(&status))
         })
         .map(|(sequence, _)| sequence)
 }
