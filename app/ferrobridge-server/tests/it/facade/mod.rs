@@ -25,6 +25,7 @@ mod document;
 mod ehr_status;
 mod examples;
 mod held;
+mod laboratory_report;
 mod launch_task;
 mod linked;
 mod losses;
@@ -384,6 +385,13 @@ async fn facade_over(
         (
             ferrobridge_testkit::fixtures::DIAGNOSE_TWO_SECTIONS_TEMPLATE_ID,
             ferrobridge_testkit::fixtures::DIAGNOSE_TWO_SECTIONS_OPT,
+        ),
+        (
+            "ferrobridge_laborbericht.v1.0.0",
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../crates/eehrxf/mappings/laboratory/ferrobridge_laborbericht.opt"
+            )),
         ),
         (
             "ferrobridge_laboratory_report.v1.0.0",

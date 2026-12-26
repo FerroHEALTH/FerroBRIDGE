@@ -129,6 +129,10 @@ fn document() -> (serde_json::Value, Vec<(String, serde_json::Value)>) {
         "id": "synthetic-report",
         "meta": {"profile": [DIAGNOSTIC_REPORT_EU_LAB]},
         "identifier": [{"value": "synthetic-report-0003"}],
+        "basedOn": [{"type": "ServiceRequest", "identifier": {
+            "system": "http://example.org/fhir/sid/ferrobridge-lab-orders",
+            "value": "ORD-1"
+        }}],
         "status": "final",
         "code": {"coding": [{
             "system": "http://loinc.org",
@@ -291,7 +295,8 @@ fn the_profile_elements_of_the_document_composition_survive_the_round_trip()
 }
 
 /// The report the section references reads its identifier and status out of
-/// openEHR from the nodes the document's Composition writes going in.
+/// openEHR from the nodes the document's Composition writes going in, and still
+/// names the order it answers.
 #[test]
 #[expect(
     clippy::disallowed_types,
@@ -319,6 +324,7 @@ fn the_report_of_the_document_carries_the_report_status_and_identifier()
     );
     for pointer in [
         "/identifier/0/value",
+        "/basedOn",
         "/status",
         "/code/coding/0",
         "/effectiveDateTime",

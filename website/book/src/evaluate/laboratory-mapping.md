@@ -35,7 +35,9 @@ The status of a report has more codes than that of a document (R4 `composition-s
 `partial` is `preliminary`. The `DiagnosticReport` beside it keeps the code of the report. A
 report that is `registered`, `cancelled` or `unknown` is refused: a document has no status for
 one that has no result yet, for one that will never have any, or for one whose status nobody
-knows, and each other code would say something that is not so.
+knows, and each other code would say something that is not so. When an earlier version of such a
+report went out as `final`, the receiver keeps that one, for instance after the report was
+cancelled, and somebody has to remove it there.
 
 ## The template
 

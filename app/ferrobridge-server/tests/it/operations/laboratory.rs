@@ -38,7 +38,7 @@ const PACKAGE: &str = concat!(
 );
 
 /// The shipped laboratory project, its mappings and its template together.
-const PROJECT: &str = concat!(
+pub(crate) const PROJECT: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../crates/eehrxf/mappings/laboratory"
 );
@@ -65,8 +65,8 @@ const NOW: &str = "2026-10-01T09:00:00Z";
 /// A report mapped into a composition: the losses the run declared and the
 /// input elements it read.
 #[derive(Debug)]
-pub(super) struct Mapped {
-    pub(super) composition: Value,
+pub(crate) struct Mapped {
+    pub(crate) composition: Value,
     warnings: Vec<Warning>,
     reads: Vec<Location>,
 }
@@ -122,7 +122,7 @@ pub(super) fn map_in(
 
 /// Maps the report of the document `bundle` through the shipped laboratory
 /// project.
-fn map_report(bundle: &Value) -> Result<Result<Mapped, OperationError>, Box<dyn Error>> {
+pub(crate) fn map_report(bundle: &Value) -> Result<Result<Mapped, OperationError>, Box<dyn Error>> {
     let mapped = map_in(PROJECT, PROJECT, (bundle, "DiagnosticReport"))?;
     if let Ok(ref mapped) = mapped {
         assert_eq!(
