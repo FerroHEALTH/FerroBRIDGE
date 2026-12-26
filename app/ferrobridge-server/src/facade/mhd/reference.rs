@@ -311,7 +311,9 @@ fn describe(
             })
         })
     });
-    let metadata = DocumentMetadata::from_composition(composition.value(), category, priority)
+    // A start nobody stated is no period of the document.
+    let stated = composition.stated();
+    let metadata = DocumentMetadata::from_composition(stated.value(), category, priority)
         .map_err(|error| incomplete(&error))?;
     let mut described = metadata
         .describe(&typed, id)

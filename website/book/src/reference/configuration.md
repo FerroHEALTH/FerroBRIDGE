@@ -743,7 +743,7 @@ The visit derivation, off until its section is present. Optional.
 
 | Key | Type | Default | Environment variable | Description |
 |---|---|---|---|---|
-| `aql` | string | `""` | `FERROBRIDGE__ETL__VISITS__AQL` | The AQL aliased `ehr_id`, `visit_source`, `visit_start` and `visit_end`. With `c/feeder_audit/feeder_system_audit/time/value AS visit_handled`, a row whose start the bridge filled in is refused. |
+| `aql` | string | `""` | `FERROBRIDGE__ETL__VISITS__AQL` | The AQL aliased `ehr_id`, `visit_source`, `visit_start` and `visit_end`. When `visit_start` is `c/context/start_time/value`, select `c/feeder_audit AS visit_audit` too: a row whose start the bridge filled in is then refused. Without it such a start opens a visit, and `config check` and the report of each run warn of it. |
 | `visit_concept_id` | integer, optional | none | `FERROBRIDGE__ETL__VISITS__VISIT_CONCEPT_ID` | The `visit_concept_id` every visit carries. |
 | `visit_type_concept_id` | integer, optional | none | `FERROBRIDGE__ETL__VISITS__VISIT_TYPE_CONCEPT_ID` | The `visit_type_concept_id` every visit carries. |
 

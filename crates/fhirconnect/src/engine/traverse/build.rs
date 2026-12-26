@@ -155,8 +155,9 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
     }
 
     /// Declares every mandatory time of `built` the run wrote no value for as a
-    /// default, and names it in the `FEEDER_AUDIT` beside the time it was filled
-    /// with. `defaulted` holds the fields the audit names already.
+    /// default, fills it with the time of the run and names it in the
+    /// `FEEDER_AUDIT` of its node ([`WebTemplateIndex::fill_times`]).
+    /// `defaulted` holds the fields declared already.
     ///
     /// # Errors
     ///
@@ -189,22 +190,20 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
                 );
             }
         }
-        let known = defaulted.len();
         let filled = built.unstated_times(&stated);
         if filled.is_empty() {
             return Ok(built);
         }
-        for path in filled {
-            if !defaulted.contains(&path) {
-                self.defaulted(&mut defaulted, &path);
+        for time in &filled {
+            if !defaulted.iter().any(|known| known == time.path()) {
+                self.defaulted(&mut defaulted, time.path());
             }
         }
         let Some(origin) = defaults.origin() else {
             return Ok(built);
         };
-        let added = defaulted.get(known..).unwrap_or_default();
         self.index
-            .record_filled(built, added, (&defaults.start_time, origin.system_id()))
+            .fill_times(built, &filled, (&defaults.start_time, origin.system_id()))
             .map_err(refuse)
     }
 

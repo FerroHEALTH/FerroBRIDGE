@@ -9,7 +9,8 @@
 //! as the wall clock of `[etl] time_zone` ([`in_zone`]), and the earliest and
 //! latest are compared on that clock. A value
 //! without a full calendar date refuses its row: a required date is never
-//! filled in. No specification governs the grouping or the reading: our own
+//! filled in, and neither is a start the bridge filled itself, when the query
+//! selects the `visit_audit` that says so. No specification governs the grouping or the reading: our own
 //! design (the CDM leaves visits to the ETL,
 //! <https://ohdsi.github.io/CommonDataModel/cdm54.html#visit_occurrence>).
 
@@ -26,10 +27,14 @@ use omop_cdm::graph::{
 };
 use omop_cdm::value::{CdmDate, CdmDatetime};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_mapping_core::composition::filled::{START, names_filled};
 use std::collections::BTreeMap;
 
 /// The mapping name the report files visit refusals under.
 pub const VISIT_MAPPING: &str = "visits";
+
+/// What an operator is told of a visit query that cannot see a filled start.
+pub const FILLED_STARTS: &str = "etl.visits.aql reads the start of the composition and does not select `c/feeder_audit AS visit_audit`, so a start the bridge filled in opens a visit as if somebody had stated it";
 
 /// One end of a visit as the source wrote it, read into CDM forms.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -103,17 +108,18 @@ pub fn group(query: &CheckedQuery, rows: &[Vec<serde_json::Value>], zone: &TimeZ
                 .map_err(|error| refused(format!("the visit row's ehr_id: {error}")))?;
             let source = VisitSource::new(text(query, row, "visit_source")?)
                 .map_err(|error| refused(format!("the visit row's visit_source: {error}")))?;
-            let handled = query
-                .column("visit_handled")
-                .and_then(|position| row.get(position))
-                .and_then(serde_json::Value::as_str);
-            if handled.is_some() && handled == text(query, row, "visit_start").ok() {
+            let audit = query
+                .column("visit_audit")
+                .filter(|_| query.starts_at_context())
+                .and_then(|position| row.get(position));
+            let begin = text(query, row, "visit_start")?;
+            if audit.is_some_and(|audit| names_filled(audit, START, begin)) {
                 return Err(refused(String::from(
-                    "visit_start is the time the bridge handled the record, and nobody stated a start",
+                    "visit_start is a time the bridge filled in, and nobody stated a start",
                 ))
                 .with_element("visit_start"));
             }
-            let start = moment(text(query, row, "visit_start")?, zone).ok_or_else(|| {
+            let start = moment(begin, zone).ok_or_else(|| {
                 refused(String::from("visit_start carries no date the CDM can hold"))
                     .with_element("visit_start")
             })?;
@@ -183,26 +189,55 @@ mod tests {
     fn a_start_the_bridge_filled_opens_no_visit() {
         let text = VISITS.replace(
             "v/uid/value AS visit_version",
-            "c/feeder_audit/feeder_system_audit/time/value AS visit_handled, v/uid/value AS visit_version",
+            "c/feeder_audit AS visit_audit, v/uid/value AS visit_version",
         );
         let query = CheckedQuery::new(Query::Visits, &text).expect("the query checks");
         let start = "2026-06-14T10:00:00Z";
-        let row = |handled: serde_json::Value| {
+        let named = |time: serde_json::Value| {
+            json!({
+                "feeder_system_item_ids": [{"id": "/context/start_time", "type": "defaulted"}],
+                "feeder_system_audit": {"system_id": "bridge", "time": time}
+            })
+        };
+        let row = |audit: serde_json::Value| {
             vec![
                 json!("ehr-1"),
                 json!("enc-1"),
                 json!(start),
                 json!("2026-06-15T10:00:00Z"),
-                handled,
+                audit,
             ]
         };
         let zone = TimeZone::fixed(Offset::constant(0));
-        let filled = group(&query, &[row(json!(start))], &zone);
-        assert_eq!((0, 1), (filled.visits.len(), filled.refusals.len()));
-        for handled in [json!("2026-06-14T11:00:00Z"), serde_json::Value::Null] {
-            let stated = group(&query, &[row(handled)], &zone);
+        let earlier = json!({
+            "feeder_system_item_ids": [{"id": "/context/start_time", "type": "defaulted"}],
+            "feeder_system_audit": {"system_id": "bridge"}
+        });
+        for audit in [named(json!({"value": start})), earlier] {
+            let filled = group(&query, &[row(audit)], &zone);
+            assert_eq!((0, 1), (filled.visits.len(), filled.refusals.len()));
+        }
+        let corrected = named(json!({"value": "2026-06-14T11:00:00Z"}));
+        for audit in [corrected, serde_json::Value::Null] {
+            let stated = group(&query, &[row(audit)], &zone);
             assert_eq!((1, 0), (stated.visits.len(), stated.refusals.len()));
         }
+    }
+
+    #[test]
+    fn a_query_that_cannot_see_a_filled_start_says_so() {
+        let checked = |text: &str| CheckedQuery::new(Query::Visits, text).expect("the query");
+        assert!(checked(VISITS).trusts_filled_starts());
+        let seen = VISITS.replace(
+            "v/uid/value AS visit_version",
+            "c/feeder_audit AS visit_audit, v/uid/value AS visit_version",
+        );
+        assert!(!checked(&seen).trusts_filled_starts());
+        let elsewhere = VISITS.replace(
+            "c/context/start_time/value AS visit_start",
+            "c/context/other_context/items[at0002]/value/value AS visit_start, c/context/start_time/value AS begun",
+        );
+        assert!(!checked(&elsewhere).trusts_filled_starts());
     }
 
     #[test]

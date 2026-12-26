@@ -10,6 +10,7 @@
 )]
 
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+use openehr_mapping_core::composition::filled::unrecorded;
 use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::cdr::ids::ContributionUid;
@@ -55,8 +56,8 @@ impl AuditKey {
 /// The engine hands its one instant to the Simplified Formats builder as the
 /// `ctx/time` default, which fills `EVENT_CONTEXT.start_time`,
 /// `HISTORY.origin`, `EVENT.time` and `ACTION.time` wherever no mapping wrote
-/// them (master06 §time), and the builder copies the instant verbatim, so a
-/// value equal to it is one the clock supplied.
+/// them (master06 §time), and fills each time nobody stated with it, verbatim,
+/// so a value equal to it is one the clock supplied.
 fn clock_filled(composition: &serde_json::Value, instant: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut pending = vec![(String::new(), composition)];
@@ -93,18 +94,40 @@ fn clock_filled(composition: &serde_json::Value, instant: &str) -> Vec<String> {
 /// The comparison masks what differs between two mappings of one resource and
 /// is no content of the source: the `uid` the CDR assigns, and every time the
 /// run filled from its clock ([`clock_filled`]), whatever the stored
-/// composition holds at that place.
+/// composition holds at that place. What says that a time was filled is
+/// compared: a time stated before and left out now is a change, and so is one
+/// an earlier release filled and did not name.
 pub(super) fn same_content(sent: &Composition, instant: &str, stored: &Composition) -> bool {
-    let canonical = |composition: &Composition| {
-        let mut composition = composition.clone();
-        composition.uid = None;
-        openehr_its::json::to_canonical_json(&composition).parse::<serde_json::Value>()
-    };
+    match (canonical(sent), canonical(stored)) {
+        (Some(sent), Some(held)) => alike(sent, instant, held),
+        _ => false,
+    }
+}
+
+/// Whether the composition `sent`, mapped at `instant`, and a stored one are of
+/// one entry of a message, whichever release stored it: [`same_content`],
+/// leaving out what says that a time was filled.
+fn same_entry(sent: &Composition, instant: &str, stored: &Composition) -> bool {
+    match (canonical(sent), canonical(stored)) {
+        (Some(sent), Some(held)) => alike(unrecorded(sent), instant, unrecorded(held)),
+        _ => false,
+    }
+}
+
+/// Returns `composition` as canonical JSON without its `uid`.
+fn canonical(composition: &Composition) -> Option<serde_json::Value> {
+    let mut composition = composition.clone();
+    composition.uid = None;
     // NOTE: no specification governs this: our own design; a composition that
     // does not read back as JSON cannot be compared, so it matches nothing.
-    let (Ok(mut sent), Ok(mut held)) = (canonical(sent), canonical(stored)) else {
-        return false;
-    };
+    openehr_its::json::to_canonical_json(&composition)
+        .parse()
+        .ok()
+}
+
+/// Whether `sent`, mapped at `instant`, and `held` are the same but for the
+/// times the clock filled.
+fn alike(mut sent: serde_json::Value, instant: &str, mut held: serde_json::Value) -> bool {
     for pointer in clock_filled(&sent, instant) {
         for tree in [&mut sent, &mut held] {
             if let Some(slot) = tree.pointer_mut(&pointer) {
@@ -122,7 +145,7 @@ pub(super) fn same_content(sent: &Composition, instant: &str, stored: &Compositi
 /// CDR holds for it. A version matches an entry when its `FEEDER_AUDIT` names
 /// the entry's item ([`AuditKey`]); where several entries name one item, as
 /// the entries of one message do, it must also carry the entry's content
-/// ([`same_content`]: the CDR-assigned `uid` and every time the run filled
+/// ([`same_entry`]: the CDR-assigned `uid` and every time the run filled
 /// from its clock are masked, so a re-sent Bundle mapped at another instant
 /// still matches). Entries that name one item and carry one content, as two
 /// `POST` entries of one resource do, are interchangeable, so each version
@@ -151,7 +174,7 @@ pub(super) fn pair(
             .filter(|(_, (entry, candidate))| {
                 **candidate == key
                     && (sharing == 1
-                        || same_content(&entry.composition, &entry.instant, &composition))
+                        || same_entry(&entry.composition, &entry.instant, &composition))
             })
             .map(|(index, _)| index)
             .collect();

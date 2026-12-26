@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use http::StatusCode;
 use openehr_mapping_core::composition::CanonicalComposition;
+use openehr_mapping_core::composition::filled::keep_filled_start;
 use serde_json::Value;
 
 use super::binding::strict_read;
@@ -235,6 +236,7 @@ pub(super) fn corrected(
             members.insert(String::from("feeder_audit"), audit.clone());
         }
     }
+    keep_filled_start(standing.value(), &mut merged);
     mapped.program.index().accept(merged).map_err(|error| {
         Refused::new(
             StatusCode::UNPROCESSABLE_ENTITY,

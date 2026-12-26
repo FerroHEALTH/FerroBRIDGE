@@ -38,7 +38,9 @@
 mod keyset;
 mod scope;
 
-use openehr_query::ast::{ClassExprOperand, ContainsExpr, IdentifiedPath, VersionPredicate};
+use openehr_query::ast::{
+    ClassExprOperand, ColumnExpr, ContainsExpr, IdentifiedPath, VersionPredicate,
+};
 use openehr_query::lexer::{self, Token};
 use openehr_query::parser::{self, ParseError};
 use std::collections::BTreeMap;
@@ -59,10 +61,9 @@ pub const OPTIONAL_COMPOSITION_PROJECTIONS: [&str; 1] = ["versioned_object_uid"]
 /// The projections the visit query must alias, in no particular order.
 pub const VISIT_PROJECTIONS: [&str; 4] = ["ehr_id", "visit_source", "visit_start", "visit_end"];
 
-/// The projection the visit query may alias: the time the bridge handled the
-/// record at (`c/feeder_audit/feeder_system_audit/time/value`), which a
-/// `visit_start` nobody stated holds.
-pub const OPTIONAL_VISIT_PROJECTIONS: [&str; 1] = ["visit_handled"];
+/// The projection the visit query may alias: the `FEEDER_AUDIT` of the
+/// composition (`c/feeder_audit`), which says whether its start was stated.
+pub const OPTIONAL_VISIT_PROJECTIONS: [&str; 1] = ["visit_audit"];
 
 /// The query parameter `etl run --since` binds.
 pub const SINCE_PARAMETER: &str = "since";
@@ -166,6 +167,7 @@ pub struct CheckedQuery {
     columns: BTreeMap<&'static str, usize>,
     parameters: Vec<String>,
     keyset: Keyset,
+    starts_at_context: bool,
 }
 
 /// Which of the two queries of `[etl]` a text is checked as.
@@ -262,13 +264,33 @@ impl CheckedQuery {
             return Err(AqlError::Unkeyed { query });
         }
         let parameters = parameters(query, text)?;
+        let starts_at_context = columns
+            .get("visit_start")
+            .and_then(|position| parsed.select.columns.get(*position))
+            .is_some_and(|column| reads_context_start(&column.column));
         let keyset = keyset::keyset(query, parsed)?;
         Ok(Self {
             text: text.to_owned(),
             columns,
             parameters,
             keyset,
+            starts_at_context,
         })
+    }
+
+    /// Returns whether `visit_start` is the start of the composition
+    /// (`context/start_time/value`), the time the bridge fills in when nobody
+    /// stated one.
+    #[must_use]
+    pub const fn starts_at_context(&self) -> bool {
+        self.starts_at_context
+    }
+
+    /// Returns whether a visit can open at a start nobody stated: the query
+    /// reads the start of the composition and selects no `visit_audit`.
+    #[must_use]
+    pub fn trusts_filled_starts(&self) -> bool {
+        self.starts_at_context && self.column("visit_audit").is_none()
     }
 
     /// Returns how a page after the first is read: the query with its
@@ -413,6 +435,19 @@ fn version_uid(path: &IdentifiedPath, versions: &[&str]) -> bool {
                 && uid.predicate.is_none() && value.predicate.is_none()
     );
     uid_value && path.predicate.is_none() && versions.contains(&path.root.as_str())
+}
+
+/// Returns whether `column` is the `context/start_time/value` of a composition.
+fn reads_context_start(column: &ColumnExpr) -> bool {
+    let ColumnExpr::Path(path) = column else {
+        return false;
+    };
+    path.path.as_ref().is_some_and(|path| {
+        path.parts
+            .iter()
+            .map(|part| part.name.as_str())
+            .eq(["context", "start_time", "value"])
+    })
 }
 
 /// Joins two answers of [`latest_scoped`].

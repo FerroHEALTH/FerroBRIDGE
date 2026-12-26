@@ -14,6 +14,7 @@
 //! `EVENT` node as the published `laboratory_test_result.v1.yml` does.
 
 use core::error::Error;
+use std::collections::BTreeSet;
 
 use fhir_types::codec::Path;
 use fhir_types::codec::Value;
@@ -442,5 +443,54 @@ fn getput_holds_for_a_point_and_an_interval_event() -> Result<(), Box<dyn Error>
         &laws::untouched,
     )?;
     json_snapshot!("event_time_interval_getput", interval);
+    Ok(())
+}
+
+/// Of two events of one history, one with a time and one without, the second is
+/// at the time of handling and named as filled, and not at the origin, which is
+/// the time of the first (#3346).
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn an_event_without_a_time_beside_one_with_a_time_is_the_filled_one() -> Result<(), Box<dyn Error>>
+{
+    const STATED: &str = "2026-09-12T08:30:00+02:00";
+    const HANDLED: &str = "2026-09-25T10:00:00Z";
+    let index = events_template()?;
+    let built = readings(&index, &[(STATED, 70), (STATED, 71)])?;
+    let observation = index.node(&AqlPath::new(OBSERVATION))?;
+    let first = index
+        .entry_pointer(&built, observation, &[])?
+        .ok_or("the observation")?;
+    let event = |place: usize| format!("{first}/data/events/{place}/time");
+    let mut document = built.into_value();
+    document["feeder_audit"] = json!({
+        "_type": "FEEDER_AUDIT",
+        "originating_system_audit": {"_type": "FEEDER_AUDIT_DETAILS", "system_id": "sender"}
+    });
+    let built = index.accept(document)?;
+    let mut given: BTreeSet<String> = built
+        .unstated_times(&BTreeSet::new())
+        .iter()
+        .filter(|time| time.path().starts_with("/context"))
+        .map(|time| time.path().to_owned())
+        .collect();
+    given.insert(event(0));
+    let unstated = built.unstated_times(&given);
+    let held = index.fill_times(built, &unstated, (HANDLED, "bridge"))?;
+    let at = |pointer: &str| held.value().pointer(&format!("{pointer}/value")).cloned();
+    assert_eq!(at(&event(0)), Some(json!(STATED)));
+    assert_eq!(at(&event(1)), Some(json!(HANDLED)));
+    let stated = held.stated();
+    assert!(stated.value().pointer(&event(0)).is_some());
+    assert!(stated.value().pointer(&event(1)).is_none());
+    assert!(
+        stated
+            .value()
+            .pointer(&format!("{first}/data/origin"))
+            .is_some()
+    );
     Ok(())
 }

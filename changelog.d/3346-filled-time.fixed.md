@@ -1,7 +1,12 @@
 - A resource sent without its date no longer reads back with the moment the bridge received it. The
-  time openEHR requires is still filled in, and the record names it as filled in its `FEEDER_AUDIT`:
-  the start of the composition, the origin of a history, the time of an event and the time of an
-  action. The FHIR answer and the OMOP load leave such a time out. A prescription, a procedure and a
-  result whose profile requires the date are refused without it, and the refusal names the element.
-  A visit query that aliases `visit_handled` opens no visit from a filled start. A search by date
-  still compares the time the record holds, so it finds such a record by the moment of receipt.
+  time openEHR requires is still filled in with that moment, and the `feeder_audit` of the node that
+  holds it names it as filled: the start of the composition, the origin of a history, the time of an
+  event and the time of an action. An action or an event without a time no longer takes the start of
+  the composition or the time of the event beside it. The FHIR answer, the OMOP load and the
+  description of a document (MHD) leave such a time out. A prescription, a procedure and a result
+  whose profile requires the date are refused without it, and the refusal names the element. A search
+  by date still compares the time the record holds, so it finds such a record by the moment of
+  receipt.
+- **To do for a site with `[etl.visits]`:** add `c/feeder_audit AS visit_audit` to the visit query,
+  and no visit opens from a filled start, one of an earlier release included. `config check` and the
+  report of a run warn while it is missing.

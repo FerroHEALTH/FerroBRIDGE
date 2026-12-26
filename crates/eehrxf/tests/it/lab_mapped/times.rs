@@ -9,8 +9,12 @@ use std::error::Error;
 
 use eehrxf::receive::ReceivedDocument;
 use fhir_types::r4::resource::Resource;
+use fhirconnect::engine::context::CallContext;
 
-use super::{chemistry, lab_document, mapping, report, resource, result, settings, specimen};
+use super::{
+    chemistry, committed, lab_document, mapping, reference, report, resource, result, settings,
+    specimen,
+};
 
 /// The received document of a report without a time, whose two results state a
 /// time where `timed` says so.
@@ -71,5 +75,25 @@ fn a_result_without_a_time_refuses_the_document_in_either_place() -> Result<(), 
         }
         assert!(told.contains(named), "{told}");
     }
+    Ok(())
+}
+
+/// `Composition.date` is the start of the record, and no time of a result
+/// (#3346).
+#[test]
+fn a_document_without_any_time_reads_back_without_one() -> Result<(), Box<dyn Error>> {
+    let received = ReceivedDocument::read(&text([false, false])?)?;
+    let mapping = mapping()?;
+    let stored = mapping.to_openehr(&received, &settings())?;
+    let run = mapping.to_fhir_with(
+        &committed(stored.composition())?,
+        &settings(),
+        CallContext::new()
+            .with_patient(reference("Patient/synthetic-patient"))
+            .with_who(reference("Device/gateway")),
+    )?;
+    let written = serde_json::to_string(run.bundle())?;
+    assert!(written.contains("2093-3"), "{written}");
+    assert!(!written.contains("\"effective"), "{written}");
     Ok(())
 }

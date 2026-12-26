@@ -422,11 +422,19 @@ FerroEHR lets a system client write only for the facilities its
 ### A time nobody stated
 
 An openEHR record needs a start time, an origin for each history and a time for each event and
-action. When the sender states none, FerroBRIDGE fills in the moment it received the resource and
-names each filled time in the record:
+action. When the sender states none, FerroBRIDGE fills in the moment it received the resource. It
+does so for each time on its own: a procedure without a time is not put at the start of the stay,
+and a result without one not at the time of the result beside it. The `feeder_audit` of the node
+that holds the time says that it was filled:
 
-- `FEEDER_AUDIT.feeder_system_item_ids` holds the path of the time, with the type `defaulted`.
-- `FEEDER_AUDIT.feeder_system_audit.time` holds the value it was filled with.
+- `feeder_system_item_ids` names the time, with the type `defaulted`: `/time` of an action or an
+  event, `/origin` of a history. The start of the composition is `/context/start_time` in the
+  `feeder_audit` of the composition.
+- `feeder_system_audit.time` holds the value it was filled with.
+
+Each node carries its own record, so it stays true when another entry is added, removed or
+replaced. FLAT and STRUCTURED have no key for the `feeder_audit` of a history, so read the record
+as canonical JSON to see it.
 
 The sender is told of each one as `information`. An answer leaves a filled time out, and so does
 the OMOP load. A time somebody corrects in the record afterwards is no longer equal to that value,
@@ -442,7 +450,7 @@ moment of receipt, and the resource in the answer has no date.
 
 A record written by release 0.0.43 or earlier names only its filled start. That start is left out
 as well. The filled time of an event or an action in such a record is not named, so it still reads
-back as stated.
+back as stated. Sending the resource again names it.
 
 ## Writes
 

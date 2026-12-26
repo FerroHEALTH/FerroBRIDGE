@@ -6,30 +6,55 @@
 
 use std::error::Error;
 
+use axum::body::Body;
+use http::Request;
+use http::StatusCode;
+use http::header;
+
+use super::super::entry_update::EchoUpdate;
+use super::super::entry_update::updated;
 use super::Group;
+use super::VERSION_ONE;
 use super::annex_x;
 use super::composition_of;
 use super::ensure;
+use super::entry_row;
+use super::get;
 use super::groups::diagnostic_report;
 use super::groups::group_encounter;
 use super::groups::group_procedure;
 use super::groups::group_service_request;
+use super::matches;
+use super::mount_read;
+use super::mount_rows;
 use super::serve;
 use super::told::told;
+use crate::facade::CONTAINER;
+use crate::facade::EHR_ID;
+use crate::facade::Harness;
+use crate::facade::call;
+use crate::facade::named;
 
-/// Returns the paths `composition` names as filled.
+/// Returns the names of the times `composition` says were filled, in the audit
+/// of the node that holds each.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 fn filled(composition: &serde_json::Value) -> Vec<&str> {
-    composition["feeder_audit"]["feeder_system_item_ids"]
+    let mut found: Vec<&str> = composition["feeder_audit"]["feeder_system_item_ids"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|item| item["type"] == "defaulted")
         .filter_map(|item| item["id"].as_str())
-        .collect()
+        .collect();
+    match composition {
+        serde_json::Value::Object(members) => found.extend(members.values().flat_map(filled)),
+        serde_json::Value::Array(items) => found.extend(items.iter().flat_map(filled)),
+        _ => {}
+    }
+    found
 }
 
 /// Returns `group` without the member `name` of its resource.
@@ -113,5 +138,129 @@ async fn a_report_with_no_time_anywhere_names_its_times_as_filled() -> Result<()
     }
     let read = serve(&group).await?;
     assert!(!read.to_string().contains("effectiveDateTime"), "{read}");
+    Ok(())
+}
+
+/// Returns a procedure coded `code`, without its time, and with the reason why,
+/// unless `timed`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn procedure(code: &str, timed: bool) -> Result<Group, Box<dyn Error>> {
+    let mut group = group_procedure();
+    group.resource["code"]["coding"][0]["code"] = code.into();
+    if !timed {
+        group = without(group, "performedDateTime")?;
+        group.resource["_performedDateTime"] = serde_json::json!({"extension": [{
+            "url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+            "valueCode": "unknown"
+        }]});
+    }
+    Ok(group)
+}
+
+/// The SNOMED CT codes of the two procedures of one record.
+const PROCEDURES: [&str; 2] = ["80146002", "38102005"];
+
+/// Returns a harness whose CDR holds one record with both procedures, each with
+/// a time where `timed` says so, and what a search answers for them.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn both(timed: [bool; 2]) -> Result<(Harness, Vec<serde_json::Value>), Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let first = procedure(PROCEDURES[0], timed[0])?;
+    let mut composition = composition_of(&harness, &first);
+    let second = composition_of(&harness, &procedure(PROCEDURES[1], timed[1])?);
+    composition["content"][0]["items"]
+        .as_array_mut()
+        .ok_or("the section holds its entries")?
+        .push(second["content"][0]["items"][0].clone());
+    mount_rows(&harness.cdr, &[entry_row(&composition, first.archetype)?]).await;
+    mount_read(&harness.cdr, VERSION_ONE, &composition).await;
+    let (status, body) = get(&harness, "Procedure?patient=Patient/p-1").await?;
+    ensure(status == StatusCode::OK, || format!("{status}: {body}"))?;
+    let found = matches(&body)
+        .into_iter()
+        .map(|entry| entry["resource"].clone())
+        .collect();
+    Ok((harness, found))
+}
+
+/// Returns the one of `resources` coded `code`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn coded<'a>(
+    resources: &'a [serde_json::Value],
+    code: &str,
+) -> Result<&'a serde_json::Value, Box<dyn Error>> {
+    resources
+        .iter()
+        .find(|resource| resource["code"]["coding"][0]["code"] == code)
+        .ok_or_else(|| format!("no {code} in {resources:?}").into())
+}
+
+#[tokio::test]
+async fn of_two_procedures_only_the_one_without_a_time_reads_back_without_one()
+-> Result<(), Box<dyn Error>> {
+    for timed in [[true, false], [false, true]] {
+        let (harness, found) = both(timed).await?;
+        for (code, timed) in PROCEDURES.into_iter().zip(timed) {
+            let resource = coded(&found, code)?;
+            assert_eq!(
+                timed,
+                resource.get("performedDateTime").is_some(),
+                "{resource}"
+            );
+            let id = resource["id"].as_str().ok_or("an id")?;
+            let (status, read) = get(&harness, &format!("Procedure/{id}")).await?;
+            assert_eq!(StatusCode::OK, status, "{read}");
+            assert_eq!(timed, read.get("performedDateTime").is_some(), "{read}");
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn an_update_that_leaves_the_time_of_one_procedure_out_names_it_as_filled()
+-> Result<(), Box<dyn Error>> {
+    for (place, code) in PROCEDURES.into_iter().enumerate() {
+        let (harness, found) = both([true, true]).await?;
+        let id = coded(&found, code)?["id"].as_str().ok_or("an id")?;
+        wiremock::Mock::given(wiremock::matchers::method("PUT"))
+            .and(wiremock::matchers::path(format!(
+                "/ehr/{EHR_ID}/composition/{CONTAINER}"
+            )))
+            .respond_with(EchoUpdate)
+            .mount(&harness.cdr)
+            .await;
+        let group = procedure(code, false)?;
+        let mut sent = group.resource;
+        sent["meta"] = serde_json::json!({ "profile": [group.profile] });
+        let request = Request::put(format!("/fhir/Procedure/{id}"))
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .header(header::IF_MATCH, "W/\"1\"")
+            .body(Body::from(named(sent, id).to_string()))?;
+        let (status, body) = call(harness.app(), request).await?;
+        assert_eq!(StatusCode::OK, status, "{code}: {body}");
+        assert!(body.get("performedDateTime").is_none(), "{body}");
+        let stored = updated(&harness).await?;
+        let items = stored["content"][0]["items"]
+            .as_array()
+            .ok_or("the section holds its entries")?;
+        assert_eq!(2, items.len(), "{stored}");
+        for (at, item) in items.iter().enumerate() {
+            let expected: &[&str] = if at == place { &["/time"] } else { &[] };
+            assert_eq!(expected, filled(item), "{item}");
+        }
+    }
     Ok(())
 }

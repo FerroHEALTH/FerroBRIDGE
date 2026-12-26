@@ -22,6 +22,7 @@ use fhir_types::codec::Value;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::context::CallContext;
 use fhirconnect::engine::library::Library;
+use fhirconnect::engine::origin::Origin;
 use fhirconnect::engine::seam::BundleReferences;
 use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
@@ -527,6 +528,40 @@ fn the_profile_elements_of_the_dispense_survive_the_round_trip() -> Result<(), B
             .as_deref(),
         "the dispense references the product it created: {resource}"
     );
+    Ok(())
+}
+
+/// The time a dispense was recorded at is the start of the composition, and is
+/// no time of the hand-over (#3346).
+#[test]
+fn a_dispense_recorded_and_not_handed_over_states_no_hand_over() -> Result<(), Box<dyn Error>> {
+    let (program, index) = program(DISPENSE)?;
+    let mut sent = dispense();
+    sent.as_object_mut()
+        .ok_or("the dispense")?
+        .remove("whenHandedOver");
+    let references = BundleReferences::new(
+        vec![(
+            Some(String::from("Medication/synthetic-product")),
+            Value::from_serde_json(medication()),
+        )],
+        &NoReferences,
+    );
+    let into = to_openehr(
+        &program,
+        &SCHEMAS,
+        &index,
+        &Value::from_serde_json(sent),
+        &Seams::default()
+            .with_functions(&Library)
+            .with_references(&references),
+        &laws::defaults().with_origin(Origin::new("ferrobridge.test")),
+        &CallContext::new(),
+    )?;
+    let stated = into.value().stated();
+    let left = |pointer: &str| stated.value().pointer(pointer).is_some();
+    assert!(left("/context/start_time"), "the recorded time is stated");
+    assert!(!left("/content/0/time"), "nobody stated the hand-over");
     Ok(())
 }
 

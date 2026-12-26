@@ -94,6 +94,7 @@ impl CheckedQuery {
                 columns: self.columns.clone(),
                 parameters: names,
                 keyset,
+                starts_at_context: self.starts_at_context,
             },
             parameters,
         }))
