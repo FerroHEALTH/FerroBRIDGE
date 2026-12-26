@@ -41,9 +41,12 @@
 //! where Table 1 allows many, so a second value is refused with
 //! [`DocumentError::TooMany`] rather than dropped.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the exchange format is read and written as FHIR JSON before it is typed"
+#![cfg_attr(
+    feature = "openehr",
+    expect(
+        clippy::disallowed_types,
+        reason = "the metadata of a composition is read from its canonical JSON, which no one model types"
+    )
 )]
 
 use base64::Engine as _;
