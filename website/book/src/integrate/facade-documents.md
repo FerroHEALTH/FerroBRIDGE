@@ -443,7 +443,9 @@ plan stays `active`. Let the application that records the step fill in the link.
 
 A plan of another application that no step names reads `unknown`. When it is alone in
 its composition, an update makes it a plan written here, which reads `active`, so one
-that sends `unknown` back is refused with `422`: state the status. Beside other
+that sends `unknown` back is refused with `422`: send `active` when the plan goes on. When it is
+over, record the step that ended it first, and do not send `active` only to get a change of the
+text through. Beside other
 content the composition stays the one of that application: `unknown` is accepted and stays,
 and every other status is refused with `422`.
 
