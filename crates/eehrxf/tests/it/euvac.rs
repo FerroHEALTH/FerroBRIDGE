@@ -57,6 +57,10 @@ const IMMUNISATIONS: &str = "11369-6";
 const IMMUNISATION_LIST: (&str, &str) =
     ("Immunisations", "openEHR-EHR-SECTION.immunisation_list.v0");
 
+/// The careflow step of a dose that was given. The country of an address has the
+/// same code for its node, so a case that asks for another step replaces this.
+const GIVEN: &str = r#""code_string": "at0006""#;
+
 /// The vendored `myhealth.eu.fhir.euvac` 10.0.0-preview package, as the
 /// registry serves it.
 fn euvac_package() -> std::path::PathBuf {
@@ -160,12 +164,17 @@ fn abroad() -> String {
                 "Batch ID",
                 &text("SYN-LOT-1"),
             )])],
-            Some(&[place(
-                &[element("at0001", "Name", &text("Synthetic clinic abroad"))],
-                &[element("at0006", "Country", &text("MA"))],
-            )]),
+            Some(&[clinic_abroad()]),
         )],
     )])
+}
+
+/// A clinic in Morocco as the place of a vaccination.
+fn clinic_abroad() -> String {
+    place(
+        &[element("at0001", "Name", &text("Synthetic clinic abroad"))],
+        &[element("at0006", "Country", &text("MA"))],
+    )
 }
 
 /// The administration details cluster holding the items `items`.
@@ -515,8 +524,8 @@ fn a_dose_given_in_part_and_one_never_given_are_told_apart() -> Result<(), Box<d
     ] {
         let resources = run(
             &history()?,
-            &vaccinated(Some(2))
-                .replace("at0006", step)
+            &abroad()
+                .replace(GIVEN, &GIVEN.replace("at0006", step))
                 .replace("Dose administered", name),
             call("Patient/synthetic-subject", "Device/gateway"),
         )?;
@@ -624,11 +633,11 @@ fn a_refused_dose_says_why_and_a_given_one_claims_no_refusal() -> Result<(), Box
         &[recorded(
             Some(1),
             &[element("at0021", "Reason", &text("A synthetic reason"))],
-            None,
+            Some(&[clinic_abroad()]),
         )],
     )]);
     let refused = given
-        .replace("at0006", "at0018")
+        .replace(GIVEN, &GIVEN.replace("at0006", "at0018"))
         .replace("Dose administered", "Dose administration omitted");
     for (record, status, reason) in [
         (&refused, "not-done", Some("A synthetic reason")),

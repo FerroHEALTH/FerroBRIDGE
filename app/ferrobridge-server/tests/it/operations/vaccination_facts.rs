@@ -73,11 +73,17 @@ fn stored(vaccination: &Value) -> Result<Vec<Element>, Box<dyn Error>> {
     Ok(found)
 }
 
-/// Returns the values held in the element `node` of the archetype `archetype`.
+/// Returns the values held in the element `node` of the archetype `archetype`, which a template of
+/// ADL 2 names with its full version.
 fn held<'a>(found: &'a [Element], archetype: &str, node: &str) -> Vec<&'a Value> {
     found
         .iter()
-        .filter(|(of, id, _)| of == archetype && id == node)
+        .filter(|(of, id, _)| {
+            id == node
+                && of
+                    .strip_prefix(archetype)
+                    .is_some_and(|minor| minor.is_empty() || minor.starts_with('.'))
+        })
         .map(|(_, _, value)| value)
         .collect()
 }
