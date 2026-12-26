@@ -221,7 +221,7 @@ fn holds_results(message: &Message) -> bool {
 
 /// Returns each segment of `message` with its place among those of its id, from
 /// one.
-fn counted(message: &Message) -> impl Iterator<Item = (usize, &Segment)> {
+pub(super) fn counted(message: &Message) -> impl Iterator<Item = (usize, &Segment)> {
     let mut counted: BTreeMap<&str, usize> = BTreeMap::new();
     message.segments().iter().map(move |segment| {
         let sequence = counted.entry(segment.id()).or_default();

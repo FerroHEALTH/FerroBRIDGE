@@ -40,6 +40,8 @@ pub struct Tally {
     pub other_observers: Vec<Vec<Location>>,
     /// Each OBX-19 that holds something and is no time.
     pub unread_analyses: Vec<Location>,
+    /// Where the message restricts who may see its content.
+    pub restricted: Vec<Location>,
     /// What the message says of a report that stands and the record does not
     /// take in, as its sender is told it.
     pub left_out: Option<String>,

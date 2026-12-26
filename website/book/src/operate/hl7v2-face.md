@@ -270,6 +270,13 @@ counts each such time as `clock-change`.
 | RXA-3 lies more than one day before the patient was born (PID-7), such as `19000101` for no date | `AE` at that field, and nothing of the message is stored. One of the two dates is wrong | `vaccination-before-birth` |
 | OBX-19 holds something that is no date or time that exists | `AA` with a warning (`W`) at each such field. The result is stored without the time of its analysis | |
 
+A message can say who may see its content: a confidentiality (ORC-28 other than `U`, MSH-26
+above `N`), a protection indicator (PD1-12 or PV2-22 `Y`) or an ARV segment. The record has no
+place for it, since openEHR keeps access outside the content. The content is stored, and the
+`AA` has a warning (`W`) at each such field, so restrict the access to it in the record
+itself. The confidentiality of a document (TXA-18) is
+[kept with it](../evaluate/hl7v2-document-mapping.md).
+
 A time of the day is after its message when it is more than 15 minutes later than MSH-7,
 so the clocks of the devices and the systems that send may differ by that much. A date
 alone names no zone, so it is after its message only when it is more than one day after

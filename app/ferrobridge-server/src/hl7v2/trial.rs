@@ -35,6 +35,7 @@ use crate::hl7v2::exchange::{
     Run, alone, answered, charset_of, references_of, registered, routed_by,
 };
 use crate::hl7v2::known;
+use crate::hl7v2::labels;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::{Face, Routed, failed, results, route_of};
@@ -230,6 +231,7 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     let laboratories = tally.other_laboratories.iter();
     let again = tally.again.iter();
     let unread = several(&tally.unread_analyses, answer::UNREAD_ANALYSIS);
+    let restricted = several(&tally.restricted, labels::UNRESTRICTED);
     [
         ("PV1[1]-19", tally.visit_unkept),
         ("OBR[1]-7", untimed),
@@ -242,6 +244,7 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     .chain(laboratories.filter_map(|at| several(at, answer::ANOTHER_LABORATORY)))
     .chain(again.filter_map(|(at, why)| several(at, why)))
     .chain(unread)
+    .chain(restricted)
     .chain((notes.iter()).filter_map(|(at, note)| several(at, known::answer::text(*note))))
     .collect()
 }

@@ -15,6 +15,7 @@ pub mod entry;
 use fhir_types::codec::Value;
 use fhirconnect::engine::context::CallContext;
 use fhirconnect::engine::demographics::Demographics;
+use fhirconnect::engine::kept::labels;
 use fhirconnect::engine::library::Library;
 use fhirconnect::engine::library::request::Following;
 use fhirconnect::engine::library::request::Standing;
@@ -22,7 +23,10 @@ use fhirconnect::engine::origin::ItemId;
 use fhirconnect::engine::origin::Origin;
 use fhirconnect::engine::origin::Party;
 use fhirconnect::engine::origin::SourceItem;
+use fhirconnect::engine::outcome::Location;
+use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Outcome;
+use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::seam::identity::IdentitySink;
@@ -30,6 +34,7 @@ use fhirconnect::engine::terminology::Terminology;
 use fhirconnect::engine::traverse::defaults::ComposerId;
 use fhirconnect::engine::traverse::defaults::Defaults;
 use fhirconnect::engine::traverse::error::EngineError;
+use fhirconnect::engine::traverse::functions::MappingCodeError;
 use fhirconnect::engine::traverse::party::from_party;
 use fhirconnect::engine::traverse::party::to_party;
 use fhirconnect::engine::traverse::to_fhir;
@@ -272,8 +277,9 @@ pub fn outbound(
 ///
 /// # Errors
 ///
-/// Returns the engine's refusal, a party the values do not build and a name that
-/// does not say what it is used for included.
+/// Returns the engine's refusal, a party the values do not build, a security
+/// label the party has no place for and a name that does not say what it is used
+/// for included.
 pub fn party_inbound(
     program: &Program,
     index: &WebTemplateIndex,
@@ -282,6 +288,21 @@ pub fn party_inbound(
     terminology: &dyn Terminology,
     demographics: &dyn Demographics,
 ) -> Result<Outcome<CanonicalParty>, EngineError> {
+    let labels = labels::of(document);
+    if let Some(label) = labels.iter().find(|label| label.restricts()) {
+        let code = String::from("meta.security");
+        return Err(EngineError::MappingCode {
+            mapping: code.clone(),
+            code: code.clone(),
+            source: Box::new(MappingCodeError::Refused {
+                code,
+                reason: format!(
+                    "the record has no place for the security label `{}`, so the resource would read as one nobody restricted",
+                    label.path()
+                ),
+            }),
+        });
+    }
     let (document, lost) = crate::facade::party::names::stated(document, now)?;
     let mut outcome = to_party(
         program,
@@ -294,7 +315,10 @@ pub fn party_inbound(
             .with_demographics(demographics),
         &CallContext::new(),
     )?;
-    for loss in lost {
+    let labels = labels
+        .iter()
+        .map(|label| Warning::new(Loss::NotStored, Location::default().with_fhir(label.path())));
+    for loss in lost.into_iter().chain(labels) {
         outcome.warn(loss);
     }
     Ok(outcome)

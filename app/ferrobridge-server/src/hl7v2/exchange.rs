@@ -31,6 +31,7 @@ use crate::hl7v2::beside::Beside;
 use crate::hl7v2::checked::{Checked, checked};
 use crate::hl7v2::kept::{Attempt, attributed, sender_of, waits};
 use crate::hl7v2::known::open::Open;
+use crate::hl7v2::labels;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
@@ -143,6 +144,22 @@ struct Answered {
     open: Vec<Open>,
 }
 
+impl Answered {
+    /// Returns the answer to a message that leaves nothing for a person to look at.
+    const fn alone(
+        code: Code,
+        reply: Vec<u8>,
+        reason: Option<(&'static str, &'static str)>,
+    ) -> Self {
+        Self {
+            code,
+            reply,
+            reason,
+            open: Vec::new(),
+        }
+    }
+}
+
 impl Face {
     /// no header can be read to address one.
     ///
@@ -187,12 +204,8 @@ impl Face {
                     reply,
                 } => {
                     tracing::info!(ack = code.as_str(), "answered before mapping");
-                    Some(Answered {
-                        code,
-                        reply,
-                        reason: failed::before_mapping(&errors),
-                        open: Vec::new(),
-                    })
+                    let reason = failed::before_mapping(&errors);
+                    Some(Answered::alone(code, reply, reason))
                 }
                 Received::Parsed(inbound) => {
                     if let Some(switches) = self.switches.as_ref()
@@ -643,6 +656,7 @@ impl Face {
             .other_laboratories
             .clone_from(&responsible.laboratories);
         tally.unread_analyses = times::unread_analyses(message);
+        tally.restricted = labels::restricted(message);
         let Checked {
             message_type,
             mut bundle,
@@ -880,10 +894,12 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
         errors.extend(others.map(|at| answer::left_aside(at, answer::ANOTHER_LABORATORY)));
         let again = tally.again.iter().cloned();
         errors.extend(again.map(|(at, why)| answer::left_aside(at, why)));
-        let unread = tally.unread_analyses.clone();
-        errors.extend(
-            (!unread.is_empty()).then(|| answer::left_aside(unread, answer::UNREAD_ANALYSIS)),
-        );
+        for (at, why) in [
+            (&tally.unread_analyses, answer::UNREAD_ANALYSIS),
+            (&tally.restricted, labels::UNRESTRICTED),
+        ] {
+            errors.extend((!at.is_empty()).then(|| answer::left_aside(at.clone(), why)));
+        }
     }
     let left_out = tally.left_out.as_deref();
     if let Some(why) = left_out.filter(|_| code == Code::Accept) {
