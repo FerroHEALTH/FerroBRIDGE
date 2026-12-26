@@ -8,11 +8,12 @@
 # administration, so no Immunization is written for it (no specification
 # governs the pairing: our own design).
 # The sequence number (at0025, "for example: vaccine sequence number") is the
-# dose number, and the territory the composition was written in is the
-# vaccination country. The vaccine, the time, the route, the sequence number
-# and the comment are the elements the profile has a place for; a run out of
-# openEHR declares every other element of the action the composition holds,
-# each one the euvac project lists as left out.
+# dose number, and the vaccination country is the one of the place the record
+# gives (CLUSTER.organisation.v1 with CLUSTER.address.v1). The vaccine and its
+# batch, the time, the route, the sequence number, the comment, the place and
+# the reason of a dose that was not given are the elements the profile has a
+# place for; a run out of openEHR declares every other element of the action
+# the composition holds, each one the euvac project lists as left out.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -141,13 +142,35 @@ mappings:
           - path: "value.as(Code)"
             value: "unknown"
 
+  # NOTE: R4 Immunization.statusReason is "the reason the immunization event was not performed"; the
+  # archetype's Reason stands for any step, so one beside a dose that was given is no statusReason.
+  - name: "whyNotGiven"
+    with:
+      fhir: "$resource.statusReason"
+      openehr: "$archetype/description[at0017]/items[at0021]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0018"
+
+  - name: "lot"
+    with:
+      fhir: "$resource.lotNumber"
+      openehr: "$archetype/description[at0017]/items[openEHR-EHR-CLUSTER.medication.v2]/items[at0150]"
+
   # NOTE: vaccination-myhealtheu-euvac makes Immunization.location 1..1, the vaccination country of
-  # MyHealthEuVaccination.vaccinationCountry; RM COMPOSITION.territory names where it was written.
+  # MyHealthEuVaccination.vaccinationCountry: where the dose was given, as the record says it. RM
+  # COMPOSITION.territory is where the composition was written, so it stands for no vaccination.
   - name: "location"
     unidirectional: "openEHR->fhir"
     with:
       fhir: "$resource.location"
       openehr: "$reference"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0006]"
+      operator: "not empty"
     reference:
       resourceType: "Location"
       mappings:
@@ -160,8 +183,32 @@ mappings:
               fhir:
                 - path: "profile"
                   value: "http://fhir.ehdsi.eu/core/StructureDefinition/location-myhealtheu-core"
+        - name: "name"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "$fhirRoot.name"
+            openehr: "$archetype/protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[at0001]"
         - name: "country"
           unidirectional: "openEHR->fhir"
           with:
             fhir: "$fhirRoot.address.country"
-            openehr: "$composition/territory/code_string"
+            openehr: "$archetype/protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0006]"
+
+  # NOTE: R4 references.html lets a Reference carry an extension alone, so a dose whose record names
+  # no country states its place absent (R4 extension data-absent-reason).
+  - name: "locationAbsent"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.location.extension"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1]/items[openEHR-EHR-CLUSTER.address.v1]/items[at0006]"
+      operator: "empty"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "url"
+            value: "http://hl7.org/fhir/StructureDefinition/data-absent-reason"
+          - path: "value.as(Code)"
+            value: "unknown"

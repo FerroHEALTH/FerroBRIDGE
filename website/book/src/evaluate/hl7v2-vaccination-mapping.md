@@ -39,10 +39,11 @@ patient, and never as one that was.
 |---|---|
 | When (RXA-3) | The time of the action, and the start of the context. Without one both hold the moment of receipt, the `feeder_audit` names them as filled in, and the `AA` warns |
 | The vaccine (RXA-5) | Medication item |
-| The dose (RXA-6, RXA-7) | Dose; an amount without a unit is the Dose description, in the words of the message. 999 without a unit means that the amount is not known, so no dose is stored |
+| The dose (RXA-6, RXA-7) | Dose; an amount without a unit is the Dose description, in the words of the message. 999 is read as "not known", with a unit or without one: no dose is stored, and the sender is told so where a dose was expected: not for a vaccination that was not given, nor for one a code of `NIP001` tells from history. A unit that is not kept is always named. That is the meaning the CDC guide for this message gives it; HL7 itself is silent, so it is FerroBRIDGE's own design |
 | The batch, its expiry and the maker (RXA-15, RXA-16, RXA-17) | Batch ID, Expiry and Manufacturer |
 | The route and the place on the body (RXR-1, RXR-2) | Route and Body site |
 | Who gave it (RXA-10) | A participation of the action, as `performer`, and the composer. Of a vaccination told from history they only fill in the composer |
+| Where it was given (RXA-11, or RXA-27 and RXA-28) | One Organisation with one address, in the extension of the action ([its parts](#where-it-was-given)) |
 | Why it was not given (RXA-18) | Reason |
 | What it was given for (RXA-19) | Clinical indication |
 | A vaccination told from history, or a note (RXA-9) | Comment: a source with its code, a note as a text. A note that stands beside a source is kept as text, with the whole RXA, in `feeder_audit/original_content`, and the Comment of the report says that there is one |
@@ -52,6 +53,30 @@ A comment with a code of the CDC table `NIP001` says that the vaccination was
 told from history, and by whom. The mapping holds no list of codes: a vaccine, a
 route, a site and a reason are stored as the sender wrote them, with the code
 system the message names.
+
+## Where it was given
+
+RXA-27 names the place and RXA-28 gives its address. RXA-11, the older field, stands in
+for the one that says nothing. It is one statement of a name and its address, so it is
+used only when it does not contradict the later fields: no part of the two addresses
+differs, and nor does the name of the facility, its number or the building where both
+fields give one. Another ward, room or bed of the same building is not stored either, but
+the address stands. Case and spaces do not count.
+
+| In the message | In the composition |
+|---|---|
+| The facility, the building, the floor, the ward, the room and the bed (components 4, 7, 8, 1, 2 and 3 of RXA-27 or RXA-11) | The name of the organisation, in that order: `Synthetic clinic, Ward 3` |
+| The description of the place (RXA-27.9) | Comment of the organisation, or its name when nothing else names the place |
+| The number of the facility (component 4.2 of RXA-27 or RXA-11, with its kind in 4.3) | Identifier of the organisation: `urn:oid:2.999.7` for an `ISO` number |
+| The street (RXA-28.1, .2 and .19, or RXA-11.9 and .10) | Address line |
+| The city, the state, the postal code and the country (RXA-28.3 to .6, or RXA-11.11 to .14) | The same elements of the address |
+| The county (RXA-28.9) | District/County |
+
+The set has no row for any other part, such as the type of the address. The message is
+then answered `AA` with one `ERR` for the field, of the severity `W`, warning. An RXA-11
+that contradicts the later fields is not stored and is named in the same way: the bridge
+never puts the name of one place beside the address of another. No specification governs
+this: it is FerroBRIDGE's own design.
 
 ## Observations beside a vaccination
 
@@ -82,8 +107,7 @@ is planned.
 
 ## What it does not carry
 
-- Where the vaccination was given (RXA-11, RXA-27, RXA-28) and when it was entered
-  (RXA-22). The run declares each as a loss.
+- When the vaccination was entered (RXA-22). The run declares it as a loss.
 - A change or a deletion (RXA-21 `U`, `D`). Such a message is
   [refused](../operate/hl7v2-face.md#vaccinations).
 

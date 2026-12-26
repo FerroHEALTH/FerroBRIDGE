@@ -22,7 +22,8 @@ use fhir_types::codec::Value;
 
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::answer::{self, Settled};
-use crate::hl7v2::exchange::{charset_of, checked, printable};
+use crate::hl7v2::checked::checked;
+use crate::hl7v2::exchange::{charset_of, printable};
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::{Face, Routed};
 

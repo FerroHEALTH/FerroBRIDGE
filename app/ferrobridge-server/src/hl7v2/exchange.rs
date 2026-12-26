@@ -4,7 +4,6 @@
 //! One message through the face: routed to its source, mapped, committed
 //! through the ingest service, recorded and acknowledged.
 
-use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -27,9 +26,10 @@ use tracing::Instrument;
 use crate::config::hl7v2::Sender;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
+use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
-use crate::hl7v2::answer::{Settled, lost, unsettled};
 use crate::hl7v2::beside::Beside;
+use crate::hl7v2::checked::{Checked, checked};
 use crate::hl7v2::kept::{Attempt, attributed, sender_of, waits};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::stamped::Stamped;
@@ -37,8 +37,8 @@ use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
-    Face, Routed, answer, author, beside, collection, control, document, edit, failed, groups,
-    intake, known, message_type_of, number, origin, repeat, route_of, vaccination, wait,
+    Face, Routed, administered, answer, author, beside, control, document, edit, failed, groups,
+    intake, known, origin, repeat, route_of, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -488,9 +488,10 @@ impl Face {
     }
 
     /// Claims the profiles in the Bundle of the `checked` message `parsed`, links
-    /// each resource to its subject, names who takes part in a vaccination, and
-    /// returns who is responsible for the message's compositions, with the
-    /// observations that are kept as text.
+    /// each resource to its subject, names where a vaccination was given and who
+    /// takes part in it, and returns who is responsible for the message's
+    /// compositions, with the observations that are kept as text and the parts of
+    /// the places that are not stored.
     ///
     /// The profiles are the source's own. A source that names none goes to the
     /// shipped HL7 v2 sets this bridge runs, so a site's mapping takes the place
@@ -506,7 +507,7 @@ impl Face {
         checked: &mut Checked,
         parsed: &Parsed,
         mllp: &Mllp,
-    ) -> Result<(origin::Responsible, Beside), Settled> {
+    ) -> Result<(origin::Responsible, Beside, Vec<Location>), Settled> {
         let beside = beside::keep(parsed.message(), &mut checked.bundle, &mut checked.lost);
         if !checked.lost.is_empty() {
             return Err(Settled::Lost(std::mem::take(&mut checked.lost)));
@@ -519,8 +520,9 @@ impl Face {
             edit::claim_profiles(bundle, &mllp.profiles);
         }
         edit::link_subjects(bundle);
+        let places = administered::place(parsed.message(), bundle);
         vaccination::name_parties(bundle);
-        Ok((Self::responsible(parsed, checked, mllp)?, beside))
+        Ok((Self::responsible(parsed, checked, mllp)?, beside, places))
     }
 
     /// Runs one parsed message through the guide and the ingest service.
@@ -678,8 +680,10 @@ impl Face {
                 (routed, run),
             )
             .await?;
-        let (responsible, beside) = self.edited(&mut checked, inbound.parsed(), mllp)?;
+        let (responsible, beside, places) = self.edited(&mut checked, inbound.parsed(), mllp)?;
         tally.beside = beside.told();
+        tally.places = places;
+        tally.unknown_amounts = vaccination::unknown_amounts(message, &checked.bundle);
         tally
             .other_observers
             .clone_from(&responsible.authors.others);
@@ -844,75 +848,6 @@ pub(super) fn local(zone: Option<&SenderZone>) -> Option<&dyn LocalZone> {
     Some(zone)
 }
 
-/// A mapped message whose patient identifiers each name their system.
-pub(super) struct Checked {
-    /// The message type.
-    pub(super) message_type: MessageType,
-    /// The message Bundle.
-    pub(super) bundle: Value,
-    /// Where the first value of each entry the maps wrote came from, by its
-    /// `fullUrl`: an entry can be taken out later.
-    pub(super) origins: BTreeMap<String, Location>,
-    /// Where each result is whose value the run lost.
-    pub(super) lost: Vec<Location>,
-}
-
-/// Counts the outcomes of the guide's run over `inbound` in `tally` and
-/// returns what the message holds.
-///
-/// # Errors
-///
-/// Returns [`Settled::Unregistered`] for a PID-3 assigning authority the
-/// identifier registry left unsettled, [`Settled::Time`] for the time of a
-/// result that is none, for one whose zone neither the message nor its source
-/// names and for a result from after its own message,
-/// [`Settled::PatientNumber`]
-/// for a patient number the source does not take, and [`Settled::Unkeyed`]
-/// for a message whose type cannot be read.
-pub(super) fn checked(
-    inbound: &Inbound,
-    mapped: Mapped,
-    mllp: &Mllp,
-    tally: &mut Tally,
-) -> Result<Checked, Settled> {
-    tally.outcomes = mapped.counts();
-    let unsettled = unsettled(mapped.outcomes());
-    if !unsettled.is_empty() {
-        return Err(Settled::Unregistered(unsettled));
-    }
-    if let Some(at) = times::unreadable(inbound.parsed().message()) {
-        return Err(Settled::Time(times::Fault::Unreadable(at)));
-    }
-    if let Some(at) = times::without_zone(mapped.outcomes()) {
-        return Err(Settled::Time(times::Fault::NoZone(at)));
-    }
-    let zone = mllp.zone();
-    let zones = Zones::of(inbound.parsed().message(), local(zone.as_ref()));
-    if let Some(at) = times::ahead(inbound.parsed().message(), &zones) {
-        return Err(Settled::Time(times::Fault::Ahead(at)));
-    }
-    let message_type = message_type_of(inbound).ok_or(Settled::Unkeyed)?;
-    let lost = lost(mapped.outcomes());
-    let origins = author::by_entry(mapped.bundle(), mapped.origins());
-    let mut bundle = mapped.into_bundle();
-    let message = inbound.parsed().message();
-    number::identify(&mut bundle, message, mllp.patient_number_system.as_deref())
-        .map_err(Settled::PatientNumber)?;
-    let made = message.header().and_then(|header| header.text(7));
-    let made = made.and_then(|made| times::instant(made, &zones));
-    tally.untimed = collection::place(
-        &mut bundle,
-        (message, &zones),
-        made.unwrap_or_else(jiff::Timestamp::now),
-    );
-    Ok(Checked {
-        message_type,
-        bundle,
-        origins,
-        lost,
-    })
-}
-
 /// Returns the route of `source` that takes the sender `application` at
 /// `facility`, `None` when it routes no such sender.
 pub(super) fn routed_by(
@@ -955,6 +890,13 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
     let (code, mut errors) = answer::acknowledgment(settled);
     if code == Code::Accept {
         errors.extend(answer::vaccinations::kept_as_text(&tally.beside));
+        errors.extend(tally.unknown_amounts.iter().map(|at| {
+            let why = "999 is read as an amount that is not known, so neither a dose nor its unit is stored";
+            answer::left_aside(at.clone(), why)
+        }));
+        errors.extend(
+            (tally.places.iter()).map(|at| answer::left_aside(at.clone(), administered::NOT_KEPT)),
+        );
         errors.extend(known::answer::told(&tally.notes));
     }
     if let Some(why) = tally.visit_unkept {

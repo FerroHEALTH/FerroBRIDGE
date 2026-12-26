@@ -19,7 +19,7 @@ context:
     url: "http://hl7.org/fhir/uv/ips/StructureDefinition/Observation-pregnancy-status-uv-ips"
     version: "2.0.1"
   template:
-    id: "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.0.0"
+    id: "openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.1.0"
   archetypes:
     - "OBSERVATION.pregnancy_assertion.v0.Observation"
   start: "OBSERVATION.pregnancy_assertion.v0.Observation"

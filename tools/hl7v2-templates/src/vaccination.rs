@@ -6,7 +6,8 @@
 //! One composition is one vaccination as a sender reports it: given, given in
 //! part, or not given, now or long ago. The action's own steps tell these
 //! apart. The vaccine's batch, maker and expiry and the dose stand in the
-//! clusters the action has slots for. No specification governs which
+//! clusters the action has slots for, and the place in its extension. No
+//! specification governs which
 //! archetypes a vaccination uses: our own design, on the published archetypes
 //! of the CKM.
 
@@ -26,15 +27,25 @@ const PRODUCT: &str = "openEHR-EHR-CLUSTER.medication.v2";
 /// The dose.
 const DOSAGE: &str = "openEHR-EHR-CLUSTER.dosage.v2";
 
+/// The place it was given at.
+const ORGANISATION: &str = "openEHR-EHR-CLUSTER.organisation.v1";
+
+/// The address of the place, with its country.
+const ADDRESS: &str = "openEHR-EHR-CLUSTER.address.v1";
+
 /// The archetypes the template names.
-pub(crate) const ARCHETYPES: [&str; 4] = [REPORT, MEDICATION, PRODUCT, DOSAGE];
+pub(crate) const ARCHETYPES: [&str; 6] =
+    [REPORT, MEDICATION, PRODUCT, DOSAGE, ORGANISATION, ADDRESS];
 
 /// Returns the template's definition.
 pub(crate) fn definition() -> TemplateDefinition {
+    let mut place = using(ORGANISATION);
+    place.fills = vec![placed("/items[at0005]", using(ADDRESS))];
     let mut medication = using(MEDICATION);
     medication.fills = vec![
         placed("/description[at0017]/items[at0104]", using(PRODUCT)),
         placed("/description[at0017]/items[at0131]", using(DOSAGE)),
+        placed("/protocol[at0030]/items[at0085]", place),
     ];
     // The vaccine, the comment, the reason, the indication, the route and the body site.
     medication.narrowings = ["at0020", "at0024", "at0021", "at0156"]

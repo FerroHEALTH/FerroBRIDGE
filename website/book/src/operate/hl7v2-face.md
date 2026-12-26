@@ -936,6 +936,7 @@ so these levels are our own: `DI`, `DO`, `IP` and `IN` are one, then come `PA`, 
 | Another status of the same level, from a message of the same time | `AE`, `document-number-reused` |
 | A lower level with other content, from a newer message | `AE`, `document-number-reused` |
 | The same status, or none, and other content | `AE`, `document-number-reused` |
+| A new version that leaves out the time (TXA-4, TXA-6) the letter that stands states | `AE`, and the letter that stands is unchanged |
 
 A letter without any text or file is refused with `AE` at OBX-5, so an empty signed one
 never takes the place of the text that stands.

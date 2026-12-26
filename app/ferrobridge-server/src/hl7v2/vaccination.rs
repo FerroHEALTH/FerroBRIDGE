@@ -11,11 +11,20 @@
 
 use std::collections::BTreeMap;
 
-use ferrobridge_hl7v2::parse::Message;
+use ferrobridge_hl7v2::map::amount::is_not_known;
+use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
+
+use crate::hl7v2::edit::{entries_of, resource_of};
 
 /// The segment of one administration.
 const RXA: &str = "RXA";
+
+/// The field of the amount that was given.
+const AMOUNT: usize = 6;
+
+/// The field of its unit.
+const UNIT: usize = 7;
 
 /// The field of its action code.
 const ACTION_CODE: usize = 21;
@@ -44,6 +53,55 @@ impl Changed {
     pub const fn at(self) -> (&'static str, usize, usize) {
         (RXA, self.sequence, ACTION_CODE)
     }
+}
+
+/// Returns the places of the amounts (RXA-6) that are read as not known where a
+/// dose is expected, and of every unit (RXA-7) beside such an amount. The
+/// vaccination keeps neither.
+///
+/// No dose is expected of a vaccination that was not given or that a code of
+/// the CDC's own table tells from history, as the `Immunization` of `bundle`
+/// says. That guide asks for 999 there, so a message that follows it gets no
+/// warning for the amount.
+#[must_use]
+pub fn unknown_amounts(message: &Message, bundle: &Value) -> Vec<Location> {
+    let administrations: Vec<_> = message
+        .segments()
+        .iter()
+        .filter(|segment| segment.id() == RXA)
+        .collect();
+    let vaccinations: Vec<&Value> = bundle
+        .get("entry")
+        .and_then(Value::as_array)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|entry| entry.get("resource"))
+        .filter(|resource| {
+            resource.get("resourceType").and_then(Value::as_str) == Some("Immunization")
+        })
+        .collect();
+    let paired = vaccinations.len() == administrations.len();
+    let mut places = Vec::new();
+    for (index, segment) in administrations.into_iter().enumerate() {
+        if !segment.text(AMOUNT).is_some_and(is_not_known) {
+            continue;
+        }
+        let vaccination = vaccinations.get(index).filter(|_| paired);
+        let at = Location::segment(RXA, index.saturating_add(1));
+        if vaccination.is_none_or(|vaccination| expects_a_dose(vaccination)) {
+            places.push(at.clone().with_field(AMOUNT));
+        }
+        if segment.text(UNIT).is_some() {
+            places.push(at.with_field(UNIT));
+        }
+    }
+    places
+}
+
+/// Returns whether `vaccination` was given, and is not told from history.
+fn expects_a_dose(vaccination: &Value) -> bool {
+    vaccination.get("status").and_then(Value::as_str) != Some("not-done")
+        && vaccination.get("primarySource") != Some(&Value::Bool(false))
 }
 
 /// Returns the first RXA of `message` that changes or deletes a vaccination
@@ -82,18 +140,12 @@ pub fn changed(message: &Message) -> Option<Changed> {
 /// (<https://hl7.org/fhir/R4/references.html#logical>). A party with neither
 /// is left as it is. No specification governs this: our own design.
 pub fn name_parties(bundle: &mut Value) {
-    let Some(Value::Array(entries)) = (match bundle {
-        Value::Object(document) => document.get_mut("entry"),
-        _ => None,
-    }) else {
+    let Some(entries) = entries_of(bundle) else {
         return;
     };
     let parties: BTreeMap<String, Value> = entries.iter().filter_map(party).collect();
     for entry in entries {
-        let Value::Object(entry) = entry else {
-            continue;
-        };
-        let Some(Value::Object(vaccination)) = entry.get_mut("resource") else {
+        let Some(vaccination) = resource_of(entry) else {
             continue;
         };
         if vaccination.get("resourceType").and_then(Value::as_str) != Some("Immunization") {

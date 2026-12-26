@@ -22,7 +22,7 @@ use wiremock::ResponseTemplate;
 
 use super::{Running, face_settings, route, segments};
 use crate::facade::{EHR_ID, ehr_body};
-use crate::operations::hl7v2_laboratory::{element, text};
+use crate::operations::hl7v2_laboratory::{element, nodes, text};
 
 /// The shipped mappings.
 const PROJECT: &str = concat!(
@@ -230,15 +230,30 @@ async fn an_amount_without_a_unit_is_the_words_of_the_dose() -> Result<(), Box<d
     Ok(())
 }
 
-/// The CDC guide for this message writes 999 for an amount that is not known.
+/// The CDC guide for this message writes 999 for an amount that is not known. HL7 is silent, so the
+/// sender is told how it was read.
 #[tokio::test]
 async fn an_amount_that_is_not_known_is_no_dose() -> Result<(), Box<dyn Error>> {
-    let composition =
-        stored(&["RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|999"])
-            .await?;
-    let action = element(&composition, "openEHR-EHR-ACTION.medication.v1")?;
-    for dose in ["at0144", "at0178"] {
-        assert!(element(action, dose).is_err(), "{dose}: {action}");
+    for (unit, places) in [
+        ("", vec!["RXA^1^6"]),
+        ("|mL^mL^UCUM", vec!["RXA^1^6", "RXA^1^7"]),
+    ] {
+        let rxa = format!(
+            "RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|999{unit}"
+        );
+        let (composition, ack) = answered(&[&rxa]).await?;
+        let action = element(&composition, "openEHR-EHR-ACTION.medication.v1")?;
+        for dose in ["at0144", "at0178"] {
+            assert!(element(action, dose).is_err(), "{dose}: {action}");
+        }
+        let told = segments(&ack, "ERR");
+        assert_eq!(places.len(), told.len(), "{ack}");
+        for (warning, place) in told.iter().zip(places) {
+            assert!(
+                warning.contains(place) && warning.contains("|W|"),
+                "{warning}"
+            );
+        }
     }
     Ok(())
 }
@@ -272,6 +287,347 @@ async fn a_note_beside_the_source_of_a_vaccination_is_kept_word_for_word()
         information.contains("RXA^1^9") && information.contains("|I|"),
         "{information}"
     );
+    Ok(())
+}
+
+/// HL7 v2.5.1 §4.14.7.11: RXA-11 is where the dose was given, with the country of its address.
+#[tokio::test]
+async fn a_vaccination_is_stored_with_the_place_it_was_given_at() -> Result<(), Box<dyn Error>> {
+    let composition = stored(&[
+        "RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|0.5|mL^mL^UCUM||||Ward 3^^^Synthetic clinic&2.999.7&ISO^^^^^1 Test Street^^Test City^^00000^MA",
+    ])
+    .await?;
+    let place = element(&composition, "openEHR-EHR-CLUSTER.organisation.v1")?;
+    // The address in the place names its first line by the same code, so the name is read among the
+    // place's own items.
+    let names: Vec<Option<&str>> = place["items"]
+        .as_array()
+        .ok_or("the place has items")?
+        .iter()
+        .filter(|item| item["archetype_node_id"] == "at0001")
+        .map(|item| item["value"]["value"].as_str())
+        .collect();
+    assert_eq!(vec![Some("Synthetic clinic, Ward 3")], names, "{place}");
+    let address = element(place, "openEHR-EHR-CLUSTER.address.v1")?;
+    for (node, wanted) in [
+        ("at0001", "1 Test Street"),
+        ("at0002", "Test City"),
+        ("at0005", "00000"),
+        ("at0006", "MA"),
+    ] {
+        assert_eq!(wanted, text(address, node, "/value/value")?, "{node}");
+    }
+    Ok(())
+}
+
+/// The CDC guide asks for 999 where no dose is expected, so a message that follows it is answered
+/// without a warning for it. A unit is named all the same, and so is an amount beside a note that
+/// is of another table.
+#[tokio::test]
+async fn an_amount_of_999_is_named_only_where_a_dose_is_expected() -> Result<(), Box<dyn Error>> {
+    let given = "RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|999";
+    for (rest, places) in [
+        // Told from history, with a code of the CDC's table.
+        ("|||01^Historical information^NIP001", vec![]),
+        // The same, with a unit.
+        (
+            "|mL^mL^UCUM||01^Historical information^NIP001",
+            vec!["RXA^1^7"],
+        ),
+        // Told by a code of another table.
+        ("|||H^From the booklet^L", vec!["RXA^1^6"]),
+        // Refused (RXA-20).
+        ("||||||||||||||RE", vec![]),
+    ] {
+        let (composition, ack) = answered(&[&format!("{given}{rest}")]).await?;
+        let action = element(&composition, "openEHR-EHR-ACTION.medication.v1")?;
+        assert!(element(action, "at0144").is_err(), "{rest}: {action}");
+        let told = segments(&ack, "ERR");
+        assert_eq!(places.len(), told.len(), "{rest}: {ack}");
+        for (warning, place) in told.iter().zip(places) {
+            assert!(warning.contains(place), "{rest}: {warning}");
+        }
+    }
+    Ok(())
+}
+
+/// The nodes of the elements a cluster holds, each with its value.
+type Parts = Vec<(String, String)>;
+
+/// What `composition` says of the place of its vaccination: its names, and each
+/// element of its address by its node.
+fn place_of(composition: &Value) -> Result<(Vec<String>, Parts), Box<dyn Error>> {
+    let mut places = Vec::new();
+    nodes(
+        composition,
+        "openEHR-EHR-CLUSTER.organisation.v1",
+        &mut places,
+    );
+    let [place] = places.as_slice() else {
+        return Err(format!("{} places, not one: {composition}", places.len()).into());
+    };
+    let said = |cluster: &Value| -> Parts {
+        cluster["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|item| {
+                Some((
+                    item["archetype_node_id"].as_str()?.to_owned(),
+                    item["value"]["value"].as_str()?.to_owned(),
+                ))
+            })
+            .collect()
+    };
+    let mut addresses = Vec::new();
+    nodes(place, "openEHR-EHR-CLUSTER.address.v1", &mut addresses);
+    if addresses.len() > 1 {
+        return Err(format!("{} addresses: {place}", addresses.len()).into());
+    }
+    let names = said(place)
+        .into_iter()
+        .filter(|(node, _)| node == "at0001")
+        .map(|(_, name)| name)
+        .collect();
+    let mut address: Parts = addresses.into_iter().flat_map(said).collect();
+    address.sort();
+    Ok((names, address))
+}
+
+/// An RXA with `earlier` in RXA-11, `place` in RXA-27 and `address` in RXA-28.
+fn given_at(earlier: &str, place: &str, address: &str) -> String {
+    format!(
+        "RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|0.5|mL^mL^UCUM||||{earlier}||||||||||||||||{place}|{address}"
+    )
+}
+
+/// HL7 v2.9 replaces RXA-11 by RXA-27, the place, and RXA-28, its address, and each may stand
+/// alone. Whichever says it, the record has one place with one address.
+#[tokio::test]
+async fn a_place_in_the_later_fields_is_one_place_with_its_address() -> Result<(), Box<dyn Error>> {
+    let address = "1 Test Street^^Test City^Test State^00000^MA^^^Test County";
+    let whole: &[(&str, &str)] = &[
+        ("at0001", "1 Test Street"),
+        ("at0002", "Test City"),
+        ("at0003", "Test County"),
+        ("at0004", "Test State"),
+        ("at0005", "00000"),
+        ("at0006", "MA"),
+    ];
+    let ward = "Ward 3^^^Synthetic clinic";
+    for (earlier, place, address, names, wanted) in [
+        ("", ward, "", vec!["Synthetic clinic, Ward 3"], &[][..]),
+        ("", ward, address, vec!["Synthetic clinic, Ward 3"], whole),
+        (
+            "",
+            "Ward 3^Room 1^Bed 2^Synthetic clinic",
+            address,
+            vec!["Synthetic clinic, Ward 3, Room 1, Bed 2"],
+            whole,
+        ),
+        ("", "", address, vec![], whole),
+        (
+            "^^^Synthetic clinic",
+            "",
+            address,
+            vec!["Synthetic clinic"],
+            whole,
+        ),
+        (
+            "^^^^^^^^1 Test Street^^Test City",
+            ward,
+            "",
+            vec!["Synthetic clinic, Ward 3"],
+            &[("at0001", "1 Test Street"), ("at0002", "Test City")],
+        ),
+    ] {
+        let rxa = given_at(earlier, place, address);
+        let (composition, ack) = answered(&[&rxa]).await?;
+        let (held, parts) = place_of(&composition)?;
+        assert_eq!(names, held, "{rxa}");
+        let parts: Vec<(&str, &str)> = parts
+            .iter()
+            .map(|(node, value)| (node.as_str(), value.as_str()))
+            .collect();
+        assert_eq!(wanted, parts.as_slice(), "{rxa}");
+        assert!(segments(&ack, "ERR").is_empty(), "all is stored: {ack}");
+    }
+    Ok(())
+}
+
+/// What the record has no element for, and what two fields say differently, is told to the sender.
+#[tokio::test]
+async fn what_is_not_stored_of_a_place_is_named() -> Result<(), Box<dyn Error>> {
+    for (earlier, place, address, name, places) in [
+        // Another ward of the same clinic, and a room, which the later field does not name.
+        (
+            "Ward 5^Room 1^^Synthetic clinic",
+            "Ward 3^^^Synthetic clinic",
+            "",
+            Some("Synthetic clinic, Ward 3"),
+            vec!["RXA^1^11"],
+        ),
+        // The address of the later field is not that of the clinic the earlier one names.
+        (
+            "^^^Other clinic^^^^^9 Other Street^^Other City",
+            "",
+            "1 Test Street^^Test City",
+            None,
+            vec!["RXA^1^11"],
+        ),
+        // The type of the address (XAD.7).
+        (
+            "",
+            "^^^Synthetic clinic",
+            "1 Test Street^^Test City^^^^B",
+            Some("Synthetic clinic"),
+            vec!["RXA^1^28^1^7"],
+        ),
+        // Another place in the earlier field, whose address is not that of the later one.
+        (
+            "^^^Other clinic^^^^^9 Other Street",
+            "^^^Synthetic clinic",
+            "",
+            Some("Synthetic clinic"),
+            vec!["RXA^1^11"],
+        ),
+        // Two sites under the one number of their organisation.
+        (
+            "^^^Clinic South&2.999.7&ISO^^^^^9 Other Street",
+            "^^^Clinic North&2.999.7&ISO",
+            "",
+            Some("Clinic North"),
+            vec!["RXA^1^11"],
+        ),
+        // Two buildings of one hospital.
+        (
+            "^^^Synthetic hospital^^^Building A^^9 Other Street",
+            "^^^Synthetic hospital^^^Building B",
+            "",
+            Some("Synthetic hospital, Building B"),
+            vec!["RXA^1^11"],
+        ),
+        // One number of two kinds.
+        (
+            "^^^&123&L^^^^^9 Other Street",
+            "^^^Synthetic clinic&123&DNS",
+            "",
+            Some("Synthetic clinic"),
+            vec!["RXA^1^11"],
+        ),
+        // The same place in both.
+        (
+            "^^^Synthetic clinic",
+            "^^^Synthetic clinic",
+            "",
+            Some("Synthetic clinic"),
+            vec![],
+        ),
+    ] {
+        let rxa = given_at(earlier, place, address);
+        let (composition, ack) = answered(&[&rxa]).await?;
+        let (held, parts) = place_of(&composition)?;
+        assert_eq!(name, held.first().map(String::as_str), "{rxa}");
+        assert!(
+            parts.iter().all(|(_, value)| value != "9 Other Street"),
+            "{rxa}: {parts:?}"
+        );
+        let told = segments(&ack, "ERR");
+        assert_eq!(places.len(), told.len(), "{rxa}: {ack}");
+        for (warning, place) in told.iter().zip(places) {
+            assert!(
+                warning.contains(&format!("|{place}|")) && warning.contains("|W|"),
+                "{rxa}: {warning}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// RXA-11 is one statement of a name and its address, so its name stands beside RXA-28 when no part
+/// of the two addresses differs, and its address beside RXA-27 when both name one facility.
+#[tokio::test]
+async fn an_earlier_field_that_agrees_completes_the_place() -> Result<(), Box<dyn Error>> {
+    let street = ("at0001", "1 Test Street");
+    let city = ("at0002", "Test City");
+    for (earlier, place, address, name) in [
+        (
+            "^^^Synthetic clinic^^^^^1 TEST STREET^^TestCity",
+            "",
+            "1 Test Street^^Test City",
+            "Synthetic clinic",
+        ),
+        (
+            "^^^Synthetic clinic^^^^^1 Test Street^^Test City",
+            "Ward 3^^^Synthetic clinic",
+            "",
+            "Synthetic clinic, Ward 3",
+        ),
+    ] {
+        let rxa = given_at(earlier, place, address);
+        let (composition, ack) = answered(&[&rxa]).await?;
+        let (names, parts) = place_of(&composition)?;
+        assert_eq!(vec![name], names, "{rxa}");
+        let parts: Vec<(&str, &str)> = parts
+            .iter()
+            .map(|(node, value)| (node.as_str(), value.as_str()))
+            .collect();
+        assert_eq!(vec![street, city], parts, "{rxa}");
+        assert!(segments(&ack, "ERR").is_empty(), "all is stored: {ack}");
+    }
+    Ok(())
+}
+
+/// PL.9 describes the place: it is the name of one that has no other, and the comment beside a name.
+/// The number of the facility (HD.2) is the identifier of the organisation.
+#[tokio::test]
+async fn a_place_keeps_its_description_and_the_number_of_its_facility() -> Result<(), Box<dyn Error>>
+{
+    for (place, name, comment, number) in [
+        (
+            "^^^^^^^^School gym, Main Street",
+            "School gym, Main Street",
+            None,
+            None,
+        ),
+        (
+            "Ward 3^^^Synthetic clinic&2.999.7&ISO^^^^^North wing",
+            "Synthetic clinic, Ward 3",
+            Some("North wing"),
+            Some("urn:oid:2.999.7"),
+        ),
+    ] {
+        let rxa = given_at("", place, "");
+        let (composition, ack) = answered(&[&rxa]).await?;
+        let (names, _) = place_of(&composition)?;
+        assert_eq!(vec![name], names, "{rxa}");
+        let organisation = element(&composition, "openEHR-EHR-CLUSTER.organisation.v1")?;
+        let (mut comments, mut numbers) = (Vec::new(), Vec::new());
+        nodes(organisation, "at0019", &mut comments);
+        nodes(organisation, "at0003", &mut numbers);
+        let comments: Vec<&str> = comments
+            .iter()
+            .filter_map(|comment| comment["value"]["value"].as_str())
+            .collect();
+        assert_eq!(comment.into_iter().collect::<Vec<_>>(), comments, "{rxa}");
+        let numbers: Vec<(&str, &str)> = numbers
+            .iter()
+            .filter_map(|held| {
+                held["value"]["_type"]
+                    .as_str()
+                    .zip(held["value"]["id"].as_str())
+            })
+            .collect();
+        assert_eq!(
+            number
+                .map(|number| ("DV_IDENTIFIER", number))
+                .into_iter()
+                .collect::<Vec<_>>(),
+            numbers,
+            "{rxa}"
+        );
+        assert!(segments(&ack, "ERR").is_empty(), "all is stored: {ack}");
+    }
     Ok(())
 }
 

@@ -246,6 +246,9 @@ async fn a_dose_is_a_quantity_only_with_its_unit_and_never_of_what_was_not_given
     let unknown = immunization(&[(6, "999"), (7, ""), (20, "CP")], support::shipped()).await;
     assert_eq!(None, unknown.get("doseQuantity"), "999 is no amount");
 
+    let with_unit = immunization(&[(6, "999"), (20, "CP")], support::shipped()).await;
+    assert_eq!(None, with_unit.get("doseQuantity"), "nor with a unit");
+
     let bare = immunization(&[(6, "0.5"), (7, ""), (20, "CP")], support::shipped()).await;
     let dose = bare.get("doseQuantity").expect("the number is kept");
     assert_eq!(None, dose.get("value"), "{dose:?}");

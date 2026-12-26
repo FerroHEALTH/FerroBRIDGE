@@ -910,12 +910,12 @@ pub const ANNEX_X: Project = Project {
 /// `composition-euvac-myhealtheu` and enters the template's immunisations
 /// section, the CKM vaccination list, through its sub-context: each dose
 /// administered, aborted or omitted there is a `vaccination-myhealtheu-euvac` with the
-/// sequence number as its dose number and a `location-myhealtheu-core` in
-/// the composition's territory as its vaccination country. A document takes
-/// the run with [`crate::document::Document::with_mapped_composition`].
+/// sequence number as its dose number and a `location-myhealtheu-core` for
+/// the country the record says the dose was given in, stated absent when it says
+/// none. A document takes the run with [`crate::document::Document::with_mapped_composition`].
 ///
-/// It carries the vaccine, the time, the route, the sequence number and the
-/// comment of a medication action, the elements `vaccination-myhealtheu-euvac`
+/// It carries the vaccine, its batch, the time, the route, the sequence number,
+/// the comment, the place and why a dose was not given, the elements `vaccination-myhealtheu-euvac`
 /// has a place for, and [`Project::left_out`] lists every other element of
 /// the action in the template, each of which a run declares when the
 /// composition holds it.

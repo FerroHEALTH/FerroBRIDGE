@@ -1,0 +1,1 @@
+- The template of the single resources is `openEHR-EHR-COMPOSITION.ferrobridge_ehds_record.v1.1.0`, which has a place for the batch of a vaccine and for where it was given. **To do for a site that loaded `v1.0.0` by hand:** load `v1.1.0` beside it, or turn on `[mappings] store_templates`. Records under `v1.0.0` stay, and are found and read.

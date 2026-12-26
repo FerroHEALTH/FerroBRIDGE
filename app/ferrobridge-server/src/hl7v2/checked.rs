@@ -1,0 +1,89 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What the maps made of a message, once its patient, its times and its results
+//! are known to be ones the bridge can store.
+
+use std::collections::BTreeMap;
+
+use ferrobridge_hl7v2::inbound::Inbound;
+use ferrobridge_hl7v2::map::Mapped;
+use ferrobridge_hl7v2::map::zone::Zones;
+use ferrobridge_hl7v2::parse::Location;
+use fhir_types::codec::Value;
+use fhirconnect::engine::origin::MessageType;
+
+use crate::hl7v2::answer::tally::Tally;
+use crate::hl7v2::answer::{Settled, lost, unsettled};
+use crate::hl7v2::exchange::local;
+use crate::hl7v2::{author, collection, message_type_of, number, times};
+use crate::sources::document::Mllp;
+
+/// A mapped message whose patient identifiers each name their system.
+pub(super) struct Checked {
+    /// The message type.
+    pub(super) message_type: MessageType,
+    /// The message Bundle.
+    pub(super) bundle: Value,
+    /// Where the first value of each entry the maps wrote came from, by its
+    /// `fullUrl`: an entry can be taken out later.
+    pub(super) origins: BTreeMap<String, Location>,
+    /// Where each result is whose value the run lost.
+    pub(super) lost: Vec<Location>,
+}
+
+/// Counts the outcomes of the guide's run over `inbound` in `tally` and
+/// returns what the message holds.
+///
+/// # Errors
+///
+/// Returns [`Settled::Unregistered`] for a PID-3 assigning authority the
+/// identifier registry left unsettled, [`Settled::Time`] for the time of a
+/// result that is none, for one whose zone neither the message nor its source
+/// names and for a result from after its own message,
+/// [`Settled::PatientNumber`]
+/// for a patient number the source does not take, and [`Settled::Unkeyed`]
+/// for a message whose type cannot be read.
+pub(super) fn checked(
+    inbound: &Inbound,
+    mapped: Mapped,
+    mllp: &Mllp,
+    tally: &mut Tally,
+) -> Result<Checked, Settled> {
+    tally.outcomes = mapped.counts();
+    let unsettled = unsettled(mapped.outcomes());
+    if !unsettled.is_empty() {
+        return Err(Settled::Unregistered(unsettled));
+    }
+    if let Some(at) = times::unreadable(inbound.parsed().message()) {
+        return Err(Settled::Time(times::Fault::Unreadable(at)));
+    }
+    if let Some(at) = times::without_zone(mapped.outcomes()) {
+        return Err(Settled::Time(times::Fault::NoZone(at)));
+    }
+    let zone = mllp.zone();
+    let zones = Zones::of(inbound.parsed().message(), local(zone.as_ref()));
+    if let Some(at) = times::ahead(inbound.parsed().message(), &zones) {
+        return Err(Settled::Time(times::Fault::Ahead(at)));
+    }
+    let message_type = message_type_of(inbound).ok_or(Settled::Unkeyed)?;
+    let lost = lost(mapped.outcomes());
+    let origins = author::by_entry(mapped.bundle(), mapped.origins());
+    let mut bundle = mapped.into_bundle();
+    let message = inbound.parsed().message();
+    number::identify(&mut bundle, message, mllp.patient_number_system.as_deref())
+        .map_err(Settled::PatientNumber)?;
+    let made = message.header().and_then(|header| header.text(7));
+    let made = made.and_then(|made| times::instant(made, &zones));
+    tally.untimed = collection::place(
+        &mut bundle,
+        (message, &zones),
+        made.unwrap_or_else(jiff::Timestamp::now),
+    );
+    Ok(Checked {
+        message_type,
+        bundle,
+        origins,
+        lost,
+    })
+}

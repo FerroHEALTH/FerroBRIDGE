@@ -6,13 +6,14 @@
 //! quantity.
 //!
 //! RXA-6 is required, so a sender fills it when nothing was given, and when it
-//! does not know the amount. RXA-7 is empty then. No specification governs
+//! does not know the amount. No specification of HL7 governs
 //! what a receiver does with either: our own design.
 
 use std::collections::BTreeMap;
 
 use fhir_types::codec::Value;
 
+use crate::map::amount::is_not_known;
 use crate::map::run::Resource;
 
 /// HL7's extension that holds an element as the source wrote it.
@@ -25,10 +26,6 @@ const VACCINES: &str = "http://hl7.org/fhir/sid/cvx";
 // NOTE: CDC HL7 2.5.1 immunization guide, addendum (release 1.4), IZ-34: with this code RXA-20
 // says not administered, so a sender that leaves RXA-20 empty gave nothing either.
 const NO_VACCINE: &str = "998";
-
-/// The number that stands in RXA-6 for an amount that is not known.
-// NOTE: the same CDC addendum, RXA-6: 999 when the amount is not known; RXA-7 is empty then.
-const NOT_KNOWN: &str = "999";
 
 /// Settles the dose of each `Immunization` of `documents`, and returns the
 /// full url of each whose sender does not know the amount.
@@ -61,15 +58,16 @@ pub(super) fn settle(documents: &mut [(&Resource, Value)]) -> Vec<String> {
         let Some(Value::Object(dose)) = vaccination.get_mut("doseQuantity") else {
             continue;
         };
+        if matches!(dose.get("value"), Some(Value::Number(amount)) if is_not_known(&amount.to_string()))
+        {
+            vaccination.remove("doseQuantity");
+            not_known.push(resource.full_url.clone());
+            continue;
+        }
         if dose.contains_key("unit") || dose.contains_key("code") {
             continue;
         }
         if let Some(Value::Number(amount)) = dose.remove("value") {
-            if amount.to_string() == NOT_KNOWN {
-                vaccination.remove("doseQuantity");
-                not_known.push(resource.full_url.clone());
-                continue;
-            }
             let extension = BTreeMap::from([
                 (
                     String::from("url"),

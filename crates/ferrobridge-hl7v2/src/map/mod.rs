@@ -34,6 +34,7 @@
 //! so the Bundle decodes. A message whose `MessageHeader` is left out is
 //! refused, since a `message` Bundle opens with one (`bdl-12`).
 
+pub mod amount;
 pub mod condition;
 mod constraint;
 pub mod convert;

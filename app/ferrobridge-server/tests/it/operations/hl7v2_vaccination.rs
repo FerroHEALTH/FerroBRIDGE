@@ -337,6 +337,45 @@ fn a_note_and_a_source_come_back_as_what_they_were() -> Result<(), Box<dyn Error
 }
 
 #[test]
+fn the_place_of_a_vaccination_comes_back_with_its_country() -> Result<(), Box<dyn Error>> {
+    let composition = stored(&bundle(json!({
+        "contained": [{"resourceType": "Location", "id": "place",
+            "name": "Synthetic clinic, Ward 3", "address": {"line": ["1 Test Street"],
+                "city": "Test City", "district": "Test County", "country": "MA"},
+            "description": "North wing",
+            "managingOrganization": {"identifier": {"system": "urn:ietf:rfc:3986",
+                "value": "urn:oid:2.999.7"}}}],
+        "location": {"reference": "#place"}})))?;
+    let answer = super::laboratory::to_fhir_in(
+        (PROJECT, TEMPLATES, "ferrobridge_vaccination.opt"),
+        "ferrobridge_hl7v2_vaccination.context",
+        &composition,
+    )?
+    .map_err(|error| ferrohealth_server::run::chain(&error))?;
+    let answer =
+        fhir_types::codec::Value::Object(fhir_types::codec::Json::to_json(answer.bundle())?)
+            .to_serde_json(&mut fhir_types::codec::Path::root("Bundle"))?;
+    let place = answer["entry"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|entry| &entry["resource"])
+        .find(|resource| resource["resourceType"] == "Location")
+        .ok_or_else(|| format!("a place: {answer}"))?;
+    assert_eq!("Synthetic clinic, Ward 3", place["name"]);
+    assert_eq!("1 Test Street", place["address"]["line"][0]);
+    assert_eq!("Test City", place["address"]["city"]);
+    assert_eq!("Test County", place["address"]["district"]);
+    assert_eq!("North wing", place["description"]);
+    assert_eq!(
+        json!({"system": "urn:ietf:rfc:3986", "value": "urn:oid:2.999.7"}),
+        place["managingOrganization"]["identifier"]
+    );
+    assert_eq!("MA", place["address"]["country"]);
+    Ok(())
+}
+
+#[test]
 fn the_vaccine_who_gave_it_and_the_dose_in_words_come_back() -> Result<(), Box<dyn Error>> {
     let read = read_back(json!({
         "manufacturer": {"display": "Synthetic Vaccines"},
@@ -368,5 +407,13 @@ fn the_vaccine_who_gave_it_and_the_dose_in_words_come_back() -> Result<(), Box<d
             .is_some_and(|date| date.starts_with("2027-06-30")),
         "{read}"
     );
+    Ok(())
+}
+
+#[test]
+fn a_reason_beside_a_dose_that_was_given_reads_as_no_refusal() -> Result<(), Box<dyn Error>> {
+    let read = read_back(json!({"statusReason": {"text": "A synthetic reason"}}))?;
+    assert_eq!("completed", read["status"], "{read}");
+    assert!(read.get("statusReason").is_none(), "{read}");
     Ok(())
 }

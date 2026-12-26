@@ -22,6 +22,7 @@ mod lane;
 mod refusals;
 mod round_trip;
 mod terminology;
+mod vaccination_facts;
 
 use axum::Router;
 use axum::body::Body;
