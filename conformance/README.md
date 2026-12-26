@@ -67,9 +67,9 @@ certification.
 
 | Badge | Count | Held upstream | Also counted | Edition | Pass list |
 |---|---|---|---|---|---|
-| Core 1.0.1 | 86 of 88 documents valid | 2 ([#2112](https://github.com/FerroHEALTH/FerroBRIDGE/issues/2112)) | - | MyHealth@EU, the CI build | [pass list](myhealth-eu-core/pass-list.txt) |
+| Core 1.0.1 | 89 of 93 documents valid | 3 ([#2112](https://github.com/FerroHEALTH/FerroBRIDGE/issues/2112)) | - | MyHealth@EU, the CI build | [pass list](myhealth-eu-core/pass-list.txt) |
 | Laboratory 9.2.0 | 1 of 1 documents valid | - | - | MyHealth@EU, the CI build | [pass list](myhealth-eu-laboratory/pass-list.txt) |
 | HDR 9.2.0 | 5 of 5 documents valid | - | - | MyHealth@EU, the CI build | [pass list](myhealth-eu-hdr/pass-list.txt) |
 | Imaging 9.1.1 | 0 of 1 documents valid | 1 ([#2566](https://github.com/FerroHEALTH/FerroBRIDGE/issues/2566)) | - | MyHealth@EU, the CI build | [pass list](myhealth-eu-imaging/pass-list.txt) |
-| MVC 10.1.0 | 117 of 122 codes that meet their binding | 5 ([#2112](https://github.com/FerroHEALTH/FerroBRIDGE/issues/2112)) | 4 extensible misses reviewed | MyHealth@EU, the CI build | [pass list](myhealth-eu-mvc/pass-list.txt) |
+| MVC 10.1.0 | 118 of 126 codes that meet their binding | 7 ([#2112](https://github.com/FerroHEALTH/FerroBRIDGE/issues/2112)) | 4 extensible misses reviewed | MyHealth@EU, the CI build | [pass list](myhealth-eu-mvc/pass-list.txt) |
 | EuVAC 10.0.0-preview | 1 of 1 documents valid | - | - | MyHealth@EU, the pinned preview package | [pass list](myhealth-eu-euvac/pass-list.txt) |
