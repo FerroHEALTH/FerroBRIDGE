@@ -54,6 +54,7 @@ mappings:
   # adverse reaction". The codes are the IPS value set absent-or-unknown-allergies and SNOMED CT
   # 716186003 "No known allergy" with every concept below it, which R4 allergyintolerance-code
   # takes by "is-a": drug, insect, environmental, food, animal and latex (release 2026-07-01).
+  # 160244002 "No known allergies" is the retired concept older records hold.
   - name: "substance"
     with:
       fhir: "$resource.code"
@@ -70,6 +71,7 @@ mappings:
         - "429625007"
         - "716220001"
         - "1003774007"
+        - "160244002"
         - "no-allergy-info"
         - "no-known-allergies"
         - "no-known-medication-allergies"

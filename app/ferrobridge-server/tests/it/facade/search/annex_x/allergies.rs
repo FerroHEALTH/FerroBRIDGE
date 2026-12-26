@@ -267,7 +267,7 @@ async fn every_note_of_a_reaction_is_kept_in_its_order() -> Result<(), Box<dyn E
 async fn a_code_that_says_there_is_none_is_refused_and_never_an_entry() -> Result<(), Box<dyn Error>>
 {
     // The IPS code system absent-unknown-uv-ips, and SNOMED CT 716186003 "No known allergy" with
-    // the concepts below it, 160245001, 787480003, 787481004 and 787482006.
+    // the concepts below it, the retired 160244002, 160245001, 787480003, 787481004 and 787482006.
     const ABSENT: &str = "http://hl7.org/fhir/uv/ips/CodeSystem/absent-unknown-uv-ips";
     const SNOMED: &str = "http://snomed.info/sct";
     let harness = annex_x().await?;
@@ -282,6 +282,7 @@ async fn a_code_that_says_there_is_none_is_refused_and_never_an_entry() -> Resul
                 "429625007",
                 "716220001",
                 "1003774007",
+                "160244002",
             ][..],
             &[
                 "no-allergy-info",
