@@ -26,7 +26,7 @@ use crate::support::{self, Tables};
 /// the codes the fixtures carry, read from those maps; the displays come
 /// from the target code systems.
 pub(crate) fn tables() -> Tables {
-    Tables::default()
+    result_statuses()
         .answer(
             "table-hl70004-to-v3-actcode",
             "O",
@@ -77,41 +77,6 @@ pub(crate) fn tables() -> Tables {
             "Female",
         )
         .answer(
-            "table-hl70085-to-observation-status",
-            "F",
-            "http://hl7.org/fhir/observation-status",
-            "final",
-            "Final",
-        )
-        .answer(
-            "table-hl70085-result-to-observation-status",
-            "F",
-            "http://hl7.org/fhir/observation-status",
-            "final",
-            "Final",
-        )
-        .answer(
-            "table-hl70085-result-to-observation-status",
-            "R",
-            "http://hl7.org/fhir/observation-status",
-            "preliminary",
-            "Preliminary",
-        )
-        .answer(
-            "table-hl70085-result-to-observation-status",
-            "I",
-            "http://hl7.org/fhir/observation-status",
-            "registered",
-            "Registered",
-        )
-        .answer(
-            "table-hl70085-result-to-observation-status",
-            "S",
-            "http://hl7.org/fhir/observation-status",
-            "preliminary",
-            "Preliminary",
-        )
-        .answer(
             "table-hl70078-to-v3-observationinterpretation",
             "N",
             "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
@@ -132,6 +97,29 @@ pub(crate) fn tables() -> Tables {
             "MR",
             "Medical record number",
         )
+}
+
+/// The answers for the status of a result (OBX-11): the row of `F` in the guide's
+/// map, and of each status the fixtures carry in the shipped one.
+fn result_statuses() -> Tables {
+    let shipped = "table-hl70085-result-to-observation-status";
+    [
+        ("table-hl70085-to-observation-status", "F", "final", "Final"),
+        (shipped, "F", "final", "Final"),
+        (shipped, "I", "registered", "Registered"),
+        (shipped, "R", "preliminary", "Preliminary"),
+        (shipped, "S", "preliminary", "Preliminary"),
+    ]
+    .into_iter()
+    .fold(Tables::default(), |tables, (map, code, status, display)| {
+        tables.answer(
+            map,
+            code,
+            "http://hl7.org/fhir/observation-status",
+            status,
+            display,
+        )
+    })
 }
 
 /// The Bundle as indented JSON, each number in the text it was written in.
