@@ -15,6 +15,15 @@ use openehr_mapping_core::composition::RmPosition;
 use openehr_mapping_core::index::paths::FlatId;
 
 use crate::engine::outcome::Location;
+use crate::engine::shared::At;
+use crate::engine::shared::Joined;
+use crate::engine::shared::Place;
+use crate::engine::shared::Shared;
+use crate::engine::shared::Split;
+use crate::engine::shared::Step;
+use crate::engine::shared::Stored;
+use crate::engine::shared::alone;
+use crate::engine::shared::given;
 use crate::tree::Occurrence;
 
 /// One FHIR element that a written value of the composition came from.
@@ -39,9 +48,6 @@ impl Arrival {
         &self.location
     }
 }
-
-/// A mapping, by its name, and the occurrence of its input it runs for.
-type Step = (String, Vec<usize>);
 
 /// Which mapping writes a value, and for which occurrence of its input.
 #[derive(Debug, Clone, Default)]
@@ -127,8 +133,14 @@ pub(super) struct Arrivals {
     whole: Vec<usize>,
     /// The elements whose value another one took the place of.
     displaced: Vec<usize>,
+    /// Each of those, with an element that took its place.
+    overtaken: Vec<(usize, usize)>,
     /// The mappings that enclose what runs now, outermost first.
     steps: Vec<Step>,
+    /// The places several entries of a list were written into.
+    shared: Vec<Shared>,
+    /// The values that were made of several entries of a list.
+    joined: Vec<Joined>,
 }
 
 impl Arrivals {
@@ -142,6 +154,126 @@ impl Arrivals {
     /// Says that the mapping entered last ran.
     pub(super) fn leave(&mut self) {
         self.steps.pop();
+    }
+
+    /// Says that the mapping `name` writes each of `entries`, an occurrence of
+    /// its input with where it stands in FHIR, into the one `place`.
+    pub(super) fn share(&mut self, name: &str, entries: Vec<(Occurrence, At)>, place: Place) {
+        let (occurrences, paths): (Vec<Occurrence>, Vec<At>) = entries.into_iter().unzip();
+        self.shared.push(Shared {
+            outer: self.steps.clone(),
+            entries: occurrences
+                .iter()
+                .map(|occurrence| (String::from(name), occurrence.indices().to_vec()))
+                .collect(),
+            paths,
+            place,
+        });
+    }
+
+    /// Says that one value at `place` is made of the entries at `paths`.
+    pub(super) fn join(&mut self, paths: Vec<At>, place: Place) {
+        self.joined.push(Joined { paths, place });
+    }
+
+    /// Returns the entries of `shared` that gave the elements `from`.
+    fn entries(&self, shared: &Shared, from: &[usize]) -> BTreeSet<usize> {
+        from.iter()
+            .filter_map(|&read| self.read.get(read))
+            .filter_map(|(writer, _)| shared.entry_of(&writer.steps))
+            .collect()
+    }
+
+    /// Whether an entry of a list whose entries share a place gave one of the
+    /// elements `from`.
+    pub(super) fn is_shared(&self, from: &[usize]) -> bool {
+        self.shared
+            .iter()
+            .any(|shared| !self.entries(shared, from).is_empty())
+    }
+
+    /// Returns which of `written` have to go so that no place several entries
+    /// share leaves a value of one beside a value of another, wherever the two
+    /// stand. The elements of those are displaced ([`Self::held`]). `same` says
+    /// whether two of `written`, by their index, hold one value at one node.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`Split`] where a value made of several entries stands beside
+    /// one that is not of them all, since neither says which entry it is of, and
+    /// where an instance of a repeating node of one entry stands beside a value
+    /// of another, since the instance does not say so either.
+    pub(super) fn settle(
+        &mut self,
+        written: &[Stored<'_>],
+        same: &dyn Fn(usize, usize) -> bool,
+    ) -> Result<BTreeSet<usize>, Split> {
+        let mut gone = BTreeSet::new();
+        let mut overtaken = Vec::new();
+        for shared in self.shared.iter().rev() {
+            let entries = |index: usize| {
+                written
+                    .get(index)
+                    .filter(|_| !gone.contains(&index))
+                    .map_or_default(|value| self.entries(shared, value.from))
+            };
+            let given = given(written, &entries, same);
+            let (at, held): (Vec<usize>, Vec<BTreeSet<usize>>) = given.loose.into_iter().unzip();
+            if shared.splits(&self.joined, &held, &given.instances) {
+                return Err(shared.split());
+            }
+            let Some(stays) = alone(&held) else {
+                continue;
+            };
+            let kept = at.iter().filter_map(|&index| written.get(index));
+            let kept = kept
+                .flat_map(|value| value.from)
+                .copied()
+                .find(|&read| self.entries(shared, &[read]).contains(&stays));
+            for (index, entries) in at.into_iter().zip(held) {
+                if !entries.contains(&stays) {
+                    gone.insert(index);
+                    let lost = written.get(index).map_or_default(|value| value.from);
+                    overtaken.extend(lost.iter().copied().zip(kept.into_iter().cycle()));
+                }
+            }
+        }
+        let lost = gone.iter().filter_map(|&index| written.get(index));
+        self.displaced
+            .extend(lost.flat_map(|value| value.from.iter().copied()));
+        self.overtaken.append(&mut overtaken);
+        Ok(gone)
+    }
+
+    /// Returns the [`Split`] of a place where a value inside one entry of a list
+    /// gave way to a value of another entry, so that the first is lost in part
+    /// or as a whole.
+    ///
+    /// A list of single values, such as the given names of one name, is no such
+    /// entry.
+    pub(super) fn lost_entry(&self) -> Option<Split> {
+        let lost = |shared: &&Shared| {
+            let entry = |at: usize| {
+                let (writer, _) = self.read.get(at)?;
+                shared.entry_around(&writer.steps)
+            };
+            self.overtaken.iter().any(|&(old, new)| {
+                entry(old)
+                    .zip(entry(new))
+                    .is_some_and(|(old, new)| old != new)
+            })
+        };
+        self.shared.iter().find(lost).map(Shared::split)
+    }
+
+    /// Returns the paths of the elements `of`, each once, as one text.
+    pub(super) fn paths(&self, of: &[usize]) -> String {
+        let paths: BTreeSet<&str> = of
+            .iter()
+            .filter_map(|&at| self.read.get(at))
+            .filter_map(|(_, arrival)| arrival.location.fhir())
+            .collect();
+        paths.into_iter().collect::<Vec<_>>().join(" and ")
     }
 
     /// Says that what is stored next comes from the element at `location`,
@@ -226,6 +358,9 @@ impl Arrivals {
             });
             self.now.contains(&held) || !(replaced || again)
         });
+        if let Some(&new) = self.now.first() {
+            self.overtaken.extend(gone.iter().map(|&old| (old, new)));
+        }
         self.displaced.extend(gone);
         stays
     }
@@ -263,8 +398,13 @@ impl Arrivals {
 
 #[cfg(test)]
 mod tests {
+    use openehr_mapping_core::composition::FlatIndex;
+    use openehr_mapping_core::composition::RmPosition;
+
     use super::Arrivals;
+    use super::Stored;
     use crate::engine::outcome::Location;
+    use crate::engine::shared::Place;
     use crate::tree::Occurrence;
 
     /// The paths of what `arrivals` holds once `written` was stored.
@@ -379,6 +519,143 @@ mod tests {
         };
         assert_eq!(paths(&held), ["Observation.referenceRange[1].high"]);
         assert_eq!(paths(&lost), ["Observation.referenceRange[0].low"]);
+    }
+
+    /// A value at `positions` that the elements `from` gave.
+    fn at_place<'run>(positions: &'run [RmPosition], from: &'run [usize]) -> Stored<'run> {
+        Stored {
+            positions,
+            axes: Vec::new(),
+            from,
+        }
+    }
+
+    /// Writes two entries of one list, each a time and a value in an instance of
+    /// a repeating node, and settles them. `times` says where the time of each
+    /// stands that is stored, `None` for one that is not.
+    fn with_instances(times: [Option<&[RmPosition]>; 2]) -> Result<usize, super::Split> {
+        let entry = |index: usize| Occurrence::new(vec![index]);
+        let mut arrivals = Arrivals::default();
+        let at = |index: usize| (None, format!("DiagnosticReport.result[{index}]"));
+        arrivals.share(
+            "entries",
+            vec![(entry(0), at(0)), (entry(1), at(1))],
+            Place::default(),
+        );
+        let mut from = Vec::new();
+        for index in [0, 1] {
+            arrivals.enter("entries", &entry(index));
+            for member in ["time", "value"] {
+                let path = format!("DiagnosticReport.result[{index}].{member}");
+                arrivals.begin(
+                    member,
+                    (&entry(index), &[]),
+                    None,
+                    Location::default().with_fhir(path),
+                );
+                from.push(arrivals.now());
+                arrivals.end();
+            }
+            arrivals.leave();
+        }
+        let (first, second) = ([RmPosition::first()], [second_instance()]);
+        let mut written = vec![at_place(&first, &from[1]), at_place(&second, &from[3])];
+        for (time, from) in times.iter().zip([&from[0], &from[2]]) {
+            written.extend(time.map(|positions| at_place(positions, from)));
+        }
+        arrivals
+            .settle(&written, &|_, _| false)
+            .map(|gone| gone.len())
+    }
+
+    /// The second instance of a repeating node.
+    fn second_instance() -> RmPosition {
+        RmPosition::try_from(FlatIndex::new(1)).expect("a second instance is a position")
+    }
+
+    #[test]
+    fn an_instance_of_one_entry_beside_a_value_of_another_is_refused() {
+        let place: &[RmPosition] = &[];
+        for times in [[None, Some(place)], [Some(place), None]] {
+            let split = with_instances(times).expect_err("a time stands beside another's value");
+            assert_eq!(
+                split.elements,
+                "DiagnosticReport.result[0] and DiagnosticReport.result[1]"
+            );
+        }
+    }
+
+    #[test]
+    fn several_resources_keep_their_own_instances() {
+        // The panels of a report: each is an event with its own time.
+        let (first, second) = ([RmPosition::first()], [second_instance()]);
+        assert_eq!(with_instances([Some(&first), Some(&second)]), Ok(0));
+        assert_eq!(with_instances([None, None]), Ok(0));
+    }
+
+    #[test]
+    fn a_time_in_the_instance_of_another_entry_is_refused() {
+        // Two studies that write into one event: it is of neither alone.
+        let first = [RmPosition::first()];
+        assert!(with_instances([None, Some(&first)]).is_err());
+    }
+
+    /// Writes `values`, each the entry of the list that gives it, by a mapping
+    /// of its own into one place, and returns the paths that stay and those
+    /// that are displaced.
+    fn settled(values: &[(usize, &str)]) -> (Vec<String>, Vec<String>) {
+        let entry = |index: usize| Occurrence::new(vec![index]);
+        let mut arrivals = Arrivals::default();
+        let at = |index: usize| (None, format!("MedicationStatement.dosage[{index}]"));
+        arrivals.share(
+            "dosage",
+            vec![(entry(0), at(0)), (entry(1), at(1))],
+            Place::default(),
+        );
+        let mut written = Vec::new();
+        for &(index, member) in values {
+            arrivals.enter("dosage", &entry(index));
+            let path = format!("MedicationStatement.dosage[{index}].{member}");
+            arrivals.begin(
+                member,
+                (&entry(index), &[]),
+                None,
+                Location::default().with_fhir(path),
+            );
+            written.push(arrivals.now());
+            arrivals.end();
+            arrivals.leave();
+        }
+        let stored: Vec<Stored<'_>> = written.iter().map(|from| at_place(&[], from)).collect();
+        let gone = arrivals
+            .settle(&stored, &|_, _| false)
+            .expect("no value is of both");
+        let stays = written
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !gone.contains(index))
+            .flat_map(|(_, from)| from.iter().copied());
+        let (held, lost) = arrivals.held(stays);
+        let paths = |of: &[super::Arrival]| -> Vec<String> {
+            of.iter()
+                .filter_map(|one| one.location().fhir().map(String::from))
+                .collect()
+        };
+        (paths(&held), paths(&lost))
+    }
+
+    #[test]
+    fn a_route_of_the_first_dosage_goes_when_the_second_has_none() {
+        let (held, lost) = settled(&[(0, "route"), (1, "text")]);
+        assert_eq!(held, ["MedicationStatement.dosage[1].text"]);
+        assert_eq!(lost, ["MedicationStatement.dosage[0].route"]);
+    }
+
+    #[test]
+    fn a_dosage_that_gives_every_value_of_a_place_keeps_them() {
+        let (held, lost) = settled(&[(0, "route"), (0, "text")]);
+        assert_eq!(held.len(), 2, "{held:?}");
+        assert!(lost.is_empty(), "{lost:?}");
     }
 
     #[test]

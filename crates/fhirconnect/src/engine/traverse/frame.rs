@@ -10,8 +10,13 @@ use crate::engine::arrival::{Entered, Reached};
 use crate::engine::lens::Fallback;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Warning;
+use crate::engine::shared::At;
+use crate::engine::shared::Place;
+use crate::engine::shared::Split;
+use crate::engine::shared::Stored;
 use crate::engine::traverse::error::EngineError;
 use crate::model::ast::keyword::Direction;
+use crate::resolve::compile::openehr::occurrences;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::target::FhirTarget;
 use crate::resolve::program::target::OpenehrTarget;
@@ -47,12 +52,113 @@ impl<T: Table + ?Sized> Run<'_, T> {
     ) {
         let location = self.locate_targets(fhir, occurrence, None);
         let level = fhir.map_or(self.references.len(), FhirTarget::level);
-        let reference = level
-            .checked_sub(1)
-            .and_then(|outer| self.references.get(outer))
-            .cloned();
+        let reference = self.reached_by(level);
         self.arrivals
             .begin(writer, (occurrence, elements), reference, location);
+    }
+
+    /// Returns the element of `mapping` at `occurrence`: the reference its
+    /// resource was reached through, and its path.
+    fn at(&self, mapping: &Mapping, occurrence: &Occurrence) -> At {
+        let location = self.locate_targets(mapping.fhir(), occurrence, None);
+        let level = mapping
+            .fhir()
+            .map_or(self.references.len(), FhirTarget::level);
+        (
+            self.reached_by(level),
+            location.fhir().map_or_default(String::from),
+        )
+    }
+
+    /// Says that `mapping` writes each of `inputs`, entries of one list, into
+    /// the one place `bindings` name.
+    pub(super) fn shares(
+        &mut self,
+        mapping: &Mapping,
+        inputs: &[Occurrence],
+        bindings: &[Binding],
+    ) {
+        let Some(binding) = bindings.first() else {
+            return;
+        };
+        let entries = inputs
+            .iter()
+            .map(|input| (input.clone(), self.at(mapping, input)))
+            .collect();
+        self.arrivals
+            .share(mapping.name(), entries, place(mapping, binding));
+    }
+
+    /// Says that `mapping` makes one value of `inputs` at `binding`.
+    pub(super) fn joins(&mut self, mapping: &Mapping, inputs: &[Occurrence], binding: &Binding) {
+        let paths = inputs.iter().map(|input| self.at(mapping, input)).collect();
+        self.arrivals.join(paths, place(mapping, binding));
+    }
+
+    /// Takes out each value of one entry of a list that would stand beside a
+    /// value of another, wherever the two stand.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::SeveralInOne`] when a value of one entry stands
+    /// beside a value made of several, or beside a repeating node of another.
+    pub(super) fn settle(&mut self) -> Result<(), EngineError> {
+        let mut stored = Vec::with_capacity(self.written.len());
+        for written in &self.written {
+            let axes = if self.arrivals.is_shared(&written.from) {
+                self.index
+                    .node_by_flat_id(&written.flat_id)
+                    .and_then(|node| occurrences(self.index, node))
+                    .map_err(|source| EngineError::Build {
+                        source: Box::new(source),
+                    })?
+            } else {
+                Vec::new()
+            };
+            stored.push(Stored {
+                positions: &written.positions,
+                axes,
+                from: &written.from,
+            });
+        }
+        let same = |one: usize, other: usize| {
+            self.written
+                .get(one)
+                .zip(self.written.get(other))
+                .is_some_and(|(one, other)| {
+                    one.flat_id == other.flat_id && one.value == other.value
+                })
+        };
+        let gone = self.arrivals.settle(&stored, &same).map_err(several)?;
+        let mut index = 0_usize;
+        self.written.retain(|_| {
+            let stays = !gone.contains(&index);
+            index = index.saturating_add(1);
+            stays
+        });
+        Ok(())
+    }
+
+    /// Refuses a run in which one entry of a list lost a value to another.
+    ///
+    /// A party has no outcome that names what it lost, so its run refuses.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::SeveralInOne`] naming the entries.
+    pub(super) fn whole_entries(&self) -> Result<(), EngineError> {
+        self.arrivals
+            .lost_entry()
+            .map_or(Ok(()), |split| Err(several(split)))
+    }
+
+    /// Returns the reference the resource of `level` was reached through,
+    /// `None` for the run's own.
+    fn reached_by(&self, level: usize) -> Option<String> {
+        level
+            .checked_sub(1)
+            .and_then(|outer| self.references.get(outer))
+            .cloned()
     }
 
     /// Returns where in `built` each resource stands that the run reached
@@ -282,6 +388,25 @@ impl<T: Table + ?Sized> Run<'_, T> {
             Direction::OpenehrToFhir => self.counters = frame.counters,
         }
         core::mem::replace(&mut self.fhir, frame.document)
+    }
+}
+
+/// Returns the refusal of the entries `split` names.
+fn several(split: Split) -> EngineError {
+    EngineError::SeveralInOne {
+        mapping: split.mapping,
+        elements: split.elements,
+        node: split.node,
+    }
+}
+
+/// Returns the place `mapping` writes into under `binding`.
+fn place(mapping: &Mapping, binding: &Binding) -> Place {
+    Place {
+        node: mapping
+            .openehr()
+            .map(|target| String::from(target.node().aql_path().as_str())),
+        positions: binding.openehr.clone(),
     }
 }
 

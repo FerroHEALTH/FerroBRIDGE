@@ -21,6 +21,7 @@ use fhirconnect::engine::library::Library;
 use fhirconnect::engine::traverse::functions::MappingFunctions as _;
 use fhirconnect::model::ast::keyword::DataType;
 use fhirconnect::model::semantic::MappingCodeRegistry as _;
+use fhirconnect::operations::programs::ProgramSet;
 use fhirconnect::resolve::program::mapping::Derived;
 use fhirconnect::resolve::program::mapping::Mapping;
 use fhirconnect::resolve::program::mapping::Method;
@@ -144,25 +145,32 @@ fn narrows(context: &str, mappings: &[Mapping], bound: &Bound, found: &mut BTree
     }
 }
 
-#[tokio::test]
-async fn no_new_list_of_a_shipped_set_ends_in_one_value() -> Result<(), Box<dyn Error>> {
+/// Loads every shipped set but `apart`, each program with its template.
+///
+/// `annex-x` and `laboratory` both map the laboratory profiles of HL7 Europe,
+/// so a server runs one of the two.
+pub(crate) async fn shipped_but(apart: &str) -> Result<ProgramSet, Box<dyn Error>> {
+    let sets: Vec<Shipped> = Shipped::all().filter(|set| set.name() != apart).collect();
     let templates = tempfile::tempdir()?;
     std::fs::write(
         templates.path().join("diagnose.opt"),
         ferrobridge_testkit::fixtures::DIAGNOSE_OPT,
     )?;
     let own = Tree::read(ferrobridge_server::walk::mapping_files(Path::new(SITE))?)?;
+    Ok(mappings::load_selection(Selection {
+        own: Some((Path::new(SITE), &own)),
+        shipped: &sets,
+        templates: Some(templates.path()),
+        cdr: None,
+    })
+    .await?)
+}
+
+#[tokio::test]
+async fn no_new_list_of_a_shipped_set_ends_in_one_value() -> Result<(), Box<dyn Error>> {
     let mut found = BTreeSet::new();
-    // Both sets map the laboratory profiles of HL7 Europe, so a server runs one of the two.
     for apart in ["annex-x", "laboratory"] {
-        let sets: Vec<Shipped> = Shipped::all().filter(|set| set.name() != apart).collect();
-        let programs = mappings::load_selection(Selection {
-            own: Some((Path::new(SITE), &own)),
-            shipped: &sets,
-            templates: Some(templates.path()),
-            cdr: None,
-        })
-        .await?;
+        let programs = shipped_but(apart).await?;
         for program in programs.programs() {
             let root = program.inbound_root();
             let bound = Bound {

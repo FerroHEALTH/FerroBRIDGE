@@ -251,7 +251,7 @@ fn enters<'a>(mappings: &'a [Mapping], found: &mut Vec<&'a str>) {
 }
 
 /// Whether `outer` is `path` or an element above it.
-fn covers(outer: &str, path: &str) -> bool {
+pub(super) fn covers(outer: &str, path: &str) -> bool {
     path.strip_prefix(outer)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
 }
