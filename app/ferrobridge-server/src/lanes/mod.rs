@@ -422,6 +422,16 @@ async fn build_facade(
         ),
         (None, _) => None,
     };
+    if app.terminology().is_none()
+        && programs
+            .loaded()
+            .iter()
+            .any(|loaded| fhirconnect::engine::library::request::reads_standing(loaded.program()))
+    {
+        tracing::warn!(
+            "no [terminology] server is configured, so nobody says what the state of an order is in FHIR: an order that a later step names goes out with the status `unknown`"
+        );
+    }
     let built = facade::Facade::new(programs, Arc::new(store), client, lane.settings.clone())
         .with_translator(
             Translator::new(app.terminology().cloned())

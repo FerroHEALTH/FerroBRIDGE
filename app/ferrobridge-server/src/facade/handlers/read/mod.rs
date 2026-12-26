@@ -35,6 +35,7 @@ use crate::facade::handlers::render;
 use crate::facade::handlers::write;
 use crate::facade::handlers::{readable, supported};
 use crate::facade::ingest::Refused;
+use crate::facade::ingest::refusal::about_another;
 use crate::facade::orders;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
@@ -595,14 +596,15 @@ pub(crate) fn program_of(facade: &Facade, binding: &CompositionBinding) -> Resul
 /// is answered.
 ///
 /// A version that no longer holds the entry holds no such resource, so it is
-/// `404` (no specification governs the entry identity: our own design).
+/// `404`, and so is an entry about somebody else than the patient (no
+/// specification governs the entry identity: our own design).
 fn entry_named(
     program: &Loaded,
     composition: &CanonicalComposition,
     binding: &CompositionBinding,
     id: &FhirResourceId,
 ) -> Result<Entry, Refusal> {
-    engine::entry::entry_named(
+    let entry = engine::entry::entry_named(
         program.program(),
         program.index(),
         composition,
@@ -618,7 +620,12 @@ fn entry_named(
                 id.as_str()
             )),
         )
-    })
+    })?;
+    if !entry.is_about_patient() {
+        let named = format!("{}/{}", binding.resource_type, id.as_str());
+        return Err(about_another(&named).into());
+    }
+    Ok(entry)
 }
 
 /// Reads the revision history of the composition container `container`.

@@ -47,6 +47,7 @@ use super::linked::with_committed;
 use super::order::just_written;
 use super::pairing::same_content;
 use super::reconcile::one_composition;
+use super::refusal::about_another;
 use super::refusal::cdr_refusal;
 use super::refusal::ehr_refusal;
 use super::refusal::engine_refusal;
@@ -113,16 +114,7 @@ impl Ingest<'_> {
             .map_err(|error| store_refusal(&error))?;
         let known = if let Some(known) = exact {
             if source.version_id().is_some() {
-                let built = self
-                    .run_linking(
-                        program,
-                        inbound,
-                        provenance,
-                        (Some(&Linker::default()), &just_written()),
-                    )
-                    .await
-                    .map_err(|error| engine_refusal(&error))?
-                    .composition;
+                let built = self.probed(program, inbound, provenance).await?.composition;
                 let standing = self.standing(&known).await?;
                 let written = match self
                     .standing_entry(program, inbound, &standing, &built)
@@ -163,15 +155,7 @@ impl Ingest<'_> {
             composition: built,
             instant,
             ..
-        } = self
-            .run_linking(
-                program,
-                inbound,
-                provenance,
-                (Some(&Linker::default()), &just_written()),
-            )
-            .await
-            .map_err(|error| engine_refusal(&error))?;
+        } = self.probed(program, inbound, provenance).await?;
         let standing = self.standing(&known).await?;
         let Some((whole, entry)) = self
             .standing_entry(program, inbound, &standing, &built)
@@ -183,15 +167,7 @@ impl Ingest<'_> {
             (built, instant)
         } else {
             let rooted = rooted_at(program, &entry)?;
-            let engined = self
-                .run_linking(
-                    &rooted,
-                    inbound,
-                    provenance,
-                    (Some(&Linker::default()), &just_written()),
-                )
-                .await
-                .map_err(|error| engine_refusal(&error))?;
+            let engined = self.probed(&rooted, inbound, provenance).await?;
             (engined.composition, engined.instant)
         };
         let sent = strict_read(&built)?;
@@ -204,6 +180,25 @@ impl Ingest<'_> {
             ));
         }
         Ok(Recognised::Revised(known))
+    }
+
+    /// Runs `program` over `inbound` to compare what it builds with what the
+    /// record holds: nothing is committed, so a link reads as the probe URI and
+    /// no step names the order.
+    async fn probed(
+        &self,
+        program: &Loaded,
+        inbound: &Inbound,
+        provenance: &Provenance,
+    ) -> Result<Engined, Refused> {
+        self.run_linking(
+            program,
+            inbound,
+            provenance,
+            (Some(&Linker::default()), &just_written()),
+        )
+        .await
+        .map_err(|error| engine_refusal(&error))
     }
 
     /// Returns the standing composition, canonical, with the entry the
@@ -540,7 +535,8 @@ impl Ingest<'_> {
 ///
 /// The standing `uid` names the version the update follows, so the spliced
 /// composition leaves it out, as a built one carries none (no specification
-/// governs this: our own design).
+/// governs this: our own design). An entry about somebody else than the
+/// patient is no resource of the patient, so no update replaces it.
 pub(super) fn splice(
     program: &Loaded,
     built: &CanonicalComposition,
@@ -562,6 +558,9 @@ pub(super) fn splice(
             )),
         )
     })?;
+    if !target.is_about_patient() {
+        return Err(about_another("the resource to update"));
+    }
     if engine::entry::entries_of(program.program(), program.index(), &standing)?.len() <= 1 {
         return Ok(built.clone());
     }

@@ -290,6 +290,10 @@ enum Reach {
 
 /// Returns whether `path` from `root` names `node`, which is `alone` when
 /// `root` holds no other of its kind.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the path is the record's own, in the terms of the data; one that names no node of it is unclear, never another order"
+)]
 fn reaches(root: &Value, path: Option<&str>, node: &Value, alone: bool) -> Reach {
     // NOTE: our own design; a link that names no node of this version, as one to an earlier version
     // may, can only mean the one there is.

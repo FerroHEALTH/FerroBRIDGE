@@ -16,12 +16,16 @@ use axum::body::Body;
 use ferrobridge_server::cdr::ids::EhrId;
 use ferrobridge_server::facade::Facade;
 use ferrobridge_testkit::containers;
+use ferrobridge_testkit::stubs::terminology;
+use fhirconnect::engine::library::request::INSTRUCTION_STATES;
+use fhirconnect::engine::library::request::STATES_TO_REQUEST_STATUS;
 use http::Request;
 use http::StatusCode;
 use http::header;
 use serde_json::Value;
 use serde_json::json;
 use wiremock::Mock;
+use wiremock::MockServer;
 use wiremock::ResponseTemplate;
 use wiremock::matchers;
 
@@ -45,10 +49,65 @@ use super::entry_row;
 use super::group_named;
 use super::written::about;
 use super::written::shipped_facade;
+use crate::support::translator;
 
 /// Whether `request` asks for the steps of an order.
 fn asks_for_steps(request: &wiremock::Request) -> bool {
     String::from_utf8_lossy(&request.body).contains("CONTAINS ACTION a")
+}
+
+/// Starts a terminology server that holds the map from the instruction states
+/// to a request's status, as FerroTERM serves it.
+async fn states() -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/r4/ConceptMap/$translate"))
+        .and(|request: &wiremock::Request| {
+            let asked = String::from_utf8_lossy(&request.body);
+            asked.contains(STATES_TO_REQUEST_STATUS) && asked.contains(INSTRUCTION_STATES)
+        })
+        .respond_with(|request: &wiremock::Request| {
+            let asked = String::from_utf8_lossy(&request.body);
+            let found = [
+                ("245", "equivalent", "active"),
+                ("530", "wider", "on-hold"),
+                ("532", "equivalent", "completed"),
+                ("531", "wider", "revoked"),
+            ]
+            .into_iter()
+            .find(|(state, _, _)| asked.contains(&format!("\"{state}\"")));
+            found.map_or_else(
+                || terminology::translate_no_match("the map has no such state"),
+                |(_, equivalence, status)| {
+                    terminology::translate(
+                        equivalence,
+                        "http://hl7.org/fhir/request-status",
+                        status,
+                        status,
+                    )
+                },
+            )
+        })
+        .mount(&server)
+        .await;
+    server
+}
+
+/// Returns `facade` asking the terminology server `server`.
+fn asking(facade: Arc<Facade>, server: &MockServer) -> Result<Arc<Facade>, Box<dyn Error>> {
+    let facade = Arc::into_inner(facade).ok_or("the facade has one holder")?;
+    Ok(Arc::new(facade.with_translator(translator(server)?)))
+}
+
+/// Returns [`planned`] over a server that holds the map ([`states`]).
+async fn told(
+    changed: impl FnOnce(&mut Value),
+    steps: ResponseTemplate,
+) -> Result<(Harness, MockServer), Box<dyn Error>> {
+    let server = states().await;
+    let harness = planned(changed, steps).await?;
+    let facade = asking(harness.facade, &server)?;
+    Ok((Harness { facade, ..harness }, server))
 }
 
 /// Returns the harness over a CDR that holds the group's care plan, as
@@ -141,7 +200,7 @@ async fn a_plan_has_the_status_its_latest_step_gives_it() -> Result<(), Box<dyn 
         (vec![step("531", evening), step("245", morning)], "revoked"),
         (vec![step("530", evening)], "on-hold"),
     ] {
-        let harness = planned(|_| {}, found(&rows)).await?;
+        let (harness, _server) = told(|_| {}, found(&rows)).await?;
         for plan in answered(&harness).await? {
             assert_eq!(expected, plan["status"], "{rows:?}: {plan}");
             assert_eq!("plan", plan["intent"], "{plan}");
@@ -173,6 +232,48 @@ async fn a_plan_nobody_can_say_of_is_unknown() -> Result<(), Box<dyn Error>> {
     .await?;
     for plan in answered(&harness).await? {
         assert_eq!("unknown", plan["status"], "{plan}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_state_nobody_translates_leaves_the_status_unknown_and_refuses_its_update()
+-> Result<(), Box<dyn Error>> {
+    let harness = planned(|_| {}, found(&[step("532", "2026-12-01T21:00:00Z")])).await?;
+    let [mut plan, read] = answered(&harness).await?;
+    assert_eq!("unknown", plan["status"], "{plan}");
+    assert_eq!("unknown", read["status"], "{read}");
+    let id = plan["id"].as_str().ok_or("an id")?.to_owned();
+    plan["status"] = json!("completed");
+    let (status, body) = call(harness.app(), update(&id, &plan)?).await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    assert!(body.to_string().contains("CarePlan.status"), "{body}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_terminology_server_that_does_not_answer_is_no_unknown_status()
+-> Result<(), Box<dyn Error>> {
+    let server = MockServer::start().await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/r4/ConceptMap/$translate"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&server)
+        .await;
+    let harness = planned(|_| {}, found(&[step("532", "2026-12-01T21:00:00Z")])).await?;
+    let [plan, _] = answered(&harness).await?;
+    let id = plan["id"].as_str().ok_or("an id")?;
+    let harness = Harness {
+        facade: asking(harness.facade, &server)?,
+        ..harness
+    };
+    for path in [
+        format!("CarePlan?patient={SUBJECT}"),
+        format!("CarePlan/{id}"),
+    ] {
+        let (status, body) = get(&harness, &path).await?;
+        assert_eq!(StatusCode::BAD_GATEWAY, status, "{path}: {body}");
+        assert_eq!("transient", body["issue"][0]["code"], "{path}: {body}");
     }
     Ok(())
 }
@@ -228,7 +329,7 @@ fn update_in_bundle(id: &str, plan: &Value) -> Result<Request<Body>, Box<dyn Err
 #[tokio::test]
 async fn a_plan_that_ended_is_not_opened_again_by_an_update() -> Result<(), Box<dyn Error>> {
     let ended = [step("532", "2026-12-01T21:00:00Z")];
-    let harness = planned(|_| {}, found(&ended)).await?;
+    let (harness, _server) = told(|_| {}, found(&ended)).await?;
     let [mut plan, _] = answered(&harness).await?;
     let id = plan["id"].as_str().ok_or("an id")?.to_owned();
     plan["status"] = json!("active");
@@ -341,6 +442,8 @@ async fn a_step_in_a_real_cdr_ends_the_plan_it_names() -> Result<(), Box<dyn Err
     }
     let cdr = containers::cdr().await?;
     let (_pix, facade) = shipped_facade(&cdr).await?;
+    let server = states().await;
+    let facade = asking(facade, &server)?;
     let plan = created(&facade, &group_named("EHDSCarePlan")?, "SYN-PLAN").await?;
     assert_eq!("active", plan["status"], "{plan}");
     let id = plan["id"].as_str().ok_or("an id")?;

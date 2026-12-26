@@ -104,7 +104,9 @@ impl Accuracy {
 /// declaration under [`Accuracy::Estimate`], costs one count query that reads
 /// no composition. Any other declaration reads its rows and counts the
 /// resources each entry [`matched`] answers once, and every declaration of
-/// the search shares one budget of `max_total_rows` rows.
+/// the search shares one budget of `max_total_rows` rows. An AQL count tells no
+/// `PARTY_SELF` with an `external_ref` from a `PARTY_IDENTIFIED` that has
+/// nothing else, so a declaration with such an entry is counted by its rows.
 pub(super) async fn count_all(
     facade: &Facade,
     client: &CdrClient,
@@ -117,9 +119,15 @@ pub(super) async fn count_all(
         let Some(conditions) = plan.conditions.as_ref() else {
             continue;
         };
-        let counted = if accuracy == Accuracy::Estimate || counts_exactly(plan, conditions) {
+        let by_query = if accuracy == Accuracy::Estimate || counts_exactly(plan, conditions) {
             let entry = plan.declared.placement().map(|placement| &placement.entry);
-            count_query(client, conditions, entry).await?
+            let counted = count_query(client, conditions, entry).await?;
+            (accuracy == Accuracy::Estimate || counted.referenced == 0).then_some(counted.total)
+        } else {
+            None
+        };
+        let counted = if let Some(counted) = by_query {
+            counted
         } else {
             let Some(entries) =
                 count_entries(facade, client, plan, conditions, &mut budget).await?
@@ -155,22 +163,39 @@ fn counts_exactly(plan: &Plan<'_>, conditions: &Conditions) -> bool {
             .is_some_and(|placement| placement.top_level)
 }
 
-/// Runs the count query of one declaration and returns its number.
+/// What one count query answers.
+struct Counted {
+    /// The entries about the patient, each `referenced` one taken for theirs.
+    total: u64,
+    /// Those among them whose subject has an `external_ref`.
+    referenced: u64,
+}
+
+/// Runs the count query of one declaration and returns its numbers.
 async fn count_query(
     client: &CdrClient,
     conditions: &Conditions,
     entry: Option<&Node>,
-) -> Result<u64, Refusal> {
+) -> Result<Counted, Refusal> {
     let rows = rows_of(
         client,
         &aql::count_request(conditions, entry),
         status::of_query_refusal,
     )
     .await?;
-    rows.first()
-        .and_then(|row| row.first())
-        .and_then(serde_json::Value::as_u64)
-        .ok_or_else(|| malformed_answer("the CDR answered the count query with no readable count"))
+    let number = |column: usize| {
+        rows.first()
+            .and_then(|row| row.get(column))
+            .and_then(serde_json::Value::as_u64)
+            .ok_or_else(|| {
+                malformed_answer("the CDR answered the count query with no readable count")
+            })
+    };
+    let by_subject = conditions.node_count() == 0 && entry.is_some_and(aql::names_a_subject);
+    Ok(Counted {
+        total: number(0)?,
+        referenced: if by_subject { number(1)? } else { 0 },
+    })
 }
 
 /// Whether the context of `plan` splits an entry into more than one resource
@@ -222,6 +247,9 @@ async fn count_entries(
         for (position, row) in rows.iter().enumerate() {
             let read = read_row(facade, plan, row, position)?;
             for entry in matched(plan, &read, row, position)? {
+                if !entry.is_about_patient() {
+                    continue;
+                }
                 let fresh = counted.insert((read.version.value().to_owned(), entry.ordinal()));
                 if fresh && by_resource {
                     resources = resources

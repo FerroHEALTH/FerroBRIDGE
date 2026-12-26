@@ -158,10 +158,10 @@ const FUNCTIONS: &[Function] = &[
         code: request::CARE_PLAN_STATUS,
         ports: &[],
         repeating: &[],
-        to_fhir: |_| Ok(Some(request::care_plan(&request::Standing::default()))),
+        to_fhir: |_| Ok(Some(request::plan_that(request::Became::Unknown))),
         to_openehr: request::care_plan_to_openehr,
         subject: None,
-        standing: Some(|_, standing| Ok(Some(request::care_plan(standing)))),
+        standing: Some(request::care_plan),
     },
 ];
 

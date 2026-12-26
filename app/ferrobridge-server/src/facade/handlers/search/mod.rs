@@ -126,10 +126,6 @@ pub(crate) async fn search_post(
 /// The lead is paged before the declarations' matches, so a cursor's
 /// declaration `0` is an index into it and declaration `n + 1` is the
 /// declaration `n` (no specification governs the cursor: our own design).
-#[expect(
-    clippy::disallowed_methods,
-    reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
-)]
 pub(crate) async fn search(
     facade: &Facade,
     access: &Access,
@@ -199,7 +195,7 @@ pub(crate) async fn search(
         .count
         .unwrap_or(limits.default_count)
         .min(limits.max_count);
-    let (matches, next, total) = answer(
+    let answered = answer(
         facade,
         &client,
         &plans,
@@ -209,6 +205,33 @@ pub(crate) async fn search(
         page_size,
     )
     .await?;
+    page_reply(
+        (base, resource_type),
+        &criteria,
+        (page_size, &fingerprint),
+        answered,
+    )
+}
+
+/// Answers the searchset of one page and its total: the matches, the links and
+/// what the search has to say about itself.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an identifier minted here is random by design and keys no ordered index, a random version 4 UUID"
+)]
+fn page_reply(
+    (base, resource_type): (&str, &str),
+    criteria: &Criteria,
+    (page_size, fingerprint): (u32, &str),
+    (page, total): (Page, Option<u64>),
+) -> Result<Response, Refusal> {
+    let Page {
+        matches,
+        next,
+        left_out,
+    } = page;
+    let mut outcome = ignored_issues(&criteria.ignored);
+    outcome.extend(left_out_issue(resource_type, left_out));
     let self_cursor = criteria.cursor.as_deref();
     let envelope = bundle::Envelope {
         id: &uuid::Uuid::new_v4().to_string(),
@@ -223,16 +246,16 @@ pub(crate) async fn search(
                 resource_type,
                 &criteria.used,
                 page_size,
-                Some(&cursor::encode(position, &fingerprint)),
+                Some(&cursor::encode(position, fingerprint)),
             )
         }),
-        outcome: ignored_issues(&criteria.ignored),
+        outcome,
     };
     tracing::info!(
         resource_type,
         matches = matches.len(),
-        declarations = declarations.len(),
         paged = next.is_some(),
+        left_out,
         "the search answered"
     );
     searchset_reply(&envelope, &matches)
@@ -248,8 +271,20 @@ fn searchset_reply(
     Ok(reply::resource(StatusCode::OK, &body, &[]))
 }
 
-/// Returns the matches of the page from `start` of at most `page_size`, the
-/// position of the next page and the total, the matches of `lead` first.
+/// One page of a search.
+#[derive(Debug, Default)]
+struct Page {
+    /// The matches it answers.
+    matches: Vec<Match>,
+    /// Where the next page starts, when there is one.
+    next: Option<Position>,
+    /// How many entries its rows hold that match and are about somebody else
+    /// than the patient, so they are no resource of the patient.
+    left_out: usize,
+}
+
+/// Returns the page from `start` of at most `page_size` matches and the total,
+/// the matches of `lead` first.
 async fn answer(
     facade: &Facade,
     client: &CdrClient,
@@ -258,19 +293,18 @@ async fn answer(
     lead: Option<&[Match]>,
     start: Position,
     page_size: u32,
-) -> Result<(Vec<Match>, Option<Position>, Option<u64>), Refusal> {
+) -> Result<(Page, Option<u64>), Refusal> {
     let lead_count = u64::try_from(lead.map_or(0, <[Match]>::len)).unwrap_or(u64::MAX);
     // NOTE: R4 search.html §3.1.1.5.3: "if _count has the value 0, this shall be
     // treated the same as _summary=count", a Bundle.total and no entries or links.
     if criteria.summary_count || page_size == 0 {
         let counted = count_all(facade, client, plans, Accuracy::of(criteria)).await?;
         return Ok((
-            Vec::new(),
-            None,
+            Page::default(),
             counted.map(|counted| counted.saturating_add(lead_count)),
         ));
     }
-    let (matches, next) = match lead {
+    let answered = match lead {
         None => page(facade, client, plans, start, page_size).await?,
         Some(lead) => page_led(facade, client, plans, lead, start, page_size).await?,
     };
@@ -279,12 +313,12 @@ async fn answer(
         client,
         plans,
         criteria,
-        (start, next),
-        matches.len(),
+        (start, answered.next),
+        answered.matches.len(),
         lead_count,
     )
     .await?;
-    Ok((matches, next, total))
+    Ok((answered, total))
 }
 
 /// One declaration with the query the request makes of it.
@@ -514,19 +548,21 @@ async fn resolve(
 /// the page still has room for. A page with no room left ends at the first
 /// entry it cannot hold: the next page starts at the first row of that
 /// entry's composition and skips the entries of it this page answered, and a
-/// declaration that runs out hands over to the next one at its first row.
+/// declaration that runs out hands over to the next one at its first row. An
+/// entry about somebody else than the patient takes no room and is counted.
 async fn page(
     facade: &Facade,
     client: &CdrClient,
     plans: &[Plan<'_>],
     start: Position,
     size: u32,
-) -> Result<(Vec<Match>, Option<Position>), Refusal> {
+) -> Result<Page, Refusal> {
     let mut tally = Tally {
         matches: Vec::new(),
         room: usize::try_from(size).unwrap_or(usize::MAX),
         skip: start.skip,
     };
+    let mut left_out: usize = 0;
     let mut offset = start.offset;
     for (index, plan) in plans.iter().enumerate().skip(start.declaration) {
         let Some(conditions) = plan.conditions.as_ref() else {
@@ -549,16 +585,21 @@ async fn page(
                     if !held.insert((current.version.clone(), entry.ordinal())) {
                         continue;
                     }
+                    if !entry.is_about_patient() {
+                        left_out = left_out.saturating_add(1);
+                        continue;
+                    }
                     for unit in render_entry(facade, client, plan, &read, &entry, &orders).await? {
                         if !tally.take(unit, &mut current) {
-                            return Ok((
-                                tally.matches,
-                                Some(Position {
+                            return Ok(Page {
+                                matches: tally.matches,
+                                next: Some(Position {
                                     declaration: index,
                                     offset: current.first_row,
                                     skip: current.answered,
                                 }),
-                            ));
+                                left_out,
+                            });
                         }
                     }
                 }
@@ -572,7 +613,11 @@ async fn page(
         offset = 0;
         tally.skip = 0;
     }
-    Ok((tally.matches, None))
+    Ok(Page {
+        matches: tally.matches,
+        next: None,
+        left_out,
+    })
 }
 
 /// Reads one page of a search opened with `lead`, starting at `start`, of
@@ -585,21 +630,22 @@ async fn page_led(
     lead: &[Match],
     start: Position,
     size: u32,
-) -> Result<(Vec<Match>, Option<Position>), Refusal> {
+) -> Result<Page, Refusal> {
     let (mut matches, room, from) = if start.declaration == 0 {
         let first = usize::try_from(start.offset).unwrap_or(usize::MAX);
         let room = usize::try_from(size).unwrap_or(usize::MAX);
         let taken: Vec<Match> = lead.iter().skip(first).take(room).cloned().collect();
         let next = first.saturating_add(taken.len());
         if next < lead.len() {
-            return Ok((
-                taken,
-                Some(Position {
+            return Ok(Page {
+                matches: taken,
+                next: Some(Position {
                     declaration: 0,
                     offset: i64::try_from(next).unwrap_or(i64::MAX),
                     skip: 0,
                 }),
-            ));
+                left_out: 0,
+            });
         }
         let left = room.saturating_sub(taken.len());
         (
@@ -617,15 +663,16 @@ async fn page_led(
             },
         )
     };
-    let (more, next) = page(facade, client, plans, from, room).await?;
-    matches.extend(more);
-    Ok((
+    let own = page(facade, client, plans, from, room).await?;
+    matches.extend(own.matches);
+    Ok(Page {
         matches,
-        next.map(|position| Position {
+        next: own.next.map(|position| Position {
             declaration: position.declaration.saturating_add(1),
             ..position
         }),
-    ))
+        left_out: own.left_out,
+    })
 }
 
 /// What a page holds and has still to pass over.
@@ -753,8 +800,9 @@ fn read_row(
 /// entry constrains none. A row that names no entry this way, which is every
 /// row of a search that binds no node, answers every entry of the archetype
 /// (R4 search.html §3.1.1: each matching resource is in the searchset). The
-/// `_id` criteria then keep the entries they name. No specification governs
-/// how a row names its entry: our own design.
+/// `_id` criteria then keep the entries they name. An entry about somebody
+/// else is among them, for the caller to leave out and count. No specification
+/// governs how a row names its entry: our own design.
 fn matched(
     plan: &Plan<'_>,
     read: &Row,
@@ -923,4 +971,18 @@ fn ignored_issues(ignored: &[String]) -> Vec<Issue> {
                 .at(name.clone())
         })
         .collect()
+}
+
+/// Returns the issue that `left_out` entries that match are not in the
+/// page, since each is about somebody else than the patient; nothing for none.
+///
+/// The searchset carries it as "an `OperationOutcome` that provides additional
+/// information about the processing of a search" (R4 valueset-search-entry-mode,
+/// `outcome`).
+fn left_out_issue(resource_type: &str, left_out: usize) -> Option<Issue> {
+    (left_out > 0).then(|| {
+        Issue::information(IssueType::Suppressed).diagnosing(format!(
+            "{left_out} matching entries are not given as {resource_type}: the record says them of somebody else than the patient (openEHR ENTRY.subject)"
+        ))
+    })
 }

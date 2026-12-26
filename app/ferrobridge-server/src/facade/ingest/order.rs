@@ -74,13 +74,13 @@ impl Ingest<'_> {
     }
 
     /// Returns what became of the order the entry at `position` of a Bundle
-    /// changes, as [`Ingest::order_under`] does; of one it creates, what
+    /// changes, as `Ingest::order_under` does; of one it creates, what
     /// [`just_written`] says.
     ///
     /// # Errors
     ///
     /// Returns the refusal of the read of the standing composition, and those
-    /// of [`Ingest::order_under`].
+    /// of `Ingest::order_under`.
     pub(super) async fn order_at(
         &self,
         program: &Loaded,

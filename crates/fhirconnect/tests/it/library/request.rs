@@ -9,10 +9,23 @@
     reason = "the tests' steps and wire assertions are JSON, read by test plumbing"
 )]
 
+use core::fmt;
+
+use fhir_types::r4::coding::Coding;
+use fhir_types::r4::operations::concept_map_translate::ConceptMapTranslateRequest;
+use fhir_types::r4::operations::concept_map_translate::ConceptMapTranslateResponse;
+use fhir_types::r4::operations::concept_map_translate::ConceptMapTranslateResponseMatch;
+use fhir_types::r4::primitives::Boolean;
+use fhir_types::r4::primitives::Code;
 use fhirconnect::engine::library::Library;
 use fhirconnect::engine::library::request::CARE_PLAN_STATUS;
 use fhirconnect::engine::library::request::Following;
+use fhirconnect::engine::library::request::INSTRUCTION_STATES;
+use fhirconnect::engine::library::request::STATES_TO_REQUEST_STATUS;
 use fhirconnect::engine::library::request::Standing;
+use fhirconnect::engine::terminology::NoTerminology;
+use fhirconnect::engine::terminology::Terminology;
+use fhirconnect::engine::terminology::TerminologyError;
 use fhirconnect::engine::traverse::functions::MappingCodeError;
 use fhirconnect::engine::traverse::functions::MappingFunctions;
 use fhirconnect::engine::traverse::functions::Ports;
@@ -59,11 +72,89 @@ fn after(terminology: &str, states: &[&str]) -> Later {
     .remove(0)
 }
 
-/// Returns the status written for `standing`.
+/// The rows of the map the terminology server holds.
+const ROWS: [(&str, &str, &str); 9] = [
+    ("524", "wider", "active"),
+    ("526", "wider", "active"),
+    ("529", "wider", "active"),
+    ("245", "equivalent", "active"),
+    ("527", "wider", "on-hold"),
+    ("530", "wider", "on-hold"),
+    ("532", "equivalent", "completed"),
+    ("528", "wider", "revoked"),
+    ("531", "wider", "revoked"),
+];
+
+/// A terminology server that holds [`ROWS`].
+#[derive(Debug)]
+struct States;
+
+impl Terminology for States {
+    fn translate(
+        &self,
+        request: &ConceptMapTranslateRequest,
+    ) -> Result<ConceptMapTranslateResponse, TerminologyError> {
+        let uri = |uri: &Option<fhir_types::r4::primitives::Uri>| {
+            uri.as_ref().and_then(|uri| uri.value.clone())
+        };
+        assert_eq!(Some(STATES_TO_REQUEST_STATUS), uri(&request.url).as_deref());
+        assert_eq!(Some(INSTRUCTION_STATES), uri(&request.system).as_deref());
+        let code = request.code.as_ref().and_then(|code| code.value.as_deref());
+        let row = ROWS.iter().find(|(state, _, _)| Some(*state) == code);
+        Ok(ConceptMapTranslateResponse {
+            result: Boolean {
+                value: Some(row.is_some()),
+                ..Boolean::default()
+            },
+            r#match: row
+                .iter()
+                .map(
+                    |(_, equivalence, status)| ConceptMapTranslateResponseMatch {
+                        equivalence: Some(Code::from(*equivalence)),
+                        concept: Some(Coding {
+                            code: Some(Code::from(*status)),
+                            ..Coding::default()
+                        }),
+                        ..ConceptMapTranslateResponseMatch::default()
+                    },
+                )
+                .collect(),
+            ..ConceptMapTranslateResponse::default()
+        })
+    }
+}
+
+/// A terminology server that does not answer.
+#[derive(Debug)]
+struct Silent;
+
+impl Terminology for Silent {
+    fn translate(
+        &self,
+        _request: &ConceptMapTranslateRequest,
+    ) -> Result<ConceptMapTranslateResponse, TerminologyError> {
+        Err(TerminologyError::Upstream {
+            source: Box::new(fmt::Error),
+        })
+    }
+}
+
+/// Returns the status written for `standing` with [`States`] to ask.
 fn status(standing: &Standing) -> Result<String, Box<dyn core::error::Error>> {
-    let written = Following(standing)
-        .to_fhir(CARE_PLAN_STATUS, &Ports::new())?
-        .ok_or("a status")?;
+    status_by(&States, standing)
+}
+
+/// Returns the status written for `standing` with `terminology` to ask.
+fn status_by(
+    terminology: &dyn Terminology,
+    standing: &Standing,
+) -> Result<String, Box<dyn core::error::Error>> {
+    let written = Following {
+        standing,
+        terminology,
+    }
+    .to_fhir(CARE_PLAN_STATUS, &Ports::new())?
+    .ok_or("a status")?;
     Ok(written
         .get("status")
         .and_then(fhir_types::codec::Value::as_str)
@@ -162,4 +253,30 @@ fn a_status_has_no_place_in_the_archetype() {
         matches!(refused, Err(MappingCodeError::Refused { .. })),
         "{refused:?}"
     );
+}
+
+#[test]
+fn a_state_nobody_translates_is_unknown_and_a_server_that_fails_is_a_failure()
+-> Result<(), Box<dyn core::error::Error>> {
+    let completed = Standing {
+        own: true,
+        later: vec![after("openehr", &["532"])],
+    };
+    assert_eq!("unknown", status_by(&NoTerminology, &completed)?);
+    let refused = Following {
+        standing: &completed,
+        terminology: &Silent,
+    }
+    .to_fhir(CARE_PLAN_STATUS, &Ports::new());
+    assert!(
+        matches!(refused, Err(MappingCodeError::Translation { map, .. }) if map == STATES_TO_REQUEST_STATUS),
+        "{refused:?}"
+    );
+    // No step, no question.
+    let unbegun = Standing {
+        own: true,
+        later: vec![Later::NoneFound],
+    };
+    assert_eq!("active", status_by(&Silent, &unbegun)?);
+    Ok(())
 }

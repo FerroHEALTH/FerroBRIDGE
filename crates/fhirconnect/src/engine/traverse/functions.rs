@@ -27,6 +27,7 @@ use openehr_its::json::JsonParseError;
 
 use crate::engine::lens::LensError;
 use crate::engine::subject::SubjectIdentifier;
+use crate::engine::terminology::TerminologyError;
 
 /// The port that names the node the mapping's `with.openehr` resolves to.
 pub const SELF_PORT: &str = "";
@@ -221,7 +222,7 @@ impl MappingFunctions for NoMappingFunctions {
 }
 
 /// Why a registered function did not produce a value.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum MappingCodeError {
     /// The registry holds no function of that name.
     #[error("no registered function is named {code}")]
@@ -278,6 +279,17 @@ pub enum MappingCodeError {
         /// The refusal of the cell.
         #[source]
         source: Box<LensError>,
+    },
+    /// The terminology server did not translate a code the function needs.
+    #[error("the function {code} could not translate a code through {map}")]
+    Translation {
+        /// The name the mapping wrote.
+        code: String,
+        /// The canonical URL of the concept map.
+        map: &'static str,
+        /// The failure the seam reported.
+        #[source]
+        source: Box<TerminologyError>,
     },
     /// The function wrote a port its signature does not declare.
     #[error("the function {code} wrote the port `{port}` its signature does not declare")]

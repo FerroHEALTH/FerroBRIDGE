@@ -222,7 +222,10 @@ pub fn outbound(
         index,
         composition,
         &Seams::default()
-            .with_functions(&Following(standing))
+            .with_functions(&Following {
+                standing,
+                terminology,
+            })
             .with_identities(identities)
             .with_terminology(terminology)
             .with_demographics(demographics),
