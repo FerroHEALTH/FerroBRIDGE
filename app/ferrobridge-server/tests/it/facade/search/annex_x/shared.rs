@@ -16,6 +16,7 @@ use ferrobridge_server::facade::engine;
 use http::Request;
 use http::StatusCode;
 use http::header;
+use openehr_mapping_core::composition::filled::Stated;
 
 use super::super::entry_update::EchoUpdate;
 use super::super::entry_update::updated;
@@ -354,6 +355,63 @@ async fn an_order_alone_whose_date_nobody_ever_sent_keeps_its_start() -> Result<
                 .contains("\"/context/start_time\""),
             "the start is still one nobody stated: {sent}"
         );
+        assert_eq!(
+            None,
+            Stated::start_in(&sent),
+            "no reader takes it for a stated one"
+        );
+        assert!(
+            answered.body.get("authoredOn").is_none(),
+            "{}",
+            answered.body
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_date_that_is_sent_at_last_takes_the_place_of_the_one_that_was_filled_in()
+-> Result<(), Box<dyn Error>> {
+    const SENT: &str = "2026-02-16T08:00:00+01:00";
+    for caller in [Caller::Open, Caller::Clerk, Caller::Machine] {
+        let answered = order_by(caller, Holds::Own, Some(SENT)).await?;
+        assert_eq!(None, Stated::start_in(&answered.stood));
+        let sent = answered.committed().await?;
+        assert_eq!(Some(SENT), Stated::start_in(&sent), "{caller:?}: {sent}");
+        assert_eq!(
+            Some(SENT),
+            answered.body["authoredOn"].as_str(),
+            "{}",
+            answered.body
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_start_corrected_since_it_was_filled_in_is_not_taken_away() -> Result<(), Box<dyn Error>>
+{
+    const CORRECTED: &str = "2026-02-16T08:00:00+01:00";
+    for authored in [None, Some(CORRECTED)] {
+        let harness = annex_x().await?;
+        let mut group = group_named("EHDSServiceRequest")?;
+        let order = group.resource.as_object_mut().ok_or("an order")?;
+        order.remove("authoredOn");
+        let mut stood = stored(&harness, &group, Holds::Own)?;
+        stood["context"]["start_time"]["value"] = serde_json::json!(CORRECTED);
+        let answered = sent_over(Caller::Open, harness, stood, group, |order| {
+            order["note"][0]["text"] = serde_json::json!("Another note.");
+            if let Some(authored) = authored {
+                order["authoredOn"] = serde_json::json!(authored);
+            }
+        })
+        .await?;
+        if authored.is_none() {
+            answered.refuses("ServiceRequest.authoredOn").await;
+        } else {
+            let sent = answered.committed().await?;
+            assert_eq!(Some(CORRECTED), Stated::start_in(&sent), "{sent}");
+        }
     }
     Ok(())
 }
@@ -436,7 +494,11 @@ async fn an_author_who_registered_the_report_stays_though_the_record_lists_them(
         let sent = answered.committed().await?;
         assert_eq!(
             answered.stood["composer"], sent["composer"],
-            "{caller:?}: a clinician the source or the token named is no filled-in author"
+            "{caller:?}: an author who is not the one that was filled in was stated since"
+        );
+        assert!(
+            Stated::of(&sent).value().get("composer").is_some(),
+            "{caller:?}: every reader finds the author: {sent}"
         );
     }
     Ok(())

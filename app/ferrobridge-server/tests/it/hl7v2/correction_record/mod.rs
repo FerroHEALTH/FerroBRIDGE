@@ -100,6 +100,8 @@ struct Oru<'a> {
     specimens: &'a [&'a str],
     /// The body site of each specimen (SPM-8), empty for none.
     site: &'a str,
+    /// OBX-16 of each result, who is responsible for it, empty for none.
+    observer: &'a str,
 }
 
 /// The panel every case starts from: potassium 5.4 and sodium 140, final.
@@ -117,6 +119,7 @@ const PANEL: Oru<'static> = Oru {
     drawn: "",
     specimens: &[],
     site: "",
+    observer: "",
 };
 
 /// The correction of the potassium of [`PANEL`] alone.
@@ -156,6 +159,7 @@ impl Oru<'_> {
             drawn,
             specimens,
             site,
+            observer,
         } = self;
         let hour = |hour: &str| match hour {
             "" => String::new(),
@@ -179,8 +183,13 @@ impl Oru<'_> {
             } else {
                 measured
             };
+            let observer = if observer.is_empty() {
+                String::new()
+            } else {
+                format!("||{observer}")
+            };
             format!(
-                "OBX|{place}|NM|{code}^Synthetic {code}^LN||{value}|mmol/L|||||{status}|||{measured}"
+                "OBX|{place}|NM|{code}^Synthetic {code}^LN||{value}|mmol/L|||||{status}|||{measured}{observer}"
             )
         }));
         if !comment.is_empty() {

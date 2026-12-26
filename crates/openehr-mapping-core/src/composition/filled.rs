@@ -652,6 +652,10 @@ mod tests {
         let standing = composition(STATED, &[], HANDLED).into_value();
         let mut merged = composition(STATED, &[START], HANDLED).into_value();
         keep_filled_times(&standing, &mut merged);
+        assert!(
+            !merged["feeder_audit"].to_string().contains(START),
+            "nothing says that the start was filled: {merged}"
+        );
         let held = CanonicalComposition::new(merged, "synthetic", Generation::Adl14);
         assert!(
             held.stated()

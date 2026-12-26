@@ -593,6 +593,11 @@ mod tests {
     use std::collections::BTreeSet;
 
     use openehr_mapping_core::composition::CanonicalComposition;
+    use openehr_mapping_core::composition::audit::COMPOSER;
+    use openehr_mapping_core::composition::audit::FILLED_VALUE;
+    use openehr_mapping_core::composition::audit::unhandled;
+    use openehr_mapping_core::composition::filled::START;
+    use openehr_mapping_core::composition::filled::Stated;
     use openehr_mapping_core::template::Generation;
 
     use super::Mapped;
@@ -737,6 +742,115 @@ mod tests {
             standing.value(),
             whole(&writing(&["/composer"]), &standing, &built, &unsaid).value()
         );
+    }
+
+    /// A composition by `author` that starts at `start`, whose audit says that a
+    /// run filled both in, with `filled` in this order, and handled it at `at`.
+    fn filled_in([author, start]: [&str; 2], filled: [&str; 2], at: &str) -> CanonicalComposition {
+        let time = |value: &str| serde_json::json!({ "_type": "DV_DATE_TIME", "value": value });
+        let text = |value: &str| serde_json::json!({ "_type": "DV_TEXT", "value": value });
+        let element = |name: &str, value: serde_json::Value| {
+            serde_json::json!({
+                "_type": "ELEMENT", "archetype_node_id": FILLED_VALUE,
+                "name": text(name), "value": value
+            })
+        };
+        let item = |id: &str| serde_json::json!({ "id": id, "type": "defaulted" });
+        composition(serde_json::json!({
+            "composer": { "name": author },
+            "context": { "start_time": time(start) },
+            "feeder_audit": {
+                "originating_system_audit": { "system_id": "bridge" },
+                "feeder_system_audit": {
+                    "system_id": "bridge",
+                    "time": time(at),
+                    "other_details": { "items": [
+                        element(START, time(filled[1])),
+                        element("/composer/name", text(filled[0]))
+                    ]}
+                },
+                "feeder_system_item_ids": [item(COMPOSER), item(START)]
+            }
+        }))
+    }
+
+    /// The caller who stood in for the author first, and the time of it.
+    const FIRST: [&str; 2] = ["Synthetic Clerk", "2026-03-01T10:00:00.123Z"];
+
+    /// Another caller, and a later time.
+    const LATER: [&str; 2] = ["Synthetic Machine", "2026-03-02T11:00:00.456Z"];
+
+    /// Returns both versions an update leaves of `standing`: of one that holds
+    /// nothing else, and of one that holds more.
+    fn both(
+        standing: &CanonicalComposition,
+        built: &CanonicalComposition,
+    ) -> [CanonicalComposition; 2] {
+        let mapped = writing(&[COMPOSER, START]);
+        let unsaid = defaulted(built);
+        [
+            whole(&mapped, standing, built, &unsaid),
+            framed(&mapped, (standing, true), (built, &unsaid), Vec::new()),
+        ]
+    }
+
+    #[test]
+    fn a_filled_author_and_start_that_stay_are_still_filled_and_a_resend_is_no_change() {
+        let standing = filled_in(FIRST, FIRST, FIRST[1]);
+        for next in both(&standing, &filled_in(LATER, LATER, LATER[1])) {
+            let held = next.value();
+            assert_eq!(Some(FIRST[0]), held["composer"]["name"].as_str());
+            assert_eq!(
+                Some(FIRST[1]),
+                held["context"]["start_time"]["value"].as_str()
+            );
+            let stated = Stated::of(held);
+            assert!(stated.value().get("composer").is_none(), "{held}");
+            assert_eq!(None, stated.start(), "{held}");
+            assert_eq!(
+                Some(LATER[1]),
+                held["feeder_audit"]["feeder_system_audit"]["time"]["value"].as_str(),
+                "the audit says when the later one was handled"
+            );
+            assert_eq!(unhandled(standing.value().clone()), unhandled(held.clone()));
+        }
+    }
+
+    #[test]
+    fn an_author_and_a_start_corrected_since_stay_and_are_stated() {
+        let corrected = ["Dr A", "2026-02-16T08:00:00+01:00"];
+        let standing = filled_in(corrected, FIRST, FIRST[1]);
+        assert!(defaulted(&standing).is_empty(), "both were corrected");
+        let built = filled_in(LATER, LATER, LATER[1]);
+        assert_eq!(
+            2,
+            unstated(&writing(&[COMPOSER, START]), &standing, &defaulted(&built)).len(),
+            "an update that leaves them out takes stated values away"
+        );
+        for next in both(&standing, &built) {
+            let stated = Stated::of(next.value());
+            assert_eq!(
+                Some(corrected[0]),
+                stated.value()["composer"]["name"].as_str()
+            );
+            assert_eq!(Some(corrected[1]), stated.start());
+            assert!(defaulted(&next).is_empty(), "{}", next.value());
+        }
+    }
+
+    #[test]
+    fn a_stated_author_and_start_take_the_place_of_filled_ones() {
+        let sent = ["Dr B", "2026-02-17T09:00:00+01:00"];
+        let mut said = filled_in(sent, sent, LATER[1]).value().clone();
+        said["feeder_audit"] = serde_json::json!({
+            "originating_system_audit": { "system_id": "bridge" }
+        });
+        for next in both(&filled_in(FIRST, FIRST, FIRST[1]), &composition(said)) {
+            let stated = Stated::of(next.value());
+            assert_eq!(Some(sent[0]), stated.value()["composer"]["name"].as_str());
+            assert_eq!(Some(sent[1]), stated.start());
+            assert!(defaulted(&next).is_empty(), "{}", next.value());
+        }
     }
 
     #[test]

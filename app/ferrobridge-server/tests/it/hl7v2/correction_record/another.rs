@@ -8,6 +8,7 @@
 
 use std::error::Error;
 
+use openehr_mapping_core::composition::filled::Stated;
 use serde_json::{Value, json};
 
 use super::{CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, analyte};
@@ -64,6 +65,19 @@ impl Laboratory {
 #[tokio::test]
 async fn a_final_result_replaces_the_preliminary_one_another_application_stored()
 -> Result<(), Box<dyn Error>> {
+    replaced("OBS-1^Observer^Olga^^^^^^NORTHLAB").await
+}
+
+#[tokio::test]
+async fn who_ordered_a_final_result_takes_no_stated_author_away() -> Result<(), Box<dyn Error>> {
+    replaced("").await
+}
+
+/// Stores a preliminary result of `observer` (OBX-16), has another application
+/// store it again and sends the final one, whose author is `observer` when it
+/// names one. The ordering provider (OBR-16), whom both messages name, states no
+/// author.
+async fn replaced(observer: &str) -> Result<(), Box<dyn Error>> {
     let Some(laboratory) = Laboratory::open().await? else {
         return Ok(());
     };
@@ -71,6 +85,7 @@ async fn a_final_result_replaces_the_preliminary_one_another_application_stored(
         .accepted(Oru {
             status: "P",
             results: &[(POTASSIUM, "5.4", "P")],
+            observer,
             ..PANEL
         })
         .await?;
@@ -79,20 +94,34 @@ async fn a_final_result_replaces_the_preliminary_one_another_application_stored(
         .accepted(Oru {
             status: "F",
             results: &[(POTASSIUM, "5.3", "F")],
+            observer,
             ..CORRECTED
         })
         .await?;
     assert_eq!(
         (String::from("3"), vec![analyte(POTASSIUM, 5.3, "Final")]),
-        laboratory.report().await?
+        laboratory.report().await?,
+        "the final result is the third version"
     );
     let rows = laboratory
         .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
         .await?;
     let report = &rows[0][0];
-    assert_eq!(
-        author, report["composer"],
-        "the author is the one the message names"
+    if observer.is_empty() {
+        assert_eq!(
+            Some("Invented Author"),
+            report["composer"]["name"].as_str(),
+            "the message states no author, so the stated one stays: {report}"
+        );
+    } else {
+        assert_eq!(
+            author, report["composer"],
+            "the author is the one the message names"
+        );
+    }
+    assert!(
+        Stated::of(report).value().get("composer").is_some(),
+        "the author is a stated one: {report}"
     );
     assert_eq!(
         Some("NORTHLAB"),

@@ -23,6 +23,7 @@ use http::Request;
 use http::StatusCode;
 use http::header;
 use jsonwebtoken::Algorithm;
+use openehr_mapping_core::composition::filled::Stated;
 use serde_json::Value;
 use serde_json::json;
 use wiremock::Mock;
@@ -537,6 +538,13 @@ async fn a_completed_plan_that_is_changed_here_stays_completed() -> Result<(), B
 
     let sent = updated(&harness).await?;
     assert_eq!(uid, sent["content"][0]["uid"], "{sent}");
+    let (before, after) = (Stated::of(&held), Stated::of(&sent));
+    assert_eq!(
+        before.value().get("composer"),
+        after.value().get("composer"),
+        "the author is stated after the update only when they were before"
+    );
+    assert_eq!(before.start(), after.start(), "and so is the start");
     mount_version_two_read(&harness, &sent).await;
     let (status, read) = get(&harness, &format!("CarePlan/{id}")).await?;
     assert_eq!(StatusCode::OK, status, "{read}");

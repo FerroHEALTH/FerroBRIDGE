@@ -21,6 +21,7 @@ use ferrobridge_testkit::fixtures::FERROBRIDGE_MEDICATION_TEMPLATE_ID;
 use http::Request;
 use http::StatusCode;
 use http::header;
+use openehr_mapping_core::composition::filled::Stated;
 use wiremock::MockServer;
 
 use super::super::super::handle;
@@ -300,6 +301,43 @@ async fn an_author_nobody_stated_stays_when_a_known_caller_states_none()
                 .to_string()
                 .contains("\"/composer\""),
             "the author is still one nobody stated: {committed}"
+        );
+        assert!(
+            Stated::of(&committed).value().get("composer").is_none(),
+            "no reader takes them for the author: {committed}"
+        );
+        assert_eq!(
+            Some("unknown"),
+            body["requester"]["extension"][0]["valueCode"].as_str(),
+            "the profile requires a requester, and nobody named one: {body}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_requester_sent_at_last_takes_the_place_of_one_nobody_stated()
+-> Result<(), Box<dyn Error>> {
+    let none = serde_json::Value::Null;
+    let sent = serde_json::json!({ "display": "Dr B" });
+    for caller in [Caller::Open, Caller::Clerk, Caller::Machine] {
+        let (harness, status, body) = requested_by(caller, &none, &sent, false).await?;
+        assert_eq!(StatusCode::OK, status, "{caller:?}: {body}");
+        assert_eq!(
+            Some("Dr B"),
+            body["requester"]["display"].as_str(),
+            "{body}"
+        );
+        let committed = updated(&harness).await?;
+        let stated = Stated::of(&committed);
+        assert_eq!(
+            Some("Dr B"),
+            stated.value()["composer"]["name"].as_str(),
+            "{caller:?}: {committed}"
         );
     }
     Ok(())
