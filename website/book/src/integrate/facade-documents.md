@@ -372,6 +372,16 @@ the status, and a plan is over only when all of them are:
 | no step, and the plan was written through this bridge | `active` |
 | no step, and another application wrote the plan | `unknown` |
 
+What a state is in FHIR stands in a concept map of the terminology server:
+`https://ferroterm.eu/fhir/openehr/ConceptMap/openehr-instruction-states-to-request-status`,
+from the code system
+`https://specifications.openehr.org/fhir/codesystem-instruction_states`. FerroTERM
+0.8.6 and later holds both in its image, below `/usr/share/ferroterm/hl7v2`. The
+table shows what that map says. Without a `[terminology]` server a plan that a step
+names is `unknown`, and FerroBRIDGE says so once when it starts. A server that is
+configured and does not answer, or does not hold the map, makes the read or the
+search a `502`.
+
 A plan of another application may have ended without a step that says so, so
 FerroBRIDGE does not call it active. The status is `unknown` as well when the CDR
 does not answer the query, and when more than 1000 steps name the plans of one
@@ -382,6 +392,13 @@ An update is held against the same steps. A plan that a step completed is accept
 when it is sent back as `completed`, and refused with `422` when it is sent as
 `active`: it would read as `completed` all the same. To open it again, record the
 step that says so.
+An update whose status cannot be held against the record is refused in the same way:
+without a terminology server that is every status but `unknown` for a plan that a step
+names.
+
+A plan of another application that no step names reads `unknown`. When it is alone in
+its composition, an update makes it a plan written here, which reads `active`, so one
+that sends `unknown` back is refused with `422`: state the status.
 
 Two things to know when you follow plans:
 
