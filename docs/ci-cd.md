@@ -740,7 +740,11 @@ sweep the pull request runs, and the `test` shards over
 the packages the group reaches, each compiling every test target of them in
 the dev profile (with every feature too where a package has more) and
 running only their unit tests (`--lib`, or `--bins` for a binary-only
-package), with no integration suite or doctest run. Compiling every test
+package), with no doctest run and one integration suite: `one_place` of
+`ferrobridge-server`, which holds the list of the places where a FHIR list
+ends in one openEHR value over every shipped set. It needs no container and
+takes 18 seconds, and two pull requests that each passed left that list
+wrong on `main` (#3366). Compiling every test
 target stays in the queue: two pull requests that each passed alone can
 break a test binary together, and clippy runs in the queue for the same
 reason (the owner's decision of 2026-12-09, #2734, after two pull requests
