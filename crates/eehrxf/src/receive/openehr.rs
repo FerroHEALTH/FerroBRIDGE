@@ -233,8 +233,8 @@ impl Mapping {
             self.programs(),
             &SCHEMAS,
             &Seams::default()
-                .with_functions(&Library)
-                .with_references(&NoReferences),
+                .with_references(&NoReferences)
+                .with_functions(&Library),
             settings,
             &request,
         )

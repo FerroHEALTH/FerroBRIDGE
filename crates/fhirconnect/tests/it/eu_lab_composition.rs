@@ -23,6 +23,7 @@ use fhirconnect::engine::traverse::to_openehr;
 use fhirconnect::model::load::load_set;
 use fhirconnect::resolve::compile::compile;
 use fhirconnect::resolve::program::Program;
+use openehr_mapping_core::composition::CanonicalDocument as _;
 use openehr_mapping_core::header::metadata::MappingName;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::template::TemplateSource;
@@ -315,5 +316,95 @@ fn the_report_of_the_document_carries_the_report_status_and_identifier()
         );
     }
     assert_eq!(of_kind(&created, "Observation").len(), 1, "one result");
+    Ok(())
+}
+
+/// Two reports of two laboratories in one section: the results, the time and
+/// the conclusion of each stand in an event of its own, so none is refused.
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn two_reports_of_one_section_are_each_an_event_of_their_own() -> Result<(), Box<dyn Error>> {
+    let (mut composition, _) = document();
+    let mut referenced = Vec::new();
+    let mut entries = Vec::new();
+    let reports = [
+        ("first", "2026-03-02T08:15:00+01:00", "2093-3", 182),
+        ("second", "2026-03-01T14:45:00+01:00", "2571-8", 95),
+    ];
+    for (name, time, code, value) in reports {
+        let report = format!("DiagnosticReport/{name}");
+        let result = format!("Observation/{name}");
+        entries.push(serde_json::json!({ "reference": report }));
+        referenced.push((
+            Some(report),
+            Value::from_serde_json(serde_json::json!({
+                "resourceType": "DiagnosticReport",
+                "id": name,
+                "status": "final",
+                "code": {"coding": [{"system": "http://loinc.org", "code": "24331-1",
+                    "display": "Lipid panel - Serum or Plasma"}]},
+                "effectiveDateTime": time,
+                "performer": [{"display": format!("Synthetic laboratory, the {name}")}],
+                "result": [{"reference": result}],
+                "conclusion": format!("The {name} synthetic conclusion.")
+            })),
+        ));
+        referenced.push((
+            Some(result),
+            Value::from_serde_json(serde_json::json!({
+                "resourceType": "Observation",
+                "id": name,
+                "status": "final",
+                "code": {"coding": [{"system": "http://loinc.org", "code": code,
+                    "display": format!("The {name} synthetic result")}]},
+                "valueQuantity": {"value": value, "unit": "mg/dL",
+                    "system": "http://unitsofmeasure.org", "code": "mg/dL"}
+            })),
+        ));
+    }
+    *composition
+        .pointer_mut("/section/0/entry")
+        .ok_or("the section has entries")? = serde_json::Value::Array(entries);
+    let (program, index) = program()?;
+    let into = to_openehr(
+        &program,
+        &SCHEMAS,
+        &index,
+        &Value::from_serde_json(composition),
+        &Seams::default()
+            .with_functions(&Library)
+            .with_references(&BundleReferences::new(referenced, &NoReferences)),
+        &laws::defaults(),
+        &CallContext::new(),
+    )?;
+    assert!(into.displaced().is_empty(), "{:?}", into.displaced());
+    let stored = into.value().document();
+    let events: Vec<String> = stored
+        .get("content")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("the composition has content")?
+        .iter()
+        .filter_map(|entry| entry.pointer("/data/events")?.as_array())
+        .flatten()
+        .map(ToString::to_string)
+        .collect();
+    for (name, time, code, _) in reports {
+        let conclusion = format!("The {name} synthetic conclusion.");
+        let own: Vec<&String> = events
+            .iter()
+            .filter(|event| event.contains(&conclusion))
+            .collect();
+        let [event] = own.as_slice() else {
+            return Err(format!("{} events hold {conclusion}: {stored}", own.len()).into());
+        };
+        for (other, other_time, other_code, _) in reports {
+            let same = other == name;
+            assert_eq!(same, event.contains(other_time), "{name}, {time}: {event}");
+            assert_eq!(same, event.contains(other_code), "{name}, {code}: {event}");
+        }
+    }
     Ok(())
 }

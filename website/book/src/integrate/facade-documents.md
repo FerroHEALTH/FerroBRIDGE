@@ -269,6 +269,14 @@ leaves as `abatementDateTime` beside `inactive`, `resolved` or `remission` alone
 (FHIR R4 `Condition`, `con-4`). openEHR and FHIR leave the order open, so it is
 FerroBRIDGE's own.
 
+**The side of a body site.** When the record holds the site of a problem in parts,
+`Condition.bodySite` tells every part in its `text`, the side first after the
+name: "Wrist, Left". A `coding` beside it is the code of the site alone, so read
+the text. A `bodySite` a client sends is stored as one simple site, since it does
+not say which of its words is the side. The variant, the cause and the clinical
+description of a diagnosis have no place in the `Condition`; the summary and the
+discharge report name them as left out.
+
 A create of these resources through the set is checked value by value against
 the reference CDR. These are not kept yet:
 

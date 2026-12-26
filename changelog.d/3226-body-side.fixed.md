@@ -1,0 +1,2 @@
+- A diagnosis keeps its side, left or right, when the record holds the body site in parts (`CLUSTER.anatomical_location.v1`). `Condition.bodySite` tells the parts in its text, such as "Wrist, Left", in a single resource, the patient summary and the hospital discharge report (#3226). The site was left out with its side, and over FHIR nothing said so. **Affected:** every release that maps a problem, up to v0.0.43.
+- `fhirconnect` has the mapping function `anatomicalLocationToBodySite` (#3226).
