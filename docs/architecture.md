@@ -3372,8 +3372,9 @@ callers. No specification governs the split: our own design.
   digest of each filler order number (OBR-3) until its rows are written. Another
   message about one of these orders waits for the claim, 10 seconds at most, and
   is then judged by what the first one stored. When the claim still stands it is
-  answered `AE`, reason `order-busy`, which asks for the message again (no
-  specification governs two messages at one moment: our own design, #3351).
+  answered `AR`, reason `order-busy`, which asks for the message again: nothing
+  is wrong with it (HL7 v2.5.1 §2.9.2.2). No specification governs two messages
+  at one moment: our own design, #3351.
 
 Identifiers cross every seam as distinct types: an `EhrId`, a version
 container `HierObjectId`, an `ObjectVersionId`, a `FhirResourceId`, a
