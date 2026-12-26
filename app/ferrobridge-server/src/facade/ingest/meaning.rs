@@ -53,7 +53,11 @@ pub(crate) async fn not_kept(
     document: &Value,
     built: &Outcome<CanonicalComposition>,
 ) -> Result<Vec<Missing>, EngineError> {
-    let missing = missing(program.program(), document, built.arrived());
+    let missing = missing(
+        program.program(),
+        document,
+        (built.arrived(), built.displaced()),
+    );
     if !may_come_back(program.program(), document, &missing) {
         return Ok(missing);
     }
@@ -78,11 +82,20 @@ pub(crate) async fn not_kept(
     }
 }
 
-/// Returns a loss for each of `missing` that the composition only leaves out.
-pub(crate) fn details(missing: &[Missing]) -> impl Iterator<Item = Warning> + '_ {
+/// Returns a loss for each of `missing` that the composition only leaves out and
+/// that no warning of the run, `told`, names already.
+pub(crate) fn details<'a>(
+    missing: &'a [Missing],
+    told: &'a [Warning],
+) -> impl Iterator<Item = Warning> + 'a {
+    let named = |path: &str| {
+        told.iter().any(|warning| {
+            matches!(*warning.loss(), Loss::NotStored) && warning.location().fhir() == Some(path)
+        })
+    };
     missing
         .iter()
-        .filter(|missing| missing.weight() == Weight::Detail)
+        .filter(move |missing| missing.weight() == Weight::Detail && !named(missing.path()))
         .map(|missing| {
             Warning::new(
                 Loss::NotStored,

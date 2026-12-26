@@ -315,7 +315,7 @@ pub fn to_openehr<T: Table + ?Sized>(
     let built = run.amend_intervals(built)?;
     run.carried_whole(&built, &routed)?;
     let reached = run.reached(&built)?;
-    let arrived = run.arrivals.held(run.written.iter().flat_map(|written| {
+    let (arrived, displaced) = run.arrivals.held(run.written.iter().flat_map(|written| {
         let place = Place::new(written.flat_id.clone(), written.positions.clone());
         written.from.iter().map(move |&at| (at, place.clone()))
     }));
@@ -324,6 +324,7 @@ pub fn to_openehr<T: Table + ?Sized>(
         .with_subject(run.subject)
         .with_reads(run.reads)
         .with_arrived(arrived)
+        .with_displaced(displaced)
         .with_reached(reached))
 }
 
@@ -440,7 +441,7 @@ pub enum Each {
         /// ([`crate::engine::identity::deterministic_id`]).
         path: String,
         /// The resource and what its run declared.
-        outcome: Outcome<Value>,
+        outcome: Box<Outcome<Value>>,
     },
     /// The occurrence is about somebody else than the patient, so no resource
     /// comes of it.
@@ -515,7 +516,7 @@ pub fn to_fhir_each<T: Table + ?Sized>(
             Ok(outcome) => each.push(Each::Mapped {
                 occurrence,
                 path,
-                outcome,
+                outcome: Box::new(outcome),
             }),
             Err(EngineError::NotApplicable { .. }) => {
                 each.push(Each::NotApplicable { occurrence, path });
