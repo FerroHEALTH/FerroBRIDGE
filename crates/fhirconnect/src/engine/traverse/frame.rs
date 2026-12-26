@@ -240,17 +240,51 @@ impl<T: Table + ?Sized> Run<'_, T> {
             if shared || self.root_writes_in(entered) {
                 continue;
             }
+            let Some(positions) = self.built_positions(entered) else {
+                continue;
+            };
             let node = self.index.node_by_flat_id(&entered.node).map_err(refuse)?;
             // NOTE: a resource none of whose elements was written legitimately has no node.
             let pointer = self
                 .index
-                .entry_pointer(built, node, &entered.positions)
+                .entry_pointer(built, node, &positions)
                 .map_err(refuse)?;
             if let Some(pointer) = pointer {
                 found.push(Reached::new(entered.reference.clone(), pointer));
             }
         }
         Ok(found)
+    }
+
+    /// Returns the positions of the node instance `entered` names in the built
+    /// composition, `None` when no value was written in it.
+    ///
+    /// An instance nothing was written in, such as one whose resource the record
+    /// has no place for, is not built, so every later one stands a place earlier
+    /// than it was written at.
+    fn built_positions(&self, entered: &Entered) -> Option<Vec<RmPosition>> {
+        let holds = |positions: &[RmPosition]| {
+            self.written.iter().any(|written| {
+                written.flat_id.lies_in(&entered.node) && written.positions.starts_with(positions)
+            })
+        };
+        let mut positions = entered.positions.clone();
+        if !holds(&positions) {
+            return None;
+        }
+        let Some((last, above)) = entered.positions.split_last() else {
+            return Some(positions);
+        };
+        let mut earlier: u32 = 0;
+        for place in 1..last.get() {
+            let mut at = above.to_vec();
+            at.push(RmPosition::new(place).ok()?);
+            if holds(&at) {
+                earlier = earlier.saturating_add(1);
+            }
+        }
+        *positions.last_mut()? = RmPosition::new(earlier.saturating_add(1)).ok()?;
+        Some(positions)
     }
 
     /// Whether a value of the resource the run maps stands in the node instance

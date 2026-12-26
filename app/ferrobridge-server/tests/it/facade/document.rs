@@ -415,3 +415,45 @@ async fn the_capability_statement_declares_document_on_composition() -> Result<(
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn the_document_below_a_draft_says_that_a_later_one_is_written() -> Result<(), Box<dyn Error>>
+{
+    // openEHR RM 1.1.0 Common, §Version Lifecycle: an `incomplete` version is
+    // "either partial and/or unreviewed" (#3248).
+    let harness = harness_over(DOCUMENT, settings()).await;
+    let id = created(&harness).await?;
+    let stored = canonical(&harness);
+    harness.cdr.reset().await;
+    super::drafts::mount_draft(
+        &harness,
+        super::VERSION_TWO,
+        super::stub::INCOMPLETE,
+        &stored,
+    )
+    .await;
+    mount_version_read(&harness.cdr, VERSION_ONE, &stored).await;
+    super::stub::mount_versions(
+        &harness.cdr,
+        &[
+            (VERSION_ONE, super::stub::COMPLETE),
+            (super::VERSION_TWO, super::stub::INCOMPLETE),
+        ],
+    )
+    .await;
+    let (status, bundle) = get(&harness, &format!("/fhir/Composition/{id}/$document")).await?;
+    assert_eq!(StatusCode::OK, status, "{bundle}");
+    let composition = &bundle["entry"][0]["resource"];
+    assert_eq!(
+        Some("final"),
+        composition["status"].as_str(),
+        "{composition}"
+    );
+    assert!(
+        composition["meta"]["tag"]
+            .to_string()
+            .contains("StructureDefinition/later-draft"),
+        "{composition}"
+    );
+    Ok(())
+}

@@ -166,6 +166,9 @@ async fn a_draft_is_named_and_the_finished_version_below_one_is_listed()
     let mut finished = consultation(&[entry(PROBLEM)?])?;
     finished["uid"]["value"] = below.into();
     mount_version_read(&harness.cdr, below, &finished).await;
+    let mut correction = consultation(&[entry(ALLERGY)?])?;
+    correction["uid"]["value"] = over.into();
+    mount_version_read(&harness.cdr, over, &correction).await;
     let mut draft = consultation(&[entry(ALLERGY)?])?;
     draft["uid"]["value"] = alone.into();
     mount_version_read(&harness.cdr, alone, &draft).await;
@@ -182,6 +185,67 @@ async fn a_draft_is_named_and_the_finished_version_below_one_is_listed()
         allergies.contains("1 entry is in a draft its author has not finished"),
         "{allergies}"
     );
+    // The correction of the finished one is told of where the two hold an entry.
+    for held in [allergies, narrative(&body, "11450-4")?] {
+        assert!(
+            held.contains("1 document of the record has a newer version that is not finished"),
+            "{held}"
+        );
+    }
+    Ok(())
+}
+
+/// A status in words breaks the required binding of R4, and an allergy without a
+/// clinical status breaks `ait-1`: neither keeps the summary from being served,
+/// in FerroBRIDGE's own template and in another one.
+#[tokio::test]
+async fn a_status_in_words_never_keeps_the_summary_from_its_reader() -> Result<(), Box<dyn Error>> {
+    for (archetype, kind, code, node) in [
+        (ALLERGY, "AllergyIntolerance", "48765-2", "at0063"),
+        (ALLERGY, "AllergyIntolerance", "48765-2", "at0130"),
+        (PROBLEM, "Condition", "11450-4", "at0073"),
+    ] {
+        let words = serde_json::json!({
+            "_type": "ELEMENT",
+            "name": { "_type": "DV_TEXT", "value": "A synthetic name" },
+            "archetype_node_id": node,
+            "value": { "_type": "DV_TEXT", "value": "Refuted" }
+        });
+        let put = |held: &mut serde_json::Value| -> Result<(), Box<dyn Error>> {
+            let items = held["data"]["items"].as_array_mut().ok_or("the items")?;
+            items.retain(|item| item["archetype_node_id"] != node);
+            items.push(words.clone());
+            Ok(())
+        };
+        let mut elsewhere = entry(archetype)?;
+        put(&mut elsewhere)?;
+        let mut own = composition()?;
+        for held in own["content"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+            .filter_map(|section| section["items"].as_array_mut())
+            .flatten()
+            .filter(|held| held["archetype_node_id"] == archetype)
+        {
+            put(held)?;
+        }
+        for record in [consultation(&[elsewhere])?, own] {
+            let Some(body) = summary_of(&[record], "").await? else {
+                return Ok(());
+            };
+            let listed = of_kind(&body, kind);
+            let quoted = if node == "at0130" {
+                assert!(listed.is_empty(), "{node}: {body}");
+                narrative(&body, code)?.to_owned()
+            } else {
+                let resource = listed.first().ok_or("the entry is listed")?;
+                assert!(resource["verificationStatus"].is_null(), "{resource}");
+                resource["note"].to_string()
+            };
+            assert!(quoted.contains("Refuted"), "{node}: {quoted}");
+        }
+    }
     Ok(())
 }
 

@@ -333,6 +333,11 @@ async fn a_code_that_says_there_is_none_is_refused_and_never_an_entry() -> Resul
             *resource.pointer_mut(place).ok_or("a code")? = none;
             let body = told(&harness, &resource).await?;
             assert!(refused(&body), "{} {code}: {body}", group.name);
+            assert!(
+                body.to_string().contains("states that there is none"),
+                "{} {code} is told apart: {body}",
+                group.name
+            );
         }
     }
     Ok(())
@@ -453,7 +458,8 @@ fn worded(harness: &Harness, code: &str, words: &str) -> Result<serde_json::Valu
 }
 
 #[tokio::test]
-async fn a_status_in_words_goes_out_in_the_words_of_the_record() -> Result<(), Box<dyn Error>> {
+async fn a_status_in_words_is_quoted_and_never_a_status_without_a_code()
+-> Result<(), Box<dyn Error>> {
     // CKM adverse_reaction_risk.v2 at0063 and at0130 take a text beside their codes (#3218).
     let harness = annex_x().await?;
     for (code, element, words) in [
@@ -461,8 +467,12 @@ async fn a_status_in_words_goes_out_in_the_words_of_the_record() -> Result<(), B
         ("at0130", "clinicalStatus", "Resolved"),
     ] {
         let back = read_back(&harness, worded(&harness, code, words)?)?;
-        assert_eq!(words, back[element]["text"], "{back}");
-        assert!(back[element]["coding"].is_null(), "no code says it: {back}");
+        assert!(back[element].is_null(), "the binding is required: {back}");
+        assert_eq!(
+            json!([{ "text": format!("{element} in the record: {words}") }]),
+            back["note"],
+            "{back}"
+        );
     }
     Ok(())
 }

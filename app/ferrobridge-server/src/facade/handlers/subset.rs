@@ -7,7 +7,7 @@
 //! the tag `SUBSETTED` (<https://hl7.org/fhir/R4/http.html#summary>), which a
 //! client keeps with the resource. R4 asks for it under `_summary` and
 //! `_elements`. A resource carries it here when the run left an element of its
-//! entry unread, or dropped an occurrence, and when a draft stands over the
+//! entry unread, or dropped an occurrence, that tells of the patient, and when a draft stands over the
 //! version it was read from. Extensions of our own on the tag say what, by
 //! openEHR path and never by value. No specification governs this use of the
 //! tag: our own design.
@@ -38,6 +38,10 @@ const LATER_DRAFT: &str = "https://ferrobridge.eu/fhir/StructureDefinition/later
 /// The extension that holds what the record says when no code of FHIR does.
 pub(super) const RECORDED: &str = "https://ferrobridge.eu/fhir/StructureDefinition/recorded-value";
 
+/// What stands between the name of an element and its value in a quote of the
+/// record ([`fhirconnect::engine::library::quoted`]).
+const QUOTED: &str = " in the record: ";
+
 /// Tags `body` when `losses` say that the record holds more of its entry than
 /// it carries.
 pub(super) fn mark(body: &mut Object, losses: &[Warning]) {
@@ -53,11 +57,23 @@ pub(super) fn mark(body: &mut Object, losses: &[Warning]) {
             let location = warning.location();
             location.openehr().or_else(|| location.fhir())
         })
+        .filter(|path| !tells_of_the_method(path))
         .map(|path| extension(NOT_CARRIED, "valueString", Value::String(path.to_owned())))
         .collect();
     if !missing.is_empty() {
         tag(body, missing);
     }
+}
+
+/// Whether the element at the openEHR `path` tells how an entry came about, and
+/// nothing of the patient.
+///
+/// openEHR RM 1.1.0 EHR IM, `CARE_ENTRY.protocol`: how the information of an
+/// entry was arrived at, such as the day it was last looked at, which almost
+/// every entry holds. That of an `INSTRUCTION` is how to carry the order out, so
+/// it counts.
+fn tells_of_the_method(path: &str) -> bool {
+    path.contains("/protocol[") && !path.contains("[openEHR-EHR-INSTRUCTION.")
 }
 
 /// Tags `body`, read from a finished version, with the word that its author or
@@ -92,7 +108,7 @@ pub(super) fn quote(body: &mut Object, resource_type: &str) {
     let lines: Vec<String> = body
         .iter()
         .filter_map(|(name, member)| Some((name.strip_prefix('_')?, recorded(member)?)))
-        .map(|(element, words)| format!("{element} in the record: {words}"))
+        .map(|(element, words)| format!("{element}{QUOTED}{words}"))
         .collect();
     let mut notes = body
         .get("note")
@@ -108,9 +124,32 @@ pub(super) fn quote(body: &mut Object, resource_type: &str) {
             notes.push(Value::Object(object([("text", Value::String(line))])));
         }
     }
+    let texts: Vec<String> = notes
+        .iter()
+        .map(|note| String::from(note.get("text").and_then(Value::as_str).unwrap_or_default()))
+        .collect();
+    let mut position = 0_usize;
+    notes.retain(|_| {
+        let at = position;
+        position = position.saturating_add(1);
+        !is_said_again(&texts, at)
+    });
     if !notes.is_empty() {
         body.insert(String::from("note"), Value::Array(notes));
     }
+}
+
+/// Whether the note at `position` of `texts` is a quote of the record that is a
+/// line of an earlier one: a client that sends a resource back sends its quotes,
+/// and the record then holds them as a comment.
+fn is_said_again(texts: &[String], position: usize) -> bool {
+    let Some(quote) = texts.get(position).filter(|text| text.contains(QUOTED)) else {
+        return false;
+    };
+    texts
+        .iter()
+        .take(position)
+        .any(|earlier| earlier.lines().any(|line| line == quote))
 }
 
 /// Returns the words the extension [`RECORDED`] of `member` holds.
@@ -248,6 +287,43 @@ mod tests {
             )],
         );
         assert!(!is_marked(&body));
+    }
+
+    #[test]
+    fn the_method_of_an_entry_says_nothing_of_the_patient_but_that_of_an_order_does() {
+        // CKM adverse_reaction_risk.v2 at0062 is "Last updated".
+        for (path, marked) in [
+            (
+                "/content[openEHR-EHR-EVALUATION.adverse_reaction_risk.v2]/protocol[at0042]/items[at0062]",
+                false,
+            ),
+            (
+                "/content[openEHR-EHR-EVALUATION.adverse_reaction_risk.v2]/data[at0001]/items[at0120]",
+                true,
+            ),
+            (
+                "/content[openEHR-EHR-INSTRUCTION.medication_order.v3]/protocol[at0005]/items[at0004]",
+                true,
+            ),
+        ] {
+            let mut body = Object::default();
+            mark(&mut body, &[unread(path)]);
+            assert_eq!(marked, is_marked(&body), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_quote_that_came_back_as_a_comment_stands_once() {
+        const QUOTE: &str = "verificationStatus in the record: Refuted";
+        let note = |text: &str| Value::Object(object([("text", Value::String(text.to_owned()))]));
+        let comment = format!("A synthetic remark\n{QUOTE}");
+        let mut body = object([("note", Value::Array(vec![note(&comment), note(QUOTE)]))]);
+        quote(&mut body, "AllergyIntolerance");
+        assert_eq!(
+            Some(comment.as_str()),
+            at(&body, &["note", "0", "text"]).and_then(Value::as_str)
+        );
+        assert_eq!(None, at(&body, &["note", "1"]));
     }
 
     #[test]

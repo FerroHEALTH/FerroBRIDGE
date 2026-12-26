@@ -491,6 +491,7 @@ mod tests {
                 weight: Weight::Meaning,
                 path: String::from("DiagnosticReport.contained[0].effective"),
                 code: None,
+                excluded: false,
             }]
         };
         let back = read(

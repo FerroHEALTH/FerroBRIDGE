@@ -126,7 +126,7 @@ against it, whatever the reason one did not come back:
 | Element | When it does not come back |
 |---|---|
 | one FHIR R4 marks as a modifier (`status`, `verificationStatus`, `doNotPerform`), and any `modifierExtension` | the write is refused with `422` and nothing is stored |
-| a code that says there is none, or that nothing is known: "no known allergy" (SNOMED CT 716186003), a narrower one such as "no known drug allergy" (409137002), or a code of the IPS system `absent-unknown-uv-ips`, on an `AllergyIntolerance`; the same on a `Condition`, a `Procedure`, a `MedicationStatement` and an `Immunization` | the write is refused with `422` and nothing is stored: the record would hold an allergy, a problem or a medicine that the patient does not have. The openEHR archetypes for these statements (`exclusion_global`, `absence`) have no place in the shipped templates yet |
+| a code that says there is none, or that nothing is known: "no known allergy" (SNOMED CT 716186003), a narrower one such as "no known drug allergy" (409137002), or a code of the IPS system `absent-unknown-uv-ips`, on an `AllergyIntolerance`; the same on a `Condition`, a `Procedure`, a `MedicationStatement` and an `Immunization` | the write is refused with `422` and nothing is stored: the record would hold an allergy, a problem or a medicine that the patient does not have. The openEHR archetypes for these statements (`exclusion_global`, `absence`) have no place in the shipped templates yet. The answer says so: send the rest without this resource, or in a `batch`, which stores each resource on its own. A `transaction` is stored whole or not at all |
 | a `substitution.allowed[x]` of a `MedicationRequest` that forbids or limits another medicine | the same |
 | what the resource is about, when it was measured, done or given, and the value of an `Observation` | the same |
 | anything else | the write succeeds, and `Prefer: return=OperationOutcome` names it |
@@ -324,8 +324,22 @@ answers is FerroBRIDGE's own design.
 A record can hold what a resource has no place for. The resource then has the tag
 `SUBSETTED` (system `http://terminology.hl7.org/CodeSystem/v3-ObservationValue`) in
 `meta.tag`. FHIR R4 defines the tag for a resource "that only contains a subset of
-the data" (`http.html` §3.1.0.2). A resource without it carries everything its entry
-holds.
+the data" (`http.html` §3.1.0.2). It marks two kinds of loss:
+
+- an element of the entry that no mapping reads;
+- a value left out because the element of FHIR takes one and the entry holds more.
+
+A resource without the tag can still say less than its entry: a code with no FHIR
+equal is left out, for example, and `$tofhir` names that in its `outcome`. Two more things are left out of the tag:
+
+- **How the entry came about.** openEHR keeps that in the `protocol` of an entry,
+  such as the day it was last looked at (RM 1.1.0, `CARE_ENTRY`). Almost every
+  allergy and diagnosis holds it, and it says nothing about the patient, so the tag
+  would stand on nearly every resource and warn of nothing. The `protocol` of an
+  order says how to carry it out, so that one counts.
+- **What the bridge sends.** A resource the [outbound lane](fhir-outbound.md) sends
+  has no tag. FHIR has the tag keep an incomplete resource from being written over a
+  complete one, so a strict endpoint would refuse the update and keep the old value.
 
 To see what is missing, read the extensions of the tag:
 
@@ -338,8 +352,11 @@ To read the value itself, ask the openEHR server for the version in `meta.source
 A search also has an `OperationOutcome` entry that counts the tagged resources of
 the page.
 
-A status in words is no code, and it is written out all the same. "Refuted" in words
-stands in `verificationStatus.text`. Where FHIR takes a code or a date alone, as for
+A status in words is no code, and FHIR R4 takes nothing but its own codes for
+`clinicalStatus` and `verificationStatus`. So the element is left out and a `note`
+quotes the record: "verificationStatus in the record: Refuted". For a diagnosis the
+note names both parts that speak of its certainty, and it is not `confirmed` as long
+as one of the two is in words. Where FHIR takes a code or a date alone, as for
 `criticality` and `lastOccurrence`, the element has a data-absent-reason, the words
 stand in the extension
 `https://ferrobridge.eu/fhir/StructureDefinition/recorded-value`, and a `note` quotes

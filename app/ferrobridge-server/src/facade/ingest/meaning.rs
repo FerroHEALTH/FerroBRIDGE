@@ -165,8 +165,18 @@ fn refused(issues: Vec<Issue>) -> Result<(), Refused> {
 }
 
 /// Returns the issue that names `missing`.
+///
+/// A code that says "No known allergies" is told apart, since no other value of
+/// the element would do for its sender (#3405).
 fn issue(missing: &Missing) -> Issue {
     let path = missing.path();
+    if missing.is_excluded() {
+        return Issue::error(IssueType::NotSupported)
+            .diagnosing(format!(
+                "`{path}` states that there is none, or that nothing is known, and is no entry itself: the record has no place for such a statement yet, so nothing is stored. Send the other resources without this one, or in a `batch`, which stores each of them on its own"
+            ))
+            .at(path);
+    }
     let what = missing.code().map_or_else(
         || format!("`{path}`"),
         |code| format!("the value `{code}` of `{path}`"),

@@ -105,6 +105,8 @@ pub(crate) struct Located<'a> {
     pub(crate) composition: &'a CanonicalComposition,
     /// Whether the version is a draft.
     pub(crate) draft: bool,
+    /// Whether a draft stands over it as a later version.
+    pub(crate) later_draft: bool,
 }
 
 /// Returns the document of `Composition/[id]`, the version a read gives of the
@@ -150,6 +152,7 @@ pub(crate) async fn assembled(
             version: &read.version,
             composition: &read.composition,
             draft: is_draft(read.state),
+            later_draft: read.later_draft,
         },
     )
     .await?;
@@ -164,7 +167,8 @@ pub(crate) async fn assembled(
 ///
 /// The caller needs read on every type the Bundle carries, as a read of
 /// each would. The status of the Composition speaks for the document, so the
-/// document of a draft is `preliminary` and holds every entry (no
+/// document of a draft is `preliminary` and holds every entry, and the
+/// Composition of a document with a later draft carries its mark (no
 /// specification governs this: our own design).
 pub(crate) async fn assemble(
     facade: &Facade,
@@ -180,6 +184,7 @@ pub(crate) async fn assemble(
         version,
         composition,
         draft,
+        later_draft,
     } = located;
     let entry = entry_named(program, composition, binding, id)?;
     let order = orders::standing_of(
@@ -194,7 +199,7 @@ pub(crate) async fn assemble(
     let composition = entry.view(composition);
     let source = render::composition_url(client.base_url(), ehr_id, version)?;
     let subject = render::subject_of(facade, ehr_id).await?;
-    let (own, created) = render::render_document(
+    let (mut own, created) = render::render_document(
         program.program(),
         program.index(),
         &composition,
@@ -205,6 +210,9 @@ pub(crate) async fn assemble(
     )
     .await?;
     render::log_outcome(&own);
+    if later_draft {
+        subset::mark_later_draft(&mut own.body);
+    }
     let kinds: std::collections::BTreeSet<&str> = created
         .iter()
         .filter_map(|rendered| rendered.body.get("resourceType").and_then(Value::as_str))

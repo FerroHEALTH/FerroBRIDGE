@@ -166,22 +166,6 @@ mappings:
                 operator: "one of"
                 criteria: "resolved"
 
-  # NOTE: CKM adverse_reaction_risk.v2 at0130 and at0063 take a text beside their codes. R4 makes both
-  # statuses modifiers, so one no row above takes goes out in the words of the record (#3218).
-  - name: "activeInactiveInWords"
-    unidirectional: "openEHR->fhir"
-    with:
-      fhir: "$resource.clinicalStatus"
-      openehr: "$archetype/data[at0001]/items[at0130]"
-    openehrCondition:
-      targetRoot: "$archetype"
-      targetAttribute: "data[at0001]/items[at0130]/defining_code/code_string"
-      operator: "not of"
-      criterias:
-        - "at0131"
-        - "at0132"
-        - "resolved"
-
   - name: "verificationStatus"
     with:
       fhir: "$resource.verificationStatus"
@@ -271,20 +255,6 @@ mappings:
                 targetAttribute: "defining_code/code_string"
                 operator: "one of"
                 criteria: "at0066"
-
-  - name: "verificationInWords"
-    unidirectional: "openEHR->fhir"
-    with:
-      fhir: "$resource.verificationStatus"
-      openehr: "$archetype/data[at0001]/items[at0063]"
-    openehrCondition:
-      targetRoot: "$archetype"
-      targetAttribute: "data[at0001]/items[at0063]/defining_code/code_string"
-      operator: "not of"
-      criterias:
-        - "at0064"
-        - "at0065"
-        - "at0066"
 
   - name: "criticality"
     with:
@@ -588,6 +558,38 @@ mappings:
       fhir: "$resource.note.text"
       openehr: "$archetype/data[at0001]/items[at0006]"
     mappingCode: "joinedTexts"
+
+  # NOTE: FHIR R4 terminologies.html#required: CKM adverse_reaction_risk.v2 at0130 and at0063 take a text beside
+  # their codes and R4 binds both statuses as required, so one no row above takes is quoted in a note (#3218).
+  - name: "clinicalStatusQuoted"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.note.text"
+      openehr: "$archetype/data[at0001]/items[at0130]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0130]/defining_code/code_string"
+      operator: "not of"
+      criterias:
+        - "at0131"
+        - "at0132"
+        - "resolved"
+    mappingCode: "quotedClinicalStatus"
+
+  - name: "verificationStatusQuoted"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.note.text"
+      openehr: "$archetype/data[at0001]/items[at0063]"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0063]/defining_code/code_string"
+      operator: "not of"
+      criterias:
+        - "at0064"
+        - "at0065"
+        - "at0066"
+    mappingCode: "quotedVerificationStatus"
 
   # NOTE: CKM CLUSTER.adverse_reaction_event.v1 at0027: that the exposure caused this reaction is
   # "disputed or disproven", which R4 AllergyIntolerance.reaction has no element for.

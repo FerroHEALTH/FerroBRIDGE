@@ -89,8 +89,11 @@ async fn a_certainty_in_words_is_told_with_the_diagnosis() -> Result<(), Box<dyn
     assert_eq!(StatusCode::OK, status, "{body}");
     let found = matches(&body);
     let diagnosis = &found.first().ok_or("the diagnosis")?["resource"];
-    assert_eq!(
-        "Refuted", diagnosis["verificationStatus"]["text"],
+    assert!(diagnosis["verificationStatus"].is_null(), "{diagnosis}");
+    assert!(
+        diagnosis["note"]
+            .to_string()
+            .contains("diagnostic certainty in the record: Refuted"),
         "{diagnosis}"
     );
     Ok(())

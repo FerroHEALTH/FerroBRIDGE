@@ -457,6 +457,7 @@ async fn gathered(
 ) -> Result<Gathered, Refusal> {
     let mut compositions = Vec::new();
     let mut drafts = Vec::new();
+    let mut rewritten = Vec::new();
     for pseudonym in person.pseudonyms() {
         let held = ehr::known(client, facade.store(), pseudonym)
             .await
@@ -468,10 +469,12 @@ async fn gathered(
             let record = record::compositions(client, &ehr).await?;
             compositions.extend(record.compositions);
             drafts.extend(record.drafts);
+            rewritten.extend(record.rewritten);
         }
     }
     let mut gathered = eehrxf::record::gather(&compositions);
     gathered.leave_out(&drafts);
+    gathered.being_rewritten(&rewritten);
     Ok(gathered)
 }
 

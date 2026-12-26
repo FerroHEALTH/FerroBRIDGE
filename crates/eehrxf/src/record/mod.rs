@@ -23,6 +23,8 @@
     reason = "a composition of any template is read as canonical JSON, which no one model types"
 )]
 
+mod drafts;
+pub mod quoted;
 mod same;
 mod stated;
 
@@ -35,6 +37,7 @@ use openehr_mapping_core::subject::Subject;
 use serde_json::{Map, Value, json};
 
 use crate::crosswalk::patient_summary::PATIENT_SUMMARY_TEMPLATE;
+use quoted::Quoted;
 use same::Listed;
 
 /// The archetype of an ad hoc section.
@@ -358,41 +361,11 @@ pub struct Gathered {
     pub unplaced: Vec<Unplaced>,
     /// The statements that the patient has none.
     pub exclusions: Vec<Exclusion>,
-}
-
-impl Gathered {
-    /// Names every entry of `drafts`, compositions their authors have not
-    /// finished, as not listed: none of it is mapped, and each section says how
-    /// many it leaves out.
-    pub fn leave_out(&mut self, drafts: &[Value]) {
-        for draft in drafts {
-            let held = gather(std::slice::from_ref(draft));
-            let entries = held
-                .runs
-                .into_iter()
-                .flat_map(|run| run.entries)
-                .map(|(home, archetype)| (home.slice, archetype));
-            let unplaced = held
-                .unplaced
-                .into_iter()
-                .map(|entry| (entry.slice, entry.archetype));
-            let stated = held
-                .exclusions
-                .into_iter()
-                .map(|stated| (stated.slice, EXCLUSION.to_owned()));
-            self.unplaced
-                .extend(
-                    entries
-                        .chain(unplaced)
-                        .chain(stated)
-                        .map(|(slice, archetype)| Unplaced {
-                            slice,
-                            archetype,
-                            why: Why::Draft,
-                        }),
-                );
-        }
-    }
+    /// The entries no document can hold, in the words of the record.
+    pub quoted: Vec<Quoted>,
+    /// How many documents of each section have a later version that is not
+    /// finished.
+    rewritten: BTreeMap<&'static str, usize>,
 }
 
 /// Gathers the entries a patient summary lists from `compositions`, every
@@ -500,6 +473,14 @@ fn elsewhere<'a>(
             }));
     } else if is_refuted(entry) {
         name(&sections, Why::Refuted);
+    } else if let Some(text) = stated::without_clinical_status(entry) {
+        if listed.add(entry) {
+            gathered.quoted.extend(sections.iter().map(|home| Quoted {
+                slice: home.slice,
+                text: text.clone(),
+                origin: Origin::of(composition),
+            }));
+        }
     } else if let [home] = *sections.as_slice() {
         if listed.add(entry) {
             gathered.runs.push(housed(composition, home, entry));
@@ -615,6 +596,7 @@ fn mapped_in_place(composition: &Value, home: Option<&'static Home>, entry: &Val
         && !stated::is_planned(entry)
         && stated::never_had(entry).is_none()
         && !is_refuted(entry)
+        && stated::without_clinical_status(entry).is_none()
         && items(composition, "content").any(|section| {
             home_of(section) == Some(home)
                 && items(section, "items").any(|held| std::ptr::eq(held, entry))

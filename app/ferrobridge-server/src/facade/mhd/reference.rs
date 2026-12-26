@@ -228,6 +228,9 @@ pub(super) async fn search(
                     version: &listed.version,
                     composition: &listed.composition,
                     draft: false,
+                    // NOTE: no specification governs this: our own design; the bundle is read for its
+                    // description alone, which has no place for the mark.
+                    later_draft: false,
                 },
             )
             .await?;

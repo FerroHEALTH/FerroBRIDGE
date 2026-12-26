@@ -43,6 +43,7 @@ use eehrxf::record::Exclusion;
 use eehrxf::record::Gathered;
 use eehrxf::record::Run;
 use eehrxf::record::Unplaced;
+use eehrxf::record::quoted::Quoted;
 use eehrxf::terminology::Terminology;
 use eehrxf::terminology::ehn;
 use eehrxf::terminology::system::ARCHETYPE_LOCAL;
@@ -236,19 +237,7 @@ pub(super) async fn assemble(
     }
     let fed = fed_slices();
     for slot in inputs.form.slots {
-        let said = Said {
-            unplaced: unplaced
-                .iter()
-                .filter(|held| held.slice == slot.slice)
-                .cloned()
-                .collect(),
-            exclusions: inputs
-                .record
-                .exclusions
-                .iter()
-                .filter(|held| held.slice == slot.slice)
-                .collect(),
-        };
+        let said = Said::of(inputs.record, &unplaced, slot.slice);
         if let Some(section) = written(inputs.form, slot, (filled.remove(slot.slice), &said), &fed)
         {
             document.with_section(section)?;
@@ -369,6 +358,35 @@ struct Said<'a> {
     unplaced: Vec<Unplaced>,
     /// The statements that the patient has none.
     exclusions: Vec<&'a Exclusion>,
+    /// The lines of the entries it holds and no document can, and of the
+    /// documents with a later version that is not finished.
+    told: Vec<String>,
+}
+
+impl<'a> Said<'a> {
+    /// Returns what `record` says of the section `slice`, `unplaced` naming every
+    /// entry the summary does not list.
+    fn of(record: &'a Gathered, unplaced: &[Unplaced], slice: &str) -> Self {
+        Self {
+            unplaced: unplaced
+                .iter()
+                .filter(|held| held.slice == slice)
+                .cloned()
+                .collect(),
+            exclusions: record
+                .exclusions
+                .iter()
+                .filter(|held| held.slice == slice)
+                .collect(),
+            told: record
+                .quoted
+                .iter()
+                .filter(|held| held.slice == slice)
+                .map(Quoted::line)
+                .chain(record.rewritten_line(slice))
+                .collect(),
+        }
+    }
 }
 
 /// Why a section lists no entry.
@@ -397,7 +415,8 @@ fn written(
         SectionRule::Required { slices } => slices.contains(&slot.slice),
         _ => false,
     });
-    let named = eehrxf::record::lines(&said.unplaced);
+    let mut named = said.told.clone();
+    named.extend(eehrxf::record::lines(&said.unplaced));
     let stated: Vec<String> = said.exclusions.iter().map(|held| held.line()).collect();
     if filled.is_none() && !required && named.is_empty() && stated.is_empty() {
         return None;

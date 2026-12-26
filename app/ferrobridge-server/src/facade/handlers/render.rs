@@ -113,6 +113,8 @@ pub(crate) struct Origin<'a> {
     /// Whether the version is a draft, so no resource of it is called
     /// finished.
     pub(crate) draft: bool,
+    /// Whether a resource says that the record holds more than it carries.
+    pub(crate) marked: bool,
 }
 
 /// The standing of an entry whose record nobody asked.
@@ -122,6 +124,18 @@ const UNASKED: &Standing = &Standing {
 };
 
 impl<'a> Origin<'a> {
+    /// Returns this origin for a resource that is sent and not read, which carries
+    /// no mark of what the record holds beside it.
+    ///
+    /// R4 has the tag keep an incomplete resource from being written over a
+    /// complete one (<https://hl7.org/fhir/R4/http.html#summary>), so a strict
+    /// endpoint refuses a `PUT` that carries it and keeps the older value.
+    #[must_use]
+    pub(crate) const fn unmarked(mut self) -> Self {
+        self.marked = false;
+        self
+    }
+
     /// Returns the origin of the content of version `version`, ITS-REST URL
     /// `source`, bound to `id`, with the facade's identity map, usage window
     /// and demographics endpoint.
@@ -145,6 +159,7 @@ impl<'a> Origin<'a> {
             standing: None,
             order: UNASKED,
             draft: false,
+            marked: true,
         }
     }
 
@@ -518,7 +533,9 @@ fn decorate(
     }
     body.insert(String::from("meta"), Value::Object(meta));
     subset::quote(&mut body, resource_type);
-    subset::mark(&mut body, &warnings);
+    if origin.marked {
+        subset::mark(&mut body, &warnings);
+    }
     if origin.draft {
         crate::facade::draft::mark(&mut body, resource_type);
     }
@@ -598,6 +615,7 @@ pub(crate) const fn loss_kind(loss: &Loss) -> &'static str {
             SkipReason::PreprocessorGate { .. } => "skipped-preprocessor-gate",
             SkipReason::UnresolvedReference { .. } => "skipped-unresolved-reference",
             SkipReason::EmptyReference => "skipped-empty-reference",
+            SkipReason::NoPlace => "skipped-no-place",
             SkipReason::UnmappedLink { .. } => "skipped-unmapped-link",
             SkipReason::LinkedResource { .. } => "skipped-linked-resource",
             SkipReason::TermMappingMatch { .. } => "skipped-term-mapping-match",

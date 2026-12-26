@@ -60,6 +60,9 @@ pub(super) struct Record {
     /// The drafts with no finished version below them, which the summary
     /// names and does not list.
     pub(super) drafts: Vec<serde_json::Value>,
+    /// Each finished version listed that a later draft stands over, with that
+    /// draft.
+    pub(super) rewritten: Vec<Vec<serde_json::Value>>,
 }
 
 /// Returns what the EHR `ehr_id` holds for a summary, each composition
@@ -103,17 +106,43 @@ pub(super) async fn compositions(client: &CdrClient, ehr_id: &EhrId) -> Result<R
             .ok_or_else(|| bad_gateway("the CDR answered a row with no version uid"))?;
         versions.push(version);
     }
-    let mut alone = Vec::new();
+    let (mut alone, mut over) = (Vec::new(), Vec::new());
     for one in drafts {
         match below.remove(one.value()) {
-            Some(finished) => versions.push(finished),
+            Some(finished) => {
+                versions.push(finished);
+                over.push(one);
+            }
             None => alone.push(one),
         }
     }
+    let compositions = read_all(client, ehr_id, versions).await?;
+    let rewritten = read_all(client, ehr_id, over)
+        .await?
+        .into_iter()
+        .map(|draft| {
+            compositions
+                .iter()
+                .filter(|held| {
+                    container_of(held).is_some_and(|id| Some(id) == container_of(&draft))
+                })
+                .cloned()
+                .chain(std::iter::once(draft.clone()))
+                .collect()
+        })
+        .collect();
     Ok(Record {
-        compositions: read_all(client, ehr_id, versions).await?,
+        compositions,
         drafts: read_all(client, ehr_id, alone).await?,
+        rewritten,
     })
+}
+
+/// The id of the versioned object `composition` is a version of, the part of
+/// its `uid` before the creating system (openEHR BASE, `OBJECT_VERSION_ID`).
+fn container_of(composition: &serde_json::Value) -> Option<&str> {
+    let uid = composition.pointer("/uid/value")?.as_str()?;
+    uid.split_once("::").map(|(object, _)| object)
 }
 
 /// Reads each of `versions` of the EHR `ehr_id`, in their order, without the
