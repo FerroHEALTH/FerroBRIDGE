@@ -650,15 +650,19 @@ openEHR has no composition without a start and an author. An update that leaves
 out the element the mapping writes one of them from, such as `authoredOn` or
 `requester`, is refused with `422` when the record states that value, and the
 answer names the element. A value nobody stated, which FerroBRIDGE filled in,
-stays, and so does one no mapping writes. The place of care of an
+stays until an update states one, and so does one no mapping writes. The place of care of an
 `Encounter` cannot be removed by an update either.
 
 The caller of an update never becomes the author of a resource whose mapping
 writes the author. Where no mapping writes it, as for a laboratory report or a
 `ServiceRequest` alone in its composition, the author the record states stays,
-and an HL7 v2 message that names one replaces it. The caller becomes the author
-only where nobody stated one and the record names `FerroBRIDGE`; the
-`FEEDER_AUDIT` then still lists the author as filled in. The healthcare provider
+and an HL7 v2 message that states one replaces it. The caller takes the place
+only of `FerroBRIDGE` itself, and so does who a message names for another reason,
+such as who ordered a result; the `FEEDER_AUDIT` then still lists the author as
+filled in, and no answer gives them as the author
+([An author nobody stated](#an-author-nobody-stated)). An author or a start that
+was filled in and stays is still listed so, and one that was corrected in the
+record since counts as stated. The healthcare provider
 of the caller never replaces the place of care; a mapping or an HL7 v2 message
 that names one does. Who made the update is in the commit audit.
 
