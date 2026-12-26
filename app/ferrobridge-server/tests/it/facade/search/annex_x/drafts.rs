@@ -158,6 +158,7 @@ async fn a_draft_over_a_finished_version_changes_no_answer() -> Result<(), Box<d
     let patient = &one.patient;
     for query in [
         format!("Condition?patient={patient}"),
+        format!("Condition?patient={patient}&_count=1&_total=accurate"),
         format!("Condition?patient={patient}&code={code}"),
         format!("Condition?_id={}", one.id),
     ] {

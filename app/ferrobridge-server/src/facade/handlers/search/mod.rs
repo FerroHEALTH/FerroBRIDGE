@@ -25,6 +25,7 @@ pub(crate) mod form;
 pub(crate) mod identifier;
 mod include;
 mod issues;
+mod page;
 mod party;
 mod rows;
 mod total;
@@ -51,10 +52,13 @@ use crate::facade::Facade;
 use crate::facade::context::Context;
 use crate::facade::handlers::Body;
 use crate::facade::handlers::read;
-use crate::facade::handlers::search::entry::render_entry;
-use crate::facade::handlers::search::rows::matched;
+use crate::facade::handlers::search::drafts::Met;
+use crate::facade::handlers::search::page::Answered;
+use crate::facade::handlers::search::page::Page;
+use crate::facade::handlers::search::page::page_below_drafts;
+use crate::facade::handlers::search::page::page_led;
 use crate::facade::handlers::search::total::Accuracy;
-use crate::facade::handlers::search::total::count_all;
+use crate::facade::handlers::search::total::count_below_drafts;
 use crate::facade::handlers::search::total::total_of;
 use crate::facade::handlers::subset;
 use crate::facade::handlers::write;
@@ -198,16 +202,15 @@ pub(crate) async fn search(
         &session,
     )
     .await?;
-    let (plans, met) = drafts::beside_drafts(&client, plans).await?;
     let limits = facade.search_limits();
     let page_size = criteria
         .count
         .unwrap_or(limits.default_count)
         .min(limits.max_count);
-    let answered = answer(
+    let (answered, total, met) = answer(
         facade,
         &client,
-        &plans,
+        plans,
         &criteria,
         lead.as_deref(),
         start,
@@ -218,7 +221,7 @@ pub(crate) async fn search(
         (base, resource_type),
         (&criteria, &names),
         (page_size, &fingerprint),
-        answered,
+        (answered, total),
         (patients.caveat(), met.issues(resource_type)),
     )
 }
@@ -241,6 +244,7 @@ fn page_reply(
         next,
         left_out,
         not_admitted,
+        ..
     } = page;
     let mut outcome = issues::ignored_issues(&criteria.ignored);
     outcome.extend(issues::left_out_issue(resource_type, left_out));
@@ -295,57 +299,43 @@ fn searchset_reply(
     Ok(reply::resource(StatusCode::OK, &body, &[]))
 }
 
-/// One page of a search.
-#[derive(Debug, Default)]
-struct Page {
-    /// The matches it answers.
-    matches: Vec<Match>,
-    /// Where the next page starts, when there is one.
-    next: Option<Position>,
-    /// How many entries its rows hold that match and are about somebody else
-    /// than the patient, so they are no resource of the patient.
-    left_out: usize,
-    /// How many match and are no resource of the type, by the condition of
-    /// their context.
-    not_admitted: usize,
-}
-
-/// Returns the page from `start` of at most `page_size` matches and the total,
-/// the matches of `lead` first.
+/// Returns the page from `start` of at most `page_size` matches, the matches
+/// of `lead` first, the total, and the drafts the page met.
 async fn answer(
     facade: &Facade,
     client: &CdrClient,
-    plans: &[Plan<'_>],
+    plans: Vec<Plan<'_>>,
     criteria: &Criteria,
     lead: Option<&[Match]>,
     start: Position,
     page_size: u32,
-) -> Result<(Page, Option<u64>), Refusal> {
+) -> Result<(Page, Option<u64>, Met), Refusal> {
     let lead_count = u64::try_from(lead.map_or(0, <[Match]>::len)).unwrap_or(u64::MAX);
     // NOTE: R4 search.html §3.1.1.5.3: "if _count has the value 0, this shall be
     // treated the same as _summary=count", a Bundle.total and no entries or links.
     if criteria.summary_count || page_size == 0 {
-        let counted = count_all(facade, client, plans, Accuracy::of(criteria)).await?;
+        let counted = count_below_drafts(facade, client, &plans, Accuracy::of(criteria)).await?;
         return Ok((
             Page::default(),
             counted.map(|counted| counted.saturating_add(lead_count)),
+            Met::default(),
         ));
     }
-    let answered = match lead {
-        None => page(facade, client, plans, start, page_size).await?,
+    let Answered { page, plans, met } = match lead {
+        None => page_below_drafts(facade, client, plans, start, page_size).await?,
         Some(lead) => page_led(facade, client, plans, lead, start, page_size).await?,
     };
     let total = total_of(
         facade,
         client,
-        plans,
+        &plans,
         criteria,
-        (start, answered.next),
-        answered.matches.len(),
+        (start, page.next),
+        page.matches.len(),
         lead_count,
     )
     .await?;
-    Ok((answered, total))
+    Ok((page, total, met))
 }
 
 /// One declaration with the query the request makes of it.
@@ -360,11 +350,12 @@ struct Plan<'a> {
     /// Each `_id` occurrence, the logical ids it names, which every resource
     /// answered carries one of.
     named: Vec<BTreeSet<String>>,
-    /// The conditions, or `None` when it can match nothing.
+    /// The conditions, no draft among what they match, or `None` when it can
+    /// match nothing.
     conditions: Option<Conditions>,
-    /// The conditions before any criterion on the content, or `None` when it
-    /// can match nothing.
-    scope: Option<Conditions>,
+    /// What tells the drafts among the latest versions it reads, or `None`
+    /// when it can match nothing or names its versions.
+    latest: Option<Latest>,
     /// The versions among those it reads that are drafts, by uid.
     unfinished: BTreeSet<String>,
     /// The `ORDER BY`.
@@ -375,6 +366,29 @@ struct Plan<'a> {
     /// share, so a code repeated across their entries is translated once (no
     /// specification governs this: our own design).
     session: &'a Session<'a>,
+}
+
+impl Plan<'_> {
+    /// Returns what the plan reads the drafts beside its matches with, or
+    /// `None` when they take a query of their own.
+    ///
+    /// A bound node is part of the `FROM`, which a draft without the node does
+    /// not answer. Over every record of the CDR, the drafts have an answer of
+    /// their own that is bounded and one the criteria do not slow down.
+    fn taking_drafts_in(&self) -> Option<&Latest> {
+        self.latest
+            .as_ref()
+            .filter(|latest| latest.every.node_count() == 0 && latest.scope.is_narrowed())
+    }
+}
+
+/// The latest versions one declaration reads, drafts among them.
+#[derive(Clone)]
+struct Latest {
+    /// The conditions before any criterion on the content.
+    scope: Conditions,
+    /// The conditions of `scope`, then the criteria.
+    every: Conditions,
 }
 
 /// Checks that no declaration waits for its template.
@@ -416,15 +430,16 @@ async fn plans_of<'a>(
         let templates = held.get(mapped).map_or(&[][..], Vec::as_slice);
         let conditions = plan::conditions((declared, templates), criteria, resolved, names)
             .map_err(|error| reply::refusal(StatusCode::BAD_REQUEST, error.issue()))?;
-        let scope = conditions
-            .as_ref()
-            .and_then(|_| plan::scope((declared, templates), resolved));
+        let latest = conditions
+            .clone()
+            .zip(plan::scope((declared, templates), resolved))
+            .map(|(every, scope)| Latest { scope, every });
         plans.push(Plan {
-            scope,
+            latest,
             unfinished: BTreeSet::new(),
             declared,
             program: program_of(facade, declared)?,
-            conditions,
+            conditions: conditions.map(Conditions::finished),
             order: plan::order(declared, criteria),
             ids: ids_of(resolved, declared),
             named: named_of(criteria),
@@ -576,211 +591,6 @@ async fn resolve(
     Ok(resolved)
 }
 
-/// Reads one page, starting at `start`, of at most `size` matches.
-///
-/// Each entry of the program's archetype is a resource of its own, and a row
-/// answers the entries [`matched`] finds in it, each with the resources of
-/// the searched type its mapping creates; `skip` and the room count every
-/// resource answered. A query that binds a node
-/// answers a row per matching node, so the rows of one composition sit
-/// together under the composition-level order, and an entry a row of the
-/// page already answered is passed over. Each query asks one row more than
-/// the page still has room for. A page with no room left ends at the first
-/// entry it cannot hold: the next page starts at the first row of that
-/// entry's composition and skips the entries of it this page answered, and a
-/// declaration that runs out hands over to the next one at its first row. An
-/// entry about somebody else than the patient, or one the condition of its
-/// context does not admit, takes no room and is counted.
-async fn page(
-    facade: &Facade,
-    client: &CdrClient,
-    plans: &[Plan<'_>],
-    start: Position,
-    size: u32,
-) -> Result<Page, Refusal> {
-    let mut tally = Tally {
-        matches: Vec::new(),
-        room: usize::try_from(size).unwrap_or(usize::MAX),
-        skip: start.skip,
-    };
-    let mut left_out: usize = 0;
-    let mut not_admitted: usize = 0;
-    let mut offset = start.offset;
-    for (index, plan) in plans.iter().enumerate().skip(start.declaration) {
-        let Some(conditions) = plan.conditions.as_ref() else {
-            offset = 0;
-            tally.skip = 0;
-            continue;
-        };
-        let mut held: BTreeSet<(String, usize)> = BTreeSet::new();
-        let mut current = Reading::default();
-        loop {
-            let fetch = i64::try_from(tally.room.saturating_add(1)).unwrap_or(i64::MAX);
-            let request = aql::rows_request(conditions, &plan.order, offset, fetch);
-            let rows = rows_of(client, &request, status::of_query_refusal).await?;
-            let orders = orders_of(facade, client, plan, &rows).await;
-            for (position, row) in rows.iter().enumerate() {
-                let at = offset.saturating_add(i64::try_from(position).unwrap_or(i64::MAX));
-                let read = read_row(facade, plan, row, position)?;
-                current.follow(read.version.value(), at);
-                for entry in matched(plan, &read, row, position)? {
-                    if !held.insert((current.version.clone(), entry.ordinal())) {
-                        continue;
-                    }
-                    if !entry.is_about_patient() {
-                        left_out = left_out.saturating_add(1);
-                        continue;
-                    }
-                    if !entry.is_admitted() {
-                        not_admitted = not_admitted.saturating_add(1);
-                        continue;
-                    }
-                    for unit in render_entry(facade, client, plan, &read, &entry, &orders).await? {
-                        if !tally.take(unit, &mut current) {
-                            return Ok(Page {
-                                matches: tally.matches,
-                                next: Some(Position {
-                                    declaration: index,
-                                    offset: current.first_row,
-                                    skip: current.answered,
-                                }),
-                                left_out,
-                                not_admitted,
-                            });
-                        }
-                    }
-                }
-            }
-            let fetched = i64::try_from(rows.len()).unwrap_or(i64::MAX);
-            if fetched < fetch {
-                break;
-            }
-            offset = offset.saturating_add(fetched);
-        }
-        offset = 0;
-        tally.skip = 0;
-    }
-    Ok(Page {
-        matches: tally.matches,
-        next: None,
-        left_out,
-        not_admitted,
-    })
-}
-
-/// Reads one page of a search opened with `lead`, starting at `start`, of
-/// at most `size` matches: the lead from the index a cursor's declaration
-/// `0` names, then the declarations' matches.
-async fn page_led(
-    facade: &Facade,
-    client: &CdrClient,
-    plans: &[Plan<'_>],
-    lead: &[Match],
-    start: Position,
-    size: u32,
-) -> Result<Page, Refusal> {
-    let (mut matches, room, from) = if start.declaration == 0 {
-        let first = usize::try_from(start.offset).unwrap_or(usize::MAX);
-        let room = usize::try_from(size).unwrap_or(usize::MAX);
-        let taken: Vec<Match> = lead.iter().skip(first).take(room).cloned().collect();
-        let next = first.saturating_add(taken.len());
-        if next < lead.len() {
-            return Ok(Page {
-                matches: taken,
-                next: Some(Position {
-                    declaration: 0,
-                    offset: i64::try_from(next).unwrap_or(i64::MAX),
-                    skip: 0,
-                }),
-                left_out: 0,
-                not_admitted: 0,
-            });
-        }
-        let left = room.saturating_sub(taken.len());
-        (
-            taken,
-            u32::try_from(left).unwrap_or(u32::MAX),
-            Position::START,
-        )
-    } else {
-        (
-            Vec::new(),
-            size,
-            Position {
-                declaration: start.declaration.saturating_sub(1),
-                ..start
-            },
-        )
-    };
-    let own = page(facade, client, plans, from, room).await?;
-    matches.extend(own.matches);
-    Ok(Page {
-        matches,
-        next: own.next.map(|position| Position {
-            declaration: position.declaration.saturating_add(1),
-            ..position
-        }),
-        left_out: own.left_out,
-        not_admitted: own.not_admitted,
-    })
-}
-
-/// What a page holds and has still to pass over.
-#[derive(Debug)]
-struct Tally {
-    /// The resources the page answers.
-    matches: Vec<Match>,
-    /// How many more the page holds.
-    room: usize,
-    /// How many resources still to pass over, already answered by an
-    /// earlier page.
-    skip: usize,
-}
-
-impl Tally {
-    /// Counts one resource of the composition `current` reads: passes over
-    /// it, or answers it, or returns `false` when the page has no room left.
-    fn take(&mut self, unit: Match, current: &mut Reading) -> bool {
-        if self.skip > 0 {
-            self.skip = self.skip.saturating_sub(1);
-            current.answered = current.answered.saturating_add(1);
-            return true;
-        }
-        if self.room == 0 {
-            return false;
-        }
-        self.matches.push(unit);
-        current.answered = current.answered.saturating_add(1);
-        self.room = self.room.saturating_sub(1);
-        true
-    }
-}
-
-/// The composition a page is reading the rows of.
-#[derive(Debug, Default)]
-struct Reading {
-    /// Its version uid.
-    version: String,
-    /// The offset of its first row.
-    first_row: i64,
-    /// How many of its entries this page answered or skipped.
-    answered: usize,
-}
-
-impl Reading {
-    /// Starts on the composition of `version` at the row `at`, unless it is
-    /// the one being read.
-    fn follow(&mut self, version: &str, at: i64) {
-        if self.version != version {
-            *self = Self {
-                version: version.to_owned(),
-                first_row: at,
-                answered: 0,
-            };
-        }
-    }
-}
-
 /// One row, read.
 struct Row {
     /// The EHR the composition lives in.
@@ -808,12 +618,12 @@ async fn orders_of<'a>(
     facade: &'a Facade,
     client: &CdrClient,
     plan: &Plan<'_>,
-    rows: &[ResultSetRow],
+    rows: &[(usize, ResultSetRow)],
 ) -> Orders<'a> {
     // NOTE: a row that names no version is refused when it is read, so here it only asks nothing.
     let held: Vec<(EhrId, ObjectVersionId)> = rows
         .iter()
-        .filter_map(|row| named_by(row, 0).ok())
+        .filter_map(|(_, row)| named_by(row, 0).ok())
         .collect();
     let held: Vec<(&EhrId, &ObjectVersionId)> =
         held.iter().map(|(ehr, version)| (ehr, version)).collect();

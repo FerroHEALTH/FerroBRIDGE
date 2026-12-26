@@ -5,7 +5,7 @@
 //!
 //! The facade writes the `SELECT`, the `FROM` and the template condition
 //! itself: the latest version of every composition of the context's template
-//! that is no draft, or versions it names ([`Conditions::reading`]).
+//! that is no draft, those drafts beside it, or versions it names ([`drafts`]).
 //! A parameter read under a repeated node binds that node in the `FROM`, one
 //! alias per parameter occurrence, so the conditions of one occurrence read
 //! one node, and two occurrences (an `AND`) may each match a node of their
@@ -18,6 +18,8 @@
 //! (`query-codegen.openapi.yaml`, `components.parameters.offset`), which name
 //! row numbers, so every query carries the declaration's total order. No
 //! specification governs the shape: our own design.
+
+pub mod drafts;
 
 use openehr_its::rest::generated::query::AdhocQueryExecute;
 use openehr_its::rest::generated::query::QueryParameters;
@@ -53,8 +55,6 @@ use openehr_query::parser::ParseError;
 use openehr_query::printer;
 use openehr_rm::v1_2::model;
 
-use crate::cdr::drafts::DRAFT;
-use crate::cdr::drafts::STATE_PATH;
 use crate::facade::search::declaration::Node;
 
 /// The aliases the facade's `FROM` binds: the EHR, the version and the
@@ -273,35 +273,6 @@ impl Conditions {
         self.clauses.push(clause);
     }
 
-    /// Returns these conditions over every latest version that is no draft
-    /// ([`crate::cdr::drafts`]).
-    #[must_use]
-    pub fn finished(mut self) -> Self {
-        for state in DRAFT {
-            self.push(state_is(CompOp::Ne, state.code()));
-        }
-        self
-    }
-
-    /// Returns these conditions over the versions `uids` name, whether or not
-    /// each is the latest.
-    #[must_use]
-    pub fn reading(mut self, uids: &[String]) -> Self {
-        let mut named = Vec::with_capacity(uids.len());
-        for (position, uid) in uids.iter().enumerate() {
-            let name = format!("version_{position}");
-            named.push(ValueListItem::Parameter(format!("${name}")));
-            self.parameters
-                .insert(name, serde_json::Value::String(uid.clone()));
-        }
-        self.push(WhereExpr::identified(IdentifiedExpr::Matches {
-            path: attribute_path("v", &["uid", "value"]),
-            operand: MatchesOperand::ValueList(named),
-        }));
-        self.versions = VersionPredicate::All;
-        self
-    }
-
     /// Returns the `FROM` expression with every bound node.
     ///
     /// Two bound nodes are two class expressions joined with `AND` under the
@@ -322,16 +293,6 @@ impl Conditions {
     fn condition(&self) -> Option<WhereExpr> {
         all(self.clauses.iter().cloned())
     }
-}
-
-/// Returns the condition that the state of the version compares to `code` by
-/// `op`.
-fn state_is(op: CompOp, code: &str) -> WhereExpr {
-    WhereExpr::identified(IdentifiedExpr::Compare {
-        lhs: CompareOperand::Path(attribute_path("v", &STATE_PATH)),
-        op,
-        rhs: Terminal::Primitive(Primitive::String(code.to_owned())),
-    })
 }
 
 /// Returns the class expression that binds `node` to `alias`: the archetype
@@ -600,42 +561,6 @@ pub fn rows_request(
     }
 }
 
-/// Returns the request of the drafts among the latest versions `scope`
-/// describes, at most `fetch`, each by its version uid and its state.
-#[must_use]
-pub fn drafts_request(scope: &Conditions, fetch: i64) -> AdhocQueryExecute {
-    let uid = attribute_path("v", &["uid", "value"]);
-    let mut clauses = scope.clauses.clone();
-    clauses.extend(any(DRAFT.map(|state| state_is(CompOp::Eq, state.code()))));
-    let query = SelectQuery {
-        select: SelectClause {
-            distinct: false,
-            top: None,
-            columns: vec![
-                column(ColumnExpr::Path(uid.clone()), "draft_uid"),
-                column(
-                    ColumnExpr::Path(attribute_path("v", &STATE_PATH)),
-                    "lifecycle_state",
-                ),
-            ],
-        },
-        from: scope.from(),
-        where_: all(clauses),
-        order_by: vec![OrderByExpr {
-            path: uid,
-            order: Some(SortOrder::Ascending),
-        }],
-        limit: None,
-    };
-    AdhocQueryExecute {
-        q: printer::to_aql(&query, None),
-        offset: Some(0),
-        fetch: Some(fetch),
-        query_parameters: Some(scope.parameters.clone()),
-        additional_properties: std::collections::BTreeMap::new(),
-    }
-}
-
 /// Checks that `text` parses as AQL.
 ///
 /// # Errors
@@ -681,7 +606,7 @@ pub fn check_path(path: &str) -> Result<IdentifiedPath, String> {
 mod tests {
     use super::{
         Conditions, DEFAULT_ORDER, OrderKey, all, any, attribute_path, check_path, compare,
-        count_text, drafts_request, exists, like, not, parses, rows_text,
+        count_text, exists, like, not, parses, rows_text,
     };
     use openehr_query::ast::IdentifiedPath;
     use openehr_query::lexer::CompOp;
@@ -711,40 +636,6 @@ mod tests {
             Some(&serde_json::json!("ferrobridge.diagnose.v1")),
             conditions.parameters.get("template")
         );
-    }
-
-    #[test]
-    fn a_search_leaves_the_drafts_out_and_asks_for_them_by_name() {
-        let scope = Conditions::new("t");
-        let rows = rows_text(&scope.clone().finished(), &default_order());
-        parses(&rows).expect("the row query parses");
-        assert!(rows.contains("VERSION v[LATEST_VERSION]"), "{rows}");
-        for code in ["553", "801"] {
-            assert!(
-                rows.contains(&format!(
-                    "v/lifecycle_state/defining_code/code_string != '{code}'"
-                )),
-                "{rows}"
-            );
-        }
-        let drafts = drafts_request(&scope, 7);
-        parses(&drafts.q).expect("the query of the drafts parses");
-        assert!(
-            drafts.q.contains("VERSION v[LATEST_VERSION]"),
-            "{}",
-            drafts.q
-        );
-        assert_eq!(Some(7), drafts.fetch);
-        let named = scope.reading(&[String::from("one"), String::from("two")]);
-        let rows = rows_text(&named, &default_order());
-        parses(&rows).expect("the query of the named versions parses");
-        assert!(rows.contains("VERSION v[ALL_VERSIONS]"), "{rows}");
-        assert_eq!(
-            Some(&serde_json::json!("two")),
-            named.parameters.get("version_1")
-        );
-        let counted = count_text(&named, None);
-        assert!(counted.contains("VERSION v[ALL_VERSIONS]"), "{counted}");
     }
 
     #[test]

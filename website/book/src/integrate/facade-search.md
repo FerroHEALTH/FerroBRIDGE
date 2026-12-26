@@ -102,7 +102,8 @@ The facade writes the query itself:
 `SELECT e/ehr_id/value, v/uid/value, c FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c`,
 restricted to the context's template through
 `c/archetype_details/template_id/value`, and to versions that are no
-[draft](fhir-facade.md#drafts). One more query names the drafts, and the finished
+draft. The [drafts](fhir-facade.md#drafts) come in the
+same query with the state of each row, or in one of their own, and the finished
 versions below them are read by their uid. Each occurrence of a parameter read
 under a node binds that node in the `FROM`, as
 `CONTAINS EVALUATION n0[openEHR-EHR-EVALUATION.problem_diagnosis.v1]`, so

@@ -79,13 +79,13 @@ impl Mapped {
         })
     }
 
-    /// Returns the composition of [`Mapped::declared`] alone, the answer of the
+    /// Returns the composition of `Mapped::declared` alone, the answer of the
     /// direct form.
     ///
     /// # Errors
     ///
     /// Returns the `422` of a flat composition that leaves an entry out, and the
-    /// `500` of [`Mapped::declared`].
+    /// `500` of `Mapped::declared`.
     pub(super) fn alone(
         self,
         request: &ToOpenehrRequest,

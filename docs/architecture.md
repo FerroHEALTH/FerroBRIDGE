@@ -1108,8 +1108,13 @@ expression is a load error: the reference CDR's connector let `where()` and
   search. A draft alone goes out as a type whose R4 `status` has `preliminary`
   or `draft` (`facade::draft`), and is held back and named otherwise; an abandoned one is
   held back always. The state comes with
-  the version read; a search adds one query per declaration that names the
-  drafts in its scope. Every change of a stored composition reads the version
+  the version read. A search has to know every draft in the scope of a
+  declaration, whatever the draft still holds. Within named patients or ids a
+  query that binds no node takes the drafts in beside its matches and reads the
+  state of each row, so one query answers both; a query that binds a node, a
+  page past the first, a page that ends early, a count and a search over every
+  patient ask for the drafts in a query of their own, beside the first where it
+  can be. Every change of a stored composition reads the version
   it follows in one place (`Ingest::latest`), which refuses a draft with a
   `409`, and so does the move of a misfiled composition. No specification
   says which version such an answer takes: our own design.

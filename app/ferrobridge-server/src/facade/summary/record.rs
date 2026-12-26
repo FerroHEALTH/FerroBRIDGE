@@ -88,11 +88,7 @@ pub(super) async fn compositions(client: &CdrClient, ehr_id: &EhrId) -> Result<R
         .map_err(|error| internal(error.to_string()))?;
     let (rows, drafts) = tokio::try_join!(
         crate::facade::handlers::search::every_row(client, request, &keyset, page),
-        async {
-            drafts_in(client, ehr_id, None)
-                .await
-                .map_err(draft::refusal)
-        },
+        async { drafts_in(client, ehr_id).await.map_err(draft::refusal) },
     )?;
     let mut below = finished_below(client, &drafts)
         .await

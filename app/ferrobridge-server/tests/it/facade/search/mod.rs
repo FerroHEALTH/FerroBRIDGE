@@ -84,6 +84,20 @@ pub(super) fn row(version: &str, composition: &serde_json::Value) -> serde_json:
     serde_json::json!([EHR_ID, version, composition])
 }
 
+/// Returns one result row of a query that takes the drafts in, the lifecycle
+/// state of the version after the composition.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(super) fn stated_row(
+    version: &str,
+    composition: &serde_json::Value,
+    state: &str,
+) -> serde_json::Value {
+    serde_json::json!([EHR_ID, version, composition, state])
+}
+
 /// Returns one result row of a query binding one node: the EHR, the
 /// version, the composition and the node that matched.
 #[expect(
@@ -160,7 +174,8 @@ pub(super) async fn mount_rows(cdr: &MockServer, rows: &[serde_json::Value]) {
 /// Returns the answer of every row query with those of `rows` whose composition
 /// holds each archetype the query's `FROM` names, unmounted: a CDR answers no
 /// other (QUERY AQL 1.1.0 §3.13.2.2). A row that holds no composition stays, and
-/// the stub evaluates no `WHERE`.
+/// the stub evaluates no `WHERE`. A query that asks for the state of each version
+/// gets that of a [`stated_row`], and `complete` for any other row.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
@@ -172,6 +187,7 @@ fn rows_mock(rows: &[serde_json::Value]) -> Mock {
         .and(|request: &wiremock::Request| !is_count(request))
         .respond_with(move |request: &wiremock::Request| {
             let asked = archetypes_asked(request);
+            let stated = String::from_utf8_lossy(&request.body).contains(" AS version_state");
             let answered: Vec<serde_json::Value> = rows
                 .iter()
                 .filter(|row| {
@@ -180,7 +196,14 @@ fn rows_mock(rows: &[serde_json::Value]) -> Mock {
                             || !contained(&row[2], archetype).is_empty()
                     })
                 })
-                .cloned()
+                .map(|row| {
+                    if stated {
+                        let state = row[3].as_str().unwrap_or(super::stub::COMPLETE);
+                        serde_json::json!([row[0], row[1], row[2], state])
+                    } else {
+                        row.clone()
+                    }
+                })
                 .collect();
             ResponseTemplate::new(200).set_body_json(result_set(&answered))
         })
@@ -310,7 +333,14 @@ fn counts(sent: &[serde_json::Value]) -> Vec<&str> {
         .collect()
 }
 
-/// Returns the body of every AQL request the CDR received, in order.
+/// Returns how many AQL requests the CDR received, the queries of the drafts
+/// among them.
+async fn asked(harness: &Harness) -> usize {
+    harness.received("POST", AQL).await
+}
+
+/// Returns the body of every AQL request the CDR received, in order, but the
+/// queries of the drafts.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"

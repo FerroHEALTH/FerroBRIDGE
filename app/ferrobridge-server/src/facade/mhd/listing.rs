@@ -21,8 +21,8 @@ use openehr_rm::v1_2::composition::composition::Composition;
 use crate::cdr::CdrClient;
 use crate::cdr::drafts::Given;
 use crate::cdr::drafts::bound;
-use crate::cdr::drafts::drafts_in;
 use crate::cdr::drafts::finished_below;
+use crate::cdr::drafts::is_draft_code;
 use crate::cdr::ids::EhrId;
 use crate::cdr::query::PageSize;
 use crate::facade::Facade;
@@ -35,16 +35,15 @@ use crate::facade::status;
 use crate::identity::FhirResourceId;
 use crate::identity::record::CompositionBinding;
 
-/// The latest version of every composition of one template in one EHR that is
-/// no draft.
+/// The latest version of every composition of one template in one EHR, a draft
+/// or not, each with its lifecycle state in the last column.
 // NOTE: AQL 1.1.0 §6 `versionPredicate`: under `VERSION [LATEST_VERSION]` no superseded or deleted
 // version is read.
 const BY_EHR: &str = "SELECT e/ehr_id/value, v/uid/value AS version_uid, v/contribution/id/value, \
-v/commit_audit/time_committed/value, v/commit_audit/system_id, c \
+v/commit_audit/time_committed/value, v/commit_audit/system_id, c, \
+v/lifecycle_state/defining_code/code_string AS version_state \
 FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
 WHERE e/ehr_id/value = $ehr_id AND c/archetype_details/template_id/value = $template_id \
-AND v/lifecycle_state/defining_code/code_string != '553' \
-AND v/lifecycle_state/defining_code/code_string != '801' \
 ORDER BY v/uid/value";
 
 /// The versions a list names, up to its value list.
@@ -63,6 +62,9 @@ WHERE v/contribution/id/value = $contribution AND c/archetype_details/template_i
 AND v/lifecycle_state/defining_code/code_string != '553' \
 AND v/lifecycle_state/defining_code/code_string != '801' \
 ORDER BY v/uid/value";
+
+/// The position of the lifecycle state in a row of [`BY_EHR`].
+const STATE: usize = 6;
 
 /// How many versions one query names.
 // NOTE: no specification governs this: our own design; a bound keeps one `MATCHES` list of a size
@@ -141,15 +143,21 @@ pub(super) async fn in_ehr(
             client,
             program: &program,
         };
-        let (own, drafts) = tokio::try_join!(
-            reader.rows(BY_EHR.to_owned(), scope(BTreeMap::new())),
-            async {
-                drafts_in(client, ehr_id, Some(&template_id))
-                    .await
-                    .map_err(draft::refusal)
-            },
-        )?;
-        listed.extend(own);
+        let rows = reader
+            .rows(BY_EHR.to_owned(), scope(BTreeMap::new()))
+            .await?;
+        let mut drafts = Vec::new();
+        for (position, row) in rows.iter().enumerate() {
+            let state = row
+                .get(STATE)
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| malformed(position, "version_state"))?;
+            if is_draft_code(state) == Some(true) {
+                drafts.push(version_of(row, position)?);
+            } else {
+                listed.push(reader.read(row, position).await?);
+            }
+        }
         let below = finished_below(client, &drafts)
             .await
             .map_err(draft::refusal)?;
@@ -161,7 +169,7 @@ pub(super) async fn in_ehr(
         for named in finished.chunks(NAMED) {
             let (list, parameters) = bound("version", named);
             let query = format!("{BY_VERSION}{list} ORDER BY v/uid/value");
-            listed.extend(reader.rows(query, scope(parameters)).await?);
+            listed.extend(reader.every(query, scope(parameters)).await?);
         }
     }
     if unfinished > 0 {
@@ -201,7 +209,7 @@ pub(super) async fn of_contribution(
             )
         })
         .into();
-        for one in reader.rows(BY_CONTRIBUTION.to_owned(), parameters).await? {
+        for one in reader.every(BY_CONTRIBUTION.to_owned(), parameters).await? {
             let given = client
                 .given_version(&one.ehr_id, &one.version.versioned_object_id())
                 .await
@@ -226,11 +234,25 @@ struct Lister<'a> {
 
 impl Lister<'_> {
     /// Returns the documents the rows of `query` name.
-    async fn rows(
+    async fn every(
         &self,
         query: String,
         parameters: BTreeMap<String, serde_json::Value>,
     ) -> Result<Vec<Listed>, Refusal> {
+        let rows = self.rows(query, parameters).await?;
+        let mut listed = Vec::with_capacity(rows.len());
+        for (position, row) in rows.iter().enumerate() {
+            listed.push(self.read(row, position).await?);
+        }
+        Ok(listed)
+    }
+
+    /// Returns every row of `query`.
+    async fn rows(
+        &self,
+        query: String,
+        parameters: BTreeMap<String, serde_json::Value>,
+    ) -> Result<Vec<ResultSetRow>, Refusal> {
         let page = PageSize::new(PAGE).map_err(|error| super::internal(error.to_string()))?;
         let keyset = crate::aql::keyset_of("MHD listing query", &query)
             .map_err(|error| super::internal(error.to_string()))?;
@@ -241,62 +263,63 @@ impl Lister<'_> {
             query_parameters: Some(parameters),
             additional_properties: BTreeMap::new(),
         };
-        let rows =
-            crate::facade::handlers::search::every_row(self.client, request, &keyset, page).await?;
-        let mut listed = Vec::with_capacity(rows.len());
-        for (position, row) in rows.iter().enumerate() {
-            listed.push(read_row(self.facade, self.client, self.program, row, position).await?);
-        }
-        Ok(listed)
+        crate::facade::handlers::search::every_row(self.client, request, &keyset, page).await
+    }
+
+    /// Reads one row and binds its composition.
+    async fn read(&self, row: &ResultSetRow, position: usize) -> Result<Listed, Refusal> {
+        let Self {
+            facade,
+            client,
+            program,
+        } = *self;
+        let text = |column: usize, name: &str| {
+            row.get(column)
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+                .ok_or_else(|| malformed(position, name))
+        };
+        let ehr_id =
+            EhrId::new(&text(0, "ehr_id")?).map_err(|_bad| malformed(position, "ehr_id"))?;
+        let version = version_of(row, position)?;
+        let contribution = text(2, "contribution")?;
+        let committed = text(3, "time_committed")?;
+        let system_id = text(4, "system_id")?;
+        let composition = row
+            .get(5)
+            .and_then(|value| serde_json::to_string(value).ok())
+            .and_then(|value| openehr_its::json::from_canonical_json::<Composition>(&value).ok())
+            .ok_or_else(|| malformed(position, "composition"))?;
+        let composition = crate::facade::handlers::read::version::canonical(
+            facade,
+            &ehr_id,
+            &composition,
+            program.index().template_id(),
+        )?;
+        let (id, binding) = facade
+            .ingest(client.clone())
+            .bind(program, COMPOSITION, &ehr_id, &version, &composition)
+            .await?;
+        Ok(Listed {
+            program: program.clone(),
+            ehr_id,
+            version,
+            contribution,
+            committed,
+            system_id,
+            composition,
+            id,
+            binding,
+        })
     }
 }
 
-/// Reads one row and binds its composition.
-async fn read_row(
-    facade: &Facade,
-    client: &CdrClient,
-    program: &Loaded,
-    row: &ResultSetRow,
-    position: usize,
-) -> Result<Listed, Refusal> {
-    let text = |column: usize, name: &str| {
-        row.get(column)
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned)
-            .ok_or_else(|| malformed(position, name))
-    };
-    let ehr_id = EhrId::new(&text(0, "ehr_id")?).map_err(|_bad| malformed(position, "ehr_id"))?;
-    let version = ObjectVersionId::new(&text(1, "version uid")?)
-        .map_err(|_bad| malformed(position, "version uid"))?;
-    let contribution = text(2, "contribution")?;
-    let committed = text(3, "time_committed")?;
-    let system_id = text(4, "system_id")?;
-    let composition = row
-        .get(5)
-        .and_then(|value| serde_json::to_string(value).ok())
-        .and_then(|value| openehr_its::json::from_canonical_json::<Composition>(&value).ok())
-        .ok_or_else(|| malformed(position, "composition"))?;
-    let composition = crate::facade::handlers::read::version::canonical(
-        facade,
-        &ehr_id,
-        &composition,
-        program.index().template_id(),
-    )?;
-    let (id, binding) = facade
-        .ingest(client.clone())
-        .bind(program, COMPOSITION, &ehr_id, &version, &composition)
-        .await?;
-    Ok(Listed {
-        program: program.clone(),
-        ehr_id,
-        version,
-        contribution,
-        committed,
-        system_id,
-        composition,
-        id,
-        binding,
-    })
+/// Returns the version `row` names.
+fn version_of(row: &ResultSetRow, position: usize) -> Result<ObjectVersionId, Refusal> {
+    row.get(1)
+        .and_then(serde_json::Value::as_str)
+        .and_then(|uid| ObjectVersionId::new(uid).ok())
+        .ok_or_else(|| malformed(position, "version uid"))
 }
 
 /// Returns the `502` a row the bridge cannot read answers; the row is
@@ -312,16 +335,22 @@ fn malformed(position: usize, column: &str) -> Refusal {
 
 #[cfg(test)]
 mod tests {
-    use super::{BY_CONTRIBUTION, BY_EHR};
+    use super::{BY_CONTRIBUTION, BY_EHR, STATE};
 
     #[test]
-    fn both_listing_queries_leave_every_draft_out() {
+    fn a_listing_of_a_contribution_leaves_every_draft_out() {
         for state in crate::cdr::drafts::DRAFT {
             let clause = format!("code_string != '{}'", state.code());
-            for query in [BY_EHR, BY_CONTRIBUTION] {
-                assert!(query.contains(&clause), "{query}");
-            }
+            assert!(BY_CONTRIBUTION.contains(&clause), "{BY_CONTRIBUTION}");
         }
+    }
+
+    #[test]
+    fn a_listing_of_an_ehr_says_the_state_of_each_row() {
+        let parsed = openehr_query::parser::parse_str(BY_EHR).expect("the query parses");
+        let state = parsed.select.columns.get(STATE).expect("the last column");
+        assert_eq!(Some("version_state"), state.alias.as_deref());
+        assert_eq!(STATE + 1, parsed.select.columns.len());
     }
 
     #[test]

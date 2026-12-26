@@ -416,10 +416,20 @@ deletion takes the whole composition out of the record, the finished version wit
 it, and no reader gets that version any more.
 
 A read asks the CDR once: the version carries its state and its commit time. A
-search asks one more query for each search declaration of the type, which names
-the drafts within the patients it searches. Without it, a draft from which the
-searched code was removed would hide the finished entry. A search that meets more
-than 500 drafts says so; name a patient to have each one looked at.
+search has to find the drafts too, because a draft from which the searched code
+was removed would hide the finished entry:
+
+| Search | Queries for each search declaration, when there is no draft |
+|---|---|
+| names a patient or an `_id`, and its other parameters are read on the composition | 1, which names the drafts as well |
+| the same, with more matches than the page holds | 2, one after the other; 2 at once on every later page |
+| a parameter read inside an entry, such as `code` | 2 at once |
+| names no patient and no `_id` | 2 at once |
+| `_count=0` or `_summary=count` | 2 at once |
+
+With a draft, one query more finds the versions below the drafts, and one for
+each declaration reads those that are given. A search that meets more than 500
+drafts says so; name a patient to have each one looked at.
 
 An `inactive` version was finished once and is no draft, so it goes out as it is.
 Which version each way out gives is FerroBRIDGE's own design.

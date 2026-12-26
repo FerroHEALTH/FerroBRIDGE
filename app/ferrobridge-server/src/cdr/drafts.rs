@@ -173,12 +173,12 @@ impl CdrClient {
     }
 }
 
-/// The drafts among the latest versions of one EHR, up to a condition on the
-/// template.
+/// The drafts among the latest versions of one EHR.
 const DRAFTS: &str = "SELECT v/uid/value AS version_uid \
 FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
 WHERE e/ehr_id/value = $ehr_id \
-AND v/lifecycle_state/defining_code/code_string MATCHES {'553', '801'}";
+AND v/lifecycle_state/defining_code/code_string MATCHES {'553', '801'} \
+ORDER BY v/uid/value";
 
 /// What a lane that waits for the finished version reads.
 #[derive(Debug, Clone)]
@@ -229,8 +229,7 @@ impl CdrClient {
     }
 }
 
-/// Returns every draft among the latest versions of the EHR `ehr_id`, of the
-/// template `template_id` when one is named.
+/// Returns every draft among the latest versions of the EHR `ehr_id`.
 ///
 /// # Errors
 ///
@@ -239,22 +238,12 @@ impl CdrClient {
 pub async fn drafts_in(
     client: &CdrClient,
     ehr_id: &EhrId,
-    template_id: Option<&str>,
 ) -> Result<Vec<ObjectVersionId>, DraftError> {
-    let mut text = String::from(DRAFTS);
-    let mut parameters = BTreeMap::from([(
+    let parameters = BTreeMap::from([(
         String::from("ehr_id"),
         serde_json::Value::String(ehr_id.as_str().to_owned()),
     )]);
-    if let Some(template_id) = template_id {
-        text.push_str(" AND c/archetype_details/template_id/value = $template_id");
-        parameters.insert(
-            String::from("template_id"),
-            serde_json::Value::String(template_id.to_owned()),
-        );
-    }
-    text.push_str(" ORDER BY v/uid/value");
-    every(client, text, parameters)
+    every(client, DRAFTS.to_owned(), parameters)
         .await?
         .iter()
         .map(version_in)
