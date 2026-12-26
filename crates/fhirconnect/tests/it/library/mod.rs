@@ -20,6 +20,7 @@ use proptest::prelude::*;
 mod daily;
 mod daily_ports;
 mod ehr_status;
+mod location;
 mod range;
 mod ratio;
 
@@ -122,6 +123,7 @@ fn the_library_registers_each_function_with_its_ports() {
     assert_eq!(
         Library::codes().collect::<Vec<_>>(),
         [
+            "anatomicalLocationToBodySite",
             DURATION,
             "dosageQuantityToRange",
             "ehrStatusAddExternalREF",

@@ -238,6 +238,11 @@ publishes both under its own domain:
   on `MedicationRequest.dispenseRequest`, as a `valueUnsignedInt`. The site
   serves its `StructureDefinition` at that URL, and at the same URL with
   `.json`.
+- **The limit-included extension:** an HL7 v2 range such as `<5.0` leaves 5.0
+  out, and an R4 `referenceRange` counts its limits in. The HL7 v2 face writes
+  `https://ferrobridge.eu/fhir/StructureDefinition/limit-included` with
+  `valueBoolean` false on such a range, and the shipped mapping stores it as
+  `lower_included` or `upper_included`.
 - **The profiles of its own:** some shipped mappings claim a profile that no
   published guide has, because a report or a visit that came in over HL7 v2
   lacks what the national and European profiles require. They are `ecg-report`,

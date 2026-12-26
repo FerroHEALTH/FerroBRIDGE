@@ -879,6 +879,7 @@ mod number;
 mod plain;
 mod processing;
 mod proofs;
+mod ranges;
 mod registry;
 mod relay;
 mod repeats;

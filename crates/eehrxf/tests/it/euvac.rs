@@ -867,3 +867,23 @@ fn a_history_with_no_legal_authentication_is_refused() -> Result<(), Box<dyn Err
     ));
     Ok(())
 }
+
+// NOTE: openEHR RM EHR IM, ACTION.ism_transition is mandatory: a dose that was not given would come
+// in with a state nobody stated.
+#[test]
+fn a_received_history_is_refused_and_no_dose_loses_that_it_was_not_given()
+-> Result<(), Box<dyn Error>> {
+    let text = serde_json::to_string(&written(&vaccinated(Some(1)))?)?;
+    let refused = history()?.to_openehr(&ReceivedDocument::read(&text)?, &settings());
+    let Err(eehrxf::receive::openehr::ReceiveMappingError::Run { source }) = refused else {
+        return Err(format!("the history is taken in: {refused:?}").into());
+    };
+    assert!(
+        matches!(
+            *source,
+            fhirconnect::operations::error::OperationError::ReadOnly { .. }
+        ),
+        "{source}"
+    );
+    Ok(())
+}

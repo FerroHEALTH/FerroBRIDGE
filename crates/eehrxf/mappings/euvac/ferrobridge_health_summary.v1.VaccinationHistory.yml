@@ -14,6 +14,9 @@ metadata:
 spec:
   system: FHIR
   version: R4
+  # A received document says that somebody takes a medicine or had a vaccination. The record holds
+  # an order or an action, and nothing in the document says which, or that a dose was not given.
+  unidirectional: "openehr->fhir"
   openEhrConfig:
     archetype: openEHR-EHR-COMPOSITION.health_summary.v1
   fhirConfig:
