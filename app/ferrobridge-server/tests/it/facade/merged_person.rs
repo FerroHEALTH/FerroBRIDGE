@@ -167,7 +167,7 @@ async fn read(harness: &Harness) -> Result<Vec<String>, Box<dyn Error>> {
         .await
         .map_err(|refused| format!("the lookup was refused: {refused:?}"))?
         .ok_or("the person")?;
-    assert_eq!(CURRENT, person.current().id());
+    assert_eq!(CURRENT, person.current().id(), "the pseudonym of now");
     Ok(patients
         .ehrs(&person)
         .await

@@ -177,7 +177,7 @@ async fn told(
         .send()
         .await?
         .status();
-    assert_eq!(reqwest::StatusCode::OK, status);
+    assert_eq!(reqwest::StatusCode::OK, status, "the message is taken");
     for (replica, settled) in replicas.iter().zip(settled) {
         until("the message on each replica", || {
             replica.running.cache.changes() >= settled
