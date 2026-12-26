@@ -68,6 +68,9 @@ mod eps_mapped;
 #[cfg(all(feature = "openehr", feature = "patient-summary"))]
 mod eps_sections;
 #[cfg(test)]
+#[cfg(all(feature = "openehr", feature = "patient-summary"))]
+mod eps_several;
+#[cfg(test)]
 #[cfg(all(
     feature = "openehr",
     feature = "patient-summary",
