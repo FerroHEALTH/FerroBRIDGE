@@ -554,7 +554,7 @@ impl Held {
 }
 
 /// Returns each node of a cluster.
-fn nodes(cluster: &Value) -> impl Iterator<Item = &Value> {
+pub(super) fn nodes(cluster: &Value) -> impl Iterator<Item = &Value> {
     cluster
         .get("items")
         .and_then(Value::as_array)
@@ -570,7 +570,7 @@ pub(super) fn child<'held>(cluster: &'held Value, id: &str) -> Option<&'held Val
 }
 
 /// Returns the node identifier of a node.
-fn node_id(node: &Value) -> &str {
+pub(super) fn node_id(node: &Value) -> &str {
     node.get("archetype_node_id")
         .and_then(Value::as_str)
         .unwrap_or_default()

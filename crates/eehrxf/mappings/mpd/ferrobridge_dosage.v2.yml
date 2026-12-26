@@ -20,12 +20,6 @@ spec:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/Dosage
 
 mappings:
-  # The place of the direction around the dosage is read by "directions" below.
-  - name: "sequence"
-    with:
-      fhir: "$fhirRoot.sequence"
-      openehr: "$archetype/items[at0164]"
-
   - name: "doseAndRate"
     with:
       fhir: "$fhirRoot.doseAndRate"
@@ -72,11 +66,15 @@ mappings:
             openehr: "$openehrRoot"
           mappingCode: "ratio_to_dosage"
 
-  # The text, the place of the direction, the timing, when needed, the route, the maximum doses and the
+  # The text, the timing, when needed, the route, the maximum doses and the
   # instructions, of which one changes what another means: the timing and the
   # text stand on the dosage, the repetition, the bounds and the count on the
   # therapeutic direction around it, the routes and the maximum doses on the
   # order (no specification defines the function: our own design).
+  # NOTE: CKM therapeutic_direction.v1 at0057 orders the directions in time ("(1) 1 tab daily for 3
+  # days, (2) 1 tab twice daily for 4 days") and dosage.v2 at0164 the dosages of one direction within
+  # the day ("(1) 1 tab in the morning, (2) 2 tab at 2pm"). R4 Dosage.sequence is an order in time, so
+  # at0164 is one only for the one dosage of its direction, where this mapping stores a sequence.
   - name: "directions"
     with:
       fhir: "$fhirRoot"

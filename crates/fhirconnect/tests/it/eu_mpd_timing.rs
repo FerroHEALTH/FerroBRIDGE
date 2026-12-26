@@ -52,7 +52,7 @@ fn quantity(value: u32, code: &str) -> Value {
 }
 
 /// `dosage` with a dose of 500 mg.
-fn dosed(mut dosage: Value) -> Result<Value, Box<dyn Error>> {
+pub(crate) fn dosed(mut dosage: Value) -> Result<Value, Box<dyn Error>> {
     dosage
         .as_object_mut()
         .ok_or("the dosage is no object")?
@@ -64,7 +64,7 @@ fn dosed(mut dosage: Value) -> Result<Value, Box<dyn Error>> {
 }
 
 /// The prescription's way into the record and back.
-struct Way {
+pub(crate) struct Way {
     program: Arc<Program>,
     index: WebTemplateIndex,
     template: WebTemplate,
@@ -72,7 +72,7 @@ struct Way {
 
 impl Way {
     /// Compiles the program and the template.
-    fn new() -> Result<Self, Box<dyn Error>> {
+    pub(crate) fn new() -> Result<Self, Box<dyn Error>> {
         let (program, index) = program(REQUEST)?;
         let TemplateSource::Opt2 {
             template,
@@ -91,7 +91,7 @@ impl Way {
     }
 
     /// Stores `request` and returns the composition, which fits its template.
-    fn stored(&self, request: Value) -> Result<Value, Box<dyn Error>> {
+    pub(crate) fn stored(&self, request: Value) -> Result<Value, Box<dyn Error>> {
         let built = to_openehr(
             &self.program,
             &SCHEMAS,
@@ -117,7 +117,7 @@ impl Way {
     }
 
     /// Reads `record` back as the prescription.
-    fn read(&self, record: Value) -> Result<Value, Box<dyn Error>> {
+    pub(crate) fn read(&self, record: Value) -> Result<Value, Box<dyn Error>> {
         self.fits(&record)?;
         let out = to_fhir(
             &self.program,
@@ -153,7 +153,7 @@ impl Way {
 }
 
 /// The synthetic prescription of a named medicine with `dosages`.
-fn prescription(dosages: Value) -> Result<Value, Box<dyn Error>> {
+pub(crate) fn prescription(dosages: Value) -> Result<Value, Box<dyn Error>> {
     let mut input = request();
     let members = input.as_object_mut().ok_or("the request is no object")?;
     members.remove("medicationReference");
@@ -166,7 +166,7 @@ fn prescription(dosages: Value) -> Result<Value, Box<dyn Error>> {
 }
 
 /// The dosages of a prescription.
-fn dosages_of(read: &Value) -> Vec<Value> {
+pub(crate) fn dosages_of(read: &Value) -> Vec<Value> {
     read.get("dosageInstruction")
         .and_then(Value::as_array)
         .cloned()
@@ -187,7 +187,7 @@ fn locatable(class: &str, node: &str, name: &str, (member, held): (&str, Value))
 }
 
 /// One `ELEMENT` of a cluster.
-fn element(node: &str, name: &str, value: Value) -> Value {
+pub(crate) fn element(node: &str, name: &str, value: Value) -> Value {
     locatable("ELEMENT", node, name, ("value", value))
 }
 
@@ -237,10 +237,10 @@ fn add(record: &mut Value, below: &[&str], more: Value) -> Result<(), Box<dyn Er
 }
 
 /// The therapeutic direction.
-const DIRECTION: &str = "openEHR-EHR-CLUSTER.therapeutic_direction.v1";
+pub(crate) const DIRECTION: &str = "openEHR-EHR-CLUSTER.therapeutic_direction.v1";
 
 /// The dosage.
-const DOSAGE: &str = "openEHR-EHR-CLUSTER.dosage.v2";
+pub(crate) const DOSAGE: &str = "openEHR-EHR-CLUSTER.dosage.v2";
 
 /// The repetition timing.
 const NONDAILY: &str = "openEHR-EHR-CLUSTER.timing_nondaily.v1";
@@ -840,65 +840,6 @@ fn directions_in_words_alone_are_the_text_of_the_dosage() -> Result<(), Box<dyn 
         json!([{ "text": NARRATIVE }]),
         read["dosageInstruction"],
         "{read}"
-    );
-    Ok(())
-}
-
-/// A record another application wrote may number its directions, and R4 reads
-/// doses without a sequence as taken together.
-#[test]
-fn the_steps_of_a_course_numbered_by_direction_keep_their_order() -> Result<(), Box<dyn Error>> {
-    let way = Way::new()?;
-    let count = |node: &str, name: &str, value: u32| {
-        element(
-            node,
-            name,
-            json!({ "_type": "DV_COUNT", "magnitude": value }),
-        )
-    };
-    let stored = way.stored(prescription(json!([dosed(json!({}))?]))?)?;
-    let mut record = stored.clone();
-    let items = record
-        .pointer_mut("/content/0/activities/0/description/items")
-        .and_then(Value::as_array_mut)
-        .ok_or("the order has items")?;
-    let one = items
-        .iter()
-        .position(|item| item["archetype_node_id"] == DIRECTION)
-        .map(|at| items.remove(at))
-        .ok_or("the direction")?;
-    for number in 1..=3 {
-        let mut direction = one.clone();
-        direction["items"]
-            .as_array_mut()
-            .ok_or("the direction has items")?
-            .insert(0, count("at0057", "Direction sequence", number));
-        items.push(direction);
-    }
-    let read = way.read(record)?;
-    let numbers: Vec<Option<u64>> = dosages_of(&read)
-        .iter()
-        .map(|dosage| dosage["sequence"].as_u64())
-        .collect();
-    assert_eq!(vec![Some(1), Some(2), Some(3)], numbers, "{read}");
-
-    let mut both = stored;
-    add(
-        &mut both,
-        &[DIRECTION],
-        count("at0057", "Direction sequence", 2),
-    )?;
-    add(
-        &mut both,
-        &[DIRECTION, DOSAGE],
-        count("at0164", "Dosage sequence", 1),
-    )?;
-    let read = way.read(both)?;
-    let held = &read["dosageInstruction"][0];
-    assert_eq!(json!(2), held["sequence"], "{held}");
-    assert_eq!(
-        "dosage 1 of direction 2 of the order", held["text"],
-        "{held}"
     );
     Ok(())
 }

@@ -627,23 +627,32 @@ impl<T: Table + ?Sized> Run<'_, T> {
         input: &OpenehrTarget,
         positions: &[RmPosition],
     ) -> Result<Option<serde_json::Value>, EngineError> {
-        let Some(composition) = self.composition else {
-            return Ok(None);
-        };
-        let node = input.node();
-        let value = self
-            .read_target(composition, input, positions)
-            .map_err(|source| EngineError::Template {
-                mapping: String::from(name),
-                node: String::from(node.aql_path().as_str()),
-                source: Box::new(source),
-            })?;
+        let value = self.node_seen(name, input, positions)?;
         if value.is_some() {
             self.carried
                 .borrow_mut()
-                .insert(unread::instance_of(node.flat_id(), positions));
+                .insert(unread::instance_of(input.node().flat_id(), positions));
         }
         Ok(value)
+    }
+
+    /// Returns what [`Self::node_value`] does and records nothing as read, for
+    /// a node that is looked at and not carried.
+    pub(super) fn node_seen(
+        &self,
+        name: &str,
+        input: &OpenehrTarget,
+        positions: &[RmPosition],
+    ) -> Result<Option<serde_json::Value>, EngineError> {
+        let Some(composition) = self.composition else {
+            return Ok(None);
+        };
+        self.read_target(composition, input, positions)
+            .map_err(|source| EngineError::Template {
+                mapping: String::from(name),
+                node: String::from(input.node().aql_path().as_str()),
+                source: Box::new(source),
+            })
     }
 
     /// Returns the value one instance of the input holds at the end of its

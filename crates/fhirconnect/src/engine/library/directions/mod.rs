@@ -11,8 +11,8 @@
 //! (`openEHR-EHR-CLUSTER.timing_nondaily.v1`), its bounds and its count, and
 //! the order (`openEHR-EHR-INSTRUCTION.medication_order.v3`) with the routes
 //! and the maximum doses. What one level says changes what another means, so
-//! one function reads and writes them together, all but the amount, the rate
-//! and the sequence of the dosage, which data-type mappings carry.
+//! one function reads and writes them together, all but the amount and the
+//! rate, which data-type mappings carry.
 //!
 //! What has a place goes there. What has none is said in words: a rhythm in
 //! the timing description or in `Timing.code.text` ([`rhythm`]), anything
@@ -27,6 +27,7 @@
 mod limits;
 pub mod overall;
 mod rhythm;
+mod sequence;
 mod words;
 
 use fhir_types::codec::Value;
@@ -34,7 +35,6 @@ use fhir_types::r4::codeable_concept::CodeableConcept;
 use fhir_types::r4::dosage::Dosage;
 use fhir_types::r4::dosage::DosageAsNeeded;
 use fhir_types::r4::primitives;
-use openehr_rm::v1_2::data_types::quantity::dv_count::DvCount;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use openehr_rm::v1_2::data_types::text::dv_text::DvTextData;
 use serde_json::json;
@@ -58,12 +58,18 @@ pub const DIRECTIONS: &str = "dosageToDirections";
 /// The text of the dosage.
 const TEXT: &str = "items[at0178]";
 
-/// The place of the dosage in the sequence of the dosages.
+/// The place of the dosage among those of its direction.
 const DOSAGE_SEQUENCE: &str = "items[at0164]";
 
 /// The place of the direction around the dosage in the sequence of the
 /// directions.
 const DIRECTION_SEQUENCE: &str = "../items[at0057]";
+
+/// The direction around the dosage, read for how many dosages it holds.
+const DIRECTION: &str = "../../items[openEHR-EHR-CLUSTER.therapeutic_direction.v1]";
+
+/// The activity around the dosage, read for how many directions it holds.
+const ACTIVITY: &str = "../../../../activities[at0001]";
 
 /// The dose as a formula.
 const FORMULA: &str = "items[at0135]";
@@ -139,6 +145,8 @@ pub const PORTS: &[&str] = &[
     TEXT,
     DOSAGE_SEQUENCE,
     DIRECTION_SEQUENCE,
+    DIRECTION,
+    ACTIVITY,
     FORMULA,
     ALTERNATE,
     RATE,
@@ -176,6 +184,7 @@ pub const REPEATING_PORTS: &[&str] = &[
 
 /// The members of the `Dosage` the function carries.
 pub const MEMBERS: &[&str] = &[
+    "sequence",
     "text",
     "additionalInstruction",
     "patientInstruction",
@@ -215,6 +224,9 @@ pub fn to_openehr(element: &Value) -> Result<Ports, MappingCodeError> {
         Some(ref timing) => rhythm::to_openehr(timing, &mut beside)?,
         None => Ports::new(),
     };
+    if let Some(ref number) = dosage.sequence {
+        ports = ports.with(DOSAGE_SEQUENCE, sequence::to_openehr(number)?);
+    }
     ports = match dosage.as_needed {
         Some(DosageAsNeeded::Boolean(ref needed)) if needed.value == Some(true) => {
             ports.with(AS_REQUIRED, as_required())
@@ -265,7 +277,7 @@ pub fn to_fhir(ports: &Ports) -> Result<Option<Value>, MappingCodeError> {
         as_needed: needed(ports)?,
         ..Dosage::default()
     };
-    dosage.sequence = sequence(ports, &mut beside)?;
+    dosage.sequence = sequence::to_fhir(ports, &mut beside)?;
     routes_out(ports.all(ROUTES), &mut dosage, &mut beside)?;
     limits::to_fhir(ports, &mut dosage, &mut beside);
     let text = match ports.get(TEXT) {
@@ -277,39 +289,6 @@ pub fn to_fhir(ports: &Ports) -> Result<Option<Value>, MappingCodeError> {
         return Ok(None);
     }
     encode(DIRECTIONS, &dosage).map(Some)
-}
-
-/// Reads the place of the direction around the dosage as its sequence, and says
-/// both in `beside` where the dosage has a place of its own.
-///
-/// `openEHR-EHR-CLUSTER.therapeutic_direction.v1` numbers the directions
-/// ("(1) 1 tab daily for 3 days, (2) 1 tab twice daily for 4 days") and
-/// `openEHR-EHR-CLUSTER.dosage.v2` the dosages. R4 has one `Dosage.sequence`,
-/// and dosages with one number, or without any, read as taken together. So the
-/// number of the direction stands over the one the dosage's own row wrote: 1, 2
-/// of each of two directions would add the first dose of both.
-fn sequence(
-    ports: &Ports,
-    beside: &mut Vec<String>,
-) -> Result<Option<primitives::Integer>, MappingCodeError> {
-    let Some(direction) = ports.get(DIRECTION_SEQUENCE) else {
-        return Ok(None);
-    };
-    let direction: DvCount = datum_value(DIRECTIONS, DIRECTION_SEQUENCE, direction)?;
-    if let Some(own) = ports.get(DOSAGE_SEQUENCE) {
-        beside.push(format!(
-            "dosage {} of direction {} of the order",
-            words::value(Some(own.value())),
-            direction.magnitude
-        ));
-    }
-    let number = i32::try_from(direction.magnitude).map_err(|_too_large| {
-        refused(
-            DIRECTIONS,
-            "the sequence of a direction is no number R4 `Dosage.sequence` holds",
-        )
-    })?;
-    Ok(Some(primitives::Integer::from(number)))
 }
 
 /// Writes the one route `held` names, and says several of them in `beside`.

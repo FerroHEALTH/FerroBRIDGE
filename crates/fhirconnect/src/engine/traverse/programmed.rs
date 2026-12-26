@@ -494,8 +494,16 @@ impl<T: Table + ?Sized> Run<'_, T> {
                         if port.repeats() {
                             at.push(instance(mapping, index)?);
                         }
-                        if let Some(value) = self.node_value(mapping.name(), node, &at)? {
-                            if class == CLUSTER {
+                        // A node around the mapping's own holds what other mappings carry, so a
+                        // function that looks at it takes none of it.
+                        let around = stands_in(anchor, node);
+                        let value = if around {
+                            self.node_seen(mapping.name(), node, &at)?
+                        } else {
+                            self.node_value(mapping.name(), node, &at)?
+                        };
+                        if let Some(value) = value {
+                            if class == CLUSTER && !around {
                                 let read = unread::instance_of(node.node().flat_id(), &at);
                                 self.whole.borrow_mut().push(read);
                             }
@@ -568,6 +576,16 @@ fn admitted<'port>(port: &'port Port, class: &str) -> Option<&'port OpenehrTarge
         port.value_of(CODED_TEXT)
             .filter(|target| class == TEXT && target.node().list_open())
     })
+}
+
+/// Whether the node of `anchor` stands below `node`.
+fn stands_in(anchor: &OpenehrTarget, node: &OpenehrTarget) -> bool {
+    anchor
+        .node()
+        .flat_id()
+        .as_str()
+        .strip_prefix(node.node().flat_id().as_str())
+        .is_some_and(|below| below.starts_with('/'))
 }
 
 /// Returns `bound` as far as the node of `port` stands in it: each axis below a

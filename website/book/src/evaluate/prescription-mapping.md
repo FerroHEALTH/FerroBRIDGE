@@ -71,11 +71,19 @@ The order holds the route and the maximum dose for all its dosages:
 - An order with several routes or maximum doses goes out with none of them
   picked. The text of the dosage names them all.
 
-A record may number the dosages (`CLUSTER.dosage.v2` `at0164`) or the
-directions around them (`CLUSTER.therapeutic_direction.v1` `at0057`). Either goes
-out as `Dosage.sequence`. Where a dosage has both, `sequence` is the number of
-its direction, so two directions one after the other never read as taken
-together, and the text names both numbers.
+`Dosage.sequence` says which instructions follow each other in time. A record may
+hold two numbers. One orders the directions in time
+(`CLUSTER.therapeutic_direction.v1` `at0057`), the other the dosages of one
+direction within the day (`CLUSTER.dosage.v2` `at0164`), such as 1 tablet in the
+morning and 2 at 14:00.
+
+- A numbered direction gives its number to `sequence` on each of its dosages.
+- Without it, the number of a dosage is its `sequence` only when it is the one
+  dosage of its direction. That is how a prescription you send is stored.
+- Any other number of a dosage goes into its text, as "dosage 2 within the day" or
+  "dosage 2 within the day, of direction 1 of the order".
+- A dosage among several of one direction says "the order of the directions is not
+  stated" when the order holds several directions and its own has no number.
 
 Every `MedicationRequest` the mapping serves carries the status `unknown`.
 The order keeps its status in the CKM order summary cluster, which the
