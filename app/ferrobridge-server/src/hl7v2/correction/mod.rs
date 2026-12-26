@@ -17,4 +17,5 @@ mod patient;
 pub mod plan;
 pub mod read;
 mod recorded;
+mod standing;
 pub mod stored;

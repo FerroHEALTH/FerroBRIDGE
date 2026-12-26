@@ -806,8 +806,9 @@ ERR-8.
 | A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) that states no result, such as `N` | `AE` | `207` at each OBX-5, and nothing is committed |
 | A result with a value and no status (OBX-11 empty) | `AE` | `101` at that OBX-11, and nothing is committed |
 | A result that is still to come (OBX-11 `I`) and holds a value | `AE` | `207` at that OBX-11, and nothing is committed |
-| A result that is not final (OBX-11 `P`, `R`, `S`, `I`), and a mapping of your own that stores no status | `AE` | `207`, and nothing is committed: the value would read as final |
+| A result that is not final (OBX-11 `P`, `R`, `S`, `I`), and a mapping of your own that stores no status | `AE` | `207`, and nothing is committed: the value would read as final. Map `Observation.status` |
 | A report that calls itself final (OBR-25 `F`) with a result that is not | `AA` | `207` as a warning (`W`) at OBR-25 and each such OBX-11. The report is stored as partial |
+| A result that is not final (`P`, `R`, `S`, `I`) and meets a final one of the record | `AA` | `207` as a warning (`W`) at that OBX-11: the final result still stands. With another value it is `AE` |
 | MSH-11 names another processing id than `P` | `AR` | `202` at MSH^1^11 |
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
 | A specimen has a role other than `P`, or a place of `control_marks` says it is a control | `AE` | `207` at the field that says so |
@@ -1177,9 +1178,12 @@ is. The shipped laboratory mapping stores it with the result:
   is not final, in the message or in the record, the report is stored as `partial`, and the
   sender is told. It becomes final with the message that makes its last open result final.
   A report that its sender calls preliminary stays so, also when each result in it is final,
-  and one that was corrected stays corrected.
+  and one that was corrected stays corrected. The sender of an open result in such a
+  report is told so (`W` at OBR-25 and that OBX-11).
 - **The final result takes the place of the earlier one,** in a new version, as the next
-  section says. A result that is not final never takes the place of a final one.
+  section says. A result that is not final never takes the place of a final one. The sender
+  is told that the final result still stands (`W` at that OBX-11), also when the value is the
+  same: when it does not hold, `C` with the value that holds replaces it.
 
 No specification says how a receiver sets the status of a report over its results: this is
 our own design.

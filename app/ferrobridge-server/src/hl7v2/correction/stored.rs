@@ -30,12 +30,14 @@ use super::patient::{Patient, of_nobody_else};
 use super::plan::{Plan, Status};
 use super::read::{Order, STATUS_ALONE, Unit, codes, orders};
 use super::recorded::{place, stored};
+use super::standing::{Outranked, outranked};
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::Correction;
 use crate::facade::ingest::{Ingest, Ingested, Provenance, Refused, UnmappedEntries, Update};
 use crate::hl7v2::collection;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::origin;
+use crate::hl7v2::status::{CORRECTED_UNFINISHED, UNFINISHED};
 use crate::identity::FhirResourceId;
 use crate::identity::claims::Claim;
 use crate::identity::placed::{self, Digest, Key};
@@ -170,8 +172,8 @@ pub struct Settling<'f> {
     /// The status each entry keeps, since what it is about was corrected and
     /// the message does not correct it.
     kept: BTreeMap<usize, String>,
-    /// The entries of the reports that say they are final while a result of theirs
-    /// is not, in the message or in the record.
+    /// The entries of the reports that are final or corrected while a result of theirs
+    /// is not final, in the message or in the record.
     unfinished: BTreeSet<usize>,
     /// The entries of the reports whose time nobody states.
     untimed: BTreeSet<usize>,
@@ -189,9 +191,15 @@ pub struct Settling<'f> {
     /// What became of the results that stood without a time and come again with one,
     /// with the places of them.
     again: Vec<Aside>,
+    /// The results that are not final and meet one that is.
+    outranked: Vec<Outranked>,
     /// The claim on the numbers, so no other message changes them meanwhile.
     claim: Option<Claim<'f>>,
 }
+
+/// A report with a result that is not final: its `fullUrl`, its own and those of these
+/// results, and what its sender is told.
+pub type Unfinished<'b> = (&'b str, BTreeSet<&'b str>, &'static str);
 
 /// What a message adds to a report that stands.
 #[derive(Debug)]
@@ -222,7 +230,7 @@ impl Sent<'_> {
     }
 
     /// Returns the place of each entry.
-    fn places(&self) -> impl Iterator<Item = usize> {
+    pub(super) fn places(&self) -> impl Iterator<Item = usize> {
         self.entries.iter().map(|(place, _, _)| *place)
     }
 
@@ -236,7 +244,7 @@ impl Sent<'_> {
     }
 
     /// Returns the place of its first segment among the OBX segments.
-    fn sequence(&self) -> usize {
+    pub(super) fn sequence(&self) -> usize {
         self.unit.segments.first().copied().unwrap_or(1)
     }
 
@@ -376,6 +384,33 @@ impl<'f> Settling<'f> {
             unfinished: unfinished(bundle),
             ..Self::default()
         }
+    }
+
+    /// Returns what a message does that is stored already and whose maps wrote
+    /// `bundle`: nothing, and its sender is told what the first time was. `settled` is
+    /// what it would do now, and what a later message set is no part of that.
+    #[must_use]
+    pub fn repeated(bundle: &Value, settled: Option<Self>) -> Self {
+        let mut first = Self::new(bundle);
+        let Some(settled) = settled else {
+            return first;
+        };
+        first.outranked = settled.outranked;
+        first.outranked.retain(|one| !one.is_older);
+        // A report that stays corrected is told as one.
+        first.kept = settled.kept;
+        first
+            .kept
+            .retain(|place, _| settled.unfinished.contains(place));
+        let stored = first.open_results(bundle);
+        let reports = of_kind(bundle, REPORT).into_iter();
+        let holds_none = reports.filter(|(place, _, report)| {
+            !settled.unfinished.contains(place) && !listed(report).any(|url| stored.contains(url))
+        });
+        for (place, _, _) in holds_none {
+            first.unfinished.remove(&place);
+        }
+        first
     }
 
     /// Returns the place of the row `key` names, read once.
@@ -607,6 +642,7 @@ impl<'f> Settling<'f> {
         };
         let planned = planned(report, sent)?;
         self.left_out.extend(left_out(&planned));
+        self.outranked.extend(outranked(&planned));
         self.keep((place, report), said, &planned);
         let entries = sent.iter().flat_map(Sent::places).collect();
         self.unkept |= takes && adds;
@@ -655,11 +691,14 @@ impl<'f> Settling<'f> {
         Ok(recorded)
     }
 
-    /// Notes whether the report at `place` among `reports` says that it is final while
-    /// the one it changes keeps a result that is not, `is_open`.
+    /// Notes whether the report at `place` among `reports` is final or corrected
+    /// while the one it changes keeps a result that is not final, `is_open`.
     fn finish(&mut self, place: usize, reports: &[Entry<'_>], is_open: bool) {
-        let of_report = |(at, _, report): &Entry<'_>| *at == place && is_called_final(report);
-        if is_open && reports.iter().any(of_report) {
+        let is_done = |(at, _, report): &Entry<'_>| {
+            *at == place && (is_called_final(report) || corrected(report).is_some())
+        };
+        let was_corrected = self.kept.contains_key(&place);
+        if is_open && (was_corrected || reports.iter().any(is_done)) {
             self.unfinished.insert(place);
         } else {
             self.unfinished.remove(&place);
@@ -704,7 +743,7 @@ impl<'f> Settling<'f> {
     /// not final is partial, and one whose time is known keeps it.
     #[must_use]
     pub fn stated<'b>(&self, bundle: &'b Value) -> Cow<'b, Value> {
-        let kept = with_partial(&self.kept, &self.unfinished);
+        let kept = with_partial(bundle, &self.kept, &self.unfinished);
         if kept.is_empty() && self.stands_in.is_empty() {
             return Cow::Borrowed(bundle);
         }
@@ -802,26 +841,46 @@ impl<'f> Settling<'f> {
     }
 
     /// Returns what the sender is told of the results that stood without a time and
-    /// come again with one, each with the places of them.
+    /// come again with one, and of those that are not final and meet one that is,
+    /// each with the places of them.
     #[must_use]
-    pub fn again(&self) -> &[Aside] {
-        &self.again
+    pub fn again(&self) -> Vec<Aside> {
+        let outranked = self.outranked.iter().map(|one| one.told.clone());
+        self.again.iter().cloned().chain(outranked).collect()
     }
 
-    /// Returns the `fullUrl` of each report of `bundle`, the message's, that calls
-    /// itself final and is stored as partial, each with its own and those of its
-    /// results that are not final.
+    /// Returns the results of `bundle`, the message's, that are not final and meet no
+    /// final one, by their `fullUrl`.
+    fn open_results<'b>(&self, bundle: &'b Value) -> BTreeSet<&'b str> {
+        let mut open = open_results(bundle);
+        let outranked = self.outranked.iter().flat_map(|one| &one.places);
+        let outranked: BTreeSet<usize> = outranked.copied().collect();
+        for (place, url, _) in of_kind(bundle, RESULT) {
+            if outranked.contains(&place) {
+                open.remove(url);
+            }
+        }
+        open
+    }
+
+    /// Returns the `fullUrl` of each report of `bundle`, the message's, that is final or
+    /// corrected while a result is not final, each with its own and those of its
+    /// results that are stored as such, and what its sender is told.
     #[must_use]
-    pub fn unfinished<'b>(&self, bundle: &'b Value) -> Vec<(&'b str, BTreeSet<&'b str>)> {
-        let open = open_results(bundle);
+    pub fn unfinished<'b>(&self, bundle: &'b Value) -> Vec<Unfinished<'b>> {
+        let open = self.open_results(bundle);
         of_kind(bundle, REPORT)
             .into_iter()
-            .filter(|(place, _, _)| {
-                self.unfinished.contains(place) && !self.kept.contains_key(place)
-            })
-            .map(|(_, url, report)| {
+            .filter(|(place, _, _)| self.unfinished.contains(place))
+            .map(|(place, url, report)| {
                 let results = listed(report).filter(|result| open.contains(result));
-                (url, results.chain([url]).collect())
+                let stays = self.kept.contains_key(&place) || corrected(report).is_some();
+                let why = if stays {
+                    CORRECTED_UNFINISHED
+                } else {
+                    UNFINISHED
+                };
+                (url, results.chain([url]).collect(), why)
             })
             .collect()
     }

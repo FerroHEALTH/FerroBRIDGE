@@ -204,26 +204,31 @@ pub(super) fn listed(report: &Value) -> impl Iterator<Item = &str> {
         .filter_map(|result| result.get("reference")?.as_str())
 }
 
-/// Returns the place of each report of `bundle` that says it is final and lists a
-/// result that is not.
+/// Returns the place of each report of `bundle` that says it is final or
+/// corrected and lists a result that is not final.
 pub(super) fn unfinished(bundle: &Value) -> BTreeSet<usize> {
     let open = open_results(bundle);
     of_kind(bundle, "DiagnosticReport")
         .into_iter()
         .filter(|(_, _, report)| {
-            is_called_final(report) && listed(report).any(|url| open.contains(url))
+            (is_called_final(report) || corrected(report).is_some())
+                && listed(report).any(|url| open.contains(url))
         })
         .map(|(place, _, _)| place)
         .collect()
 }
 
-/// Returns `kept`, the status each entry keeps, with that of each report at
-/// `unfinished` that keeps none.
+/// Returns `kept`, the status each entry keeps, with that of each report of
+/// `bundle` at `unfinished` that calls itself final and keeps none.
 pub(super) fn with_partial(
+    bundle: &Value,
     kept: &BTreeMap<usize, String>,
     unfinished: &BTreeSet<usize>,
 ) -> BTreeMap<usize, String> {
-    let partial = unfinished.iter().map(|place| (*place, PARTIAL.to_owned()));
+    let partial = of_kind(bundle, "DiagnosticReport")
+        .into_iter()
+        .filter(|(place, _, report)| unfinished.contains(place) && is_called_final(report))
+        .map(|(place, _, _)| (place, PARTIAL.to_owned()));
     // What is kept stands over what is partial.
     partial.chain(kept.clone()).collect()
 }

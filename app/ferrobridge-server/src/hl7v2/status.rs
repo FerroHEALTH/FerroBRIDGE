@@ -29,6 +29,9 @@ const PENDING: &str = "I";
 /// not verified or still to come.
 pub const UNFINISHED: &str = "the report says that it is final (OBR-25) and a result of it is not (OBX-11), so the report is stored as partial until each result is final";
 
+/// What the sender is told of such a report that is corrected, or was before.
+pub const CORRECTED_UNFINISHED: &str = "the report is corrected, now or by an earlier message, and a result of it is not final (OBX-11): the report stays corrected and that result is stored as not final until its final one comes";
+
 /// Why the results of a message are refused for their status, with the place of
 /// each OBX from one.
 #[derive(Debug, Clone, PartialEq, Eq)]

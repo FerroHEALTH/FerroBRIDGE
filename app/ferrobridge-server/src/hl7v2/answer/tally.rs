@@ -13,7 +13,7 @@ use crate::facade::ingest::Ingested;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::trial::Trial;
 use crate::hl7v2::known::open::Open;
-use crate::hl7v2::{collection, correction, known, status, untold};
+use crate::hl7v2::{collection, correction, known, untold};
 
 /// What one settled message produced, for the log.
 #[derive(Debug, Default)]
@@ -51,9 +51,9 @@ pub struct Tally {
     /// What the sender is told of results that stood without a time and come again
     /// with one.
     pub again: Vec<correction::answer::Aside>,
-    /// The reports that call themselves final and are stored as partial, by their
-    /// `fullUrl`, each with the places that say why.
-    pub unfinished: Vec<(String, Vec<Location>)>,
+    /// The reports that are final or corrected while a result is not final, by their
+    /// `fullUrl`, each with what the sender is told and the places that say why.
+    pub unfinished: Vec<(String, correction::answer::Aside)>,
     /// What the sender is told of a document or a vaccination that is stored.
     pub notes: Vec<(Location, known::Note)>,
     /// What of the message a person has to look at.
@@ -76,7 +76,7 @@ impl Tally {
     ) {
         self.specimen_unkept = results.unkept();
         self.left_out = correction::answer::left_out(results.left_out());
-        self.again = results.again().to_vec();
+        self.again = results.again();
         self.unfinished = self.unfinished_of(results, bundle);
         self.untimed = collection::is_untimed(&results.stated(bundle));
         let beside = self.beside.iter().map(|(_, at)| at);
@@ -87,21 +87,20 @@ impl Tally {
         self.open = known.open().to_vec();
     }
 
-    /// Returns the reports of `bundle` that call themselves final and are stored as
-    /// partial, each with the places of its status and of the results that are not
-    /// final.
+    /// Returns the reports of `bundle` that are final or corrected while a result is
+    /// not final, each with what the sender is told and the places of its status and
+    /// of these results.
     fn unfinished_of(
         &self,
         results: &correction::stored::Settling<'_>,
         bundle: &Value,
-    ) -> Vec<(String, Vec<Location>)> {
+    ) -> Vec<(String, correction::answer::Aside)> {
         let status_of = |urls: &BTreeSet<&str>| {
             let mut places: Vec<Location> = Vec::new();
             for one in &self.about.carried {
-                let is_status =
-                    matches!((one.segment.as_str(), one.field), ("OBR", 25) | ("OBX", 11));
+                let is_status = matches!((&*one.segment, one.field), ("OBR", 25) | ("OBX", 11));
                 let at = Location::segment(&one.segment, one.sequence).with_field(one.field);
-                if is_status && urls.contains(one.full_url.as_str()) && !places.contains(&at) {
+                if is_status && urls.contains(&*one.full_url) && !places.contains(&at) {
                     places.push(at);
                 }
             }
@@ -112,7 +111,7 @@ impl Tally {
         };
         let reports = results.unfinished(bundle).into_iter();
         reports
-            .map(|(report, urls)| (report.to_owned(), status_of(&urls)))
+            .map(|(report, urls, why)| (report.to_owned(), (status_of(&urls), why)))
             .collect()
     }
 
@@ -150,8 +149,7 @@ impl Tally {
         let partial = std::mem::take(&mut self.unfinished).into_iter();
         // A report no mapping takes is not stored, so nothing is said of its status.
         let partial = partial.filter(|(report, _)| arrived.holds(report));
-        self.again
-            .extend(partial.map(|(_, places)| (places, status::UNFINISHED)));
+        self.again.extend(partial.map(|(_, told)| told));
         self.untold = untold::untold(message, &self.about, arrived);
     }
 }

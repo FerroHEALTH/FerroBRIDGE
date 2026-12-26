@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 
 use super::matching::why;
 use super::plan::{Plan, decide};
+use super::standing::is_outranked;
 use super::stored::{Sent, Unsettled, Why};
 use crate::facade::ingest::nodes::{Change, Part};
 use crate::identity::placed::Digest;
@@ -69,7 +70,13 @@ pub(super) fn taken(
     // The whole report takes the place of the old one when nothing that stands goes with it.
     let whole =
         altered && !planned.iter().any(says_less) && (scattered || planned.iter().any(restates));
-    if covered && !older && report.frame.is_told_by(said) && (!takes || whole) {
+    // With the whole report a result that is not final would take the place of a final one.
+    if covered
+        && !older
+        && !planned.iter().any(is_outranked)
+        && report.frame.is_told_by(said)
+        && (!takes || whole)
+    {
         return Ok(Taken::Whole);
     }
     if !takes {

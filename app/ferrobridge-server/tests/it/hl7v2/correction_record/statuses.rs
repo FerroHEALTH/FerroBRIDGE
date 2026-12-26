@@ -9,7 +9,9 @@ use std::error::Error;
 
 use serde_json::Value;
 
-use super::{CHLORIDE, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte, nodes};
+use super::{
+    CHLORIDE, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte, nodes, segments,
+};
 
 /// A result as the record holds it: its test, whether it has a value, and the
 /// name of its status.
@@ -210,14 +212,18 @@ async fn a_result_that_is_not_verified_never_takes_the_place_of_a_final_one()
     };
     laboratory.accepted(PANEL).await?;
     let before = (laboratory.lines().await?, laboratory.report().await?);
-    laboratory
-        .accepted(Oru {
+    let (code, ack) = laboratory
+        .send(Oru {
             control: "ORU-2",
             minute: 20,
             results: &[(POTASSIUM, "5.4", "R")],
             ..PANEL
         })
         .await?;
+    assert_eq!("AA", code, "{ack}");
+    let stands = told(&ack, "the final result still stands")?;
+    assert!(stands.contains("OBX^1^11"), "{stands}");
+    assert!(!ack.contains("stored as partial"), "{ack}");
     laboratory
         .refused(
             Oru {
@@ -233,6 +239,124 @@ async fn a_result_that_is_not_verified_never_takes_the_place_of_a_final_one()
         before,
         (laboratory.lines().await?, laboratory.report().await?)
     );
+    Ok(())
+}
+
+/// Returns the ERR segment of `ack` that tells `why`.
+fn told(ack: &str, why: &str) -> Result<String, Box<dyn Error>> {
+    let errors = segments(ack, "ERR");
+    let found = errors.into_iter().find(|error| error.contains(why));
+    Ok(found
+        .ok_or_else(|| format!("nothing says {why}: {ack}"))?
+        .to_string())
+}
+
+#[tokio::test]
+async fn an_open_result_that_meets_a_final_one_is_told_beside_another_open_one()
+-> Result<(), Box<dyn Error>> {
+    for (value, status) in [("6.8", "R"), ("6.8", "P"), ("", "I")] {
+        let Some(laboratory) = Laboratory::open().await? else {
+            return Ok(());
+        };
+        laboratory
+            .accepted(Oru {
+                results: &[(POTASSIUM, "6.8", "F"), (SODIUM, "140", "R")],
+                ..PANEL
+            })
+            .await?;
+        let before = laboratory.lines().await?;
+        let (code, ack) = laboratory
+            .send(Oru {
+                control: "ORU-2",
+                minute: 20,
+                results: &[(POTASSIUM, value, status), (SODIUM, "140", "R")],
+                ..PANEL
+            })
+            .await?;
+        assert_eq!("AA", code, "{status}: {ack}");
+        let stands = told(&ack, "the final result still stands")?;
+        assert!(stands.contains("OBX^1^11"), "{status}: {stands}");
+        assert!(!stands.contains("OBX^2^11"), "{status}: {stands}");
+        let partial = told(&ack, "stored as partial")?;
+        assert!(partial.contains("OBX^2^11"), "{status}: {partial}");
+        assert!(
+            !partial.contains("OBX^1^11"),
+            "the open status of the first was not taken: {partial}"
+        );
+        assert_eq!(before, laboratory.lines().await?, "{status}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_whole_report_takes_no_final_result_back_to_an_open_one() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory
+        .accepted(Oru {
+            results: &[(POTASSIUM, "6.8", "F"), (SODIUM, "140", "R")],
+            ..PANEL
+        })
+        .await?;
+    let whole = Oru {
+        control: "ORU-2",
+        minute: 20,
+        results: &[(POTASSIUM, "6.8", "R"), (SODIUM, "140", "F")],
+        ..PANEL
+    };
+    for delivery in ["first", "again"] {
+        let (code, ack) = laboratory.send(whole).await?;
+        assert_eq!("AA", code, "{delivery}: {ack}");
+        let stands = told(&ack, "the final result still stands")?;
+        assert!(stands.contains("OBX^1^11"), "{delivery}: {stands}");
+        assert!(!ack.contains("stored as partial"), "{delivery}: {ack}");
+        assert_eq!(
+            (
+                String::from("Final"),
+                vec![line(POTASSIUM, true, "Final"), line(SODIUM, true, "Final")]
+            ),
+            laboratory.lines().await?,
+            "{delivery}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_corrected_report_with_an_open_result_stays_corrected_and_says_so()
+-> Result<(), Box<dyn Error>> {
+    for (status, results) in [
+        ("C", &[(POTASSIUM, "4.5", "C"), (CHLORIDE, "101", "R")]),
+        ("F", &[(POTASSIUM, "4.5", "F"), (CHLORIDE, "101", "R")]),
+    ] {
+        let Some(laboratory) = Laboratory::open().await? else {
+            return Ok(());
+        };
+        laboratory.accepted(PANEL).await?;
+        if status == "F" {
+            laboratory.accepted(CORRECTED).await?;
+        }
+        let (code, ack) = laboratory
+            .send(Oru {
+                control: "ORU-3",
+                minute: 30,
+                status,
+                results,
+                ..PANEL
+            })
+            .await?;
+        assert_eq!("AA", code, "{status}: {ack}");
+        let stays = told(&ack, "the report stays corrected")?;
+        assert!(stays.contains("OBX^2^11"), "{status}: {stays}");
+        assert!(!ack.contains("stored as partial"), "{status}: {ack}");
+        let (of_report, lines) = laboratory.lines().await?;
+        assert_eq!("Corrected", of_report, "{status}");
+        assert!(
+            lines.contains(&line(CHLORIDE, true, "Partial")),
+            "{status}: {lines:?}"
+        );
+    }
     Ok(())
 }
 
@@ -312,8 +436,8 @@ async fn a_status_that_cannot_be_kept_refuses_the_message() -> Result<(), Box<dy
     for (line, why) in [
         ((CHLORIDE, "101", "I"), "still to come"),
         ((CHLORIDE, "101", ""), "no status"),
-        ((CHLORIDE, "", "U"), "does not send the result"),
-        ((CHLORIDE, "101", "U"), "does not send the result"),
+        ((CHLORIDE, "", "U"), "with its value and OBX-11"),
+        ((CHLORIDE, "101", "U"), "with its value and OBX-11"),
     ] {
         laboratory
             .refused(

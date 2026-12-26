@@ -138,7 +138,7 @@ fn lost(entries: &[Value], settled: &BTreeSet<usize>, mapped: &[Mapped]) -> Vec<
             _ if settled.contains(&position) => continue,
             Some(held) if says_that_it_is_open(resource, held) => continue,
             Some(_) => {
-                "is not final (OBX-11) and the mapping stores no status, so it would read as final and nothing of the message is stored"
+                "is not final (OBX-11) and the mapping stores no status, so it would read as final and nothing of the message is stored: map `Observation.status`"
             }
             None => {
                 "does not reach the record through the mapping, so nothing of the message is stored"

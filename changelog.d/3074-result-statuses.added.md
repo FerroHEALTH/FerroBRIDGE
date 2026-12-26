@@ -5,6 +5,8 @@
   A confirmed result (`V`) is final, and one with information added (`B`) is amended. The later
   final or corrected result takes the place of the earlier one. A report that calls itself
   final (OBR-25 `F`) while a result of it is not is stored as partial, and its sender is told.
+  An open result that meets a final one changes nothing, and its sender is told that the final
+  one still stands.
   - **At the upgrade:** run FerroTERM 0.8.5 or later, which carries the statuses HL7's own
     table map leaves out. With an older one every laboratory result is refused with `AE`, and
     the log and the health report of the bridge name the missing map.

@@ -83,6 +83,7 @@ async fn a_result_that_is_not_final_is_refused_where_it_would_read_as_final()
             "{status}: {ack}"
         );
         assert!(ack.contains("it would read as final"), "{status}: {ack}");
+        assert!(ack.contains("map `Observation.status`"), "{status}: {ack}");
         assert_eq!(0, running.contributions().await, "{status}");
         running.stop().await?;
     }

@@ -35,6 +35,9 @@ const OPENEHR: &str = "openehr";
 /// The identifier of the codes an archetype defines itself.
 const LOCAL: &str = "local";
 
+/// The archetype of a laboratory report.
+const REPORT: &str = "openEHR-EHR-OBSERVATION.laboratory_test_result.v1";
+
 /// The archetype of one laboratory result.
 const ANALYTE: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1";
 
@@ -50,6 +53,7 @@ pub(crate) fn left_out<'a>(
             another(class, node).or_else(|| match class {
                 "ACTION" => unperformed(node),
                 "CLUSTER" => unfinished(node),
+                "OBSERVATION" => taken_back(node),
                 "INTERVAL_EVENT" => summary(node, zone),
                 _ => None,
             })
@@ -87,6 +91,24 @@ fn unperformed(action: &Value) -> Option<&'static str> {
     }
 }
 
+/// Returns the reason a value of a laboratory report that was taken back writes no
+/// row, whatever the status of the result itself is.
+// NOTE: openEHR CKM, laboratory_test_result.v1 at0073: the status "of the laboratory test result
+// as a whole".
+fn taken_back(observation: &Value) -> Option<&'static str> {
+    if !is_of(observation, REPORT) {
+        return None;
+    }
+    let events = observation.pointer("/data/events")?.as_array()?;
+    events
+        .iter()
+        .filter_map(|event| event.pointer("/data/items")?.as_array())
+        .flatten()
+        .filter(|item| item.get("archetype_node_id").and_then(Value::as_str) == Some("at0073"))
+        .any(|status| code_of(LOCAL, status.get("value")) == Some("at0116"))
+        .then_some("the laboratory report was entered in error")
+}
+
 /// Returns the reason a laboratory result in its status writes no row.
 ///
 /// The FHIR route takes the same statuses (`final`, `amended`, `corrected`). A
@@ -94,8 +116,7 @@ fn unperformed(action: &Value) -> Option<&'static str> {
 // NOTE: openEHR CKM, laboratory_test_analyte.v1 at0005: Partial "may be incomplete or unverified",
 // and Final, Corrected and Amended are "complete and verified by an authorised person".
 fn unfinished(cluster: &Value) -> Option<&'static str> {
-    let archetype = cluster.get("archetype_node_id")?.as_str()?;
-    if !archetype.starts_with(ANALYTE) {
+    if !is_of(cluster, ANALYTE) {
         return None;
     }
     let status = cluster
@@ -110,6 +131,12 @@ fn unfinished(cluster: &Value) -> Option<&'static str> {
         "at0023" => Some("the laboratory test was cancelled"),
         _ => None,
     }
+}
+
+/// Whether `node` is of `archetype`, or of one that specialises it by name.
+fn is_of(node: &Value, archetype: &str) -> bool {
+    let id = node.get("archetype_node_id").and_then(Value::as_str);
+    id.is_some_and(|id| id.starts_with(archetype))
 }
 
 /// Returns the reason an `INTERVAL_EVENT` of its function writes no row.
@@ -224,6 +251,24 @@ mod tests {
         let own = json!({"_type": "DV_TEXT", "value": "Authorised"});
         assert_eq!(None, why(&result(own)), "a site's own status");
         assert_eq!(None, why(&result(term("synthetic", "at0016"))));
+    }
+
+    #[test]
+    fn a_report_entered_in_error_takes_its_results_with_it() {
+        let report = |archetype: &str, status: &str| {
+            json!({"_type": "OBSERVATION", "archetype_node_id": archetype,
+                   "subject": {"_type": "PARTY_SELF"},
+                   "data": {"events": [{"data": {"items": [
+                       {"_type": "ELEMENT", "archetype_node_id": "at0073",
+                        "value": term("local", status)}]}}]}})
+        };
+        let laboratory = "openEHR-EHR-OBSERVATION.laboratory_test_result.v1";
+        assert!(why(&report(laboratory, "at0116")).is_some());
+        for status in ["at0037", "at0038", "at0040", "at0115"] {
+            assert_eq!(None, why(&report(laboratory, status)), "{status}");
+        }
+        let other = "openEHR-EHR-OBSERVATION.synthetic.v1";
+        assert_eq!(None, why(&report(other, "at0116")), "another archetype");
     }
 
     #[test]
