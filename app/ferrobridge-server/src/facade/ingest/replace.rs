@@ -181,7 +181,8 @@ impl Ingest<'_> {
     ///
     /// Returns a `404` when the standing version no longer holds the entry, or
     /// when it is about somebody else than the patient ([`about_another`]) or is
-    /// no resource of the mapping ([`not_admitted`]); the
+    /// no resource of the mapping ([`not_admitted`]); a `422` when the entry
+    /// answers as more than one resource ([`super::several::refuse`]); the
     /// refusal of [`next`]; and a `422` naming each element the resource would
     /// change outside its entry, where other content shares it.
     pub(super) async fn replaced(
@@ -212,6 +213,7 @@ impl Ingest<'_> {
         if !target.is_admitted() {
             return Err(not_admitted("the resource to update"));
         }
+        super::several::refuse(program, &target, &standing)?;
         let next = next(
             program,
             &self.settings.system_id,

@@ -330,6 +330,7 @@ mod admitted;
 mod another;
 mod beside;
 mod consent;
+mod devices;
 mod directive;
 mod dose;
 mod endpoint;
