@@ -16,13 +16,13 @@ use secrecy::ExposeSecret as _;
 
 use super::entries::{Resolve, Resolved};
 use super::reconcile::one_contribution;
-use super::refusal::{ehr_refusal, store_refusal};
+use super::refusal::ehr_refusal;
 use super::transaction::committable;
 use super::{Ingest, Partition, Pending, Provenance, Refused, Skipped, UnmappedEntries};
 use crate::cdr::ids::EhrId;
 use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::patients;
-use crate::identity::ehr::{self, EhrError, Policy};
+use crate::identity::ehr::{self, Policy};
 use crate::identity::person::Person;
 use crate::identity::subject::Subject;
 use crate::identity_source::PseudonymError;
@@ -196,21 +196,17 @@ impl Ingest<'_> {
         trial
     }
 
-    /// Returns the EHR `patient`, a FHIR `Patient`, has, as
-    /// [`Ingest::ehr_of_patient`] does, and asks for no pseudonym.
+    /// Returns the EHRs `patient`, a FHIR `Patient`, has, as
+    /// [`Ingest::ehrs_of_patient`] does, and asks for no pseudonym.
     ///
     /// # Errors
     ///
-    /// Returns the refusals of [`Ingest::ehr_of_patient`].
-    pub async fn known_ehr(&self, patient: &Value) -> Result<Option<EhrId>, Refused> {
+    /// Returns the refusals of [`Ingest::ehrs_of_patient`].
+    pub async fn known_ehrs(&self, patient: &Value) -> Result<Vec<EhrId>, Refused> {
         let subject = self.subject_of(patient)?;
         match Known.resolve(self, subject).await?.person {
-            Asked::Held(person) => self
-                .store
-                .ehr_of(person.current())
-                .await
-                .map_err(|error| store_refusal(&error)),
-            Asked::Unnamed { .. } => Ok(None),
+            Asked::Held(person) => self.ehrs_of(&person).await,
+            Asked::Unnamed { .. } => Ok(Vec::new()),
             Asked::Unknown { system, .. } => {
                 Err(patients::refused(&PseudonymError::NotFound { system }))
             }
@@ -244,9 +240,12 @@ impl Ingest<'_> {
             trial.record = Some(Record::Unasked);
             return self.no_update(&partition.mapped);
         };
-        let held = ehr::held(&self.client, self.store, person.current())
-            .await
-            .map_err(|error| unlooked(&error))?;
+        let held = match self.changed_in(&person, &partition.mapped).await? {
+            Some(standing) => Some(standing),
+            None => ehr::held(&self.client, self.store, person.current())
+                .await
+                .map_err(|error| ehr_refusal(&error))?,
+        };
         if let Some(ehr_id) = held {
             trial.record = Some(Record::Held);
             self.changes(&ehr_id, &mut partition.mapped, provenance)
@@ -255,25 +254,10 @@ impl Ingest<'_> {
         }
         trial.record = Some(Record::Absent);
         match self.settings.ehr_policy {
-            Policy::CreateOnFirstWrite => self.no_update(&partition.mapped),
-            Policy::Existing => Err(Refused::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Issue::error(IssueType::NotFound).diagnosing(
-                    "the CDR holds no EHR for the patient, and the source writes into an existing EHR only",
-                ),
+            Policy::CreateOnFirstWrite => Ok(()),
+            Policy::Existing => Err(ehr_refusal(
+                &ehr::none_under(&self.client, self.store, &person).await,
             )),
         }
-    }
-}
-
-/// Returns the refusal of an EHR lookup that failed, naming no pseudonym.
-fn unlooked(error: &EhrError) -> Refused {
-    match error {
-        EhrError::Client { .. } | EhrError::Store { .. } => ehr_refusal(error),
-        _ => Refused::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Issue::error(IssueType::Processing)
-                .diagnosing("the pseudonym of the patient cannot be looked up in the CDR"),
-        ),
     }
 }

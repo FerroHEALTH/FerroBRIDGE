@@ -13,29 +13,12 @@ use openehr_rm::v1_2::composition::composition::Composition;
 
 use super::Ingest;
 use super::Refused;
-use super::refusal::store_refusal;
 use crate::cdr::ids::EhrId;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::identity::subject::Subject;
 
 impl Ingest<'_> {
-    /// Returns the EHR `patient`, a FHIR `Patient`, has, `None` when the
-    /// identity map knows none.
-    ///
-    /// # Errors
-    ///
-    /// Returns a `422` for a patient without an accepted identifier, the
-    /// identity source's refusal of it, and a `500` when the identity map
-    /// cannot be read.
-    pub async fn ehr_of_patient(&self, patient: &Value) -> Result<Option<EhrId>, Refused> {
-        let named = self.person_of(self.subject_of(patient)?).await?;
-        self.store
-            .ehr_of(named.person.current())
-            .await
-            .map_err(|error| store_refusal(&error))
-    }
-
     /// Returns the subject `patient`, a FHIR `Patient`, names.
     ///
     /// # Errors

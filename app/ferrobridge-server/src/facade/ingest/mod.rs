@@ -36,6 +36,7 @@ pub(crate) mod single;
 pub mod standing;
 mod transaction;
 pub mod trial;
+mod whose;
 pub mod withdrawal;
 
 use plan::{Mapped, Mapping, Partition, Pending, Placed, Recorded, Scope, Standing};
@@ -158,6 +159,12 @@ pub enum Cause {
     ResultUnclear,
     /// A person has to decide first in whose record the composition belongs.
     AwaitsDecision,
+    /// The patient was merged, has a record under the old number alone, and
+    /// none is created.
+    MergedWithoutRecord,
+    /// The Bundle changes something in each of the two records a merged patient
+    /// has.
+    TwoRecords,
 }
 
 impl Refused {
@@ -586,6 +593,8 @@ pub struct Ingest<'a> {
     corrections: BTreeMap<usize, nodes::Correction>,
     /// The compositions the Bundle's CONTRIBUTION withdraws.
     withdrawals: Vec<HierObjectId>,
+    /// The EHR the withdrawn compositions are in.
+    withdrawn_from: Option<EhrId>,
 }
 
 /// The translator of an ingest built with none: no server, so a
@@ -631,6 +640,7 @@ impl<'a> Ingest<'a> {
             updates: BTreeMap::new(),
             corrections: BTreeMap::new(),
             withdrawals: Vec::new(),
+            withdrawn_from: None,
         }
     }
 

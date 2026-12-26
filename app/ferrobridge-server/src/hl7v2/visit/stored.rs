@@ -91,10 +91,10 @@ impl Held {
         })
     }
 
-    /// Refuses a composition that is not in `own`, the EHR of the message's
-    /// patient.
-    fn of_patient(&self, own: Result<Option<EhrId>, Refused>) -> Result<(), Fault> {
-        if own.map_err(Fault::Record)?.as_ref() == Some(&self.ehr_id) {
+    /// Refuses a composition that is not in one of `own`, the EHRs of the
+    /// message's patient.
+    fn of_patient(&self, own: Result<Vec<EhrId>, Refused>) -> Result<(), Fault> {
+        if own.map_err(Fault::Record)?.contains(&self.ehr_id) {
             Ok(())
         } else {
             Err(Fault::OtherPatient)
@@ -163,7 +163,8 @@ impl Due {
             ingest = ingest.with_updates(BTreeMap::from([(position, update)]));
         }
         if let Some(held) = &self.withdrawn {
-            ingest = ingest.with_withdrawals(vec![held.container.clone()]);
+            let withdrawn = vec![held.container.clone()];
+            ingest = ingest.with_withdrawals(held.ehr_id.clone(), withdrawn);
         }
         ingest
     }
@@ -180,8 +181,8 @@ impl Due {
             return Ok(None);
         };
         let own = match resource(bundle, "Patient") {
-            Some((_, patient)) => ingest.ehr_of_patient(patient).await,
-            None => Ok(None),
+            Some((_, patient)) => ingest.ehrs_of_patient(patient).await,
+            None => Ok(Vec::new()),
         };
         held.of_patient(own)?;
         let withdrawn = ingest
@@ -207,8 +208,8 @@ impl Due {
             return Ok(());
         };
         held.of_patient(match resource(bundle, "Patient") {
-            Some((_, patient)) => ingest.known_ehr(patient).await,
-            None => Ok(None),
+            Some((_, patient)) => ingest.known_ehrs(patient).await,
+            None => Ok(Vec::new()),
         })
     }
 

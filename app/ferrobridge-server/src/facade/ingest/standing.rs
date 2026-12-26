@@ -25,7 +25,7 @@ use super::entries::{Resolve, Resolved};
 use super::nodes::{self, node_id};
 use super::refusal::store_refusal;
 use super::transaction::committable;
-use super::{Ingest, Provenance, Refused, UnmappedEntries};
+use super::{Ingest, Mapped, Provenance, Refused, UnmappedEntries};
 use crate::identity::subject::Subject;
 
 /// The member that holds the identifier the bridge gave a node, which says
@@ -250,9 +250,9 @@ impl Ingest<'_> {
             .get("entry")
             .and_then(Fhir::as_array)
             .unwrap_or_default();
-        let Some(update) = self.updates.values().next() else {
+        if self.updates.is_empty() {
             return Ok(BTreeMap::new());
-        };
+        }
         let mut partition = self
             .map_entries(entries, unmapped, provenance, &Asked)
             .await;
@@ -262,17 +262,29 @@ impl Ingest<'_> {
             return Ok(BTreeMap::new());
         }
         nodes::mark_each(self.store, provenance, entries, &mut partition.mapped)?;
-        let ehr_id = update
-            .binding
-            .ehr(&update.id)
-            .map_err(|error| store_refusal(&error))?;
-        self.changes(&ehr_id, &mut partition.mapped, provenance)
-            .await?;
-        Ok(partition
-            .mapped
-            .into_iter()
-            .filter_map(|entry| Some((entry.position, entry.compared?)))
-            .collect())
+        // A merged patient has two records, and what repeats a report of the one changes nothing
+        // beside a change to the other.
+        let mut ehrs = BTreeSet::new();
+        for update in self.updates.values() {
+            let ehr = update.binding.ehr(&update.id);
+            ehrs.insert(ehr.map_err(|error| store_refusal(&error))?);
+        }
+        let mut found = BTreeMap::new();
+        for ehr_id in ehrs {
+            let stands_there = |entry: &mut Mapped| {
+                let update = self.updates.get(&entry.position);
+                update.is_some_and(|update| update.binding.ehr_id == ehr_id.as_str())
+            };
+            let mut here: Vec<Mapped> = partition.mapped.extract_if(.., stands_there).collect();
+            let targets = self.targets(&here);
+            self.preceding(&ehr_id, &mut here, &targets, provenance)
+                .await?;
+            found.extend(
+                here.into_iter()
+                    .filter_map(|entry| Some((entry.position, entry.compared?))),
+            );
+        }
+        Ok(found)
     }
 }
 

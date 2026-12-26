@@ -22,10 +22,10 @@ use fhir_types::codec::Value;
 use super::bundle::{Entry, aligned, frame, of_kind, report_of, restated, status_of_correction};
 use super::changes::{Planned, Taken, alters, left_out, planned, restates, taken};
 use super::matching::{holding, of_another_device};
+use super::patient::{Patient, of_nobody_else};
 use super::plan::{Plan, Status};
 use super::read::{Order, STATUS_ALONE, Unit, codes, orders};
 use super::recorded::{place, stored};
-use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::Correction;
 use crate::facade::ingest::{Ingest, Ingested, Provenance, Refused, UnmappedEntries, Update};
@@ -77,7 +77,8 @@ pub enum Why {
     Unpaired,
     /// The order number names several results of the same test.
     Ambiguous,
-    /// The result stands in the record of another patient.
+    /// The result stands in the record of another patient, and in none of this
+    /// one.
     OtherPatient,
     /// The result stands, and the identity map no longer says where.
     Gone,
@@ -346,39 +347,6 @@ fn readable<'b>(
     Ok((!sent.is_empty()).then_some((sent, key)))
 }
 
-/// The EHR of the message's patient, asked once.
-#[derive(Debug)]
-enum Patient {
-    /// Nobody asked yet; the message is delivered or tried.
-    Unasked(Run),
-    /// The patient has no record.
-    Without,
-    /// The patient has this one.
-    With(EhrId),
-}
-
-impl Patient {
-    /// Whether `ehr` is the EHR of the patient `bundle` names.
-    async fn has(
-        &mut self,
-        ingest: &Ingest<'_>,
-        bundle: &Value,
-        ehr: &EhrId,
-    ) -> Result<bool, Unsettled> {
-        if let Self::Unasked(run) = *self {
-            let patients = of_kind(bundle, "Patient");
-            let found = match (patients.first(), run) {
-                (Some((_, _, patient)), Run::Delivery) => ingest.ehr_of_patient(patient).await,
-                (Some((_, _, patient)), Run::Trial) => ingest.known_ehr(patient).await,
-                (None, _) => Ok(None),
-            }
-            .map_err(Unsettled::Upstream)?;
-            *self = found.map_or(Self::Without, Self::With);
-        }
-        Ok(matches!(self, Self::With(found) if found == ehr))
-    }
-}
-
 impl<'f> Settling<'f> {
     /// Returns the place of the row `key` names, read once.
     async fn row(&mut self, facade: &'f Facade, key: Key) -> Result<usize, StoreError> {
@@ -461,9 +429,13 @@ impl<'f> Settling<'f> {
             .get(row)
             .map_or_default(|row| row.record.reports.clone());
         known.retain(|report| !of_another(report));
+        let others = patient.others(facade, (ingest, bundle), &mut known).await?;
         for one in sent {
             let said = frame_of(Some(&one));
             let report = holding(&known, (&order.test, &said), &one)?;
+            if report.is_none() {
+                of_nobody_else(ingest, &others, (&order.test, &one)).await?;
+            }
             groups.entry(report).or_default().push(one);
         }
         let said = frame_of(None);
@@ -496,12 +468,7 @@ impl<'f> Settling<'f> {
                 continue;
             };
             let (recorded, whole) = self
-                .change(
-                    facade,
-                    (ingest, bundle, patient),
-                    (report, &reports, &said),
-                    &sent,
-                )
+                .change(facade, (report, &reports, &said), &sent)
                 .await?;
             if several
                 && self.corrected.len() > settled
@@ -550,7 +517,6 @@ impl<'f> Settling<'f> {
     async fn change(
         &mut self,
         facade: &'f Facade,
-        (ingest, bundle, patient): (&Ingest<'_>, &Value, &mut Patient),
         (report, reports, said): (&Report, &[Entry<'_>], &Frame),
         sent: &[Sent<'_>],
     ) -> Result<(Vec<Digest>, bool), Unsettled> {
@@ -567,10 +533,6 @@ impl<'f> Settling<'f> {
             // What is not known to stand is stored anew, and never as a correction of it.
             return correction.map_or_else(|| Ok(all()), |one| Err(one.refused(Why::Gone)));
         };
-        if !patient.has(ingest, bundle, &binding.ehr(&id)?).await? {
-            let refused = |one: &Sent<'_>| Err(one.refused(Why::OtherPatient));
-            return correction.map_or(Ok((Vec::new(), false)), refused);
-        }
         let takes = report.frame.takes(said);
         let adds = report.frame.is_added_to_by(said);
         let settled = report.results.iter().all(|stored| {

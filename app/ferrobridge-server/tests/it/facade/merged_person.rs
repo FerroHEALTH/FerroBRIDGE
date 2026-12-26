@@ -25,7 +25,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
 use super::summary::{UID, composition, mount_record, mount_terminology, summary_app};
 use super::{EHR_ID, Harness, call, client, ehr_body, harness};
-use crate::support::{PIX_PATH, PSEUDONYM, SOURCE_DOMAIN};
+use crate::support::{PIX_PATH, PSEUDONYM, SOURCE_DOMAIN, merged_answer};
 
 /// The pseudonym domain of the facade's settings.
 const NAMESPACE: &str = "http://example.org/fhir";
@@ -41,23 +41,7 @@ const CURRENT_EHR: &str = "bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f22";
 async fn mount_merged(server: &MockServer, domain: &str) {
     Mock::given(matchers::method("POST"))
         .and(matchers::path(PIX_PATH))
-        .respond_with(
-            ResponseTemplate::new(200).set_body_raw(
-                serde_json::json!({
-                    "resourceType": "Parameters",
-                    "parameter": [
-                        {"name": "targetIdentifier", "valueIdentifier": {
-                            "system": domain, "value": PSEUDONYM, "use": "old"
-                        }},
-                        {"name": "targetIdentifier", "valueIdentifier": {
-                            "system": domain, "value": CURRENT
-                        }}
-                    ]
-                })
-                .to_string(),
-                "application/fhir+json",
-            ),
-        )
+        .respond_with(merged_answer(domain, (CURRENT, PSEUDONYM)))
         .with_priority(1)
         .mount(server)
         .await;
@@ -345,18 +329,44 @@ async fn a_write_goes_to_the_record_of_the_current_pseudonym() -> Result<(), Box
 }
 
 #[tokio::test]
-async fn no_record_is_made_beside_the_one_of_the_merged_person() -> Result<(), Box<dyn Error>> {
+async fn a_survivor_without_a_record_gets_one_where_records_are_made() -> Result<(), Box<dyn Error>>
+{
     let cdr = MockServer::start().await;
     mount_ehr_of(&cdr, CURRENT, ResponseTemplate::new(404)).await;
     mount_ehr_of(&cdr, PSEUDONYM, held(EHR_ID)).await;
-    for policy in [Policy::Existing, Policy::CreateOnFirstWrite] {
-        let store = MemoryStore::default();
-        let refused = ehr::resolve(&client(&cdr), &store, &person()?, policy).await;
-        assert!(
-            matches!(refused, Err(EhrError::Merged { .. })),
-            "{refused:?}"
-        );
-    }
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/ehr"))
+        .and(matchers::body_string_contains(CURRENT))
+        .respond_with(
+            ResponseTemplate::new(201).insert_header("ETag", format!("\"{CURRENT_EHR}\"")),
+        )
+        .expect(1)
+        .mount(&cdr)
+        .await;
+    let store = MemoryStore::default();
+    let policy = Policy::CreateOnFirstWrite;
+    let into = ehr::resolve(&client(&cdr), &store, &person()?, policy).await?;
+    assert_eq!(CURRENT_EHR, into.id.as_str());
+    assert!(into.created);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_survivor_without_a_record_is_refused_by_name_where_none_is_made()
+-> Result<(), Box<dyn Error>> {
+    let cdr = MockServer::start().await;
+    mount_ehr_of(&cdr, CURRENT, ResponseTemplate::new(404)).await;
+    mount_ehr_of(&cdr, PSEUDONYM, held(EHR_ID)).await;
+    let store = MemoryStore::default();
+    let refused = ehr::resolve(&client(&cdr), &store, &person()?, Policy::Existing).await;
+    let Err(refused @ EhrError::Merged) = refused else {
+        return Err(format!("{refused:?}").into());
+    };
+    let text = refused.to_string();
+    assert!(
+        text.contains("was merged") && text.contains("send this again"),
+        "{text}"
+    );
     let created = cdr
         .received_requests()
         .await
@@ -364,6 +374,31 @@ async fn no_record_is_made_beside_the_one_of_the_merged_person() -> Result<(), B
         .iter()
         .any(|request| request.method.as_str() == "POST");
     assert!(!created, "the CDR is asked to create no EHR");
+    Ok(())
+}
+
+#[tokio::test]
+async fn no_refusal_names_a_pseudonym() -> Result<(), Box<dyn Error>> {
+    let cdr = MockServer::start().await;
+    mount_ehr_of(&cdr, CURRENT, ResponseTemplate::new(404)).await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/ehr"))
+        .respond_with(ResponseTemplate::new(400).set_body_raw(
+            format!(r#"{{"message":"no EHR for the subject {CURRENT}"}}"#),
+            "application/json",
+        ))
+        .mount(&cdr)
+        .await;
+    let alone = Person::from(PersonId::new(NAMESPACE, CURRENT)?);
+    for policy in [Policy::Existing, Policy::CreateOnFirstWrite] {
+        let store = MemoryStore::default();
+        let refused = ehr::resolve(&client(&cdr), &store, &alone, policy)
+            .await
+            .err()
+            .ok_or("nothing is resolved")?;
+        let text = ferrohealth_server::run::chain(&refused);
+        assert!(!text.contains(CURRENT), "{text}");
+    }
     Ok(())
 }
 

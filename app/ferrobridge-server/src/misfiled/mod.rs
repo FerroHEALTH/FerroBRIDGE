@@ -269,7 +269,32 @@ impl Misfiled {
             source: Box::new(source),
         })?;
         let subject = self.map.person_of(&id).await?;
-        Ok(judge::judge(&compositions, subject.as_ref(), persons))
+        let asked = match &subject {
+            Some(subject) if judge::is_open(&compositions, subject, persons) => {
+                self.by_pseudonym(subject).await?
+            }
+            _ => None,
+        };
+        let subject = (subject.as_ref(), asked.as_ref());
+        Ok(judge::judge(&compositions, subject, persons))
+    }
+
+    /// Asks the identity source who has the pseudonym `subject`, `None` when it
+    /// knows nobody by it or refuses the question: the numbers alone decide
+    /// then.
+    async fn by_pseudonym(&self, subject: &PersonId) -> Result<Option<Person>, CheckError> {
+        let identity = self.facade.settings().subject.identity();
+        match identity.person_of(subject, &OnBehalfOf::System).await {
+            Ok(person) => Ok(Some(person).filter(Person::is_known)),
+            Err(error) if error.transient() => Err(CheckError::Identity(error)),
+            Err(error) => {
+                tracing::warn!(
+                    reason = %crate::indicators::reason(&error),
+                    "the identity source refuses a question by pseudonym, so a record no number proves the person of is not decided"
+                );
+                Ok(None)
+            }
+        }
     }
 
     /// Returns the digest of `person` in a record key, in hexadecimal.

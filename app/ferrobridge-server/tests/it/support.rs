@@ -152,6 +152,27 @@ pub(crate) fn pseudonym_answer(domain: &str, pseudonym: &str) -> wiremock::Respo
         }))
 }
 
+/// Returns the identity source's answer after a merge: the person has the
+/// pseudonym `current` in `domain`, and had `before` (`PIXm` 3.1.0
+/// §2:3.83.4.2.2.1).
+pub(crate) fn merged_answer(
+    domain: &str,
+    (current, before): (&str, &str),
+) -> wiremock::ResponseTemplate {
+    let identifier = |value: &str| serde_json::json!({"system": domain, "value": value});
+    let mut old = identifier(before);
+    old["use"] = serde_json::json!("old");
+    wiremock::ResponseTemplate::new(200)
+        .insert_header("Content-Type", "application/fhir+json")
+        .set_body_json(serde_json::json!({
+            "resourceType": "Parameters",
+            "parameter": [
+                {"name": "targetIdentifier", "valueIdentifier": old},
+                {"name": "targetIdentifier", "valueIdentifier": identifier(current)}
+            ]
+        }))
+}
+
 /// Returns `settings` asking the identity source served by `server` under
 /// `/pix`, which answers every patient with [`PSEUDONYM`].
 pub(crate) async fn served_identity(

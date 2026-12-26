@@ -245,20 +245,14 @@ impl Apply {
                 reason: Cow::Borrowed("pseudonym-refused"),
             })?;
         let place = self.reserve().await?;
-        let ensured = match ehr::resolve(
+        let ensured = ehr::resolve(
             &self.client,
             self.store.as_ref(),
             &person,
             Policy::CreateOnFirstWrite,
         )
         .await
-        {
-            Ok(ensured) => ensured,
-            // NOTE: no specification governs this: our own design; the person has a record already,
-            // under the pseudonym of one merged into them.
-            Err(EhrError::Merged { .. }) => return Ok(()),
-            Err(error) => return Err(ehr_failed(&error)),
-        };
+        .map_err(|error| ehr_failed(&error))?;
         let Some(log) = self.access_log.as_ref().filter(|_| ensured.created) else {
             return Ok(());
         };

@@ -8,12 +8,13 @@
 //! nothing on its own: while a merge stands, the number of the merged patient
 //! names the survivor, and the merged patient's record is still theirs. Two
 //! persons are proven only when the identity source answers the record's own
-//! subject for some other number at the same time. No specification governs
-//! the rule: our own design.
+//! subject at the same time: for some other number, or for the pseudonym the
+//! record is kept under. No specification governs the rule: our own design.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::identity::PersonId;
+use crate::identity::person::Person;
 
 /// A patient number, as its system and its value.
 pub(super) type NumberKey = (String, String);
@@ -32,19 +33,43 @@ pub enum Verdict {
     Undecided,
 }
 
+/// Whether the identity source has to be asked about the pseudonym `subject` of
+/// a record that holds `compositions`: some number names another person, and
+/// none of `persons` says whether the subject is one still.
+pub(super) fn is_open(
+    compositions: &BTreeMap<String, Vec<NumberKey>>,
+    subject: &PersonId,
+    persons: &BTreeMap<NumberKey, Option<PersonId>>,
+) -> bool {
+    !persons.values().flatten().any(|person| person == subject)
+        && compositions
+            .values()
+            .flatten()
+            .any(|number| persons.get(number).is_some_and(Option::is_some))
+}
+
 /// Returns what each composition of a record is.
 ///
 /// `compositions` holds the numbers each one came in under, `subject` is the
 /// person the record was made for, and `persons` holds what the identity
 /// source answers for every number that was asked, `None` for one it knows
-/// nobody by.
+/// nobody by. `asked` is what it answers for the pseudonym `subject` itself,
+/// `None` when it was not asked or knows nobody by it.
 pub(super) fn judge(
     compositions: &BTreeMap<String, Vec<NumberKey>>,
-    subject: Option<&PersonId>,
+    (subject, asked): (Option<&PersonId>, Option<&Person>),
     persons: &BTreeMap<NumberKey, Option<PersonId>>,
 ) -> BTreeMap<String, Verdict> {
-    let stands =
-        subject.is_some_and(|subject| persons.values().flatten().any(|person| person == subject));
+    // An index that marks no pseudonym as old answers the subject of a merged record as current,
+    // beside that of the survivor: they are one person then.
+    let alone = |asked: &Person| {
+        let mut others = persons.values().flatten();
+        !others.any(|person| person != asked.current() && asked.holds(person))
+    };
+    let stands = subject.is_some_and(|subject| {
+        persons.values().flatten().any(|person| person == subject)
+            || asked.is_some_and(|asked| asked.current() == subject && alone(asked))
+    });
     compositions
         .iter()
         .map(|(container, numbers)| (container.clone(), of(numbers, subject, persons, stands)))
@@ -81,8 +106,9 @@ fn of(
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{NumberKey, Verdict, judge};
+    use super::{NumberKey, Verdict, is_open, judge};
     use crate::identity::PersonId;
+    use crate::identity::person::Person;
 
     /// The person with the pseudonym `id`.
     fn person(id: &str) -> PersonId {
@@ -105,9 +131,52 @@ mod tests {
             .iter()
             .map(|(value, answered)| (number(value), answered.map(person)))
             .collect();
-        judge(&compositions, subject.map(person).as_ref(), &persons)
+        let subject = subject.map(person);
+        judge(&compositions, (subject.as_ref(), None), &persons)
             .remove("c")
             .expect("one verdict")
+    }
+
+    /// What the composition `c` is in the record of `a`, when it came in under
+    /// the number `A2`, the identity source answers the person `b` for that, and
+    /// `asked` for the pseudonym `a`.
+    fn asked_by_pseudonym(asked: Option<&Person>) -> Verdict {
+        let compositions = BTreeMap::from([(String::from("c"), vec![number("A2")])]);
+        let persons = BTreeMap::from([(number("A2"), Some(person("b")))]);
+        assert!(is_open(&compositions, &person("a"), &persons));
+        judge(&compositions, (Some(&person("a")), asked), &persons)
+            .remove("c")
+            .expect("one verdict")
+    }
+
+    #[test]
+    fn the_pseudonym_of_the_record_proves_its_person_without_a_number() {
+        let alone = Person::from(person("a"));
+        assert_eq!(
+            Verdict::Misfiled(person("b")),
+            asked_by_pseudonym(Some(&alone))
+        );
+        assert_eq!(Verdict::Undecided, asked_by_pseudonym(None));
+    }
+
+    #[test]
+    fn a_pseudonym_of_a_merge_that_stands_proves_nobody() {
+        let survivor = Person::new(person("b"), [person("a")]);
+        assert_eq!(Verdict::Undecided, asked_by_pseudonym(Some(&survivor)));
+        let unmarked = Person::new(person("a"), [person("b")]);
+        assert_eq!(Verdict::Undecided, asked_by_pseudonym(Some(&unmarked)));
+    }
+
+    #[test]
+    fn a_record_a_number_proves_is_not_asked_about_again() {
+        let compositions = BTreeMap::from([(String::from("c"), vec![number("B")])]);
+        let both = BTreeMap::from([
+            (number("A"), Some(person("a"))),
+            (number("B"), Some(person("b"))),
+        ]);
+        assert!(!is_open(&compositions, &person("a"), &both));
+        let nobody = BTreeMap::from([(number("B"), None)]);
+        assert!(!is_open(&compositions, &person("a"), &nobody));
     }
 
     #[test]

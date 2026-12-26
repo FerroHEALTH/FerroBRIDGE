@@ -15,6 +15,7 @@ use openehr_base::v1_3::base_types::identification::archetype_id::ArchetypeId;
 use openehr_base::v1_3::base_types::identification::generic_id::GenericId;
 use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
 use openehr_base::v1_3::base_types::identification::party_ref::PartyRef;
+use openehr_its::rest::client::ErrorBody;
 use openehr_its::rest::generated::ehr::client::EhrCreateOutcome;
 use openehr_its::rest::generated::ehr::client::EhrGetBySubjectOutcome;
 use openehr_rm::v1_2::common::archetyped::archetyped::Archetyped;
@@ -51,14 +52,15 @@ pub enum Policy {
 }
 
 /// Why no EHR could be resolved.
+///
+/// No text of it names the subject: a sender is told why, and the pseudonym of
+/// a patient is none of its business.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum EhrError {
     /// The subject identifier cannot travel in the CDR lookup.
-    #[error("the subject {subject} cannot be looked up in the CDR")]
+    #[error("the pseudonym of the patient cannot be looked up in the CDR")]
     Subject {
-        /// The subject that was to be looked up.
-        subject: String,
         /// What the identifier's constructor reported.
         #[source]
         source: Box<crate::cdr::ids::IdError>,
@@ -71,30 +73,22 @@ pub enum EhrError {
         source: Box<crate::cdr::error::CdrError>,
     },
     /// The CDR refused the EHR creation.
-    #[error("the CDR refused to create an EHR for {subject}: {detail}")]
+    #[error("the CDR refused to create an EHR for the patient: {detail}")]
     Refused {
-        /// The subject the EHR was for.
-        subject: String,
-        /// What the CDR answered.
+        /// What the CDR answered, without the pseudonym.
         detail: String,
     },
     /// The CDR holds no EHR and the policy does not create one.
     #[error(
-        "the CDR holds no EHR for {subject}, and the facade is configured to write into an existing EHR only"
+        "the CDR holds no EHR for the patient, and the facade is configured to write into an existing EHR only"
     )]
-    Absent {
-        /// The subject with no EHR.
-        subject: String,
-    },
-    /// The person has no EHR under the pseudonym they have now, and has one
-    /// under that of a person merged into them.
+    Absent,
+    /// The person has no EHR under the pseudonym they have now, has one under
+    /// that of a person merged into them, and the policy does not create one.
     #[error(
-        "the CDR holds no EHR for {subject}, and holds one for a person merged into them: none is created beside it, so create the EHR of {subject} in the CDR to write into it"
+        "the patient was merged and has no record under the current number yet: create the EHR in the CDR, then send this again"
     )]
-    Merged {
-        /// The subject with no EHR.
-        subject: String,
-    },
+    Merged,
     /// The identity store refused.
     #[error("the identity store could not resolve the EHR")]
     Store {
@@ -159,7 +153,6 @@ pub async fn known(
 /// Returns the id and the namespace the CDR is asked for `person` by.
 fn subject_of(person: &PersonId) -> Result<(SubjectId, SubjectNamespace), EhrError> {
     let refused = |source| EhrError::Subject {
-        subject: person.to_string(),
         source: Box::new(source),
     };
     Ok((
@@ -187,16 +180,14 @@ async fn looked_up(
 /// Returns the EHR a record of `person` is written into, that of their current
 /// pseudonym, resolving or creating it per `policy`.
 ///
-/// It creates none beside the EHR of a person merged into them, which would
-/// hide that one from a system that reads by subject, and writes nothing
-/// there, since an undone merge gives it back to its own person (no
+/// A new composition never goes into the EHR of a person merged into them,
+/// since an undone merge gives that one back to its own person (no
 /// specification governs this: our own design).
 ///
 /// # Errors
 ///
-/// Returns [`EhrError::Absent`] when no EHR exists and `policy` is
-/// [`Policy::Existing`], [`EhrError::Merged`] when a person merged into this one
-/// has the only one, [`EhrError::Refused`] when the CDR refuses the
+/// Returns the refusals of [`none_under`] when no EHR exists and `policy` is
+/// [`Policy::Existing`], [`EhrError::Refused`] when the CDR refuses the
 /// creation, and the transport and store refusals of [`EhrError`].
 pub async fn resolve(
     client: &CdrClient,
@@ -208,17 +199,8 @@ pub async fn resolve(
     if let Some(id) = known(client, store, current).await? {
         return Ok(Ensured { id, created: false });
     }
-    for merged in person.merged() {
-        if held(client, store, merged).await?.is_some() {
-            return Err(EhrError::Merged {
-                subject: current.to_string(),
-            });
-        }
-    }
     if policy == Policy::Existing {
-        return Err(EhrError::Absent {
-            subject: current.to_string(),
-        });
+        return Err(none_under(client, store, person).await);
     }
     let (subject_id, namespace) = subject_of(current)?;
     let (ehr_id, created) = create(client, current, &subject_id, &namespace).await?;
@@ -227,6 +209,23 @@ pub async fn resolve(
         .await
         .map_err(store_error)?;
     Ok(Ensured { id, created })
+}
+
+/// Returns why nothing is written for `person`, who has no EHR under their
+/// current pseudonym, where none is created.
+///
+/// It is [`EhrError::Merged`] when a person
+/// merged into them has one, [`EhrError::Absent`] when none has, and the
+/// transport and store refusals of the lookup.
+pub async fn none_under(client: &CdrClient, store: &dyn Store, person: &Person) -> EhrError {
+    for merged in person.merged() {
+        match held(client, store, merged).await {
+            Ok(Some(_)) => return EhrError::Merged,
+            Ok(None) => {}
+            Err(error) => return error,
+        }
+    }
+    EhrError::Absent
 }
 
 /// Creates an EHR whose `EHR_STATUS.subject` names `person`, or returns the
@@ -242,6 +241,9 @@ async fn create(
     subject_id: &SubjectId,
     namespace: &SubjectNamespace,
 ) -> Result<(EhrId, bool), EhrError> {
+    let refused = |status, body: &ErrorBody| EhrError::Refused {
+        detail: crate::cdr::error::diagnostics(status, body).replace(person.id(), "[pseudonym]"),
+    };
     let status = status_of(person);
     let answered = client
         .create_ehr(Some(&status), Prefer::Minimal)
@@ -258,10 +260,7 @@ async fn create(
                 .map(|id| (id, true))
                 .map_err(client_error)
         }
-        EhrCreateOutcome::BadRequest { body } => Err(EhrError::Refused {
-            subject: person.to_string(),
-            detail: crate::cdr::error::diagnostics(StatusCode::BAD_REQUEST, &body),
-        }),
+        EhrCreateOutcome::BadRequest { body } => Err(refused(StatusCode::BAD_REQUEST, &body)),
         EhrCreateOutcome::Conflict { body } => {
             let found = client
                 .ehr_by_subject(subject_id, namespace)
@@ -269,10 +268,9 @@ async fn create(
                 .map_err(client_error)?;
             match found.outcome {
                 EhrGetBySubjectOutcome::Ok { body, .. } => ehr_id_of(&body).map(|id| (id, false)),
-                EhrGetBySubjectOutcome::NotFound { .. } => Err(EhrError::Refused {
-                    subject: person.to_string(),
-                    detail: crate::cdr::error::diagnostics(StatusCode::CONFLICT, &body),
-                }),
+                EhrGetBySubjectOutcome::NotFound { .. } => {
+                    Err(refused(StatusCode::CONFLICT, &body))
+                }
             }
         }
     }
@@ -326,7 +324,6 @@ pub fn status_of(person: &PersonId) -> EhrStatus {
 /// Returns the `ehr_id` of a fetched EHR.
 fn ehr_id_of(ehr: &openehr_rm::v1_2::ehr::ehr::Ehr) -> Result<EhrId, EhrError> {
     EhrId::new(ehr.ehr_id.value()).map_err(|source| EhrError::Subject {
-        subject: ehr.ehr_id.value().to_owned(),
         source: Box::new(source),
     })
 }

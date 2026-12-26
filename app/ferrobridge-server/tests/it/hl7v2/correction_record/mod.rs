@@ -16,6 +16,7 @@
 mod another;
 mod apart;
 mod kept;
+mod merged;
 mod specimens;
 mod times;
 mod tried;
@@ -62,7 +63,9 @@ struct Laboratory {
     /// The CDR, held so it keeps running.
     cdr: containers::Cdr,
     /// The identity source and the terminology server, held so they keep answering.
-    _answering: (wiremock::MockServer, wiremock::MockServer),
+    answering: (wiremock::MockServer, wiremock::MockServer),
+    /// The facade the face stores through.
+    facade: Arc<Facade>,
     /// The face.
     serving: Serving,
     /// The source its messages are tried as.
@@ -206,6 +209,11 @@ impl Laboratory {
     /// Starts the CDR with the shipped template and the face over it, `None`
     /// without the harness.
     async fn open() -> Result<Option<Self>, Box<dyn Error>> {
+        Self::open_under(Policy::CreateOnFirstWrite).await
+    }
+
+    /// Starts what [`Laboratory::open`] starts, making EHRs as `ehr_policy` says.
+    async fn open_under(ehr_policy: Policy) -> Result<Option<Self>, Box<dyn Error>> {
         if !containers::e2e_enabled() {
             return Ok(None);
         }
@@ -224,7 +232,7 @@ impl Laboratory {
             client,
             Settings {
                 base_url: String::from("http://ferrobridge.invalid/fhir"),
-                ehr_policy: Policy::CreateOnFirstWrite,
+                ehr_policy,
                 subject,
                 system_id: String::from("ferrobridge.e2e"),
                 language: String::from("en"),
@@ -239,10 +247,11 @@ impl Laboratory {
         let source = super::trial::source(&lane, true)?;
         let routes = lane.routes()?;
         let wiring = (lane.listeners, routes, lane.inbox, lane.failures);
-        let serving = Serving::start_routed(facade, wiring, None).await?;
+        let serving = Serving::start_routed(Arc::clone(&facade), wiring, None).await?;
         Ok(Some(Self {
             cdr,
-            _answering: (pix, names),
+            answering: (pix, names),
+            facade,
             serving,
             source,
         }))
@@ -300,7 +309,17 @@ impl Laboratory {
 
     /// Returns each standing report: the number of its version and its results.
     async fn reports(&self) -> Result<Vec<(String, Vec<Analyte>)>, Box<dyn Error>> {
-        self.rows("SELECT c/uid/value, c FROM EHR e CONTAINS COMPOSITION c")
+        self.reports_where("").await
+    }
+
+    /// Returns each standing report that meets `condition`, the rest of an AQL
+    /// query, as [`Laboratory::reports`] does.
+    async fn reports_where(
+        &self,
+        condition: &str,
+    ) -> Result<Vec<(String, Vec<Analyte>)>, Box<dyn Error>> {
+        let query = format!("SELECT c/uid/value, c FROM EHR e CONTAINS COMPOSITION c {condition}");
+        self.rows(query.trim_end())
             .await?
             .iter()
             .map(|row| {
