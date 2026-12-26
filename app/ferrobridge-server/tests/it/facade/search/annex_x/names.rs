@@ -25,15 +25,8 @@ use super::super::super::call;
 use super::BASE;
 use super::annex_x;
 
-/// The contexts of the shipped set that map a person, with their type.
-const PERSONS: [(&str, &str); 3] = [
-    ("ferrobridge_ehds_patient.context", "Patient"),
-    (
-        "ferrobridge_ehds_health_professional.context",
-        "Practitioner",
-    ),
-    ("ferrobridge_ehds_related_person.context", "RelatedPerson"),
-];
+/// The types of the shipped set that map a person.
+const PERSONS: [&str; 3] = ["Patient", "Practitioner", "RelatedPerson"];
 
 /// The instant the cases map a person at.
 const NOW: &str = "2026-06-15T12:00:00Z";
@@ -44,14 +37,14 @@ const NOW: &str = "2026-06-15T12:00:00Z";
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 async fn person(
-    (context, kind): (&str, &str),
+    kind: &str,
     elements: &[(&str, serde_json::Value)],
 ) -> Result<Result<Outcome<CanonicalParty>, EngineError>, Box<dyn Error>> {
     let harness = annex_x().await?;
     let loaded = harness
         .facade
         .programs()
-        .by_context(context)
+        .party(kind)
         .cloned()
         .ok_or("the context compiled")?;
     let mut resource = serde_json::json!({ "resourceType": kind });
@@ -88,10 +81,10 @@ fn names() -> [serde_json::Value; 2] {
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 async fn both_ways(
-    of: (&str, &str),
+    kind: &str,
     names: serde_json::Value,
 ) -> Result<(Vec<serde_json::Value>, serde_json::Value), Box<dyn Error>> {
-    let party = person(of, &[("name", names)]).await??.into_value();
+    let party = person(kind, &[("name", names)]).await??.into_value();
     let held = party.value()["identities"]
         .as_array()
         .cloned()
@@ -100,7 +93,7 @@ async fn both_ways(
     let loaded = harness
         .facade
         .programs()
-        .by_context(of.0)
+        .party(kind)
         .cloned()
         .ok_or("the context compiled")?;
     let read = ferrobridge_server::facade::engine::party_outbound(
@@ -119,11 +112,8 @@ async fn both_ways(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn not_stored(
-    of: (&str, &str),
-    names: serde_json::Value,
-) -> Result<Vec<String>, Box<dyn Error>> {
-    let built = person(of, &[("name", names)]).await??;
+async fn not_stored(kind: &str, names: serde_json::Value) -> Result<Vec<String>, Box<dyn Error>> {
+    let built = person(kind, &[("name", names)]).await??;
     Ok(built
         .warnings()
         .iter()
@@ -148,17 +138,17 @@ fn usage(words: &str) -> serde_json::Value {
 async fn a_maiden_name_is_kept_beside_the_name_in_use_and_never_goes_out_first()
 -> Result<(), Box<dyn Error>> {
     let [current, maiden] = names();
-    for of in PERSONS {
+    for kind in PERSONS {
         for sent in [[&current, &maiden], [&maiden, &current]] {
-            let (held, read) = both_ways(of, serde_json::json!(sent)).await?;
-            assert_eq!(2, held.len(), "{}: {held:?}", of.1);
-            assert_eq!("Legal name", held[0]["name"]["value"], "{}", of.1);
-            assert_eq!("Maiden name", held[1]["name"]["value"], "{}", of.1);
+            let (held, read) = both_ways(kind, serde_json::json!(sent)).await?;
+            assert_eq!(2, held.len(), "{kind}: {held:?}");
+            assert_eq!("Legal name", held[0]["name"]["value"], "{kind}");
+            assert_eq!("Maiden name", held[1]["name"]["value"], "{kind}");
             assert!(
                 !held[1].to_string().contains("Anna"),
                 "no part of one name stands in the other: {held:?}"
             );
-            assert_eq!(serde_json::json!([current, maiden]), read, "{}", of.1);
+            assert_eq!(serde_json::json!([current, maiden]), read, "{kind}");
         }
     }
     Ok(())
@@ -180,18 +170,17 @@ async fn each_use_of_a_name_goes_both_ways() -> Result<(), Box<dyn Error>> {
         ("old", "Old name", None),
     ] {
         let sent = serde_json::json!([{ "use": code, "family": "Müller", "given": ["Anna"] }]);
-        for of in PERSONS {
-            let (held, read) = both_ways(of, sent.clone()).await?;
-            assert_eq!(words, held[0]["name"]["value"], "{} {code}", of.1);
+        for kind in PERSONS {
+            let (held, read) = both_ways(kind, sent.clone()).await?;
+            assert_eq!(words, held[0]["name"]["value"], "{kind} {code}");
             // The related person's definition has no value set for the usage.
-            let coded = at.filter(|_| of.1 != "RelatedPerson");
+            let coded = at.filter(|_| kind != "RelatedPerson");
             assert_eq!(
                 coded,
                 held[0]["name"]["defining_code"]["code_string"].as_str(),
-                "{} {code}",
-                of.1
+                "{kind} {code}"
             );
-            assert_eq!(sent, read, "{} {code}", of.1);
+            assert_eq!(sent, read, "{kind} {code}");
         }
     }
     Ok(())
@@ -207,9 +196,9 @@ async fn two_names_in_use_each_keep_their_own_use() -> Result<(), Box<dyn Error>
         { "use": "usual", "family": "Müller", "given": ["Anna"] },
         { "use": "official", "family": "Müller", "given": ["Annegret"] }
     ]);
-    for of in PERSONS {
-        let (_, read) = both_ways(of, sent.clone()).await?;
-        assert_eq!(sent, read, "{}", of.1);
+    for kind in PERSONS {
+        let (_, read) = both_ways(kind, sent.clone()).await?;
+        assert_eq!(sent, read, "{kind}");
     }
     Ok(())
 }
@@ -226,10 +215,10 @@ async fn a_usage_fhir_has_no_code_for_goes_out_with_its_words_and_after_the_name
             "extension": usage(words), "family": "Weber", "given": ["Anna"]
         });
         let current = serde_json::json!({ "family": "Müller", "given": ["Anna"] });
-        for of in PERSONS {
-            let (held, read) = both_ways(of, serde_json::json!([other, current])).await?;
-            assert_eq!(words, held[1]["name"]["value"], "{}", of.1);
-            assert_eq!(serde_json::json!([current, other]), read, "{}", of.1);
+        for kind in PERSONS {
+            let (held, read) = both_ways(kind, serde_json::json!([other, current])).await?;
+            assert_eq!(words, held[1]["name"]["value"], "{kind}");
+            assert_eq!(serde_json::json!([current, other]), read, "{kind}");
         }
     }
     Ok(())
@@ -242,10 +231,10 @@ async fn a_usage_fhir_has_no_code_for_goes_out_with_its_words_and_after_the_name
 )]
 async fn several_given_names_keep_their_order() -> Result<(), Box<dyn Error>> {
     let sent = serde_json::json!([{ "family": "Müller", "given": ["Anna", "Maria"] }]);
-    for of in PERSONS {
-        let (held, read) = both_ways(of, sent.clone()).await?;
+    for kind in PERSONS {
+        let (held, read) = both_ways(kind, sent.clone()).await?;
         assert!(held[0].to_string().contains("Anna Maria"), "{held:?}");
-        assert_eq!(sent, read, "{}", of.1);
+        assert_eq!(sent, read, "{kind}");
     }
     Ok(())
 }
@@ -259,11 +248,11 @@ async fn a_person_with_one_name_is_kept_as_before() -> Result<(), Box<dyn Error>
     let sent = serde_json::json!([{
         "text": "Anna Müller", "family": "Müller", "given": ["Anna"]
     }]);
-    for of in PERSONS {
-        let (held, read) = both_ways(of, sent.clone()).await?;
-        assert_eq!(1, held.len(), "{}", of.1);
-        assert_eq!(None, held[0]["name"].get("defining_code"), "{}", of.1);
-        assert_eq!(sent, read, "{}", of.1);
+    for kind in PERSONS {
+        let (held, read) = both_ways(kind, sent.clone()).await?;
+        assert_eq!(1, held.len(), "{kind}");
+        assert_eq!(None, held[0]["name"].get("defining_code"), "{kind}");
+        assert_eq!(sent, read, "{kind}");
     }
     Ok(())
 }
@@ -277,9 +266,9 @@ async fn a_title_sent_without_a_text_stands_in_the_full_name() -> Result<(), Box
     let sent = serde_json::json!([{
         "family": "Müller", "given": ["Anna"], "prefix": ["Dr."], "suffix": ["MSc"]
     }]);
-    for of in PERSONS {
-        let (_, read) = both_ways(of, sent.clone()).await?;
-        assert_eq!("Dr. Anna Müller MSc", read[0]["text"], "{}", of.1);
+    for kind in PERSONS {
+        let (_, read) = both_ways(kind, sent.clone()).await?;
+        assert_eq!("Dr. Anna Müller MSc", read[0]["text"], "{kind}");
     }
     Ok(())
 }
@@ -394,26 +383,24 @@ async fn a_temporary_name_is_a_newborns_only_when_it_says_so() -> Result<(), Box
     let newborn = serde_json::json!([{
         "extension": usage("Newborn name"), "use": "temp", "family": "Müller"
     }]);
-    for of in PERSONS {
-        let (held, read) = both_ways(of, adult.clone()).await?;
-        assert_eq!("Temporary name", held[0]["name"]["value"], "{}", of.1);
-        assert_eq!(None, held[0]["name"].get("defining_code"), "{}", of.1);
-        assert_eq!(adult, read, "{}", of.1);
+    for kind in PERSONS {
+        let (held, read) = both_ways(kind, adult.clone()).await?;
+        assert_eq!("Temporary name", held[0]["name"]["value"], "{kind}");
+        assert_eq!(None, held[0]["name"].get("defining_code"), "{kind}");
+        assert_eq!(adult, read, "{kind}");
 
-        let (held, read) = both_ways(of, newborn.clone()).await?;
-        assert_eq!("Newborn name", held[0]["name"]["value"], "{}", of.1);
+        let (held, read) = both_ways(kind, newborn.clone()).await?;
+        assert_eq!("Newborn name", held[0]["name"]["value"], "{kind}");
         assert_eq!(
-            (of.1 != "RelatedPerson").then_some("at21"),
+            (kind != "RelatedPerson").then_some("at21"),
             held[0]["name"]["defining_code"]["code_string"].as_str(),
-            "{}",
-            of.1
+            "{kind}"
         );
-        assert_eq!(newborn, read, "{}", of.1);
+        assert_eq!(newborn, read, "{kind}");
         assert_eq!(
             Vec::<String>::new(),
-            not_stored(of, newborn.clone()).await?,
-            "{}",
-            of.1
+            not_stored(kind, newborn.clone()).await?,
+            "{kind}"
         );
     }
     Ok(())
@@ -431,19 +418,19 @@ async fn a_name_whose_period_has_ended_is_an_old_one() -> Result<(), Box<dyn Err
         "period": { "start": "1970-01-01", "end": "2020-05-01" }
     });
     let old = serde_json::json!({ "use": "old", "family": "Müller", "given": ["Anna"] });
-    for of in PERSONS {
+    for kind in PERSONS {
         for (at, sent) in [(1, [&current, &ended]), (0, [&ended, &current])] {
             let sent = serde_json::json!(sent);
-            let (held, read) = both_ways(of, sent.clone()).await?;
-            assert_eq!("Legal name", held[0]["name"]["value"], "{}", of.1);
-            assert_eq!("Old name", held[1]["name"]["value"], "{}", of.1);
-            assert_eq!(serde_json::json!([current, old]), read, "{}", of.1);
+            let (held, read) = both_ways(kind, sent.clone()).await?;
+            assert_eq!("Legal name", held[0]["name"]["value"], "{kind}");
+            assert_eq!("Old name", held[1]["name"]["value"], "{kind}");
+            assert_eq!(serde_json::json!([current, old]), read, "{kind}");
             assert_eq!(
                 vec![
-                    format!("{}.name[{at}].period", of.1),
-                    format!("{}.name[{at}].use", of.1)
+                    format!("{kind}.name[{at}].period"),
+                    format!("{kind}.name[{at}].use")
                 ],
-                not_stored(of, sent).await?
+                not_stored(kind, sent).await?
             );
         }
     }
@@ -461,21 +448,20 @@ async fn a_maiden_name_whose_period_has_ended_is_a_maiden_name() -> Result<(), B
         { "use": "maiden", "family": "Müller", "period": { "end": "2015" } },
         { "use": "official", "family": "Weber" }
     ]);
-    for of in PERSONS {
-        let (held, read) = both_ways(of, sent.clone()).await?;
-        assert_eq!("Maiden name", held[1]["name"]["value"], "{}", of.1);
+    for kind in PERSONS {
+        let (held, read) = both_ways(kind, sent.clone()).await?;
+        assert_eq!("Maiden name", held[1]["name"]["value"], "{kind}");
         assert_eq!(
             serde_json::json!([
                 { "use": "official", "family": "Weber" },
                 { "use": "maiden", "family": "Müller" }
             ]),
             read,
-            "{}",
-            of.1
+            "{kind}"
         );
         assert_eq!(
-            vec![format!("{}.name[0].period", of.1)],
-            not_stored(of, sent.clone()).await?
+            vec![format!("{kind}.name[0].period")],
+            not_stored(kind, sent.clone()).await?
         );
     }
     Ok(())
@@ -493,16 +479,13 @@ async fn a_use_that_is_no_code_of_fhir_is_refused() -> Result<(), Box<dyn Error>
             "extension": usage("Other name"), "use": "former", "family": "Müller"
         }]),
     ] {
-        for of in PERSONS {
-            let refused = person(of, &[("name", sent.clone())])
+        for kind in PERSONS {
+            let refused = person(kind, &[("name", sent.clone())])
                 .await?
                 .err()
                 .ok_or("the name is refused")?;
             let reason = refused.source().map_or_default(ToString::to_string);
-            assert!(
-                reason.contains(&format!("{}.name[0].use", of.1)),
-                "{reason}"
-            );
+            assert!(reason.contains(&format!("{kind}.name[0].use")), "{reason}");
             assert!(!reason.contains("Müller"), "no part of the name: {reason}");
         }
     }
@@ -558,21 +541,20 @@ async fn the_use_wins_over_the_words_of_the_extension() -> Result<(), Box<dyn Er
         let sent = serde_json::json!([{
             "extension": usage(words), "use": code, "family": "Müller", "given": ["Anna"]
         }]);
-        for of in PERSONS {
-            let (held, read) = both_ways(of, sent.clone()).await?;
-            assert_eq!(1, held.len(), "{} {code}: {held:?}", of.1);
-            assert_eq!(stored, held[0]["name"]["value"], "{} {code}", of.1);
+        for kind in PERSONS {
+            let (held, read) = both_ways(kind, sent.clone()).await?;
+            assert_eq!(1, held.len(), "{kind} {code}: {held:?}");
+            assert_eq!(stored, held[0]["name"]["value"], "{kind} {code}");
             assert_eq!(
                 serde_json::json!([{ "use": code, "family": "Müller", "given": ["Anna"] }]),
                 read,
-                "{} {code}",
-                of.1
+                "{kind} {code}"
             );
             let lost: Vec<String> = named
-                .then(|| format!("{}.name[0].extension[0]", of.1))
+                .then(|| format!("{kind}.name[0].extension[0]"))
                 .into_iter()
                 .collect();
-            assert_eq!(lost, not_stored(of, sent.clone()).await?, "{code}");
+            assert_eq!(lost, not_stored(kind, sent.clone()).await?, "{code}");
         }
     }
     Ok(())
@@ -588,12 +570,12 @@ async fn a_usage_in_words_no_entry_names_keeps_them_and_is_never_the_name_in_use
     let stage = serde_json::json!({ "extension": usage("Stage name"), "family": "Weber" });
     let other = serde_json::json!({ "extension": usage("Other name"), "family": "Müller" });
     let plain = serde_json::json!({ "family": "Bakker", "given": ["Anna"] });
-    for of in PERSONS {
-        let (held, read) = both_ways(of, serde_json::json!([stage, other, plain])).await?;
-        assert_eq!(3, held.len(), "{}: {held:?}", of.1);
-        assert_eq!("Stage name", held[1]["name"]["value"], "{}", of.1);
-        assert_eq!(None, held[1]["name"].get("defining_code"), "{}", of.1);
-        assert_eq!(serde_json::json!([plain, stage, other]), read, "{}", of.1);
+    for kind in PERSONS {
+        let (held, read) = both_ways(kind, serde_json::json!([stage, other, plain])).await?;
+        assert_eq!(3, held.len(), "{kind}: {held:?}");
+        assert_eq!("Stage name", held[1]["name"]["value"], "{kind}");
+        assert_eq!(None, held[1]["name"].get("defining_code"), "{kind}");
+        assert_eq!(serde_json::json!([plain, stage, other]), read, "{kind}");
     }
     Ok(())
 }
@@ -606,14 +588,14 @@ async fn a_usage_in_words_no_entry_names_keeps_them_and_is_never_the_name_in_use
 async fn an_extension_that_would_read_as_another_usage_is_refused() -> Result<(), Box<dyn Error>> {
     for words in ["Legal name", "Name", "at20", "Old name", "Newborn name"] {
         let sent = serde_json::json!([{ "extension": usage(words), "family": "Müller" }]);
-        for of in PERSONS {
-            let refused = person(of, &[("name", sent.clone())])
+        for kind in PERSONS {
+            let refused = person(kind, &[("name", sent.clone())])
                 .await?
                 .err()
                 .ok_or("the name is refused")?;
             let reason = refused.source().map_or_default(ToString::to_string);
             assert!(
-                reason.contains(&format!("{}.name[0].extension[0]", of.1)),
+                reason.contains(&format!("{kind}.name[0].extension[0]")),
                 "{words}: {reason}"
             );
             assert!(!reason.contains("Müller"), "no part of the name: {reason}");

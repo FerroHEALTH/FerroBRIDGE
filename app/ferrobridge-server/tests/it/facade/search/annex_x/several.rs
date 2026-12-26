@@ -229,7 +229,7 @@ async fn several_flags_where_the_template_holds_one_code_refuse() -> Result<(), 
         assert!(
             refused.as_ref().is_err_and(|error| error
                 .to_string()
-                .starts_with("interpretation: several entries of a list")),
+                .starts_with("interpretation: Observation.interpretation[0] and Observation.interpretation[1]")),
             "{refused:?}"
         );
     }
