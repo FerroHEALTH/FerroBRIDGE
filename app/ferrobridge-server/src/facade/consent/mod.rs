@@ -496,12 +496,22 @@ pub async fn subject(
                 .diagnosing("the patient has no pseudonym, so the CDR holds no EHR for them"),
         )
     })?;
-    compartment::admit_person(&patients, access, permission, CONSENT, Some(&person)).await?;
+    compartment::admit_person(
+        &patients,
+        access,
+        permission,
+        CONSENT,
+        Some(person.current()),
+    )
+    .await?;
     let ehr = ehr::resolve(client, facade.store(), &person, ehr::Policy::Existing)
         .await
         .map_err(|error| Refusal::from(crate::facade::ingest::refusal::ehr_refusal(&error)))?
         .id;
-    Ok(Subject { person, ehr })
+    Ok(Subject {
+        person: person.into_current(),
+        ehr,
+    })
 }
 
 /// Returns the logical id of the directive keyed `key` of `ehr`, `None` for

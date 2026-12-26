@@ -194,7 +194,7 @@ in code is the matching constant in
 | FerroEHR CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc10@sha256:54700b0803219d3ede01899f30d7dab0e9801bfbe0443d211fdb5f1fde1b84e0` | the `CDR_POSTGRES` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh` |
 | FerroTERM terminology server image | `ghcr.io/ferrohealth/ferroterm:0.8.6@sha256:4bf813e57e35b3a5ccca2db2a1be1f8252e754750ec3528203b240b77d9aeed5` | the `TERMINOLOGY` constant in `tools/ferrobridge-testkit/src/containers.rs`, and `scripts/perf/gate.sh` |
 | FerroSMART authorization server image | `ghcr.io/ferrohealth/ferrosmart:0.12.2@sha256:5162f2a301ee919bfd3417d00e9261f79cccdf649f7d79c3d2fca30dcefc464a` | the `FERROSMART` constant in `tools/ferrobridge-testkit/src/containers.rs` |
-| FerroPIX identity source image | `ghcr.io/ferrohealth/ferropix:0.0.73@sha256:40c8835cac888e6f70ae731d96a3bd8e1a69ea546377a09e4101a4f0a14a4322` | `scripts/perf/gate.sh`, the head arm's ITI-83 identity source; the `FERROPIX` constant in `tools/ferrobridge-testkit/src/containers.rs` |
+| FerroPIX identity source image | `ghcr.io/ferrohealth/ferropix:0.0.74@sha256:7d66b5ae50e65f309ec7c676de4d786e844e414e388cd70e545d39daebe7a015` | `scripts/perf/gate.sh`, the head arm's ITI-83 identity source; the `FERROPIX` constant in `tools/ferrobridge-testkit/src/containers.rs`, `compose.quickstart.yaml` and `e2e/family/compose.yaml` |
 | Stub OpenID Provider image | `ghcr.io/navikt/mock-oauth2-server:6.1.5@sha256:d88e445d55c4ff6eed59b02d86adfece47d985233b1616fb712669b98328c8a2` | `scripts/perf/gate.sh`, the issuer of the identity source's tokens |
 
 The CDR runs against its own published database image rather than the plain

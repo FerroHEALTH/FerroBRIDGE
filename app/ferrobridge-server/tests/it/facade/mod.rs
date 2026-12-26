@@ -29,6 +29,7 @@ mod launch_task;
 mod linked;
 mod losses;
 mod meaning;
+mod merged_person;
 mod mhd;
 mod names;
 mod outbound;

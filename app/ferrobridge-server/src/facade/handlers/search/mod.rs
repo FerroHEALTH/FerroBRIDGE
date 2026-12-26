@@ -215,6 +215,7 @@ pub(crate) async fn search(
         (&criteria, &names),
         (page_size, &fingerprint),
         answered,
+        patients.caveat(),
     )
 }
 
@@ -229,6 +230,7 @@ fn page_reply(
     (criteria, names): (&Criteria, &Names),
     (page_size, fingerprint): (u32, &str),
     (page, total): (Page, Option<u64>),
+    caveat: Option<&'static str>,
 ) -> Result<Response, Refusal> {
     let Page {
         matches,
@@ -238,6 +240,7 @@ fn page_reply(
     } = page;
     let mut outcome = issues::ignored_issues(&criteria.ignored);
     outcome.extend(issues::left_out_issue(resource_type, left_out));
+    outcome.extend(caveat.map(|caveat| Issue::warning(IssueType::Incomplete).diagnosing(caveat)));
     outcome.extend(names.issues());
     outcome.extend(issues::not_admitted_issue(resource_type, not_admitted));
     let self_cursor = criteria.cursor.as_deref();
@@ -509,7 +512,9 @@ async fn resolve(
                     // NOTE: no specification governs this: our own design, the CDR is asked for a
                     // pseudonym alone, so no other identifier reaches the address of a lookup.
                     if person.namespace() == facade.settings().subject.namespace() {
-                        patients.ehrs(&person).await?
+                        patients
+                            .ehrs(&patients.of_pseudonym(&person).await?)
+                            .await?
                     } else {
                         facade
                             .store()

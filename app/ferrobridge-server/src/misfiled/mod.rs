@@ -32,6 +32,7 @@ use crate::facade::Facade;
 use crate::failures::queue::{Queue, kept_keys};
 use crate::failures::{Failed, Link};
 use crate::identity::PersonId;
+use crate::identity::person::Person;
 use crate::identity::state::StateStore;
 use crate::identity::state::misfiled::Held;
 use crate::identity::store::{NumbersOf, Store as _, StoreError};
@@ -236,7 +237,7 @@ impl Misfiled {
                 continue;
             }
             let person = match identity.recorded(number, &OnBehalfOf::System).await {
-                Ok(person) => person,
+                Ok(person) => person.map(Person::into_current),
                 Err(error) if unsettled(&error) => return Err(CheckError::Identity(error)),
                 // NOTE: a number the identity source knows nobody by, or refuses to be asked about,
                 // legitimately names no person.

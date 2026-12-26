@@ -19,7 +19,7 @@ use crate::facade::patients::Named;
 use crate::facade::programs::Loaded;
 use crate::facade::request::Inbound;
 use crate::facade::request::RequestError;
-use crate::identity::PersonId;
+use crate::identity::person::Person;
 use crate::identity::subject::Subject;
 use crate::identity::subject::SubjectLink;
 use ferrohealth_server::run::chain;
@@ -177,13 +177,13 @@ pub(super) struct Minted;
 
 #[async_trait::async_trait]
 impl Resolve for Minted {
-    type Person = PersonId;
+    type Person = Person;
 
     async fn resolve(
         &self,
         ingest: &Ingest<'_>,
         subject: Subject,
-    ) -> Result<Resolved<PersonId>, Refused> {
+    ) -> Result<Resolved<Person>, Refused> {
         let Named { person, number } = ingest.person_of(subject).await?;
         Ok(Resolved { person, number })
     }

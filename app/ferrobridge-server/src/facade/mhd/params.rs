@@ -96,6 +96,8 @@ pub(super) struct Read {
     pub(super) count: usize,
     /// The first match of the page.
     pub(super) offset: usize,
+    /// What the reader has to know of the records searched.
+    pub(super) caveat: Option<&'static str>,
 }
 
 impl Read {
@@ -139,6 +141,7 @@ pub(super) fn read(
         ignored: Vec::new(),
         count: PAGE,
         offset: 0,
+        caveat: None,
     };
     for (key, value) in pairs {
         let (name, modifier) = match key.split_once(':') {

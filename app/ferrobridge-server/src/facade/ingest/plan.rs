@@ -16,7 +16,7 @@ use crate::facade::programs::Loaded;
 use crate::facade::request::Inbound;
 use crate::facade::status;
 use crate::identity::FhirResourceId;
-use crate::identity::PersonId;
+use crate::identity::person::Person;
 use crate::identity::record::CommittedSource;
 use crate::identity::record::ConsumedSource;
 use fhirconnect::engine::arrival::{Arrival, Reached};
@@ -108,7 +108,7 @@ pub(super) enum Pending {
 
 /// Every entry of a Bundle, mapped and partitioned, for the subject `P` names.
 #[derive(Debug)]
-pub(super) struct Partition<P = PersonId> {
+pub(super) struct Partition<P = Person> {
     /// The entries that mapped, in Bundle order.
     pub(super) mapped: Vec<Mapped>,
     /// One slot per entry that mapped or was skipped, in Bundle order.

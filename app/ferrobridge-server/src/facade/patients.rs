@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use fhir_types::codec::Value;
 use fhir_types::r4::patient::Patient;
@@ -28,6 +29,7 @@ use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::programs::Programs;
 use crate::identity::PersonId;
 use crate::identity::ehr;
+use crate::identity::person::Person;
 use crate::identity::store::Store;
 use crate::identity::store::StoreError;
 use crate::identity::subject::{PATIENT, Subject, SubjectLink};
@@ -39,7 +41,7 @@ use crate::terminology::Translator;
 #[derive(Debug, Clone)]
 pub struct Named {
     /// The person.
-    pub person: PersonId,
+    pub person: Person,
     /// The identifier the identity source was asked with, `None` for a
     /// subject named by its pseudonym and for a party the CDR no longer
     /// holds.
@@ -85,6 +87,8 @@ pub struct Patients<'a> {
     pub(crate) on_behalf: OnBehalfOf,
     /// What each `Patient` party this request asked about is.
     pub(crate) asked: Mutex<BTreeMap<String, Named>>,
+    /// Whether a record was read of a person the identity source does not know.
+    pub(crate) unknown: AtomicBool,
 }
 
 impl Patients<'_> {
@@ -95,7 +99,7 @@ impl Patients<'_> {
     ///
     /// Returns the refusals of [`Patients::person_of_patient`] and of a
     /// failed pseudonym query.
-    pub async fn person(&self, subject: Subject) -> Result<PersonId, Refused> {
+    pub async fn person(&self, subject: Subject) -> Result<Person, Refused> {
         self.named(subject).await.map(|named| named.person)
     }
 
@@ -119,7 +123,7 @@ impl Patients<'_> {
     /// # Errors
     ///
     /// Returns the refusals of [`Patients::person`].
-    pub async fn look_up(&self, subject: Subject) -> Result<Option<PersonId>, Refused> {
+    pub async fn look_up(&self, subject: Subject) -> Result<Option<Person>, Refused> {
         let (found, id) = self.found(subject, Ask::Look).await?;
         match found {
             Found::Person(named) => Ok(Some(named.person)),
@@ -153,7 +157,7 @@ impl Patients<'_> {
     /// Returns a `422` for an id that names no person or no party the CDR
     /// holds, the refusals of the party read and of a failed pseudonym
     /// query, and a `500` when the identity map cannot be used.
-    pub async fn person_of_patient(&self, id: &str) -> Result<PersonId, Refused> {
+    pub async fn person_of_patient(&self, id: &str) -> Result<Person, Refused> {
         self.person(Subject::Patient(id.to_owned())).await
     }
 
@@ -167,7 +171,7 @@ impl Patients<'_> {
     /// Returns the refusals of the party read and of a failed pseudonym
     /// query, a `422` for a party with no identifier in an accepted domain,
     /// and a `500` when the identity map cannot be used.
-    pub async fn known_person(&self, id: &str) -> Result<Option<PersonId>, Refused> {
+    pub async fn known_person(&self, id: &str) -> Result<Option<Person>, Refused> {
         Ok(match self.of_party(id, Ask::Look).await? {
             Found::Person(named) => Some(named.person),
             Found::Unrecorded | Found::Nobody => None,
@@ -180,18 +184,29 @@ impl Patients<'_> {
         let unasked = |person: Option<PersonId>| {
             person.map_or(Found::Nobody, |person| {
                 Found::Person(Named {
-                    person,
+                    person: Person::from(person),
                     number: None,
                 })
             })
         };
-        let Some(loaded) = self.programs.party(PATIENT) else {
-            // NOTE: an id that cannot be a pseudonym legitimately names no person.
-            return Ok(unasked(self.link.person_of_pseudonym(id).ok()));
-        };
         if let Some(named) = self.already(id) {
             return Ok(Found::Person(named));
         }
+        let Some(loaded) = self.programs.party(PATIENT) else {
+            // NOTE: an id that cannot be a pseudonym legitimately names no person.
+            let Ok(pseudonym) = self.link.person_of_pseudonym(id) else {
+                return Ok(Found::Nobody);
+            };
+            if ask == Ask::Write {
+                return Ok(unasked(Some(pseudonym)));
+            }
+            let named = Named {
+                person: self.of_pseudonym(&pseudonym).await?,
+                number: None,
+            };
+            self.remember(id, &named);
+            return Ok(Found::Person(named));
+        };
         // NOTE: an id that cannot be a party uid legitimately names no party.
         let Ok(uid) = HierObjectId::new(id) else {
             return Ok(Found::Nobody);
@@ -238,10 +253,8 @@ impl Patients<'_> {
         };
         let found = self.asked_for(source, ask).await?;
         if let Found::Person(ref named) = found {
-            self.record(id, &named.person).await?;
-            if let Ok(mut asked) = self.asked.lock() {
-                asked.insert(id.to_owned(), named.clone());
-            }
+            self.record(id, named.person.current()).await?;
+            self.remember(id, named);
         }
         Ok(found)
     }
@@ -298,13 +311,50 @@ impl Patients<'_> {
         }
     }
 
+    /// Returns the person the pseudonym `held` names, with every other
+    /// pseudonym of theirs.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `502` or a `503` when the identity source refuses the question
+    /// or does not answer: one of two records is never answered as the whole.
+    pub async fn of_pseudonym(&self, held: &PersonId) -> Result<Person, Refused> {
+        self.link
+            .identity()
+            .person_of(held, &self.on_behalf)
+            .await
+            .map_err(|error| refused(&error))
+    }
+
+    /// Returns what a reader has to know of the records read so far: that the
+    /// identity source knows nobody by a pseudonym one of them is kept under.
+    ///
+    /// The record is answered all the same, since it is in the CDR (no
+    /// specification governs this: our own design).
+    #[must_use]
+    pub fn caveat(&self) -> Option<&'static str> {
+        self.unknown.load(Ordering::Relaxed).then_some(
+            "the patient index does not know the pseudonym this patient's record is kept under, so whether the patient has another record cannot be said",
+        )
+    }
+
+    /// Keeps `named` as who `id` is for the rest of this request.
+    fn remember(&self, id: &str, named: &Named) {
+        // NOTE: a poisoned lock legitimately means the person is asked for again.
+        if let Ok(mut asked) = self.asked.lock() {
+            asked.insert(id.to_owned(), named.clone());
+        }
+    }
+
     /// Returns what this request already found the party `id` to be.
     fn already(&self, id: &str) -> Option<Named> {
         // NOTE: a poisoned lock legitimately means the person is asked for again.
         self.asked.lock().ok()?.get(id).cloned()
     }
 
-    /// Returns the EHRs the CDR holds for `person`, none when it holds none.
+    /// Returns the EHRs the CDR holds for `person`, none when it holds none:
+    /// that of the current pseudonym first, then those of the persons merged
+    /// into them.
     ///
     /// The identity map answers first and the CDR on a miss, by subject
     /// (`ehr-codegen.openapi.yaml`, `ehr_get_by_subject`), so a record the
@@ -313,22 +363,38 @@ impl Patients<'_> {
     /// none, so the answer does not say that it exists; a refusal of the
     /// bridge's own credential is a failure of the deployment and stays one
     /// (no specification governs this: our own design).
-    // TODO(#3090): the records of the persons merged into this one, once the identity source answers them.
     ///
     /// # Errors
     ///
     /// Returns the refusal of a CDR that did not answer and of an identity
     /// map that cannot be used, so a failure never reads as no record.
-    pub async fn ehrs(&self, person: &PersonId) -> Result<Vec<EhrId>, Refused> {
-        match ehr::resolve(self.client, self.store, person, ehr::Policy::Existing).await {
-            Ok(found) => Ok(vec![found.id]),
+    pub async fn ehrs(&self, person: &Person) -> Result<Vec<EhrId>, Refused> {
+        let mut ehrs = Vec::new();
+        for pseudonym in person.pseudonyms() {
+            if let Some(ehr) = self.ehr_of(pseudonym).await?
+                && !ehrs.contains(&ehr)
+            {
+                ehrs.push(ehr);
+            }
+        }
+        if !person.is_known() && !ehrs.is_empty() {
+            self.unknown.store(true, Ordering::Relaxed);
+        }
+        Ok(ehrs)
+    }
+
+    /// Returns the EHR the CDR holds under `pseudonym`, as [`Patients::ehrs`]
+    /// answers it, and records it in the identity map.
+    async fn ehr_of(&self, pseudonym: &PersonId) -> Result<Option<EhrId>, Refused> {
+        match ehr::known(self.client, self.store, pseudonym).await {
+            Ok(found) => Ok(found),
             // NOTE: an id that cannot travel in the lookup legitimately names no EHR subject.
-            Err(ehr::EhrError::Absent { .. } | ehr::EhrError::Subject { .. }) => Ok(Vec::new()),
+            Err(ehr::EhrError::Subject { .. }) => Ok(None),
             Err(ehr::EhrError::Client { ref source })
                 if self.client.on_behalf().is_some()
                     && source.upstream_status() == Some(StatusCode::FORBIDDEN) =>
             {
-                Ok(Vec::new())
+                Ok(None)
             }
             Err(error) => Err(crate::facade::ingest::refusal::ehr_refusal(&error)),
         }

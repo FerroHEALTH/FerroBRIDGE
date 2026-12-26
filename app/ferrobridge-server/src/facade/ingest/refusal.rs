@@ -108,7 +108,9 @@ pub(crate) fn ehr_refusal(error: &ehr::EhrError) -> Refused {
             StatusCode::UNPROCESSABLE_ENTITY,
             Issue::error(IssueType::NotFound).diagnosing(chain(error)),
         ),
-        ehr::EhrError::Refused { .. } | ehr::EhrError::Subject { .. } => Refused::new(
+        ehr::EhrError::Refused { .. }
+        | ehr::EhrError::Subject { .. }
+        | ehr::EhrError::Merged { .. } => Refused::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             Issue::error(IssueType::Processing).diagnosing(chain(error)),
         ),

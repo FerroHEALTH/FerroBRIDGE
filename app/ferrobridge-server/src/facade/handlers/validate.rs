@@ -41,6 +41,7 @@ use crate::facade::reply;
 use crate::facade::reply::Refusal;
 use crate::identity::PersonId;
 use crate::identity::ehr::Policy;
+use crate::identity::person::Person;
 use crate::terminology::Direction;
 
 /// What the outcome names as the validator that ran.
@@ -80,7 +81,7 @@ pub(crate) async fn validate(
     };
     let client = facade.client_for(headers, access).await?;
     let patients = facade.patients(&client, access);
-    let person = patients.look_up(subject).await?;
+    let person = patients.look_up(subject).await?.map(Person::into_current);
     admit(
         &patients,
         (access, operator),

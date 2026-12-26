@@ -226,6 +226,7 @@ async fn receive(State(receiver): State<Receiver>, headers: HeaderMap, body: Byt
                 .await
         }
         Changed::Everything => receiver.cache.forget_all().await,
+        Changed::Nothing => Ok(()),
     };
     if let Err(error) = forgotten {
         tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a PMIR feed message could not reach every replica; it is refused for the identity source to send again");
@@ -261,7 +262,10 @@ async fn receive(State(receiver): State<Receiver>, headers: HeaderMap, body: Byt
 /// What one message may have changed.
 #[derive(Debug, PartialEq, Eq)]
 enum Changed {
-    /// The pseudonyms of these identifiers, each its system and value.
+    /// No pseudonym that is held.
+    Nothing,
+    /// The pseudonyms of these identifiers, each its system and value, and of
+    /// everybody into whom another was merged.
     Identifiers(Vec<(String, String)>),
     /// Any pseudonym.
     Everything,
@@ -270,16 +274,19 @@ enum Changed {
 /// Returns what `feed` may have changed.
 fn changed(feed: &Feed) -> Changed {
     let mut changed = Vec::new();
+    let mut updated = false;
     for event in feed.events() {
         let identity = match event {
             // NOTE: no specification governs this: our own design; a merge or a delete may name
             // the person without the source identifiers that resolved to it, so it forgets all.
             Event::Merged { .. } | Event::Deleted(_) => return Changed::Everything,
             // NOTE: PMIR 1.6.0 §2:3.93.4.1.3: an update that reinstates a merged patient is
-            // its unmerge, and any update may move a link, so its identifiers are forgotten.
+            // its unmerge, and any update may move a link, so its identifiers are forgotten, and
+            // whoever a merge is known of: it may not name the pseudonym they were found by.
             Event::Updated(identity) => identity,
             _ => continue,
         };
+        updated = true;
         for identifier in identity.identifiers() {
             if let Some(system) = identifier.system() {
                 changed.push((
@@ -289,7 +296,11 @@ fn changed(feed: &Feed) -> Changed {
             }
         }
     }
-    Changed::Identifiers(changed)
+    if updated {
+        Changed::Identifiers(changed)
+    } else {
+        Changed::Nothing
+    }
 }
 
 /// Returns `body` as FHIR JSON with `status`.
