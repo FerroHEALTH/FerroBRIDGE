@@ -423,8 +423,9 @@ FerroBRIDGE gives each plan it writes a `uid` on its `INSTRUCTION`, and an updat
 it. So a completed plan whose title you change here is still `completed`. Two plans with
 different `uid`s are never one: a new plan in the place of a finished one does not take
 its end. A plan that has no `uid` gets one with its first update here. If it had ended
-and you change its text, it reads `unknown` from then on, as after a change
-by another application.
+or was on hold and you change its text, it reads `unknown` from then on, as after a
+change by another application. `completed` is then refused with `422` when you send it
+again, and `unknown` is accepted.
 
 An update is held against the same steps. A plan that a step completed is accepted
 when it is sent back as `completed`, and refused with `422` when it is sent as
@@ -435,6 +436,10 @@ is a `502` and nothing is stored: send it again.
 An update whose status cannot be held against the record is refused in the same way:
 without a terminology server that is every status but `unknown` for a plan that a step
 names.
+
+A step counts for a plan only when it names it (`instruction_details`). One that was
+recorded without that link is never seen here, also when it completed the care: the
+plan stays `active`. Let the application that records the step fill in the link.
 
 A plan of another application that no step names reads `unknown`. When it is alone in
 its composition, an update makes it a plan written here, which reads `active`, so one
