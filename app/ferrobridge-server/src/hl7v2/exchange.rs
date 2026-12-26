@@ -26,15 +26,18 @@ use tracing::Instrument;
 use crate::config::hl7v2::Sender;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
-use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
+use crate::hl7v2::answer::tally::Tally;
+use crate::hl7v2::answer::{Settled, lost, unsettled};
+use crate::hl7v2::beside::Beside;
 use crate::hl7v2::kept::{Attempt, attributed, sender_of, waits};
+use crate::hl7v2::known::open::Open;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
-    Face, Routed, answer, collection, control, edit, failed, groups, intake, message_type_of,
-    number, origin, repeat, route_of, wait,
+    Face, Routed, answer, beside, collection, control, document, edit, failed, groups, intake,
+    known, message_type_of, number, origin, repeat, route_of, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -90,6 +93,8 @@ pub(super) struct Ready {
     settings: crate::facade::Settings,
     /// Who is responsible for its compositions.
     responsible: origin::Responsible,
+    /// The observations and notes kept as text with its vaccinations.
+    pub(super) beside: Beside,
     /// The identifier of the message in the bridge.
     control: ItemId,
 }
@@ -111,7 +116,8 @@ impl Ready {
     ) -> Ingest<'a> {
         let ingest = facade
             .ingest_under(client, &self.settings)
-            .with_references(references);
+            .with_references(references)
+            .with_original_contents(self.beside.contents());
         let responsible = self.responsible.clone();
         attributed(ingest, message, responsible, (self.control.clone(), visit))
     }
@@ -133,6 +139,8 @@ struct Answered {
     /// The reason code and the reason a refusal enters the failures queue
     /// with, when it has its own.
     reason: Option<(&'static str, &'static str)>,
+    /// What of the message the queue lists for a person, whatever its code.
+    open: Vec<Open>,
 }
 
 impl Face {
@@ -179,6 +187,7 @@ impl Face {
                         code,
                         reply,
                         reason: None,
+                        open: Vec::new(),
                     })
                 }
                 Received::Parsed(inbound) => {
@@ -225,8 +234,7 @@ impl Face {
                             false,
                         );
                     }
-                    self.settle(&inbound, &stamped, connection.peer(), &routed)
-                        .await
+                    Box::pin(self.settle(&inbound, &stamped, connection.peer(), &routed)).await
                 }
             }
         }
@@ -242,17 +250,19 @@ impl Face {
                 &jiff::Timestamp::now(),
             );
         }
-        if let (Some(answered), Some(queue)) = (answered.as_ref(), self.failures.as_deref())
-            && answered.code != Code::Accept
-        {
-            failed::queued(
-                queue,
-                message,
-                header.as_ref(),
-                answered.code,
-                answered.reason,
-            )
-            .await;
+        if let (Some(answered), Some(queue)) = (answered.as_ref(), self.failures.as_deref()) {
+            if !answered.open.is_empty() {
+                failed::listed(queue, header.as_ref(), &answered.open).await;
+            } else if answered.code != Code::Accept {
+                failed::queued(
+                    queue,
+                    message,
+                    header.as_ref(),
+                    answered.code,
+                    answered.reason,
+                )
+                .await;
+            }
         }
         answered.map(|answered| answered.reply)
     }
@@ -346,6 +356,11 @@ impl Face {
             Ok(reply) => Some(Answered {
                 code,
                 reply,
+                open: match settled {
+                    Settled::Known(refusal) => refusal.open.clone(),
+                    _ if code == Code::Accept => tally.open.clone(),
+                    _ => Vec::new(),
+                },
                 reason,
             }),
             Err(error) => {
@@ -409,6 +424,9 @@ impl Face {
     /// Returns [`Settled::Processing`] for an MSH-11 other than `P`,
     /// [`Settled::Specimen`] for a specimen that is not a patient's,
     /// [`Settled::Withdrawn`] for a result that withdraws an earlier one,
+    /// [`Settled::DocumentEvent`] for a document message that brings no new
+    /// document,
+    /// [`Settled::Vaccination`] for an RXA that changes or deletes one sent before,
     /// [`Settled::Grouped`] for results that could be taken for another group's,
     /// [`Settled::Unkeyed`] for an empty MSH-10, which keys the identity map,
     /// and [`Settled::Unmapped`] for a run the guide refused.
@@ -427,6 +445,12 @@ impl Face {
         {
             return Err(Settled::Specimen(specimen));
         }
+        if let Some(event) = document::other_event(message) {
+            return Err(Settled::DocumentEvent(event.to_owned()));
+        }
+        if let Some(changed) = vaccination::changed(message) {
+            return Err(Settled::Vaccination(changed));
+        }
         if let Some(sequence) = origin::with_status(message, &origin::WITHDRAWN) {
             return Err(Settled::Withdrawn(sequence));
         }
@@ -437,19 +461,23 @@ impl Face {
             .control_id()
             .and_then(|control| MessageControlId::new(control).ok())
             .ok_or(Settled::Unkeyed)?;
+        // A source is checked when it is saved, so one that fails here is a table that cannot be read.
+        let types = mllp.files().map_err(|_refused| Settled::Routes)?;
         let zone = mllp.zone();
         let mapped = ferrobridge_hl7v2::map::map(
             Reading::from(inbound.parsed()).in_zone(local(zone.as_ref())),
             Maps::corrected(),
             self.terminology.as_ref(),
+            &types,
         )
         .await
         .map_err(Settled::Unmapped)?;
         Ok((control, mapped))
     }
 
-    /// Claims the profiles in `bundle`, links each resource to its subject, and
-    /// returns who is responsible for the message's compositions.
+    /// Claims the profiles in `bundle`, links each resource to its subject, names
+    /// who takes part in a vaccination, and returns who is responsible for the
+    /// message's compositions, with the observations that are kept as text.
     ///
     /// The profiles are the source's own. A source that names none goes to the
     /// shipped HL7 v2 sets this bridge runs, so a site's mapping takes the place
@@ -462,10 +490,11 @@ impl Face {
     /// naming each, and the refusal of [`Face::responsible`].
     pub(super) fn edited(
         &self,
-        (bundle, lost): (&mut Value, Vec<Location>),
+        (bundle, mut lost): (&mut Value, Vec<Location>),
         message: &Message,
         mllp: &Mllp,
-    ) -> Result<origin::Responsible, Settled> {
+    ) -> Result<(origin::Responsible, Beside), Settled> {
+        let beside = beside::keep(message, bundle, &mut lost);
         if !lost.is_empty() {
             return Err(Settled::Lost(lost));
         }
@@ -476,7 +505,8 @@ impl Face {
             edit::claim_profiles(bundle, &mllp.profiles);
         }
         edit::link_subjects(bundle);
-        Self::responsible(message, mllp)
+        vaccination::name_parties(bundle);
+        Ok((Self::responsible(message, mllp)?, beside))
     }
 
     /// Runs one parsed message through the guide and the ingest service.
@@ -513,6 +543,7 @@ impl Face {
         let unknown = waits(&tried);
         if unknown && let Ok(attempt) = &mut tried {
             attempt.results.release();
+            attempt.known.release();
         }
         match self
             .since_registered(&ready.bundle, unknown, self.registration_wait)
@@ -525,22 +556,26 @@ impl Face {
         }
         let Attempt {
             results,
+            known,
             ingest,
             outcome,
         } = match tried {
             Ok(attempt) => attempt,
             Err(settled) => return (settled, tally),
         };
-        tally.settled(&results, &ready.bundle);
+        tally.settled(&results, &known, &ready.bundle);
         match outcome {
             Ok(ingested) => {
                 tally.stored(&ingested);
                 let settled = self
-                    .kept(ingested, (visit, results), (place, message, peer))
+                    .kept(ingested, (visit, results, known), (place, message, peer))
                     .await;
                 (settled, tally)
             }
-            Err(refused) if results.whole() && refused.cause() == Some(Cause::NothingMapped) => {
+            Err(refused)
+                if (results.whole() || known.whole())
+                    && refused.cause() == Some(Cause::NothingMapped) =>
+            {
                 (Settled::Repeated, tally)
             }
             Err(refused) => {
@@ -628,7 +663,8 @@ impl Face {
         let (key, event) = self
             .admitted(message, (&message_type, &control), &bundle, (routed, run))
             .await?;
-        let responsible = self.edited((&mut bundle, lost), message, mllp)?;
+        let (responsible, beside) = self.edited((&mut bundle, lost), message, mllp)?;
+        tally.beside = beside.told();
         let visit = self
             .visit(client, message, routed, &mut bundle)
             .await
@@ -654,6 +690,7 @@ impl Face {
             event,
             settings,
             responsible,
+            beside,
             control: control_item,
         };
         Ok((ready, visit))
@@ -881,9 +918,14 @@ pub(super) fn printable(text: &str) -> String {
 /// Returns the acknowledgment code and the errors `settled` owes, with the
 /// reasons `tally` holds why the message's visit, a specimen or something it
 /// says of a report is not kept: a warning beside an `AA`, as for a time nobody
-/// states, and for a visit the first error of a message nothing takes.
+/// states, and for a visit the first error of a message nothing takes. What is
+/// kept as text is named beside an `AA` too.
 pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Error>) {
     let (code, mut errors) = answer::acknowledgment(settled);
+    if code == Code::Accept {
+        errors.extend(answer::vaccinations::kept_as_text(&tally.beside));
+        errors.extend(known::answer::told(&tally.notes));
+    }
     if let Some(why) = tally.visit_unkept {
         let visit = answer::left_aside(Location::segment("PV1", 1).with_field(19), why);
         match settled {

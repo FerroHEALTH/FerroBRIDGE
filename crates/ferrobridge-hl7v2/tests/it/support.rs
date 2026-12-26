@@ -222,7 +222,8 @@ impl Tables {
 
 /// The code systems every stub registers: the short name of HL7 table 0396,
 /// and the URI HL7 Terminology registers for the system.
-const CODE_SYSTEMS: [(&str, &str); 2] = [
+const CODE_SYSTEMS: [(&str, &str); 3] = [
+    ("CVX", "http://hl7.org/fhir/sid/cvx"),
     ("LN", "http://loinc.org"),
     ("UCUM", "http://unitsofmeasure.org"),
 ];

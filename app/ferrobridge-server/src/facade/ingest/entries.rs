@@ -390,7 +390,8 @@ impl Ingest<'_> {
                 .diagnosing(chain(&error))
                 .at(String::from(full_url))
         })?;
-        let inbound = if created { inbound.created() } else { inbound };
+        let inbound = if created { inbound.created() } else { inbound }
+            .with_original_content(self.original_contents.get(&position).cloned());
         let program = match self.program_for(&inbound, full_url)? {
             Ok(program) => program,
             Err(not_mapped) => return Ok(not_mapped),

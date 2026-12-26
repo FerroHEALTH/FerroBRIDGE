@@ -49,10 +49,12 @@ const REPORT: &str = "DiagnosticReport";
 const OF_THE_TIME: [&str; 3] = ["time", "origin", "start_time"];
 
 /// How long a message waits for another one about the same order.
+/// How long a message waits for another one about the same order, document or
+/// vaccinations.
 ///
-/// The other one holds the order while it is stored, so the wait passes by
+/// The other one holds it while it is stored, so the wait passes by
 /// itself, and a sender waits longer than this for its answer.
-const ORDER_WAIT: Duration = Duration::from_secs(10);
+pub(in crate::hl7v2) const ORDER_WAIT: Duration = Duration::from_secs(10);
 
 /// Why the results of a message are refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -282,6 +282,8 @@ const KNOWN: &[&str] = &[
     // specimen: refused.
     "ferrobridge_ehds_device_use.context: details.device.deviceName.name takes Device.deviceName into /content[openEHR-EHR-SECTION.adhoc.v1,'Medical devices']/items[openEHR-EHR-EVALUATION.device_summary.v0]/data[at0001]/items[at0022]/items[at0007]/value",
     "ferrobridge_ehds_device_use.context: details.device.deviceNote takes Device.note into /content[openEHR-EHR-SECTION.adhoc.v1,'Medical devices']/items[openEHR-EHR-EVALUATION.device_summary.v0]/data[at0001]/items[at0022]/items[at0014]/value",
+    "ferrobridge_hl7v2_vaccination.context: indication takes Immunization.reasonCode into /content[openEHR-EHR-ACTION.medication.v1]/description[at0017]/items[at0156]/value",
+    "ferrobridge_hl7v2_vaccination.context: note takes Immunization.note into /content[openEHR-EHR-ACTION.medication.v1]/description[at0017]/items[at0024]/value (one is chosen by a condition)",
     "ferrobridge_ehds_diagnostic_report.context: basedOn.orderIdentifier takes DiagnosticReport.basedOn into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/protocol[at0004]/items[at0094]/items[at0063,'Auftrags-ID des empfangenden Systems']",
     "ferrobridge_ehds_diagnostic_report.context: descriptionOfSpecimen takes Specimen.condition into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1,'Probenmaterial']/items[at0097]/value",
     "ferrobridge_ehds_diagnostic_report.context: eventParent.eventTime.resultTimes.resultTime.resultEffective takes DiagnosticReport.result into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/time",

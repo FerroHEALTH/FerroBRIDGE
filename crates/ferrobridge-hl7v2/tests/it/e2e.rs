@@ -109,6 +109,7 @@ async fn a_glucose_names_loinc_and_ucum_by_their_uris_through_the_reference_term
         &support::parsed(&fixtures::oul_r22()),
         Maps::corrected(),
         Some(&client),
+        &ferrobridge_hl7v2::map::encapsulated::MediaTypes::default(),
     )
     .await?;
     let bundle = serde_json::to_string(mapped.bundle())?;

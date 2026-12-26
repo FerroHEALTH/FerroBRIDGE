@@ -1,0 +1,224 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# A DocumentReference of the HL7 v2 face as one report (#3087). The CKM publishes
+# no entry archetype for a whole document, so its content stands as media files
+# in the report's open slot. The face writes the composer itself, from the header
+# of the message, so `author` is not mapped here. Our own design over the published archetypes.
+grammar: FHIRConnect/v1.0.0
+type: model
+metadata:
+  name: COMPOSITION.report.v1
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+  openEhrConfig:
+    archetype: openEHR-EHR-COMPOSITION.report.v1
+    revision: 1.3.1
+  fhirConfig:
+    structureDefinition: http://hl7.org/fhir/StructureDefinition/DocumentReference
+
+# NOTE: HL7 table 0273: `UN` is unavailable for patient care, `CA` deleted and `OB` obsolete. The
+# record keeps such a document, and none goes out as FHIR, whose `current` would say otherwise.
+preprocessor:
+  openehrCondition:
+    targetRoot: "$composition"
+    targetAttribute: "context/other_context[at0001]/items[at0005]/value/defining_code/code_string"
+    operator: "not of"
+    criteria:
+      - "UN"
+      - "CA"
+      - "OB"
+
+mappings:
+  # NOTE: HL7 v2.5.1 §9.6.1.12: TXA-12 is "a unique document identification number assigned by the
+  # sending system".
+  - name: "number"
+    with:
+      fhir: "$resource.masterIdentifier.value"
+      openehr: "$composition/context/other_context[at0001]/items[at0002]"
+
+  # NOTE: HL7 v2.5.1 §9.6.1.4: TXA-4 is when the documented activity was performed.
+  - name: "activity"
+    with:
+      fhir: "$resource.context.period.start"
+      openehr: "$composition/context/start_time"
+    openehrCondition:
+      targetRoot: "$composition"
+      targetAttribute: "context/other_context[at0001]/items[at0007]/value/value"
+      operator: "not of"
+      criteria: "The message names no time for this document. The start time is the time it was received."
+
+  # A composition has to have a start time, so the record says when it is none of the sender's, and
+  # such a time never goes out.
+  - name: "noTime"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource"
+      openehr: "$composition/context/other_context[at0001]/items[at0007]"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "context.period.start"
+      operator: "empty"
+    manual:
+      - name: "received"
+        openehr:
+          - path: "value"
+            value: "The message names no time for this document. The start time is the time it was received."
+
+  # The archetype allows several statuses "to represent different aspects or categories". FHIR's
+  # own codes are fewer than HL7's, so the code of the message is the one that is stored.
+  - name: "completion"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.docStatus.extension('http://hl7.org/fhir/StructureDefinition/alternate-codes').value.as(CodeableConcept)"
+      openehr: "$composition/context/other_context[at0001]/items[at0005]"
+
+  - name: "availability"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.status.extension('http://hl7.org/fhir/StructureDefinition/alternate-codes').value.as(CodeableConcept)"
+      openehr: "$composition/context/other_context[at0001]/items[at0005]"
+
+  - name: "confidentiality"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.securityLabel"
+      openehr: "$composition/context/other_context[at0001]/items[at0005]"
+
+  - name: "current"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$composition"
+    manual:
+      - name: "ofAnyThatGoesOut"
+        fhir:
+          - path: "status"
+            value: "current"
+
+  # NOTE: R4 composition-status: `final` is "complete and verified by an authorized person", which
+  # HL7 table 0271 calls authenticated or legally authenticated; `preliminary` "may be incomplete
+  # or unverified", which each of its other codes is.
+  - name: "signed"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$composition/context/other_context[at0001]/items[at0005]"
+    openehrCondition:
+      targetRoot: "$composition/context/other_context[at0001]/items[at0005]"
+      targetAttribute: "defining_code/code_string"
+      operator: "one of"
+      criteria:
+        - "AU"
+        - "LA"
+    manual:
+      - name: "complete"
+        fhir:
+          - path: "docStatus"
+            value: "final"
+
+  - name: "notSigned"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$composition/context/other_context[at0001]/items[at0005]"
+    openehrCondition:
+      targetRoot: "$composition/context/other_context[at0001]/items[at0005]"
+      targetAttribute: "defining_code/code_string"
+      operator: "one of"
+      criteria:
+        - "DI"
+        - "DO"
+        - "IN"
+        - "IP"
+        - "PA"
+    manual:
+      - name: "notComplete"
+        fhir:
+          - path: "docStatus"
+            value: "preliminary"
+
+  # A document has several statuses, so each goes out by the table its code is of.
+  - name: "completionSent"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.docStatus.extension('http://hl7.org/fhir/StructureDefinition/alternate-codes').value.as(CodeableConcept)"
+      openehr: "$composition/context/other_context[at0001]/items[at0005]"
+    openehrCondition:
+      targetRoot: "$composition/context/other_context[at0001]/items[at0005]"
+      targetAttribute: "defining_code/terminology_id/value"
+      operator: "one of"
+      criteria: "http://terminology.hl7.org/CodeSystem/v2-0271"
+
+  - name: "availabilitySent"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.status.extension('http://hl7.org/fhir/StructureDefinition/alternate-codes').value.as(CodeableConcept)"
+      openehr: "$composition/context/other_context[at0001]/items[at0005]"
+    openehrCondition:
+      targetRoot: "$composition/context/other_context[at0001]/items[at0005]"
+      targetAttribute: "defining_code/terminology_id/value"
+      operator: "one of"
+      criteria: "http://terminology.hl7.org/CodeSystem/v2-0273"
+
+  - name: "confidentialityOut"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource.securityLabel"
+      openehr: "$composition/context/other_context[at0001]/items[at0005]"
+    openehrCondition:
+      targetRoot: "$composition/context/other_context[at0001]/items[at0005]"
+      targetAttribute: "defining_code/terminology_id/value"
+      operator: "one of"
+      criteria: "http://terminology.hl7.org/CodeSystem/v2-0272"
+
+  - name: "content"
+    with:
+      fhir: "$resource.content"
+      openehr: "$composition/context/other_context[at0001]/items[openEHR-EHR-CLUSTER.media_file.v1]"
+    followedBy:
+      mappings:
+        - name: "bytes"
+          with:
+            fhir: "attachment"
+            openehr: "items[at0001]"
+
+        - name: "title"
+          with:
+            fhir: "attachment.title"
+            openehr: "items[at0005]"
+
+        # The type, the time and the file name are the whole document's, so each part repeats them.
+        # The file name is no identifier of the document, so it stays in the record.
+        - name: "documentType"
+          with:
+            fhir: "$resource.type"
+            openehr: "items[at0002]"
+
+        - name: "created"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "$resource.date"
+            openehr: "items[at0004]"
+
+        # A day without a time, which FHIR R4 has no element for.
+        - name: "createdOn"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "$resource.extension('http://hl7.org/fhir/6.0/StructureDefinition/extension-date').value.as(DateTime)"
+            openehr: "items[at0004]"
+
+        # NOTE: R4 Attachment.creation is "the date that the attachment was first created", and a
+        # dateTime, so a day without a time goes out as it is.
+        - name: "createdOut"
+          unidirectional: "openEHR->fhir"
+          with:
+            fhir: "attachment.creation"
+            openehr: "items[at0004]"
+
+        - name: "fileName"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "$resource.identifier"
+            openehr: "items[at0010]"

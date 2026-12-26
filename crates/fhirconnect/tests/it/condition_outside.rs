@@ -17,6 +17,7 @@ use core::error::Error;
 use fhir_types::codec::Value;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::context::CallContext;
+use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::traverse::to_fhir;
 use fhirconnect::model::semantic::StaticMappingCodes;
@@ -36,13 +37,20 @@ const OBSERVATION: &str = "/content[openEHR-EHR-OBSERVATION.ferrobridge_reading.
 /// The context under test.
 const CONTEXT: &str = "ferrobridge_condition_outside";
 
-/// Builds a composition of two events, each with an amount, and a protocol
-/// batch naming one lot.
+/// The context whose condition asks for one lot of several.
+const EVERY: &str = "ferrobridge_condition_every";
+
+/// Builds a composition of `events` events, two at most, each with an amount,
+/// and one protocol batch that names `lots`.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn two_events(index: &WebTemplateIndex) -> Result<CanonicalComposition, Box<dyn Error>> {
+fn reading(
+    index: &WebTemplateIndex,
+    events: usize,
+    lots: &[&str],
+) -> Result<CanonicalComposition, Box<dyn Error>> {
     let event = |instance: u32| RmPosition::new(instance).map(|position| vec![position]);
     let mut values = vec![
         NodeValue::new(
@@ -52,19 +60,26 @@ fn two_events(index: &WebTemplateIndex) -> Result<CanonicalComposition, Box<dyn 
         .with_datum("name"),
         NodeValue::new(index.node(&AqlPath::new("/language"))?, "en".into()).with_datum("code"),
         NodeValue::new(index.node(&AqlPath::new("/territory"))?, "NL".into()).with_datum("code"),
-        NodeValue::new(
-            index.node(&AqlPath::new(format!(
-                "{OBSERVATION}/protocol[at0005]/items[at0009]/items[at0010]/value"
-            )))?,
-            serde_json::json!({"_type": "DV_TEXT", "value": "Synthetic lot A"}),
-        )
-        .with_occurrences(vec![RmPosition::new(1)?, RmPosition::new(1)?])
-        .with_datum("raw"),
     ];
+    for (place, lot) in (1_u32..).zip(lots) {
+        values.push(
+            NodeValue::new(
+                index.node(&AqlPath::new(format!(
+                    "{OBSERVATION}/protocol[at0005]/items[at0009]/items[at0010]/value"
+                )))?,
+                serde_json::json!({"_type": "DV_TEXT", "value": lot}),
+            )
+            .with_occurrences(vec![RmPosition::new(1)?, RmPosition::new(place)?])
+            .with_datum("raw"),
+        );
+    }
     for (instance, (time, amount)) in [
         (1, ("2026-09-12T06:00:00+02:00", 12)),
         (2, ("2026-09-12T07:00:00+02:00", 13)),
-    ] {
+    ]
+    .into_iter()
+    .take(events)
+    {
         values.push(
             NodeValue::new(
                 index.node(&AqlPath::new(format!(
@@ -93,6 +108,44 @@ fn two_events(index: &WebTemplateIndex) -> Result<CanonicalComposition, Box<dyn 
     Ok(index.build_composition(&values, laws::NOW)?)
 }
 
+/// Takes the value of the first lot of `composition` away and says instead that
+/// it is not known.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn first_lot_unknown(composition: CanonicalComposition) -> Option<CanonicalComposition> {
+    fn first<'v>(
+        value: &'v mut serde_json::Value,
+        node: &str,
+    ) -> Option<&'v mut serde_json::Value> {
+        if value.get("archetype_node_id").is_some_and(|id| id == node) {
+            return Some(value);
+        }
+        match value {
+            serde_json::Value::Object(members) => {
+                members.values_mut().find_map(|held| first(held, node))
+            }
+            serde_json::Value::Array(items) => items.iter_mut().find_map(|held| first(held, node)),
+            _ => None,
+        }
+    }
+    let (template, generation) = (
+        composition.template_id().to_owned(),
+        composition.generation(),
+    );
+    let mut value = composition.into_value();
+    let lot = first(&mut value, "at0010")?.as_object_mut()?;
+    lot.remove("value")?;
+    lot.insert(
+        String::from("null_flavour"),
+        serde_json::json!({"_type": "DV_CODED_TEXT", "value": "unknown", "defining_code": {
+            "_type": "CODE_PHRASE", "code_string": "253",
+            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"}}}),
+    );
+    Some(CanonicalComposition::new(value, template, generation))
+}
+
 /// Returns the amount an Observation carries.
 fn amount_of(resource: &Value) -> Option<String> {
     let quantity = resource.get("valueQuantity")?;
@@ -106,7 +159,7 @@ fn a_condition_outside_a_repeating_anchor_holds_for_every_event() -> Result<(), 
     // batch the composition holds and its amount is mapped too.
     let index = protocol_template()?;
     let program = compiled_models(CONTEXT, &[CONTEXT], &index, &StaticMappingCodes::default())?;
-    let built = two_events(&index)?;
+    let built = reading(&index, 2, &["Synthetic lot A"])?;
     let outbound = to_fhir(
         &program,
         &SCHEMAS,
@@ -128,5 +181,54 @@ fn a_condition_outside_a_repeating_anchor_holds_for_every_event() -> Result<(), 
         amount_of(second).is_some(),
         "the second event's amount is mapped: {second:?}"
     );
+    Ok(())
+}
+
+#[test]
+fn a_condition_asks_every_occurrence_it_points_at() -> Result<(), Box<dyn Error>> {
+    // Conditions.adoc §targetRoot: a target that is not the `with` path answers
+    // true or false for the mapping, over all the path finds.
+    let index = protocol_template()?;
+    let program = compiled_models(EVERY, &[EVERY], &index, &StaticMappingCodes::default())?;
+    let lots = |lots: &[&str]| reading(&index, 1, lots);
+    let second = &["Synthetic lot A", "Synthetic lot B"];
+    for (case, built, mapped, unread) in [
+        ("the one lot", lots(&["Synthetic lot B"])?, true, 0),
+        ("the second lot", lots(second)?, true, 1),
+        (
+            "the second lot behind one that is not known",
+            first_lot_unknown(lots(second)?).ok_or("a first lot")?,
+            true,
+            0,
+        ),
+        (
+            "no such lot",
+            lots(&["Synthetic lot A", "Synthetic lot C"])?,
+            false,
+            2,
+        ),
+    ] {
+        let outbound = to_fhir(
+            &program,
+            &SCHEMAS,
+            &index,
+            &built,
+            &Seams::default(),
+            &CallContext::new(),
+        )?;
+        assert_eq!(
+            mapped,
+            amount_of(outbound.value()).is_some(),
+            "{case}: {:?}",
+            outbound.value()
+        );
+        // The fixed text stands for the lot the condition matched, and for no other.
+        let named = outbound
+            .warnings()
+            .iter()
+            .filter(|warning| matches!(warning.loss(), Loss::Unread { node } if node == "at0010"))
+            .count();
+        assert_eq!(unread, named, "{case}: {:?}", outbound.warnings());
+    }
     Ok(())
 }

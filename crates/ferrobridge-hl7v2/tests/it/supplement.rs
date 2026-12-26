@@ -5,6 +5,7 @@
 //! run through the guide alone and through the guide with the supplements,
 //! as the face runs it.
 
+use ferrobridge_hl7v2::map::encapsulated::MediaTypes;
 use ferrobridge_hl7v2::map::maps::{Condition, Maps};
 
 use ferrobridge_hl7v2::map::{Mapped, Outcome, map};
@@ -16,9 +17,14 @@ use crate::support;
 
 /// Maps `bytes` through `corpus` with no terminology server.
 async fn run(bytes: &[u8], corpus: &Maps) -> Mapped {
-    map(&support::parsed(bytes), corpus, None)
-        .await
-        .expect("the message maps")
+    map(
+        &support::parsed(bytes),
+        corpus,
+        None,
+        &MediaTypes::default(),
+    )
+    .await
+    .expect("the message maps")
 }
 
 /// Maps a fixture through the shipped supplements with the stubbed tables.
@@ -53,9 +59,14 @@ pub(crate) async fn translated(bytes: &[u8], corpus: &Maps) -> Mapped {
             "Whole blood",
         );
     let (_server, client) = tables.serve().await;
-    map(&support::parsed(bytes), corpus, Some(&client))
-        .await
-        .expect("the message maps")
+    map(
+        &support::parsed(bytes),
+        corpus,
+        Some(&client),
+        &MediaTypes::default(),
+    )
+    .await
+    .expect("the message maps")
 }
 
 /// The ORU^R01 of [`fixtures::oru_r01`] with its report final (OBR-25 `F`),
@@ -339,7 +350,13 @@ async fn the_supplemented_message_maps_carry_their_structures() {
         ("BAR^P01^BAR_P01", "message-bar-p01-to-bundle", false),
     ] {
         let message = admission(event, "MSG00047");
-        let refused = map(&support::parsed(&message), support::corpus(), None).await;
+        let refused = map(
+            &support::parsed(&message),
+            support::corpus(),
+            None,
+            &MediaTypes::default(),
+        )
+        .await;
         assert!(
             matches!(
                 refused,
@@ -442,6 +459,7 @@ async fn the_guides_mdm_t02_sample_maps_to_the_reviewed_bundle() {
             &support::parsed(text.trim_end_matches('\r').as_bytes()),
             support::shipped(),
             Some(&client),
+            &MediaTypes::default(),
         )
         .await
         .expect("the sample maps")

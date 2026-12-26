@@ -1,0 +1,73 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What one message produced beside its answer: the counts the log names, what
+//! its sender is told, and what a person has to look at.
+
+use std::collections::BTreeMap;
+
+use ferrobridge_hl7v2::parse::Location;
+use fhir_types::codec::Value;
+
+use crate::facade::ingest::Ingested;
+use crate::hl7v2::known::open::Open;
+use crate::hl7v2::{collection, correction, known};
+
+/// What one settled message produced, for the log.
+#[derive(Debug, Default)]
+pub struct Tally {
+    /// The run's counted outcomes by kind, when the run completed.
+    pub outcomes: BTreeMap<&'static str, usize>,
+    /// The entries the ingest committed.
+    pub committed: usize,
+    /// The entries the ingest skipped.
+    pub skipped: usize,
+    /// The places of what is kept as text beside a vaccination, each with that of
+    /// its RXA.
+    pub beside: Vec<(usize, Location)>,
+    /// Why the visit the message tells of is not kept, when it is not.
+    pub visit_unkept: Option<&'static str>,
+    /// Why something the message says of a specimen is not kept, when it is not.
+    pub specimen_unkept: Option<&'static str>,
+    /// Whether a report has results whose time nobody states.
+    pub untimed: bool,
+    /// What the message says of a report that stands and the record does not
+    /// take in, as its sender is told it.
+    pub left_out: Option<String>,
+    /// What the sender is told of a document or a vaccination that is stored.
+    pub notes: Vec<(Location, known::Note)>,
+    /// What of the message a person has to look at.
+    pub open: Vec<Open>,
+}
+
+impl Tally {
+    /// Notes what the sender is told of what the record held before: of its
+    /// `results`, of which the maps wrote `bundle`, and of its documents and
+    /// vaccinations.
+    pub(in crate::hl7v2) fn settled(
+        &mut self,
+        results: &correction::stored::Settling<'_>,
+        known: &known::Settling<'_>,
+        bundle: &Value,
+    ) {
+        self.specimen_unkept = results.unkept();
+        self.left_out = correction::answer::left_out(results.left_out());
+        self.untimed = collection::is_untimed(&results.stated(bundle));
+        self.beside.retain(|(rxa, _)| !known.unkept().contains(rxa));
+        self.notes = known.notes().to_vec();
+        self.open = known.open().to_vec();
+    }
+
+    /// Counts what `ingested` stored. A visit a mapping of the site's own took is
+    /// kept as well.
+    pub(in crate::hl7v2) fn stored(&mut self, ingested: &Ingested) {
+        self.committed = ingested.committed().count();
+        self.skipped = ingested.skipped().count();
+        if ingested
+            .committed()
+            .any(|stored| stored.resource_type == "Encounter")
+        {
+            self.visit_unkept = None;
+        }
+    }
+}

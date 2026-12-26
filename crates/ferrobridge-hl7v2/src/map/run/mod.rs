@@ -14,11 +14,14 @@ mod alternative;
 mod dangling;
 mod datatype;
 mod datum;
+mod document;
+mod dose;
 mod encounter;
 mod endpoint;
 mod finish;
 mod grouping;
 mod lost;
+mod patient;
 mod range;
 mod registry;
 mod report;
@@ -37,6 +40,7 @@ use std::sync::Arc;
 use fhir_types::codec::Value;
 
 use crate::map::condition::{self, Operand, Probe};
+use crate::map::encapsulated::MediaTypes;
 use crate::map::maps::{Maps, TableGroup};
 use crate::map::notation::Label;
 use crate::map::run::datum::Datum;
@@ -252,7 +256,8 @@ enum Kept {
     /// Nowhere, and the run names it: the content means something else without
     /// the code.
     Named,
-    /// Nowhere: R4 has no such resource without the code.
+    /// Nowhere: R4 has no such resource without the code, or the element is
+    /// written from another place.
     Nowhere,
 }
 
@@ -426,6 +431,11 @@ pub(in crate::map) struct Run<'a> {
     /// The count of writes recorded over the run, which a rollback leaves as
     /// it is, so its growth shows that a row wrote.
     pushed: usize,
+    /// The lines of a document's text that stand in the attachment an earlier
+    /// OBX began.
+    joined: Vec<lost::Landed>,
+    /// The media types the site gives the names its sender writes.
+    types: MediaTypes,
     /// The reports the run made, until what they hold is referred to.
     reports: Vec<Report>,
     /// The results and the specimens the run made, for the same.
@@ -451,11 +461,19 @@ impl<'a> Run<'a> {
                 .collect(),
             applied: BTreeSet::new(),
             pushed: 0,
+            joined: Vec::new(),
+            types: MediaTypes::default(),
             reports: Vec::new(),
             findings: Vec::new(),
         };
         run.create("Bundle", Identity::Envelope);
         run
+    }
+
+    /// Returns this run reading files with the media types `types` names.
+    pub(in crate::map) fn with_media_types(mut self, types: &MediaTypes) -> Self {
+        self.types = types.clone();
+        self
     }
 
     /// Returns this run reading the message's times in `zones`.
@@ -486,6 +504,7 @@ impl<'a> Run<'a> {
         for visit in placed(self.parsed) {
             self.visit(map, &visit)?;
         }
+        self.document();
         self.relations();
         Ok(())
     }

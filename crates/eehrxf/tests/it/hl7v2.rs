@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 use eehrxf::mapping::Mapping;
 use eehrxf::mappings::Project;
-use eehrxf::mappings::hl7v2::{LABORATORY, VISIT};
+use eehrxf::mappings::hl7v2::{DOCUMENT, LABORATORY, VACCINATION, VISIT};
 use openehr_mapping_core::template::TemplateSource;
 
 /// Asserts that `project` compiles against `template`, a file of its
@@ -31,8 +31,18 @@ fn compiles(project: &Project, template: &str) -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn the_document_project_compiles_against_its_template() -> Result<(), Box<dyn Error>> {
+    compiles(&DOCUMENT, "ferrobridge_document.opt")
+}
+
+#[test]
 fn the_laboratory_project_compiles_against_its_template() -> Result<(), Box<dyn Error>> {
     compiles(&LABORATORY, "ferrobridge_laboratory_report.opt")
+}
+
+#[test]
+fn the_vaccination_project_compiles_against_its_template() -> Result<(), Box<dyn Error>> {
+    compiles(&VACCINATION, "ferrobridge_vaccination.opt")
 }
 
 #[test]

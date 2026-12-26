@@ -24,11 +24,21 @@ struct Messages {
 }
 
 /// Every shipped set for HL7 v2 messages, in name order.
-static MESSAGES: [Messages; 2] = [
+static MESSAGES: [Messages; 4] = [
+    Messages {
+        set: "hl7v2-document",
+        resource_type: "DocumentReference",
+        profile: "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-document",
+    },
     Messages {
         set: "hl7v2-laboratory",
         resource_type: "DiagnosticReport",
         profile: "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-report",
+    },
+    Messages {
+        set: "hl7v2-vaccination",
+        resource_type: "Immunization",
+        profile: "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-vaccination",
     },
     Messages {
         set: "hl7v2-visit",

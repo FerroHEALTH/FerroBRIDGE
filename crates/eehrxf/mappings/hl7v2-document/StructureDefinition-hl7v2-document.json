@@ -1,0 +1,39 @@
+{
+  "resourceType": "StructureDefinition",
+  "id": "hl7v2-document",
+  "url": "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-document",
+  "version": "1.0.0",
+  "name": "Hl7v2Document",
+  "title": "Document of an HL7 v2 message",
+  "status": "active",
+  "experimental": false,
+  "date": "2026-12-25",
+  "publisher": "Cadasto B.V.",
+  "description": "The DocumentReference FerroBRIDGE builds of a document an MDM message brings, and reads back from an openEHR report composition. The type and the statuses are the sender's own codes, so none of them is constrained here.",
+  "copyright": "Cadasto B.V., under the MIT License or the Apache License 2.0.",
+  "fhirVersion": "4.0.1",
+  "kind": "resource",
+  "abstract": false,
+  "type": "DocumentReference",
+  "baseDefinition": "http://hl7.org/fhir/StructureDefinition/DocumentReference",
+  "derivation": "constraint",
+  "differential": {
+    "element": [
+      {
+        "id": "DocumentReference",
+        "path": "DocumentReference",
+        "short": "A letter, a report or a scan that came in over HL7 v2"
+      },
+      {
+        "id": "DocumentReference.docStatus",
+        "path": "DocumentReference.docStatus",
+        "short": "final when the document is authenticated or legally authenticated, preliminary otherwise"
+      },
+      {
+        "id": "DocumentReference.content",
+        "path": "DocumentReference.content",
+        "short": "One for each part of the document, in the order of the message"
+      }
+    ]
+  }
+}

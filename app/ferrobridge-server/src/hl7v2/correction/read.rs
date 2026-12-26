@@ -17,6 +17,7 @@ use jiff::Timestamp;
 
 use super::plan::{Said, Status};
 use crate::hl7v2::measured::{Stated, stated};
+use crate::hl7v2::said::{component, digest, named, number};
 use crate::hl7v2::times;
 use crate::identity::placed::{Digest, Issuer};
 use crate::identity::result::{Mark, Measured};
@@ -118,6 +119,9 @@ pub fn orders<'a>(
                     units: Vec::new(),
                 });
             }
+            // NOTE: HL7 v2.5.1 §9.5.2 has the parts of a document after its header, and they are no
+            // results of the order the document is about.
+            "TXA" => open = false,
             "OBX" => {
                 results = results.saturating_add(1);
                 let Some(order) = orders.last_mut().filter(|_| open) else {
@@ -275,68 +279,4 @@ fn code(result: &Segment) -> &str {
     component(result, 3, 1)
         .or_else(|| component(result, 3, 2))
         .unwrap_or_default()
-}
-
-/// Returns the component at `position` of the first repetition of the field of
-/// `segment` at `field`.
-fn component(segment: &Segment, field: usize, position: usize) -> Option<&str> {
-    segment
-        .field(field)?
-        .repetitions()
-        .first()?
-        .component(position)?
-        .subcomponent(1)
-}
-
-/// Returns the position of each field of `segment` that holds something, with
-/// its name and its written text.
-///
-/// An empty field is left out, since a sender may write the separators of the
-/// fields it does not value or leave them away.
-fn named(segment: &Segment) -> impl Iterator<Item = (usize, String)> + '_ {
-    (1_usize..)
-        .zip(segment.fields())
-        .filter(|(_, field)| !field.written().is_empty())
-        .map(|(position, field)| {
-            let text = format!("{}-{position}={}", segment.id(), field.written());
-            (position, text)
-        })
-}
-
-/// Returns the digest of `parts`, each framed by its length.
-fn digest(store: &dyn Store, purpose: &str, parts: impl IntoIterator<Item: AsRef<str>>) -> Digest {
-    let mut framed = String::new();
-    for part in parts {
-        let part = part.as_ref();
-        framed.push_str(&part.len().to_string());
-        framed.push(':');
-        framed.push_str(part);
-    }
-    Digest::of(&store.digest(purpose, &framed))
-}
-
-/// Returns the entity identifier (`EI`) in the field of `segment` at
-/// `position` with who gave it: its universal id, its namespace, or the sender.
-fn number<'a>(
-    segment: &'a Segment,
-    position: usize,
-    (application, facility): (&'a str, &'a str),
-) -> Option<(Issuer<'a>, &'a str)> {
-    let part = |component| self::component(segment, position, component);
-    let id = part(1)?;
-    let issuer = match (part(2), part(3)) {
-        (_, Some(universal)) => Issuer::Universal {
-            id: universal,
-            kind: part(4).unwrap_or_default(),
-        },
-        (Some(namespace), None) => Issuer::Namespace {
-            id: namespace,
-            facility,
-        },
-        (None, None) => Issuer::Sender {
-            application,
-            facility,
-        },
-    };
-    Some((issuer, id))
 }

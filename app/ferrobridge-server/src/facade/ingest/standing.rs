@@ -18,6 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fhir_types::codec::Value as Fhir;
+use fhirconnect::engine::origin::OriginalContent;
 use openehr_mapping_core::composition::filled::Stated;
 use serde_json::Value;
 
@@ -40,6 +41,9 @@ const MESSAGE: &str = "feeder_system_item_ids";
 /// message: when it handled it, and what it filled in.
 const HANDLED: &str = "feeder_system_audit";
 
+/// The attribute that says who wrote a composition.
+const COMPOSER: &str = "composer";
+
 /// The member that says where a composition came from.
 const AUDIT: &str = "feeder_audit";
 
@@ -53,6 +57,11 @@ pub struct Compared {
     /// The name of each thing the message says that the composition does not
     /// say as it stands.
     pub new: BTreeSet<String>,
+    /// Whether the composition says what the message says and nothing else, who
+    /// wrote it and what it keeps as it was sent aside.
+    pub same: bool,
+    /// What the composition that stands keeps as it was sent.
+    pub original: Option<OriginalContent>,
 }
 
 /// Returns what `said`, the composition a message makes, does to `standing`
@@ -68,9 +77,19 @@ pub(super) fn compared(
     instant: &str,
 ) -> Compared {
     let stated = |held: &Value| content(Stated::of(held).value());
+    let (stood, told) = (stated(standing), stated(said));
     // NOTE: no specification governs this: our own design; a value that was filled in and is
     // stated now is a change, also when it is the same one.
-    let changes = content(standing) != content(merged) || stated(standing) != stated(merged);
+    let changes = content(standing) != content(merged) || stood != stated(merged);
+    // A time that was filled in says nothing, so two that differ are no difference.
+    let same = {
+        let (stood, told) = (leaves(&stood), leaves(&told));
+        let apart = |one: &BTreeMap<Leaf, String>, other: &BTreeMap<Leaf, String>| {
+            one.iter()
+                .any(|(leaf, name)| name != COMPOSER && !other.contains_key(leaf))
+        };
+        !apart(&stood, &told) && !apart(&told, &stood)
+    };
     let said = leaves(said);
     let beside = |held: &Value| -> BTreeSet<String> {
         let held = leaves(held);
@@ -85,7 +104,20 @@ pub(super) fn compared(
         changes,
         unkept,
         new,
+        same,
+        original: original(standing),
     }
+}
+
+/// Returns what `composition` keeps as it was sent, the `DV_PARSABLE` of its
+/// `FEEDER_AUDIT.original_content`.
+fn original(composition: &Value) -> Option<OriginalContent> {
+    let kept = composition.get(AUDIT)?.get("original_content")?;
+    let text = |member: &str| kept.get(member)?.as_str().map(str::to_owned);
+    Some(OriginalContent {
+        text: text("value")?,
+        formalism: text("formalism")?,
+    })
 }
 
 /// Returns `value` without what names its nodes and its message.
@@ -378,6 +410,19 @@ mod tests {
             json!([{"id": "/context/start_time", "type": "defaulted"}]);
         assert!(compared((&stands, &said), &said, "now").changes);
         assert!(!compared((&stands, &stands), &said, "now").changes);
+    }
+
+    #[test]
+    fn what_a_composition_keeps_as_it_was_sent_is_told_apart() {
+        let mut stands = composition("VXU-1", "WARD-1", &[]);
+        let said = stands.clone();
+        assert_eq!(None, compared((&stands, &said), &said, "now").original);
+        stands["feeder_audit"]["original_content"] =
+            json!({"_type": "DV_PARSABLE", "value": "OBX|1|TX", "formalism": "er7"});
+        let found = compared((&stands, &said), &said, "now");
+        assert!(found.same);
+        let kept = found.original.expect("it keeps a text");
+        assert_eq!(("OBX|1|TX", "er7"), (&*kept.text, &*kept.formalism));
     }
 
     #[test]

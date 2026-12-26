@@ -16,8 +16,10 @@ use fhirconnect::tree::write::write;
 
 use crate::map::constraint;
 use crate::map::run::dangling::{Unlinked, unlink};
+use crate::map::run::dose;
 use crate::map::run::encounter;
 use crate::map::run::lost::{Landed, landed};
+use crate::map::run::patient;
 use crate::map::run::range;
 use crate::map::run::resource::document_of;
 use crate::map::run::text::has_all;
@@ -106,7 +108,7 @@ impl Run<'_> {
     fn documents(&mut self) -> (Option<Value>, Vec<(String, String, Value)>) {
         self.siblings();
         let mut documents = Vec::new();
-        let mut values = BTreeSet::new();
+        let mut values = BTreeSet::from_iter(core::mem::take(&mut self.joined));
         let resources = core::mem::take(&mut self.resources);
         for resource in resources.iter().filter(|resource| !resource.omitted) {
             let mut document = self.build(resource, &mut values);
@@ -118,6 +120,10 @@ impl Run<'_> {
                 }
             }
             documents.push((resource, document));
+        }
+        patient::refer(&mut documents);
+        for full_url in dose::settle(&mut documents) {
+            self.outcomes.push(Outcome::AmountNotKnown { full_url });
         }
         let mut entries: Vec<(&Resource, Value)> = Vec::new();
         let mut envelope = None;

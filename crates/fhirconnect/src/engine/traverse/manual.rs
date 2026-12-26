@@ -40,6 +40,7 @@ use crate::engine::traverse::Held;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::Written;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::frame::shared_instances;
 use crate::engine::traverse::place::fhir_axes;
 use crate::engine::traverse::tail::merge;
 
@@ -351,7 +352,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
         shared: &mut BTreeMap<String, usize>,
     ) -> Occurrence {
         let axes = fhir_axes(target);
-        let mut indices: Vec<usize> = binding.fhir.indices().to_vec();
+        let mut indices: Vec<usize> =
+            shared_instances(&binding.fhir, &binding.fhir_axes, &axes).to_vec();
         for axis in axes.iter().skip(indices.len()) {
             let index = if let Some(&taken) = shared.get(axis) {
                 taken

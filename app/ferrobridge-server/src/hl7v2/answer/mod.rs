@@ -14,34 +14,38 @@
 //! content (the CDR or the terminology server unreachable, refusing the
 //! bridge's credentials, or failing) is `AR`, so the sender resends it later.
 
-use std::collections::BTreeMap;
-
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::map::{MapError, Outcome};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
-use fhir_types::codec::Value;
 use http::StatusCode;
 
 use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
-use crate::hl7v2::collection;
 use crate::hl7v2::correction;
+use crate::hl7v2::document;
 use crate::hl7v2::intake::PID_30;
+use crate::hl7v2::known;
 use crate::hl7v2::number::{self, Why};
 use crate::hl7v2::origin::OtherSpecimen;
 use crate::hl7v2::times;
-use crate::hl7v2::visit::plan::Refusal;
-use crate::hl7v2::visit::read::Unreadable;
+use crate::hl7v2::vaccination;
 use crate::hl7v2::visit::stored;
+
+pub mod tally;
+pub(super) mod vaccinations;
+mod visits;
 
 /// How one parsed message settled.
 #[derive(Debug)]
 pub enum Settled {
     /// The ingest committed the message, or found it committed.
     Ingested(Box<Ingested>),
-    /// The record holds every result of the message already, so nothing is
-    /// committed.
+    /// The record holds every result, document and vaccination of the message
+    /// already, so nothing is committed.
     Repeated,
+    /// A document or a vaccination of the message is refused, for the one that
+    /// stands in the record.
+    Known(Box<known::Refusal>),
     /// The results of the message are refused, for what stands in the record.
     Results(correction::stored::Refusal),
     /// The ingest refused the message's Bundle.
@@ -64,6 +68,8 @@ pub enum Settled {
     Processing(Option<String>),
     /// A specimen has a role other than a patient's.
     Specimen(OtherSpecimen),
+    /// An RXA changes or deletes a vaccination sent before.
+    Vaccination(vaccination::Changed),
     /// MSH-10 is empty or holds a control character, so the message cannot key
     /// the identity map.
     Unkeyed,
@@ -100,6 +106,9 @@ pub enum Settled {
     /// A result withdraws one stored before (OBX-11 `D` or `W`), by its place
     /// among the OBX segments.
     Withdrawn(usize),
+    /// A document message has this event (MSH-9.2), which brings no new
+    /// document with its content.
+    DocumentEvent(String),
     /// Results of two groups that could be taken for one another's, the first at
     /// this place.
     Grouped(Location),
@@ -212,49 +221,6 @@ impl Unsettled {
 /// What the sender is told of results whose time nobody states.
 pub(super) const UNTIMED: &str = "no time says when these results were measured (OBX-14, OBR-7, SPM-17): they are stored as measured at a time that is not stated";
 
-/// What one settled message produced, for the log.
-#[derive(Debug, Default)]
-pub struct Tally {
-    /// The run's counted outcomes by kind, when the run completed.
-    pub outcomes: BTreeMap<&'static str, usize>,
-    /// The entries the ingest committed.
-    pub committed: usize,
-    /// The entries the ingest skipped.
-    pub skipped: usize,
-    /// Why the visit the message tells of is not kept, when it is not.
-    pub visit_unkept: Option<&'static str>,
-    /// Why something the message says of a specimen is not kept, when it is not.
-    pub specimen_unkept: Option<&'static str>,
-    /// Whether a report has results whose time nobody states.
-    pub untimed: bool,
-    /// What the message says of a report that stands and the record does not
-    /// take in, as its sender is told it.
-    pub left_out: Option<String>,
-}
-
-impl Tally {
-    /// Notes what the message, which wrote `bundle`, says that is not kept as it
-    /// says it, now that its `results` are settled.
-    pub(super) fn settled(&mut self, results: &correction::stored::Settling<'_>, bundle: &Value) {
-        self.specimen_unkept = results.unkept();
-        self.left_out = correction::answer::left_out(results.left_out());
-        self.untimed = collection::is_untimed(&results.stated(bundle));
-    }
-
-    /// Counts what `ingested` stored. A visit a mapping of the site's own took is
-    /// kept as well.
-    pub(super) fn stored(&mut self, ingested: &Ingested) {
-        self.committed = ingested.committed().count();
-        self.skipped = ingested.skipped().count();
-        if ingested
-            .committed()
-            .any(|stored| stored.resource_type == "Encounter")
-        {
-            self.visit_unkept = None;
-        }
-    }
-}
-
 /// Returns the acknowledgment code and the `ERR` segments `settled` owes.
 #[must_use]
 pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
@@ -263,6 +229,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             (Code::Accept, Vec::new())
         }
         Settled::Results(refusal) => correction::answer::of_results(refusal),
+        Settled::Known(refusal) => known::answer::of_refusal(refusal),
         Settled::NoIntake => without_intake(None, NO_INTAKE),
         Settled::NoDeath => without_intake(Some(("PID", PID_30)), NO_DEATH),
         Settled::Refused(refused) => of_refusal(refused),
@@ -273,7 +240,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             Some(("OBX", 16)),
             ErrorCode::RequiredFieldMissing,
             String::from(
-                "the message names no clinician (OBX-16, ORC-12, OBR-16 or EVN-5) to be the composer of its results",
+                "the message names no clinician (TXA-9, OBX-16, TXA-5, ORC-12, OBR-16 or EVN-5) to be the composer of its results",
             ),
         ),
         Settled::Certificate => one(
@@ -298,45 +265,24 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ErrorCode::Application,
             String::from("MSH-3 and MSH-4 name a sender no enabled route of this receiver takes"),
         ),
-        // NOTE: HL7 v2.5.1 §2.9.2.2: AR is the answer a reason unrelated to the content earns,
-        // and a resend is safe, since the identity map recognises a committed MSH-10.
-        Settled::Routes => one(
-            Code::Error,
-            None,
-            ErrorCode::Application,
-            String::from("the receiver's routes could not be read; send the message again"),
-        ),
-        // NOTE: HL7 v2.5.1 §2.9.2.2: a face switched off fails the message for a reason
-        // unrelated to its content, so AR, and the sender resends it once it is on.
-        Settled::SwitchedOff => {
-            rejected("the receiver is switched off; send the message again later")
-        }
-        // NOTE: HL7 v2.5.1 §2.9.2.2: no message can be read without the maps, a reason
-        // unrelated to its content, so AR, and the sender resends it once they are there.
-        Settled::TableMaps => {
-            rejected("the receiver cannot translate codes yet; send the message again later")
-        }
-        Settled::Unrecorded => rejected("the message could not be recorded in the audit trail"),
+        Settled::Routes
+        | Settled::SwitchedOff
+        | Settled::TableMaps
+        | Settled::Unrecorded
+        | Settled::Unstored => of_receiver(settled),
         Settled::Unregistered(unsettled) => (
             Code::Error,
             unsettled.iter().map(Unsettled::error).collect(),
         ),
         Settled::Withdrawn(sequence) => withdrawn(*sequence),
+        Settled::DocumentEvent(event) => other_event(event),
         Settled::Grouped(at) => (Code::Error, vec![grouped(at)]),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
         Settled::PatientNumber(refusal) => refused_number(refusal),
         Settled::Time(fault) => of_times(fault),
         Settled::Registering => of_registration(None),
         Settled::RegistrationParked(reason) => of_registration(Some(reason)),
-        Settled::Visit(fault) => of_visit(fault),
-        Settled::Unstored => one(
-            Code::Error,
-            None,
-            ErrorCode::Application,
-            String::from(
-                "the patient event could not be stored in the inbound intake; send the message again",
-            ),
-        ),
+        Settled::Visit(fault) => visits::of_visit(fault),
         Settled::Unidentified(unidentified) => one(
             Code::Error,
             Some((unidentified.segment, unidentified.field)),
@@ -346,6 +292,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::Undomained => undomained(),
         Settled::Processing(id) => of_processing(id.as_deref()),
         Settled::Specimen(specimen) => of_specimen(specimen),
+        Settled::Vaccination(changed) => vaccinations::of_vaccination(*changed),
         Settled::Unkeyed => one(
             Code::Error,
             Some(("MSH", 10)),
@@ -355,6 +302,38 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ),
         ),
     }
+}
+
+/// Returns the answer to a message that `settled` for a reason of the receiver's
+/// own, which says nothing about its content.
+fn of_receiver(settled: &Settled) -> (Code, Vec<Error>) {
+    let (code, text) = match settled {
+        Settled::Routes => (
+            Code::Error,
+            "the receiver's routes could not be read; send the message again",
+        ),
+        // NOTE: HL7 v2.5.1 §2.9.2.2: a face switched off fails the message for a reason
+        // unrelated to its content, so AR, and the sender resends it once it is on.
+        Settled::SwitchedOff => (
+            Code::Reject,
+            "the receiver is switched off; send the message again later",
+        ),
+        // NOTE: HL7 v2.5.1 §2.9.2.2: no message can be read without the maps, a reason
+        // unrelated to its content, so AR, and the sender resends it once they are there.
+        Settled::TableMaps => (
+            Code::Reject,
+            "the receiver cannot translate codes yet; send the message again later",
+        ),
+        Settled::Unrecorded => (
+            Code::Reject,
+            "the message could not be recorded in the audit trail",
+        ),
+        _ => (
+            Code::Error,
+            "the patient event could not be stored in the inbound intake; send the message again",
+        ),
+    };
+    one(code, None, ErrorCode::Application, String::from(text))
 }
 
 /// Returns the answer to a message whose patient is unknown: their
@@ -423,12 +402,24 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         Settled::RegistrationParked(_) => Some(("registration-parked", PARKED)),
         Settled::NoDeath => Some(("death-not-registered", NO_DEATH)),
         Settled::Withdrawn(_) => Some(("result-withdrawn", WITHDRAWN)),
+        Settled::DocumentEvent(_) => Some((
+            "document-event-not-taken",
+            "the message changes, replaces, cancels or announces a document, and this receiver stores a new document alone (MDM^T02): bring the record up to date by hand",
+        )),
         Settled::Grouped(_) => Some(("result-group-unstored", GROUPED)),
-        Settled::Visit(fault) => reason_of_visit(fault),
+        Settled::Visit(fault) => visits::reason_of_visit(fault),
         Settled::Lost(_) => Some((
             "value-lost",
             "the message holds a value or a code this receiver cannot store, so nothing of it is stored",
         )),
+        Settled::Vaccination(changed) => Some(match changed.change {
+            vaccination::Change::Update => {
+                ("vaccination-changed", vaccinations::VACCINATION_CHANGED)
+            }
+            vaccination::Change::Delete => {
+                ("vaccination-deleted", vaccinations::VACCINATION_DELETED)
+            }
+        }),
         Settled::Refused(refused) => match refused.cause()? {
             Cause::NumberReused => Some((
                 "message-number-reused",
@@ -443,6 +434,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             }
         },
         Settled::Results(refusal) => Some(correction::answer::of_result(refusal.why)),
+        Settled::Known(refusal) => Some(known::answer::of_known(refusal.why)),
         _ => None,
     }
 }
@@ -560,6 +552,21 @@ fn withdrawn(sequence: usize) -> (Code, Vec<Error>) {
     (Code::Error, vec![error])
 }
 
+/// Returns the answer to a document message of `event`, which the face does not
+/// carry out.
+fn other_event(event: &str) -> (Code, Vec<Error>) {
+    // NOTE: HL7 v2.5.1 §2.9.2.2: a value in MSH-9 the receiving application does not take is an AR.
+    one(
+        Code::Reject,
+        Some(("MSH", 9)),
+        ErrorCode::UnsupportedEventCode,
+        format!(
+            "this receiver stores a new document with its content (T02) alone, and this message is MDM^{event}: {}",
+            document::meaning(event)
+        ),
+    )
+}
+
 /// Returns the `ERR` of what the run lost at `at`: the value of a result
 /// (OBX-5), or a code its content means something else without.
 fn value_lost(at: &Location) -> Error {
@@ -615,12 +622,6 @@ fn of_specimen(specimen: &OtherSpecimen) -> (Code, Vec<Error>) {
             ),
         }],
     )
-}
-
-/// Returns the `AR` of a message refused for the reason `text`, which is
-/// unrelated to its content.
-fn rejected(text: &str) -> (Code, Vec<Error>) {
-    one(Code::Reject, None, ErrorCode::Application, text.to_owned())
 }
 
 /// Returns the acknowledgment `code` with one `ERR` of `error` and `text`, at
@@ -761,58 +762,6 @@ pub(super) fn left_aside(at: Location, why: &str) -> Error {
         location: Some(at),
         code: ErrorCode::Application,
         text: String::from(why),
-    }
-}
-
-/// Returns the answer to a message whose visit is not stored: `AR` when it is
-/// to be sent again as it is, and else `AE` at the field at fault.
-fn of_visit(fault: &stored::Fault) -> (Code, Vec<Error>) {
-    let (code, at) = match fault {
-        stored::Fault::Contended | stored::Fault::State(_) => (Code::Reject, None),
-        stored::Fault::Record(refused) => return of_refusal(refused),
-        stored::Fault::Unreadable(Unreadable::Unordered) => (Code::Error, Some(("EVN", 2))),
-        stored::Fault::Unreadable(Unreadable::Time { segment, field }) => {
-            (Code::Error, Some((*segment, *field)))
-        }
-        stored::Fault::Refused(Refusal::Unknown | Refusal::Unstarted) => {
-            (Code::Error, Some(("PV1", 44)))
-        }
-        stored::Fault::Refused(Refusal::Cancelled | Refusal::ChangedSince)
-        | stored::Fault::Gone
-        | stored::Fault::OtherPatient => (Code::Error, Some(("PV1", 19))),
-    };
-    one(code, at, ErrorCode::Application, fault.to_string())
-}
-
-/// Returns the reason a message whose visit is not stored enters the failures
-/// queue with.
-fn reason_of_visit(fault: &stored::Fault) -> Option<(&'static str, &'static str)> {
-    match fault {
-        stored::Fault::Unreadable(_) | stored::Fault::Refused(Refusal::Unstarted) => Some((
-            "visit-time-missing",
-            "the message does not say when its visit began, ended or changed: complete it at the sender and send it again",
-        )),
-        stored::Fault::Refused(Refusal::Unknown) => Some((
-            "visit-unknown",
-            "the bridge holds no visit of this number, and the message does not say when it began: send the admission first",
-        )),
-        stored::Fault::Refused(Refusal::Cancelled) => Some((
-            "visit-cancelled",
-            "the visit was cancelled before this message: send the admission again if it did take place",
-        )),
-        stored::Fault::Refused(Refusal::ChangedSince) => Some((
-            "visit-changed-since",
-            "the message cancels a visit that a later message changed: check at the sender whether the visit took place",
-        )),
-        stored::Fault::Gone => Some((
-            "visit-not-in-record",
-            "the visit was removed from the record after it was stored: enter the change by hand",
-        )),
-        stored::Fault::OtherPatient => Some((
-            "visit-of-another-patient",
-            "the visit of this number is stored for another patient: check the patient at the sender",
-        )),
-        stored::Fault::Contended | stored::Fault::State(_) | stored::Fault::Record(_) => None,
     }
 }
 

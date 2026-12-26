@@ -139,6 +139,8 @@ COVERAGE of what the specifications define on the wire:
   its own small, ISOLATED case so a failure localizes to one behaviour.
 - Every direction of every mapping the project ships. Each direction of each
   target is its own behaviour and gets its own cases.
+- **A mapping set that stores something has a case that reads the same record
+  back.**
 - Every error family: an invalid mapping file, input a mapping does not cover,
   a CDR that refuses a call, a terminology lookup that fails, an unreachable
   upstream.

@@ -54,7 +54,7 @@
 #   # sets for whole documents: eps, euvac, hdr, imaging, laboratory, mpd and
 #   # test-report. With [hl7v2] on and no `shipped`, the sets for its messages run.
 #   [mappings]
-#   shipped = ["annex-x", "hl7v2-laboratory", "hl7v2-visit"]
+#   shipped = ["annex-x", "hl7v2-document", "hl7v2-laboratory", "hl7v2-vaccination", "hl7v2-visit"]
 #   store_templates = true
 #
 #   [facade]

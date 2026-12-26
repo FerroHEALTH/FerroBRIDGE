@@ -8,8 +8,8 @@ registration-answer	-	the same ADT^A04 is answered AA
 laboratory	-	ORU^R01 in: 5.4 mmol/L in the patient's record, with its test code, its normal range and the time of its specimen
 laboratory-code	-	that test code names LOINC as its system
 visit	-	ADT^A01, A02, A03 and A13 in: one visit in the patient's record, open again, its earlier versions kept
-documents	#3087	MDM^T02 in: the letter in the patient's record
-vaccinations	#3088	VXU^V04 in: the vaccination in the patient's record
+documents	-	MDM^T02 in: the letter in the patient's record
+vaccinations	-	VXU^V04 in: the vaccination in the patient's record
 fhir-in	-	a FHIR Condition in: the diagnosis in the patient's record
 fhir-out	-	the diagnosis found by its code and read back as a FHIR Condition
 summary	-	the patient summary by the hospital's number, with that diagnosis and the name FerroPIX holds

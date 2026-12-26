@@ -11,6 +11,7 @@
 
 use openehr_mapping_core::composition::CanonicalDocument;
 use openehr_mapping_core::composition::RmPosition;
+use openehr_mapping_core::index::ResolvedNode;
 use openehr_mapping_core::index::paths::FlatId;
 use openehr_mapping_core::template::PathError;
 
@@ -43,7 +44,6 @@ use crate::engine::traverse::LINK_TYPE;
 use crate::engine::traverse::Leaf;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::error::EngineError;
-use crate::engine::traverse::place::fhir_axes;
 use crate::engine::traverse::place::openehr_occurrence;
 use crate::engine::traverse::place::rm_positions;
 use crate::engine::traverse::tail::attribute_at;
@@ -204,6 +204,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// `targetRoot` that is the `with` path filters the instances and one
     /// pointing elsewhere answers the same for all of them, which is the plain
     /// true or false `Conditions.adoc` §targetRoot asks for.
+    /// Such a target may repeat, and every instance of it the input does not fix
+    /// is asked, as going into openEHR.
     pub(super) fn openehr_holds(
         &self,
         name: &str,
@@ -215,7 +217,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
     }
 
     /// Evaluates an `openehrCondition` at one instance, answering the
-    /// verdict and the node instances it read.
+    /// verdict and the node instances it holds for, less the ones whose value is
+    /// none a list of criteria asks for.
     pub(super) fn openehr_condition(
         &self,
         name: &str,
@@ -234,33 +237,34 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     source: Box::new(ConditionError::WrongSide),
                 });
             };
-            let positions = self.bound_positions(target, instance);
-            let read = self
-                .read_target(composition, target, &positions)
-                .map_err(|source| EngineError::Template {
-                    mapping: String::from(name),
-                    node: String::from(target.node().aql_path().as_str()),
-                    source: Box::new(source),
-                })?;
-            let Some(value) = read else {
-                continue;
-            };
-            let elements = Self::bound_elements(target, instance);
-            let Some(at_tail) = attribute_at(&value, target, &elements) else {
-                continue;
-            };
-            let at_tail = if target.tail().segments.is_empty() {
-                text_of(at_tail)
-            } else {
-                at_tail
-            };
-            read_at.push(unread::instance_of(target.node().flat_id(), &positions));
-            found.present = found.present.saturating_add(1);
-            found
-                .types
-                .push(held_class(at_tail, target.node().rm_type()));
-            if let Some(text) = scalar(at_tail) {
-                found.values.push(text);
+            for positions in self.asked_instances(name, target, instance)? {
+                let read = self
+                    .read_target(composition, target, &positions)
+                    .map_err(|source| EngineError::Template {
+                        mapping: String::from(name),
+                        node: String::from(target.node().aql_path().as_str()),
+                        source: Box::new(source),
+                    })?;
+                let Some(value) = read else {
+                    continue;
+                };
+                let elements = Self::bound_elements(target, instance);
+                let Some(at_tail) = attribute_at(&value, target, &elements) else {
+                    continue;
+                };
+                let at_tail = if target.tail().segments.is_empty() {
+                    text_of(at_tail)
+                } else {
+                    at_tail
+                };
+                let class = held_class(at_tail, target.node().rm_type());
+                let text = scalar(at_tail);
+                if condition::matched(gate, text.as_deref(), &class) {
+                    read_at.push(unread::instance_of(target.node().flat_id(), &positions));
+                }
+                found.present = found.present.saturating_add(1);
+                found.types.push(class);
+                found.values.extend(text);
             }
         }
         Ok((condition::decide(gate, &found), read_at))
@@ -291,24 +295,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 let Some(input) = mapping.fhir() else {
                     return Ok(vec![parent.fhir.clone()]);
                 };
-                let parent = &self.scoped(Some(input), parent);
+                let held = self.held_occurrence(input, parent);
                 let matches = self.matches_of(mapping.name(), input)?;
-                let pinned = self
-                    .pin_for(input)
-                    .filter(|&(axes, _)| fhir_axes(input).starts_with(axes))
-                    .map(|(_, occurrence)| occurrence);
                 let mut occurrences = Vec::new();
                 for matched in matches {
-                    if !matched
-                        .occurrence()
-                        .indices()
-                        .starts_with(parent.fhir.indices())
-                    {
-                        continue;
-                    }
-                    if pinned.is_some_and(|pin| {
-                        !matched.occurrence().indices().starts_with(pin.indices())
-                    }) {
+                    if !matched.occurrence().indices().starts_with(held.indices()) {
                         continue;
                     }
                     if let Selected::Deferred(_) = *matched.selected() {
@@ -415,6 +406,46 @@ impl<T: Table + ?Sized> Run<'_, T> {
         input: &OpenehrTarget,
         parent: &Binding,
     ) -> Result<Vec<Vec<RmPosition>>, EngineError> {
+        let depth = input.occurrences().len();
+        // NOTE: no specification governs this: our own design, a node the
+        // composition does not hold is no input occurrence, so nothing below it runs.
+        self.instances_where(name, input, parent, |axis, positions| match axis {
+            None => self.node_held(name, input, positions),
+            Some(_) if positions.len() == depth => self.node_present(name, input, positions),
+            Some(axis) => self.axis_held(name, axis, positions),
+        })
+    }
+
+    /// Returns the instances a condition asks of its target: every one of each
+    /// repeating node on the way to it that the parent and the pins leave free.
+    ///
+    /// An instance that holds no value, such as an `ELEMENT` with a null flavour,
+    /// is one of them, so the ones behind it are asked too.
+    fn asked_instances(
+        &self,
+        name: &str,
+        target: &OpenehrTarget,
+        parent: &Binding,
+    ) -> Result<Vec<Vec<RmPosition>>, EngineError> {
+        self.instances_where(name, target, parent, |axis, positions| match axis {
+            Some(axis) => self.axis_stands(name, axis, positions),
+            None => Ok(true),
+        })
+    }
+
+    /// Returns the instances of the node of `input` under the parent binding, each
+    /// free axis followed as far as `held` answers for its instance.
+    ///
+    /// `held` is given the axis and the positions down to it, and no axis where
+    /// the binding and the pins fix them all. An instance in an entry about
+    /// somebody else is passed over, and the ones behind it are followed.
+    fn instances_where(
+        &self,
+        name: &str,
+        input: &OpenehrTarget,
+        parent: &Binding,
+        held: impl Fn(Option<&FlatId>, &[RmPosition]) -> Result<bool, EngineError>,
+    ) -> Result<Vec<Vec<RmPosition>>, EngineError> {
         let axes = input.occurrences();
         let depth = axes.len();
         let bound = parent.shared(axes);
@@ -427,18 +458,14 @@ impl<T: Table + ?Sized> Run<'_, T> {
         }
         if prefix.len() >= depth {
             prefix.truncate(depth);
-            // NOTE: no specification governs this: our own design, a node the
-            // composition does not hold is no input occurrence, so nothing below it runs.
-            // An instance of an entry about somebody else is no input occurrence either.
-            if !self.node_held(name, input, &prefix)? {
+            if !held(None, &prefix)? {
                 return Ok(Vec::new());
             }
             return Ok(vec![prefix]);
         }
         let start = prefix.len();
         let mut found = vec![prefix];
-        for (offset, axis) in axes.iter().enumerate().skip(start) {
-            let last = offset.saturating_add(1) == depth;
+        for axis in axes.iter().skip(start) {
             let mut deeper = Vec::new();
             for partial in found {
                 let mut instance = 1u32;
@@ -454,12 +481,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                             })?
                         }
                     });
-                    let held = if last {
-                        self.node_present(name, input, &positions)?
-                    } else {
-                        self.axis_held(name, axis, &positions)?
-                    };
-                    if !held {
+                    if !held(Some(axis), &positions)? {
                         break;
                     }
                     deeper.push(positions);
@@ -487,18 +509,51 @@ impl<T: Table + ?Sized> Run<'_, T> {
         axis: &FlatId,
         positions: &[RmPosition],
     ) -> Result<bool, EngineError> {
+        self.probed(name, axis, |composition, node| {
+            self.index.holds(composition, node, positions)
+        })
+    }
+
+    /// Returns what `probe` answers for the node `axis` in the composition, `false`
+    /// for a run that has none.
+    fn probed(
+        &self,
+        name: &str,
+        axis: &FlatId,
+        probe: impl FnOnce(&dyn CanonicalDocument, &ResolvedNode) -> Result<bool, PathError>,
+    ) -> Result<bool, EngineError> {
         let Some(composition) = self.composition else {
             return Ok(false);
         };
-        let refuse = |source| EngineError::Template {
-            mapping: String::from(name),
-            node: String::from(axis.as_str()),
-            source: Box::new(source),
-        };
-        let node = self.index.node_by_flat_id(axis).map_err(refuse)?;
         self.index
-            .holds(composition, node, positions)
-            .map_err(refuse)
+            .node_by_flat_id(axis)
+            .and_then(|node| probe(composition, node))
+            .map_err(|source| EngineError::Template {
+                mapping: String::from(name),
+                node: String::from(axis.as_str()),
+                source: Box::new(source),
+            })
+    }
+
+    /// Returns whether one instance of the repeating node `axis` stands in the
+    /// composition, with a value or without one.
+    ///
+    /// The Web Template compacts an `ELEMENT` into the node of its value, so for
+    /// such a node the element is asked.
+    fn axis_stands(
+        &self,
+        name: &str,
+        axis: &FlatId,
+        positions: &[RmPosition],
+    ) -> Result<bool, EngineError> {
+        self.probed(name, axis, |composition, node| {
+            match self.index.read_element(composition, node, positions) {
+                Err(PathError::NotAnElementValue { .. }) => {
+                    self.index.holds(composition, node, positions)
+                }
+                element => element.map(|element| element.is_some()),
+            }
+        })
     }
 
     /// Reads one instance of a target's node, or of the `ELEMENT` the node is

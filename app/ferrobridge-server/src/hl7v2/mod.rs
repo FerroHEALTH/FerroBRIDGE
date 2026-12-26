@@ -29,10 +29,12 @@
 
 pub mod answer;
 pub mod authorities;
+pub mod beside;
 mod collection;
 pub mod control;
 pub mod correction;
 pub mod directory;
+pub mod document;
 pub mod dry_run;
 pub mod edit;
 mod envelope;
@@ -41,6 +43,7 @@ mod failed;
 pub mod groups;
 pub mod intake;
 mod kept;
+pub mod known;
 mod measured;
 pub mod messages;
 pub mod number;
@@ -48,10 +51,12 @@ pub mod origin;
 pub mod plain;
 mod repeat;
 mod results;
+pub mod said;
 mod stamped;
 pub mod tables;
 pub mod times;
 pub mod trial;
+pub mod vaccination;
 pub mod visit;
 pub mod wait;
 

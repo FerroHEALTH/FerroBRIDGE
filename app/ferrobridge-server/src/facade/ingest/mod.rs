@@ -44,6 +44,7 @@ use fhir_types::codec::Value;
 use fhirconnect::engine::demographics::Demographics;
 use fhirconnect::engine::demographics::NoDemographics;
 use fhirconnect::engine::origin::ItemId;
+use fhirconnect::engine::origin::OriginalContent;
 use fhirconnect::engine::origin::Party;
 use fhirconnect::engine::origin::SourceItem;
 use fhirconnect::engine::outcome::Warning;
@@ -558,6 +559,9 @@ pub struct Ingest<'a> {
     /// The system the content originated in, when it is named apart from
     /// the bridge.
     originating: Option<String>,
+    /// The content of the source kept as it was written with the composition of
+    /// an entry, by the entry's position.
+    original_contents: BTreeMap<usize, OriginalContent>,
     /// The identifiers of the item in the originating system, in place of the
     /// source item's, when the face names them.
     originating_items: Option<Vec<ItemId>>,
@@ -620,6 +624,7 @@ impl<'a> Ingest<'a> {
             demographics: &NoDemographics,
             committer,
             originating: None,
+            original_contents: BTreeMap::new(),
             originating_items: None,
             feeder_items: Vec::new(),
             facility: None,
@@ -666,6 +671,14 @@ impl<'a> Ingest<'a> {
     }
 
     /// Returns this ingest also passing over the entries `settled` names, which
+    /// the record holds already.
+    #[must_use]
+    pub fn with_settled(mut self, settled: BTreeSet<usize>) -> Self {
+        self.matched.extend(settled);
+        self
+    }
+
+    /// Returns this ingest also passing over the entries `settled` names, which
     /// the record holds already, and changing the results `corrected` names in
     /// the compositions they stand in.
     #[must_use]
@@ -674,7 +687,7 @@ impl<'a> Ingest<'a> {
         settled: BTreeSet<usize>,
         corrected: BTreeMap<usize, (Update, nodes::Correction)>,
     ) -> Self {
-        self.matched.extend(settled);
+        self = self.with_settled(settled);
         for (position, (update, correction)) in corrected {
             self.updates.insert(position, update);
             self.corrections.insert(position, correction);
@@ -699,6 +712,14 @@ impl<'a> Ingest<'a> {
         }
         .named(subject)
         .await
+    }
+
+    /// Returns this ingest keeping `contents` as they were written, each in the
+    /// `FEEDER_AUDIT` of the composition its Bundle entry becomes.
+    #[must_use]
+    pub fn with_original_contents(mut self, contents: BTreeMap<usize, OriginalContent>) -> Self {
+        self.original_contents = contents;
+        self
     }
 
     /// Returns this ingest naming `originating` as the system every

@@ -118,7 +118,7 @@ fn analytes(composition: &Value) -> Vec<&Value> {
 }
 
 /// The one element `id` below `node`.
-fn element<'a>(node: &'a Value, id: &str) -> Result<&'a Value, Box<dyn Error>> {
+pub(crate) fn element<'a>(node: &'a Value, id: &str) -> Result<&'a Value, Box<dyn Error>> {
     let mut found = Vec::new();
     nodes(node, id, &mut found);
     match found.as_slice() {
@@ -128,7 +128,11 @@ fn element<'a>(node: &'a Value, id: &str) -> Result<&'a Value, Box<dyn Error>> {
 }
 
 /// The string at `pointer` of the one element `id` below `node`.
-fn text<'a>(node: &'a Value, id: &str, pointer: &str) -> Result<&'a str, Box<dyn Error>> {
+pub(crate) fn text<'a>(
+    node: &'a Value,
+    id: &str,
+    pointer: &str,
+) -> Result<&'a str, Box<dyn Error>> {
     element(node, id)?
         .pointer(pointer)
         .and_then(Value::as_str)

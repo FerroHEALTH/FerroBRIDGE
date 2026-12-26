@@ -253,6 +253,20 @@ pub fn decide(condition: &Condition, found: &Attributes) -> bool {
     }
 }
 
+/// Returns whether an occurrence of the value `text` and the class `class` is one
+/// `condition` holds for, when it asks for one of several.
+///
+/// An operator that asks for no certain value takes every occurrence it reads.
+#[must_use]
+pub fn matched(condition: &Condition, text: Option<&str>, class: &str) -> bool {
+    let wanted = |value: &str| condition.criteria().iter().any(|wanted| wanted == value);
+    match condition.operator() {
+        ConditionOperator::OneOf => text.is_some_and(wanted),
+        ConditionOperator::Type => wanted(class),
+        ConditionOperator::NotOf | ConditionOperator::Empty | ConditionOperator::NotEmpty => true,
+    }
+}
+
 /// What the attribute paths of a condition hold.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Attributes {
