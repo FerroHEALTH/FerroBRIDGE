@@ -57,7 +57,7 @@ certification.
 | Patient Summary | 360 of 360 annex elements held | - | 15 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-patient-summary/pass-list.txt) |
 | ePrescription | 25 of 25 annex elements held | - | 4 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-eprescription/pass-list.txt) |
 | eDispensation | 15 of 15 annex elements held | - | 0 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-edispensation/pass-list.txt) |
-| Medical test report | 137 of 137 annex elements held | - | 7 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-medical-test-report/pass-list.txt) |
+| Medical test report | 177 of 177 annex elements held | - | 8 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-medical-test-report/pass-list.txt) |
 | Imaging report | 96 of 97 annex elements held | 1 ([#2120](https://github.com/FerroHEALTH/FerroBRIDGE/issues/2120)) | 2 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-imaging/pass-list.txt) |
 | Discharge report | 263 of 263 annex elements held | - | 9 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-discharge/pass-list.txt) |
 | Annex X groups served | 33 of 33 cases passing | - | - | - | [pass list](eehrxf-annex-x/pass-list.txt) |
