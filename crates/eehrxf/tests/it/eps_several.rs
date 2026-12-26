@@ -11,6 +11,8 @@
 
 use std::error::Error;
 
+use fhir_types::r4::resource::Resource;
+
 use super::eps_mapped::{
     IMMUNISATIONS, IMMUNIZATIONS, MEDICATION_SUMMARY, MEDICATIONS, MEDICINE, VACCINE, administered,
     call, codes, composition, order, run, section, section_entries, summary, taken,
@@ -51,5 +53,28 @@ fn every_medicine_and_every_vaccine_is_an_entry_of_its_own() -> Result<(), Box<d
         listed(MEDICATIONS)?
     );
     assert_eq!(vec!["836374004", VACCINE], listed(IMMUNIZATIONS)?);
+    Ok(())
+}
+
+#[test]
+fn the_start_of_the_summary_is_not_the_date_of_a_medicine() -> Result<(), Box<dyn Error>> {
+    // The composition states when it began, and neither medicine when it was asserted (#3338).
+    let composition = composition(&[section(
+        MEDICATION_SUMMARY,
+        &[order(MEDICINE), taken("B01AC06")],
+    )]);
+    let resources = run(
+        &summary()?,
+        &composition,
+        call("Patient/synthetic-subject", "Device/gateway"),
+    )?;
+    let entries = section_entries(&resources, MEDICATIONS)?;
+    assert_eq!(2, entries.len());
+    for entry in entries {
+        let Resource::MedicationStatement(medicine) = entry else {
+            return Err("an entry of the summary is no medicine".into());
+        };
+        assert!(medicine.date_asserted.is_none(), "{medicine:?}");
+    }
     Ok(())
 }

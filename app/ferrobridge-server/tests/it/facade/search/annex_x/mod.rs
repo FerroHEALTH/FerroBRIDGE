@@ -327,6 +327,7 @@ struct Group {
 }
 
 mod another;
+mod asserted;
 mod consent;
 mod dose;
 mod endpoint;

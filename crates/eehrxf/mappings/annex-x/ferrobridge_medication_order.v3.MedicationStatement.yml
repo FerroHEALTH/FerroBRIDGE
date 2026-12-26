@@ -58,11 +58,6 @@ mappings:
           - path: "valueCode"
             value: "unknown"
 
-  - name: "dateAsserted"
-    with:
-      fhir: "$resource.dateAsserted"
-      openehr: "$composition/context/start_time"
-
   # The activity repeats (0..*), so one mapping holds it and every element
   # of the order runs below it, in the one activity the statement describes.
   - name: "order"
