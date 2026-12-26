@@ -4,10 +4,12 @@
 # Europe Base and Core 2.0.1 procedure-eu-core profile, the draft EEHRxF
 # Annex X data group EHDSProcedure: the procedure's
 # name, the time it reached its careflow step, its body site, its reasons,
-# outcomes and complications and its comment. A procedure commenced is in
-# progress, one completed is completed and one aborted is stopped, the three
-# careflow steps of the archetype at which a procedure was performed (no
-# specification governs the pairing: our own design).
+# outcomes and complications and its comment. Each careflow step that says
+# what became of the procedure has the status whose definition says the
+# same; one that only plans it, asks for it, schedules or postpones it tells
+# of no procedure (R4 Procedure: "An action that is or was performed"), so
+# the preprocessor admits none (no specification governs the pairing: our
+# own design).
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -20,6 +22,19 @@ spec:
     archetype: openEHR-EHR-ACTION.procedure.v1
   fhirConfig:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/Procedure
+
+preprocessor:
+  openehrCondition:
+    targetRoot: "$archetype"
+    targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+    operator: "not of"
+    criteria:
+      - "at0004"
+      - "at0007"
+      - "at0034"
+      - "at0035"
+      - "at0036"
+      - "at0038"
 
 mappings:
   - name: "metaURL"
@@ -118,10 +133,126 @@ mappings:
           targetAttribute: "careflow_step/defining_code/code_string"
           operator: "one of"
           criteria: "at0041"
+      - name: "suspended"
+        fhir:
+          - path: "status"
+            value: "on-hold"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "on-hold"
+        openehr:
+          - path: "current_state/defining_code/terminology_id/value"
+            value: "openehr"
+          - path: "current_state/defining_code/code_string"
+            value: "530"
+          - path: "current_state/value"
+            value: "suspended"
+          - path: "careflow_step/defining_code/terminology_id/value"
+            value: "local"
+          - path: "careflow_step/defining_code/code_string"
+            value: "at0040"
+          - path: "careflow_step/value"
+            value: "Procedure suspended"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "careflow_step/defining_code/code_string"
+          operator: "one of"
+          criteria: "at0040"
+      - name: "cancelled"
+        fhir:
+          - path: "status"
+            value: "not-done"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "status"
+          operator: "one of"
+          criteria: "not-done"
+        openehr:
+          - path: "current_state/defining_code/terminology_id/value"
+            value: "openehr"
+          - path: "current_state/defining_code/code_string"
+            value: "528"
+          - path: "current_state/value"
+            value: "cancelled"
+          - path: "careflow_step/defining_code/terminology_id/value"
+            value: "local"
+          - path: "careflow_step/defining_code/code_string"
+            value: "at0039"
+          - path: "careflow_step/value"
+            value: "Procedure cancelled"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "careflow_step/defining_code/code_string"
+          operator: "one of"
+          criteria: "at0039"
 
+  # NOTE: CKM ACTION.procedure.v1 has "The procedure ... has been performed" (at0047) beside "performed and
+  # all associated clinical activities completed" (at0043). R4 `completed`, "The event has now concluded",
+  # is true of both, so it goes out for both and comes in as at0043.
+  - name: "statusPerformed"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/ism_transition"
+    manual:
+      - name: "performed"
+        fhir:
+          - path: "status"
+            value: "completed"
+        openehrCondition:
+          targetRoot: "$openehrRoot"
+          targetAttribute: "careflow_step/defining_code/code_string"
+          operator: "one of"
+          criteria: "at0047"
+
+  # NOTE: openEHR RM ehr §ISM_TRANSITION: `careflow_step` is optional. R4 `unknown`: "The authoring/source
+  # system does not know which of the status values currently applies for this event".
+  - name: "statusUnknown"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "ism_transition/careflow_step/defining_code/code_string"
+      operator: "empty"
+    manual:
+      - name: "unknown"
+        fhir:
+          - path: "status"
+            value: "unknown"
+
+  # The time of the action is when its step was reached; the start and the end the record gives take its
+  # place.
   - name: "performed"
     with:
       fhir: "$resource.performed.as(DateTime)"
+      openehr: "$archetype/time"
+
+  - name: "performedStart"
+    with:
+      fhir: "$resource.performed.as(Period).start"
+      openehr: "$archetype/description[at0001]/items[at0073]"
+
+  - name: "performedEnd"
+    with:
+      fhir: "$resource.performed.as(Period).end"
+      openehr: "$archetype/description[at0001]/items[at0060]"
+
+  # NOTE: openEHR RM ehr §ACTION: `time` is mandatory, so a period received gives it its end, or its start
+  # when it has no end.
+  - name: "timeOfStart"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.performed.as(Period).start"
+      openehr: "$archetype/time"
+
+  - name: "timeOfEnd"
+    unidirectional: "fhir->openehr"
+    with:
+      fhir: "$resource.performed.as(Period).end"
       openehr: "$archetype/time"
 
   - name: "procedureName"
@@ -140,9 +271,17 @@ mappings:
       openehr: "$archetype/description[at0001]/items[at0005]"
     mappingCode: "joinedTexts"
 
+  # NOTE: R4 reasonCode is why "the procedure was performed", the archetype's at0070 "the clinical or
+  # process-related reason for the procedure". Its at0014 is the reason a step was carried out, such as "the
+  # cancellation or suspension of the procedure": R4 statusReason, "the reason for the current state".
   - name: "reason"
     with:
       fhir: "$resource.reasonCode"
+      openehr: "$archetype/description[at0001]/items[at0070]"
+
+  - name: "statusReason"
+    with:
+      fhir: "$resource.statusReason"
       openehr: "$archetype/description[at0001]/items[at0014]"
 
   - name: "outcome"
