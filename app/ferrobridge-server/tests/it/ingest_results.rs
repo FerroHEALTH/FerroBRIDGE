@@ -238,6 +238,24 @@ async fn a_report_with_no_result_is_stored() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test]
+async fn a_report_with_neither_a_time_nor_the_extension_is_refused() -> Result<(), Box<dyn Error>> {
+    let mut root = fhir_types::codec::Path::root("Bundle");
+    let mut bundle = bundle(&[2], &[result(5.4, &json!({}))]).into_serde_json(&mut root)?;
+    bundle["entry"][1]["resource"]
+        .as_object_mut()
+        .ok_or("the report")?
+        .remove("effectiveDateTime");
+    let bundle = fhir_types::codec::Value::from_serde_json(bundle);
+    let refused = refused(&bundle, true).await?;
+    assert!(
+        format!("{:?}", refused.issues()).contains("DiagnosticReport.effective[x]"),
+        "{:?}",
+        refused.issues()
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_reference_inside_a_referenced_result_is_followed() -> Result<(), Box<dyn Error>> {
     let device = json!({"resourceType": "Device",
         "deviceName": [{"name": "Synthetic analyser", "type": "user-friendly-name"}]});

@@ -35,6 +35,10 @@ const NODE: &str = "uid";
 /// fields the engine filled in. The numbers of its orders are in another one.
 const MESSAGE: &str = "feeder_system_item_ids";
 
+/// The member of the audit that says what the bridge itself did with the
+/// message, the time it filled in among it.
+const HANDLED: &str = "feeder_system_audit";
+
 /// The member that says where a composition came from.
 const AUDIT: &str = "feeder_audit";
 
@@ -123,8 +127,10 @@ fn gather(
             let element = id.filter(|_| is_element(value));
             let element = element.map(|id| format!("{id} of {archetype}"));
             for (member, held) in members {
-                // The audit of a node says which of its times the bridge filled in.
-                let filled = member == AUDIT && !path.is_empty();
+                // The audit of a node, and the time in that of the composition, say what the bridge
+                // filled in.
+                let filled =
+                    member == AUDIT && !path.is_empty() || name == HANDLED && member == "time";
                 if member == NODE || member == MESSAGE || filled {
                     continue;
                 }
@@ -330,6 +336,16 @@ mod tests {
             unkept(&stands, &placed),
             "the number of an order is no number of the message"
         );
+    }
+
+    #[test]
+    fn the_time_the_bridge_filled_in_is_never_told_as_left_out() {
+        let mut stands = composition("ORU-1", "WARD-1", &[element("at0005", "5.4")]);
+        let mut said = composition("ORU-2", "WARD-1", &[element("at0005", "5.4")]);
+        for (one, time) in [(&mut stands, "09:00"), (&mut said, "10:00")] {
+            one["feeder_audit"]["feeder_system_audit"] = json!({"time": {"value": time}});
+        }
+        assert_eq!(Vec::<String>::new(), unkept(&stands, &said));
     }
 
     #[test]

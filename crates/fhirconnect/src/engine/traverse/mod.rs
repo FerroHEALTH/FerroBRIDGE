@@ -297,9 +297,14 @@ pub fn to_openehr<T: Table + ?Sized>(
 ) -> Result<Outcome<CanonicalComposition>, EngineError> {
     composition_program(program)?;
     times::required(program.profile().url().as_str(), document)?;
+    let latest = times::latest(program.profile().url().as_str(), document)?;
     let mut run = Run::inbound(program, table, index, seams, context, document);
+    if let Some(ref latest) = latest {
+        run.note_latest(latest);
+    }
+    let filled_with = latest.map_or(defaults.start_time.as_str(), |latest| latest.time);
     run.whole_program()?;
-    let mut defaulted = run.apply_defaults(defaults)?;
+    let mut defaulted = run.apply_defaults(defaults, filled_with)?;
     let unplaced = run.place_facility(defaults, &mut defaulted)?;
     if let Some(origin) = defaults.origin() {
         run.families.extend(family::feeder_audit(
@@ -313,10 +318,7 @@ pub fn to_openehr<T: Table + ?Sized>(
     let built = index
         .build_filled(
             &values,
-            (
-                &defaults.start_time,
-                defaults.origin().map(Origin::system_id),
-            ),
+            (filled_with, defaults.origin().map(Origin::system_id)),
             |draft| run.declare_times(draft, &mut defaulted),
         )
         .map_err(|source| EngineError::Build {

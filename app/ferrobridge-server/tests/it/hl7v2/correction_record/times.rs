@@ -7,6 +7,7 @@
 
 use std::error::Error;
 
+use openehr_mapping_core::composition::filled::Stated;
 use serde_json::Value;
 
 use super::apart::POTASSIUM_ALONE;
@@ -209,7 +210,15 @@ async fn a_result_without_a_time_is_stored_and_said_to_have_none() -> Result<(),
         })
         .await?;
     assert_eq!("AA", code, "{ack}");
-    assert!(ack.contains("not stated"), "the sender is told: {ack}");
+    let errors = segments(&ack, "ERR");
+    let [error] = errors.as_slice() else {
+        return Err(format!("one warning: {ack}").into());
+    };
+    assert!(
+        error.starts_with("ERR||OBR^1^7|") && error.contains("|W|"),
+        "a warning at OBR-7: {ack}"
+    );
+    assert!(error.contains("not stated"), "the sender is told: {ack}");
     let reports = laboratory.timed().await?;
     let [(time, name, results)] = reports.as_slice() else {
         return Err(format!("one report: {reports:?}").into());
@@ -218,6 +227,15 @@ async fn a_result_without_a_time_is_stored_and_said_to_have_none() -> Result<(),
     let made: jiff::Timestamp = "2026-09-25T14:10:00+02:00".parse()?;
     assert_eq!(made, time.parse()?, "when the message was made");
     assert_eq!(2, results.len(), "{results:?}");
+    let rows = laboratory
+        .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
+        .await?;
+    let stated = Stated::of(&rows[0][0]);
+    assert_eq!(None, stated.start(), "nobody stated the start");
+    for time in ["events/0/time", "origin"] {
+        let time = stated.value().pointer(&format!("/content/0/data/{time}"));
+        assert_eq!(None, time, "no reader takes it for a stated one");
+    }
     Ok(())
 }
 

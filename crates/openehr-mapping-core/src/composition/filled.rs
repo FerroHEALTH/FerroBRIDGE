@@ -5,11 +5,12 @@
 //!
 //! `EVENT_CONTEXT.start_time`, `HISTORY.origin`, `EVENT.time` and
 //! `ACTION.time` are mandatory (openEHR RM Release 1.1.0), so a build fills
-//! each one no value was given for with the time it handled the content at.
+//! each one no value was given for with the time it handled the content at, or
+//! with the latest time the content can be of where the sender gives that.
 //! The `FEEDER_AUDIT` of the node that holds the time says so: it names the
 //! time as a [`DEFAULTED`] item of `feeder_system_item_ids`, and its
 //! `feeder_system_audit.time`, "Time of handling the item by this system",
-//! is the value. An `EVENT_CONTEXT` is no `LOCATABLE` and has no audit, so
+//! is that value. An `EVENT_CONTEXT` is no `LOCATABLE` and has no audit, so
 //! [`START`] is named in the one of the composition. Each node carries its own
 //! record, so it stays true when the entry is cut out, replaced or moved. A
 //! reader asks for the [`Stated`] of a composition, the one door to a time in

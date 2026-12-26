@@ -72,12 +72,6 @@ mappings:
       fhir: "$resource.effective.as(Period).start"
       openehr: "$archetype/data/origin"
 
-  - name: "latestStart"
-    unidirectional: "fhir->openehr"
-    with:
-      fhir: "$resource.extension('https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-time-not-stated').value.as(DateTime)"
-      openehr: "$composition/context/start_time"
-
   # Every row that writes the event stands below this one: a second row onto events[at0002] would open a
   # second event, and the results would not be found again where they were remembered.
   - name: "event"
@@ -86,24 +80,17 @@ mappings:
       openehr: "$archetype/data[at0001]/events[at0002]"
     followedBy:
       mappings:
-        # The time of an EVENT is mandatory, so a report whose time nobody states takes the latest it
-        # can be of, which the face writes in an extension, and the event is named as not stated.
-        - name: "latestTime"
-          unidirectional: "fhir->openehr"
-          with:
-            fhir: "$resource.extension('https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-time-not-stated').value.as(DateTime)"
-            openehr: "time"
-          # Below the event a row for its mandatory time refuses a report it has no value for, so this one
-          # runs for a report whose time nobody states and `eventTime` for every other.
-          fhirCondition:
-            targetRoot: "$resource"
-            targetAttribute: "extension('https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-time-not-stated')"
-            operator: "not empty"
-
+        # The time of an EVENT is mandatory, so the engine fills the times of a report whose time nobody
+        # states with the latest it can be of, which the face writes in an extension, and names them as
+        # filled in the FEEDER_AUDIT. A report with neither is refused.
         - name: "timeNotStated"
           with:
             fhir: "$resource"
             openehr: "$openehrRoot"
+          fhirCondition:
+            targetRoot: "$resource"
+            targetAttribute: "effective"
+            operator: "empty"
           manual:
             - name: "notStated"
               fhir:

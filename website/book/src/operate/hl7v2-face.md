@@ -290,7 +290,10 @@ times, so let it write that time in OBX-19.
 an `ERR` at OBR-7. The event in the record is named `Time of measurement not stated`,
 and the comment of the test result says the same. An event cannot do without a time in
 openEHR, so it has the latest the result can be of: the time of its analysis (OBX-19),
-or else when the message was made (MSH-7). Over FHIR the report has no time and says
+or else when the message was made (MSH-7). The `feeder_audit`
+names that time as filled, so the patient summary, the description of a document and
+the OMOP load never take it for the time of the measurement
+([A time nobody stated](../integrate/fhir-facade.md#a-time-nobody-stated)). Over FHIR the report has no time and says
 that it is unknown. A search by date finds the report at that latest time. No
 specification says what a receiver does without a time: this is our own design.
 

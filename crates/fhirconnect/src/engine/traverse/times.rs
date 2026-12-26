@@ -19,12 +19,15 @@ use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::index::ResolvedNode;
 
 use crate::engine::absent::DATA_ABSENT_REASON;
+use crate::engine::absent::TIME_NOT_STATED;
 use crate::engine::arrival::Arrival;
+use crate::engine::outcome::Location;
 use crate::engine::outcome::Outcome;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::error::EngineError;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::target::OpenehrTarget;
+use crate::tree::Occurrence;
 use crate::tree::element::Move;
 use crate::tree::element::Table;
 
@@ -282,12 +285,56 @@ pub(super) fn required(profile: &str, document: &Value) -> Result<(), EngineErro
 }
 
 /// The profile of the reports whose results a later message finds again by their
-/// time, so a message without one is refused and never filled.
+/// time, so one is refused when it has neither a time nor the extension
+/// [`TIME_NOT_STATED`]. An HL7 v2 message without a time has the extension: it
+/// is stored, and its times are named as filled.
 ///
 /// HL7 v2.5.1 §7.4.1.7 makes OBR-7 the time of the observation. No specification
 /// governs the refusal: our own design.
 const FOUND_BY_TIME: &str =
     "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-report";
+
+/// The latest time a report whose time nobody states can be of.
+pub(super) struct Latest<'a> {
+    /// The place of the extension that holds it.
+    pub(super) index: usize,
+    /// The time.
+    pub(super) time: &'a str,
+}
+
+/// Returns the latest time `document`, mapped as `profile`, can be of when it
+/// is a report ([`FOUND_BY_TIME`]) that states none. Every mandatory time of
+/// its composition is filled with it.
+///
+/// # Errors
+///
+/// Returns [`EngineError::NoTime`] for such a report without the extension.
+pub(super) fn latest<'a>(
+    profile: &str,
+    document: &'a Value,
+) -> Result<Option<Latest<'a>>, EngineError> {
+    let Value::Object(report) = document else {
+        return Ok(None);
+    };
+    if profile != FOUND_BY_TIME || report.keys().any(|name| name.starts_with("effective")) {
+        return Ok(None);
+    }
+    report
+        .get("extension")
+        .and_then(Value::as_array)
+        .unwrap_or_default()
+        .iter()
+        .enumerate()
+        .filter(|(_, one)| one.get("url").and_then(Value::as_str) == Some(TIME_NOT_STATED))
+        .find_map(|(index, one)| {
+            let time = one.get("valueDateTime")?.as_str()?;
+            Some(Some(Latest { index, time }))
+        })
+        .ok_or_else(|| EngineError::NoTime {
+            element: format!("{REPORT}.effective[x]"),
+            profile: profile.to_owned(),
+        })
+}
 
 /// Returns whether `node` is a time the RM makes mandatory: the start of a
 /// composition, the origin of a history, or the time of an event or an action.
@@ -299,6 +346,18 @@ pub(super) fn is_mandatory(node: &ResolvedNode) -> bool {
 }
 
 impl<T: Table + ?Sized> Run<'_, T> {
+    /// Notes that the times the run fills come from the extension `latest` was
+    /// read from, so the extension is in the record.
+    pub(super) fn note_latest(&mut self, latest: &Latest<'_>) {
+        let path = format!("{REPORT}.extension[{}]", latest.index);
+        let location = Location::default().with_fhir(path);
+        self.reads.push(location.clone());
+        self.arrivals
+            .begin("latest", (&Occurrence::default(), &[]), None, location);
+        self.arrivals.keep();
+        self.arrivals.end();
+    }
+
     /// Notes the mandatory time `mapping` writes when the document states it in
     /// another type than the one the mapping reads, such as a `Period` for a
     /// `dateTime`: somebody stated that time, so it is none to fill.
@@ -325,9 +384,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// Returns whether `target`, which no mapping wrote, is a mandatory time
     /// nobody stated, which the run fills and names as filled.
     pub(super) fn is_left_to_fill(&self, target: &OpenehrTarget) -> bool {
-        is_mandatory(target.node())
-            && self.program.profile().url().as_str() != FOUND_BY_TIME
-            && !self.unread_times.contains(target.node().flat_id())
+        is_mandatory(target.node()) && !self.unread_times.contains(target.node().flat_id())
     }
 }
 
@@ -335,7 +392,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
 mod tests {
     use fhir_types::codec::Value;
 
+    use super::FOUND_BY_TIME;
     use super::REQUIRED;
+    use super::TIME_NOT_STATED;
+    use super::latest;
     use super::required;
     use crate::engine::traverse::error::EngineError;
 
@@ -362,6 +422,44 @@ mod tests {
         ] {
             assert!(check(PRESCRIPTION, members).is_ok(), "{members}");
         }
+    }
+
+    /// The latest time a report of `profile` with `members` can be of.
+    fn latest_of(profile: &str, members: &str) -> Result<Option<String>, EngineError> {
+        let document = format!(r#"{{"resourceType":"DiagnosticReport"{members}}}"#);
+        let document: Value = serde_json::from_str(&document).expect("the document parses");
+        Ok(latest(profile, &document)?.map(|latest| latest.time.to_owned()))
+    }
+
+    #[test]
+    fn a_report_found_by_its_time_is_refused_with_neither_a_time_nor_the_extension() {
+        let empty = format!(r#","extension":[{{"url":"{TIME_NOT_STATED}"}}]"#);
+        for members in ["", r#","_effectiveDateTime":{"extension":[]}"#, &empty] {
+            let refused = latest_of(FOUND_BY_TIME, members).expect_err("it has no time");
+            assert!(
+                refused
+                    .to_string()
+                    .contains("DiagnosticReport.effective[x]"),
+                "{members}: {refused}"
+            );
+        }
+        let other = "http://hl7.org/fhir/StructureDefinition/DiagnosticReport";
+        assert_eq!(latest_of(other, "").expect("another profile"), None);
+    }
+
+    #[test]
+    fn the_latest_time_counts_only_where_the_report_states_none() {
+        let extension =
+            format!(r#","extension":[{{"url":"{TIME_NOT_STATED}","valueDateTime":"2026-09-30"}}]"#);
+        assert_eq!(
+            latest_of(FOUND_BY_TIME, &extension).expect("it is stored"),
+            Some(String::from("2026-09-30"))
+        );
+        let stated = format!(r#"{extension},"effectiveDateTime":"2026-09-29""#);
+        assert_eq!(
+            latest_of(FOUND_BY_TIME, &stated).expect("it is stored"),
+            None
+        );
     }
 
     #[test]

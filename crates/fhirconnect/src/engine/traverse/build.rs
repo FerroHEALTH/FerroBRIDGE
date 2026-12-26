@@ -75,6 +75,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
     pub(super) fn apply_defaults(
         &mut self,
         defaults: &Defaults,
+        start_time: &str,
     ) -> Result<Vec<String>, EngineError> {
         let mut filled = Vec::new();
         self.release_void_composer()?;
@@ -106,12 +107,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             }
             self.default_context(&mut filled, COMPOSER, "composer_name", &defaults.composer)?;
         }
-        self.default_context(
-            &mut filled,
-            "/context/start_time",
-            "time",
-            &defaults.start_time,
-        )?;
+        self.default_context(&mut filled, "/context/start_time", "time", start_time)?;
         if let Some(node) = self.unwritten("/context/setting")? {
             let setting = defaults.setting.clone();
             self.context_keys.push(NodeValue::context(
@@ -157,7 +153,8 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
     }
 
     /// Declares every mandatory time of `draft` the run wrote no value for as a
-    /// default and returns them, for the build to fill with the time of the run
+    /// default and returns them, for the build to fill with the time of the run or
+    /// the latest time the document can be of
     /// ([`openehr_mapping_core::index::WebTemplateIndex::build_filled`]).
     /// `defaulted` holds the fields declared already.
     ///

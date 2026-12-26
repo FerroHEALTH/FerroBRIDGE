@@ -432,7 +432,8 @@ that holds the time says that it was filled:
 - `feeder_system_item_ids` names the time, with the type `defaulted`: `/time` of an action or an
   event, `/origin` of a history. The start of the composition is `/context/start_time` in the
   `feeder_audit` of the composition.
-- `feeder_system_audit.time` holds the value it was filled with.
+- `feeder_system_audit.time` holds the value it was filled with. For a laboratory report over HL7 v2
+  whose sender states no time, that value is the latest the result can be of (OBX-19, or else MSH-7).
 
 Each node carries its own record, so it stays true when another entry is added, removed or
 replaced. FLAT and STRUCTURED have no key for the `feeder_audit` of a history, so read the record
@@ -459,7 +460,10 @@ Three more are refused:
   a stay that starts when FerroBRIDGE received it, after it ended;
 - a time stated in a type the mapping does not read, such as an `effectivePeriod` where it reads a
   `dateTime`. Somebody stated that time, so none is filled in for it;
-- an HL7 v2 laboratory report without a time, because a later message finds its results by it.
+- a report under the profile `hl7v2-laboratory-report` when it has neither a time nor the extension
+  `hl7v2-time-not-stated`, because a later message finds its results by it. An HL7 v2 message without
+  a time is stored, and the record says so
+  ([Times without a time zone](../operate/hl7v2-face.md#times-without-a-time-zone)).
 
 A discharge report whose stay has an end and no start is stored, since a refusal would lose the
 letter. The stay in the CDR then starts at the moment of receipt, after its own end. The answer

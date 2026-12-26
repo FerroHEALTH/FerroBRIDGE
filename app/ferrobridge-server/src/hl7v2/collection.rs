@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Field, Message};
 use fhir_types::codec::Value;
-use fhirconnect::engine::absent::DATA_ABSENT_REASON;
+use fhirconnect::engine::absent::{DATA_ABSENT_REASON, TIME_NOT_STATED};
 use jiff::Timestamp;
 use uuid::Uuid;
 
@@ -49,11 +49,6 @@ const PERIOD: &str = "effectivePeriod";
 
 /// The extension HL7's guide keeps the time of the analysis in.
 const ANALYSED: &str = "http://hl7.org/fhir/StructureDefinition/observation-analysis-date-time";
-
-/// The extension that holds the latest time a report without one can be of.
-///
-/// No specification governs it: our own design, as the extension of a death.
-const LATEST: &str = "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-time-not-stated";
 
 /// A time of a resource: the element that holds it and its value.
 type Time = (String, Value);
@@ -119,7 +114,7 @@ pub(super) fn is_untimed(bundle: &Value) -> bool {
 /// Returns the latest time `report` can be of, when nobody states its time.
 fn latest_of(report: &Value) -> Option<&Value> {
     let extensions = report.get("extension")?.as_array()?;
-    let is_latest = |one: &&Value| one.get("url").and_then(Value::as_str) == Some(LATEST);
+    let is_latest = |one: &&Value| one.get("url").and_then(Value::as_str) == Some(TIME_NOT_STATED);
     extensions.iter().find(is_latest)?.get("valueDateTime")
 }
 
@@ -133,7 +128,7 @@ pub(super) fn stand_in(bundle: &mut Value, place: usize) {
     let Some(Value::Array(extensions)) = report.get_mut("extension") else {
         return;
     };
-    let is_latest = |one: &Value| one.get("url").and_then(Value::as_str) == Some(LATEST);
+    let is_latest = |one: &Value| one.get("url").and_then(Value::as_str) == Some(TIME_NOT_STATED);
     let Some(held) = extensions.iter().position(is_latest) else {
         return;
     };
@@ -349,7 +344,7 @@ fn add_latest(members: &mut BTreeMap<String, Value>, latest: Value) {
         .entry(String::from("extension"))
         .or_insert_with(|| Value::Array(Vec::new()));
     if let Value::Array(held) = held {
-        held.push(extension(LATEST, "valueDateTime", latest));
+        held.push(extension(TIME_NOT_STATED, "valueDateTime", latest));
     }
 }
 
@@ -434,7 +429,7 @@ mod tests {
     use fhir_types::codec::{Path, Value};
     use serde_json::{Value as Json, json};
 
-    use super::{ANALYSED, LATEST, place};
+    use super::{ANALYSED, TIME_NOT_STATED, place};
 
     /// When every message is made.
     const MADE: &str = "2026-09-25T15:00:00Z";
@@ -711,7 +706,7 @@ mod tests {
                 "{report}"
             );
             assert_eq!(
-                json!([{"url": LATEST, "valueDateTime": latest}]),
+                json!([{"url": TIME_NOT_STATED, "valueDateTime": latest}]),
                 report["extension"],
                 "{report}"
             );

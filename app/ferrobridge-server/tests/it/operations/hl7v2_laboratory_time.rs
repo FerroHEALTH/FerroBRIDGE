@@ -14,6 +14,7 @@
 
 use std::error::Error;
 
+use openehr_mapping_core::composition::filled::Stated;
 use serde_json::{Value, json};
 
 use super::hl7v2_laboratory::{bundle, nodes, quantity, result, stored};
@@ -72,6 +73,20 @@ fn a_time_nobody_states_is_said_to_be_so_in_the_record_and_over_fhir() -> Result
     ] {
         assert_eq!(LATEST, time["value"], "{what} has the one time");
     }
+    assert_eq!(
+        None,
+        Stated::start_in(&composition),
+        "nobody stated the start"
+    );
+    let stated = Stated::of(&composition);
+    for time in [
+        "/content/0/data/events/0/time",
+        "/content/0/data/origin",
+        "/context/start_time",
+    ] {
+        assert!(composition.pointer(time).is_some(), "{time}: {composition}");
+        assert_eq!(None, stated.value().pointer(time), "nobody stated {time}");
+    }
     let mut comments = Vec::new();
     nodes(event, "at0101", &mut comments);
     let [comment] = comments.as_slice() else {
@@ -87,6 +102,24 @@ fn a_time_nobody_states_is_said_to_be_so_in_the_record_and_over_fhir() -> Result
 }
 
 #[test]
+fn a_report_with_neither_a_time_nor_the_extension_is_refused() -> Result<(), Box<dyn Error>> {
+    let absent = json!({"_effectiveDateTime": {"extension": [{
+        "url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+        "valueCode": "unknown"}]}});
+    for time in [json!({}), absent] {
+        let Err(refused) = stored(&report(time.clone())) else {
+            return Err(format!("stored with {time}").into());
+        };
+        let refused = refused.to_string();
+        assert!(
+            refused.contains("DiagnosticReport.effective[x]"),
+            "{refused}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn a_time_the_sender_states_is_no_other_and_has_no_remark() -> Result<(), Box<dyn Error>> {
     let taken = "2026-09-30T08:15:00+02:00";
     let (composition, read, result) = there_and_back(&report(json!({"effectiveDateTime": taken})))?;
@@ -94,6 +127,13 @@ fn a_time_the_sender_states_is_no_other_and_has_no_remark() -> Result<(), Box<dy
     let event = &history["events"][0];
     assert_eq!(taken, event["time"]["value"], "{event}");
     assert_eq!(taken, history["origin"]["value"], "{history}");
+    assert_eq!(
+        Some(&json!(taken)),
+        Stated::of(&composition)
+            .value()
+            .pointer("/content/0/data/events/0/time/value"),
+        "the sender stated it"
+    );
     assert_ne!(NOT_STATED, event["name"]["value"], "{event}");
     let mut comments = Vec::new();
     nodes(event, "at0101", &mut comments);
