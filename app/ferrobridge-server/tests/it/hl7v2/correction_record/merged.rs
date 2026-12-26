@@ -12,7 +12,6 @@ use std::error::Error;
 use ferrobridge_server::cdr::Prefer;
 use ferrobridge_server::identity::PersonId;
 use ferrobridge_server::identity::ehr::{Policy, status_of};
-use wiremock::MockGuard;
 
 use super::{Analyte, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte};
 use crate::support::{PSEUDONYM_DOMAIN, SOURCE_DOMAIN, pseudonym_of};
@@ -55,7 +54,7 @@ fn pseudonym(number: &str) -> String {
 impl Laboratory {
     /// Merges the patient of [`OLD`] into that of [`NOW`] in the patient index
     /// until what this returns is dropped.
-    async fn merged(&self) -> MockGuard {
+    async fn merged(&self) -> crate::support::Merge {
         crate::support::merged(&self.answering.0, (NOW, OLD)).await
     }
 

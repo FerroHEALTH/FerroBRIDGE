@@ -13,6 +13,7 @@ use ferrohealth_server::section::ServerSection;
 use ferrohealth_telemetry::section::Rendering;
 use std::error::Error;
 use std::io::{self, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tracing_subscriber::fmt::MakeWriter;
@@ -327,25 +328,41 @@ pub(crate) async fn per_identifier(
     (server, link)
 }
 
+/// A merge in the stub identity source, undone when it is dropped.
+///
+/// A scoped mock of wiremock 0.6.5 cannot undo it: the server sorts its mocks by
+/// priority, and the guard then takes another mock away.
+#[derive(Debug)]
+pub(crate) struct Merge(Arc<AtomicBool>);
+
+impl Drop for Merge {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
 /// Merges the patient with the number `old` into the one with the number `now`
 /// in the identity source [`per_identifier`] serves, until what this returns is
 /// dropped.
-pub(crate) async fn merged(server: &MockServer, (now, old): (&str, &str)) -> wiremock::MockGuard {
+pub(crate) async fn merged(server: &MockServer, (now, old): (&str, &str)) -> Merge {
+    let stands = Arc::new(AtomicBool::new(true));
+    let merge = Merge(Arc::clone(&stands));
     let pseudonym = |number: &str| pseudonym_of(SOURCE_DOMAIN, number);
     let either = [now, old].map(|number| format!("|{number}"));
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path(PIX_PATH))
         .and(move |request: &wiremock::Request| {
             let body = String::from_utf8_lossy(&request.body);
-            either.iter().any(|number| body.contains(number))
+            stands.load(Ordering::SeqCst) && either.iter().any(|number| body.contains(number))
         })
         .respond_with(merged_answer(
             PSEUDONYM_DOMAIN,
             (&pseudonym(now), &pseudonym(old)),
         ))
         .with_priority(1)
-        .mount_as_scoped(server)
-        .await
+        .mount(server)
+        .await;
+    merge
 }
 
 /// A `tracing` writer that keeps every line in memory.

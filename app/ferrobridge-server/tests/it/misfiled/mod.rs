@@ -293,6 +293,12 @@ impl Stub {
         } else {
             A.0
         };
+        // NOTE: PIXm 3.1.0 §2:3.83.4.2.2.1: the answer never repeats the identifier it was asked
+        // with, so a person with no other pseudonym is known and has none in it.
+        if by_pseudonym && asked.ends_with(person) {
+            return ResponseTemplate::new(200)
+                .set_body_raw(r#"{"resourceType":"Parameters"}"#, "application/fhir+json");
+        }
         crate::support::pseudonym_answer(PSEUDONYMS, person)
     }
 }

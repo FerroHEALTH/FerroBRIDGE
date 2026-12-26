@@ -414,7 +414,7 @@ async fn before_a_signature_the_newer_letter_holds() -> Result<(), Box<dyn Error
     for (message, status, version) in [
         (letter("M-1", "DO", "One."), "DO", "::1"),
         (
-            at("20261204090000", letter("M-2", "IP", "Older.")),
+            at("20261204095500", letter("M-2", "IP", "Older.")),
             "DO",
             "::1",
         ),
