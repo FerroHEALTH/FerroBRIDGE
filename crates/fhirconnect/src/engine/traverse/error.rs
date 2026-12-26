@@ -55,6 +55,28 @@ pub enum EngineError {
         /// The node of the template.
         node: String,
     },
+    /// A result of a report states no time, and the event it would stand in has
+    /// the time of another result.
+    #[error(
+        "{result} names a result that states no time the record can hold (effectiveDateTime), and neither does the report; the record would give it the time of another result"
+    )]
+    TimeOfAnother {
+        /// The reference to the result, as its FHIRPath in the report.
+        result: String,
+    },
+    /// The resource states no time where the profile it is mapped as requires one.
+    #[error("{element} is missing: {profile} requires it, and no time is filled in for it")]
+    NoTime {
+        /// The element, as the profile names it.
+        element: String,
+        /// The canonical URL of the profile.
+        profile: String,
+    },
+    /// A stay states its end and no start.
+    #[error(
+        "Encounter.period.start is missing and Encounter.period.end is not: the start would be filled with the time of receipt, and the record would hold a stay that starts after it ended"
+    )]
+    EndWithoutStart,
     /// The entry the run would map is about somebody else than the person of the
     /// record, so no resource of the patient may come of it.
     #[error(

@@ -19,11 +19,12 @@ use eehrxf::document::discharge::HDR_BUNDLE;
 use eehrxf::receive::ReceivedDocument;
 use ferrobridge_testkit::fixtures::FERROBRIDGE_DISCHARGE_REPORT_TEMPLATE_ID;
 use fhir_types::r4::bundle::Bundle;
+use fhirconnect::engine::context::CallContext;
 use serde_json::Value;
 use std::error::Error;
 
 use super::{
-    ADMITTED, DIAGNOSIS, DISCHARGED, composition, diagnosis, full_report, mapping, only,
+    ADMITTED, DIAGNOSIS, DISCHARGED, composition, diagnosis, full_report, mapping, only, reference,
     section_entries, sent, settings,
 };
 #[test]
@@ -66,7 +67,6 @@ fn a_received_discharge_report_maps_into_one_composition_that_keeps_it()
             "the mapping diagnosticSummary.title did not run: its unidirectional marker names the other direction",
             "the mapping diagnosticSummary.code did not run: its unidirectional marker names the other direction",
             "the mapping metaURL did not run: its unidirectional marker names the other direction",
-            "the mapping structuredBodySite did not run: its unidirectional marker names the other direction",
             "the mapping severity did not run: its unidirectional marker names the other direction",
             "the mapping certainty did not run: its unidirectional marker names the other direction",
             "the engine filled /composer",
@@ -241,5 +241,68 @@ fn every_section_of_the_report_survives_the_round_trip() -> Result<(), Box<dyn E
         assert_eq!(section_entries(composition, code).len(), 1, "{code}");
     }
     emit("eehrxf-discharge-full", &second)?;
+    Ok(())
+}
+
+/// The full report without the element `name` of its resource of the type
+/// `kind`, received and read back: the resource of that type.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn read_back_without(kind: &str, name: &str) -> Result<Value, Box<dyn Error>> {
+    let mapping = mapping()?;
+    let text = sent(
+        &mapping,
+        &full_report(),
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d121",
+    )?;
+    let mut document: Value = serde_json::from_str(&text)?;
+    for entry in document["entry"].as_array_mut().ok_or("the entries")? {
+        if entry["resource"]["resourceType"] == kind {
+            let mut holder = &mut entry["resource"];
+            let mut name = name;
+            if let Some((outer, inner)) = name.split_once('.') {
+                holder = &mut holder[outer];
+                name = inner;
+            }
+            holder
+                .as_object_mut()
+                .and_then(|members| members.remove(name))
+                .ok_or("the element is sent")?;
+        }
+    }
+    let received = ReceivedDocument::read(&document.to_string())?;
+    let stored = mapping.to_openehr(&received, &settings())?;
+    let mut canonical: Value = serde_json::from_str(stored.composition())?;
+    canonical["uid"] = serde_json::json!({
+        "_type": "OBJECT_VERSION_ID",
+        "value": "5b0c3f7e-0000-4000-8000-00000000d122::ferrobridge.example::1"
+    });
+    let run = mapping.to_fhir_with(
+        &canonical.to_string(),
+        &settings(),
+        CallContext::new()
+            .with_patient(reference("Patient/synthetic-patient"))
+            .with_who(reference("Device/gateway")),
+    )?;
+    only(run.bundle(), kind)
+}
+
+/// The admission is the start of the record, and no time of a procedure
+/// (#3346).
+#[test]
+fn a_procedure_without_its_time_is_not_read_as_done_at_the_admission() -> Result<(), Box<dyn Error>>
+{
+    let procedure = read_back_without("Procedure", "performedDateTime")?;
+    assert!(procedure.get("performedDateTime").is_none(), "{procedure}");
+    Ok(())
+}
+
+#[test]
+fn a_stay_without_its_admission_reads_back_without_one() -> Result<(), Box<dyn Error>> {
+    let encounter = read_back_without("Encounter", "period.start")?;
+    assert!(encounter["period"].get("start").is_none(), "{encounter}");
+    assert_eq!(encounter["period"]["end"], DISCHARGED);
     Ok(())
 }

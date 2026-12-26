@@ -19,6 +19,7 @@
 //! design.
 
 pub mod settled;
+pub mod told;
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;

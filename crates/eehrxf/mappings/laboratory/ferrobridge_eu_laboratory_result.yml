@@ -294,7 +294,8 @@ mappings:
 
   # NOTE: HL7 Europe Laboratory Report 2.1.0 gives DiagnosticReport-eu-lab effective[x] 0..1 and
   # Observation-resultslab-eu-lab effective[x] 1..1, so a report stating no time takes its results';
-  # of several, the last one written wins (recurrence/Overwriting.adoc).
+  # of several, the last one written wins (recurrence/Overwriting.adoc). A result that states no time
+  # beside one that does would read back with it, so the engine refuses such a report.
   - name: "eventParent.eventTime"
     extension: "overwrite"
     with:

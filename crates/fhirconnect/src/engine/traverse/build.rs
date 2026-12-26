@@ -14,6 +14,7 @@ use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyI
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::NodeValue;
 use openehr_mapping_core::composition::RmPosition;
+use openehr_mapping_core::composition::filled::MandatoryTime;
 use openehr_mapping_core::index::ResolvedNode;
 use openehr_mapping_core::index::paths::AqlPath;
 use openehr_mapping_core::party::PartyClass;
@@ -38,6 +39,7 @@ use crate::engine::traverse::Routed;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::defaults::Defaults;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::times;
 use crate::resolve::compile::openehr::occurrences;
 
 /// The archetype path of `COMPOSITION.composer`.
@@ -151,6 +153,40 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             }
         }
         self.declare_narratives(&mut filled)?;
+        Ok(filled)
+    }
+
+    /// Declares every mandatory time of `draft` the run wrote no value for as a
+    /// default and returns them, for the build to fill with the time of the run
+    /// ([`openehr_mapping_core::index::WebTemplateIndex::build_filled`]).
+    /// `defaulted` holds the fields declared already.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PathError`] when a written time has no place in `draft`.
+    pub(super) fn declare_times(
+        &mut self,
+        draft: &CanonicalComposition,
+        defaulted: &mut Vec<String>,
+    ) -> Result<Vec<MandatoryTime>, PathError> {
+        let mut stated = BTreeSet::new();
+        for written in &self.written {
+            let node = self.index.node_by_flat_id(&written.flat_id)?;
+            if times::is_mandatory(node) {
+                stated.extend(self.index.entry_pointer(draft, node, &written.positions)?);
+            }
+        }
+        for (flat_id, positions, attribute) in &self.entry_times {
+            let entry = self.index.node_by_flat_id(flat_id)?;
+            let entry = self.index.entry_pointer(draft, entry, positions)?;
+            stated.extend(entry.map(|entry| format!("{entry}/{attribute}")));
+        }
+        let filled = draft.unstated_times(&stated);
+        for time in &filled {
+            if !defaulted.iter().any(|known| known == time.path()) {
+                self.defaulted(defaulted, time.path());
+            }
+        }
         Ok(filled)
     }
 

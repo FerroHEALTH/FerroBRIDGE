@@ -25,6 +25,7 @@ use omop_cdm::graph::{
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_mapping_core::composition::CanonicalComposition;
+use openehr_mapping_core::composition::filled::Stated;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentified;
 use openehr_rm::v1_2::composition::event_context::EventContext;
 use std::collections::BTreeMap;
@@ -116,7 +117,10 @@ pub fn anchor(composition: &CanonicalComposition, zone: &TimeZone) -> Result<Anc
             PartyIdentified::PartyRelated(related) => related.name.clone(),
         });
     Ok(Anchor {
-        moment: in_zone(&context.start_time.value, zone).and_then(|local| Wall::read(&local)),
+        // A start nobody stated ties the record to no visit.
+        moment: Stated::start_in(composition.value())
+            .and_then(|start| in_zone(start, zone))
+            .and_then(|local| Wall::read(&local)),
         facility,
     })
 }

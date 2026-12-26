@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # FerroBRIDGE's model mapping of the CKM CLUSTER.medication_order_summary.v0
-# to the status of a FHIR R4 MedicationStatement. INSTRUCTION.medication_order.v3
+# to the status and the date of a FHIR R4 MedicationStatement. INSTRUCTION.medication_order.v3
 # names this slot for "representing a FHIR Medication statement". Each status
 # has the one code whose definition says the same; `intended`, `not-taken`
 # and `entered-in-error` have none, so no row takes them.
@@ -19,6 +19,14 @@ spec:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/MedicationStatement
 
 mappings:
+  # NOTE: R4 MedicationStatement.dateAsserted is when the statement was asserted, and CKM
+  # medication_order_summary.v0 at0028 "the date at which this medication summary was reported
+  # to be correct": a date of this one medicine, never of the composition that holds it.
+  - name: "dateAsserted"
+    with:
+      fhir: "$resource.dateAsserted"
+      openehr: "$archetype/items[at0028]"
+
   - name: "status"
     with:
       fhir: "$resource"

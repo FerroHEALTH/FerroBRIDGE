@@ -29,6 +29,7 @@ mod stated;
 use std::collections::BTreeMap;
 use std::fmt;
 
+use openehr_mapping_core::composition::filled::Stated;
 use openehr_mapping_core::subject;
 use openehr_mapping_core::subject::Subject;
 use serde_json::{Map, Value, json};
@@ -134,7 +135,8 @@ static HOMES: [&Home; 7] = [
 pub struct Origin {
     /// The composition's name.
     pub name: Option<String>,
-    /// The start time of its context, as recorded.
+    /// The start time of its context, as recorded; `None` when nobody stated
+    /// one.
     pub started: Option<String>,
 }
 
@@ -149,15 +151,12 @@ impl fmt::Debug for Origin {
 impl Origin {
     /// Reads the origin of `composition`.
     fn of(composition: &Value) -> Self {
-        let read = |pointer: &str| {
-            composition
-                .pointer(pointer)
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        };
         Self {
-            name: read("/name/value"),
-            started: read("/context/start_time/value"),
+            name: composition
+                .pointer("/name/value")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            started: Stated::start_in(composition).map(str::to_owned),
         }
     }
 
@@ -756,8 +755,9 @@ fn excluded(composition: &Value, entry: &Value, archetype: &str, gathered: &mut 
 }
 
 /// The run of `entry` alone, in the section `home` of a composition of the
-/// patient summary template that keeps the uid, the composer, the context
-/// and the language of `composition`, so what is mapped names its source.
+/// patient summary template that keeps the uid, the composer, the context, the
+/// language and the audit of `composition`, so what is mapped names its source
+/// and a time nobody stated stays known as one.
 fn housed(composition: &Value, home: &'static Home, entry: &Value) -> Run {
     const COMPOSITION: &str = "openEHR-EHR-COMPOSITION.health_summary.v1";
     let text = |value: &str| json!({"_type": "DV_TEXT", "value": value});
@@ -776,6 +776,7 @@ fn housed(composition: &Value, home: &'static Home, entry: &Value) -> Run {
         "category",
         "composer",
         "context",
+        "feeder_audit",
     ] {
         if let Some(value) = composition.get(kept) {
             whole.insert(String::from(kept), value.clone());

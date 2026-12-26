@@ -261,6 +261,9 @@ pub async fn run<S: ConceptSource>(
             index: index.template_id().to_owned(),
         });
     }
+    // A time nobody stated dates no row.
+    let stated = composition.stated();
+    let composition = stated.as_ref();
     let walk = Walk::run(program, composition.value(), index.navigator(), seams.zone);
     let fallback = context_date(composition, seams.zone);
     let answers = ask(&walk, seams, fallback.as_ref()).await?;

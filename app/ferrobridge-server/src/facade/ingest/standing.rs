@@ -123,7 +123,9 @@ fn gather(
             let element = id.filter(|_| is_element(value));
             let element = element.map(|id| format!("{id} of {archetype}"));
             for (member, held) in members {
-                if member == NODE || member == MESSAGE {
+                // The audit of a node says which of its times the bridge filled in.
+                let filled = member == AUDIT && !path.is_empty();
+                if member == NODE || member == MESSAGE || filled {
                     continue;
                 }
                 let name = element.as_deref().unwrap_or_else(|| told_by(member, name));

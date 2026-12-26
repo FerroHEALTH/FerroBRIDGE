@@ -229,7 +229,16 @@ fn config_check(loaded: Loaded<Config>) -> ExitCode {
     };
     println!("{report}");
     match Config::from_loaded(loaded).resolve(Process::Server) {
-        Ok(_settings) => ExitCode::SUCCESS,
+        Ok(settings) => {
+            let visits = settings.etl.as_ref().and_then(|etl| etl.visits.as_ref());
+            if visits.is_some_and(|visits| visits.query.trusts_filled_starts()) {
+                eprintln!(
+                    "ferrobridge config check: warning: {}",
+                    etl::visits::FILLED_STARTS
+                );
+            }
+            ExitCode::SUCCESS
+        }
         Err(error) => {
             eprintln!("ferrobridge config check: {}", chain(&error));
             ExitCode::from(EXIT_CONFIG.get())

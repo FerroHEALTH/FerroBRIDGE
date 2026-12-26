@@ -158,7 +158,7 @@ async fn referencing_over(fixtures: &str, policy: Policy) -> Harness {
 }
 
 /// Returns the policy that fetches from `base` to `max_depth` levels.
-fn allowing(base: &str, max_depth: u32) -> Policy {
+pub(super) fn allowing(base: &str, max_depth: u32) -> Policy {
     Policy::new(
         vec![base.parse().expect("a legal base")],
         max_depth,

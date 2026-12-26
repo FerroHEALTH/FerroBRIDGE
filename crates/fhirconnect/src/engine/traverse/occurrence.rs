@@ -24,6 +24,7 @@ use crate::engine::seam::Seams;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::error::EngineError;
 use crate::engine::traverse::others::Others;
+use crate::engine::traverse::times;
 use crate::model::ast::keyword::Direction;
 use crate::resolve::program::Program;
 use crate::resolve::program::root::Root;
@@ -182,7 +183,9 @@ pub(super) fn about_another(root: &Root, others: &Others, instance: &[RmPosition
 /// resource, as [`super::to_fhir_each`] runs each occurrence.
 ///
 /// A caller that maps the occurrences one at a time does so to hand each run
-/// seams of its own, such as an identity sink anchored at that occurrence.
+/// seams of its own, such as an identity sink anchored at that occurrence. A
+/// time the composition names as filled is no value of it, as in
+/// [`super::to_fhir`].
 ///
 /// # Errors
 ///
@@ -200,6 +203,8 @@ pub fn to_fhir_at<T: Table + ?Sized>(
     occurrence: &StartOccurrence,
 ) -> Result<Outcome<Value>, EngineError> {
     super::composition_program(program)?;
+    let stated = composition.stated();
+    let composition = stated.as_ref();
     let mut instance = Vec::with_capacity(occurrence.positions.len());
     for position in &occurrence.positions {
         instance.push(
@@ -215,7 +220,7 @@ pub fn to_fhir_at<T: Table + ?Sized>(
             context: String::from(program.context().as_str()),
             place: occurrence.root,
         })?;
-    super::read_out(
+    let mut outcome = super::read_out(
         program,
         root,
         table,
@@ -225,8 +230,11 @@ pub fn to_fhir_at<T: Table + ?Sized>(
         seams,
         context,
         &instance,
-    )
+    )?;
+    times::unknown(&mut outcome, composition);
+    Ok(outcome)
 }
+
 /// One instance of a start archetype: the place in template order of the root
 /// it sits under, that root, and the positions of the root's repeating axes.
 pub(super) type RootInstance<'p> = (usize, &'p Root, Vec<RmPosition>);

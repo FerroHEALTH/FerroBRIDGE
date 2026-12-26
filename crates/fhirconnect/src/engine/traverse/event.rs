@@ -224,9 +224,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 }
             })
         };
-        let time = held
-            .get("time")
-            .ok_or_else(|| refuse(EventRefusal::Unreadable))?;
+        // A time the engine filled is left out of the composition the run reads.
+        let Some(time) = held.get("time") else {
+            return Ok(());
+        };
         let RmValue::DateTime(end) = date_time(time)? else {
             return Err(refuse(EventRefusal::Unreadable));
         };

@@ -4,7 +4,9 @@
 # 1.6.0) to a FHIR R4 MedicationStatement, the entry of a patient summary's
 # medication summary when the action records a medicine the patient takes.
 # The action's time is when the medicine was taken, and its instruction state
-# gives the statement's status where R4 names one for it.
+# gives the statement's status where R4 names one for it. The archetype has no
+# date on which a statement was made, and the start of the composition is that
+# of the whole summary, so no row writes `dateAsserted`.
 grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -141,11 +143,6 @@ mappings:
     with:
       fhir: "$resource.effective.as(DateTime)"
       openehr: "$archetype/time"
-
-  - name: "dateAsserted"
-    with:
-      fhir: "$resource.dateAsserted"
-      openehr: "$composition/context/start_time"
 
   - name: "reasonCode"
     with:

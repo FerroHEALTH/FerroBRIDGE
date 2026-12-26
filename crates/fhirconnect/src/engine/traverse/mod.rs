@@ -45,6 +45,7 @@ pub mod programmed;
 pub mod reference;
 pub mod split;
 pub mod tail;
+mod times;
 pub mod translate;
 mod unread;
 pub mod walk;
@@ -66,6 +67,7 @@ use crate::engine::context::CallContext;
 use crate::engine::family;
 use crate::engine::invariant;
 use crate::engine::lens::null_flavour::NullFlavour;
+use crate::engine::origin::Origin;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Outcome;
 use crate::engine::outcome::Warning;
@@ -294,6 +296,7 @@ pub fn to_openehr<T: Table + ?Sized>(
     context: &CallContext,
 ) -> Result<Outcome<CanonicalComposition>, EngineError> {
     composition_program(program)?;
+    times::required(program.profile().url().as_str(), document)?;
     let mut run = Run::inbound(program, table, index, seams, context, document);
     run.whole_program()?;
     let mut defaulted = run.apply_defaults(defaults)?;
@@ -308,7 +311,14 @@ pub fn to_openehr<T: Table + ?Sized>(
     }
     let (values, routed) = run.node_values()?;
     let built = index
-        .build_composition(&values, &defaults.start_time)
+        .build_filled(
+            &values,
+            (
+                &defaults.start_time,
+                defaults.origin().map(Origin::system_id),
+            ),
+            |draft| run.declare_times(draft, &mut defaulted),
+        )
         .map_err(|source| EngineError::Build {
             source: Box::new(source),
         })?;
@@ -320,6 +330,7 @@ pub fn to_openehr<T: Table + ?Sized>(
             .iter()
             .flat_map(|written| written.from.iter().copied()),
     );
+    times::own(document, &arrived, &displaced)?;
     Ok(Outcome::new(built, run.warnings)
         .with_consumed(run.consumed)
         .with_subject(run.subject)
@@ -338,6 +349,8 @@ pub fn to_openehr<T: Table + ?Sized>(
 /// mixed into the resource; [`to_fhir_each`] maps every occurrence on its own.
 /// An occurrence about somebody else than the patient is passed over and
 /// declared as [`crate::engine::outcome::Loss::AnotherSubject`].
+/// A time the composition names as filled is no value of it
+/// ([`CanonicalComposition::stated`]), so no element states it.
 ///
 /// `seams` carries what the run calls out to: the `mappingCode` registry and
 /// the sink that assigns the id of every resource a `reference` mapping or a
@@ -366,6 +379,8 @@ pub fn to_fhir<T: Table + ?Sized>(
     context: &CallContext,
 ) -> Result<Outcome<Value>, EngineError> {
     composition_program(program)?;
+    let stated = composition.stated();
+    let composition = stated.as_ref();
     let others = Others::of(program.context().as_str(), index, composition)?;
     let mut instances = Vec::new();
     let mut left_out = 0_usize;
@@ -412,6 +427,7 @@ pub fn to_fhir<T: Table + ?Sized>(
     if left_out > 0 {
         outcome.warn(left_out_of(program, left_out));
     }
+    times::unknown(&mut outcome, composition);
     Ok(outcome)
 }
 
@@ -493,6 +509,8 @@ pub fn to_fhir_each<T: Table + ?Sized>(
     context: &CallContext,
 ) -> Result<Vec<Each>, EngineError> {
     composition_program(program)?;
+    let stated = composition.stated();
+    let composition = stated.as_ref();
     let mut each = Vec::new();
     for (_, root, instance) in occurrence::root_instances(program, index, composition)? {
         let occurrence: Vec<u32> = instance.iter().map(|position| position.get()).collect();
@@ -514,11 +532,14 @@ pub fn to_fhir_each<T: Table + ?Sized>(
             context,
             &instance,
         ) {
-            Ok(outcome) => each.push(Each::Mapped {
-                occurrence,
-                path,
-                outcome: Box::new(outcome),
-            }),
+            Ok(mut outcome) => {
+                times::unknown(&mut outcome, composition);
+                each.push(Each::Mapped {
+                    occurrence,
+                    path,
+                    outcome: Box::new(outcome),
+                });
+            }
             Err(EngineError::NotApplicable { .. }) => {
                 each.push(Each::NotApplicable { occurrence, path });
             }
@@ -660,6 +681,11 @@ struct Run<'a, T: Table + ?Sized> {
     composition: Option<&'a dyn CanonicalDocument>,
     written: Vec<Written>,
     families: Vec<NodeValue>,
+    /// The times of an entry a mapping stated: the entry, its instance and the
+    /// attribute below it.
+    entry_times: Vec<(FlatId, Vec<RmPosition>, String)>,
+    /// The mandatory times the document states in a type no mapping read.
+    unread_times: Vec<FlatId>,
     /// Whether a mapping wrote `EVENT_CONTEXT.health_care_facility`.
     facility_written: bool,
     /// The defaults the run writes as `ctx/` keys.
@@ -763,6 +789,8 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             composition,
             written: Vec::new(),
             families: Vec::new(),
+            entry_times: Vec::new(),
+            unread_times: Vec::new(),
             facility_written: false,
             context_keys: Vec::new(),
             expected: Vec::new(),

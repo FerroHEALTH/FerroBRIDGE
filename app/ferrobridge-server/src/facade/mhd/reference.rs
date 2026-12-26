@@ -26,6 +26,7 @@ use fhir_types::codec::Path;
 use fhir_types::r4::bundle::Bundle;
 use fhir_types::r4::codeable_concept::CodeableConcept;
 use http::StatusCode;
+use openehr_mapping_core::composition::filled::Stated;
 use serde_json::Value;
 
 use eehrxf::category::Category;
@@ -311,7 +312,8 @@ fn describe(
             })
         })
     });
-    let metadata = DocumentMetadata::from_composition(composition.value(), category, priority)
+    let stated = Stated::of(composition.value());
+    let metadata = DocumentMetadata::from_composition(&stated, category, priority)
         .map_err(|error| incomplete(&error))?;
     let mut described = metadata
         .describe(&typed, id)

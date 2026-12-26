@@ -1,0 +1,377 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The times openEHR requires of a composition and a resource may not state.
+//!
+//! One that nobody stated is filled, named as filled and read back as none.
+//! A report that states none takes the one of its results.
+//!
+//! The results of a `DiagnosticReport` stand in one event of an openEHR
+//! `OBSERVATION`, and that event has one time. A report without `effective[x]`
+//! takes it from its results, and each of them then reads back with it. R4
+//! has `Observation.effective[x]` 0..1, so a result may state none; the event
+//! would give it the time of the result beside it, so the run refuses. No
+//! specification governs the refusal: our own design.
+
+use fhir_types::codec::Object;
+use fhir_types::codec::Value;
+use openehr_mapping_core::composition::CanonicalComposition;
+use openehr_mapping_core::index::ResolvedNode;
+
+use crate::engine::absent::DATA_ABSENT_REASON;
+use crate::engine::arrival::Arrival;
+use crate::engine::outcome::Outcome;
+use crate::engine::traverse::Run;
+use crate::engine::traverse::error::EngineError;
+use crate::resolve::program::mapping::Mapping;
+use crate::resolve::program::target::OpenehrTarget;
+use crate::tree::element::Move;
+use crate::tree::element::Table;
+
+/// The resource whose results share one event.
+const REPORT: &str = "DiagnosticReport";
+
+/// The element of a result that states its time.
+const TIME: &str = "Observation.effective";
+
+/// The elements of a result, a member of a panel included.
+const MEMBER: &str = "Observation.";
+
+/// Checks that no result of the report `document` is given the time of
+/// another: `arrived` was stored, and so was `displaced` until another value
+/// took its place.
+///
+/// # Errors
+///
+/// Returns [`EngineError::TimeOfAnother`] for the first result that states no
+/// time the record can hold while another one gave the event its time.
+pub(super) fn own(
+    document: &Value,
+    arrived: &[Arrival],
+    displaced: &[Arrival],
+) -> Result<(), EngineError> {
+    let Value::Object(report) = document else {
+        return Ok(());
+    };
+    if report.get("resourceType").and_then(Value::as_str) != Some(REPORT)
+        || report.keys().any(|name| name.starts_with("effective"))
+    {
+        return Ok(());
+    }
+    let results: Vec<(usize, &str)> = report
+        .get("result")
+        .and_then(Value::as_array)
+        .unwrap_or_default()
+        .iter()
+        .enumerate()
+        .filter_map(|(index, result)| Some((index, result.get("reference")?.as_str()?)))
+        .collect();
+    let arrivals = || arrived.iter().chain(displaced);
+    let states_time = |arrival: &Arrival| {
+        arrival
+            .location()
+            .fhir()
+            .is_some_and(|path| path.starts_with(TIME))
+    };
+    if !arrivals().any(states_time) {
+        return Ok(());
+    }
+    let stored = |literal: &str| arrivals().any(|arrival| arrival.reference() == Some(literal));
+    let timed = |literal: &str| {
+        arrivals().any(|arrival| arrival.reference() == Some(literal) && states_time(arrival))
+    };
+    // A result that left nothing in the record is given no time either.
+    let refuse = |result: String| Err(EngineError::TimeOfAnother { result });
+    if let Some((index, _)) = results
+        .iter()
+        .find(|(_, literal)| stored(literal) && !timed(literal))
+    {
+        return refuse(format!("{REPORT}.result[{index}]"));
+    }
+    // A member of a panel stands in the same event, and the report does not name it itself.
+    let member = arrivals().any(|arrival| {
+        arrival
+            .location()
+            .fhir()
+            .is_some_and(|path| path.starts_with(MEMBER))
+            && arrival.reference().is_some_and(|literal| {
+                !timed(literal) && !results.iter().any(|(_, result)| *result == literal)
+            })
+    });
+    if member {
+        return refuse(format!("{REPORT}.result.resolve().hasMember"));
+    }
+    Ok(())
+}
+
+/// A resource whose time a reader requires.
+struct Expected {
+    /// The resource type.
+    kind: &'static str,
+    /// The profile that requires the time, where the type alone does not.
+    profile: Option<&'static str>,
+    /// The start of the name of the element.
+    element: &'static str,
+    /// The member that holds an extension of the element.
+    member: &'static str,
+}
+
+impl Expected {
+    /// Returns whether `resource` is one of these.
+    fn is(&self, resource: &Object) -> bool {
+        let claims = |profile: &str| {
+            resource
+                .get("meta")
+                .and_then(|meta| meta.get("profile")?.as_array())
+                .is_some_and(|claimed| claimed.iter().any(|one| one.as_str() == Some(profile)))
+        };
+        resource.get("resourceType").and_then(Value::as_str) == Some(self.kind)
+            && self.profile.is_none_or(claims)
+    }
+}
+
+/// The profile of a laboratory result.
+const RESULT: &str =
+    "http://hl7.eu/fhir/laboratory/StructureDefinition/Observation-resultslab-eu-lab";
+
+/// Each resource whose time a reader requires.
+///
+/// R4 has `Composition.date`, `Immunization.occurrence[x]` and
+/// `MedicationAdministration.effective[x]` 1..1, and the International Patient
+/// Summary 2.0.1 has `Procedure.performed[x]` 1..1 (`Procedure-uv-ips`). HL7
+/// Europe Laboratory Report 2.1.0 has `Observation.effective[x]` 1..1 of a
+/// result ([`RESULT`]), and R4 itself 0..1.
+const EXPECTED: [Expected; 5] = [
+    Expected {
+        kind: "Composition",
+        profile: None,
+        element: "date",
+        member: "_date",
+    },
+    Expected {
+        kind: "Immunization",
+        profile: None,
+        element: "occurrence",
+        member: "_occurrenceDateTime",
+    },
+    Expected {
+        kind: "MedicationAdministration",
+        profile: None,
+        element: "effective",
+        member: "_effectiveDateTime",
+    },
+    Expected {
+        kind: "Observation",
+        profile: Some(RESULT),
+        element: "effective",
+        member: "_effectiveDateTime",
+    },
+    Expected {
+        kind: "Procedure",
+        profile: None,
+        element: "performed",
+        member: "_performedDateTime",
+    },
+];
+
+/// Says in each resource of `outcome`, the answer for `composition`, that its
+/// time is not known where it lacks one of [`EXPECTED`] and the composition
+/// leaves out a time nobody stated.
+///
+/// "unknown" is "The value is expected to exist but is not known"
+/// (<https://hl7.org/fhir/R4/valueset-data-absent-reason.html>).
+pub(super) fn unknown(outcome: &mut Outcome<Value>, composition: &CanonicalComposition) {
+    for resource in outcome.resources_mut() {
+        let Value::Object(resource) = resource else {
+            continue;
+        };
+        let Some(expected) = EXPECTED.iter().find(|expected| expected.is(resource)) else {
+            continue;
+        };
+        let holds = |name: &str| name.trim_start_matches('_').starts_with(expected.element);
+        if resource.keys().any(|name| holds(name)) {
+            continue;
+        }
+        if !composition.leaves_a_time_out() {
+            return;
+        }
+        let text = |value: &str| Value::String(String::from(value));
+        let mut extension = Object::new();
+        extension.insert(String::from("url"), text(DATA_ABSENT_REASON));
+        extension.insert(String::from("valueCode"), text("unknown"));
+        let mut absent = Object::new();
+        absent.insert(
+            String::from("extension"),
+            Value::Array(vec![Value::Object(extension)]),
+        );
+        resource.insert(String::from(expected.member), Value::Object(absent));
+    }
+}
+
+/// Each profile that requires the time its element states (`min` 1), of the
+/// elements whose openEHR time is mandatory too.
+const REQUIRED: [(&str, &str); 6] = [
+    (
+        "http://hl7.eu/fhir/mpd/StructureDefinition/MedicationRequest-eu-mpd",
+        "MedicationRequest.authoredOn",
+    ),
+    (
+        "http://hl7.eu/fhir/base/StructureDefinition/procedure-eu-core",
+        "Procedure.performed[x]",
+    ),
+    (
+        "http://hl7.eu/fhir/hdr/StructureDefinition/medicationAdministration-eu-hdr",
+        "MedicationAdministration.effective[x]",
+    ),
+    (RESULT, "Observation.effective[x]"),
+    (
+        "http://hl7.org/fhir/uv/ips/StructureDefinition/Observation-pregnancy-status-uv-ips",
+        "Observation.effective[x]",
+    ),
+    (
+        "http://hl7.org/fhir/StructureDefinition/bodyweight",
+        "Observation.effective[x]",
+    ),
+];
+
+/// The profile of a stay that is sent as a resource of its own.
+///
+/// A stay a discharge report holds is mapped as part of that report, which is
+/// stored without the start, since a refusal would lose the letter.
+const STAY: &str = "http://hl7.eu/fhir/hdr/StructureDefinition/encounter-eu-hdr";
+
+/// Checks that `document` states the time the `profile` it is mapped as
+/// requires, and that a stay with an end has a start.
+///
+/// The element is there when it has a value or an extension, so a sender that
+/// says why it has no time (R4 data-absent-reason) meets the profile.
+///
+/// # Errors
+///
+/// Returns [`EngineError::NoTime`] naming the element that is missing, and
+/// [`EngineError::EndWithoutStart`] for a stay ([`STAY`]) whose start would be
+/// filled with a time after its end.
+pub(super) fn required(profile: &str, document: &Value) -> Result<(), EngineError> {
+    let Value::Object(members) = document else {
+        return Ok(());
+    };
+    if profile == STAY
+        && members
+            .get("period")
+            .is_some_and(|period| period.get("end").is_some() && period.get("start").is_none())
+    {
+        return Err(EngineError::EndWithoutStart);
+    }
+    for (_, element) in REQUIRED.iter().filter(|(url, _)| *url == profile) {
+        let Some((kind, name)) = element.split_once('.') else {
+            continue;
+        };
+        let name = name.trim_end_matches("[x]");
+        if members.get("resourceType").and_then(Value::as_str) == Some(kind)
+            && !members
+                .keys()
+                .any(|key| key.trim_start_matches('_').starts_with(name))
+        {
+            return Err(EngineError::NoTime {
+                element: (*element).to_owned(),
+                profile: profile.to_owned(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// The profile of the reports whose results a later message finds again by their
+/// time, so a message without one is refused and never filled.
+///
+/// HL7 v2.5.1 §7.4.1.7 makes OBR-7 the time of the observation. No specification
+/// governs the refusal: our own design.
+const FOUND_BY_TIME: &str =
+    "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-report";
+
+/// Returns whether `node` is a time the RM makes mandatory: the start of a
+/// composition, the origin of a history, or the time of an event or an action.
+pub(super) fn is_mandatory(node: &ResolvedNode) -> bool {
+    let path = node.aql_path().as_str();
+    ["/time", "/origin", "/start_time"]
+        .iter()
+        .any(|attribute| path.ends_with(attribute))
+}
+
+impl<T: Table + ?Sized> Run<'_, T> {
+    /// Notes the mandatory time `mapping` writes when the document states it in
+    /// another type than the one the mapping reads, such as a `Period` for a
+    /// `dateTime`: somebody stated that time, so it is none to fill.
+    pub(super) fn note_unread_time(&mut self, mapping: &Mapping) {
+        let (Some(fhir), Some(openehr)) = (mapping.fhir(), mapping.openehr()) else {
+            return;
+        };
+        if !is_mandatory(openehr.node()) {
+            return;
+        }
+        let Some(Move::Member(element)) = fhir.resolved().moves().first() else {
+            return;
+        };
+        let document = self.document_for(fhir);
+        if element
+            .rivals()
+            .iter()
+            .any(|rival| document.get(rival).is_some())
+        {
+            self.unread_times.push(openehr.node().flat_id().clone());
+        }
+    }
+
+    /// Returns whether `target`, which no mapping wrote, is a mandatory time
+    /// nobody stated, which the run fills and names as filled.
+    pub(super) fn is_left_to_fill(&self, target: &OpenehrTarget) -> bool {
+        is_mandatory(target.node())
+            && self.program.profile().url().as_str() != FOUND_BY_TIME
+            && !self.unread_times.contains(target.node().flat_id())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use fhir_types::codec::Value;
+
+    use super::REQUIRED;
+    use super::required;
+    use crate::engine::traverse::error::EngineError;
+
+    /// The prescription profile, which has `authoredOn` 1..1.
+    const PRESCRIPTION: &str = REQUIRED[0].0;
+
+    fn check(profile: &str, members: &str) -> Result<(), EngineError> {
+        let document = format!(r#"{{"resourceType":"MedicationRequest"{members}}}"#);
+        let document: Value = serde_json::from_str(&document).expect("the document parses");
+        required(profile, &document)
+    }
+
+    #[test]
+    fn a_prescription_without_its_date_is_refused_by_name() {
+        let refused = check(PRESCRIPTION, "").expect_err("the date is required");
+        assert!(refused.to_string().contains("MedicationRequest.authoredOn"));
+    }
+
+    #[test]
+    fn a_date_and_the_reason_it_is_missing_both_meet_the_profile() {
+        for members in [
+            r#","authoredOn":"2019-03-01""#,
+            r#","_authoredOn":{"extension":[]}"#,
+        ] {
+            assert!(check(PRESCRIPTION, members).is_ok(), "{members}");
+        }
+    }
+
+    #[test]
+    fn a_profile_that_leaves_the_date_open_refuses_nothing() {
+        assert!(
+            check(
+                "http://hl7.org/fhir/StructureDefinition/MedicationRequest",
+                ""
+            )
+            .is_ok()
+        );
+    }
+}

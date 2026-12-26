@@ -26,6 +26,7 @@ use openehr_mapping_core::index::WebTemplateIndex;
 
 use crate::engine::context::CallContext;
 use crate::engine::identity;
+use crate::engine::kept::told;
 use crate::engine::origin::Origin;
 use crate::engine::origin::SourceItem;
 use crate::engine::outcome::Location;
@@ -217,7 +218,7 @@ pub fn to_fhir_with_warnings<T: Table + ?Sized>(
         .ok_or_else(|| OperationError::UnknownTemplate {
             template: String::from(template.as_str()),
         })?;
-    let composition = composition_of(request.composition(), index, settings.now())?;
+    let composition = composition_of(request.composition(), index, settings.now())?.into_stated();
     let program = select_by_template(programs.programs(), &template)
         .map_err(|source| OperationError::Select { source })?;
     let context = request.context().cloned().unwrap_or_default();
@@ -416,13 +417,14 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
     })?;
     let serialized = serialize(index, outcome.value(), request.format())?;
     let answer = ToOpenehrResponse::new(serialized);
-    let response = match issues::of_warnings(outcome.warnings()) {
+    let warnings = told::beside(outcome.warnings(), &document, outcome.arrived());
+    let response = match issues::of_warnings(&warnings) {
         Some(reported) => answer.with_outcome(reported),
         None => answer,
     };
     Ok(Transformed {
         response,
-        warnings: outcome.warnings().to_vec(),
+        warnings,
         reads: outcome.reads().to_vec(),
         displaced: outcome
             .displaced()

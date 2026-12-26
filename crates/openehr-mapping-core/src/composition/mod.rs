@@ -331,7 +331,9 @@ impl CanonicalDocument for CanonicalComposition {
 }
 
 mod example;
+pub mod filled;
 mod read;
+mod unstated;
 
 #[cfg(test)]
 mod tests {
