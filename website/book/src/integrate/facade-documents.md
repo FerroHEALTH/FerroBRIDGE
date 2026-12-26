@@ -162,6 +162,10 @@ from the latest information the CDR holds. Name the patient in one of two ways:
   the eHealth Network Guidelines on Patient Summary is asked of the
   terminology server's `ConceptMap/$translate`, and every `equivalent` or
   `equal` match is added beside the recorded code.
+- A code system the record keeps under a short name, such as an openEHR
+  terminology id, goes out by the address the terminology server registers for
+  that name (`NamingSystem` search). SNOMED CT, LOINC and ICD-10 need no server.
+  A name nobody registers stays as recorded, and the section's narrative says so.
 - The project feeds the problems, the allergies and intolerances, the
   medication summary, the history of procedures, the medical devices and the
   immunisations, which covers every section either form requires.

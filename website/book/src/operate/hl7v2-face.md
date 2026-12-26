@@ -280,8 +280,9 @@ the patient with the identity source and ensure its one EHR
 
 - A01, A04, A05 and A08 (IHE ITI-8) and A28 and A31 (IHE ITI-30) store the
   message's `Patient` as an upsert, keeping only its names, birth date,
-  gender and deceased status, and its identifiers in the source's
-  `patient_domains`.
+  gender, deceased status and multiple birth (PID-24 and PID-25), and its
+  identifiers in the source's `patient_domains`. The birth order is among them
+  because twins who are not named yet can agree on everything else.
 - An A03 that says whether the patient died (PID-29 or PID-30) stores the
   `Patient` too, so the death reaches the identity source. PID-30 `N` takes an
   earlier death back. The death stands in the visit as well, when the

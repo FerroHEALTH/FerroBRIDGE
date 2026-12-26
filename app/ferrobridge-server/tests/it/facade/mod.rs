@@ -30,6 +30,7 @@ mod linked;
 mod losses;
 mod meaning;
 mod mhd;
+mod names;
 mod outbound;
 mod outbound_crash;
 mod party;
