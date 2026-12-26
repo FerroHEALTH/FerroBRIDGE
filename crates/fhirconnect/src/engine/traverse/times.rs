@@ -154,6 +154,10 @@ const RESULT: &str =
 /// The profile of a prescription.
 const PRESCRIPTION: &str = "http://hl7.eu/fhir/mpd/StructureDefinition/MedicationRequest-eu-mpd";
 
+/// The profile of a medicine a discharge report lists.
+const DISCHARGE_MEDICINE: &str =
+    "http://hl7.eu/fhir/base/StructureDefinition/medicationRequest-eu-core";
+
 /// Each resource whose time or author a reader requires.
 ///
 /// R4 has `Composition.date`, `Immunization.occurrence[x]` and
@@ -163,7 +167,10 @@ const PRESCRIPTION: &str = "http://hl7.eu/fhir/mpd/StructureDefinition/Medicatio
 /// result ([`RESULT`]), and R4 itself 0..1. R4 has `Composition.author` 1..*,
 /// and HL7 Europe Medication Prescription and Dispense 1.0.0 has
 /// `MedicationRequest.requester` 1..1 ([`PRESCRIPTION`]).
-const EXPECTED: [Expected; 7] = [
+/// The discharge report writes [`DISCHARGE_MEDICINE`], and MyHealth@EU Hospital
+/// Discharge Report 9.2.0 has its `requester` 1..1
+/// (`medicationRequest-hdr-myhealtheu`).
+const EXPECTED: [Expected; 8] = [
     Expected {
         lacks: Lacks::Authors,
         kind: "Composition",
@@ -175,6 +182,13 @@ const EXPECTED: [Expected; 7] = [
         lacks: Lacks::Author,
         kind: "MedicationRequest",
         profile: Some(PRESCRIPTION),
+        element: "requester",
+        member: "requester",
+    },
+    Expected {
+        lacks: Lacks::Author,
+        kind: "MedicationRequest",
+        profile: Some(DISCHARGE_MEDICINE),
         element: "requester",
         member: "requester",
     },

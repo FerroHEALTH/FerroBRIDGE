@@ -559,7 +559,8 @@ resource names no author, FerroBRIDGE fills in who sent it, as the table under
 [Composer](#composer) says, or `FerroBRIDGE` itself. Who sends a prescription is not always who asked
 for the medicine, so an answer names nobody:
 
-- `MedicationRequest.requester` of a prescription under the HL7 Europe profile, which requires it, and
+- `MedicationRequest.requester` of a prescription under the HL7 Europe profile, which requires it, the
+  same element of a medicine in a discharge report, which MyHealth@EU requires, and
   `Composition.author` of a laboratory report have the data-absent-reason `unknown`;
 - `MedicationDispense.performer` is left out.
 

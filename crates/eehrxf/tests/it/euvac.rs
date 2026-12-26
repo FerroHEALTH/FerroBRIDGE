@@ -369,8 +369,8 @@ fn fully_recorded() -> String {
     )])
 }
 
-/// A composition whose one administered dose records the reason and the
-/// body site, two elements the project leaves out.
+/// A composition whose one administered dose, given at a place it names,
+/// records the reason and the body site, two elements the project leaves out.
 fn with_left_out() -> String {
     let extra = [
         element("at0021", "Reason", &text("A synthetic reason to vaccinate")),
@@ -382,7 +382,7 @@ fn with_left_out() -> String {
     ];
     composition(&[section(
         IMMUNISATION_LIST,
-        &[recorded(Some(1), &extra, None)],
+        &[recorded(Some(1), &extra, Some(&[clinic_abroad()]))],
     )])
 }
 

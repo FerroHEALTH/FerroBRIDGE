@@ -235,6 +235,14 @@ fn every_section_of_the_report_survives_the_round_trip() -> Result<(), Box<dyn E
             );
         }
     }
+    assert_eq!(
+        only(document.bundle(), "MedicationRequest")?["requester"],
+        serde_json::json!({"extension": [{
+            "url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+            "valueCode": "unknown"
+        }]}),
+        "the record holds no stated author, so nobody is named as who asked for the medicine"
+    );
     let root: Value = serde_json::from_str(&second)?;
     let composition = &root["entry"][0]["resource"];
     for code in ["11535-2", "10185-7", "75311-1"] {

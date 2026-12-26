@@ -57,9 +57,9 @@ it was cancelled, and a procedure with no recorded step is `unknown`. An `INSTRU
 no request status, so a discharge medication is `unknown` and an `order`, as
 in the MPD project. The orders are written with the report at the end of the
 stay, so each is authored at the context's end time by the composer. A composer
-nobody stated is no requester. The
+nobody stated is no requester, and the order then has an `unknown` one. The
 MyHealth@EU form requires both (`medicationRequest-hdr-myhealtheu`, 1..1
-each) and refuses a report whose record gives neither. A section is written
+each) and refuses a report in which an order lacks either. A section is written
 only when the composition holds an entry for it.
 
 The archetypes code a problem's severity locally (mild, moderate, severe),
