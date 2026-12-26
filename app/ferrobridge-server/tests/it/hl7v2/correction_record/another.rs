@@ -14,8 +14,9 @@ use super::{CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, analyte};
 
 impl Laboratory {
     /// Stores the one report again as the application `other.system` would,
-    /// with an author and a witness of its own, and returns the author it had.
-    async fn stored_by_another(&self) -> Result<Value, Box<dyn Error>> {
+    /// with an author, a place of care and a witness of its own, and returns the
+    /// author and the place it had.
+    async fn stored_by_another(&self) -> Result<(Value, Value), Box<dyn Error>> {
         let rows = self
             .rows("SELECT e/ehr_id/value, c/uid/value, c FROM EHR e CONTAINS COMPOSITION c")
             .await?;
@@ -28,6 +29,9 @@ impl Laboratory {
         let mut report = row[2].clone();
         let author = report["composer"].clone();
         report["composer"] = json!({ "_type": "PARTY_IDENTIFIED", "name": "Invented Author" });
+        let place = report["context"]["health_care_facility"].clone();
+        report["context"]["health_care_facility"] =
+            json!({ "_type": "PARTY_IDENTIFIED", "name": "Invented Place" });
         report["context"]["participations"] = json!([{
             "_type": "PARTICIPATION",
             "function": { "_type": "DV_TEXT", "value": "witness" },
@@ -53,7 +57,7 @@ impl Laboratory {
         if !status.is_success() {
             return Err(format!("the CDR refused the report: {status} {answer}").into());
         }
-        Ok(author)
+        Ok((author, place))
     }
 }
 
@@ -70,7 +74,7 @@ async fn a_final_result_replaces_the_preliminary_one_another_application_stored(
             ..PANEL
         })
         .await?;
-    let author = laboratory.stored_by_another().await?;
+    let (author, place) = laboratory.stored_by_another().await?;
     laboratory
         .accepted(Oru {
             status: "F",
@@ -89,6 +93,15 @@ async fn a_final_result_replaces_the_preliminary_one_another_application_stored(
     assert_eq!(
         author, report["composer"],
         "the author is the one the message names"
+    );
+    assert_eq!(
+        Some("NORTHLAB"),
+        place["name"].as_str(),
+        "the message names its place of care: {place}"
+    );
+    assert_eq!(
+        place, report["context"]["health_care_facility"],
+        "the place of care is the one the message names"
     );
     assert!(
         report.to_string().contains("Invented Witness"),

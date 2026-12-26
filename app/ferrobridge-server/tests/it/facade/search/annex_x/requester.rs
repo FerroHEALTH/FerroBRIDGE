@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! An update of a prescription whose requester the mapping keeps as the author
-//! of the composition, which a second entry shares.
+//! of the composition, which a second entry shares or which is the
+//! prescription's own.
 
 use std::error::Error;
 use std::path::Path;
@@ -27,6 +28,8 @@ use super::super::entry_update::EchoUpdate;
 use super::super::entry_update::updated;
 use super::VERSION_ONE;
 use super::bind;
+use super::caller::Caller;
+use super::caller::another_place;
 use super::groups::subject;
 use super::mount_list;
 use super::mount_read;
@@ -73,13 +76,13 @@ async fn prescriptions() -> Result<Harness, Box<dyn Error>> {
     Ok(Harness { cdr, store, facade })
 }
 
-/// The invented prescription with `requester`.
+/// The invented prescription with `requester`, without one when that is null.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 fn prescription(requester: &serde_json::Value) -> serde_json::Value {
-    serde_json::json!({
+    let mut prescription = serde_json::json!({
         "resourceType": "MedicationRequest",
         "meta": { "profile": [
             "http://hl7.eu/fhir/mpd/StructureDefinition/MedicationRequest-eu-mpd"
@@ -92,16 +95,40 @@ fn prescription(requester: &serde_json::Value) -> serde_json::Value {
         "subject": subject(),
         "authoredOn": "2026-03-02T09:00:00+01:00",
         "requester": requester
-    })
+    });
+    if requester.is_null()
+        && let Some(members) = prescription.as_object_mut()
+    {
+        members.remove("requester");
+    }
+    prescription
 }
 
-/// Stores the prescription of `stood`, with another entry beside it when it is
-/// `shared`, and updates it to one of `sent`, none when that is null.
+/// Updates the prescription of `stood` to one of `sent` on an open surface, as
+/// [`requested_by`] says.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 async fn requested(
+    stood: &serde_json::Value,
+    sent: &serde_json::Value,
+    shared: bool,
+) -> Result<(Harness, StatusCode, serde_json::Value), Box<dyn Error>> {
+    requested_by(Caller::Open, stood, sent, shared).await
+}
+
+/// Stores the prescription of `stood` in another place, with another entry
+/// beside it when it is `shared`, and updates it to one of `sent` as `caller`.
+///
+/// A requester that is null is none. A prescription stored without one is as
+/// this bridge wrote it, and says that it filled in the author.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn requested_by(
+    caller: Caller,
     stood: &serde_json::Value,
     sent: &serde_json::Value,
     shared: bool,
@@ -118,7 +145,10 @@ async fn requested(
     assert_eq!(StatusCode::CREATED, status, "{body}");
     let id = body["id"].as_str().ok_or("an id")?.to_owned();
 
-    if let Some(members) = standing.as_object_mut() {
+    standing["context"]["health_care_facility"] = another_place();
+    if let Some(members) = standing.as_object_mut()
+        && !stood.is_null()
+    {
         members.remove("feeder_audit");
     }
     if shared {
@@ -138,15 +168,10 @@ async fn requested(
         .await;
     let mut resource = prescription(sent);
     resource["id"] = serde_json::json!(id);
-    if sent.is_null() {
-        resource
-            .as_object_mut()
-            .map(|resource| resource.remove("requester"));
-    }
     let put = Request::put(format!("/fhir/MedicationRequest/{id}"))
         .header(header::CONTENT_TYPE, "application/fhir+json")
         .body(Body::from(resource.to_string()))?;
-    let (status, body) = call(harness.app(), put).await?;
+    let (status, body) = caller.send(&harness, "MedicationRequest", put).await?;
     Ok((harness, status, body))
 }
 
@@ -225,5 +250,80 @@ async fn a_requester_of_a_prescription_alone_in_its_composition_is_changed()
     assert_eq!(StatusCode::OK, status, "{body}");
     let committed = updated(&harness).await?;
     assert_eq!(Some("Dr B"), committed["composer"]["name"].as_str());
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_requester_that_is_left_out_is_refused_and_never_becomes_the_caller()
+-> Result<(), Box<dyn Error>> {
+    let stood = serde_json::json!({ "display": "Dr A" });
+    for shared in [false, true] {
+        for caller in [Caller::Open, Caller::Clerk, Caller::Machine] {
+            let (harness, status, body) =
+                requested_by(caller, &stood, &serde_json::Value::Null, shared).await?;
+            assert_eq!(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                status,
+                "{caller:?}: {body}"
+            );
+            assert!(
+                body["issue"][0]["expression"][0]
+                    .as_str()
+                    .is_some_and(|named| named.starts_with("MedicationRequest.requester")),
+                "{caller:?}: {body}"
+            );
+            assert_eq!(
+                0,
+                harness.received("PUT", "/ehr").await,
+                "{caller:?}: nothing is written"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_author_nobody_stated_stays_when_a_known_caller_states_none()
+-> Result<(), Box<dyn Error>> {
+    let none = serde_json::Value::Null;
+    for caller in [Caller::Clerk, Caller::Machine] {
+        let (harness, status, body) = requested_by(caller, &none, &none, false).await?;
+        assert_eq!(StatusCode::OK, status, "{caller:?}: {body}");
+        let committed = updated(&harness).await?;
+        assert_ne!(caller.name(), committed["composer"]["name"].as_str());
+        assert!(
+            committed["feeder_audit"]["feeder_system_item_ids"]
+                .to_string()
+                .contains("\"/composer\""),
+            "the author is still one nobody stated: {committed}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_requester_a_known_caller_sends_is_stored_and_the_place_of_care_stays()
+-> Result<(), Box<dyn Error>> {
+    let stood = serde_json::json!({ "display": "Dr A" });
+    let sent = serde_json::json!({ "display": "Dr B" });
+    for caller in [Caller::Open, Caller::Clerk, Caller::Machine] {
+        let (harness, status, body) = requested_by(caller, &stood, &sent, false).await?;
+        assert_eq!(StatusCode::OK, status, "{caller:?}: {body}");
+        let committed = updated(&harness).await?;
+        assert_eq!(Some("Dr B"), committed["composer"]["name"].as_str());
+        assert_eq!(
+            another_place(),
+            committed["context"]["health_care_facility"],
+            "{caller:?}: nobody sent another place"
+        );
+    }
     Ok(())
 }

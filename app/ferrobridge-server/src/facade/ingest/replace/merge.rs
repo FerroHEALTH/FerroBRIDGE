@@ -12,8 +12,10 @@
     reason = "a composition is edited as the canonical JSON it is committed in"
 )]
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
+use fhir_types::codec::Value;
 use fhirconnect::engine::family::DEFAULTED;
 use fhirconnect::engine::identity::ROOT_PATH;
 use fhirconnect::model::ast::keyword::Direction;
@@ -23,13 +25,15 @@ use fhirconnect::resolve::program::mapping::Mapping;
 use fhirconnect::resolve::program::mapping::Method;
 use fhirconnect::resolve::program::target::OpenehrTarget;
 use fhirconnect::resolve::program::target::Target;
+use fhirconnect::tree::Occurrence;
+use fhirconnect::tree::locate::locate;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::index::matching::node_id_matches;
 
 use crate::facade::engine::entry::Entry;
 
 /// The classes of the openEHR EHR IM that hold clinical content of their own.
-const ENTRIES: [&str; 6] = [
+pub(super) const ENTRIES: [&str; 6] = [
     "OBSERVATION",
     "EVALUATION",
     "INSTRUCTION",
@@ -43,10 +47,6 @@ const ENTRIES: [&str; 6] = [
 /// `COMPOSITION`).
 const FRAME: [&str; 5] = ["language", "territory", "category", "composer", "links"];
 
-/// The member of an `EVENT_CONTEXT` that says when the event began, which every
-/// one has (openEHR RM EHR IM, `EVENT_CONTEXT`).
-const START_TIME: &str = "start_time";
-
 /// The member of an `EVENT_CONTEXT` that lists who took part.
 const PARTICIPATIONS: &str = "participations";
 
@@ -56,6 +56,9 @@ const OTHER_CONTEXT: &str = "other_context";
 /// The item ids of a `FEEDER_AUDIT` that list what a run filled in.
 const FILLED: &str = "/feeder_audit/feeder_system_item_ids";
 
+/// The member of a `FEEDER_AUDIT` that [`FILLED`] names.
+const FILLED_ITEMS: &str = "feeder_system_item_ids";
+
 /// A JSON object of a composition.
 type Members = serde_json::Map<String, serde_json::Value>;
 
@@ -64,8 +67,9 @@ type Members = serde_json::Map<String, serde_json::Value>;
 pub(super) struct Mapped {
     /// The archetypes on the way to its nodes.
     archetypes: BTreeSet<String>,
-    /// The paths of the nodes it writes, with the attributes below them.
-    paths: BTreeSet<String>,
+    /// The paths of the nodes it writes, with the attributes below them, each
+    /// with the element of the resource it is written from, when one is named.
+    paths: BTreeMap<String, Option<String>>,
     /// The functions of the participations it writes.
     functions: BTreeSet<String>,
 }
@@ -98,20 +102,23 @@ impl Mapped {
                 | Method::Link { .. }
                 | Method::Programmed { .. } => {}
             }
+            let element = mapping
+                .fhir()
+                .map(|target| locate(&Value::Null, target.resolved(), &Occurrence::default()));
             if let Some(target) = mapping.openehr() {
-                self.name(target, written);
+                self.name(target, element.as_ref(), written);
             }
             for entry in mapping.manual().iter().flat_map(Manual::openehr) {
                 if let Target::Openehr(target) = entry.target() {
-                    self.name(target, written);
+                    self.name(target, element.as_ref(), written);
                 }
             }
         }
     }
 
     /// Adds the archetypes on the path of `target`, and the path itself when
-    /// it is `written`.
-    fn name(&mut self, target: &OpenehrTarget, written: bool) {
+    /// it is `written`, from `element`.
+    fn name(&mut self, target: &OpenehrTarget, element: Option<&String>, written: bool) {
         let mut path = target.node().aql_path().as_str().to_owned();
         self.archetypes.extend(
             path.split('[')
@@ -127,7 +134,9 @@ impl Mapped {
             path.push('/');
             path.push_str(segment.attribute.as_str());
         }
-        self.paths.insert(unnamed(&path));
+        self.paths
+            .entry(unnamed(&path))
+            .or_insert_with(|| element.cloned());
     }
 
     /// Whether the program maps the archetype `id`.
@@ -138,13 +147,40 @@ impl Mapped {
     }
 
     /// Whether a row writes what stands at `path` or below it.
-    fn writes(&self, path: &str) -> bool {
-        self.paths.iter().any(|mapped| {
-            mapped
-                .strip_prefix(path)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '[']))
-        })
+    pub(super) fn writes(&self, path: &str) -> bool {
+        self.rows(path).next().is_some()
     }
+
+    /// Returns the element of the resource each row that writes at `path` or
+    /// below it takes, `None` for a row that names none.
+    fn rows<'a>(&'a self, path: &'a str) -> impl Iterator<Item = Option<&'a String>> {
+        self.paths
+            .iter()
+            .filter(move |(mapped, _)| {
+                mapped
+                    .strip_prefix(path)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '[']))
+            })
+            .map(|(_, element)| element.as_ref())
+    }
+}
+
+/// Returns the element of the resource for each value `standing` states that a
+/// row writes and that nobody sent, which `unsaid` names by its path.
+///
+/// The version cannot be without the value, so to keep it would answer a success
+/// for what was not done. A value the run that wrote `standing` filled in says
+/// nothing, so that one is never named here.
+pub(super) fn unstated(
+    mapped: &Mapped,
+    standing: &CanonicalComposition,
+    unsaid: &BTreeSet<String>,
+) -> BTreeSet<String> {
+    unsaid
+        .difference(&defaulted(standing))
+        .filter(|path| standing.value().pointer(path).is_some() && mapped.writes(path))
+        .map(|path| mapped.rows(path).flatten().next().unwrap_or(path).clone())
+        .collect()
 }
 
 /// Returns the openEHR `path` with each step named by its node id alone, without
@@ -240,9 +276,8 @@ fn others(
 /// `standing` holds nothing but the entry of that resource.
 ///
 /// `unsaid` is the path of each value nobody sent. The standing value stays
-/// there, the author and the start included: openEHR has no composition without
-/// them, so they cannot be taken away. The `feeder_audit`
-/// is the new one, which names the source of the version.
+/// there; one it states and a row writes is refused before ([`unstated`]). The
+/// `feeder_audit` is the new one, which names the source of the version.
 pub(super) fn whole(
     mapped: &Mapped,
     standing: &CanonicalComposition,
@@ -281,28 +316,30 @@ pub(super) fn whole(
             }
         }
     }
-    let stood = defaulted(standing);
-    let untrue: BTreeSet<String> = stays.difference(&stood).cloned().collect();
-    unfill(&mut value, &untrue);
+    list_filled(&mut value, standing, &stays);
     CanonicalComposition::new(value, built.template_id(), built.generation())
 }
 
-/// Takes the paths `untrue` off the list of what a run filled in `value`, since
-/// another value stands there.
-fn unfill(value: &mut serde_json::Value, untrue: &BTreeSet<String>) {
-    let Some(items) = value
-        .pointer_mut(FILLED)
-        .and_then(serde_json::Value::as_array_mut)
+/// Lists in `value` which of the values at `stays`, taken from `standing`, a run
+/// filled in: those `standing` lists, and no other.
+fn list_filled(
+    value: &mut serde_json::Value,
+    standing: &CanonicalComposition,
+    stays: &BTreeSet<String>,
+) {
+    let Some(audit) = value
+        .get_mut("feeder_audit")
+        .and_then(serde_json::Value::as_object_mut)
     else {
         return;
     };
-    items.retain(|item| !filled_path(item).is_some_and(|path| untrue.contains(path)));
-    if items.is_empty()
-        && let Some(audit) = value
-            .get_mut("feeder_audit")
-            .and_then(serde_json::Value::as_object_mut)
-    {
-        audit.remove("feeder_system_item_ids");
+    let stayed = |item: &serde_json::Value| filled_path(item).is_some_and(|at| stays.contains(at));
+    let mut items = listed(audit.remove(FILLED_ITEMS).as_ref());
+    items.retain(|item| !stayed(item));
+    let stood = listed(standing.value().pointer(FILLED));
+    items.extend(stood.into_iter().filter(stayed));
+    if !items.is_empty() {
+        audit.insert(String::from(FILLED_ITEMS), serde_json::Value::Array(items));
     }
 }
 
@@ -310,25 +347,28 @@ fn unfill(value: &mut serde_json::Value, untrue: &BTreeSet<String>) {
 /// program writes.
 ///
 /// A member a row writes is the one `built` has, and is gone when that has none:
-/// the resource took it out. A start time the run filled in from its clock says
-/// nothing of the event, so the standing one stays. The `feeder_audit` names the
+/// the resource took it out. A value nobody sent, whose path `unsaid` holds, says
+/// nothing, so the standing one stays. The `feeder_audit` names the
 /// source of the version, so it is the new one, unless another application wrote
 /// the standing one: `own` is whether this bridge did.
 pub(super) fn framed(
     mapped: &Mapped,
     (standing, own): (&CanonicalComposition, bool),
-    built: &CanonicalComposition,
+    (built, unsaid): (&CanonicalComposition, &BTreeSet<String>),
     content: Vec<serde_json::Value>,
 ) -> CanonicalComposition {
     let mut value = built.value().clone();
     let held = standing.value();
+    let mut stays = BTreeSet::new();
     if let Some(members) = value.as_object_mut() {
         if !content.is_empty() {
             members.insert(String::from("content"), serde_json::Value::Array(content));
         }
         for name in FRAME {
-            if !mapped.writes(&format!("/{name}")) {
+            let path = format!("/{name}");
+            if !mapped.writes(&path) || unsaid.contains(&path) {
                 keep(members, held, name);
+                stays.insert(path);
             }
         }
         if !own {
@@ -340,28 +380,34 @@ pub(super) fn framed(
             .and_then(serde_json::Value::as_object_mut);
         match (event, stood) {
             (Some(event), Some(stood)) => {
-                let filled = defaulted(built).contains("/context/start_time");
-                around_event(mapped, stood, event, filled);
+                around_event(mapped, stood, event, (unsaid, &mut stays));
             }
             _ => keep(members, held, "context"),
         }
     }
+    list_filled(&mut value, standing, &stays);
     CanonicalComposition::new(value, built.template_id(), built.generation())
 }
 
-/// Gives the `EVENT_CONTEXT` `event` what of `stood` no row writes, as [`framed`]
-/// says; `filled` tells whether the run filled in its start time.
-fn around_event(mapped: &Mapped, stood: &serde_json::Value, event: &mut Members, filled: bool) {
+/// Gives the `EVENT_CONTEXT` `event` what of `stood` no row writes or nobody
+/// sent, as [`framed`] says, and adds the path of each to `stays`.
+fn around_event(
+    mapped: &Mapped,
+    stood: &serde_json::Value,
+    event: &mut Members,
+    (unsaid, stays): (&BTreeSet<String>, &mut BTreeSet<String>),
+) {
     let held = stood.as_object().into_iter().flat_map(Members::keys);
     let names: BTreeSet<String> = event.keys().chain(held).cloned().collect();
     for name in names {
-        let written = mapped.writes(&format!("/context/{name}"));
+        let path = format!("/context/{name}");
         if name == PARTICIPATIONS {
             take_part(mapped, stood, event, false);
         } else if name == OTHER_CONTEXT {
             add_context(mapped, stood, event);
-        } else if !written || (name == START_TIME && filled) {
+        } else if !mapped.writes(&path) || unsaid.contains(&path) {
             keep(event, stood, &name);
+            stays.insert(path);
         }
     }
 }
@@ -512,12 +558,17 @@ mod tests {
     use super::Mapped;
     use super::beside_items;
     use super::defaulted;
+    use super::framed;
+    use super::unstated;
     use super::whole;
 
     /// The rows of a program that writes `paths`.
     fn writing(paths: &[&str]) -> Mapped {
         Mapped {
-            paths: paths.iter().map(|path| String::from(*path)).collect(),
+            paths: paths
+                .iter()
+                .map(|path| (String::from(*path), None))
+                .collect(),
             ..Mapped::default()
         }
     }
@@ -561,6 +612,90 @@ mod tests {
             }),
             whole(&mapped, &standing, &built, &defaulted(&built)).value(),
             "the author is the one sent, the end is taken away, and the start and the place stand"
+        );
+    }
+
+    #[test]
+    fn a_value_left_out_is_named_where_a_row_writes_it_and_the_record_states_it() {
+        let standing = |filled: &[&str]| {
+            let ids: Vec<_> = filled
+                .iter()
+                .map(|id| serde_json::json!({ "id": id, "type": "defaulted" }))
+                .collect();
+            composition(serde_json::json!({
+                "composer": { "name": "Dr A" },
+                "context": {
+                    "start_time": { "value": "2026-02-16T08:00:00+01:00" },
+                    "health_care_facility": { "name": "Invented Place" }
+                },
+                "feeder_audit": { "feeder_system_item_ids": ids }
+            }))
+        };
+        let mapped = Mapped {
+            paths: [
+                ("/composer", "MedicationRequest.requester"),
+                ("/context/start_time", "MedicationRequest.authoredOn"),
+            ]
+            .map(|(path, element)| (String::from(path), Some(String::from(element))))
+            .into(),
+            ..Mapped::default()
+        };
+        let unsaid = [
+            "/composer",
+            "/context/start_time",
+            "/context/health_care_facility",
+        ]
+        .map(String::from)
+        .into();
+        for (filled, left_out) in [
+            (
+                vec![],
+                vec![
+                    "MedicationRequest.authoredOn",
+                    "MedicationRequest.requester",
+                ],
+            ),
+            (
+                vec!["/context/start_time"],
+                vec!["MedicationRequest.requester"],
+            ),
+            (vec!["/composer", "/context/start_time"], vec![]),
+        ] {
+            assert_eq!(
+                left_out,
+                Vec::from_iter(unstated(&mapped, &standing(&filled), &unsaid)),
+                "{filled:?} was filled in"
+            );
+        }
+    }
+
+    #[test]
+    fn a_kept_value_is_listed_as_filled_in_only_where_the_record_lists_it() {
+        let place = serde_json::json!({ "name": "Invented Place" });
+        let item = |id: &str| serde_json::json!({ "id": id, "type": "defaulted" });
+        let standing = composition(serde_json::json!({
+            "composer": { "name": "Dr A" },
+            "context": { "health_care_facility": place },
+            "feeder_audit": {
+                "feeder_system_item_ids": [item("/context/health_care_facility")]
+            }
+        }));
+        let built = composition(serde_json::json!({
+            "composer": { "name": "Dr B" },
+            "context": {},
+            "feeder_audit": { "feeder_system_item_ids": [item("/composer")] }
+        }));
+        let unsaid = [String::from("/composer")].into();
+        let framed = framed(
+            &writing(&["/composer"]),
+            (&standing, true),
+            (&built, &unsaid),
+            Vec::new(),
+        );
+        assert_eq!(standing.value(), framed.value());
+        assert_eq!(
+            standing.value(),
+            whole(&writing(&["/composer"]), &standing, &built, &unsaid).value()
         );
     }
 

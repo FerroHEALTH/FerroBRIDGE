@@ -21,18 +21,20 @@ use super::super::entry_update::updated;
 use super::Group;
 use super::VERSION_ONE;
 use super::annex_x;
+use super::caller::Caller;
+use super::caller::another_place;
 use super::composition_of;
 use super::entry_row;
 use super::get;
 use super::group_named;
 use super::groups::diagnostic_report;
+use super::groups::group_body_structure;
 use super::matches;
 use super::mount_read;
 use super::mount_rows;
 use crate::facade::CONTAINER;
 use crate::facade::EHR_ID;
 use crate::facade::Harness;
-use crate::facade::call;
 
 /// The archetype of the entry a third application stored beside the resource.
 const BESIDE: &str = "openEHR-EHR-EVALUATION.adverse_reaction_risk.v2";
@@ -44,6 +46,8 @@ enum Holds {
     Alone,
     /// An entry of another archetype after it.
     Shared,
+    /// The one entry, as this bridge wrote it, with what it filled in listed.
+    Own,
 }
 
 /// What an update left: the composition that stood, and the answer.
@@ -108,7 +112,7 @@ impl Answered {
 }
 
 /// Returns the composition of another application with the resource of `group`,
-/// its author and a witness.
+/// its author, its place of care and a witness.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
@@ -126,7 +130,10 @@ fn stored(
         "function": { "_type": "DV_TEXT", "value": "witness" },
         "performer": { "_type": "PARTY_IDENTIFIED", "name": "Invented Witness" }
     }]);
-    if let Some(members) = stood.as_object_mut() {
+    stood["context"]["health_care_facility"] = another_place();
+    if let Some(members) = stood.as_object_mut()
+        && !matches!(holds, Holds::Own)
+    {
         members.remove("feeder_audit");
     }
     if matches!(holds, Holds::Shared) {
@@ -139,13 +146,28 @@ fn stored(
     Ok(stood)
 }
 
-/// Stores the resource of `group` as another application did, and sends it back
-/// after `change`.
+/// Sends the resource of `group` back after `change` on an open surface, as
+/// [`sent_back_by`] says.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 async fn sent_back(
+    group: Group,
+    holds: Holds,
+    change: impl FnOnce(&mut serde_json::Value),
+) -> Result<Answered, Box<dyn Error>> {
+    sent_back_by(Caller::Open, group, holds, change).await
+}
+
+/// Stores the resource of `group` as another application did, and has `caller`
+/// send it back after `change`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn sent_back_by(
+    caller: Caller,
     group: Group,
     holds: Holds,
     change: impl FnOnce(&mut serde_json::Value),
@@ -176,7 +198,7 @@ async fn sent_back(
     let request = Request::put(format!("/fhir/{kind}/{id}"))
         .header(header::CONTENT_TYPE, "application/fhir+json")
         .body(Body::from(resource.to_string()))?;
-    let (status, body) = call(harness.app(), request).await?;
+    let (status, body) = caller.send(&harness, kind, request).await?;
     Ok(Answered {
         harness,
         stood,
@@ -188,7 +210,24 @@ async fn sent_back(
 /// Sends the order back with another note and `authored` as its `authoredOn`,
 /// or without one.
 async fn order(holds: Holds, authored: Option<&str>) -> Result<Answered, Box<dyn Error>> {
-    sent_back(group_named("EHDSServiceRequest")?, holds, |order| {
+    order_by(Caller::Open, holds, authored).await
+}
+
+/// Sends the order back as [`order`] does, as `caller`. One this bridge wrote
+/// itself was sent without a date.
+async fn order_by(
+    caller: Caller,
+    holds: Holds,
+    authored: Option<&str>,
+) -> Result<Answered, Box<dyn Error>> {
+    let mut group = group_named("EHDSServiceRequest")?;
+    if matches!(holds, Holds::Own) {
+        group
+            .resource
+            .as_object_mut()
+            .map(|order| order.remove("authoredOn"));
+    }
+    sent_back_by(caller, group, holds, |order| {
         order["note"][0]["text"] = serde_json::json!("Another note.");
         match authored {
             Some(authored) => order["authoredOn"] = serde_json::json!(authored),
@@ -266,11 +305,95 @@ async fn an_order_alone_in_its_composition_takes_the_date_it_is_sent() -> Result
 }
 
 #[tokio::test]
-async fn an_order_alone_that_is_sent_without_a_date_keeps_its_start() -> Result<(), Box<dyn Error>>
+async fn an_order_alone_that_is_sent_without_its_date_is_refused_and_named()
+-> Result<(), Box<dyn Error>> {
+    for caller in [Caller::Open, Caller::Clerk, Caller::Machine] {
+        order_by(caller, Holds::Alone, None)
+            .await?
+            .refuses("ServiceRequest.authoredOn")
+            .await;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_order_alone_whose_date_nobody_ever_sent_keeps_its_start() -> Result<(), Box<dyn Error>>
 {
-    let answered = order(Holds::Alone, None).await?;
-    let sent = answered.committed().await?;
-    assert_eq!(answered.stood["context"], sent["context"], "{sent}");
+    for caller in [Caller::Open, Caller::Clerk, Caller::Machine] {
+        let answered = order_by(caller, Holds::Own, None).await?;
+        let sent = answered.committed().await?;
+        assert_eq!(
+            answered.stood["context"], sent["context"],
+            "{caller:?}: {sent}"
+        );
+        assert!(
+            sent["feeder_audit"]["feeder_system_item_ids"]
+                .to_string()
+                .contains("\"/context/start_time\""),
+            "the start is still one nobody stated: {sent}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_report_alone_names_who_sent_it_as_its_author_and_keeps_its_place_of_care()
+-> Result<(), Box<dyn Error>> {
+    for caller in [Caller::Clerk, Caller::Machine] {
+        let answered = sent_back_by(caller, preliminary(), Holds::Alone, |report| {
+            report["status"] = serde_json::json!("final");
+        })
+        .await?;
+        let sent = answered.committed().await?;
+        assert_eq!(
+            caller.name(),
+            sent["composer"]["name"].as_str(),
+            "no row writes the author of a report: {sent}"
+        );
+        assert_eq!(
+            another_place(),
+            sent["context"]["health_care_facility"],
+            "{caller:?}: nobody sent another place"
+        );
+        assert_eq!(
+            answered.stood["context"]["start_time"],
+            sent["context"]["start_time"]
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_body_site_that_is_part_of_the_one_entry_is_not_replaced_by_itself()
+-> Result<(), Box<dyn Error>> {
+    let mut group = group_body_structure();
+    group.resource["meta"] = serde_json::json!({ "profile": [group.profile] });
+    let answered = sent_back(group, Holds::Alone, |site| {
+        site["description"] = serde_json::json!("The outer side of the left knee");
+    })
+    .await?;
+    let Answered {
+        harness,
+        status,
+        body,
+        ..
+    } = &answered;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, *status, "{body}");
+    assert!(
+        body["issue"][0]["diagnostics"]
+            .as_str()
+            .is_some_and(|said| said.contains("a part of a larger entry")),
+        "{body}"
+    );
+    assert_eq!(
+        0,
+        harness.received("PUT", "/ehr").await,
+        "nothing is written"
+    );
     Ok(())
 }
 

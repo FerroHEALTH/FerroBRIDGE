@@ -559,6 +559,9 @@ pub struct Ingest<'a> {
     /// The health care facility every composition names, when the face named
     /// one.
     facility: Option<Party>,
+    /// Whether [`Self::facility`] is who registers the write, which nobody sent
+    /// as the place of care, so an update never replaces a standing one with it.
+    registered: bool,
     /// Who created or handled the item in the originating system.
     provider: Option<Party>,
     /// The composer every composition names, when the face named one.
@@ -613,6 +616,7 @@ impl<'a> Ingest<'a> {
             originating_items: None,
             feeder_items: Vec::new(),
             facility: None,
+            registered: false,
             provider: None,
             composer: None,
             on_behalf: ihe_atna::user::OnBehalfOf::System,
@@ -720,6 +724,16 @@ impl<'a> Ingest<'a> {
     pub fn with_parties(mut self, facility: Option<Party>, provider: Option<Party>) -> Self {
         self.facility = facility;
         self.provider = provider;
+        self
+    }
+
+    /// Returns this ingest naming `provider`, the healthcare provider that
+    /// registers the write, as the health care facility of every new composition
+    /// no mapping gave one. An update keeps the facility that stands.
+    #[must_use]
+    pub fn with_registrar(mut self, provider: Option<Party>) -> Self {
+        self.facility = provider;
+        self.registered = true;
         self
     }
 

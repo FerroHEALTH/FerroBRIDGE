@@ -362,7 +362,8 @@ Regulation (EU) 2025/327 Art 13(4) has a record identify the health
 professional who registered or updated it, and the RM makes
 `COMPOSITION.composer` the person primarily responsible for its content. When
 a mapping sets no composer, a write from an authenticated caller names the
-party its token identifies, as a `PARTY_IDENTIFIED` with one `DV_IDENTIFIER`,
+party its token identifies ([an update](#writes) that leaves the author out is
+different), as a `PARTY_IDENTIFIED` with one `DV_IDENTIFIER`,
 issued under the token's `iss` unless the row says otherwise. The first row
 that applies wins:
 
@@ -408,7 +409,7 @@ off the surface has no caller, and the facade names its default composer,
 ### Healthcare provider
 
 Art 13(4) has the record identify the healthcare provider as well. When a
-mapping sets no `EVENT_CONTEXT.health_care_facility`, a write names one, as a
+mapping sets no `EVENT_CONTEXT.health_care_facility`, a create names one, as a
 `PARTY_IDENTIFIED` with one `DV_IDENTIFIER`:
 
 | Caller | Provider |
@@ -474,9 +475,29 @@ change.
 When the composition holds nothing but that entry, the update is applied whole,
 whichever application wrote it: with the time, the status, the identifier and
 the author as sent. The parts of its context that the update does not say stay,
-such as the participants and the setting. openEHR has no composition without a
-start and an author, so an update that leaves one of them out keeps the standing
-one.
+such as the participants, the setting and the place of care.
+
+openEHR has no composition without a start and an author. An update that leaves
+out the element the mapping writes one of them from, such as `authoredOn` or
+`requester`, is refused with `422` when the record states that value, and the
+answer names the element. A value nobody stated, which FerroBRIDGE filled in,
+stays, and so does one no mapping writes. The same holds for the place of care
+of an `Encounter`.
+
+The caller of an update never becomes the author of a resource whose mapping
+writes the author. Where no mapping writes it, as for a laboratory report or a
+`ServiceRequest` alone in its composition, the author of the new version is the
+caller, or the one the HL7 v2 message names. The healthcare provider of the
+caller never replaces the place of care; a mapping or an HL7 v2 message that
+names one does. Who made the update is in the commit audit.
+
+A requester or author that other content shares and that has the same
+identifier is the same person: when the update writes another `display` beside
+it, the record keeps the name it has and the answer is `200`.
+
+A body site, a specimen or an analyte can be a resource of its own and a part
+of a larger entry of the record. When it is the only one of its kind there, an
+update of it is refused with `422`: update the resource of the whole entry.
 
 A conditional update, `PUT /fhir/{type}?[search parameters]`, finds the
 resource by the `_id` or `identifier` search the conditional create takes and
