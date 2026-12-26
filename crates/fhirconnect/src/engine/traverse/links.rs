@@ -65,10 +65,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             Direction::FhirToOpenehr => {
                 let mut bindings = Vec::with_capacity(inputs.len());
                 for input in inputs {
-                    let binding = parent.keeping_openehr(
-                        input.clone(),
-                        mapping.fhir().map_or(parent.level, FhirTarget::level),
-                    );
+                    let binding = parent.keeping_openehr(input.clone(), mapping.fhir());
                     match self.link_target(mapping, side, input)? {
                         Ok(literal) => {
                             let positions = self.bound_positions(openehr, &binding);
@@ -256,10 +253,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             Direction::FhirToOpenehr => {
                 let mut bindings = Vec::with_capacity(inputs.len());
                 for input in inputs {
-                    let binding = parent.keeping_openehr(
-                        input.clone(),
-                        mapping.fhir().map_or(parent.level, FhirTarget::level),
-                    );
+                    let binding = parent.keeping_openehr(input.clone(), mapping.fhir());
                     let value = self.fhir_value_at(mapping, input)?;
                     let literal = value
                         .as_ref()

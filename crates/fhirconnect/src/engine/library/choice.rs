@@ -17,6 +17,10 @@ pub const CURRENT_IDENTIFIER: &str = "currentIdentifier";
 /// The function that takes the Study Instance UID of an imaging study.
 pub const STUDY_INSTANCE_UID: &str = "studyInstanceUid";
 
+/// The function that takes a list that says one value, and nothing of one that
+/// says several.
+pub const SINGLE_VALUE: &str = "singleValue";
+
 /// Returns the places in the list of the entries a function takes.
 pub type Choice = fn(&[Value]) -> Vec<usize>;
 
@@ -24,6 +28,7 @@ pub type Choice = fn(&[Value]) -> Vec<usize>;
 pub const CHOICES: &[(&str, Choice)] = &[
     (CURRENT_IDENTIFIER, current),
     (STUDY_INSTANCE_UID, study_instance_uid),
+    (SINGLE_VALUE, single_value),
 ];
 
 /// The uses of an identifier that is not the current one (R4 `Identifier.use`).
@@ -79,4 +84,19 @@ fn study_instance_uid(entries: &[Value]) -> Vec<usize> {
         .filter(|(_, entry)| text(entry, "system") == Some(DICOM_UID) || typed(entry))
         .map(|(place, _)| place)
         .collect()
+}
+
+/// Returns every place when the entries say one value, and none when they differ:
+/// where the record holds one, such as the category of an allergy, one of several
+/// alone would be wrong.
+fn single_value(entries: &[Value]) -> Vec<usize> {
+    let one = entries
+        .iter()
+        .zip(entries.iter().skip(1))
+        .all(|(first, next)| first == next);
+    if one {
+        (0..entries.len()).collect()
+    } else {
+        Vec::new()
+    }
 }

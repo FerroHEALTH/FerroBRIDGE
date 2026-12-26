@@ -149,10 +149,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
     /// Returns whether the input-side conditions admit a manual entry.
     ///
-    /// Going out of openEHR the entry's `openehrCondition` is evaluated at the
-    /// instance the mapping bound, the rule a mapping's own condition follows
-    /// (`basics/Conditions.adoc`, "conditions are always applied on the input
-    /// data").
+    /// Either condition is evaluated at the instance the mapping bound, the
+    /// rule a mapping's own condition follows (`basics/Conditions.adoc`,
+    /// "conditions are always applied on the input data").
     fn manual_admits(
         &self,
         mapping: &Mapping,
@@ -167,14 +166,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             return Ok(true);
         };
         match self.direction {
-            Direction::FhirToOpenehr => {
-                condition::evaluate(self.table, self.condition_document(gate), gate, false)
-                    .map(|verdict| verdict.admits_any())
-                    .map_err(|source| EngineError::Condition {
-                        mapping: String::from(mapping.name()),
-                        source: Box::new(source),
-                    })
-            }
+            Direction::FhirToOpenehr => self.fhir_holds(mapping.name(), gate, binding),
             Direction::OpenehrToFhir => {
                 // NOTE: manual.adoc: an entry's fixed FHIR values stand for the code its
                 // `openehrCondition` matched, so the element it read is carried when it holds.

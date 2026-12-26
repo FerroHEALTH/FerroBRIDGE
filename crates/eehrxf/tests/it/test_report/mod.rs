@@ -60,6 +60,8 @@ use serde_json::Value;
 
 use super::support::emit;
 
+mod judged;
+
 /// The base the documents name their entries under, in the `example.org`
 /// domain RFC 6761 §6.5 reserves.
 const BASE: &str = "https://gateway.example.org/fhir";
@@ -433,8 +435,8 @@ fn received(
     Ok(mapping.to_openehr(&document, &receive_settings())?)
 }
 
-/// The elements of a spirometry report this suite accounts for beyond the
-/// shipped project, which accounts for none.
+/// The elements of a spirometry report this suite accounts for in place of
+/// the shipped project's.
 const ACCOUNTED: &[&str] = &[
     "DiagnosticReport.status",
     "DiagnosticReport.category",

@@ -23,4 +23,5 @@ context:
     id: "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0"
   archetypes:
     - "EVALUATION.adverse_reaction_risk.v2"
+    - "CLUSTER.adverse_reaction_event.v1.AllergyIntolerance"
   start: "EVALUATION.adverse_reaction_risk.v2"

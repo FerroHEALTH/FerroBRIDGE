@@ -55,6 +55,46 @@ eehrxf-pdf-laboratory:serviceSpecialty
 eehrxf-pdf-laboratory:status
 eehrxf-pdf-laboratory:subject
 eehrxf-pdf-laboratory:version
+eehrxf-test-report-ecg-device:attachment
+eehrxf-test-report-ecg-device:body
+eehrxf-test-report-ecg-device:body.orderInformation
+eehrxf-test-report-ecg-device:body.orderInformation.clinicalQuestion
+eehrxf-test-report-ecg-device:body.orderInformation.orderDateAndTime
+eehrxf-test-report-ecg-device:body.orderInformation.orderId
+eehrxf-test-report-ecg-device:body.orderInformation.orderPlacer[x]
+eehrxf-test-report-ecg-device:body.orderInformation.orderReason[x]
+eehrxf-test-report-ecg-device:body.resultData
+eehrxf-test-report-ecg-device:body.resultData.comment
+eehrxf-test-report-ecg-device:body.resultData.medicalTestResult[x]
+eehrxf-test-report-ecg-device:body.specimen
+eehrxf-test-report-ecg-device:body.supportingInformation
+eehrxf-test-report-ecg-device:body.supportingInformation.condition
+eehrxf-test-report-ecg-device:body.supportingInformation.immunisation
+eehrxf-test-report-ecg-device:body.supportingInformation.medicationAdministration
+eehrxf-test-report-ecg-device:body.supportingInformation.observation
+eehrxf-test-report-ecg-device:header
+eehrxf-test-report-ecg-device:header.attestation
+eehrxf-test-report-ecg-device:header.attestation.attester[x]
+eehrxf-test-report-ecg-device:header.attestation.dateTime
+eehrxf-test-report-ecg-device:header.author[x]
+eehrxf-test-report-ecg-device:header.custodian
+eehrxf-test-report-ecg-device:header.date
+eehrxf-test-report-ecg-device:header.documentCategory
+eehrxf-test-report-ecg-device:header.documentTitle
+eehrxf-test-report-ecg-device:header.documentType
+eehrxf-test-report-ecg-device:header.eventCategory
+eehrxf-test-report-ecg-device:header.identifier
+eehrxf-test-report-ecg-device:header.language
+eehrxf-test-report-ecg-device:header.legalAuthentication
+eehrxf-test-report-ecg-device:header.legalAuthentication.dateTime
+eehrxf-test-report-ecg-device:header.legalAuthentication.legalAuthenticator[x]
+eehrxf-test-report-ecg-device:header.period
+eehrxf-test-report-ecg-device:header.serviceSpecialty
+eehrxf-test-report-ecg-device:header.status
+eehrxf-test-report-ecg-device:header.subject
+eehrxf-test-report-ecg-device:header.version
+eehrxf-test-report-ecg-device:intendedRecipient[x]
+eehrxf-test-report-ecg-device:presentedForm
 eehrxf-test-report-ecg:attachment
 eehrxf-test-report-ecg:body
 eehrxf-test-report-ecg:body.orderInformation
@@ -135,5 +175,5 @@ eehrxf-test-report-spirometry:header.subject
 eehrxf-test-report-spirometry:header.version
 eehrxf-test-report-spirometry:intendedRecipient[x]
 eehrxf-test-report-spirometry:presentedForm
-total 137
-unmapped 7
+total 177
+unmapped 8

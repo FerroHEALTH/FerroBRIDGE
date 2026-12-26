@@ -441,9 +441,12 @@ async fn an_allergy_of_two_categories_is_stored_with_neither() -> Result<(), Box
     for (sent, held) in [
         (serde_json::json!(["food"]), Some("at0121")),
         (serde_json::json!(["medication"]), Some("at0122")),
+        (serde_json::json!(["environment"]), Some("at0123")),
+        (serde_json::json!(["food", "food"]), Some("at0121")),
         (serde_json::json!(["food", "medication"]), None),
         (serde_json::json!(["medication", "food"]), None),
         (serde_json::json!(["food", "environment"]), None),
+        (serde_json::json!(["environment", "biologic"]), None),
     ] {
         let mut group = group_named("EHDSAllergyIntolerance")?;
         group.resource["category"] = sent.clone();

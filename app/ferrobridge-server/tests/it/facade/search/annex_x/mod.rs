@@ -327,6 +327,7 @@ struct Group {
 }
 
 mod admitted;
+mod allergies;
 mod another;
 mod asserted;
 mod beside;
