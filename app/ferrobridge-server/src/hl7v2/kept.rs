@@ -16,7 +16,7 @@ use crate::cdr::ids::EhrId;
 use crate::facade::ingest::{Cause, Ingest, Ingested, Provenance, Refused};
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::correction;
-use crate::hl7v2::exchange::{Ready, Run, local};
+use crate::hl7v2::exchange::{Ready, Run, local, references_of};
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::{Face, Routed, origin, sending_facility};
 use crate::identity::message::MessageKey;
@@ -71,7 +71,7 @@ impl<'a> Stored<'a> {
 pub(super) struct Attempt<'f, 'i> {
     /// What its results do to the ones stored before.
     pub(super) results: correction::stored::Settling<'f>,
-    /// The ingest it went through.
+    /// An ingest that changes what it changed, for the visit of the message.
     pub(super) ingest: Ingest<'i>,
     /// What came of it.
     pub(super) outcome: Result<Ingested, Refused>,
@@ -177,7 +177,10 @@ impl Face {
             }
         })?;
         if settling.meets() {
-            let applied = settling.apply_to(made().uncounted());
+            let references = references_of(&settling.stated(&ready.bundle));
+            let applied = settling
+                .apply_to(made().uncounted())
+                .with_references(&references);
             let unmapped = routed.mllp().unmapped_entries.into();
             settling
                 .compare(&applied, (&ready.bundle, unmapped, &ready.provenance))
@@ -204,8 +207,13 @@ impl Face {
             .await?;
         let ingest = results.apply_to(made());
         let unmapped = routed.mllp().unmapped_entries.into();
-        let outcome = ingest
-            .ingest_bundle(&results.stated(&ready.bundle), unmapped, &ready.provenance)
+        let stated = results.stated(&ready.bundle);
+        // A report reads its results through its references, so these say what is stated too.
+        let references = references_of(&stated);
+        let outcome = results
+            .apply_to(made())
+            .with_references(&references)
+            .ingest_bundle(&stated, unmapped, &ready.provenance)
             .await;
         Ok(Attempt {
             results,

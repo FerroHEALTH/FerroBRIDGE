@@ -101,12 +101,6 @@ impl Ready {
         matches!(self.event, Registration::Stored | Registration::Death)
     }
 
-    /// Returns the resources the message's own references name. Whatever a
-    /// message refers to is in the message, so nothing lies beyond its entries.
-    pub(super) fn references(&self) -> BundleReferences<'static> {
-        BundleReferences::new(entries_of(&self.bundle), &NoReferenceSource)
-    }
-
     /// Returns the ingest service of `facade` for this message, calling the
     /// CDR through `client`, resolving through its `references`, and naming
     /// what `message` says of its compositions and what it does to its `visit`.
@@ -122,6 +116,13 @@ impl Ready {
         let responsible = self.responsible.clone();
         attributed(ingest, message, responsible, (self.control.clone(), visit))
     }
+}
+
+/// Returns the resources the references of `bundle`, a message's, name.
+/// Whatever a message refers to is in the message, so nothing lies beyond its
+/// entries.
+pub(super) fn references_of(bundle: &Value) -> BundleReferences<'static> {
+    BundleReferences::new(entries_of(bundle), &NoReferenceSource)
 }
 
 /// What the face answers one message.
@@ -503,7 +504,7 @@ impl Face {
             Ok(place) => place,
             Err(settled) => return (settled, tally),
         };
-        let references = ready.references();
+        let references = references_of(&ready.bundle);
         let of_message = (message, visit.as_ref());
         let made = || ready.ingest((&self.facade, client.clone()), &references, of_message);
         let of_ready = (message, &ready);

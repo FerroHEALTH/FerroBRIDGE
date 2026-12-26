@@ -30,7 +30,9 @@ use crate::facade::ingest::{Cause, Refused, SkipReason, Skipped, trial};
 use crate::hl7v2::answer::{self, Settled, Tally};
 use crate::hl7v2::correction;
 use crate::hl7v2::dry_run::{DryRunError, refused};
-use crate::hl7v2::exchange::{Run, alone, answered, charset_of, registered, routed_by};
+use crate::hl7v2::exchange::{
+    Run, alone, answered, charset_of, references_of, registered, routed_by,
+};
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::{Face, Routed, failed, results, route_of};
@@ -165,7 +167,7 @@ impl Face {
         tried.patient_event = ready.stores_patient();
         tried.bundle =
             Some(serde_json::value::to_raw_value(&ready.bundle).map_err(DryRunError::Bundle)?);
-        let references = ready.references();
+        let references = references_of(&ready.bundle);
         let message = inbound.parsed().message();
         let made = || {
             let of_message = (message, visit.as_ref());
@@ -183,8 +185,9 @@ impl Face {
         };
         tally.specimen_unkept = results.unkept();
         tally.left_out = correction::answer::left_out(results.left_out());
-        let ingest = results.apply_to(made());
         let stated = results.stated(&ready.bundle);
+        let restated = references_of(&stated);
+        let ingest = results.apply_to(made()).with_references(&restated);
         let run = || {
             ingest.try_bundle(
                 &stated,

@@ -421,6 +421,9 @@ impl<'f> Settling<'f> {
             _ => None,
         };
         groups.entry(joins).or_default().extend(new);
+        // The message's report is one entry, so it changes one report that stands or is new.
+        let several = groups.values().filter(|sent| !sent.is_empty()).count() > 1;
+        let settled = self.corrected.len();
         for (report, sent) in groups {
             let said = frame_of(sent.first());
             let Some(report) = report.and_then(|place| known.get(place)) else {
@@ -435,6 +438,12 @@ impl<'f> Settling<'f> {
                     &sent,
                 )
                 .await?;
+            if several
+                && self.corrected.len() > settled
+                && let Some(one) = sent.iter().find(|one| one.corrects()).or(sent.first())
+            {
+                return Err(one.refused(Why::Unpaired));
+            }
             let sent = sent
                 .into_iter()
                 .filter(|one| recorded.contains(&one.unit.said.what))

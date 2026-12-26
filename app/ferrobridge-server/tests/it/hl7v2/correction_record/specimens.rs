@@ -273,6 +273,42 @@ async fn what_a_part_adds_to_a_specimen_is_told_and_not_stored() -> Result<(), B
 }
 
 #[tokio::test]
+async fn a_correction_of_two_reports_in_one_is_shown_to_a_person() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(ON_A).await?;
+    laboratory
+        .accepted(Oru {
+            specimens: &["SPC-B"],
+            ..LATE
+        })
+        .await?;
+    let before = laboratory.frames().await?;
+    let (code, ack) = laboratory
+        .send(Oru {
+            control: "ORU-3",
+            minute: 30,
+            results: &[(POTASSIUM, "4.5", "C"), (CHLORIDE, "102", "C")],
+            ..CORRECTED_ON_A
+        })
+        .await?;
+    assert_eq!("AE", code, "one of the two would be lost: {ack}");
+    assert_eq!(before, laboratory.frames().await?);
+    let values: Vec<f64> = laboratory
+        .reports()
+        .await?
+        .into_iter()
+        .flat_map(|(_, results)| results.into_iter().map(|(_, value, _)| value))
+        .collect();
+    assert!(
+        !values.contains(&4.5) && !values.contains(&102.0),
+        "{values:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_correction_in_part_on_another_specimen_is_shown_to_a_person()
 -> Result<(), Box<dyn Error>> {
     let Some(laboratory) = Laboratory::open().await? else {

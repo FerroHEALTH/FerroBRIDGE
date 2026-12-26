@@ -136,10 +136,7 @@ async fn a_final_result_on_another_specimen_replaces_no_preliminary_one()
         })
         .await?;
     assert_eq!(
-        vec![
-            potassium("1", 4.5, "Final"),
-            potassium("1", 5.4, "Preliminary"),
-        ],
+        vec![potassium("1", 4.5, "Final"), potassium("1", 5.4, "Partial"),],
         laboratory.sorted().await?
     );
     Ok(())
