@@ -55,11 +55,12 @@ pub struct Said {
 
 impl Said {
     /// Returns this vaccination with what `resource`, the `Immunization` the
-    /// maps made of it, says of whether it was given.
+    /// maps made of it, says of whether it was given and who saw it.
     #[must_use]
     pub fn told_by(mut self, resource: &Value) -> Self {
         let status = resource.get("status").and_then(Value::as_str);
         self.dose.given = status != Some("not-done");
+        self.dose.told = matches!(resource.get("primarySource"), Some(Value::Bool(false)));
         self
     }
 }
@@ -71,19 +72,29 @@ pub enum Known {
     New,
     /// It holds one that may be this one, and nothing says whether it is.
     Unsure,
+    /// It holds one of the same vaccine and day, and one of the two is told from
+    /// history.
+    Told,
     /// It holds this one.
     Held,
 }
 
-/// Why a vaccination is refused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum Refusal {
-    /// The record holds another content under its order number.
-    #[error("the order number names a vaccination with other content")]
+/// What tells that a vaccination is one the record holds with other content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sign {
+    /// Its order number.
     Number,
-    /// The record holds the same vaccine, lot and time with other content.
-    #[error("the same vaccine, lot and time are stored with other content")]
+    /// Its vaccine, lot and time.
     Dose,
+}
+
+/// A vaccination the record holds with other content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Changed {
+    /// What tells it is the same one.
+    pub why: Sign,
+    /// The logical id of the `Immunization` that stands.
+    pub immunization: String,
 }
 
 /// How two vaccinations of one vaccine compare without a number.
@@ -132,6 +143,7 @@ pub fn doses(message: &Message, sender: (&str, &str), store: &dyn Store) -> Vec<
                             Digest::of(Key::of::<Vaccinations>(store, issuer, number).digest())
                         }),
                         given: true,
+                        told: false,
                         vaccine: digest(store, VACCINE, [vaccine(segment)]),
                         day: digest(store, DAY, [day(segment)]),
                         time: time(segment).map(|time| digest(store, TIME, [time])),
@@ -201,8 +213,7 @@ fn content<'m>(
 
 /// Whether the order number of `one` names several vaccinations in `message`,
 /// the vaccinations of its message.
-#[must_use]
-pub fn shares_its_number(one: &Said, message: &[Said]) -> bool {
+fn shares_its_number(one: &Said, message: &[Said]) -> bool {
     message
         .iter()
         .any(|other| other.dose.number == one.dose.number && other.dose.content != one.dose.content)
@@ -218,10 +229,11 @@ fn of_one_day(one: &Dose, other: &Dose) -> bool {
     one.vaccine == other.vaccine && one.day == other.day
 }
 
-/// Returns how `one` and `other` compare by vaccine, lot and time.
+/// Returns how `one` and `other` compare by vaccine, lot and time. Two times of
+/// one day tell no more than a time that is missing: a sender can write another
+/// one, or the same one to the second.
 fn alike(one: &Dose, other: &Dose) -> Alike {
-    let two_times = one.time.is_some() && other.time.is_some() && one.time != other.time;
-    if !of_one_day(one, other) || of_two_lots(one, other) || two_times {
+    if !of_one_day(one, other) || of_two_lots(one, other) {
         Alike::Apart
     } else if one.lot.is_some() && one.lot == other.lot && one.time == other.time {
         Alike::Same
@@ -230,53 +242,80 @@ fn alike(one: &Dose, other: &Dose) -> Alike {
     }
 }
 
-/// Returns what `held`, the vaccinations of the patient, says of `said`, whose
-/// number is `shared` with another vaccination of its message or not.
+/// Returns what `held`, the vaccinations of the patient, says of `one` of the
+/// vaccinations of `message`.
 ///
 /// The order number (ORC-3) decides when both have one. Some senders give one
 /// number to several vaccinations, and all that were not given `9999`, as the
 /// guide of the CDC has it, so such a number names no single one. Without a
 /// number on both the vaccine, the lot and the time decide.
 ///
+/// Two kinds are never one: a vaccination that is given is not the one that was
+/// refused before, and one told from history is not the one that was seen given.
+///
 /// # Errors
 ///
-/// Returns [`Refusal`] for one the record holds with other content.
-pub fn judge(held: &[Dose], (said, shared): (&Dose, bool)) -> Result<Known, Refusal> {
-    let numbered: Vec<&Dose> = held
+/// Returns [`Changed`] for one the record holds with other content.
+pub fn judge(held: &[Dose], one: &Said, message: &[Said]) -> Result<Known, Changed> {
+    let said = &one.dose;
+    let numbered = |dose: &&Dose| said.number.is_some() && dose.number == said.number;
+    let unnumbered = |dose: &&Dose| said.number.is_none() || dose.number.is_none();
+    let is_it = |dose: &Dose| dose.content == said.content;
+    if held
         .iter()
-        .filter(|dose| said.number.is_some() && dose.number == said.number)
-        .collect();
-    if numbered.iter().any(|dose| dose.content == said.content) {
+        .any(|dose| (numbered(&dose) || unnumbered(&dose)) && is_it(dose))
+    {
         return Ok(Known::Held);
     }
-    if !numbered.is_empty() {
-        let same = |dose: &&Dose| of_one_day(dose, said) && !of_two_lots(dose, said);
-        if numbered.iter().any(same) {
-            return Err(Refusal::Number);
-        }
-        let given = numbered.iter().filter(|dose| dose.given).count();
-        return if shared || !said.given || given != 1 {
-            Ok(Known::New)
-        } else {
-            Err(Refusal::Number)
-        };
-    }
-    let unnumbered: Vec<&Dose> = held
+    let changed = |why, dose: &Dose| Changed {
+        why,
+        immunization: dose.immunization.clone(),
+    };
+    let new = if held
         .iter()
-        .filter(|dose| said.number.is_none() || dose.number.is_none())
-        .collect();
-    if unnumbered.iter().any(|dose| dose.content == said.content) {
-        return Ok(Known::Held);
-    }
-    let found: Vec<Alike> = unnumbered.iter().map(|dose| alike(dose, said)).collect();
-    if found.contains(&Alike::Same) {
-        return Err(Refusal::Dose);
-    }
-    Ok(if found.contains(&Alike::Unsure) {
-        Known::Unsure
+        .any(|dose| dose.told != said.told && of_one_day(dose, said))
+    {
+        Known::Told
     } else {
         Known::New
-    })
+    };
+    let comparable: Vec<&Dose> = held
+        .iter()
+        .filter(|dose| dose.told == said.told && (dose.given || !said.given))
+        .collect();
+    let of_number: Vec<&Dose> = comparable.iter().copied().filter(numbered).collect();
+    if !of_number.is_empty() {
+        // One the message says again as it stands is no other lot of this one.
+        let stands = |dose: &Dose| {
+            message
+                .iter()
+                .any(|other| other.dose.number == dose.number && other.dose.content == dose.content)
+        };
+        let same = of_number
+            .iter()
+            .find(|dose| of_one_day(dose, said) && (!of_two_lots(dose, said) || !stands(dose)));
+        if let Some(dose) = same {
+            return Err(changed(Sign::Number, dose));
+        }
+        let given: Vec<&&Dose> = of_number.iter().filter(|dose| dose.given).collect();
+        return match given.as_slice() {
+            [dose] if said.given && !shares_its_number(one, message) => {
+                Err(changed(Sign::Number, dose))
+            }
+            _ => Ok(new),
+        };
+    }
+    let others: Vec<&Dose> = comparable.into_iter().filter(unnumbered).collect();
+    if let Some(dose) = others.iter().find(|dose| alike(dose, said) == Alike::Same) {
+        return Err(changed(Sign::Dose, dose));
+    }
+    Ok(
+        if others.iter().any(|dose| alike(dose, said) == Alike::Unsure) {
+            Known::Unsure
+        } else {
+            new
+        },
+    )
 }
 
 #[cfg(test)]
@@ -287,7 +326,8 @@ mod tests {
     use ferrobridge_hl7v2::parse::lex::lex;
     use fhir_types::codec::Value;
 
-    use super::{Known, Refusal, Said, doses, judge, shares_its_number};
+    use super::{Known, Said, Sign, doses, judge, shares_its_number};
+    use crate::identity::placed::Digest;
     use crate::identity::store::MemoryStore;
     use crate::identity::vaccination::Dose;
 
@@ -305,10 +345,33 @@ mod tests {
 
     /// The one vaccination of vaccine `vaccine` at `time` from `lot`, numbered
     /// `number` when it is not empty.
-    fn dose(number: &str, vaccine: &str, time: &str, lot: &str) -> Dose {
+    fn one(number: &str, vaccine: &str, time: &str, lot: &str) -> Said {
         let rxa = format!("RXA|0|1|{time}||{vaccine}^^CVX|0.5|||||||||{lot}|||||CP|A");
         let order = format!("ORC|RE||{number}");
-        said(&[&order, &rxa]).remove(0).dose
+        said(&[&order, &rxa]).remove(0)
+    }
+
+    /// What the record holds after the vaccinations `said`.
+    fn held(said: &[&Said]) -> Vec<Dose> {
+        said.iter().map(|one| one.dose.clone()).collect()
+    }
+
+    /// What the vaccinations `held` say of `one` in `message`, and by what sign.
+    fn judged(held: &[Dose], one: &Said, message: &[&Said]) -> Result<Known, Sign> {
+        let message: Vec<Said> = message.iter().map(|one| (*one).clone()).collect();
+        judge(held, one, &message).map_err(|changed| changed.why)
+    }
+
+    /// `one` with a resource that says `member` is `value`.
+    fn with(one: Said, member: &str, value: Value) -> Said {
+        one.told_by(&Value::Object(BTreeMap::from([(member.to_owned(), value)])))
+    }
+
+    /// `one` as it is told from history.
+    fn from_history(one: Said) -> Said {
+        let mut told = with(one, "primarySource", Value::Bool(false));
+        told.dose.content = Digest::of(b"told from history");
+        told
     }
 
     /// The time of every case that names one.
@@ -318,10 +381,10 @@ mod tests {
     fn the_same_vaccination_is_held_with_and_without_a_number() {
         for number in ["V-1", ""] {
             for lot in ["LOT-1", ""] {
-                let one = dose(number, "141", AT, lot);
+                let same = one(number, "141", AT, lot);
                 assert_eq!(
                     Ok(Known::Held),
-                    judge(std::slice::from_ref(&one), (&one, false)),
+                    judged(&held(&[&same]), &same, &[&same]),
                     "{number}/{lot}"
                 );
             }
@@ -330,68 +393,125 @@ mod tests {
 
     #[test]
     fn the_same_number_with_other_content_is_refused() {
-        let held = [dose("V-1", "141", AT, "LOT-1")];
+        let held = held(&[&one("V-1", "141", AT, "LOT-1")]);
         for other in [
-            dose("V-1", "141", AT, "LOT-2"),
-            dose("V-1", "141", AT, ""),
-            dose("V-1", "133", AT, "LOT-1"),
-            dose("V-1", "141", "20261205080000+0100", "LOT-1"),
+            one("V-1", "141", AT, "LOT-2"),
+            one("V-1", "141", AT, ""),
+            one("V-1", "133", AT, "LOT-1"),
+            one("V-1", "141", "20261205080000+0100", "LOT-1"),
         ] {
-            assert_eq!(Err(Refusal::Number), judge(&held, (&other, false)));
+            assert_eq!(Err(Sign::Number), judged(&held, &other, &[&other]));
         }
     }
 
     #[test]
     fn a_number_of_several_vaccinations_names_no_single_one() {
-        let held = [dose("V-1", "141", AT, "LOT-1")];
-        let other = dose("V-1", "133", AT, "LOT-9");
-        assert_eq!(Ok(Known::New), judge(&held, (&other, true)));
-        let changed = dose("V-1", "141", AT, "");
-        assert_eq!(Err(Refusal::Number), judge(&held, (&changed, true)));
+        let first = one("V-1", "141", AT, "LOT-1");
+        let held = held(&[&first]);
+        let other = one("V-1", "133", AT, "LOT-9");
+        assert_eq!(Ok(Known::New), judged(&held, &other, &[&first, &other]));
+        let changed = one("V-1", "141", AT, "");
+        assert_eq!(
+            Err(Sign::Number),
+            judged(&held, &changed, &[&changed, &other])
+        );
+    }
+
+    #[test]
+    fn a_corrected_lot_under_a_shared_number_is_no_new_vaccination() {
+        let (first, second) = (
+            one("V-1", "141", AT, "LOT-1"),
+            one("V-1", "133", AT, "LOT-2"),
+        );
+        let held = held(&[&first, &second]);
+        let changed = one("V-1", "141", AT, "LOT-9");
+        assert_eq!(
+            Err(Sign::Number),
+            judged(&held, &changed, &[&changed, &second])
+        );
+        assert_eq!(
+            Ok(Known::New),
+            judged(&held, &changed, &[&first, &second, &changed]),
+            "the first one stands beside it in the message"
+        );
+    }
+
+    /// One of `vaccine` that was not given, under the number `number`.
+    fn refused(number: &str, vaccine: &str) -> Said {
+        let order = format!("ORC|RE||{number}");
+        let rxa = format!("RXA|0|1|{AT}||{vaccine}^^CVX|999||||||||||||00^No^NIP002||RE|A");
+        let one = said(&[&order, &rxa]).remove(0);
+        with(one, "status", Value::String(String::from("not-done")))
     }
 
     #[test]
     fn two_vaccinations_that_were_not_given_share_a_number() {
-        let refused = |vaccine: &str| {
-            let rxa = format!("RXA|0|1|{AT}||{vaccine}^^CVX|999||||||||||||00^No^NIP002||RE|A");
-            let one = said(&["ORC|RE||9999", &rxa]).remove(0);
-            let status = Value::String(String::from("not-done"));
-            let resource = Value::Object(BTreeMap::from([(String::from("status"), status)]));
-            one.told_by(&resource).dose
-        };
-        let held = [refused("141")];
-        assert!(!refused("141").given);
-        assert_eq!(Ok(Known::Held), judge(&held, (&refused("141"), false)));
-        assert_eq!(Ok(Known::New), judge(&held, (&refused("133"), false)));
+        let held = held(&[&refused("9999", "141")]);
+        assert!(!held[0].given);
+        for (vaccine, expected) in [("141", Known::Held), ("133", Known::New)] {
+            let next = refused("9999", vaccine);
+            assert_eq!(Ok(expected), judged(&held, &next, &[&next]));
+        }
+    }
+
+    #[test]
+    fn one_that_is_given_after_a_refusal_is_never_lost() {
+        let given = one("V-1", "141", "20261204150000+0100", "LOT-1");
+        let refusal = refused("V-1", "141");
+        assert_eq!(
+            Ok(Known::New),
+            judged(&held(&[&refusal]), &given, &[&given])
+        );
+        assert_eq!(
+            Err(Sign::Number),
+            judged(&held(&[&given]), &refusal, &[&refusal]),
+            "that a given one was not given is a correction"
+        );
+    }
+
+    #[test]
+    fn one_told_from_history_stands_beside_the_one_seen_given() {
+        for (told, seen) in [("V-1", "V-1"), ("P-1", "V-1"), ("", "V-1"), ("", "")] {
+            let told = from_history(one(told, "141", "20261204", ""));
+            let seen = one(seen, "141", AT, "LOT-1");
+            assert_eq!(Ok(Known::Told), judged(&held(&[&told]), &seen, &[&seen]));
+            assert_eq!(Ok(Known::Told), judged(&held(&[&seen]), &told, &[&told]));
+            let later = one("V-1", "141", "20261205", "");
+            assert_eq!(Ok(Known::New), judged(&held(&[&told]), &later, &[&later]));
+        }
     }
 
     #[test]
     fn without_a_number_the_vaccine_the_lot_and_the_time_tell() {
-        let held = [dose("", "141", AT, "LOT-1")];
+        let held = held(&[&one("", "141", AT, "LOT-1")]);
         for (other, expected) in [
-            (dose("", "141", AT, "LOT-2"), Known::New),
-            (dose("", "133", AT, "LOT-1"), Known::New),
-            (dose("", "141", "20261204090000+0100", "LOT-1"), Known::New),
-            (dose("", "141", AT, ""), Known::Unsure),
-            (dose("", "141", "20261204", "LOT-1"), Known::Unsure),
+            (one("", "141", AT, "LOT-2"), Known::New),
+            (one("", "133", AT, "LOT-1"), Known::New),
+            (one("", "141", "20261205080000+0100", "LOT-1"), Known::New),
+            (
+                one("", "141", "20261204080500+0100", "LOT-1"),
+                Known::Unsure,
+            ),
+            (one("", "141", "202612040800+0100", "LOT-1"), Known::Unsure),
+            (one("", "141", AT, ""), Known::Unsure),
+            (one("", "141", "20261204", "LOT-1"), Known::Unsure),
         ] {
-            assert_eq!(Ok(expected), judge(&held, (&other, false)), "{other:?}");
+            assert_eq!(Ok(expected), judged(&held, &other, &[&other]), "{other:?}");
         }
-        let mut changed = held[0].clone();
-        changed.content = dose("", "133", AT, "").content;
-        assert_eq!(Err(Refusal::Dose), judge(&held, (&changed, false)));
+        let mut changed = one("", "141", AT, "LOT-1");
+        changed.dose.content = Digest::of(b"other content");
+        assert_eq!(Err(Sign::Dose), judged(&held, &changed, &[&changed]));
     }
 
     #[test]
     fn one_without_a_number_is_held_against_one_that_has_one() {
-        let held = [dose("V-1", "141", AT, "LOT-1")];
-        assert_eq!(
-            Ok(Known::Held),
-            judge(&held, (&dose("", "141", AT, "LOT-1"), false))
-        );
+        let held = held(&[&one("V-1", "141", AT, "LOT-1")]);
+        let unnumbered = one("", "141", AT, "LOT-1");
+        assert_eq!(Ok(Known::Held), judged(&held, &unnumbered, &[&unnumbered]));
+        let numbered = one("V-2", "141", AT, "LOT-1");
         assert_eq!(
             Ok(Known::New),
-            judge(&held, (&dose("V-2", "141", AT, "LOT-1"), false)),
+            judged(&held, &numbered, &[&numbered]),
             "two numbers are two vaccinations"
         );
     }

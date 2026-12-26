@@ -6,6 +6,8 @@
 //!
 //! No specification governs a failures queue: our own design.
 
+use std::collections::BTreeSet;
+
 use ferrobridge_operator_api::failures::{
     Counts, Entry, EntryKind, Failure, FailureSummary, Lane, Outcome, OutcomeKind, Page, Place,
     State,
@@ -391,6 +393,45 @@ impl Queue {
     pub async fn record(&self, failed: &super::Failed<'_>) -> Result<(), sqlx::Error> {
         let mut connection = self.pool.acquire().await?;
         super::failed(&mut connection, failed).await
+    }
+
+    /// Returns which of `record_keys` of `lane` the queue lists as resolved or
+    /// dismissed.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when the read fails.
+    pub async fn closed(
+        &self,
+        lane: Lane,
+        record_keys: &[String],
+    ) -> Result<BTreeSet<String>, sqlx::Error> {
+        let closed: Vec<String> = sqlx::query_scalar(
+            "SELECT record_key FROM failure WHERE lane = $1 AND record_key = ANY($2) \
+             AND state IN ('resolved', 'dismissed')",
+        )
+        .bind(lane_name(lane))
+        .bind(record_keys)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(closed.into_iter().collect())
+    }
+
+    /// Resolves the open failures of `lane` among `record_keys` on a connection of
+    /// its own, naming `how`.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when no connection is free or the write fails.
+    pub async fn resolve(
+        &self,
+        lane: Lane,
+        record_keys: &[String],
+        how: &str,
+    ) -> Result<(), sqlx::Error> {
+        if record_keys.is_empty() {
+            return Ok(());
+        }
+        let mut connection = self.pool.acquire().await?;
+        super::resolved(&mut connection, lane, record_keys, how).await
     }
 
     /// Begins a transaction on the queue's store.

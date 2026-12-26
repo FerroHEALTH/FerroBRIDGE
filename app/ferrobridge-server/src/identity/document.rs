@@ -11,9 +11,50 @@
 //! The record holds no number, no patient and no content. No specification
 //! governs how a receiver finds a document again: our own design.
 
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::identity::placed::{Digest, Record};
+
+/// How far a document is, as HL7 table 0271 names it, from dictated to signed.
+///
+/// The table orders nothing. That a document moves along it is our own design.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Completion {
+    /// `DI`: dictated.
+    Dictated,
+    /// `DO`: documented.
+    Documented,
+    /// `IP`: in progress.
+    InProgress,
+    /// `IN`: incomplete.
+    Incomplete,
+    /// `PA`: pre-authenticated.
+    PreAuthenticated,
+    /// `AU`: authenticated.
+    Authenticated,
+    /// `LA`: legally authenticated.
+    LegallyAuthenticated,
+}
+
+impl Completion {
+    /// Returns the status `code` names, `None` for a code the table does not
+    /// have.
+    #[must_use]
+    pub fn of(code: &str) -> Option<Self> {
+        Some(match code {
+            "DI" => Self::Dictated,
+            "DO" => Self::Documented,
+            "IP" => Self::InProgress,
+            "IN" => Self::Incomplete,
+            "PA" => Self::PreAuthenticated,
+            "AU" => Self::Authenticated,
+            "LA" => Self::LegallyAuthenticated,
+            _ => return None,
+        })
+    }
+}
 
 /// One document a number names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,8 +62,14 @@ use crate::identity::placed::{Digest, Record};
 pub struct Document {
     /// The logical id of the `DocumentReference` it is stored as.
     pub reference: String,
-    /// All the message said of it.
+    /// All the message that last set it said of it.
     pub content: Digest,
+    /// Its completion status (TXA-17), `None` without one of the table.
+    pub completion: Option<Completion>,
+    /// When the message that last set it was made (MSH-7).
+    pub at: Option<Timestamp>,
+    /// What was said of its earlier versions.
+    pub before: Vec<Digest>,
 }
 
 /// What the bridge stored under one document number.

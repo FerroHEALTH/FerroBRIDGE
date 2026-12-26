@@ -161,8 +161,13 @@ impl Face {
         let known = known::settle(
             &self.facade,
             &ingest,
-            (message, &ready.bundle),
-            (sender_of(routed), run),
+            known::About {
+                message,
+                bundle: &ready.bundle,
+                zones: &zones,
+                sender: sender_of(routed),
+            },
+            run,
         )
         .await;
         let changes = match &settled {
@@ -186,7 +191,7 @@ impl Face {
                 judged.map_err(Settled::Refused)?;
             }
         }
-        let known = known.map_err(|unsettled| match unsettled {
+        let mut known = known.map_err(|unsettled| match unsettled {
             known::Unsettled::Refused(refusal) => Settled::Known(refusal),
             known::Unsettled::Upstream(refused) => Settled::Refused(refused),
             known::Unsettled::State(error) => {
@@ -194,6 +199,8 @@ impl Face {
                 Settled::Unstored
             }
         })?;
+        let unmapped = routed.mllp().unmapped_entries.into();
+        Box::pin(self.look(&mut known, made, (ready, unmapped, run))).await?;
         if repeated && changes {
             return Ok((correction::stored::Settling::default(), known));
         }
@@ -210,7 +217,6 @@ impl Face {
             let applied = settling
                 .apply_to(made().uncounted())
                 .with_references(&references);
-            let unmapped = routed.mllp().unmapped_entries.into();
             settling
                 .compare(&applied, (&ready.bundle, unmapped, &ready.provenance))
                 .await

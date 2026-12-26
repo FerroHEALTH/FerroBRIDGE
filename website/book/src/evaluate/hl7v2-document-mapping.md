@@ -36,7 +36,8 @@ the document as it was sent before, so bring it up to date by hand
 ([#3087](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3087)). Check the queue
 every day when a sender sends replacements or cancellations.
 
-The same document in a new message is stored once, and another document under a known
+The same document in a new message is stored once. A letter that is sent again as `T02` once
+it is signed becomes a new version of the same composition. Another document under a known
 number (TXA-12) is refused
 ([a document that comes again](../operate/hl7v2-face.md#a-document-or-a-vaccination-that-comes-again)).
 
