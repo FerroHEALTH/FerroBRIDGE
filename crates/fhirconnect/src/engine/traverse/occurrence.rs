@@ -12,8 +12,6 @@
 //! `$tofhir` operation answers for that occurrence. No specification governs
 //! how an occurrence is named: our own design.
 
-use std::borrow::Cow;
-
 use fhir_types::codec::Value;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::RmPosition;
@@ -233,9 +231,7 @@ pub fn to_fhir_at<T: Table + ?Sized>(
         context,
         &instance,
     )?;
-    if matches!(stated, Cow::Owned(_)) {
-        times::unknown(&mut outcome);
-    }
+    times::unknown(&mut outcome, composition);
     Ok(outcome)
 }
 

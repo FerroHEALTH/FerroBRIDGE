@@ -5,7 +5,9 @@
   the composition or the time of the event beside it. The FHIR answer, the patient summary,
   the OMOP load and the description of a document (MHD) leave such a time out, in a record of an
   earlier release too where its filled start shows it. An element FHIR or the patient summary
-  requires says `unknown` in its place. A history whose origin a mapping states keeps that origin. A
+  requires says `unknown` in its place. A laboratory result says so too, since its profile requires
+  the time. A stay sent on its own with an end and no start is refused, because the record would hold a
+  stay that starts after it ended. A history whose origin a mapping states keeps that origin. A
   prescription, a procedure and a result whose profile requires the date are refused without it, and
   the refusal names the element. A search by date still compares the time the record holds, so it
   finds such a record by the moment of receipt.

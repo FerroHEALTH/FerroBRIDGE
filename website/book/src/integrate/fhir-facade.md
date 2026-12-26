@@ -442,7 +442,8 @@ The sender is told of each one as `information`. An answer leaves a filled time 
 the patient summary, the description of a document and the OMOP load. Where FHIR
 or the International Patient Summary requires the element, it is there with the data-absent-reason
 `unknown` and no date: `Composition.date`, `Immunization.occurrence[x]`,
-`MedicationAdministration.effective[x]` and `Procedure.performed[x]`.
+`MedicationAdministration.effective[x]`, `Procedure.performed[x]`, and `Observation.effective[x]` of
+a laboratory result.
 A time somebody corrects in the record afterwards is no longer equal to that value,
 so it is answered. A new version that states the date names nothing as filled.
 
@@ -452,8 +453,21 @@ result, a body weight, a pregnancy status and an administration. An extension on
 says why the date is missing is accepted. The answer says `unknown` for every such reason, `masked`
 included (#3357).
 
-A search by date compares the time the record holds. It finds a record with a filled time by the
-moment of receipt, and the resource in the answer has no date.
+Three more are refused:
+
+- a stay (`Encounter`) sent on its own with `period.end` and no `period.start`. The record would hold
+  a stay that starts when FerroBRIDGE received it, after it ended;
+- a time stated in a type the mapping does not read, such as an `effectivePeriod` where it reads a
+  `dateTime`. Somebody stated that time, so none is filled in for it;
+- an HL7 v2 laboratory report without a time, because a later message finds its results by it.
+
+A discharge report whose stay has an end and no start is stored, since a refusal would lose the
+letter. The stay in the CDR then starts at the moment of receipt, after its own end. The answer
+leaves that start out. An application that reads the CDR directly has to check the `feeder_audit`
+before it computes the length of a stay.
+
+A search by date compares the time the record holds, and so does `_sort` by date. Both use the
+moment of receipt for a record with a filled time, and the resource in the answer has no date.
 
 #### A record of release 0.0.43 or earlier
 

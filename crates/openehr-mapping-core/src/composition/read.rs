@@ -64,17 +64,30 @@ impl WebTemplateIndex {
         values: &[NodeValue],
         now: &str,
     ) -> Result<CanonicalComposition, PathError> {
+        self.accept(self.draft_composition(values, now)?.value)
+    }
+
+    /// Builds the composition of `values` as [`Self::build_composition`] does
+    /// and leaves its validation to the caller, which has more to write into it.
+    pub(super) fn draft_composition(
+        &self,
+        values: &[NodeValue],
+        now: &str,
+    ) -> Result<CanonicalComposition, PathError> {
         let (carried, names) = self.split_names(values)?;
         let mut flat = serde_json::Map::new();
         for value in carried {
             flat.insert(self.flat_key(value)?.to_string(), value.value.clone());
         }
-        let mut built = self.build_from_flat(&flat, now)?;
-        if names.is_empty() {
-            return Ok(built);
+        let mut value = self.draft_from_flat(&flat, now)?;
+        if !names.is_empty() {
+            self.write_names(&mut value, names)?;
         }
-        self.write_names(&mut built.value, names)?;
-        self.accept(built.value)
+        Ok(CanonicalComposition::new(
+            value,
+            self.template_id(),
+            self.generation(),
+        ))
     }
 
     /// Splits `values` into the ones a FLAT document carries and the names
@@ -148,13 +161,23 @@ impl WebTemplateIndex {
         flat: &serde_json::Map<String, Value>,
         now: &str,
     ) -> Result<CanonicalComposition, PathError> {
+        self.accept(self.draft_from_flat(flat, now)?)
+    }
+
+    /// Builds the canonical JSON of a FLAT document, not yet validated against
+    /// the template.
+    fn draft_from_flat(
+        &self,
+        flat: &serde_json::Map<String, Value>,
+        now: &str,
+    ) -> Result<Value, PathError> {
         let document = openehr_sdt::flat::sim::flat::parse_flat(flat).map_err(|source| {
             PathError::CompositionBuild {
                 template_id: self.template_id().to_owned(),
                 source: Box::new(source),
             }
         })?;
-        let built = crate::release::build(
+        crate::release::build(
             |release| {
                 let options = BuildOptions::default().with_rm_version(release.spec_version());
                 build_composition_with(&document, self.web_template(), now, &options)
@@ -172,8 +195,7 @@ impl WebTemplateIndex {
                     .map(|(generation, error)| format!("{generation}: {error}"))
                     .collect(),
             },
-        )?;
-        self.accept(built)
+        )
     }
 
     /// Wraps canonical JSON a caller handed in, validated against this

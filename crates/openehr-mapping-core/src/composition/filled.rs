@@ -25,6 +25,8 @@ use serde_json::Value;
 use serde_json::json;
 
 use crate::composition::CanonicalComposition;
+use crate::composition::NodeValue;
+use crate::composition::unstated;
 use crate::index::WebTemplateIndex;
 use crate::template::PathError;
 
@@ -37,7 +39,7 @@ pub const DEFAULTED: &str = "defaulted";
 pub const START: &str = "/context/start_time";
 
 /// The attribute that holds the audit of a `LOCATABLE`.
-const AUDIT: &str = "feeder_audit";
+pub(super) const AUDIT: &str = "feeder_audit";
 
 /// One mandatory time a composition holds.
 #[derive(Debug)]
@@ -80,33 +82,6 @@ impl MandatoryTime {
             .pointer(&format!("{}/value", self.pointer()))
             .and_then(Value::as_str)
     }
-
-    /// Returns whether `composition` names the time as filled.
-    fn is_filled(&self, composition: &Value) -> bool {
-        let (node, name) = self.record();
-        composition
-            .pointer(&format!("{node}/{AUDIT}"))
-            .zip(self.value(composition))
-            .is_some_and(|(audit, value)| names_filled(audit, &name, value))
-    }
-}
-
-/// Returns the times of `composition` that nobody stated.
-///
-/// A build gives every time it fills one value, the reading of its clock. A
-/// record of FerroBRIDGE 0.0.43 or earlier names its filled start alone, so a
-/// time equal to that start was filled with it: a stated one is not equal to a
-/// clock reading to the fraction of a second.
-fn filled(composition: &Value) -> Vec<MandatoryTime> {
-    let mut times = times(composition);
-    let start = times
-        .iter()
-        .find(|time| time.path == START && time.is_filled(composition))
-        .and_then(|time| time.value(composition));
-    times.retain(|time| {
-        time.is_filled(composition) || (start.is_some() && time.value(composition) == start)
-    });
-    times
 }
 
 /// A composition as a reader may take a time from it: without the times that
@@ -129,19 +104,11 @@ impl<'a> Stated<'a> {
     /// Reads `composition`, canonical JSON, without its filled times.
     #[must_use]
     pub fn of(composition: &'a Value) -> Self {
-        let filled = filled(composition);
-        if filled.is_empty() {
+        if !unstated::holds_filled(composition) {
             return Self(Cow::Borrowed(composition));
         }
         let mut stated = composition.clone();
-        for time in filled {
-            if let Some(holder) = stated
-                .pointer_mut(&time.holder)
-                .and_then(Value::as_object_mut)
-            {
-                holder.remove(time.attribute);
-            }
-        }
+        unstated::leave_out(&mut stated);
         Self(Cow::Owned(stated))
     }
 
@@ -154,9 +121,14 @@ impl<'a> Stated<'a> {
     /// Returns the start of the composition, when somebody stated it.
     #[must_use]
     pub fn start(&self) -> Option<&str> {
-        self.0
-            .pointer("/context/start_time/value")
-            .and_then(Value::as_str)
+        unstated::start_of(&self.0)
+    }
+
+    /// Returns the start of `composition`, canonical JSON, when somebody
+    /// stated it: [`Self::start`] for a reader that needs nothing else of it.
+    #[must_use]
+    pub fn start_in(composition: &'a Value) -> Option<&'a str> {
+        unstated::start_of(composition).filter(|_| unstated::filled_start(composition).is_none())
     }
 }
 
@@ -171,13 +143,13 @@ pub fn names_filled(audit: &Value, name: &str, value: &str) -> bool {
     // before the time was recorded, and there the name alone says that the time was filled.
     is_named(audit, name)
         && audit
-            .pointer("/feeder_system_audit/time/value")
-            .and_then(Value::as_str)
+            .get("feeder_system_audit")
+            .and_then(|feeder| feeder.get("time")?.get("value")?.as_str())
             .is_none_or(|handled| handled == value)
 }
 
 /// Returns whether `audit` names `name` as a defaulted field.
-fn is_named(audit: &Value, name: &str) -> bool {
+pub(super) fn is_named(audit: &Value, name: &str) -> bool {
     audit
         .get("feeder_system_item_ids")
         .and_then(Value::as_array)
@@ -213,21 +185,34 @@ impl CanonicalComposition {
             })
             .collect()
     }
-
-    /// Returns this composition as [`Stated`], for a run that needs the
-    /// template beside it. One that holds no filled time is returned as it is.
-    #[must_use]
-    pub fn stated(&self) -> Cow<'_, Self> {
-        match Stated::of(&self.value).0 {
-            Cow::Borrowed(_) => Cow::Borrowed(self),
-            Cow::Owned(value) => {
-                Cow::Owned(Self::new(value, self.template_id.clone(), self.generation))
-            }
-        }
-    }
 }
 
 impl WebTemplateIndex {
+    /// Builds a canonical composition from `values` as
+    /// [`Self::build_composition`] does, with each time that `unstated` names in
+    /// what was built filled with `now` by `system_id` ([`Self::fill_times`]).
+    /// With no system to name, no time is filled.
+    ///
+    /// The times are filled before the composition is validated, so it is
+    /// validated once.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Self::build_composition`] and those of `unstated`.
+    pub fn build_filled(
+        &self,
+        values: &[NodeValue],
+        (now, system_id): (&str, Option<&str>),
+        unstated: impl FnOnce(&CanonicalComposition) -> Result<Vec<MandatoryTime>, PathError>,
+    ) -> Result<CanonicalComposition, PathError> {
+        let draft = self.draft_composition(values, now)?;
+        let unstated = unstated(&draft)?;
+        match system_id {
+            Some(system_id) => self.fill_times(draft, &unstated, (now, system_id)),
+            None => self.accept(draft.value),
+        }
+    }
+
     /// Returns `composition` with each of `unstated` filled with `handled`, the
     /// time `system_id` handled the content at, and named as filled, validated
     /// against this template.
@@ -446,16 +431,14 @@ fn visit(
     history: Option<&str>,
     found: &mut Vec<MandatoryTime>,
 ) {
-    let of = match attribute {
-        "context" if at.pointer == "/context" => Some("start_time"),
-        "data" | "state" if members.contains_key("origin") => Some("origin"),
-        "events" => Some("time"),
-        _ if members.get("_type").and_then(Value::as_str) == Some("ACTION") => Some("time"),
-        _ => None,
+    let of = if at.pointer == "/context" {
+        members.contains_key("start_time").then_some("start_time")
+    } else {
+        unstated::time_of(members, attribute)
     };
     let own = (of == Some("origin")).then(|| at.pointer.clone());
     let history = own.as_deref().or(history);
-    if let Some(attribute) = of.filter(|attribute| members.contains_key(*attribute)) {
+    if let Some(attribute) = of {
         found.push(MandatoryTime {
             path: format!("{}/{attribute}", at.path),
             holder: at.pointer.clone(),

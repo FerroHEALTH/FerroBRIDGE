@@ -11,6 +11,8 @@
 //! (<https://hl7.org/fhir/R4/http.html#vread>). Both answer `Last-Modified`
 //! from the commit time the CDR's revision history records for the version.
 
+use std::borrow::Cow;
+
 use fhir_types::codec::Value;
 use http::HeaderMap;
 use http::StatusCode;
@@ -578,12 +580,12 @@ pub(crate) fn program_of(facade: &Facade, binding: &CompositionBinding) -> Resul
 /// `404`, and so is an entry about somebody else than the patient or one the
 /// condition of its context does not admit (no specification governs the entry
 /// identity: our own design).
-pub(crate) fn entry_view(
+pub(crate) fn entry_view<'c>(
     program: &Loaded,
-    composition: &CanonicalComposition,
+    composition: &'c CanonicalComposition,
     binding: &CompositionBinding,
     id: &FhirResourceId,
-) -> Result<CanonicalComposition, Refusal> {
+) -> Result<Cow<'c, CanonicalComposition>, Refusal> {
     let entry = engine::entry::entry_named(
         program.program(),
         program.index(),
@@ -609,7 +611,7 @@ pub(crate) fn entry_view(
         let named = format!("{}/{}", binding.resource_type, id.as_str());
         return Err(not_admitted(&named).into());
     }
-    Ok(entry.isolate(composition))
+    Ok(entry.view(composition))
 }
 
 /// Reads the revision history of the composition container `container`.

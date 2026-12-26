@@ -94,7 +94,7 @@ pub(super) async fn entry_units(
     Ok(render::render_units(
         plan.program.program(),
         plan.program.index(),
-        &entry.isolate(composition),
+        &entry.view(composition),
         origin,
         plan.session,
     )

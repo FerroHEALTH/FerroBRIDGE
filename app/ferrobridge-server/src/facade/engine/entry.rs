@@ -21,6 +21,8 @@
     reason = "the FHIR facade reads and writes FHIR resources as JSON at its wire"
 )]
 
+use std::borrow::Cow;
+
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::engine::traverse::occurrence::occurrences;
 use fhirconnect::resolve::program::Program;
@@ -103,7 +105,7 @@ impl Entry {
     /// wherever it sits, so the program maps this entry alone.
     #[must_use]
     pub fn isolate(&self, composition: &CanonicalComposition) -> CanonicalComposition {
-        if self.pointer.is_empty() || self.others.is_empty() {
+        if self.is_alone() {
             return composition.clone();
         }
         let mut value = composition.value().clone();
@@ -114,6 +116,26 @@ impl Entry {
         }
         sweep(&mut value);
         CanonicalComposition::new(value, composition.template_id(), composition.generation())
+    }
+
+    /// Returns `composition` as a reader of this entry is shown it: the entry
+    /// alone ([`Self::isolate`]), without the times nobody stated
+    /// ([`CanonicalComposition::stated`]).
+    ///
+    /// It is copied once at most, and not at all when it holds this entry alone
+    /// and no such time.
+    #[must_use]
+    pub fn view<'c>(&self, composition: &'c CanonicalComposition) -> Cow<'c, CanonicalComposition> {
+        if self.is_alone() {
+            composition.stated()
+        } else {
+            Cow::Owned(self.isolate(composition).into_stated())
+        }
+    }
+
+    /// Whether the program maps no other entry of the composition.
+    const fn is_alone(&self) -> bool {
+        self.pointer.is_empty() || self.others.is_empty()
     }
 
     /// Returns the entry's item in `composition`.

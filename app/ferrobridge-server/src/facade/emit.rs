@@ -124,7 +124,7 @@ pub(crate) async fn resources_of(
             let (own, created) = render::render_document(
                 program,
                 loaded.index(),
-                &entry.isolate(&canonical),
+                &entry.view(&canonical),
                 render::Origin::new(facade, &id, version, &source, subject.as_ref()),
                 &session,
             )

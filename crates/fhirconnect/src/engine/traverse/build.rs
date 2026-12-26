@@ -14,6 +14,7 @@ use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyI
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::NodeValue;
 use openehr_mapping_core::composition::RmPosition;
+use openehr_mapping_core::composition::filled::MandatoryTime;
 use openehr_mapping_core::index::ResolvedNode;
 use openehr_mapping_core::index::paths::AqlPath;
 use openehr_mapping_core::party::PartyClass;
@@ -155,61 +156,38 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
         Ok(filled)
     }
 
-    /// Declares every mandatory time of `built` the run wrote no value for as a
-    /// default, fills it with the time of the run and names it in the
-    /// `FEEDER_AUDIT` of its node ([`openehr_mapping_core::index::WebTemplateIndex::fill_times`]).
+    /// Declares every mandatory time of `draft` the run wrote no value for as a
+    /// default and returns them, for the build to fill with the time of the run
+    /// ([`openehr_mapping_core::index::WebTemplateIndex::build_filled`]).
     /// `defaulted` holds the fields declared already.
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError::Build`] when a written time has no place in `built`
-    /// or the result does not validate.
+    /// Returns [`PathError`] when a written time has no place in `draft`.
     pub(super) fn declare_times(
         &mut self,
-        built: CanonicalComposition,
-        defaults: &Defaults,
-        mut defaulted: Vec<String>,
-    ) -> Result<CanonicalComposition, EngineError> {
-        let refuse = |source: PathError| EngineError::Build {
-            source: Box::new(source),
-        };
+        draft: &CanonicalComposition,
+        defaulted: &mut Vec<String>,
+    ) -> Result<Vec<MandatoryTime>, PathError> {
         let mut stated = BTreeSet::new();
         for written in &self.written {
-            let node = self
-                .index
-                .node_by_flat_id(&written.flat_id)
-                .map_err(refuse)?;
+            let node = self.index.node_by_flat_id(&written.flat_id)?;
             if times::is_mandatory(node) {
-                stated.extend(
-                    self.index
-                        .entry_pointer(&built, node, &written.positions)
-                        .map_err(refuse)?,
-                );
+                stated.extend(self.index.entry_pointer(draft, node, &written.positions)?);
             }
         }
         for (flat_id, positions, attribute) in &self.entry_times {
-            let entry = self.index.node_by_flat_id(flat_id).map_err(refuse)?;
-            let entry = self
-                .index
-                .entry_pointer(&built, entry, positions)
-                .map_err(refuse)?;
+            let entry = self.index.node_by_flat_id(flat_id)?;
+            let entry = self.index.entry_pointer(draft, entry, positions)?;
             stated.extend(entry.map(|entry| format!("{entry}/{attribute}")));
         }
-        let filled = built.unstated_times(&stated);
-        if filled.is_empty() {
-            return Ok(built);
-        }
+        let filled = draft.unstated_times(&stated);
         for time in &filled {
             if !defaulted.iter().any(|known| known == time.path()) {
-                self.defaulted(&mut defaulted, time.path());
+                self.defaulted(defaulted, time.path());
             }
         }
-        let Some(origin) = defaults.origin() else {
-            return Ok(built);
-        };
-        self.index
-            .fill_times(built, &filled, (&defaults.start_time, origin.system_id()))
-            .map_err(refuse)
+        Ok(filled)
     }
 
     /// Writes the default facility as the `_health_care_facility` family of the

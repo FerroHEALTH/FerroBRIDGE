@@ -218,7 +218,7 @@ pub fn to_fhir_with_warnings<T: Table + ?Sized>(
         .ok_or_else(|| OperationError::UnknownTemplate {
             template: String::from(template.as_str()),
         })?;
-    let composition = composition_of(request.composition(), index, settings.now())?;
+    let composition = composition_of(request.composition(), index, settings.now())?.into_stated();
     let program = select_by_template(programs.programs(), &template)
         .map_err(|source| OperationError::Select { source })?;
     let context = request.context().cloned().unwrap_or_default();

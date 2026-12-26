@@ -22,6 +22,7 @@ use super::entry_row;
 use super::get;
 use super::groups::diagnostic_report;
 use super::groups::group_encounter;
+use super::groups::group_laboratory_observation;
 use super::groups::group_procedure;
 use super::groups::group_service_request;
 use super::matches;
@@ -83,15 +84,25 @@ async fn an_order_without_its_date_reads_back_without_one() -> Result<(), Box<dy
 }
 
 #[tokio::test]
-async fn a_stay_without_a_start_reads_back_without_one() -> Result<(), Box<dyn Error>> {
+async fn a_stay_with_an_end_and_no_start_is_refused_by_name() -> Result<(), Box<dyn Error>> {
     let mut group = group_encounter();
     group.resource["period"]
         .as_object_mut()
         .ok_or("the period")?
         .remove("start");
-    let read = serve(&group).await?;
+    let told = told(&group).await?;
+    ensure(
+        told.iter().any(|issue| {
+            issue["severity"] == "error" && issue.to_string().contains("Encounter.period.start")
+        }),
+        || format!("the refusal names the element: {told:?}"),
+    )
+}
+
+#[tokio::test]
+async fn a_stay_without_a_period_reads_back_without_a_start() -> Result<(), Box<dyn Error>> {
+    let read = serve(&without(group_encounter(), "period")?).await?;
     assert!(read["period"].get("start").is_none(), "{read}");
-    assert!(read["period"].get("end").is_some(), "{read}");
     Ok(())
 }
 
@@ -138,6 +149,25 @@ async fn a_report_with_no_time_anywhere_names_its_times_as_filled() -> Result<()
     }
     let read = serve(&group).await?;
     assert!(!read.to_string().contains("effectiveDateTime"), "{read}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_result_without_a_time_says_that_it_is_unknown() -> Result<(), Box<dyn Error>> {
+    let mut group = group_laboratory_observation();
+    let sent = group.resource.as_object_mut().ok_or("an object")?;
+    sent.remove("effectiveDateTime");
+    for resource in sent["contained"].as_array_mut().ok_or("the contained")? {
+        if let Some(members) = resource.as_object_mut() {
+            members.remove("effectiveDateTime");
+        }
+    }
+    let read = serve(&group).await?;
+    assert!(read.get("effectiveDateTime").is_none(), "{read}");
+    assert_eq!(
+        "unknown", read["_effectiveDateTime"]["extension"][0]["valueCode"],
+        "{read}"
+    );
     Ok(())
 }
 

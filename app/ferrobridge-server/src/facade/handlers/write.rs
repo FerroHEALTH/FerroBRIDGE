@@ -134,7 +134,7 @@ pub(crate) async fn create(
         ingest::Delivery::Committed => StatusCode::CREATED,
         ingest::Delivery::Reconciled | ingest::Delivery::Replayed => StatusCode::OK,
     };
-    answer(cx.facade, program, &written, cx.headers, status).await
+    answer(cx.facade, program, written, cx.headers, status).await
 }
 
 /// `PUT [base]/{type}/{id}`.
@@ -290,7 +290,7 @@ async fn resend(
             &Provenance::EachResource,
         )
         .await?;
-    answer(facade, program, &written, headers, StatusCode::OK).await
+    answer(facade, program, written, headers, StatusCode::OK).await
 }
 
 /// Answers one committed write, honouring `Prefer`.
@@ -304,7 +304,7 @@ async fn resend(
 async fn answer(
     facade: &Facade,
     program: &Loaded,
-    written: &Written,
+    written: Written,
     headers: &HeaderMap,
     status: StatusCode,
 ) -> Result<axum::response::Response, Refusal> {
@@ -339,10 +339,11 @@ async fn answer(
         }
         media::Prefer::Representation => {
             let subject = render::subject_of(facade, &written.ehr_id).await?;
+            let composition = written.composition.into_stated();
             let rendered = render::render(
                 program.program(),
                 program.index(),
-                &written.composition,
+                &composition,
                 render::Origin::new(
                     facade,
                     &written.id,

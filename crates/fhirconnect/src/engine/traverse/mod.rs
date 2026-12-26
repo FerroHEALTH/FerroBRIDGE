@@ -50,7 +50,6 @@ pub mod translate;
 mod unread;
 pub mod walk;
 
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use fhir_types::codec::Object;
@@ -68,6 +67,7 @@ use crate::engine::context::CallContext;
 use crate::engine::family;
 use crate::engine::invariant;
 use crate::engine::lens::null_flavour::NullFlavour;
+use crate::engine::origin::Origin;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Outcome;
 use crate::engine::outcome::Warning;
@@ -311,12 +311,18 @@ pub fn to_openehr<T: Table + ?Sized>(
     }
     let (values, routed) = run.node_values()?;
     let built = index
-        .build_composition(&values, &defaults.start_time)
+        .build_filled(
+            &values,
+            (
+                &defaults.start_time,
+                defaults.origin().map(Origin::system_id),
+            ),
+            |draft| run.declare_times(draft, &mut defaulted),
+        )
         .map_err(|source| EngineError::Build {
             source: Box::new(source),
         })?;
     let built = run.amend_intervals(built)?;
-    let built = run.declare_times(built, defaults, defaulted)?;
     run.carried_whole(&built, &routed)?;
     let reached = run.reached(&built)?;
     let (arrived, displaced) = run.arrivals.held(
@@ -421,9 +427,7 @@ pub fn to_fhir<T: Table + ?Sized>(
     if left_out > 0 {
         outcome.warn(left_out_of(program, left_out));
     }
-    if matches!(stated, Cow::Owned(_)) {
-        times::unknown(&mut outcome);
-    }
+    times::unknown(&mut outcome, composition);
     Ok(outcome)
 }
 
@@ -529,9 +533,7 @@ pub fn to_fhir_each<T: Table + ?Sized>(
             &instance,
         ) {
             Ok(mut outcome) => {
-                if matches!(stated, Cow::Owned(_)) {
-                    times::unknown(&mut outcome);
-                }
+                times::unknown(&mut outcome, composition);
                 each.push(Each::Mapped {
                     occurrence,
                     path,

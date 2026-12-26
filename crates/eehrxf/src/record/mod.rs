@@ -150,14 +150,13 @@ impl fmt::Debug for Origin {
 
 impl Origin {
     /// Reads the origin of `composition`.
-    fn of(composition: &Stated<'_>) -> Self {
+    fn of(composition: &Value) -> Self {
         Self {
             name: composition
-                .value()
                 .pointer("/name/value")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
-            started: composition.start().map(str::to_owned),
+            started: Stated::start_in(composition).map(str::to_owned),
         }
     }
 
@@ -378,7 +377,7 @@ pub fn gather(compositions: &[Value]) -> Gathered {
         }
         if !entries.is_empty() {
             gathered.runs.push(Run {
-                origin: Origin::of(&Stated::of(composition)),
+                origin: Origin::of(composition),
                 composition: composition.clone(),
                 entries,
                 own: true,
@@ -450,7 +449,7 @@ fn elsewhere<'a>(
             .extend(sections.iter().map(|home| Exclusion {
                 slice: home.slice,
                 text: text.clone(),
-                origin: Origin::of(&Stated::of(composition)),
+                origin: Origin::of(composition),
                 whole: false,
             }));
     } else if is_refuted(entry) {
@@ -737,7 +736,7 @@ fn excluded(composition: &Value, entry: &Value, archetype: &str, gathered: &mut 
             gathered.exclusions.push(Exclusion {
                 slice: home.slice,
                 text: text.to_owned(),
-                origin: Origin::of(&Stated::of(composition)),
+                origin: Origin::of(composition),
                 whole: true,
             });
             continue;
@@ -798,7 +797,7 @@ fn housed(composition: &Value, home: &'static Home, entry: &Value) -> Run {
         }]),
     );
     Run {
-        origin: Origin::of(&Stated::of(composition)),
+        origin: Origin::of(composition),
         composition: Value::Object(whole),
         entries: archetype_of(entry)
             .map(|archetype| (home, archetype.to_owned()))

@@ -118,8 +118,7 @@ pub fn anchor(composition: &CanonicalComposition, zone: &TimeZone) -> Result<Anc
         });
     Ok(Anchor {
         // A start nobody stated ties the record to no visit.
-        moment: Stated::of(composition.value())
-            .start()
+        moment: Stated::start_in(composition.value())
             .and_then(|start| in_zone(start, zone))
             .and_then(|local| Wall::read(&local)),
         facility,

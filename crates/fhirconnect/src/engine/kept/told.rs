@@ -54,17 +54,37 @@ pub fn of(
 ///
 /// A place that holds one value, and a row that fills a value one way, say how
 /// the element was stored. What was lost by it is in `missing`, so such a
-/// warning is a loss only where its whole element is.
+/// warning is a loss only where its whole element is. `missing` holds nothing
+/// of a resource the run fetched, so what a place for one value of it dropped is
+/// always told.
 #[must_use]
 pub fn loses(
     warning: &Warning,
     document: &Value,
     (missing, arrived): (&[Missing], &[Arrival]),
 ) -> bool {
-    !matches!(
-        *warning.loss(),
-        Loss::LastOfMany { .. } | Loss::OneWayFallback { .. }
-    ) || lost(warning.location(), document, missing, arrived)
+    let location = warning.location();
+    match *warning.loss() {
+        Loss::LastOfMany { .. } => {
+            is_fetched(location, document) || lost(location, document, missing, arrived)
+        }
+        Loss::OneWayFallback { .. } => lost(location, document, missing, arrived),
+        _ => true,
+    }
+}
+
+/// Whether `location` names an element of a resource that is neither `document`
+/// nor contained in it.
+fn is_fetched(location: &Location, document: &Value) -> bool {
+    let Some(named) = location.resource() else {
+        return false;
+    };
+    !core::iter::once(document)
+        .chain(contained(document))
+        .any(|held| {
+            let member = |name: &str| held.get(name).and_then(Value::as_str);
+            named.split_once('/') == member("resourceType").zip(member("id"))
+        })
 }
 
 /// Whether `warning` is a row the direction skipped by its marker.
@@ -311,6 +331,32 @@ mod tests {
         let named = found(TWO, &[texts[0]]);
         assert!(!named.is_empty(), "the lost text is named by itself");
         assert!(!loses(&place, &sent, (&named, &[])));
+    }
+
+    /// A report whose specimen has two conditions, of which its place holds one.
+    #[test]
+    fn what_a_place_dropped_of_a_fetched_resource_is_told() {
+        let place = Warning::new(
+            Loss::LastOfMany {
+                path: String::from("descriptionOfSpecimen"),
+                dropped: 1,
+            },
+            Location::default()
+                .with_fhir("Specimen.condition")
+                .with_resource("Specimen/serum"),
+        );
+        let stored = [Arrival::of_own("Specimen.condition[1]")];
+        let fetched = r#"{"resourceType":"DiagnosticReport",
+            "specimen":[{"reference":"https://example.org/fhir/Specimen/serum"}]}"#;
+        assert!(loses(&place, &read(fetched), (&[], &stored)));
+        let carried = r##"{"resourceType":"DiagnosticReport",
+            "contained":[{"resourceType":"Specimen","id":"serum",
+                "condition":[{"text":"clotted"},{"text":"haemolysed"}]}],
+            "specimen":[{"reference":"#serum"}]}"##;
+        assert!(
+            !loses(&place, &read(carried), (&[], &stored)),
+            "the lost condition of a contained one is named by itself"
+        );
     }
 
     #[test]

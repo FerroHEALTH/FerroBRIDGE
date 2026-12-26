@@ -72,6 +72,11 @@ pub enum EngineError {
         /// The canonical URL of the profile.
         profile: String,
     },
+    /// A stay states its end and no start.
+    #[error(
+        "Encounter.period.start is missing and Encounter.period.end is not: the start would be filled with the time of receipt, and the record would hold a stay that starts after it ended"
+    )]
+    EndWithoutStart,
     /// The entry the run would map is about somebody else than the person of the
     /// record, so no resource of the patient may come of it.
     #[error(

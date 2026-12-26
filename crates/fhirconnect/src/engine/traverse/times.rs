@@ -15,6 +15,7 @@
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
+use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::index::ResolvedNode;
 
 use crate::engine::absent::DATA_ABSENT_REASON;
@@ -103,44 +104,96 @@ pub(super) fn own(
     Ok(())
 }
 
-/// Each resource whose time a reader requires, with the start of the name of its
-/// element and the member that holds an extension of it.
+/// A resource whose time a reader requires.
+struct Expected {
+    /// The resource type.
+    kind: &'static str,
+    /// The profile that requires the time, where the type alone does not.
+    profile: Option<&'static str>,
+    /// The start of the name of the element.
+    element: &'static str,
+    /// The member that holds an extension of the element.
+    member: &'static str,
+}
+
+impl Expected {
+    /// Returns whether `resource` is one of these.
+    fn is(&self, resource: &Object) -> bool {
+        let claims = |profile: &str| {
+            resource
+                .get("meta")
+                .and_then(|meta| meta.get("profile")?.as_array())
+                .is_some_and(|claimed| claimed.iter().any(|one| one.as_str() == Some(profile)))
+        };
+        resource.get("resourceType").and_then(Value::as_str) == Some(self.kind)
+            && self.profile.is_none_or(claims)
+    }
+}
+
+/// The profile of a laboratory result.
+const RESULT: &str =
+    "http://hl7.eu/fhir/laboratory/StructureDefinition/Observation-resultslab-eu-lab";
+
+/// Each resource whose time a reader requires.
 ///
 /// R4 has `Composition.date`, `Immunization.occurrence[x]` and
 /// `MedicationAdministration.effective[x]` 1..1, and the International Patient
-/// Summary 2.0.1 has `Procedure.performed[x]` 1..1 (`Procedure-uv-ips`).
-const EXPECTED: [(&str, &str, &str); 4] = [
-    ("Composition", "date", "_date"),
-    ("Immunization", "occurrence", "_occurrenceDateTime"),
-    (
-        "MedicationAdministration",
-        "effective",
-        "_effectiveDateTime",
-    ),
-    ("Procedure", "performed", "_performedDateTime"),
+/// Summary 2.0.1 has `Procedure.performed[x]` 1..1 (`Procedure-uv-ips`). HL7
+/// Europe Laboratory Report 2.1.0 has `Observation.effective[x]` 1..1 of a
+/// result ([`RESULT`]), and R4 itself 0..1.
+const EXPECTED: [Expected; 5] = [
+    Expected {
+        kind: "Composition",
+        profile: None,
+        element: "date",
+        member: "_date",
+    },
+    Expected {
+        kind: "Immunization",
+        profile: None,
+        element: "occurrence",
+        member: "_occurrenceDateTime",
+    },
+    Expected {
+        kind: "MedicationAdministration",
+        profile: None,
+        element: "effective",
+        member: "_effectiveDateTime",
+    },
+    Expected {
+        kind: "Observation",
+        profile: Some(RESULT),
+        element: "effective",
+        member: "_effectiveDateTime",
+    },
+    Expected {
+        kind: "Procedure",
+        profile: None,
+        element: "performed",
+        member: "_performedDateTime",
+    },
 ];
 
-/// Says in each resource of `outcome`, the answer for a composition that names a
-/// time as filled, that its time is not known where it lacks one of
-/// [`EXPECTED`].
+/// Says in each resource of `outcome`, the answer for `composition`, that its
+/// time is not known where it lacks one of [`EXPECTED`] and the composition
+/// leaves out a time nobody stated.
 ///
 /// "unknown" is "The value is expected to exist but is not known"
 /// (<https://hl7.org/fhir/R4/valueset-data-absent-reason.html>).
-pub(super) fn unknown(outcome: &mut Outcome<Value>) {
+pub(super) fn unknown(outcome: &mut Outcome<Value>, composition: &CanonicalComposition) {
     for resource in outcome.resources_mut() {
         let Value::Object(resource) = resource else {
             continue;
         };
-        let kind = resource.get("resourceType").and_then(Value::as_str);
-        let Some((_, element, member)) = EXPECTED
-            .iter()
-            .find(|(expected, _, _)| kind == Some(*expected))
-        else {
+        let Some(expected) = EXPECTED.iter().find(|expected| expected.is(resource)) else {
             continue;
         };
-        let holds = |name: &str| name.trim_start_matches('_').starts_with(element);
+        let holds = |name: &str| name.trim_start_matches('_').starts_with(expected.element);
         if resource.keys().any(|name| holds(name)) {
             continue;
+        }
+        if !composition.leaves_a_time_out() {
+            return;
         }
         let text = |value: &str| Value::String(String::from(value));
         let mut extension = Object::new();
@@ -151,7 +204,7 @@ pub(super) fn unknown(outcome: &mut Outcome<Value>) {
             String::from("extension"),
             Value::Array(vec![Value::Object(extension)]),
         );
-        resource.insert(String::from(*member), Value::Object(absent));
+        resource.insert(String::from(expected.member), Value::Object(absent));
     }
 }
 
@@ -170,10 +223,7 @@ const REQUIRED: [(&str, &str); 6] = [
         "http://hl7.eu/fhir/hdr/StructureDefinition/medicationAdministration-eu-hdr",
         "MedicationAdministration.effective[x]",
     ),
-    (
-        "http://hl7.eu/fhir/laboratory/StructureDefinition/Observation-resultslab-eu-lab",
-        "Observation.effective[x]",
-    ),
+    (RESULT, "Observation.effective[x]"),
     (
         "http://hl7.org/fhir/uv/ips/StructureDefinition/Observation-pregnancy-status-uv-ips",
         "Observation.effective[x]",
@@ -184,19 +234,34 @@ const REQUIRED: [(&str, &str); 6] = [
     ),
 ];
 
+/// The profile of a stay that is sent as a resource of its own.
+///
+/// A stay a discharge report holds is mapped as part of that report, which is
+/// stored without the start, since a refusal would lose the letter.
+const STAY: &str = "http://hl7.eu/fhir/hdr/StructureDefinition/encounter-eu-hdr";
+
 /// Checks that `document` states the time the `profile` it is mapped as
-/// requires.
+/// requires, and that a stay with an end has a start.
 ///
 /// The element is there when it has a value or an extension, so a sender that
 /// says why it has no time (R4 data-absent-reason) meets the profile.
 ///
 /// # Errors
 ///
-/// Returns [`EngineError::NoTime`] naming the element that is missing.
+/// Returns [`EngineError::NoTime`] naming the element that is missing, and
+/// [`EngineError::EndWithoutStart`] for a stay ([`STAY`]) whose start would be
+/// filled with a time after its end.
 pub(super) fn required(profile: &str, document: &Value) -> Result<(), EngineError> {
     let Value::Object(members) = document else {
         return Ok(());
     };
+    if profile == STAY
+        && members
+            .get("period")
+            .is_some_and(|period| period.get("end").is_some() && period.get("start").is_none())
+    {
+        return Err(EngineError::EndWithoutStart);
+    }
     for (_, element) in REQUIRED.iter().filter(|(url, _)| *url == profile) {
         let Some((kind, name)) = element.split_once('.') else {
             continue;
@@ -241,15 +306,17 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let (Some(fhir), Some(openehr)) = (mapping.fhir(), mapping.openehr()) else {
             return;
         };
+        if !is_mandatory(openehr.node()) {
+            return;
+        }
         let Some(Move::Member(element)) = fhir.resolved().moves().first() else {
             return;
         };
         let document = self.document_for(fhir);
-        if is_mandatory(openehr.node())
-            && element
-                .rivals()
-                .iter()
-                .any(|rival| document.get(rival).is_some())
+        if element
+            .rivals()
+            .iter()
+            .any(|rival| document.get(rival).is_some())
         {
             self.unread_times.push(openehr.node().flat_id().clone());
         }
