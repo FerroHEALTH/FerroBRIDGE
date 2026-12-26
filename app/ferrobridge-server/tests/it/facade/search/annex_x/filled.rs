@@ -10,6 +10,7 @@ use axum::body::Body;
 use http::Request;
 use http::StatusCode;
 use http::header;
+use openehr_mapping_core::composition::filled::Stated;
 
 use super::super::entry_update::EchoUpdate;
 use super::super::entry_update::updated;
@@ -306,5 +307,52 @@ async fn an_update_that_leaves_the_time_of_one_procedure_out_names_it_as_filled(
             assert_eq!(expected, filled(item), "{item}");
         }
     }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn an_update_that_states_the_filled_time_itself_makes_it_a_stated_one()
+-> Result<(), Box<dyn Error>> {
+    let time = "/content/0/items/0/time";
+    let harness = annex_x().await?;
+    let stood = composition_of(&harness, &procedure(PROCEDURES[0], false)?);
+    let filled = stood.pointer(time).ok_or("the time")?["value"].clone();
+    assert_eq!(filled, stood["context"]["start_time"]["value"]);
+    assert_eq!(None, Stated::of(&stood).value().pointer(time));
+    let group = procedure(PROCEDURES[0], true)?;
+    mount_rows(&harness.cdr, &[entry_row(&stood, group.archetype)?]).await;
+    mount_read(&harness.cdr, VERSION_ONE, &stood).await;
+    wiremock::Mock::given(wiremock::matchers::method("PUT"))
+        .and(wiremock::matchers::path(format!(
+            "/ehr/{EHR_ID}/composition/{CONTAINER}"
+        )))
+        .respond_with(EchoUpdate)
+        .mount(&harness.cdr)
+        .await;
+    let (status, body) = get(&harness, "Procedure?patient=Patient/p-1").await?;
+    ensure(status == StatusCode::OK, || format!("{status}: {body}"))?;
+    let found = matches(&body);
+    let id = found.first().ok_or("the procedure")?["resource"]["id"]
+        .as_str()
+        .ok_or("an id")?;
+    let mut sent = group.resource;
+    sent["meta"] = serde_json::json!({ "profile": [group.profile] });
+    sent["performedDateTime"] = filled.clone();
+    let request = Request::put(format!("/fhir/Procedure/{id}"))
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .header(header::IF_MATCH, "W/\"1\"")
+        .body(Body::from(named(sent, id).to_string()))?;
+    let (status, body) = call(harness.app(), request).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(filled, body["performedDateTime"], "{body}");
+    let stored = updated(&harness).await?;
+    let stated = Stated::of(&stored);
+    let held = stated.value().pointer(time).ok_or("a stated time")?;
+    assert_eq!(filled, held["value"], "{stored}");
+    assert_eq!(None, stated.start(), "nobody stated the start: {stored}");
     Ok(())
 }

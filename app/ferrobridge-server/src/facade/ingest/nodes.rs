@@ -237,8 +237,8 @@ pub(super) fn corrected(
             members.insert(String::from("feeder_audit"), audit.clone());
         }
     }
-    keep_filled_times(standing.value(), &mut merged);
-    // The composer has no node id, so `overlaid` left the standing one.
+    // Neither has a node id, so `overlaid` left the standing start and composer.
+    keep_filled_times(standing.value(), mapped.built.value(), &mut merged);
     keep_composer(standing.value(), mapped.built.value(), &mut merged);
     mapped.program.index().accept(merged).map_err(|error| {
         Refused::new(

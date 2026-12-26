@@ -10,7 +10,7 @@ use std::error::Error;
 use openehr_mapping_core::composition::filled::Stated;
 use serde_json::Value;
 
-use super::apart::POTASSIUM_ALONE;
+use super::apart::{END, POTASSIUM_ALONE, ending};
 use super::{
     Analyte, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte, analytes, segments,
 };
@@ -566,6 +566,63 @@ async fn a_final_result_that_tells_the_time_replaces_its_preliminary_one()
         .await?;
     laboratory.accepted(FINAL_AT_NINE).await?;
     assert_eq!(vec![point("09", 9.8, "Final")], laboratory.curve().await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_time_stated_as_the_one_that_was_filled_in_is_stated() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    // OBX-19, the analysis, at the time OBX-14 of the final result states.
+    let analysed = ending("|||||20260925100000+0200");
+    let open = Oru {
+        status: "P",
+        results: &[(POTASSIUM, "5.4", "P")],
+        collected: "",
+        ..PANEL
+    };
+    laboratory
+        .accepted_edited(open, &[(END, &analysed)])
+        .await?;
+    let held = async || -> Result<Value, Box<dyn Error>> {
+        let rows = laboratory
+            .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
+            .await?;
+        assert_eq!(1, rows.len(), "one report");
+        Ok(rows[0][0].clone())
+    };
+    let times = [
+        "/content/0/data/events/0/time/value",
+        "/content/0/data/origin/value",
+        "/context/start_time/value",
+    ];
+    let measured: jiff::Timestamp = "2026-09-25T10:00:00+02:00".parse()?;
+    let preliminary = held().await?;
+    for time in times {
+        let filled = preliminary.pointer(time).and_then(Value::as_str);
+        assert_eq!(measured, filled.ok_or("a time")?.parse()?, "{time}");
+        let stated = Stated::of(&preliminary);
+        assert_eq!(None, stated.value().pointer(time), "nobody stated {time}");
+    }
+    laboratory
+        .accepted(Oru {
+            control: "ORU-2",
+            minute: 20,
+            status: "F",
+            results: &[(POTASSIUM, "5.4", "F")],
+            measured: &["10"],
+            ..open
+        })
+        .await?;
+    let report = held().await?;
+    let stated = Stated::of(&report);
+    for time in times.into_iter().take(2) {
+        let left = stated.value().pointer(time).and_then(Value::as_str);
+        let left = left.ok_or_else(|| format!("{time} is stated: {report}"))?;
+        assert_eq!(measured, left.parse()?, "{time}");
+    }
+    assert_eq!(None, stated.start(), "nobody stated the start: {report}");
     Ok(())
 }
 

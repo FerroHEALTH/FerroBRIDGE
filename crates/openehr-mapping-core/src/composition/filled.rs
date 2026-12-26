@@ -249,20 +249,26 @@ fn fill(value: &mut Value, unstated: &[MandatoryTime], filled: &str, handling: H
     record_composer(value, handling);
 }
 
-/// Names each time of `merged` as filled that holds the filled start of
-/// `standing`, the start itself among them. A start `merged` has from `standing`
-/// that somebody stated is named by nothing.
+/// Names the start of `merged` as filled when it is the filled one of
+/// `standing`.
+///
+/// A start `merged` has from `standing` that somebody stated is named
+/// by nothing, and neither is one that `said`, the content that changed it,
+/// states.
 ///
 /// A later version that keeps what stands and takes the audit of a new message
-/// would lose who filled the start, and with it the times a record of
-/// FerroBRIDGE 0.0.43 or earlier filled with the same value and does not name.
-pub fn keep_filled_times(standing: &Value, merged: &mut Value) {
-    let Some((audit, filled)) = standing.get(AUDIT).zip(unstated::filled_start(standing)) else {
-        if unstated::start_of(merged) == unstated::start_of(standing)
-            && let Some(audit) = merged.get_mut(AUDIT)
-        {
-            forget(audit, START);
-        }
+/// would lose who filled the start. Every other time has that in its own node,
+/// which moves with it. A record of FerroBRIDGE 0.0.43 or earlier names its start
+/// alone, so there each time equal to that start is named too.
+pub fn keep_filled_times(standing: &Value, said: &Value, merged: &mut Value) {
+    let start = unstated::start_of(merged);
+    let stood = unstated::filled_start(standing);
+    let said = start.is_some() && Stated::start_in(said) == start;
+    let stated = said || stood.is_none() && start == unstated::start_of(standing);
+    if stated && let Some(audit) = merged.get_mut(AUDIT) {
+        forget(audit, START);
+    }
+    let Some((audit, filled)) = standing.get(AUDIT).zip(stood) else {
         return;
     };
     let system = |pointer: &str| audit.pointer(pointer).and_then(Value::as_str);
@@ -275,8 +281,10 @@ pub fn keep_filled_times(standing: &Value, merged: &mut Value) {
         system_id: system("/feeder_system_audit/system_id").unwrap_or(originating),
         at: system("/feeder_system_audit/time/value").unwrap_or(filled),
     };
+    let earlier = unstated::earlier_start(standing).is_some();
     for time in times(merged) {
-        if time.value(merged) != Some(filled) {
+        let named = if time.path == START { !stated } else { earlier };
+        if !named || time.value(merged) != Some(filled) {
             continue;
         }
         let (node, name) = time.record();
@@ -620,11 +628,41 @@ mod tests {
         let standing = earlier();
         let mut merged = composition(HANDLED, &[], HANDLED).into_value();
         merged["context"]["start_time"] = date_time(STATED);
-        keep_filled_times(&standing, &mut merged);
+        let said = merged.clone();
+        keep_filled_times(&standing, &said, &mut merged);
         let stated = Stated::of(&merged);
         assert_eq!(Some(STATED), stated.start());
         assert!(stated.value().pointer("/content/0/time").is_none());
         assert!(stated.value().pointer("/content/2/data/origin").is_none());
+    }
+
+    #[test]
+    fn a_time_stated_equal_to_the_filled_start_that_stays_is_stated() {
+        let standing = composition(STATED, &EVERY, STATED).into_value();
+        let said = composition(STATED, &[START], STATED).into_value();
+        let mut merged = composition(STATED, &[], STATED).into_value();
+        keep_filled_times(&standing, &said, &mut merged);
+        let stated = Stated::of(&merged);
+        assert_eq!(None, stated.start(), "nobody stated the start");
+        for time in super::times(&composition(STATED, &[], STATED).into_value()) {
+            let left = time.value(stated.value());
+            let expected = (time.path != START).then_some(STATED);
+            assert_eq!(expected, left, "{}", time.path);
+        }
+    }
+
+    #[test]
+    fn a_start_stated_as_the_filled_one_is_stated() {
+        let said = composition(STATED, &[], STATED).into_value();
+        for standing in [composition(STATED, &EVERY, STATED).into_value(), earlier()] {
+            let mut merged = said.clone();
+            merged["feeder_audit"] = standing["feeder_audit"].clone();
+            keep_filled_times(&standing, &said, &mut merged);
+            let stated = Stated::of(&merged);
+            for part in ["context", "content"] {
+                assert_eq!(said[part], stated.value()[part], "{merged}");
+            }
+        }
     }
 
     #[test]
@@ -636,8 +674,10 @@ mod tests {
     #[test]
     fn a_kept_start_stays_filled_under_the_audit_of_a_later_message() {
         let standing = composition(HANDLED, &[START], HANDLED).into_value();
-        let mut merged = composition(HANDLED, &[START], "2026-09-26T10:00:00Z").into_value();
-        keep_filled_times(&standing, &mut merged);
+        let later = "2026-09-26T10:00:00Z";
+        let said = composition(later, &[START], later).into_value();
+        let mut merged = composition(HANDLED, &[START], later).into_value();
+        keep_filled_times(&standing, &said, &mut merged);
         let held = CanonicalComposition::new(merged, "synthetic", Generation::Adl14);
         assert!(
             held.stated()
@@ -651,7 +691,8 @@ mod tests {
     fn a_stated_start_stays_stated_under_the_audit_of_a_later_message() {
         let standing = composition(STATED, &[], HANDLED).into_value();
         let mut merged = composition(STATED, &[START], HANDLED).into_value();
-        keep_filled_times(&standing, &mut merged);
+        let said = composition(HANDLED, &[START], HANDLED).into_value();
+        keep_filled_times(&standing, &said, &mut merged);
         assert!(
             !merged["feeder_audit"].to_string().contains(START),
             "nothing says that the start was filled: {merged}"

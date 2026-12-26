@@ -11,7 +11,7 @@ use std::error::Error;
 use openehr_mapping_core::composition::filled::Stated;
 use serde_json::{Value, json};
 
-use super::{CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, analyte};
+use super::{CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, analyte, segments};
 
 impl Laboratory {
     /// Stores the one report again as the application `other.system` would,
@@ -90,14 +90,15 @@ async fn replaced(observer: &str) -> Result<(), Box<dyn Error>> {
         })
         .await?;
     let (author, place) = laboratory.stored_by_another().await?;
-    laboratory
-        .accepted(Oru {
+    let (code, ack) = laboratory
+        .send(Oru {
             status: "F",
             results: &[(POTASSIUM, "5.3", "F")],
             observer,
             ..CORRECTED
         })
         .await?;
+    assert_eq!("AA", code, "{ack}");
     assert_eq!(
         (String::from("3"), vec![analyte(POTASSIUM, 5.3, "Final")]),
         laboratory.report().await?,
@@ -112,6 +113,14 @@ async fn replaced(observer: &str) -> Result<(), Box<dyn Error>> {
             Some("Invented Author"),
             report["composer"]["name"].as_str(),
             "the message states no author, so the stated one stays: {report}"
+        );
+        assert!(
+            segments(&ack, "ERR").iter().any(|error| {
+                error.contains("|W|")
+                    && error.contains("not stored from this one")
+                    && error.contains("composer")
+            }),
+            "the sender is told that who ordered it is not the author: {ack}"
         );
     } else {
         assert_eq!(

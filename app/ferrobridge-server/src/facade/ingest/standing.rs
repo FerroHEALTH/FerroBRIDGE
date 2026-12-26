@@ -18,6 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fhir_types::codec::Value as Fhir;
+use openehr_mapping_core::composition::filled::Stated;
 use serde_json::Value;
 
 use super::entries::{Resolve, Resolved};
@@ -66,7 +67,10 @@ pub(super) fn compared(
     said: &Value,
     instant: &str,
 ) -> Compared {
-    let changes = content(standing) != content(merged);
+    let stated = |held: &Value| content(Stated::of(held).value());
+    // NOTE: no specification governs this: our own design; a value that was filled in and is
+    // stated now is a change, also when it is the same one.
+    let changes = content(standing) != content(merged) || stated(standing) != stated(merged);
     let said = leaves(said);
     let beside = |held: &Value| -> BTreeSet<String> {
         let held = leaves(held);
@@ -364,6 +368,16 @@ mod tests {
         let found = compared((&stands, &more), &more, "now");
         assert!(found.changes);
         assert!(found.unkept.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_filled_value_that_is_stated_now_is_a_change_though_it_is_the_same() {
+        let said = composition("ORU-2", "WARD-1", &[element("at0005", "5.4")]);
+        let mut stands = said.clone();
+        stands["feeder_audit"]["feeder_system_item_ids"] =
+            json!([{"id": "/context/start_time", "type": "defaulted"}]);
+        assert!(compared((&stands, &said), &said, "now").changes);
+        assert!(!compared((&stands, &stands), &said, "now").changes);
     }
 
     #[test]

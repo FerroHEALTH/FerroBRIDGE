@@ -331,23 +331,21 @@ pub(super) fn whole(
 /// Of the values at `stays`, taken from `standing`, those are the ones
 /// `standing` says it of, and no other. The author and the start are the only
 /// ones an audit holds the value of too, so what it says of them comes from the
-/// composition each was taken from: `built` where it did not stay. An author
-/// `built` states is stated from then on, also when it is the filled one.
+/// composition each was taken from. One `built` states is stated from then on,
+/// also when it is the filled one.
 fn list_filled(
     value: &mut serde_json::Value,
     (standing, built): (&CanonicalComposition, &CanonicalComposition),
     stays: &BTreeSet<String>,
 ) {
     list_stayed(value, standing, stays);
-    let from = |path: &str| {
-        if stays.contains(path) {
-            standing
-        } else {
-            built
-        }
+    keep_filled_times(standing.value(), built.value(), value);
+    let author = if stays.contains(COMPOSER) {
+        standing
+    } else {
+        built
     };
-    keep_filled_times(from(START).value(), value);
-    keep_composer(from(COMPOSER).value(), built.value(), value);
+    keep_composer(author.value(), built.value(), value);
 }
 
 /// Lists in the audit of `value` the path of each value at `stays` that a run

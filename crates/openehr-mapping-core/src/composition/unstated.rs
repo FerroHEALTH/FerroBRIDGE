@@ -17,6 +17,7 @@ use super::CanonicalComposition;
 use super::audit::AUDIT;
 use super::audit::COMPOSER;
 use super::audit::composer_is_filled;
+use super::audit::holds_filled_value;
 use super::audit::is_named;
 use super::audit::names_filled;
 use super::filled::START;
@@ -121,6 +122,18 @@ pub(super) fn filled_start(root: &Value) -> Option<&str> {
     start_of(root).filter(|start| names_filled(audit, START, start))
 }
 
+/// Returns the filled start of the composition `root` when a release up to
+/// 0.0.43 filled it, so the audit holds no value beside the name.
+///
+/// Such a record names no other time it filled. Each was filled with the same
+/// reading of the clock, so a time equal to this start is one of them. In every
+/// other record the audit of a node alone says that its time was filled: a start
+/// can be filled with a time the sender gave, and a stated time can equal that.
+pub(super) fn earlier_start(root: &Value) -> Option<&str> {
+    let audit = root.get(AUDIT)?;
+    filled_start(root).filter(|_| !holds_filled_value(audit, START))
+}
+
 /// Returns whether `composition` holds a time nobody stated.
 pub(super) fn holds_filled(composition: &Value) -> bool {
     filled_start(composition).is_some()
@@ -133,12 +146,11 @@ pub(super) fn holds_filled(composition: &Value) -> bool {
 
 /// Takes every time and the composer nobody stated out of `composition`.
 ///
-/// A build gives every time it fills one value, the reading of its clock. A
-/// record of FerroBRIDGE 0.0.43 or earlier names its filled start alone, so a
-/// time equal to that start was filled with it: a stated one is not equal to a
-/// clock reading to the fraction of a second.
+/// In a record of an earlier release that is also each time equal to its filled
+/// start ([`earlier_start`]).
 pub(super) fn leave_out(composition: &mut Value) {
-    let start = filled_start(composition).map(String::from);
+    let filled = filled_start(composition).is_some();
+    let earlier = earlier_start(composition).map(String::from);
     let composer = composer_is_filled(composition);
     let Value::Object(root) = composition else {
         return;
@@ -146,28 +158,26 @@ pub(super) fn leave_out(composition: &mut Value) {
     if composer {
         root.remove("composer");
     }
-    if start.is_some()
-        && let Some(context) = root.get_mut("context").and_then(Value::as_object_mut)
-    {
+    if filled && let Some(context) = root.get_mut("context").and_then(Value::as_object_mut) {
         context.remove("start_time");
     }
-    leave_out_below(root, "", start.as_deref());
+    leave_out_below(root, "", earlier.as_deref());
 }
 
 /// Takes every filled time out of `members`, which is `attribute` of its
-/// parent, and out of what is below it.
-fn leave_out_below(members: &mut Map<String, Value>, attribute: &str, start: Option<&str>) {
+/// parent, and out of what is below it. `earlier` is the [`earlier_start`].
+fn leave_out_below(members: &mut Map<String, Value>, attribute: &str, earlier: Option<&str>) {
     if let Some(time) = time_of(members, attribute)
-        && is_filled(members, time, start)
+        && is_filled(members, time, earlier)
     {
         members.remove(time);
     }
     for (name, member) in members.iter_mut().filter(|(name, _)| *name != AUDIT) {
         match member {
-            Value::Object(member) => leave_out_below(member, name, start),
+            Value::Object(member) => leave_out_below(member, name, earlier),
             Value::Array(items) => {
                 for item in items.iter_mut().filter_map(Value::as_object_mut) {
-                    leave_out_below(item, name, start);
+                    leave_out_below(item, name, earlier);
                 }
             }
             _ => {}
@@ -176,14 +186,14 @@ fn leave_out_below(members: &mut Map<String, Value>, attribute: &str, start: Opt
 }
 
 /// Returns whether nobody stated `time` of `members`: its audit says so, or the
-/// time is the filled `start` of an earlier release.
-fn is_filled(members: &Map<String, Value>, time: &str, start: Option<&str>) -> bool {
+/// time is the filled start of an `earlier` release.
+fn is_filled(members: &Map<String, Value>, time: &str, earlier: Option<&str>) -> bool {
     let value = members
         .get(time)
         .and_then(|time| time.get("value"))
         .and_then(Value::as_str);
     value.is_some_and(|value| {
-        start == Some(value)
+        earlier == Some(value)
             || members.get(AUDIT).is_some_and(|audit| {
                 OWN.iter()
                     .any(|&(own, name)| own == time && names_filled(audit, name, value))

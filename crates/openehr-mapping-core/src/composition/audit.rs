@@ -156,6 +156,12 @@ fn filled<'a>(audit: &'a Value, name: &str) -> impl Iterator<Item = &'a Value> {
         .filter_map(|element| element.get("value"))
 }
 
+/// Returns whether `audit` holds what the value `name` was filled with. A record
+/// of FerroBRIDGE 0.0.43 or earlier names the value alone.
+pub(super) fn holds_filled_value(audit: &Value, name: &str) -> bool {
+    filled(audit, name).next().is_some()
+}
+
 /// Returns the name of the filled value `element` holds, `None` for an element
 /// that holds none.
 fn element_name(element: &Value) -> Option<&str> {
