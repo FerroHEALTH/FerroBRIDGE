@@ -43,9 +43,7 @@ fn allergy(members: serde_json::Value) -> serde_json::Value {
     let mut resource = json!({
         "resourceType": "AllergyIntolerance",
         "meta": { "profile": [format!("{BASE}/allergyIntolerance-eu-core")] },
-        "code": { "coding": [{
-            "system": "http://snomed.info/sct", "code": "764146007", "display": "Penicillin"
-        }]},
+        "code": finding("764146007", "Penicillin"),
         "patient": subject()
     });
     if let (Some(resource), serde_json::Value::Object(members)) =

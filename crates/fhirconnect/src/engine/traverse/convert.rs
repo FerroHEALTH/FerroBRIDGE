@@ -88,8 +88,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let inputs = inputs.as_ref();
         let bindings = self.bindings(mapping, parent, inputs)?;
         if !mapping.manual().is_empty() {
-            for entry in mapping.manual() {
-                for binding in &bindings {
+            // The instances run in the order they were sent, so of several onto one place the last
+            // is the one kept, whichever row admits it.
+            for binding in &bindings {
+                for entry in mapping.manual() {
                     self.manual(mapping, entry, binding)?;
                     self.arrivals.end();
                 }

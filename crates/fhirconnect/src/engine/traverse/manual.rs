@@ -120,9 +120,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
     /// Returns whether the input-side conditions admit a manual entry.
     ///
-    /// Either condition is evaluated at the instance the mapping bound, the rule a mapping's own condition follows
-    /// (`basics/Conditions.adoc`, "conditions are always applied on the input
-    /// data").
+    /// Either condition is evaluated at the instance the mapping bound, the
+    /// rule a mapping's own condition follows (`basics/Conditions.adoc`,
+    /// "conditions are always applied on the input data").
     fn manual_admits(
         &self,
         mapping: &Mapping,

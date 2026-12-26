@@ -51,8 +51,8 @@ context:
   start: "ferrobridge_condition_instance"
 "#;
 
-/// The synthetic model: a state each identifier's system names, and a name
-/// only the identifiers of the first system give.
+/// The synthetic model: the procedure's name, a state each identifier's
+/// system names, and a description only the identifiers of the first give.
 const MODEL: &str = r#"grammar: FHIRConnect/v1.0.0
 type: model
 metadata:
@@ -67,11 +67,17 @@ spec:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/Procedure
 
 mappings:
+  - name: "procedureName"
+    with:
+      fhir: "$resource.code"
+      openehr: "$archetype/description[at0001]/items[at0002]"
+      type: "CODEABLECONCEPT"
+
   - name: "named"
     unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.identifier.value"
-      openehr: "$archetype/description[at0001]/items[at0002]"
+      openehr: "$archetype/description[at0001]/items[at0049]"
     fhirCondition:
       targetRoot: "$resource.identifier"
       targetAttribute: "system"
@@ -136,6 +142,13 @@ fn composition(systems: [&str; 2]) -> Result<serde_json::Value, Box<dyn Error>> 
     let procedure = Value::from_serde_json(serde_json::json!({
         "resourceType": "Procedure",
         "status": "completed",
+        "code": {
+            "coding": [{
+                "system": "http://snomed.info/sct", "code": "SYN-PROC-1",
+                "display": "Synthetic procedure"
+            }],
+            "text": "Synthetic procedure"
+        },
         "identifier": systems.map(|system| serde_json::json!({
             "system": format!("http://example.org/{system}"),
             "value": format!("the {system} name")
