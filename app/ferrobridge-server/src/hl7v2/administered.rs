@@ -331,9 +331,7 @@ fn text(value: &str) -> Value {
 fn object<const N: usize>(members: [(&str, Value); N]) -> Value {
     Value::Object(BTreeMap::from(
         members.map(|(name, value)| (String::from(name), value)),
-    ))|(name, value)| (String::from(name), value))
-            .collect(),
-    )
+    ))
 }
 
 /// Gives each vaccination of `bundle` the one place it was given at, and
