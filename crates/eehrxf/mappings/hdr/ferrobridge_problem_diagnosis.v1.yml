@@ -112,6 +112,60 @@ mappings:
       operator: "one of"
       criteria: "at0000"
 
+  # NOTE: R4 Condition.verificationStatus binds condition-ver-status as required. A diagnosis that is
+  # not established goes into the status of CKM problem_qualifier.v2, so it never reads as one that is.
+  # `refuted`, `differential` and `entered-in-error` have no row: such a diagnosis is left out of the
+  # received report and named.
+  - name: "diagnosticStatus"
+    with:
+      fhir: "$resource.verificationStatus.coding"
+      openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]"
+    # Closed on the way out, where the rows of "certainty" decide: at0000 is the code of the entry
+    # and no certainty, so this never holds. A `unidirectional` marker would be told as a loss on
+    # every read.
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0073]/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0000"
+    manual:
+      - name: "preliminary"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0016"
+          - path: "value"
+            value: "Preliminary"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "code"
+          operator: "one of"
+          criteria: "unconfirmed"
+        fhir:
+          - path: "system"
+            value: "http://terminology.hl7.org/CodeSystem/condition-ver-status"
+          - path: "code"
+            value: "unconfirmed"
+      - name: "working"
+        openehr:
+          - path: "defining_code/terminology_id/value"
+            value: "local"
+          - path: "defining_code/code_string"
+            value: "at0017"
+          - path: "value"
+            value: "Working"
+        fhirCondition:
+          targetRoot: "$fhirRoot"
+          targetAttribute: "code"
+          operator: "one of"
+          criteria: "provisional"
+        fhir:
+          - path: "system"
+            value: "http://terminology.hl7.org/CodeSystem/condition-ver-status"
+          - path: "code"
+            value: "provisional"
+
   # What a reader is told of the status, by every part of the record that speaks of it. One rule
   # holds the rows, so a run into openEHR, which reads the rows below it, names one rule skipped.
   - name: "certainty"

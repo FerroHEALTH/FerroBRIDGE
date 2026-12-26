@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! A received document with a resource the composition would hold under the
-//! opposite meaning (feature `openehr`).
+//! A received document with a resource the composition would hold under
+//! another meaning (feature `openehr`).
 //!
 //! `$toopenehr` refuses such a resource
 //! ([`fhirconnect::engine::kept::turned`]). A document holds many resources,
@@ -68,7 +68,7 @@ impl LeftOut {
             INCOMPLETE,
             &format!(
                 "the resource is left out of the composition, which has no place for its {} and \
-                 would say the opposite without it; the composition's original content keeps it, \
+                 would say something else without it; the composition's original content keeps it, \
                  and {seen}",
                 self.elements
                     .iter()

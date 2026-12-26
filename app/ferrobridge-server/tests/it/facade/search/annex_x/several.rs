@@ -57,7 +57,9 @@ async fn a_course_that_is_reduced_keeps_every_step() -> Result<(), Box<dyn Error
     )?;
     let read = serve(&group).await?;
     assert_eq!(
-        serde_json::json!([{ "text": "40 mg once a day for 5 days\nthen 20 mg once a day" }]),
+        serde_json::json!([{
+            "text": "step 1: 40 mg once a day for 5 days\nstep 2: then 20 mg once a day"
+        }]),
         read["dosage"],
         "{read}"
     );

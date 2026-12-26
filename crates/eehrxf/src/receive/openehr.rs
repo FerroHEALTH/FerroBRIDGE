@@ -227,8 +227,8 @@ impl Mapping {
         self.compose(resources.bundle(), resources.original(), settings)
     }
 
-    /// Maps `bundle` into one composition, a resource it would hold under the
-    /// opposite meaning left out and named ([`Standing`]), `original` kept as its original
+    /// Maps `bundle` into one composition, a resource it would hold under
+    /// another meaning left out and named ([`Standing`]), `original` kept as its original
     /// content.
     fn compose(
         &self,
@@ -327,7 +327,7 @@ impl Mapping {
     }
 
     /// Runs `$toopenehr` over `bundle`, leaving out each resource the
-    /// composition would hold under the opposite meaning.
+    /// composition would hold under another meaning.
     fn run_standing(
         &self,
         bundle: &Bundle,

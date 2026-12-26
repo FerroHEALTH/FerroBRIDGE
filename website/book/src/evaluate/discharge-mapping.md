@@ -65,8 +65,12 @@ only when the composition holds an entry for it.
 The archetypes code a problem's severity locally (mild, moderate, severe),
 and R4 `Condition.severity` prefers SNOMED CT, so the local code is served
 and a received severity is not read. R4 `Condition.verificationStatus`
-requires `condition-ver-status`, and a received status is not
-read. A refuted diagnosis is not listed, since the section holds the problems "as
+requires `condition-ver-status`. A received `unconfirmed` or `provisional` is
+stored as the status Preliminary or Working of the diagnosis, and goes out as the
+same code. A received `confirmed` is named as not carried. A received diagnosis that is
+`refuted`, `differential` or `entered-in-error` is left out of the record and
+named in the comment: "Not in the list: Pulmonary embolism, differential". A
+refuted diagnosis is not listed, since the section holds the problems "as
 they were recognised at the end of hospitalisation, after all examinations". The
 narrative names its elements as left out. The profiles have no place for a problem's clinical description, a
 procedure's method or type, or a medication order's `ACTIVITY.timing`, a

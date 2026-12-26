@@ -30,7 +30,7 @@ fn the_steps_stand_in_the_order_of_their_sequence() -> Result<(), Box<dyn Error>
                 {"sequence": 2, "text": "then 20 mg a day"},
                 {"sequence": 1, "text": "40 mg a day for 5 days"}
             ]),
-            "40 mg a day for 5 days\nthen 20 mg a day",
+            "step 1: 40 mg a day for 5 days\nstep 2: then 20 mg a day",
         ),
         // No step names a number, so the order sent is all there is.
         (
@@ -54,8 +54,25 @@ fn the_steps_stand_in_the_order_of_their_sequence() -> Result<(), Box<dyn Error>
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn steps_whose_order_lines_cannot_say_are_named() -> Result<(), Box<dyn Error>> {
+fn several_numbered_steps_are_named() -> Result<(), Box<dyn Error>> {
+    let daily = |number: u32, value: u32| {
+        serde_json::json!({
+            "sequence": number,
+            "timing": {"repeat": {"frequency": 1, "period": 1, "periodUnit": "d"}},
+            "doseAndRate": [{"doseQuantity": {"value": value, "unit": "mg"}}]
+        })
+    };
     for (sent, expected) in [
+        // A course that is reduced, which lines alone would add up to 60 mg a day.
+        (
+            serde_json::json!([daily(1, 30), daily(2, 20), daily(3, 10)]),
+            "step 1: 30 mg; once a day\nstep 2: 20 mg; once a day\nstep 3: 10 mg; once a day",
+        ),
+        // A step that says nothing is one the sender counted.
+        (
+            serde_json::json!([{"sequence": 2}, {"sequence": 1, "text": "40 mg"}]),
+            "step 1: 40 mg\nstep 2: no directions stated",
+        ),
         // Insulin at each meal: R4 has steps of one number "treated as concurrent".
         (
             serde_json::json!([
@@ -64,7 +81,7 @@ fn steps_whose_order_lines_cannot_say_are_named() -> Result<(), Box<dyn Error>> 
                 {"sequence": 2, "text": "then 4 units"}
             ]),
             "step 1: 6 units before breakfast\n\
-             step 1, at the same time: 8 units before dinner\n\
+             step 1, also: 8 units before dinner\n\
              step 2: then 4 units",
         ),
         (
@@ -101,7 +118,7 @@ fn steps_by_different_routes_name_each_its_own() -> Result<(), Box<dyn Error>> {
     let alike = serde_json::json!([step(1, "1 g", "oral"), step(2, "500 mg", "oral")]);
     let ports = Library.to_openehr(STEPS, &element(alike))?;
     assert_eq!(
-        "1 g\n500 mg",
+        "step 1: 1 g\nstep 2: 500 mg",
         held(&ports, "", "DV_TEXT").ok_or("the text is written")?["value"]
     );
     assert_eq!(

@@ -170,3 +170,63 @@ async fn a_condition_lost_of_a_fetched_specimen_is_told() -> Result<(), Box<dyn 
     );
     Ok(())
 }
+
+/// The words of the record have no place for an extension of a dosage, so the
+/// sender is told which dosage held it.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn an_extension_of_a_dosage_is_told_by_its_place() -> Result<(), Box<dyn Error>> {
+    let extended = serde_json::json!({
+        "text": "One tablet twice a day",
+        "extension": [{ "url": "https://example.org/fhir/note", "valueString": "synthetic" }]
+    });
+    let plain = serde_json::json!({ "text": "Then one tablet a day" });
+    for (place, dosage) in [
+        (0, serde_json::json!([extended, plain])),
+        (1, serde_json::json!([plain, extended])),
+    ] {
+        let mut group = group_named("EHDSMedicationUse")?;
+        group.resource["dosage"] = dosage;
+        let named: Vec<String> = told(&group)
+            .await?
+            .iter()
+            .map(|issue| {
+                issue["expression"][0]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .collect();
+        let lost = format!("MedicationStatement.dosage[{place}].extension[0]");
+        assert!(
+            !named.is_empty() && named.iter().all(|path| path.starts_with(&lost)),
+            "{lost}: {named:?}"
+        );
+    }
+    Ok(())
+}
+
+/// CKM `problem_qualifier.v2` has no status for a diagnosis that is only
+/// considered, and without one the record would hold it as established.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_differential_diagnosis_is_refused() -> Result<(), Box<dyn Error>> {
+    let mut group = group_named("EHDSCondition")?;
+    group.resource["verificationStatus"] = serde_json::json!({ "coding": [{
+        "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+        "code": "differential"
+    }] });
+    let told = told(&group).await?;
+    assert!(
+        told.iter().any(|issue| issue["severity"] == "error"
+            && issue.to_string().contains("Condition.verificationStatus")),
+        "{told:#?}"
+    );
+    Ok(())
+}

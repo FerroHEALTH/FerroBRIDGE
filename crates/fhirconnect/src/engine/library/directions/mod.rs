@@ -279,14 +279,15 @@ pub fn to_fhir(ports: &Ports) -> Result<Option<Value>, MappingCodeError> {
     encode(DIRECTIONS, &dosage).map(Some)
 }
 
-/// Reads the place of the direction around the dosage as the sequence of a
-/// dosage that has none of its own, and says both in `beside` where both are
-/// stated.
+/// Reads the place of the direction around the dosage as its sequence, and says
+/// both in `beside` where the dosage has a place of its own.
 ///
 /// `openEHR-EHR-CLUSTER.therapeutic_direction.v1` numbers the directions
 /// ("(1) 1 tab daily for 3 days, (2) 1 tab twice daily for 4 days") and
 /// `openEHR-EHR-CLUSTER.dosage.v2` the dosages. R4 has one `Dosage.sequence`,
-/// and several dosages without one read as taken together.
+/// and dosages with one number, or without any, read as taken together. So the
+/// number of the direction stands over the one the dosage's own row wrote: 1, 2
+/// of each of two directions would add the first dose of both.
 fn sequence(
     ports: &Ports,
     beside: &mut Vec<String>,
@@ -301,7 +302,6 @@ fn sequence(
             words::value(Some(own.value())),
             direction.magnitude
         ));
-        return Ok(None);
     }
     let number = i32::try_from(direction.magnitude).map_err(|_too_large| {
         refused(

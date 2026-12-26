@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The medicines of a discharge report: what a received one says that turns
-//! the order around, and the directions both ways; and a diagnosis that was
-//! refuted.
+//! the order around, and the directions both ways; and a diagnosis that is not
+//! established.
 
 #![expect(
     clippy::disallowed_types,
@@ -18,10 +18,11 @@ use std::error::Error;
 
 use eehrxf::receive::ReceivedDocument;
 use eehrxf::receive::openehr::ReceivedComposition;
+use fhirconnect::engine::context::CallContext;
 use serde_json::Value;
 use serde_json::json;
 
-use super::{element, full_report, mapping, order, sent, settings};
+use super::{element, full_report, mapping, only, order, reference, sent, settings};
 
 /// The document of the full report with `change` made to its order, and the
 /// place of that order in the Bundle.
@@ -133,6 +134,96 @@ fn a_refuted_diagnosis_is_left_out_and_named() -> Result<(), Box<dyn Error>> {
     let comment = composition["context"]["other_context"].to_string();
     assert!(
         comment.contains("Not in the list: Synthetic asthma, refuted"),
+        "{comment}"
+    );
+    Ok(())
+}
+
+/// A diagnosis with the `verificationStatus` `code`.
+fn diagnosed(name: &str, code: &str) -> impl Fn(&mut Value) {
+    let name = json!({ "text": name });
+    let status = json!({"coding": [{
+        "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+        "code": code
+    }]});
+    move |condition| {
+        condition["code"] = name.clone();
+        condition["verificationStatus"] = status.clone();
+    }
+}
+
+#[test]
+fn a_diagnosis_that_is_not_established_keeps_its_status_both_ways() -> Result<(), Box<dyn Error>> {
+    for (code, node, words, identifier) in [
+        (
+            "unconfirmed",
+            "at0016",
+            "Preliminary",
+            "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d211",
+        ),
+        (
+            "provisional",
+            "at0017",
+            "Working",
+            "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d212",
+        ),
+    ] {
+        let (text, at) = changed_of(
+            "Condition",
+            identifier,
+            diagnosed("Synthetic embolism", code),
+        )?;
+        let received = received(&text)?;
+        let place = format!("Bundle.entry[{at}]");
+        assert!(!received.not_carried().contains(&place), "{code} is stored");
+        let mut composition: Value = serde_json::from_str(received.composition())?;
+        assert_eq!(
+            held(&composition["content"], "at0004").as_deref(),
+            Some(words),
+            "{code}"
+        );
+        let content = composition["content"].to_string();
+        assert!(
+            content.contains("Synthetic embolism") && content.contains(&format!("\"{node}\"")),
+            "{code}: {content}"
+        );
+        composition["uid"] = json!({
+            "_type": "OBJECT_VERSION_ID",
+            "value": "5b0c3f7e-0000-4000-8000-00000000d211::ferrobridge.example::1"
+        });
+        let run = mapping()?.to_fhir_with(
+            &composition.to_string(),
+            &settings(),
+            CallContext::new()
+                .with_patient(reference("Patient/synthetic-patient"))
+                .with_who(reference("Device/gateway")),
+        )?;
+        let condition = only(run.bundle(), "Condition")?;
+        assert_eq!(
+            condition["verificationStatus"]["coding"][0]["code"], code,
+            "{condition}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_diagnosis_that_is_only_considered_is_left_out_and_named() -> Result<(), Box<dyn Error>> {
+    let (text, at) = changed_of(
+        "Condition",
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d213",
+        diagnosed("Synthetic embolism", "differential"),
+    )?;
+    let received = received(&text)?;
+    let composition: Value = serde_json::from_str(received.composition())?;
+    let content = composition["content"].to_string();
+    assert!(!content.contains("Synthetic embolism"), "{content}");
+    assert!(content.contains("medication_order"), "{content}");
+    let place = format!("Bundle.entry[{at}]");
+    assert!(received.not_carried().contains(&place));
+    let comment = composition["context"]["other_context"].to_string();
+    assert!(
+        comment.contains("Not in the list: Synthetic embolism, differential"),
         "{comment}"
     );
     Ok(())

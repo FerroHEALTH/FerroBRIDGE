@@ -73,8 +73,9 @@ The order holds the route and the maximum dose for all its dosages:
 
 A record may number the dosages (`CLUSTER.dosage.v2` `at0164`) or the
 directions around them (`CLUSTER.therapeutic_direction.v1` `at0057`). Either goes
-out as `Dosage.sequence`. Where a dosage has both, `sequence` is its own number
-and the text names both.
+out as `Dosage.sequence`. Where a dosage has both, `sequence` is the number of
+its direction, so two directions one after the other never read as taken
+together, and the text names both numbers.
 
 Every `MedicationRequest` the mapping serves carries the status `unknown`.
 The order keeps its status in the CKM order summary cluster, which the

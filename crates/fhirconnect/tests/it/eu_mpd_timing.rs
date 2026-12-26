@@ -895,7 +895,7 @@ fn the_steps_of_a_course_numbered_by_direction_keep_their_order() -> Result<(), 
     )?;
     let read = way.read(both)?;
     let held = &read["dosageInstruction"][0];
-    assert_eq!(json!(1), held["sequence"], "{held}");
+    assert_eq!(json!(2), held["sequence"], "{held}");
     assert_eq!(
         "dosage 1 of direction 2 of the order", held["text"],
         "{held}"

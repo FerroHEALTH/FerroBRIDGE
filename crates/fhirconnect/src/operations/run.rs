@@ -335,7 +335,7 @@ fn refuse_duplicates(targets: &[String]) -> Result<(), OperationError> {
 /// Returns [`OperationError`] when the Bundle references more than one
 /// subject, when no single program answers it, when it carries no single
 /// resource of the mapped type, for any element the mapping cannot carry, and
-/// for a resource the composition would hold under the opposite meaning.
+/// for a resource the composition would hold under another meaning.
 pub fn to_openehr<T: Table + ?Sized>(
     programs: &ProgramSet,
     table: &T,

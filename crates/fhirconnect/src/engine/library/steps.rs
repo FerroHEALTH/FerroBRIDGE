@@ -11,8 +11,8 @@
 //! the sequence number is different, then the Dosages are intended to be
 //! sequential" (<https://hl7.org/fhir/R4/dosage-definitions.html>). The steps stand in that
 //! order, a line each; steps that name no number at all stand as they were sent.
-//! Where lines alone would not say the order (two steps with one number, or some
-//! with a number and some without), each line names its step. The order holds one
+//! Each line of several numbered steps names its step, since "30 mg; once a day"
+//! above "20 mg; once a day" reads as both a day. The order holds one
 //! route for all its steps, so steps by different routes name theirs in their
 //! line, and the record holds no route in structure. What a step says in structure
 //! stands after its text. No specification defines the function: our own design.
@@ -122,21 +122,13 @@ fn step(sent: &Value) -> Result<Step, MappingCodeError> {
 /// when the steps are `apart` in it.
 fn lines(steps: &mut [Step], apart: bool) -> Vec<String> {
     steps.sort_by_key(|step| (step.number.is_none(), step.number));
-    let several = steps.len() > 1;
-    let numbered = steps.iter().any(|step| step.number.is_some());
-    let unclear = steps
-        .iter()
-        .zip(steps.iter().skip(1))
-        .any(|(one, next)| next.number.is_none() || one.number == next.number);
-    let named = several && numbered && (unclear || apart);
+    let named = steps.len() > 1 && steps.iter().any(|step| step.number.is_some());
     let mut before = None;
     let mut said = Vec::with_capacity(steps.len());
     for step in steps.iter() {
         let place = match step.number {
             _ if !named => String::new(),
-            Some(number) if before == Some(number) => {
-                format!("step {number}, at the same time: ")
-            }
+            Some(number) if before == Some(number) => format!("step {number}, also: "),
             Some(number) => format!("step {number}: "),
             None => String::from("a step whose place is not stated: "),
         };

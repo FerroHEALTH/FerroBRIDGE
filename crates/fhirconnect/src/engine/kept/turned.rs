@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The resources of a Bundle that the composition would hold under the
-//! opposite meaning.
+//! The resources of a Bundle that the composition would hold under another
+//! meaning.
 //!
-//! "Do not give this", a cancelled prescription, a refuted diagnosis and a
-//! vaccination that was not done each name a medicine, a diagnosis or a
-//! vaccine, and a mapping with no place for the element that says so stores the
-//! positive. R4 lets no receiver ignore such an element, nor a modifier
+//! "Do not give this", a cancelled prescription, a refuted diagnosis, one that
+//! is only considered and a vaccination that was not done each name a medicine,
+//! a diagnosis or a vaccine, and a mapping with no place for the element that
+//! says so stores the positive. R4 lets no receiver ignore such an element, nor a modifier
 //! extension (`conformance-rules.html` §2.1.0.4, `isModifier`;
 //! `extensibility.html` §2.4.1.2). [`turned`] names each one, whether the run
 //! mapped the resource itself or reached it through a reference. No
@@ -40,6 +40,9 @@ const ASSUMED: [(&str, &[&str]); 5] = [
 
 /// The codes that turn a resource of another kind. Its other codes say less or
 /// more of the same, which the loss of the element names.
+///
+/// A diagnosis with no status reads as an established one, so each code of
+/// `condition-ver-status` but `confirmed` turns it.
 const NEGATED: [(&str, &[&str]); 5] = [
     (
         "AllergyIntolerance.verificationStatus",
@@ -47,7 +50,13 @@ const NEGATED: [(&str, &[&str]); 5] = [
     ),
     (
         "Condition.verificationStatus",
-        &["refuted", "entered-in-error"],
+        &[
+            "unconfirmed",
+            "provisional",
+            "differential",
+            "refuted",
+            "entered-in-error",
+        ],
     ),
     ("Immunization.status", &["not-done", "entered-in-error"]),
     (
@@ -87,8 +96,8 @@ impl Turned {
     }
 }
 
-/// Returns each element of a resource the composition would hold under the
-/// opposite meaning.
+/// Returns each element of a resource the composition would hold under
+/// another meaning.
 ///
 /// It asks of `document`, the resource the run mapped, of what that contains,
 /// and of each entry of the Bundle the run reached: `entry` answers it, with
@@ -336,10 +345,31 @@ mod tests {
                 "the record holds the element: {text}"
             );
         }
-        for code in ["confirmed", "provisional"] {
+        assert!(
+            turns_of(&verified("Condition", "confirmed"), &["Condition.code"]).is_empty(),
+            "a diagnosis with no status says as much"
+        );
+    }
+
+    #[test]
+    fn a_diagnosis_that_is_not_established_is_named() {
+        for code in ["unconfirmed", "provisional", "differential"] {
+            let text = format!(
+                r#"{{"resourceType":"Condition","code":{{"text":"invented"}},
+                    "verificationStatus":{{"coding":[{{"code":"{code}"}}]}}}}"#
+            );
+            assert_eq!(
+                turns_of(&text, &["Condition.code"]),
+                ["Condition.verificationStatus"],
+                "{code}"
+            );
             assert!(
-                turns_of(&verified("Condition", code), &["Condition.code"]).is_empty(),
-                "{code} denies nothing"
+                turns_of(
+                    &text,
+                    &["Condition.code", "Condition.verificationStatus.coding"]
+                )
+                .is_empty(),
+                "the record holds the element: {code}"
             );
         }
     }

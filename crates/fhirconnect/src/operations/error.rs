@@ -114,12 +114,12 @@ pub enum OperationError {
         /// The context mapping the program compiled from.
         context: String,
     },
-    /// The composition would hold a resource under the opposite meaning, such as
-    /// an order to give a medicine that is not to be given, or a diagnosis that
-    /// was refuted.
+    /// The composition would hold a resource under another meaning, such as an
+    /// order to give a medicine that is not to be given, or a diagnosis that was
+    /// refuted or is only considered.
     #[error(
-        "the composition has no place for {}, and without it would say the opposite of what \
-         was sent, so nothing is stored",
+        "the composition has no place for {}, and without it would say something else than \
+         what was sent, so nothing is stored",
         turned.iter().map(|one| format!("`{}`", one.path())).collect::<Vec<_>>().join(", ")
     )]
     Turned {
