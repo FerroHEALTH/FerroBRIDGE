@@ -421,6 +421,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 indices.push(index);
             }
         }
+        let steps = mapping
+            .fhir()
+            .map_or_else(|| parent.steps.clone(), |target| Some(fhir_axes(target)));
         match self.direction {
             Direction::FhirToOpenehr => {
                 let mut positions = Vec::with_capacity(indices.len());
@@ -437,9 +440,6 @@ impl<T: Table + ?Sized> Run<'_, T> {
                         },
                     )?);
                 }
-                let steps = mapping
-                    .fhir()
-                    .map_or_else(|| parent.steps.clone(), |target| Some(fhir_axes(target)));
                 Ok(Binding {
                     steps,
                     ..parent.of_openehr(mapping.openehr(), input.clone(), positions, level)
@@ -447,7 +447,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
             }
             Direction::OpenehrToFhir => {
                 let openehr = rm_positions(mapping.name(), input.indices())?;
-                Ok(parent.of_openehr(mapping.openehr(), Occurrence::new(indices), openehr, level))
+                Ok(Binding {
+                    steps,
+                    ..parent.of_openehr(mapping.openehr(), Occurrence::new(indices), openehr, level)
+                })
             }
         }
     }
@@ -485,6 +488,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
 /// Going into openEHR those are the repeating nodes the mapping's node shares
 /// with the parent's, followed by the `List` axes below the node the two
 /// share, and every one the parent bound when it has no openEHR side.
+/// Coming out of openEHR they are the repeating elements the mapping's FHIR path
+/// shares with the parent's, since `$resource` leaves the element the parent is
+/// at, and every one the parent bound when it has no FHIR side.
 fn parent_depth(parent: &Binding, mapping: &Mapping, direction: Direction) -> usize {
     match direction {
         Direction::FhirToOpenehr => mapping.openehr().map_or(parent.openehr.len(), |target| {
@@ -492,7 +498,11 @@ fn parent_depth(parent: &Binding, mapping: &Mapping, direction: Direction) -> us
                 .shared(target.occurrences())
                 .saturating_add(parent.shared_lists(target))
         }),
-        Direction::OpenehrToFhir => parent.fhir.indices().len(),
+        Direction::OpenehrToFhir => mapping
+            .fhir()
+            .map_or(parent.fhir.indices().len(), |target| {
+                parent.shared_fhir(&fhir_axes(target)).len()
+            }),
     }
 }
 

@@ -329,7 +329,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         shared: &mut BTreeMap<String, usize>,
     ) -> Occurrence {
         let axes = fhir_axes(target);
-        let mut indices: Vec<usize> = binding.fhir.indices().to_vec();
+        let mut indices: Vec<usize> = binding.shared_fhir(&axes).to_vec();
         for axis in axes.iter().skip(indices.len()) {
             let index = if let Some(&taken) = shared.get(axis) {
                 taken
