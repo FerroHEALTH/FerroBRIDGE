@@ -502,10 +502,10 @@ fn replace(node: &mut Value, old: &Value, new: &Value) -> bool {
     }
 }
 
-// The model the bridge reads a composition into holds a null as nothing, so the
-// node is found where the CDR wrote it and not where the bridge writes it anew.
+// Canonical JSON leaves an absent attribute out (ITS-JSON), so a composition with a null
+// is not one the bridge reads: the search fails and answers no result at all.
 #[tokio::test]
-async fn a_result_the_record_writes_with_a_null_is_the_one_that_matched()
+async fn a_composition_written_with_a_null_is_refused_and_no_result_is_answered()
 -> Result<(), Box<dyn Error>> {
     let harness = laboratory().await?;
     let (mut report, sodium) = whole_numbers()?;
@@ -515,11 +515,6 @@ async fn a_result_the_record_writes_with_a_null_is_the_one_that_matched()
     mount_rows(&harness.cdr, &[node_row(VERSION_ONE, &report, &written)]).await;
     let search = format!("Observation?patient={SUBJECT}&code=2951-2");
     let (status, body) = get(&harness, &search).await?;
-    assert_eq!(StatusCode::OK, status, "{body}");
-    let codes: Vec<&Value> = matches(&body)
-        .into_iter()
-        .map(|entry| &entry["resource"]["code"]["coding"][0]["code"])
-        .collect();
-    assert_eq!(json!(["2951-2"]), json!(codes), "{body}");
+    assert_eq!(StatusCode::BAD_GATEWAY, status, "{body}");
     Ok(())
 }
