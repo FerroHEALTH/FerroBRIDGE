@@ -10,7 +10,7 @@ use std::error::Error;
 use serde_json::json;
 
 use super::authors::{DANA, request, result};
-use super::reports::{compositions, filler, message, started, started_as};
+use super::reports::{answered, compositions, filler, message, started, started_as};
 use super::{CONTROL_ID, Lane, NORTHLAB_SUBJECT, face_settings, route, segments};
 
 /// The versions that place the ORC and the OBR of a report each in their own way.
@@ -165,4 +165,57 @@ async fn an_ordering_facility_of_a_later_order_is_held_to_the_routes_too()
     );
     assert_eq!(0, running.contributions().await, "nothing is stored");
     running.stop().await
+}
+
+/// A report stands under one laboratory, the first its results name.
+#[tokio::test]
+async fn another_laboratory_of_one_report_is_told_once_with_its_places()
+-> Result<(), Box<dyn Error>> {
+    let first = "Laboratory A^^^^^^^^^LAB-A";
+    let (second, third) = ("Laboratory B^^^^^^^^^LAB-B", "Laboratory C");
+    let at = |laboratory| measured(("1111-1", "30000"), "", laboratory);
+    let orders = [
+        request("FILLED-1", DANA),
+        at(first),
+        at(second),
+        at(""),
+        at(third),
+        at("The name of A today^^^^^^^^^LAB-A"),
+        at(second),
+        request("FILLED-2", DANA),
+        measured(("2222-2", "30000"), "", second),
+    ];
+    let orders: Vec<String> = (1_usize..)
+        .zip(orders)
+        .map(|(place, segment)| segment.replace("^LN||5.4", &format!("^LN|{place}|5.4")))
+        .collect();
+    let (ack, reports) = answered(&orders).await?;
+    let told: Vec<&str> = segments(&ack, "ERR")
+        .into_iter()
+        .filter(|error| error.contains("OBX-23"))
+        .collect();
+    assert!(
+        matches!(
+            told.as_slice(),
+            [one, other] if one.starts_with("ERR||OBX^2^23~OBX^6^23|207^")
+                && other.starts_with("ERR||OBX^4^23|207^")
+        ),
+        "one for each other laboratory, with its places: {ack}"
+    );
+    assert!(told.iter().all(|error| error.contains("|W|")), "{ack}");
+    assert!(!ack.contains("Laboratory"), "no name: {ack}");
+    let mut providers = Vec::new();
+    for report in &reports {
+        let provider = report.pointer("/feeder_audit/originating_system_audit/provider/name");
+        providers.push((filler(report), provider.and_then(|name| name.as_str())));
+    }
+    providers.sort_unstable();
+    assert_eq!(
+        vec![
+            (Some("FILLED-1"), Some("Laboratory A")),
+            (Some("FILLED-2"), Some("Laboratory B")),
+        ],
+        providers
+    );
+    Ok(())
 }

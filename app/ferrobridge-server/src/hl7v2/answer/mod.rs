@@ -225,6 +225,9 @@ pub(super) const UNTIMED: &str = "no time says when these results were measured 
 /// the report.
 pub(super) const ANOTHER_OBSERVER: &str = "this responsible observer (OBX-16) is another person than the one the report is stored under: this name is not stored";
 
+/// What the sender is told of a performing organisation that a report does not name.
+pub(super) const ANOTHER_LABORATORY: &str = "this performing organisation (OBX-23) is another one than the one the report is stored under, which is the first its results name: this one is not stored. Send the results of each in an order of its own (OBR)";
+
 /// What the sender is told of the time of an analysis that is none.
 pub(super) const UNREAD_ANALYSIS: &str = "the time of this analysis (OBX-19) is no date or time that exists: the result is stored without it";
 

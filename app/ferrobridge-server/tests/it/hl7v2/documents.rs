@@ -542,8 +542,8 @@ async fn a_letter_of_after_its_own_message_is_refused_at_its_field() -> Result<(
     for time in [
         "2027",
         "202610",
-        "20260926",
-        "202609251001+0200",
+        "20260927",
+        "202609251016+0200",
         "29991231",
     ] {
         let ack = running
@@ -561,13 +561,18 @@ async fn a_letter_of_after_its_own_message_is_refused_at_its_field() -> Result<(
         );
     }
     assert_eq!(0, running.contributions().await, "nothing is stored");
-    let ack = running
-        .send(letter.replace(written, "202609251000+0200").as_bytes())
-        .await?;
-    assert_eq!(
-        vec![String::from("MSA|AA|MSG-DOC-0001")],
-        segments(&ack, "MSA"),
-        "the minute of the message is not after it: {ack}"
-    );
-    running.stop().await
+    running.stop().await?;
+    for time in ["202609251000+0200", "202609251015+0200", "20260926"] {
+        let running = start(&[]).await?;
+        let ack = running
+            .send(letter.replace(written, time).as_bytes())
+            .await?;
+        assert_eq!(
+            vec![String::from("MSA|AA|MSG-DOC-0001")],
+            segments(&ack, "MSA"),
+            "{time} is as good as the time of the message: {ack}"
+        );
+        running.stop().await?;
+    }
+    Ok(())
 }

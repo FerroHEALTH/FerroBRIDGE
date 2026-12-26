@@ -10,15 +10,16 @@
 //! from the group its resource was written from, as it takes its author
 //! ([`crate::hl7v2::author`]), and never from another one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::parse::{Location, Parsed, Segment};
 use fhir_types::codec::Value;
+use fhirconnect::engine::origin::Party;
 
 use crate::config::hl7v2::Sender;
 use crate::facade::engine::Attribution;
 use crate::hl7v2::answer::Settled;
-use crate::hl7v2::author::{Authors, about, authors};
+use crate::hl7v2::author::{About, Authors, about, authors, is_mapped};
 use crate::hl7v2::origin;
 use crate::sources::document::{Mllp, Origin};
 
@@ -30,6 +31,9 @@ pub(super) struct Responsible {
     /// Each responsible observer who is not the author of a report, by the
     /// places that name them ([`Authors::others`]), none for a device.
     pub(super) others: Vec<Vec<Location>>,
+    /// Each performing organisation that is another than the one a report stands
+    /// under, by the places that name it in that report.
+    pub(super) laboratories: Vec<Vec<Location>>,
 }
 
 /// Returns who is responsible for what the entries of `bundle` become, which the
@@ -103,5 +107,54 @@ pub(super) fn responsible(
             (one.url.to_owned(), attribution)
         })
         .collect();
-    Ok(Responsible { by_entry, others })
+    Ok(Responsible {
+        by_entry,
+        others,
+        laboratories: other_laboratories(parsed, &entries),
+    })
+}
+
+/// Returns where the reports among `entries`, which are of `parsed`, name each
+/// performing organisation (OBX-23) but their first, in message order.
+fn other_laboratories(parsed: &Parsed, entries: &[About<'_>]) -> Vec<Vec<Location>> {
+    let segments = parsed.message().segments();
+    let mut told = BTreeSet::new();
+    let mut others = BTreeSet::new();
+    for one in entries.iter().filter(|one| is_mapped(one.resource)) {
+        let mut named: Vec<(Party, Vec<usize>)> = Vec::new();
+        for place in &one.results {
+            let result = segments.get(*place);
+            let Some(party) = result.and_then(|one| origin::performing_organisation(&[one])) else {
+                continue;
+            };
+            match named.iter_mut().find(|(known, _)| is_one(known, &party)) {
+                Some((_, places)) => places.push(*place),
+                None => named.push((party, vec![*place])),
+            }
+        }
+        for (_, mut places) in named.into_iter().skip(1) {
+            // A report and a result of it that a mapping takes too name one place.
+            places.retain(|place| told.insert(*place));
+            if !places.is_empty() {
+                others.insert(places);
+            }
+        }
+    }
+    let at = |place: &usize| parsed.location(*place).with_field(23);
+    others
+        .iter()
+        .map(|places| places.iter().map(at).collect())
+        .collect()
+}
+
+/// Whether two names are of one organisation: by their identifiers when both have
+/// one, whose issuer counts when both name it.
+fn is_one(one: &Party, other: &Party) -> bool {
+    match (one.identifiers.first(), other.identifiers.first()) {
+        (Some(one), Some(other)) => {
+            one.id == other.id
+                && (one.issuer == other.issuer || one.issuer.is_none() || other.issuer.is_none())
+        }
+        _ => one.name == other.name,
+    }
 }

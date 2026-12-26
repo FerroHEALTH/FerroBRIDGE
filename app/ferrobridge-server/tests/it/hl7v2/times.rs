@@ -63,15 +63,21 @@ async fn a_message_without_offsets_is_taken_once_its_source_names_a_zone()
     Ok(())
 }
 
+/// The clocks of a device and its sender may differ by 15 minutes, and a date alone may be that of
+/// the next day, since the message can name its own time in another zone.
 #[tokio::test]
 async fn a_result_from_after_its_own_message_is_refused() -> Result<(), Box<dyn Error>> {
     for (observed, code) in [
-        ("20260925143001", "AE"),
-        ("202609251431", "AE"),
-        ("20260926", "AE"),
+        ("20260925144501", "AE"),
+        ("202609251446", "AE"),
+        ("2026092515", "AE"),
+        ("20260927", "AE"),
         ("20260925143000", "AA"),
-        ("202609251430", "AA"),
+        ("202609251431", "AA"),
+        ("20260925144500", "AA"),
+        ("202609251445", "AA"),
         ("20260925", "AA"),
+        ("20260926", "AA"),
     ] {
         let running = start(Some("Europe/Amsterdam")).await?;
         let ack = running.send(&without_offsets(observed)?).await?;
@@ -84,6 +90,31 @@ async fn a_result_from_after_its_own_message_is_refused() -> Result<(), Box<dyn 
             assert!(ack.contains("OBX^1^14"), "{observed}: {ack}");
         }
         running.stop().await?;
+    }
+    Ok(())
+}
+
+/// A message made to the minute can be of its last second, and one without a time of the day is
+/// compared by its day.
+#[test]
+fn a_message_made_less_precisely_is_compared_at_its_end() -> Result<(), Box<dyn Error>> {
+    let made = "20260925143000+0200";
+    for (made_at, observed, is_ahead) in [
+        ("202609251430+0200", "20260925144559+0200", false),
+        ("202609251430+0200", "20260925144600+0200", true),
+        ("20260925", "20260926235959+0200", false),
+        ("20260925", "20260927000000+0200", true),
+        ("20261231120000+0100", "2027", false),
+        ("20261230120000+0100", "2027", true),
+        ("20260930120000+0200", "202610", false),
+        ("", "29991231", false),
+    ] {
+        let text = edited(OBSERVED, observed)?;
+        assert!(text.contains(made), "the MSH-7 of the fixture");
+        let text = text.replacen(made, made_at, 1);
+        let message = lex(&text, Charset::Ascii)?.message;
+        let found = ahead(&message, &Zones::of(&message, None));
+        assert_eq!(is_ahead, found.is_some(), "{observed} in {made_at}");
     }
     Ok(())
 }

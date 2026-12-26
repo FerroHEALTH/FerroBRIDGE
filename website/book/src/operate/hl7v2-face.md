@@ -267,13 +267,17 @@ counts each such time as `clock-change`.
 | OBX-14 or OBX-19 lies after MSH-7 | `AE` at that field. The clock of the device or the `time_zone` is wrong | `result-time-after-message` |
 | RXA-3 of a vaccination lies after MSH-7 | `AE` at that field, and nothing of the message is stored: nobody gave it yet | `vaccination-time-after-message` |
 | TXA-4 of a document lies after MSH-7 | `AE` at that field, and nothing of the message is stored | `document-time-after-message` |
-| RXA-3 lies before the day the patient was born (PID-7), such as `19000101` for no date | `AE` at that field, and nothing of the message is stored. One of the two dates is wrong | `vaccination-before-birth` |
+| RXA-3 lies more than one day before the patient was born (PID-7), such as `19000101` for no date | `AE` at that field, and nothing of the message is stored. One of the two dates is wrong | `vaccination-before-birth` |
 | OBX-19 holds something that is no date or time that exists | `AA` with a warning (`W`) at each such field. The result is stored without the time of its analysis | |
 
-Each is compared with MSH-7 to the coarser precision of the two, so one of the same
-minute passes when MSH-7 has no seconds, and `2027` or `202701` alone is after a
-message of 2026. No minutes are allowed beyond that, so keep the clocks of the devices
-and the systems that send right.
+A time of the day is after its message when it is more than 15 minutes later than MSH-7,
+so the clocks of the devices and the systems that send may differ by that much. A date
+alone names no zone, so it is after its message only when it is more than one day after
+the date of MSH-7: a dose of just after midnight on the 27th passes when MSH-7 is still the
+26th in UTC. A year or a month alone is after its message when its first day is, so `2027`
+is refused in a message of 4 December 2026 and passes on the 31st. A vaccination is before
+the birth when its date is more than one day before PID-7. No specification says how far
+two clocks may differ: this is our own design.
 
 **The time of a result** is when the specimen was taken, or when the patient was
 measured. The bridge takes the first of these that the message fills:
@@ -527,13 +531,18 @@ accepts again; it never stops the bridge.
    (ORC-21) of its own order, and the sending facility (MSH-4) last. A composition with no
    `EVENT_CONTEXT` names it as `originating_system_audit.location` instead.
    A facility none of the source's routes names is answered `AE`
-   with an `ERR` at its field naming it, and nothing is committed.
+   with an `ERR` at its field naming it, and nothing is committed. One ordering facility
+   (ORC-21) that no route names refuses the whole message, the other orders in it too, so
+   add a route for each facility your sender orders for.
    Each facility identifier names its issuer: a namespace id (HD.1)
    `facility_identifier_issuer`, a universal id (HD.2) its type (HD.3), and
    an organisation identifier (XON.10) its assigning authority (XON.6), or
    `facility_identifier_issuer` when it names none.
    The performing organisation (OBX-23) is `originating_system_audit.provider`,
    never the facility or the composer. A report has the first one its own results name.
+   For each other one those results name, the `AA` carries one `ERR` of severity `W` with
+   every place that names it, without the name, and the record does not hold it. Let the
+   laboratory send the results of each in an order (OBR) of its own.
    The composer is the person the message names, from the first of TXA-9,
    RXA-10, OBX-16, TXA-5, ORC-12, OBR-16 and EVN-5 (`XCN`: the given and family name, XCN.1 as
    the identifier in the namespace XCN.9: its namespace id, or its universal id such as
@@ -562,7 +571,9 @@ accepts again; it never stops the bridge.
    (OBX-18) come from the same group, so a report never stands under the laboratory of
    another one. A group that names no performing organisation has none.
    An ORC belongs to the first OBR after it, so each further OBR names its own ordering
-   provider in OBR-16. In a report by specimen (`OUL^R22` to `OUL^R24`) the ORC stands
+   provider in OBR-16. It has no ordering
+   facility (ORC-21) either, so without one in the PV1 its facility is the sending one (MSH-4),
+   never that of the order before it. In a report by specimen (`OUL^R22` to `OUL^R24`) the ORC stands
    after its OBR and belongs to that one. A letter (`MDM`) names its own author in the TXA.
    When TXA-9 repeats, the first person is the author, and the `AA` has a warning at each
    further one, without the name.
@@ -1132,12 +1143,26 @@ time and the second does. Both have the same order, test and value, both are `F`
 do not name two specimens, devices or conclusions. A specimen, a device or a conclusion
 that only one of the two names is no other. The report then takes the time when the second
 message holds all of it: each result, specimen and conclusion that stands, with the
-comments, ranges, flags and methods. When it leaves one out, it is answered `AE` and the
-first report stays as it is, since nobody says the time of the rest: ask the laboratory for
-the whole report. When a message has the value at several times, one takes the place of the
-report without a time and the others are reports of their own. A second measurement with
-the same value cannot be told from the first one sent again, so a laboratory that measures
-twice has to state the time of both.
+comments, ranges, flags and methods. The `AA` then carries a warning (`W`) at each of
+these results that it was taken as the earlier one. When a message has the value at several
+times, one takes the place of the report without a time and the others are reports of their
+own. Three cases differ:
+
+- **The stated time is more than 15 minutes later than the first message (MSH-7).** What was
+  measured after a message cannot be in it, so this is another measurement and becomes a
+  report of its own. A period counts by its end, and a date alone by its first moment in the
+  zone the message is read in. When the first message has no MSH-7, the bridge cannot tell,
+  and takes the result as the earlier one, with the warning.
+- **The second message leaves out a part of the first report and brings nothing new.** It is
+  answered `AE` and the first report stays as it is, since nobody says the time of the rest:
+  ask the laboratory for the whole report.
+- **It leaves out a part and brings a result the first report does not have.** The new
+  result must not be lost, so the message is stored as a report of its own. The same value
+  then stands twice, and the `AA` has a warning at it: correct the record by hand when the
+  two are one measurement.
+
+A second measurement with the same value from before the first message cannot be told from
+the first one sent again, so a laboratory that measures twice has to state the time of both.
 
 The other results of the report stay as they are, with their specimen and their time,
 and the versions before stay readable in the CDR. A message that corrects one result

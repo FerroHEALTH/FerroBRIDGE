@@ -18,9 +18,9 @@ use ferrobridge_hl7v2::map::Outcome;
 use ferrobridge_hl7v2::map::convert::{self, ConvertError};
 use ferrobridge_hl7v2::map::zone::{LocalOffset, LocalZone, Occurrence, Zones};
 use ferrobridge_hl7v2::parse::{ErrorCode, Field, Location, Message, Segment};
-use jiff::Timestamp;
 use jiff::civil::{Date, DateTime};
 use jiff::tz::{AmbiguousOffset, Offset, TimeZone};
+use jiff::{Timestamp, ToSpan as _};
 
 /// The fields that say when something was that a message tells of, so none can
 /// be from after it: OBX-14, the time of an observation, OBX-19, the time of its
@@ -304,9 +304,9 @@ pub fn recorded(message: &Message, zones: &Zones<'_>) -> Option<Timestamp> {
 /// Returns where the first of the `PAST` times is that lies after the message's
 /// own time (MSH-7).
 ///
-/// The two are compared to the coarser precision of the two, so a result of
-/// the minute the message was made in is not after it. A message without a
-/// time of its own tells nothing.
+/// A time of the day is after it when it is more than `CLOCKS` later, and a date,
+/// a month or a year alone when it begins more than one day after the day of the
+/// message. A message without a time of its own tells nothing.
 #[must_use]
 pub fn ahead(message: &Message, zones: &Zones<'_>) -> Option<Location> {
     let made = message.header()?.text(7)?;
@@ -319,8 +319,8 @@ pub fn ahead(message: &Message, zones: &Zones<'_>) -> Option<Location> {
     })
 }
 
-/// Returns where the first vaccination is that was given on a day before the
-/// birth of the patient (PID-7), as far as both name the day.
+/// Returns where the first vaccination is that was given more than one day before
+/// the birth of the patient (PID-7), as far as both name the day.
 ///
 /// The hour of a birth says nothing here. A birth date that is none tells
 /// nothing.
@@ -330,31 +330,87 @@ pub fn before_birth(message: &Message) -> Option<Location> {
     let born = patient.text(7).filter(|born| is_time(born))?;
     counted(message)
         .filter(|(_, segment)| segment.id() == "RXA")
-        .find(|(_, given)| given.text(3).is_some_and(|given| is_later_day(born, given)))
+        .find(|(_, given)| {
+            given
+                .text(3)
+                .is_some_and(|given| is_days_after(born, given))
+        })
         .map(|(sequence, _)| Location::segment("RXA", sequence).with_field(3))
 }
 
-/// Whether the time stamp `time` is after `made`, to the coarser precision of
-/// the two.
+/// How many seconds the clocks of two systems of one sender may differ.
+///
+/// No specification governs how far: our own design.
+const CLOCKS: i64 = 15 * 60;
+
+/// Whether `time` is later than `other` by more than two clocks may differ.
+pub(super) fn is_later(time: Timestamp, other: Timestamp) -> bool {
+    time.as_second() > other.as_second().saturating_add(CLOCKS)
+}
+
+/// Whether the time stamp `time` is after `made`, the time of its message.
 fn after(time: &str, made: &str, zones: &Zones<'_>) -> bool {
-    let unit = match digits(time).min(digits(made)) {
-        ..=9 => return is_later_day(time, made),
-        10 | 11 => 3600,
-        12 | 13 => 60,
-        _ => 1,
+    let rest = match digits(time).min(digits(made)) {
+        ..=9 => return is_days_after(time, made),
+        // A message made in an hour or a minute can be of its last second.
+        _ => match digits(made) {
+            10 | 11 => 3599,
+            12 | 13 => 59,
+            _ => 0,
+        },
     };
-    let floor = |text: &str| Some(instant(text, zones)?.as_second().div_euclid(unit));
-    match (floor(time), floor(made)) {
-        (Some(time), Some(made)) => time > made,
-        _ => false,
+    let made = instant(made, zones).and_then(|made| made.checked_add(rest.seconds()).ok());
+    instant(time, zones)
+        .zip(made)
+        .is_some_and(|(time, made)| is_later(time, made))
+}
+
+/// Whether the first day `time` can be is more than one day after the last one
+/// `other` can be.
+///
+/// A date alone names no zone and a time of the day can name another one than the
+/// sender's own, so about midnight the two can name two days that follow each other.
+fn is_days_after(time: &str, other: &str) -> bool {
+    let latest = days(other).and_then(|(_, last)| last.tomorrow().ok());
+    days(time)
+        .zip(latest)
+        .is_some_and(|((first, _), latest)| first > latest)
+}
+
+/// Returns the first and the last day the time stamp `text` can be of: a year or a
+/// month alone is any of its days.
+fn days(text: &str) -> Option<(Date, Date)> {
+    let part = |from: usize, to: usize| text.get(from..to)?.parse::<i8>().ok();
+    let year = text.get(..4)?.parse().ok()?;
+    match digits(text) {
+        ..=3 => None,
+        4 | 5 => {
+            let first = Date::new(year, 1, 1).ok()?;
+            Some((first, first.last_of_year()))
+        }
+        6 | 7 => {
+            let first = Date::new(year, part(4, 6)?, 1).ok()?;
+            Some((first, first.last_of_month()))
+        }
+        _ => {
+            let day = Date::new(year, part(4, 6)?, part(6, 8)?).ok()?;
+            Some((day, day))
+        }
     }
 }
 
-/// Whether the time stamp `time` is of a later day than `other`, or of a later
-/// month or year when one of the two names no more.
-fn is_later_day(time: &str, other: &str) -> bool {
-    let shared = digits(time).min(digits(other)).min(8);
-    time.get(..shared) > other.get(..shared)
+/// Returns the first moment the time stamp `text` can be: a date, a month or a year
+/// alone begins at midnight in the zone its message is read in.
+pub(super) fn earliest(text: &str, zones: &Zones<'_>) -> Option<Timestamp> {
+    let digits = digits(text);
+    let midnight = match digits {
+        4 => "0101000000",
+        6 => "01000000",
+        8 => "000000",
+        _ => return instant(text, zones),
+    };
+    let (date, offset) = text.split_at_checked(digits)?;
+    instant(&format!("{date}{midnight}{offset}"), zones)
 }
 
 /// Returns the moment the time stamp `text` names at each precision it has, the

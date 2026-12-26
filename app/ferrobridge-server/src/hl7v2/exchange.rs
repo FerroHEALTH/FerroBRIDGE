@@ -635,6 +635,9 @@ impl Face {
         tally.places = places;
         tally.unknown_amounts = vaccination::unknown_amounts(message, &checked.bundle);
         tally.other_observers.clone_from(&responsible.others);
+        tally
+            .other_laboratories
+            .clone_from(&responsible.laboratories);
         tally.unread_analyses = times::unread_analyses(message);
         let Checked {
             message_type,
@@ -869,6 +872,10 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
     if code == Code::Accept {
         let others = tally.other_observers.iter().cloned();
         errors.extend(others.map(|at| answer::left_aside(at, answer::ANOTHER_OBSERVER)));
+        let others = tally.other_laboratories.iter().cloned();
+        errors.extend(others.map(|at| answer::left_aside(at, answer::ANOTHER_LABORATORY)));
+        let again = tally.again.iter().cloned();
+        errors.extend(again.map(|(at, why)| answer::left_aside(at, why)));
         let unread = tally.unread_analyses.clone();
         errors.extend(
             (!unread.is_empty()).then(|| answer::left_aside(unread, answer::UNREAD_ANALYSIS)),

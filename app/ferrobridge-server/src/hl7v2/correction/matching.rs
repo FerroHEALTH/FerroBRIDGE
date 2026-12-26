@@ -9,6 +9,7 @@
 
 use super::plan::{self, Said, is_apart, is_sent_again};
 use super::stored::{Sent, Unsettled, Why};
+use crate::hl7v2::times;
 use crate::identity::placed::Digest;
 use crate::identity::result::{Frame, Report, Stored};
 
@@ -39,8 +40,34 @@ pub(super) fn of_another_device(
     Ok(apart)
 }
 
-/// Whether the results `sent`, of which the message says `said`, are the final
-/// ones of `report` once more, now with the time that nobody stated of it.
+/// What results are to a report that has no time, when their message states one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Again {
+    /// Another measurement, or none of this report.
+    No,
+    /// The final results of the report once more, so it takes their time.
+    Given,
+    /// Some of them once more, with a result the report does not have and without
+    /// all it says. They stand in a report of their own.
+    Beside,
+}
+
+/// Whether `one` is the final result `stored` of a report without a time once
+/// more, now that its message states one.
+///
+/// A result that ended after the message that told of `stored` was made is
+/// another measurement. One of before it can be the same, and so can any when that
+/// message does not say when it was made.
+fn is_once_more(stored: &Stored, one: &Sent<'_>) -> bool {
+    let of_later = stored
+        .at
+        .zip(one.unit.ended)
+        .is_some_and(|(told, ended)| times::is_later(ended, told));
+    is_sent_again(stored, &one.unit.said) && !of_later
+}
+
+/// Returns what the results `sent`, of which the message says `said`, are to
+/// `report`, of which nobody stated the time.
 ///
 /// Each that is of a test of the report has to be the same result. One of them
 /// that is not makes them results of their own, as a time makes any other.
@@ -48,39 +75,44 @@ pub(super) fn of_another_device(
 /// # Errors
 ///
 /// Returns the refusal of the same results that cannot give the report their
-/// time: they leave out a result, a specimen or a conclusion of it, of which
-/// nobody says the time, or something a reader judges a value by.
+/// time and bring nothing new: they leave out a result, a specimen or a conclusion
+/// of it, of which nobody says the time, or something a reader judges a value by.
 pub(super) fn gives_the_time(
     report: &Report,
     (said, sent): (&Frame, &[Sent<'_>]),
-) -> Result<bool, Unsettled> {
+) -> Result<Again, Unsettled> {
     let pairs = || {
         sent.iter().flat_map(|one| {
             let stood = same_test(report, &one.unit.said);
             stood.map(move |stored| (one, stored))
         })
     };
-    let again = |(one, stored): (&Sent<'_>, &Stored)| is_sent_again(stored, &one.unit.said);
-    if !report.frame.is_given_its_time_by(said) || !pairs().all(again) {
-        return Ok(false);
+    if !report.frame.is_given_its_time_by(said)
+        || !pairs().all(|(one, stored)| is_once_more(stored, one))
+    {
+        return Ok(Again::No);
     }
     let Some((first, _)) = pairs().next() else {
-        return Ok(false);
+        return Ok(Again::No);
     };
-    if let Some((one, _)) =
-        pairs().find(|(one, stored)| !stored.mark.read.is_subset(&one.unit.said.mark.read))
-    {
-        return Err(one.refused(Why::ReadsOtherwise));
-    }
+    let otherwise =
+        pairs().find(|(one, stored)| !stored.mark.read.is_subset(&one.unit.said.mark.read));
     let told = report
         .results
         .iter()
         .all(|stored| sent.iter().any(|one| one.unit.said.what == stored.what));
-    if told && report.frame.is_told_by(said) {
-        Ok(true)
-    } else {
-        Err(first.refused(Why::OtherCollection))
+    if otherwise.is_none() && told && report.frame.is_told_by(said) {
+        return Ok(Again::Given);
     }
+    // A refusal would lose the result that nothing in the record holds.
+    let is_new = |one: &Sent<'_>| same_test(report, &one.unit.said).next().is_none();
+    if sent.iter().any(is_new) {
+        return Ok(Again::Beside);
+    }
+    Err(match otherwise {
+        Some((one, _)) => one.refused(Why::ReadsOtherwise),
+        None => first.refused(Why::OtherCollection),
+    })
 }
 
 /// The results of `report` that are of the test and sub-ID of `said`.
@@ -148,8 +180,7 @@ pub(super) fn holding(
     if taking.is_empty() {
         let untimed = found.iter().find(|(_, report)| {
             report.frame.is_given_its_time_by(said)
-                && same_test(report, &sent.unit.said)
-                    .all(|stored| is_sent_again(stored, &sent.unit.said))
+                && same_test(report, &sent.unit.said).all(|stored| is_once_more(stored, sent))
         });
         if let Some((one, _)) = untimed {
             return Ok(Some(*one));

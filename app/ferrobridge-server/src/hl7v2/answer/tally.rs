@@ -43,6 +43,12 @@ pub struct Tally {
     /// What the message says of a report that stands and the record does not
     /// take in, as its sender is told it.
     pub left_out: Option<String>,
+    /// Each performing organisation that is another than the one a report stands
+    /// under, by the places of OBX-23 that name it in it.
+    pub other_laboratories: Vec<Vec<Location>>,
+    /// What the sender is told of results that stood without a time and come again
+    /// with one.
+    pub again: Vec<correction::answer::Aside>,
     /// What the sender is told of a document or a vaccination that is stored.
     pub notes: Vec<(Location, known::Note)>,
     /// What of the message a person has to look at.
@@ -61,6 +67,7 @@ impl Tally {
     ) {
         self.specimen_unkept = results.unkept();
         self.left_out = correction::answer::left_out(results.left_out());
+        self.again = results.again().to_vec();
         self.untimed = collection::is_untimed(&results.stated(bundle));
         self.beside.retain(|(rxa, _)| !known.unkept().contains(rxa));
         self.notes = known.notes().to_vec();

@@ -16,12 +16,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use ferrobridge_hl7v2::map::zone::Zones;
-use ferrobridge_hl7v2::parse::Message;
+use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 
+use super::answer::{Aside, STORED_BESIDE, TAKEN_AS_EARLIER};
 use super::bundle::{Entry, aligned, frame, of_kind, report_of, restated, status_of_correction};
 use super::changes::{Planned, Taken, alters, left_out, planned, restates, taken};
-use super::matching::{gives_the_time, holding, of_another_device};
+use super::matching::{Again, gives_the_time, holding, of_another_device};
 use super::patient::{Patient, of_nobody_else};
 use super::plan::{Plan, Status};
 use super::read::{Order, STATUS_ALONE, Unit, codes, orders};
@@ -48,7 +49,6 @@ const REPORT: &str = "DiagnosticReport";
 /// the one that stands for a time nobody states is not stored.
 const OF_THE_TIME: [&str; 3] = ["time", "origin", "start_time"];
 
-/// How long a message waits for another one about the same order.
 /// How long a message waits for another one about the same order, document or
 /// vaccinations.
 ///
@@ -180,6 +180,9 @@ pub struct Settling<'f> {
     left_out: BTreeSet<String>,
     /// Whether the message tells more of a specimen than the record takes in.
     unkept: bool,
+    /// What became of the results that stood without a time and come again with one,
+    /// with the places of them.
+    again: Vec<Aside>,
     /// The claim on the numbers, so no other message changes them meanwhile.
     claim: Option<Claim<'f>>,
 }
@@ -544,7 +547,12 @@ impl<'f> Settling<'f> {
         let apart = correction.is_none() && of_another_device(report, (said, sent))?;
         // A report without a time takes one, and further times of the message are of others.
         let changed = (self.corrected.values()).any(|(update, _)| update.id == id);
-        let timed = correction.is_none() && !changed && gives_the_time(report, (said, sent))?;
+        let again = if correction.is_none() && !changed {
+            gives_the_time(report, (said, sent))?
+        } else {
+            Again::No
+        };
+        let timed = again == Again::Given;
         let elsewhere = !(takes || timed)
             && (settled
                 || report.frame.is_of_another_specimen(said)
@@ -552,6 +560,9 @@ impl<'f> Settling<'f> {
         if correction.is_none() && (elsewhere || (apart && settled)) {
             // The same test on another specimen, at another time or by another device is a result
             // of its own.
+            if again == Again::Beside {
+                self.note(report, sent, STORED_BESIDE);
+            }
             return Ok(all());
         }
         let place = if report.kind == REPORT {
@@ -609,11 +620,25 @@ impl<'f> Settling<'f> {
             };
             self.additions.insert(place, addition);
         }
+        if timed {
+            self.note(report, sent, TAKEN_AS_EARLIER);
+        }
         self.corrected.insert(
             place,
             (Update { id, binding }, Correction { corrects, part }),
         );
         Ok(recorded)
+    }
+
+    /// Notes `why` for the sender at those of the results `sent` that `report` has.
+    fn note(&mut self, report: &Report, sent: &[Sent<'_>], why: &'static str) {
+        let stands = |one: &&Sent<'_>| {
+            let mut results = report.results.iter();
+            results.any(|stored| stored.what == one.unit.said.what)
+        };
+        let again = sent.iter().filter(stands);
+        let places = again.map(|one| Location::segment("OBX", one.sequence()));
+        self.again.push((places.collect(), why));
     }
 
     /// Keeps the status of each corrected result that `planned` does not
@@ -737,6 +762,13 @@ impl<'f> Settling<'f> {
         } else {
             None
         }
+    }
+
+    /// Returns what the sender is told of the results that stood without a time and
+    /// come again with one, each with the places of them.
+    #[must_use]
+    pub fn again(&self) -> &[Aside] {
+        &self.again
     }
 
     /// Records where `ingested` stored the results of the message.

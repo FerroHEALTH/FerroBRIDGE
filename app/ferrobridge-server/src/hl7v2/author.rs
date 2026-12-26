@@ -169,7 +169,7 @@ pub(super) struct About<'b> {
     /// Its resource.
     pub(super) resource: &'b Value,
     /// The place of each result it is or lists.
-    results: BTreeSet<usize>,
+    pub(super) results: BTreeSet<usize>,
     /// The place of each segment that says something of it: the ORC, OBR, RXA or
     /// TXA of its own group, and its own results, or those of the group for one
     /// that has none.
@@ -334,7 +334,7 @@ fn is_result(segments: &[Segment], place: usize) -> bool {
 }
 
 /// Whether `resource` claims a profile, so a mapping takes it.
-fn is_mapped(resource: &Value) -> bool {
+pub(super) fn is_mapped(resource: &Value) -> bool {
     let profiles = resource.get("meta").and_then(|meta| meta.get("profile"));
     profiles
         .and_then(Value::as_array)
