@@ -900,6 +900,7 @@ mod facility;
 mod feeder_audit;
 mod intake;
 mod laboratory;
+mod laboratory_places;
 mod lost;
 mod number;
 mod plain;

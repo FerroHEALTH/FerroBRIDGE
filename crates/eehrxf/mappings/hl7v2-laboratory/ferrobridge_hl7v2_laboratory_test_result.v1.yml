@@ -93,6 +93,12 @@ mappings:
           with:
             fhir: "$resource.extension('https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-time-not-stated').value.as(DateTime)"
             openehr: "time"
+          # Below the event a row for its mandatory time refuses a report it has no value for, so this one
+          # runs for a report whose time nobody states and `eventTime` for every other.
+          fhirCondition:
+            targetRoot: "$resource"
+            targetAttribute: "extension('https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-time-not-stated')"
+            operator: "not empty"
 
         - name: "timeNotStated"
           with:
