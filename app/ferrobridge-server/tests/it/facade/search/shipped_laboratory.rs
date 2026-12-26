@@ -502,15 +502,15 @@ fn replace(node: &mut Value, old: &Value, new: &Value) -> bool {
     }
 }
 
-// The model the bridge reads a composition into holds an empty list as none, so the
+// The model the bridge reads a composition into holds a null as nothing, so the
 // node is found where the CDR wrote it and not where the bridge writes it anew.
 #[tokio::test]
-async fn a_result_the_record_writes_with_an_empty_list_is_the_one_that_matched()
+async fn a_result_the_record_writes_with_a_null_is_the_one_that_matched()
 -> Result<(), Box<dyn Error>> {
     let harness = laboratory().await?;
     let (mut report, sodium) = whole_numbers()?;
     let mut written = sodium.clone();
-    written["links"] = json!([]);
+    written["links"] = Value::Null;
     assert!(replace(&mut report, &sodium, &written), "{report}");
     mount_rows(&harness.cdr, &[node_row(VERSION_ONE, &report, &written)]).await;
     let search = format!("Observation?patient={SUBJECT}&code=2951-2");
