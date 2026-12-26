@@ -77,7 +77,7 @@ fn another(class: &str, entry: &Value) -> Option<&'static str> {
 /// The states are those of the instruction state machine (openEHR RM 1.1.0 ehr,
 /// "The Standard Instruction State Machine").
 fn unperformed(action: &Value) -> Option<&'static str> {
-    match code(action.pointer("/ism_transition/current_state")) {
+    match code_of(OPENEHR, action.pointer("/ism_transition/current_state")) {
         // active and completed
         Some("245" | "532") => None,
         // initial, planned, postponed, cancelled and scheduled
@@ -145,7 +145,7 @@ fn summary(event: &Value, zone: &TimeZone) -> Option<&'static str> {
         return (!within_a_day(event, zone))
             .then_some("a minimum, maximum or mode of an interval that spans several days");
     }
-    match code(event.get("math_function")) {
+    match code_of(OPENEHR, event.get("math_function")) {
         // NOTE: openEHR RM 1.1.0 data structures, INTERVAL_EVENT.math_function: "Default value
         // 640|actual|", a value as it was measured.
         None | Some("640") => None,
@@ -161,7 +161,7 @@ fn summary(event: &Value, zone: &TimeZone) -> Option<&'static str> {
 pub(crate) fn occurred(event: &Value) -> bool {
     event.get("_type").and_then(Value::as_str) == Some("INTERVAL_EVENT")
         && matches!(
-            code(event.get("math_function")),
+            code_of(OPENEHR, event.get("math_function")),
             Some("144" | "145" | "267")
         )
 }
@@ -191,11 +191,6 @@ fn at(text: &str, zone: &TimeZone) -> Option<ZonedDateTime> {
         .ok()?
         .to_zoned_datetime(zone.clone())
         .ok()
-}
-
-/// Returns the code of a `DV_CODED_TEXT` of the openEHR terminology.
-fn code(coded: Option<&Value>) -> Option<&str> {
-    code_of(OPENEHR, coded)
 }
 
 /// Returns the code of a `DV_CODED_TEXT` of `terminology`.
