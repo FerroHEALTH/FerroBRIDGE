@@ -241,6 +241,31 @@ fn a_stated_origin_is_not_filled() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// A time stated in a type the mapping does not read was stated, so the
+/// resource is refused and the time of the event is not filled (#3346).
+#[test]
+fn a_time_stated_in_another_type_is_refused_and_not_filled() -> Result<(), Box<dyn Error>> {
+    let index = events_template()?;
+    let program = events_program(&index)?;
+    let mut sent = reading(ORIGIN, 70);
+    let members = sent.as_object_mut().ok_or("the resource")?;
+    members.remove("effectivePeriod");
+    members.insert(String::from("effectiveDateTime"), ORIGIN.into());
+    let refused = to_openehr(
+        &program,
+        &SCHEMAS,
+        &index,
+        &Value::from_serde_json(sent),
+        &Seams::default(),
+        &laws::defaults().with_origin(Origin::new("ferrobridge.test")),
+        &CallContext::new(),
+    )
+    .err()
+    .ok_or("the resource is refused")?;
+    assert!(refused.to_string().contains("reading.time"), "{refused}");
+    Ok(())
+}
+
 #[test]
 fn putget_holds_on_the_observation_events_chain() -> Result<(), Box<dyn Error>> {
     let index = events_template()?;

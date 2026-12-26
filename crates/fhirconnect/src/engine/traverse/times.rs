@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The time of a report that states none and takes the one of its results.
+//! The times openEHR requires of a composition and a resource may not state.
+//!
+//! One that nobody stated is filled, named as filled and read back as none.
+//! A report that states none takes the one of its results.
 //!
 //! The results of a `DiagnosticReport` stand in one event of an openEHR
 //! `OBSERVATION`, and that event has one time. A report without `effective[x]`
@@ -12,11 +15,17 @@
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
+use openehr_mapping_core::index::ResolvedNode;
 
 use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::arrival::Arrival;
 use crate::engine::outcome::Outcome;
+use crate::engine::traverse::Run;
 use crate::engine::traverse::error::EngineError;
+use crate::resolve::program::mapping::Mapping;
+use crate::resolve::program::target::OpenehrTarget;
+use crate::tree::element::Move;
+use crate::tree::element::Table;
 
 /// The resource whose results share one event.
 const REPORT: &str = "DiagnosticReport";
@@ -205,6 +214,54 @@ pub(super) fn required(profile: &str, document: &Value) -> Result<(), EngineErro
         }
     }
     Ok(())
+}
+
+/// The profile of the reports whose results a later message finds again by their
+/// time, so a message without one is refused and never filled.
+///
+/// HL7 v2.5.1 §7.4.1.7 makes OBR-7 the time of the observation. No specification
+/// governs the refusal: our own design.
+const FOUND_BY_TIME: &str =
+    "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-laboratory-report";
+
+/// Returns whether `node` is a time the RM makes mandatory: the start of a
+/// composition, the origin of a history, or the time of an event or an action.
+pub(super) fn is_mandatory(node: &ResolvedNode) -> bool {
+    let path = node.aql_path().as_str();
+    ["/time", "/origin", "/start_time"]
+        .iter()
+        .any(|attribute| path.ends_with(attribute))
+}
+
+impl<T: Table + ?Sized> Run<'_, T> {
+    /// Notes the mandatory time `mapping` writes when the document states it in
+    /// another type than the one the mapping reads, such as a `Period` for a
+    /// `dateTime`: somebody stated that time, so it is none to fill.
+    pub(super) fn note_unread_time(&mut self, mapping: &Mapping) {
+        let (Some(fhir), Some(openehr)) = (mapping.fhir(), mapping.openehr()) else {
+            return;
+        };
+        let Some(Move::Member(element)) = fhir.resolved().moves().first() else {
+            return;
+        };
+        let document = self.document_for(fhir);
+        if is_mandatory(openehr.node())
+            && element
+                .rivals()
+                .iter()
+                .any(|rival| document.get(rival).is_some())
+        {
+            self.unread_times.push(openehr.node().flat_id().clone());
+        }
+    }
+
+    /// Returns whether `target`, which no mapping wrote, is a mandatory time
+    /// nobody stated, which the run fills and names as filled.
+    pub(super) fn is_left_to_fill(&self, target: &OpenehrTarget) -> bool {
+        is_mandatory(target.node())
+            && self.program.profile().url().as_str() != FOUND_BY_TIME
+            && !self.unread_times.contains(target.node().flat_id())
+    }
 }
 
 #[cfg(test)]

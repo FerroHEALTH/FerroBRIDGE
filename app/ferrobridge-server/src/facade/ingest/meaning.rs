@@ -87,14 +87,19 @@ pub(crate) async fn not_kept(
 /// declared, and each of `missing` that the composition only leaves out and
 /// that no declared loss names.
 ///
-/// `unstored` names what a skipped one-way row is held against
-/// ([`fhirconnect::engine::kept::told::of`]).
+/// `unstored` names what a skipped one-way row of a message is held against
+/// ([`fhirconnect::engine::kept::told::of`]), whose `missing` is empty; that of
+/// any other resource is held against `missing`.
 pub(crate) fn losses(
     document: &Value,
     built: &Outcome<CanonicalComposition>,
-    (missing, unstored): (&[Missing], &[Missing]),
+    (missing, unstored): (&[Missing], Option<&[Missing]>),
 ) -> Vec<Warning> {
-    let mut told = told::of(built.warnings(), document, (unstored, built.arrived()));
+    let held = (unstored.unwrap_or(missing), built.arrived());
+    let mut told = told::of(built.warnings(), document, held);
+    if unstored.is_none() {
+        told.retain(|warning| told::loses(warning, document, held));
+    }
     let named = |path: &str| {
         built.warnings().iter().any(|warning| {
             matches!(*warning.loss(), Loss::NotStored) && warning.location().fhir() == Some(path)

@@ -393,36 +393,72 @@ fn record(
 fn times(composition: &Value) -> Vec<MandatoryTime> {
     let mut found = Vec::new();
     if let Value::Object(members) = composition {
-        visit(members, (String::new(), String::new()), None, &mut found);
+        let mut at = Place::default();
+        visit(members, ("", &mut at), None, &mut found);
     }
     found
 }
 
-/// Collects the times at and below the object `members`, which stands at
-/// `(path, pointer)` inside `history`.
+/// Where a walk over a composition stands: the path and the JSON pointer.
+///
+/// Both are written in place, since every read of a composition walks it.
+#[derive(Default)]
+struct Place {
+    path: String,
+    pointer: String,
+}
+
+impl Place {
+    /// Runs `below` at `name`, at `index` where it is a list, and steps back
+    /// out. The path names the step by its node `id`, or by its 1-based place.
+    fn within(
+        &mut self,
+        (name, index, id): (&str, Option<usize>, Option<&str>),
+        below: impl FnOnce(&mut Self),
+    ) {
+        let (path, pointer) = (self.path.len(), self.pointer.len());
+        for held in [&mut self.path, &mut self.pointer] {
+            held.push('/');
+            held.push_str(name);
+        }
+        if let Some(index) = index {
+            self.pointer.push('/');
+            self.pointer.push_str(&index.to_string());
+        }
+        let place = index.filter(|_| id.is_none());
+        let place = place.map(|index| index.saturating_add(1).to_string());
+        if let Some(step) = id.or(place.as_deref()) {
+            self.path.push('[');
+            self.path.push_str(step);
+            self.path.push(']');
+        }
+        below(self);
+        self.path.truncate(path);
+        self.pointer.truncate(pointer);
+    }
+}
+
+/// Collects the times at and below the object `members`, which is `attribute`
+/// of its parent and stands at `at` inside `history`.
 fn visit(
     members: &Map<String, Value>,
-    (path, pointer): (String, String),
+    (attribute, at): (&str, &mut Place),
     history: Option<&str>,
     found: &mut Vec<MandatoryTime>,
 ) {
-    let attribute = pointer
-        .rsplit('/')
-        .find(|step| step.parse::<usize>().is_err())
-        .unwrap_or_default();
     let of = match attribute {
-        "context" if pointer == "/context" => Some("start_time"),
+        "context" if at.pointer == "/context" => Some("start_time"),
         "data" | "state" if members.contains_key("origin") => Some("origin"),
         "events" => Some("time"),
         _ if members.get("_type").and_then(Value::as_str) == Some("ACTION") => Some("time"),
         _ => None,
     };
-    let own = (of == Some("origin")).then(|| pointer.clone());
+    let own = (of == Some("origin")).then(|| at.pointer.clone());
     let history = own.as_deref().or(history);
     if let Some(attribute) = of.filter(|attribute| members.contains_key(*attribute)) {
         found.push(MandatoryTime {
-            path: format!("{path}/{attribute}"),
-            holder: pointer.clone(),
+            path: format!("{}/{attribute}", at.path),
+            holder: at.pointer.clone(),
             attribute,
             history: history.map(String::from),
         });
@@ -431,30 +467,30 @@ fn visit(
         if name == AUDIT {
             continue;
         }
-        let at = format!("{pointer}/{name}");
         match member {
             Value::Object(member) => {
-                let step = node_id(member).map_or_default(|id| format!("[{id}]"));
-                visit(member, (format!("{path}/{name}{step}"), at), history, found);
+                at.within((name, None, node_id(member)), |at| {
+                    visit(member, (name, at), history, found);
+                });
             }
             Value::Array(items) => {
-                let mut seen = BTreeSet::new();
                 for (index, item) in items.iter().enumerate() {
                     let Value::Object(item) = item else {
                         continue;
                     };
                     // NOTE: openEHR BASE 1.2.0 Paths and Locators, §Using Positional Parameters: a
                     // later sibling with the same node id is named by its 1-based place.
-                    let step = match node_id(item) {
-                        Some(id) if seen.insert(id) => id.to_owned(),
-                        _ => index.saturating_add(1).to_string(),
+                    let earlier = |id: &str| {
+                        items
+                            .iter()
+                            .take(index)
+                            .filter_map(Value::as_object)
+                            .any(|other| node_id(other) == Some(id))
                     };
-                    visit(
-                        item,
-                        (format!("{path}/{name}[{step}]"), format!("{at}/{index}")),
-                        history,
-                        found,
-                    );
+                    let id = node_id(item).filter(|id| !earlier(id));
+                    at.within((name, Some(index), id), |at| {
+                        visit(item, (name, at), history, found);
+                    });
                 }
             }
             _ => {}

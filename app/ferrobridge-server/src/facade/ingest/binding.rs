@@ -339,11 +339,8 @@ impl Ingest<'_> {
         let subject = built.subject().to_vec();
         let arrived = built.arrived().to_vec();
         let reached = built.reached().to_vec();
-        let losses = super::meaning::losses(
-            inbound.document(),
-            &built,
-            (&missing, unstored.as_deref().unwrap_or(&missing)),
-        );
+        let losses =
+            super::meaning::losses(inbound.document(), &built, (&missing, unstored.as_deref()));
         Ok(Engined {
             composition: built.into_value(),
             instant: now,

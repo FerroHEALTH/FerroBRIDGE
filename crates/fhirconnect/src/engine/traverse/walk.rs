@@ -127,6 +127,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let Some(admitted) = self.admits(mapping, parent)? else {
             return Ok(Ran::Gated);
         };
+        if admitted.is_empty() && self.direction == Direction::FhirToOpenehr {
+            self.note_unread_time(mapping);
+        }
         let bindings = self.apply(mapping, parent, &admitted)?;
         for binding in &bindings {
             self.arrivals.enter(mapping.name(), &binding.fhir);
@@ -779,7 +782,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// the input does not carry refuses the unit. A child its own condition
     /// closed was provided and is none the mapping maps, so it is skipped,
     /// and a structural node counts as provided once any value below it is
-    /// written.
+    /// written. A mandatory time nobody stated is filled and named as filled
+    /// ([`Self::is_left_to_fill`]).
     fn children(&mut self, mapping: &Mapping, binding: &Binding) -> Result<(), EngineError> {
         for child in mapping.followed_by() {
             let ran = self.mapping(child, binding)?;
@@ -792,7 +796,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             if target.node().min().is_none_or(|min| min < 1) {
                 continue;
             }
-            if !self.provided(target) {
+            if !self.provided(target) && !self.is_left_to_fill(target) {
                 return Err(EngineError::MissingRequired {
                     mapping: String::from(child.name()),
                     node: String::from(target.node().aql_path().as_str()),

@@ -10,7 +10,8 @@ expression: declared
     "the engine filled /context/start_time",
     "the engine filled /context/setting",
     "the engine filled /language",
-    "the engine filled /territory"
+    "the engine filled /territory",
+    "the engine filled /content[openEHR-EHR-ACTION.medication.v1]/time"
   ],
   "lost": [],
   "second_leg": [

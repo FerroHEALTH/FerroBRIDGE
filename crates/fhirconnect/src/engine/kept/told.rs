@@ -49,6 +49,24 @@ pub fn of(
         .collect()
 }
 
+/// Whether `warning` tells a loss of `document` when `missing` is told beside
+/// it, element by element.
+///
+/// A place that holds one value, and a row that fills a value one way, say how
+/// the element was stored. What was lost by it is in `missing`, so such a
+/// warning is a loss only where its whole element is.
+#[must_use]
+pub fn loses(
+    warning: &Warning,
+    document: &Value,
+    (missing, arrived): (&[Missing], &[Arrival]),
+) -> bool {
+    !matches!(
+        *warning.loss(),
+        Loss::LastOfMany { .. } | Loss::OneWayFallback { .. }
+    ) || lost(warning.location(), document, missing, arrived)
+}
+
 /// Whether `warning` is a row the direction skipped by its marker.
 const fn one_way(warning: &Warning) -> bool {
     matches!(
@@ -196,7 +214,7 @@ fn holds(outer: &str, path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{found, read};
-    use super::{beside, holds, of};
+    use super::{beside, holds, loses, of};
     use crate::engine::arrival::Arrival;
     use crate::engine::outcome::{Location, Loss, SkipReason, Warning};
 
@@ -273,6 +291,26 @@ mod tests {
         ];
         assert_eq!([rows[1]].as_slice(), told(TWO, &[rows[0]], &rows));
         assert_eq!([rows[0]].as_slice(), told(TWO, &[rows[1]], &rows));
+    }
+
+    #[test]
+    fn a_place_for_one_value_is_a_loss_where_its_whole_element_is() {
+        let place = Warning::new(
+            Loss::LastOfMany {
+                path: String::from("description"),
+                dropped: 1,
+            },
+            Location::default().with_fhir("MedicationRequest.dosageInstruction"),
+        );
+        let texts = [
+            "MedicationRequest.dosageInstruction[0].text",
+            "MedicationRequest.dosageInstruction[1].text",
+        ];
+        let sent = read(TWO);
+        assert!(!loses(&place, &sent, (&found(TWO, &texts), &[])));
+        let named = found(TWO, &[texts[0]]);
+        assert!(!named.is_empty(), "the lost text is named by itself");
+        assert!(!loses(&place, &sent, (&named, &[])));
     }
 
     #[test]

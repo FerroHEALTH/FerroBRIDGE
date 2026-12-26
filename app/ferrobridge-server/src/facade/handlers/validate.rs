@@ -148,7 +148,7 @@ pub(crate) async fn validate(
             .diagnosing(disposition(facade, person.as_ref()).await?)
             .detailing(VALIDATOR),
     ];
-    let losses = meaning::losses(inbound.document(), &built, (&missing, &missing));
+    let losses = meaning::losses(inbound.document(), &built, (&missing, None));
     // NOTE: `engine/rest-api.adoc` §Reporting partial results with `OperationOutcome`;
     // each declared loss renders as the operations lane renders it, located by its
     // FHIRPath in `expression` and its openEHR path in a `details.coding`.

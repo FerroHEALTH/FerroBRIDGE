@@ -38,6 +38,7 @@ use crate::engine::traverse::Routed;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::defaults::Defaults;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::times;
 use crate::resolve::compile::openehr::occurrences;
 
 /// The archetype path of `COMPOSITION.composer`.
@@ -156,7 +157,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
 
     /// Declares every mandatory time of `built` the run wrote no value for as a
     /// default, fills it with the time of the run and names it in the
-    /// `FEEDER_AUDIT` of its node ([`WebTemplateIndex::fill_times`]).
+    /// `FEEDER_AUDIT` of its node ([`openehr_mapping_core::index::WebTemplateIndex::fill_times`]).
     /// `defaulted` holds the fields declared already.
     ///
     /// # Errors
@@ -178,11 +179,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
                 .index
                 .node_by_flat_id(&written.flat_id)
                 .map_err(refuse)?;
-            let path = node.aql_path().as_str();
-            let time = ["/time", "/origin", "/start_time"]
-                .iter()
-                .any(|attribute| path.ends_with(attribute));
-            if time {
+            if times::is_mandatory(node) {
                 stated.extend(
                     self.index
                         .entry_pointer(&built, node, &written.positions)

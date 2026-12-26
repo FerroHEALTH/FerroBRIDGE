@@ -682,6 +682,8 @@ struct Run<'a, T: Table + ?Sized> {
     /// The times of an entry a mapping stated: the entry, its instance and the
     /// attribute below it.
     entry_times: Vec<(FlatId, Vec<RmPosition>, String)>,
+    /// The mandatory times the document states in a type no mapping read.
+    unread_times: Vec<FlatId>,
     /// Whether a mapping wrote `EVENT_CONTEXT.health_care_facility`.
     facility_written: bool,
     /// The defaults the run writes as `ctx/` keys.
@@ -786,6 +788,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             written: Vec::new(),
             families: Vec::new(),
             entry_times: Vec::new(),
+            unread_times: Vec::new(),
             facility_written: false,
             context_keys: Vec::new(),
             expected: Vec::new(),
