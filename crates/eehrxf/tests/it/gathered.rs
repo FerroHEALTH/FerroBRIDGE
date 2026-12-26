@@ -23,15 +23,17 @@ use eehrxf::mappings::ANNEX_X;
 use eehrxf::record::{Gathered, Why, gather, lines};
 use serde_json::{Value, json};
 
+use super::eps_devices::summary_of;
 use super::eps_mapped::{
     administered, call, composition, order, run, section_entries, settings, summary, template,
 };
 use super::eps_sections::{
     ALLERGIES_CODE, APPENDECTOMY, DEVICES_CODE, HYPERTENSION, PACEMAKER, PAST_PROBLEMS_CODE,
-    PENICILLIN, PNEUMONIA, PROBLEM_LIST, PROBLEMS_CODE, PROCEDURES_CODE, allergy, device, problem,
-    procedure,
+    PENICILLIN, PNEUMONIA, PROBLEM_LIST, PROBLEMS_CODE, PROCEDURES, PROCEDURES_CODE, allergy,
+    device, problem, procedure,
 };
 use super::problem_status::{List, SIDES, cases, on_the_wrist, unnamed};
+use super::procedure_steps::at_step;
 
 /// A composition of another template, named "Consultation", whose content
 /// is `content`.
@@ -362,6 +364,43 @@ fn every_source_archetype_is_gathered() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn a_planned_procedure_is_counted_and_one_performed_is_listed() -> Result<(), Box<dyn Error>> {
+    let planned = at_step(
+        &procedure(APPENDECTOMY),
+        ("at0036", "529", "Procedure scheduled"),
+        &[],
+    )?;
+    let performed = at_step(
+        &procedure(APPENDECTOMY),
+        ("at0047", "245", "Procedure performed"),
+        &[],
+    )?;
+    let own = serde_json::from_str(&composition(&[super::eps_mapped::section(
+        PROCEDURES,
+        &[planned.to_string(), performed.to_string()],
+    )]))?;
+    for held in [own, consultation(&[planned.clone(), performed.clone()])?] {
+        let gathered = gather(&[held]);
+        assert_eq!(
+            vec![("sectionProceduresHx", Why::Planned)],
+            named(&gathered)
+        );
+        assert_eq!(
+            vec![
+                "1 procedure is in the record as planned and not as performed, and not in this summary."
+            ],
+            lines(&gathered.unplaced)
+        );
+        let entries = listed(&gathered, PROCEDURES_CODE)?;
+        let [entry] = entries.as_slice() else {
+            return Err(format!("{} entries", entries.len()).into());
+        };
+        assert_eq!(entry["status"], "completed");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_problem_stands_where_its_status_says_and_tells_it_once() -> Result<(), Box<dyn Error>> {
     let summary = summary()?;
     for case in cases() {
@@ -383,6 +422,26 @@ fn a_problem_stands_where_its_status_says_and_tells_it_once() -> Result<(), Box<
         };
         case.told(condition);
     }
+    Ok(())
+}
+
+#[test]
+fn a_device_type_never_had_is_quoted_and_says_nothing_of_other_devices()
+-> Result<(), Box<dyn Error>> {
+    let never = summary_of(("at0003", "Never"), &[])?;
+    let gathered = gather(&[consultation(&[never])?]);
+    assert!(gathered.runs.is_empty(), "{gathered:?}");
+    assert!(gathered.unplaced.is_empty(), "{gathered:?}");
+    let [stated] = gathered.exclusions.as_slice() else {
+        return Err(format!("{} statements", gathered.exclusions.len()).into());
+    };
+    assert_eq!("sectionMedicalDevices", stated.slice);
+    assert!(!stated.is_of_all(), "it is about pacemakers alone");
+    assert!(
+        stated.line().contains("Cardiac pacemaker: Never"),
+        "{}",
+        stated.line()
+    );
     Ok(())
 }
 

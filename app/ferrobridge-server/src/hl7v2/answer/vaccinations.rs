@@ -35,11 +35,12 @@ pub(super) fn of_vaccination(changed: vaccination::Changed) -> (Code, Vec<Error>
 }
 
 /// Returns what the sender is told of the parts of a vaccination at `beside`,
-/// which are stored where no query finds them by their meaning.
-pub(in crate::hl7v2) fn kept_as_text(beside: &[Location]) -> Vec<Error> {
+/// each with the place of its RXA, which are stored where no query finds them by
+/// their meaning.
+pub(in crate::hl7v2) fn kept_as_text(beside: &[(usize, Location)]) -> Vec<Error> {
     beside
         .iter()
-        .map(|at| Error {
+        .map(|(_, at)| Error {
             severity: Severity::Information,
             location: Some(at.clone()),
             code: ErrorCode::Accepted,

@@ -80,14 +80,15 @@ pub fn issue(severity: &str, code: &str, text: &str) -> OperationOutcomeIssue {
 #[must_use]
 pub fn of_warning(warning: &Warning) -> OperationOutcomeIssue {
     let (severity, code) = match *warning.loss() {
-        Loss::Defaulted { .. } | Loss::InapplicableOccurrences { .. } => {
+        // NOTE: no specification governs this: our own design; an element written absent is
+        // one the record holds no value for, so nothing of the record is missing.
+        Loss::Defaulted { .. } | Loss::InapplicableOccurrences { .. } | Loss::Absent { .. } => {
             (INFORMATION, "informational")
         }
         Loss::Skipped { .. }
         | Loss::LastOfMany { .. }
         | Loss::OneWayFallback { .. }
         | Loss::UnmappedOccurrences { .. }
-        | Loss::Absent { .. }
         | Loss::Unread { .. }
         | Loss::NotStored => (WARNING, "incomplete"),
         // NOTE: R4 IssueType `suppressed`: "Some information was not or might not have been
@@ -169,6 +170,18 @@ mod tests {
                 field: String::from("/context/start_time"),
             },
             Location::default().with_openehr("/context/start_time"),
+        ));
+        assert_eq!(issue.severity.value.as_deref(), Some("information"));
+        assert_eq!(issue.code.value.as_deref(), Some("informational"));
+    }
+
+    #[test]
+    fn an_element_written_absent_is_information() {
+        let issue = of_warning(&Warning::new(
+            Loss::Absent {
+                reason: String::from("unknown"),
+            },
+            Location::default().with_fhir("DeviceUseStatement.status"),
         ));
         assert_eq!(issue.severity.value.as_deref(), Some("information"));
         assert_eq!(issue.code.value.as_deref(), Some("informational"));

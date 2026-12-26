@@ -8,18 +8,22 @@
 use std::error::Error;
 use std::sync::Arc;
 
+use axum::body::Body;
 use ferrobridge_operator_api::failures::{FailureSummary, Lane, State};
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::{Facade, Settings, programs};
 use ferrobridge_server::failures;
 use ferrobridge_server::failures::queue::{Filter, Queue};
+use ferrobridge_server::identity::document::Documents;
 use ferrobridge_server::identity::ehr::Policy;
-use ferrobridge_server::identity::store::MemoryStore;
+use ferrobridge_server::identity::placed::{self, Issuer, Key};
+use ferrobridge_server::identity::store::{MemoryStore, Store};
 use ferrobridge_server::retry::{Decided, Decision};
 use ferrobridge_server::sources::Source;
 use ferrobridge_server::terminology::Translator;
 use ferrobridge_testkit::containers;
+use http::{Request, StatusCode};
 use ihe_atna::user::OnBehalfOf;
 use serde_json::{Value, json};
 
@@ -38,6 +42,8 @@ struct Record {
     /// The identity source and the terminology server, held so they keep
     /// answering.
     _answering: (wiremock::MockServer, wiremock::MockServer),
+    /// The facade the face stores through.
+    facade: Arc<Facade>,
     /// The face.
     serving: Serving,
     /// The source its messages are tried as.
@@ -83,10 +89,11 @@ impl Record {
         let source = crate::hl7v2::trial::source(&lane, true)?;
         let routes = lane.routes()?;
         let wiring = (lane.listeners, routes, lane.inbox, lane.failures);
-        let serving = Serving::start_routed(facade, wiring, None).await?;
+        let serving = Serving::start_routed(Arc::clone(&facade), wiring, None).await?;
         Ok(Some(Self {
             cdr,
             _answering: (pix, names),
+            facade,
             serving,
             source,
         }))
@@ -145,6 +152,31 @@ impl Record {
             .collect();
         let version = row[0].as_str().ok_or("a version")?.to_owned();
         Ok((version, statuses, row[1].to_string()))
+    }
+
+    /// Returns the logical id of the one letter the bridge knows as `number`.
+    async fn letter_id(&self, number: &str) -> Result<String, Box<dyn Error>> {
+        let store: &dyn Store = self.facade.store();
+        let sender = Issuer::Sender {
+            application: "LAB",
+            facility: "NORTHLAB",
+        };
+        let key = Key::of::<Documents>(store, sender, number);
+        let row = placed::read::<Documents>(store, &key).await?;
+        let known = row.ok_or("the number is known")?.record.documents;
+        let [letter] = known.as_slice() else {
+            return Err(format!("{} letters, not one", known.len()).into());
+        };
+        Ok(letter.reference.clone())
+    }
+
+    /// Reads `path` as FHIR.
+    async fn read(&self, path: &str) -> Result<Value, Box<dyn Error>> {
+        let request = Request::get(format!("/fhir/{path}")).body(Body::empty())?;
+        let app = crate::facade_e2e::app(&self.facade);
+        let (status, body) = crate::facade_e2e::call(app, request).await?;
+        assert_eq!(StatusCode::OK, status, "{path}: {body}");
+        Ok(body)
     }
 
     /// Corrects the vaccination that holds `from` by hand, so that it says `to`.
@@ -278,6 +310,85 @@ async fn a_signed_letter_is_the_next_version_of_the_dictated_one() -> Result<(),
     record.serving.stop().await
 }
 
+/// Who reads the record as FHIR finds the signed letter, and the dictated one in
+/// its history.
+#[tokio::test]
+async fn a_signed_letter_reads_as_one_final_document_with_its_history() -> Result<(), Box<dyn Error>>
+{
+    // "Seen today." and "Seen today, no fever.", in base64.
+    const DICTATED: &str = "U2VlbiB0b2RheS4=";
+    const SIGNED: &str = "U2VlbiB0b2RheSwgbm8gZmV2ZXIu";
+    let Some(record) = Record::open(DOCUMENTS).await? else {
+        return Ok(());
+    };
+    let signed_text = LETTER.replace("Seen today.", "Seen today, no fever.");
+    for message in [
+        mdm("M-1", ("DOC-0087", "", "DI"), &[LETTER]),
+        mdm("M-2", ("DOC-0087", "", "AU"), &[&signed_text]),
+    ] {
+        assert_eq!("AA", record.send(&message).await?);
+    }
+    assert_eq!(vec![1], record.held().await?);
+    let letter = format!("DocumentReference/{}", record.letter_id("DOC-0087").await?);
+    for (path, version, status, text) in [
+        (letter.clone(), "2", "final", SIGNED),
+        (format!("{letter}/_history/2"), "2", "final", SIGNED),
+        (format!("{letter}/_history/1"), "1", "preliminary", DICTATED),
+    ] {
+        let read = record.read(&path).await?;
+        assert_eq!(json!(version), read["meta"]["versionId"], "{read}");
+        assert_eq!(json!(status), read["docStatus"], "{read}");
+        let parts = read["content"].as_array().ok_or("a content")?;
+        assert_eq!(1, parts.len(), "{read}");
+        assert_eq!(json!(text), parts[0]["attachment"]["data"], "{read}");
+    }
+    record.serving.stop().await
+}
+
+/// HL7 table 0271 gives the statuses before a signature no order, so the time of
+/// the message tells which of two is the later.
+#[tokio::test]
+async fn before_a_signature_the_newer_letter_holds() -> Result<(), Box<dyn Error>> {
+    let Some(record) = Record::open(DOCUMENTS).await? else {
+        return Ok(());
+    };
+    let at = |time: &str, message: String| message.replace("20261204100000", time);
+    let letter = |control, status, text: &str| {
+        let text = LETTER.replace("Seen today.", text);
+        mdm(control, ("DOC-0087", "", status), &[&text])
+    };
+    for (message, status, version) in [
+        (letter("M-1", "DO", "One."), "DO", "::1"),
+        (
+            at("20261204090000", letter("M-2", "IP", "Older.")),
+            "DO",
+            "::1",
+        ),
+        (
+            at("20261204110000", letter("M-3", "IN", "Newer.")),
+            "IN",
+            "::2",
+        ),
+        // A signature counts whatever the time of its message.
+        (
+            at("20261204103000", letter("M-4", "AU", "Signed.")),
+            "AU",
+            "::3",
+        ),
+        (
+            at("20261204104500", letter("M-5", "DI", "Late.")),
+            "AU",
+            "::3",
+        ),
+    ] {
+        assert_eq!("AA", record.send(&message).await?, "{message}");
+        let (stands, statuses, _) = record.letter().await?;
+        assert_eq!(vec![status], statuses, "{message}");
+        assert!(stands.ends_with(version), "{stands}: {message}");
+    }
+    record.serving.stop().await
+}
+
 /// Returns what the failures `queue` lists.
 async fn listed(queue: &Queue) -> Result<Vec<FailureSummary>, Box<dyn Error>> {
     let filter = Filter {
@@ -346,6 +457,54 @@ async fn a_corrected_vaccination_is_listed_until_a_person_settles_it() -> Result
     failures::decided(&mut tx, (Lane::Hl7v2, &targets[0].record_key), &decided).await?;
     tx.commit().await?;
     assert_eq!(quiet, record.answered(&list("M-7", "LOT-7")).await?);
+    assert_eq!(vec![2], record.held().await?);
+    record.serving.stop().await
+}
+
+/// An observation beside a vaccination stands in the `FEEDER_AUDIT` alone, so a
+/// change of it is no less one.
+#[tokio::test]
+async fn a_changed_observation_beside_a_vaccination_is_told_until_the_record_says_it()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let Some(record) = Record::listing(VACCINATIONS, Some(Arc::clone(&queue))).await? else {
+        return Ok(());
+    };
+    let list = |control: &str, count: u8, reaction: &str| {
+        let observation =
+            format!("OBX|{count}|TX|A-2^Earlier reaction^L|{count}|{reaction}||||||F");
+        vxu(
+            control,
+            &[
+                ("V-1", &[INFLUENZA, &observation]),
+                ("V-2", &[PNEUMOCOCCAL]),
+            ],
+        )
+    };
+    let kept = |errors: &[String]| errors.iter().any(|error| error.contains("OBX^1|"));
+    let (code, errors) = record.answered(&list("M-1", 1, "None")).await?;
+    assert_eq!(("AA", true), (code.as_str(), kept(&errors)), "{errors:?}");
+    for control in ["M-2", "M-3"] {
+        let (code, errors) = record.answered(&list(control, 1, "Fever")).await?;
+        assert_eq!("AA", code, "{errors:?}");
+        assert!(
+            errors.iter().any(|error| error.contains("ORC^1^3")),
+            "{errors:?}"
+        );
+        assert!(!kept(&errors), "it is not in the record: {errors:?}");
+        assert_eq!(State::NeedsDecision, listed(&queue).await?[0].state);
+    }
+    record.correct("None", "Fever").await?;
+    // Another list counts its observations from another number.
+    let (code, errors) = record.answered(&list("M-4", 2, "Fever")).await?;
+    assert_eq!(("AA", true), (code.as_str(), kept(&errors)), "{errors:?}");
+    assert_eq!(1, errors.len(), "{errors:?}");
+    assert_eq!(State::Resolved, listed(&queue).await?[0].state);
     assert_eq!(vec![2], record.held().await?);
     record.serving.stop().await
 }

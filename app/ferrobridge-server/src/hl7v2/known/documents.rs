@@ -4,10 +4,12 @@
 //! The document of a message, held against the ones the bridge stored.
 //!
 //! A sender can send a letter when it is dictated and again when it is signed,
-//! both as a new document (T02) under one number. A completion status (TXA-17)
-//! that moves forward makes a new version of the composition, and an older copy
-//! that arrives late changes nothing. No specification governs what a receiver
+//! both as a new document (T02) under one number. A signature (TXA-17) makes a new
+//! version of the composition, and so does another status before it from a newer
+//! message. An older copy that arrives late changes nothing. No specification governs what a receiver
 //! does with a document that comes again: our own design.
+
+use std::cmp::Ordering;
 
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Location, Message};
@@ -57,9 +59,18 @@ enum Plan {
 
 /// Returns what the document `said` does to the one `held` under its number.
 ///
-/// A signed document is never replaced by an unsigned one. What came before is
-/// passed over, and so is a copy with an earlier status from a message that is
-/// not newer (MSH-7). A newer one with an earlier status is no late copy.
+/// What came before is passed over. For the rest the level of the status
+/// (TXA-17) decides, and the time of the message (MSH-7) where that does not:
+///
+/// | The level | A newer message | An older one | No telling |
+/// |---|---|---|---|
+/// | higher | change | change | change |
+/// | the same, another status | change | pass | refuse |
+/// | the same status | refuse | refuse | refuse |
+/// | lower | refuse | pass | refuse |
+///
+/// One of the same time is a late copy when its level is lower. No version has
+/// a higher level than the one that stands, so a step up is never a late copy.
 fn decide(held: &Document, said: &Document) -> Plan {
     if held.content == said.content || held.before.contains(&said.content) {
         return Plan::Pass;
@@ -67,13 +78,13 @@ fn decide(held: &Document, said: &Document) -> Plan {
     let (Some(stood), Some(says)) = (held.completion, said.completion) else {
         return Plan::Refuse;
     };
-    let late = matches!((said.at, held.at), (Some(said), Some(held)) if said <= held);
-    if says > stood {
-        Plan::Change
-    } else if says < stood && late {
-        Plan::Pass
-    } else {
-        Plan::Refuse
+    let time = said.at.zip(held.at).map(|(said, held)| said.cmp(&held));
+    match (says.level().cmp(&stood.level()), time) {
+        (Ordering::Greater, _) => Plan::Change,
+        (Ordering::Equal, Some(Ordering::Greater)) if says != stood => Plan::Change,
+        (Ordering::Equal, Some(Ordering::Less)) if says != stood => Plan::Pass,
+        (Ordering::Less, Some(Ordering::Less | Ordering::Equal)) => Plan::Pass,
+        _ => Plan::Refuse,
     }
 }
 
@@ -162,6 +173,7 @@ impl<'f> Settling<'f> {
                         return Err(Unsettled::Refused(Box::new(Refusal::new(why, at))));
                     }
                     Plan::Change => {
+                        record.at = record.at.max(document.at);
                         record.before = document.before;
                         record.before.push(document.content);
                         self.next = Some((*position, *update));
@@ -203,16 +215,17 @@ mod tests {
     }
 
     #[test]
-    fn a_status_that_moves_forward_makes_a_new_version() {
+    fn a_step_up_makes_a_new_version_whatever_the_time_of_the_message() {
         for (from, to) in [
-            ("DI", "DO"),
             ("DI", "PA"),
+            ("IN", "PA"),
+            ("DO", "LA"),
             ("DI", "AU"),
             ("PA", "AU"),
             ("AU", "LA"),
         ] {
             for text in ["one", "another"] {
-                for minute in [5, 20] {
+                for minute in [5, 10, 20] {
                     assert_eq!(
                         Plan::Change,
                         decide(&letter(from, "one", 10), &letter(to, text, minute)),
@@ -223,9 +236,29 @@ mod tests {
         }
     }
 
+    /// HL7 table 0271 gives these four no order.
+    #[test]
+    fn before_a_signature_the_newer_message_holds() {
+        let unsigned = ["DI", "DO", "IP", "IN"];
+        for stands in unsigned {
+            for says in unsigned.into_iter().filter(|says| *says != stands) {
+                for (minute, plan) in [(5, Plan::Pass), (10, Plan::Refuse), (20, Plan::Change)] {
+                    assert_eq!(
+                        plan,
+                        decide(&letter(stands, "one", 10), &letter(says, "other", minute)),
+                        "{stands} to {says} at {minute}"
+                    );
+                }
+            }
+        }
+        let mut untimed = letter("DO", "other", 20);
+        untimed.at = None;
+        assert_eq!(Plan::Refuse, decide(&letter("DI", "one", 10), &untimed));
+    }
+
     #[test]
     fn an_older_copy_that_arrives_late_changes_nothing() {
-        for (stands, late) in [("AU", "DI"), ("LA", "AU"), ("PA", "DI")] {
+        for (stands, late) in [("AU", "DI"), ("LA", "AU"), ("PA", "DI"), ("PA", "IN")] {
             for minute in [5, 10] {
                 let held = letter(stands, "signed", 10);
                 assert_eq!(Plan::Pass, decide(&held, &letter(late, "old", minute)));
@@ -241,11 +274,12 @@ mod tests {
     }
 
     #[test]
-    fn a_letter_never_goes_back_and_other_text_needs_a_step_forward() {
+    fn a_letter_never_goes_back_and_other_text_needs_another_status() {
         for (stands, says, minute) in [
             ("AU", "DI", 20),
             ("AU", "AU", 20),
             ("DI", "DI", 20),
+            ("DI", "DI", 5),
             ("AU", "AU", 5),
             ("DI", "", 20),
             ("", "AU", 20),

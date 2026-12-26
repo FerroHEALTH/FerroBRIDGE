@@ -23,7 +23,7 @@ use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Location, Message, Segment};
 use fhir_types::codec::Value;
 
-use self::doses::{Known, Said, Sign, judge};
+use self::doses::{Doubt, Known, Said, Sign, judge};
 use self::open::{Changed, Open};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
@@ -136,6 +136,8 @@ pub struct Settling<'f> {
     next: Option<(usize, Update)>,
     /// The vaccinations that stand with other content.
     changed: Vec<Changed>,
+    /// The place of the RXA of each of them that the record does not say.
+    unkept: BTreeSet<usize>,
     /// What a person has to look at.
     open: Vec<Open>,
     /// The document that is new, with what it is found by.
@@ -341,6 +343,7 @@ impl<'f> Settling<'f> {
                     if let Some((_, update)) = held.get(&changed.immunization) {
                         self.passed.insert(*position);
                         self.changed.push(Changed {
+                            sequence: one.sequence,
                             position: *position,
                             update: update.clone(),
                             why: why(changed.why),
@@ -358,14 +361,13 @@ impl<'f> Settling<'f> {
                 self.passed.insert(*position);
                 continue;
             }
-            let note = match known {
-                Known::Unsure => Some((15, Note::Unsure)),
-                Known::Told => Some((9, Note::Told)),
-                Known::New | Known::Held => None,
-            };
-            if let Some((field, note)) = note {
-                let at = Location::segment("RXA", one.sequence).with_field(field);
-                self.notes.push((at, note));
+            if let Known::Unsure(doubt) = known {
+                let rxa = Location::segment("RXA", one.sequence);
+                self.notes.push(match doubt {
+                    Doubt::Day => (rxa.with_field(15), Note::Unsure),
+                    Doubt::Told => (rxa.with_field(9), Note::Told),
+                    Doubt::Number => (shown(one, Sign::Number), Note::Unsure),
+                });
             }
             self.doses.push(New {
                 url: (*url).to_owned(),
@@ -405,6 +407,13 @@ impl<'f> Settling<'f> {
     #[must_use]
     pub fn notes(&self) -> &[(Location, Note)] {
         &self.notes
+    }
+
+    /// Returns the place of the RXA of each vaccination of which the record does
+    /// not say what the message says.
+    #[must_use]
+    pub const fn unkept(&self) -> &BTreeSet<usize> {
+        &self.unkept
     }
 
     /// Returns what a person has to look at.

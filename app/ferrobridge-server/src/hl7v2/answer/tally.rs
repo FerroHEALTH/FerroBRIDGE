@@ -21,8 +21,9 @@ pub struct Tally {
     pub committed: usize,
     /// The entries the ingest skipped.
     pub skipped: usize,
-    /// The places of what is kept as text beside a vaccination.
-    pub beside: Vec<Location>,
+    /// The places of what is kept as text beside a vaccination, each with that of
+    /// its RXA.
+    pub beside: Vec<(usize, Location)>,
     /// The places of the amounts that are not known, and of the units beside them.
     pub unknown_amounts: Vec<Location>,
     /// The places of what the record does not hold of where a vaccination was given.
@@ -50,6 +51,7 @@ impl Tally {
     ) {
         self.specimen_unkept = results.unkept();
         self.left_out = correction::answer::left_out(results.left_out());
+        self.beside.retain(|(rxa, _)| !known.unkept().contains(rxa));
         self.notes = known.notes().to_vec();
         self.open = known.open().to_vec();
     }

@@ -16,10 +16,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::identity::placed::{Digest, Record};
 
-/// How far a document is, as HL7 table 0271 names it, from dictated to signed.
-///
-/// The table orders nothing. That a document moves along it is our own design.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+/// How far a document is, as HL7 table 0271 names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Completion {
     /// `DI`: dictated.
@@ -54,6 +52,36 @@ impl Completion {
             _ => return None,
         })
     }
+
+    /// Returns the level of a document with this status.
+    #[must_use]
+    pub const fn level(self) -> Level {
+        match self {
+            Self::Dictated | Self::Documented | Self::InProgress | Self::Incomplete => {
+                Level::Unsigned
+            }
+            Self::PreAuthenticated => Level::PreAuthenticated,
+            Self::Authenticated => Level::Authenticated,
+            Self::LegallyAuthenticated => Level::LegallyAuthenticated,
+        }
+    }
+}
+
+/// How far a document is on its way to a signature.
+///
+/// HL7 table 0271 gives its codes no order. That a document moves up by these
+/// levels, and that the codes before a signature are one of them, is our own
+/// design.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    /// Nobody signed it.
+    Unsigned,
+    /// It is pre-authenticated.
+    PreAuthenticated,
+    /// It is authenticated.
+    Authenticated,
+    /// It is legally authenticated.
+    LegallyAuthenticated,
 }
 
 /// One document a number names.
@@ -66,7 +94,7 @@ pub struct Document {
     pub content: Digest,
     /// Its completion status (TXA-17), `None` without one of the table.
     pub completion: Option<Completion>,
-    /// When the message that last set it was made (MSH-7).
+    /// When the newest of the messages that set it was made (MSH-7).
     pub at: Option<Timestamp>,
     /// What was said of its earlier versions.
     pub before: Vec<Digest>,
