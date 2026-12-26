@@ -879,13 +879,16 @@ commit. The same holds for a message whose results are all in the record already
 brings something new beside them, such as a pending test.
 
 The failures queue lists what is named too, so that a person at your site sees it. There is
-one entry for each sender, segment and reason code, with the number of messages that brought
+one entry for each sender, segment and reason code, and one for each field under
+`field-not-in-record`, with the number of messages that brought
 it and the control id of the newest. An entry names the fields and never a value. The codes
 are `segment-not-in-record`, `result-not-in-record`, `range-not-in-record`,
 `field-not-in-record`, `disposition-not-in-record` and `death-not-in-record`. The fields
 that a visit keeps as they were sent are not listed. **An entry you dismiss stays
-dismissed**, and later messages only count in it, so dismiss one only when your site gets
-the data another way. Without a `[state]` database there is no queue, and only the sender
+dismissed**, and later messages only count in it, for every later patient of that sender, so
+dismiss one only when your site gets
+the data another way. A death is the exception: under `death-not-in-record` each message has
+an entry of its own. Without a `[state]` database there is no queue, and only the sender
 is told.
 
 ### Production messages alone

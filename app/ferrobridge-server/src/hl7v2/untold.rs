@@ -55,16 +55,6 @@ const CARE: [(&str, &[usize]); 5] = [
     ("IN1", &[27]),
 ];
 
-/// The segments whose first field is a set id by HL7 v2.5.1, which numbers the
-/// segment and says nothing.
-// NOTE: HL7 v2.5.1 has another first field in the rest, such as ACC-1, the time of an accident,
-// PD1-1, the living dependency, and PV2-1, the pending location.
-const NUMBERED: [&str; 27] = [
-    "AIG", "AIL", "AIP", "AIS", "AL1", "ARV", "BPX", "BTX", "CON", "DB1", "DG1", "FT1", "GT1",
-    "IAM", "IN1", "NK1", "NTE", "OBR", "OBX", "PID", "PR1", "PV1", "RGS", "SPM", "TQ1", "TXA",
-    "UB1",
-];
-
 /// The fields of an order and its specimen that change how a result is read, by
 /// HL7 v2.5.1 §7.4.1 and §7.4.3: the danger code, the clinical information, the
 /// reason and the collector's comment, and of a specimen its description, its
@@ -214,9 +204,20 @@ pub fn as_sent(message: &Message) -> Option<OriginalContent> {
     })
 }
 
+/// Whether the first field of the segments named `id` numbers them and says nothing:
+/// a sequence id (`SI`) in the HL7 v2 definitions.
+// NOTE: HL7 v2+ has another type for the first field of the rest, such as ACC-1, the time of an
+// accident, PD1-1, the living dependency, and PV2-1, the pending location.
+fn is_numbered(id: &str) -> bool {
+    hl7v2_types::segment::find(id)
+        .and_then(|definition| definition.fields.first())
+        .and_then(|first| first.data_type)
+        .is_some_and(|kind| kind.code() == "SI")
+}
+
 /// Returns the position of each valued field of `segment` but its set id.
 fn valued(segment: &Segment) -> impl Iterator<Item = usize> {
-    let numbers = usize::from(NUMBERED.contains(&segment.id()));
+    let numbers = usize::from(is_numbered(segment.id()));
     (1_usize..)
         .zip(segment.fields())
         .skip(numbers)
@@ -432,9 +433,12 @@ pub fn untold(message: &Message, about: &About, arrived: &Arrived) -> Vec<Aside>
 /// record keeps as it was sent is left out.
 ///
 /// The kind is of the key, since closing one must not hide another: a site that
-/// needs no reference ranges still sees that a result is pending.
+/// needs no reference ranges still sees that a result is pending. For the same reason
+/// each field without a place is an item of its own, so closing a specimen's
+/// description leaves its condition open, and each death is one of its own by
+/// `control`, the message's MSH-10, so none is hidden behind the death of another.
 #[must_use]
-pub fn listed(asides: &[Aside], (application, facility): (&str, &str)) -> Vec<Open> {
+pub fn listed(asides: &[Aside], (application, facility): (&str, &str), control: &str) -> Vec<Open> {
     let mut open = BTreeMap::new();
     for (places, why) in asides {
         let Some(code) = why.code() else {
@@ -455,8 +459,20 @@ pub fn listed(asides: &[Aside], (application, facility): (&str, &str)) -> Vec<Op
                     .collect()
             };
             let key = format!("not-in-record/{application}^{facility}/{segment}/{code}");
-            let reason = format!("{}: {}", named.join(", "), why.text());
-            open.entry(key).or_insert((code, reason));
+            let keyed: Vec<(String, String)> = match why {
+                Why::Field => named
+                    .into_iter()
+                    .map(|field| (format!("{key}/{field}"), field))
+                    .collect(),
+                Why::Death | Why::DeathUnread | Why::DeathOfAccident => {
+                    vec![(format!("{key}/{control}"), named.join(", "))]
+                }
+                _ => vec![(key, named.join(", "))],
+            };
+            for (key, named) in keyed {
+                let reason = format!("{named}: {}", why.text());
+                open.entry(key).or_insert((code, reason));
+            }
         }
     }
     open.into_iter()
@@ -600,7 +616,7 @@ mod tests {
             ],
             told("ADT^A01^ADT_A01", &segments, &About::default())
         );
-        let numbered = format!("{PATIENT}\rPV1|1|I\rDG1|1");
+        let numbered = format!("{PATIENT}\rPV1|1|I\rDG1|1\rIN3|1");
         let found = told("ADT^A01^ADT_A01", &numbered, &About::default());
         assert_eq!(0, found.len(), "{found:?}");
     }
@@ -623,11 +639,11 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_queue_names_each_segment_once_and_no_value() {
-        let segments = format!("{PATIENT}\rPV1|1|I\rAL1|1||^Synthetic one\rAL1|2||^Synthetic two");
+    /// Returns what the queue lists of `segments` in the message `control` of `event`,
+    /// when the record holds nothing of them.
+    fn queued(event: &str, control: &str, segments: &str) -> Vec<crate::hl7v2::known::open::Open> {
         let text = format!(
-            "MSH|^~\\&|APP|NORTHLAB|EHR|SOUTHCLINIC|20260925090000||ADT^A01^ADT_A01|M-1|P|2.5.1\r{segments}\r"
+            "MSH|^~\\&|APP|NORTHLAB|EHR|SOUTHCLINIC|20260925090000||{event}|{control}|P|2.5.1\r{segments}\r"
         );
         let stamped = Stamped::now();
         let charset = ferrobridge_hl7v2::decode::Charset::Ascii;
@@ -637,7 +653,13 @@ mod tests {
         };
         let message = inbound.parsed().message();
         let asides = untold(message, &About::default(), &Arrived::default());
-        let open = listed(&asides, ("APP", "NORTHLAB"));
+        listed(&asides, ("APP", "NORTHLAB"), control)
+    }
+
+    #[test]
+    fn the_queue_names_each_segment_once_and_no_value() {
+        let segments = format!("{PATIENT}\rPV1|1|I\rAL1|1||^Synthetic one\rAL1|2||^Synthetic two");
+        let open = queued("ADT^A01^ADT_A01", "M-1", &segments);
         let [one] = open.as_slice() else {
             panic!("one item for both allergies: {open:?}");
         };
@@ -650,5 +672,37 @@ mod tests {
         );
         assert!(one.reason.starts_with("AL1: "), "{}", one.reason);
         assert!(!one.reason.contains("Synthetic"), "{}", one.reason);
+    }
+
+    #[test]
+    fn each_death_the_record_lacks_is_an_item_of_its_own() {
+        let dead = format!("{PATIENT}{}Y\rPV1|1|I", "|".repeat(25));
+        let keys: BTreeSet<String> = ["M-1", "M-2", "M-1"]
+            .into_iter()
+            .flat_map(|control| queued("ADT^A08^ADT_A01", control, &dead))
+            .map(|open| open.key)
+            .collect();
+        assert_eq!(
+            2,
+            keys.len(),
+            "one item for each message, and a repeat is the same: {keys:?}"
+        );
+    }
+
+    #[test]
+    fn closing_one_field_leaves_another_open() {
+        let segments =
+            format!("{PATIENT}\rPD1|SYNTHETIC-DEPENDENCY|SYNTHETIC-ARRANGEMENT\rPV1|1|I");
+        let keys: Vec<String> = queued("ADT^A01^ADT_A01", "M-1", &segments)
+            .into_iter()
+            .map(|open| open.key)
+            .collect();
+        assert_eq!(
+            vec![
+                "not-in-record/APP^NORTHLAB/PD1/field-not-in-record/PD1-1",
+                "not-in-record/APP^NORTHLAB/PD1/field-not-in-record/PD1-2",
+            ],
+            keys
+        );
     }
 }

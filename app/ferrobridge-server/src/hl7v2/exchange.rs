@@ -303,7 +303,8 @@ impl Face {
             (Settled::Undomained, Tally::default())
         } else if self.translates().await {
             let (settled, mut tally) = Box::pin(self.ingest(inbound, stamped, peer, routed)).await;
-            (tally.open).extend(untold::listed(&tally.untold, sender_of(routed)));
+            let control = inbound.parsed().message().control_id().unwrap_or_default();
+            (tally.open).extend(untold::listed(&tally.untold, sender_of(routed), control));
             (settled, tally)
         } else {
             (Settled::TableMaps, Tally::default())
