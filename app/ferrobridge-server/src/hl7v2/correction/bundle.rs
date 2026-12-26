@@ -20,10 +20,10 @@ const SPECIMEN: &str = "Specimen";
 const FRAME: &str = "placed.result.frame";
 
 /// One entry of a Bundle: its place, its `fullUrl` and its resource.
-pub(super) type Entry<'b> = (usize, &'b str, &'b Value);
+pub(in crate::hl7v2) type Entry<'b> = (usize, &'b str, &'b Value);
 
 /// The entries of `bundle` that hold a resource of the type `kind`.
-pub(super) fn of_kind<'b>(bundle: &'b Value, kind: &str) -> Vec<Entry<'b>> {
+pub(in crate::hl7v2) fn of_kind<'b>(bundle: &'b Value, kind: &str) -> Vec<Entry<'b>> {
     let entries = bundle
         .get("entry")
         .and_then(Value::as_array)

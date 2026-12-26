@@ -26,13 +26,14 @@ use crate::facade::outcome::Issue;
 use crate::hl7v2::correction;
 use crate::hl7v2::document;
 use crate::hl7v2::intake::PID_30;
+use crate::hl7v2::known;
 use crate::hl7v2::number::{self, Why};
 use crate::hl7v2::origin::OtherSpecimen;
 use crate::hl7v2::times;
 use crate::hl7v2::vaccination;
 use crate::hl7v2::visit::stored;
 
-mod vaccinations;
+pub(super) mod vaccinations;
 mod visits;
 
 /// How one parsed message settled.
@@ -40,9 +41,12 @@ mod visits;
 pub enum Settled {
     /// The ingest committed the message, or found it committed.
     Ingested(Box<Ingested>),
-    /// The record holds every result of the message already, so nothing is
-    /// committed.
+    /// The record holds every result, document and vaccination of the message
+    /// already, so nothing is committed.
     Repeated,
+    /// A document or a vaccination of the message is refused, for the one that
+    /// stands in the record.
+    Known(known::Refusal),
     /// The results of the message are refused, for what stands in the record.
     Results(correction::stored::Refusal),
     /// The ingest refused the message's Bundle.
@@ -237,9 +241,23 @@ pub struct Tally {
     /// What the message says of a report that stands and the record does not
     /// take in, as its sender is told it.
     pub left_out: Option<String>,
+    /// What the sender is told of a document or a vaccination that is stored.
+    pub notes: Vec<(Location, known::Note)>,
 }
 
 impl Tally {
+    /// Notes what the sender is told of what the record held before: of its
+    /// `results`, and of its documents and vaccinations.
+    pub(super) fn settled(
+        &mut self,
+        results: &correction::stored::Settling<'_>,
+        known: &known::Settling<'_>,
+    ) {
+        self.specimen_unkept = results.unkept();
+        self.left_out = correction::answer::left_out(results.left_out());
+        self.notes = known.notes().to_vec();
+    }
+
     /// Counts what `ingested` stored. A visit a mapping of the site's own took is
     /// kept as well.
     pub(super) fn stored(&mut self, ingested: &Ingested) {
@@ -262,6 +280,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             (Code::Accept, Vec::new())
         }
         Settled::Results(refusal) => correction::answer::of_results(refusal),
+        Settled::Known(refusal) => known::answer::of_refusal(refusal),
         Settled::NoIntake => without_intake(None, NO_INTAKE),
         Settled::NoDeath => without_intake(Some(("PID", PID_30)), NO_DEATH),
         Settled::Refused(refused) => of_refusal(refused),
@@ -334,22 +353,6 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             ),
         ),
     }
-}
-
-/// Returns what the sender is told of the parts of a vaccination at `beside`,
-/// which are stored where no query finds them by their meaning.
-pub(super) fn kept_as_text(beside: &[Location]) -> Vec<Error> {
-    beside
-        .iter()
-        .map(|at| Error {
-            severity: Severity::Information,
-            location: Some(at.clone()),
-            code: ErrorCode::Accepted,
-            text: String::from(
-                "this is kept as text with the vaccination, and cannot be searched by its meaning",
-            ),
-        })
-        .collect()
 }
 
 /// Returns the answer to a message that `settled` for a reason of the receiver's
@@ -482,6 +485,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
             }
         },
         Settled::Results(refusal) => Some(correction::answer::of_result(refusal.why)),
+        Settled::Known(refusal) => Some(known::answer::of_known(refusal.why)),
         _ => None,
     }
 }

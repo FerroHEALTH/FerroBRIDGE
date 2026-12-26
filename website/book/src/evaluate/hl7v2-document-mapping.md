@@ -36,6 +36,10 @@ the document as it was sent before, so bring it up to date by hand
 ([#3087](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3087)). Check the queue
 every day when a sender sends replacements or cancellations.
 
+The same document in a new message is stored once, and another document under a known
+number (TXA-12) is refused
+([a document that comes again](../operate/hl7v2-face.md#a-document-or-a-vaccination-that-comes-again)).
+
 ## What is stored where
 
 | In the message | In the composition |
@@ -101,3 +105,7 @@ is dictated or not finished, is `preliminary`, so no letter reads as signed befo
 
 The person assigned to sign (TXA-10), the one who signed and when (TXA-22), the
 transcriptionist and the receivers of a copy are not stored.
+
+The number of a parent document (TXA-13) is not stored either. A document that names one
+is stored as a document of its own, the parent stays as it is, and the sender gets a
+warning at TXA-13.
