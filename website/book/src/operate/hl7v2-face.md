@@ -270,12 +270,14 @@ counts each such time as `clock-change`.
 | RXA-3 lies more than one day before the patient was born (PID-7), such as `19000101` for no date | `AE` at that field, and nothing of the message is stored. One of the two dates is wrong | `vaccination-before-birth` |
 | OBX-19 holds something that is no date or time that exists | `AA` with a warning (`W`) at each such field. The result is stored without the time of its analysis | |
 
-A message can say who may see its content: a confidentiality (ORC-28 other than `U`, MSH-26
+A message can say who may see its content: a confidentiality (ORC-28 or MSH-26
 above `N`), a protection indicator (PD1-12 or PV2-22 other than `N`) or an ARV segment. A
 field with a text and no code counts too. The record has no place for it, since openEHR keeps
 access outside the content. The content is stored, the `AA` has a warning (`W`) that names each
 such field, and the failures queue lists the message as `restriction-not-kept`, with the
-fields and the composition. **Let somebody at your site read that entry at once and restrict
+fields and the composition. A message of several orders is stored as several compositions and the entry names one: every
+composition of the message is meant, and you find the others by the message number in their
+`feeder_audit`. **Let somebody at your site read that entry at once and restrict
 the access in the record itself**: until then everybody who can open the record sees the
 content. The confidentiality of a document (TXA-18) is
 [kept with it](../evaluate/hl7v2-document-mapping.md).

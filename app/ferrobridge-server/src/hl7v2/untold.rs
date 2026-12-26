@@ -435,6 +435,9 @@ pub fn untold(message: &Message, about: &About, arrived: &Arrived) -> Vec<Aside>
     asides.into_iter().map(|(why, at)| (at, why)).collect()
 }
 
+/// What the queue says beside the one composition an entry can name.
+const EVERY_COMPOSITION: &str = "Every composition of this message is meant, not only the one named: find the others by the message number in their `feeder_audit`";
+
 /// Returns what the failures queue lists of `asides`, which a message of `sender`
 /// (MSH-3 and MSH-4) says and the record does not hold.
 ///
@@ -466,7 +469,7 @@ pub fn listed(
                 .collect();
             let named: Vec<String> = named.into_iter().collect();
             let key = format!("not-in-record/{application}^{facility}/{code}/{control}");
-            let reason = format!("{}: {}", named.join(", "), why.text());
+            let reason = format!("{}: {}. {EVERY_COMPOSITION}", named.join(", "), why.text());
             open.insert(key, (code, reason, composition));
             continue;
         }

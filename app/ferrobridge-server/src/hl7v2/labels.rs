@@ -17,10 +17,11 @@ pub(super) const UNRESTRICTED: &str = "this says who may see the content of the 
 /// The fields of HL7 v2.9 that say who may see the content, each with the values
 /// that ask for no more than the usual care.
 // NOTE: HL7 v3 Confidentiality orders U, L, M and N at or below normal, which MSH-26 uses
-// (table 0952). Table 0177 of ORC-28 has U, "Usual control", and table 0136 of the others N.
+// (table 0952). Table 0177 of ORC-28 has U, "Usual control"; a sender that
+// uses the four there says no more. Table 0136 of the others has N.
 const FIELDS: [(&str, usize, &[&str]); 4] = [
     ("MSH", 26, &["U", "L", "M", "N"]),
-    ("ORC", 28, &["U"]),
+    ("ORC", 28, &["U", "L", "M", "N"]),
     ("PD1", 12, &["N"]),
     ("PV2", 22, &["N"]),
 ];
@@ -142,7 +143,15 @@ mod tests {
     fn usual_control_and_no_protection_say_nothing_more() {
         let person = format!("PD1{}N", "|".repeat(12));
         let visit = format!("PV2{}N", "|".repeat(22));
-        for value in ["U^Usual control^HL70177", "\"\"", "", "^"] {
+        for value in [
+            "U^Usual control^HL70177",
+            "N^normal",
+            "L",
+            "M",
+            "\"\"",
+            "",
+            "^",
+        ] {
             assert_eq!(
                 Vec::<String>::new(),
                 found("", &[&order(value), &person, &visit, "ARV|1"]),
