@@ -22,6 +22,7 @@ mod daily_ports;
 mod ehr_status;
 mod flags;
 mod joined;
+mod location;
 mod range;
 mod ratio;
 mod steps;
@@ -125,6 +126,7 @@ fn the_library_registers_each_function_with_its_ports() {
     assert_eq!(
         Library::codes().collect::<Vec<_>>(),
         [
+            "anatomicalLocationToBodySite",
             "currentIdentifier",
             DURATION,
             "dosageQuantityToRange",
