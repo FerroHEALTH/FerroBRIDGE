@@ -134,6 +134,7 @@ fn the_library_registers_each_function_with_its_ports() {
             "dosageQuantityToRange",
             "dosageTexts",
             "ehrStatusAddExternalREF",
+            "givenNames",
             "joinedConcepts",
             "joinedTexts",
             "oneIncludedStructure",
@@ -144,6 +145,7 @@ fn the_library_registers_each_function_with_its_ports() {
             "studyInstanceUid",
             NON_DAILY,
             "timingToDaily",
+            "wholeName",
         ],
         "the library holds the functions it implements, in name order"
     );

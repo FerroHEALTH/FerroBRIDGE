@@ -25,6 +25,7 @@ pub mod ehr_status;
 pub mod flags;
 pub mod joined;
 pub mod location;
+pub mod names;
 pub mod range;
 pub mod ratio;
 pub mod request;
@@ -264,6 +265,28 @@ const FUNCTIONS: &[Function] = &[
         whole_list: false,
         reads: &[],
         standing: Some(request::care_plan),
+    },
+    Function {
+        code: names::GIVEN_NAMES,
+        ports: names::PORTS,
+        repeating: &[],
+        to_fhir: names::given_to_fhir,
+        to_openehr: names::given_to_openehr,
+        subject: None,
+        join: None,
+        whole_list: true,
+        reads: &[],
+    },
+    Function {
+        code: names::WHOLE_NAME,
+        ports: names::PORTS,
+        repeating: &[],
+        to_fhir: |_ports| Ok(None),
+        to_openehr: names::whole_to_openehr,
+        subject: None,
+        join: None,
+        whole_list: true,
+        reads: names::READS,
     },
 ];
 

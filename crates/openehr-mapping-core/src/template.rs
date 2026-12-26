@@ -18,6 +18,9 @@
 //! differently.
 
 use openehr_am::v2_4::aom2::archetype::operational_template::OperationalTemplate;
+use openehr_am::v2_4::aom2::constraint_model::c_complex_object::CComplexObject;
+use openehr_am::v2_4::aom2::constraint_model::c_object::CObject;
+use openehr_base::v1_3::foundation_types::interval::multiplicity_interval::MultiplicityInterval;
 use openehr_sdt::flat::error::FlatError;
 use openehr_sdt::flat::webtemplate::model::WebTemplate;
 
@@ -143,7 +146,7 @@ pub fn web_template(source: &TemplateSource) -> Result<WebTemplate, PathError> {
             ref prohibited_attributes,
             ..
         } => openehr_sdt::flat::webtemplate::builder_v2_4::build_web_template_v2_4(
-            template,
+            &with_open_identities(template),
             prohibited_attributes,
         ),
     };
@@ -151,6 +154,46 @@ pub fn web_template(source: &TemplateSource) -> Result<WebTemplate, PathError> {
         generation: source.generation(),
         source: Box::new(source_error),
     })
+}
+
+/// Returns `template` with the occurrences of each identity of its party stated.
+///
+/// AOM2 `master04.5` §Occurrences inferencing rules: a node that states none
+/// takes the upper bound of its container, and `PARTY.identities` is open (RM
+/// Demographic IM, the `PARTY` class). The builder reads such a node as one
+/// that occurs once, so a person would hold one name (`FerroHEALTH/FerroEHR#8406`).
+fn with_open_identities(template: &OperationalTemplate) -> OperationalTemplate {
+    let mut stated = template.clone();
+    let attributes = match stated.definition {
+        CComplexObject::CComplexObject(ref mut root) => &mut root.attributes,
+        CComplexObject::CArchetypeRoot(ref mut root) => &mut root.attributes,
+    };
+    for attribute in attributes.iter_mut().flatten() {
+        if attribute.rm_attribute_name != "identities" {
+            continue;
+        }
+        let container = attribute.clone();
+        for node in attribute.children.iter_mut().flatten() {
+            let inferred = node.effective_occurrences(Some(&container), None, &|_, _| open());
+            if let CObject::CComplexObject(CComplexObject::CComplexObject(ref mut identity)) = *node
+            {
+                identity.occurrences = Some(inferred);
+            }
+        }
+    }
+    stated
+}
+
+/// Returns the occurrences `0..*`.
+const fn open() -> MultiplicityInterval {
+    MultiplicityInterval {
+        lower: Some(0),
+        upper: None,
+        lower_unbounded: false,
+        upper_unbounded: true,
+        lower_included: true,
+        upper_included: false,
+    }
 }
 
 /// What a coded value a term binding names is.
