@@ -146,33 +146,36 @@ fn narrows(context: &str, mappings: &[Mapping], bound: &Bound, found: &mut BTree
 
 #[tokio::test]
 async fn no_new_list_of_a_shipped_set_ends_in_one_value() -> Result<(), Box<dyn Error>> {
-    let sets: Vec<Shipped> = Shipped::all().collect();
     let templates = tempfile::tempdir()?;
     std::fs::write(
         templates.path().join("diagnose.opt"),
         ferrobridge_testkit::fixtures::DIAGNOSE_OPT,
     )?;
     let own = Tree::read(ferrobridge_server::walk::mapping_files(Path::new(SITE))?)?;
-    let programs = mappings::load_selection(Selection {
-        own: Some((Path::new(SITE), &own)),
-        shipped: &sets,
-        templates: Some(templates.path()),
-        cdr: None,
-    })
-    .await?;
     let mut found = BTreeSet::new();
-    for program in programs.programs() {
-        let root = program.inbound_root();
-        let bound = Bound {
-            axes: root.axes().len(),
-            ..Bound::default()
-        };
-        narrows(
-            program.context().as_str(),
-            root.mappings(),
-            &bound,
-            &mut found,
-        );
+    // Both sets map the laboratory profiles of HL7 Europe, so a server runs one of the two.
+    for apart in ["annex-x", "laboratory"] {
+        let sets: Vec<Shipped> = Shipped::all().filter(|set| set.name() != apart).collect();
+        let programs = mappings::load_selection(Selection {
+            own: Some((Path::new(SITE), &own)),
+            shipped: &sets,
+            templates: Some(templates.path()),
+            cdr: None,
+        })
+        .await?;
+        for program in programs.programs() {
+            let root = program.inbound_root();
+            let bound = Bound {
+                axes: root.axes().len(),
+                ..Bound::default()
+            };
+            narrows(
+                program.context().as_str(),
+                root.mappings(),
+                &bound,
+                &mut found,
+            );
+        }
     }
     for line in &found {
         println!("NARROW {line}");

@@ -298,6 +298,22 @@ async fn lost(context: &str, resource: serde_json::Value) -> Result<Vec<String>,
         &document,
         (built.arrived(), built.displaced()),
     );
+    // An element no value came from may come back all the same, as the time of a result that is the
+    // time of its report does.
+    let back = ferrobridge_server::facade::engine::outbound(
+        loaded.program(),
+        loaded.index(),
+        built.value(),
+        &fhirconnect::engine::seam::identity::DerivedIdentity,
+        &fhirconnect::engine::terminology::NoTerminology,
+        &fhirconnect::engine::demographics::IssuerDemographics::new(crate::facade::BASE_URL)?,
+    )?;
+    let missing = fhirconnect::engine::kept::settled::settled(
+        missing,
+        &document,
+        back.value(),
+        back.created(),
+    );
     Ok(missing
         .iter()
         .filter(|missing| missing.weight() == fhirconnect::engine::kept::Weight::Meaning)

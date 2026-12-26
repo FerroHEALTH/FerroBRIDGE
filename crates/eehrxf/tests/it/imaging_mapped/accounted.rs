@@ -157,11 +157,13 @@ fn a_received_report_declares_each_section_and_element_it_does_not_carry()
                 "/url",
                 "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.composition",
             )?,
+            // The document's own identifier, which the assembly adds after the report's: at0104 holds one.
+            String::from("DiagnosticReport.identifier[1]"),
             report_member_at(&document, "category", "/coding/0/code", "85430-7")?,
             report_member_at(&document, "category", "/coding/0/code", "Medical-Imaging")?,
         ],
-        "each required section with no entry, the report's link and categories, and nothing the \
-         template carries"
+        "each required section with no entry, the report's link, second identifier and \
+         categories, and nothing the template carries"
     );
     assert!(
         !declared.contains(&section_at(&document, "18726-0")?),
