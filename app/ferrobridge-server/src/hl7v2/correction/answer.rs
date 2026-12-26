@@ -72,15 +72,10 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
     }
 }
 
-/// Returns the answer to a message whose results are refused by `refusal`: `AR`
-/// for one that can be sent again as it is, `AE` for any other.
+/// Returns the answer to a message whose results are refused by `refusal`: an
+/// `AE`, whose text says when the message can be sent again as it is.
 pub(in crate::hl7v2) fn of_results(refusal: &Refusal) -> (Code, Vec<Error>) {
     let (segment, sequence, field) = refusal.at;
-    let code = if refusal.why == Why::Busy {
-        Code::Reject
-    } else {
-        Code::Error
-    };
     let error = if refusal.why == Why::Unnumbered {
         ErrorCode::RequiredFieldMissing
     } else {
@@ -93,7 +88,7 @@ pub(in crate::hl7v2) fn of_results(refusal: &Refusal) -> (Code, Vec<Error>) {
         code: error,
         text: String::from(text),
     };
-    (code, vec![error])
+    (Code::Error, vec![error])
 }
 
 /// Returns what the sender is told of `names`, the things its message says of a
@@ -107,4 +102,25 @@ pub(in crate::hl7v2) fn left_out(names: &BTreeSet<String>) -> Option<String> {
         "the record holds this report from another message and keeps it as it is; not stored from this one: {}",
         names.join(", ")
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrobridge_hl7v2::ack::Code;
+
+    use super::{Refusal, Why, of_results};
+
+    #[test]
+    fn an_order_that_stays_busy_is_ae_and_asks_for_the_message_again() {
+        let (code, errors) = of_results(&Refusal {
+            why: Why::Busy,
+            at: ("OBR", 1, 3),
+        });
+        assert_eq!(Code::Error, code);
+        let texts: Vec<&str> = errors.iter().map(|error| error.text.as_str()).collect();
+        assert_eq!(
+            vec!["another message about the same order is being stored; send the message again"],
+            texts
+        );
+    }
 }

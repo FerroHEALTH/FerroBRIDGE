@@ -7,14 +7,19 @@
 //! one source that arrive at once could both find it unrecorded and both
 //! commit. A delivery claims every source key it carries before it reads the
 //! identity map and releases them when it finishes, whichever way it
-//! finishes. A delivery that finds a key claimed commits nothing and is
-//! answered `409`, and the caller retries once the first delivery settles.
+//! finishes. A delivery that finds a key claimed waits for it within a bound
+//! ([`Claims::claim_within`]), or commits nothing and is answered `409`, and
+//! the caller retries once the first delivery settles.
 //! No specification governs the redelivery rule: our own design.
 
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
 use std::sync::PoisonError;
+use std::time::Duration;
+
+use tokio::sync::Notify;
+use tokio::time::Instant;
 
 /// The source keys every in-flight delivery of one deployment holds.
 ///
@@ -26,6 +31,8 @@ pub struct Claims {
     /// [`SourceVersion::storage_key`](crate::identity::record::SourceVersion::storage_key)
     /// spells them.
     held: Mutex<BTreeSet<String>>,
+    /// Told each time a claim releases its keys.
+    released: Notify,
 }
 
 /// Every key of a refused claim that another in-flight delivery holds.
@@ -63,6 +70,7 @@ impl Claims {
     pub const fn new() -> Self {
         Self {
             held: Mutex::new(BTreeSet::new()),
+            released: Notify::const_new(),
         }
     }
 
@@ -85,6 +93,34 @@ impl Claims {
         held.extend(keys.iter().cloned());
         drop(held);
         Ok(Claim { claims: self, keys })
+    }
+
+    /// Claims every key of `keys` for one delivery once no other holds one of
+    /// them, waiting `bound` at most. Nothing is claimed while it waits.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Contended`] naming every key another delivery still holds when
+    /// the bound passed.
+    pub async fn claim_within(
+        &self,
+        keys: BTreeSet<String>,
+        bound: Duration,
+    ) -> Result<Claim<'_>, Contended> {
+        let started = Instant::now();
+        loop {
+            // Listening starts before the look, so no release falls between the two.
+            let mut released = std::pin::pin!(self.released.notified());
+            released.as_mut().enable();
+            let contended = match self.claim(keys.iter().cloned()) {
+                Ok(claim) => return Ok(claim),
+                Err(contended) => contended,
+            };
+            let left = bound.saturating_sub(started.elapsed());
+            if tokio::time::timeout(left, released).await.is_err() {
+                return Err(contended);
+            }
+        }
     }
 
     /// Returns whether a delivery holds `key` now.
@@ -115,12 +151,21 @@ impl Drop for Claim<'_> {
         for key in &self.keys {
             held.remove(key);
         }
+        drop(held);
+        self.claims.released.notify_waiters();
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use tokio::time::Instant;
+
     use super::Claims;
+
+    /// The bound of the cases that wait, in the runtime's paused time.
+    const BOUND: Duration = Duration::from_secs(10);
 
     fn keys(names: &[&str]) -> Vec<String> {
         names.iter().map(|name| String::from(*name)).collect()
@@ -164,6 +209,43 @@ mod tests {
         }));
         assert!(unwound.is_err());
         assert!(!claims.is_claimed("a"), "unwinding released the key");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_claim_on_a_held_key_is_taken_when_the_key_is_released() {
+        let claims = Claims::new();
+        let first = claims.claim(keys(&["a"])).expect("nothing is held yet");
+        let started = Instant::now();
+        // The first future is polled first, so it waits before the key is released.
+        let (second, ()) = tokio::join!(
+            biased;
+            claims.claim_within(keys(&["a", "b"]).into_iter().collect(), BOUND),
+            async { drop(first) }
+        );
+        let second = second.expect("the key was released");
+        assert!(second.holds("a") && second.holds("b"));
+        assert_eq!(
+            Duration::ZERO,
+            started.elapsed(),
+            "the release ends the wait"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_release_of_another_key_does_not_end_the_wait() {
+        let claims = Claims::new();
+        let first = claims.claim(keys(&["a"])).expect("nothing is held yet");
+        let other = claims.claim(keys(&["b"])).expect("nobody holds b");
+        let started = Instant::now();
+        let (second, ()) = tokio::join!(
+            biased;
+            claims.claim_within(keys(&["a"]).into_iter().collect(), BOUND),
+            async { drop(other) }
+        );
+        let refused = second.expect_err("the first delivery still holds the key");
+        assert!(refused.holds("a"));
+        assert_eq!(BOUND, started.elapsed());
+        drop(first);
     }
 
     #[test]

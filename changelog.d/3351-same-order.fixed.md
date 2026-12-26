@@ -1,0 +1,1 @@
+- Two HL7 v2 messages about one order (OBR-3) that arrive at the same moment are both taken. The second waits for the first, 10 seconds at most, and is then judged by what the first one stored; it was answered `AR` at once before. An order still held after that is answered `AE`, which asks for the message again. The log line of a refused message names its reason code (#3351).

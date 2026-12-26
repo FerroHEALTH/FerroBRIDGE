@@ -1049,7 +1049,7 @@ bridge_part() {
 # transactions as what the bridge adds to its CDR, and the raw counts and
 # the method in the summary. With no report written CODE stands.
 judge_bridge_part() {
-  local code="$1" with part
+  local code="$1" with part arms
   if [[ ! -f target/perf/latest.json ]]; then
     if [[ -f "$WORK/ab-raw.md" ]]; then
       cat "$WORK/ab-raw.md"
@@ -1066,7 +1066,33 @@ judge_bridge_part() {
   report_bridge_part "$cdr_alone_rate" "$with" "$part"
   code=0
   ferrohealth-perf compare --report target/perf/bridge-part.json --summary "$WORK/ab.md" || code=$?
+  arms="$(unexpected target/perf/latest.json)" || return 2
+  if [[ -n "$arms" ]]; then
+    printf '%s\n\n' "$arms"
+    [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || printf '%s\n\n' "$arms" >> "$GITHUB_STEP_SUMMARY"
+  fi
   return "$code"
+}
+
+# unexpected REPORT: a table of the answers other than expected of the A/B
+# report, by pair, arm and group, empty when there are none. The tool's own
+# table names no arm.
+unexpected() {
+  local report="$1" rows
+  rows="$(jq --raw-output '.pairs // [] | to_entries[] | (.key + 1) as $pair | .value
+    | ("base", "head") as $arm | (.[$arm].failures // {}) | to_entries[] | .key as $group
+    | .value | to_entries[] | "| \($pair) | \($arm) | \($group) | \(.key) | \(.value) |"' "$report")" || return 1
+  [[ -n "$rows" ]] || return 0
+  printf '### The arm of each unexpected answer\n\n| Pair | Arm | Group | Failure | Count |\n| ---: | --- | --- | --- | ---: |\n%s\n\n' "$rows"
+}
+
+# refused_messages LOG: the first five HL7 v2 messages a bridge's log says it
+# did not accept, each with its time, code and reason code. The log line holds
+# no value of the message.
+refused_messages() {
+  local log="$1"
+  jq --raw-input --raw-output 'fromjson? | objects | select(.ack != null and .ack != "AA")
+    | "\(.timestamp) \(.ack) \(.reason // "no reason code")"' "$log" | awk 'NR <= 5'
 }
 
 # report_bridge_part ALONE WITH PART: the idle transactions a second of the
@@ -1194,6 +1220,7 @@ run() {
   busy_loop || { [[ "$code" -ne 0 ]] || code=1; }
   if [[ "$code" -ne 0 ]]; then
     for arm in "${INSTANCES[@]}"; do
+      refused_messages "$WORK/$arm/server.log" | sed "s/^/perf-gate: the $arm bridge refused a message: /" >&2
       echo "perf-gate: the $arm bridge's log follows" >&2
       tail -n 50 "$WORK/$arm/server.log" >&2
     done
@@ -1285,6 +1312,14 @@ self_test() {
   printf '{"idle":{"duration_secs":60.0,"max_transactions_per_second":5.0}}' > "$work/uncounted.json"
   check "a report with no idle transactions has no rate" 1 "$( (idle_rate "$work/uncounted.json") > /dev/null; echo $?)"
   check "nor a part" 1 "$( (bridge_part "$work/uncounted.json" 3 "$work/never.json") > /dev/null 2>&1; echo $?)"
+  check "a report with no unexpected answer has no table of them" "" "$(unexpected "$work/uncounted.json")"
+  printf '{"pairs":[{"base":{},"head":{}},{"base":{"failures":{}},"head":{"failures":{"oru":{"ack AR":1}}}}]}' > "$work/refused.json"
+  check "an unexpected answer names its pair and its arm" "| 2 | head | oru | ack AR | 1 |" \
+    "$(unexpected "$work/refused.json" | grep oru)"
+  printf '%s\n' 'no json' '{"timestamp":"T0","message":"request"}' '{"timestamp":"T1","ack":"AA"}' \
+    '{"timestamp":"T2","ack":"AE","reason":"order-busy"}' '{"timestamp":"T3","ack":"AR"}' > "$work/refused.log"
+  check "the refused messages of a log are told with their reason" "$(printf 'T2 AE order-busy\nT3 AR no reason code')" \
+    "$(refused_messages "$work/refused.log")"
   local judged="$work/judged"
   mkdir -p "$judged/target/perf" "$judged/$WORK" "$work/stub"
   # A ferrohealth-perf that records its arguments and exits $STUB_EXIT.

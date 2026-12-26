@@ -3368,6 +3368,12 @@ callers. No specification governs the split: our own design.
   longer than `registration_wait` with nothing held, and is then taken again or
   answered `AR` (no specification governs a registration that is applied later:
   our own design, #3111).
+- `hl7v2::correction` to the in-flight claims: a message with results claims the
+  digest of each filler order number (OBR-3) until its rows are written. Another
+  message about one of these orders waits for the claim, 10 seconds at most, and
+  is then judged by what the first one stored. When the claim still stands it is
+  answered `AE`, reason `order-busy`, which asks for the message again (no
+  specification governs two messages at one moment: our own design, #3351).
 
 Identifiers cross every seam as distinct types: an `EhrId`, a version
 container `HierObjectId`, an `ObjectVersionId`, a `FhirResourceId`, a

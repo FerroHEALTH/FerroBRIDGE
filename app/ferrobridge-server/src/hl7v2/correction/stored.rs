@@ -13,6 +13,7 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::Message;
@@ -41,6 +42,12 @@ const RESULT: &str = "Observation";
 
 /// The R4 type a report is mapped as.
 const REPORT: &str = "DiagnosticReport";
+
+/// How long a message waits for another one about the same order.
+///
+/// The other one holds the order while it is stored, so the wait passes by
+/// itself, and a sender waits longer than this for its answer.
+const ORDER_WAIT: Duration = Duration::from_secs(10);
 
 /// Why the results of a message are refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,7 +82,8 @@ pub enum Why {
     /// The mapping gives the results of a report no place of their own, so one
     /// of them cannot be replaced.
     InPart,
-    /// Another message about the same order is being stored now.
+    /// Another message about the same order was still being stored when
+    /// [`ORDER_WAIT`] passed.
     Busy,
 }
 
@@ -219,7 +227,8 @@ impl Sent<'_> {
 /// ones `facade` stored before, asking `ingest` whose record they stand in.
 ///
 /// `sender` is the sending application and facility of the message's route. A
-/// [`Run::Trial`] claims no order and asks for no pseudonym.
+/// [`Run::Trial`] claims no order and asks for no pseudonym. A delivery waits
+/// for another message about the same order, [`ORDER_WAIT`] at most.
 ///
 /// # Errors
 ///
@@ -253,7 +262,8 @@ pub(in crate::hl7v2) async fn settle<'f>(
     let claimed: BTreeSet<String> = keys.iter().flatten().map(Key::claim).collect();
     let first = found.first().map_or(1, |order| order.sequence);
     if run == Run::Delivery {
-        settling.claim = Some(facade.claims().claim(claimed).map_err(|_held| {
+        let claim = facade.claims().claim_within(claimed, ORDER_WAIT).await;
+        settling.claim = Some(claim.map_err(|_held| {
             Unsettled::Refused(Refusal {
                 why: Why::Busy,
                 at: ("OBR", first, 3),
