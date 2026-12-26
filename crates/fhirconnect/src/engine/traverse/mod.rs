@@ -717,9 +717,9 @@ struct Run<'a, T: Table + ?Sized> {
     pins: Vec<(FlatId, RmPosition)>,
     /// The entries about somebody else, which no mapping reads.
     others: Others,
-    /// The digest of the part of an entry the run makes a resource of now, when
-    /// the entry has several.
-    part: Option<String>,
+    /// The part of an entry the run makes a resource of now, when the entry has
+    /// several.
+    part: Option<parts::Part>,
     /// The FHIR element a split out of FHIR fixes, as its repeating axes and
     /// its occurrence.
     fhir_pin: Option<(Vec<String>, Occurrence)>,

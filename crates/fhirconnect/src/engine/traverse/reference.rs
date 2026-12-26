@@ -58,8 +58,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
         {
             request = request.with_composition(uid);
         }
-        if let Some(ref part) = self.part {
-            request = request.with_part(part.clone());
+        if let Some(part) = self.part_digest() {
+            request = request.with_part(part);
         }
         request
     }
@@ -340,13 +340,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         }
         let request = self
             .identity_request(resource.as_str(), mapping.name())
-            .with_occurrence(
-                binding
-                    .openehr
-                    .iter()
-                    .map(|position| position.get())
-                    .collect(),
-            );
+            .with_occurrence(self.places(binding));
         let id = self.identify(mapping.name(), &mut created, &request)?;
         self.created.push(created);
         self.write_reference(

@@ -311,3 +311,33 @@ async fn an_id_never_comes_to_mean_another_medicine() -> Result<(), Box<dyn Erro
     assert_eq!(Some(&kept.0), after.get(TRIPLE[1].1).map(|(id, _)| id));
     Ok(())
 }
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn two_medicines_that_hold_the_same_share_no_id() -> Result<(), Box<dyn Error>> {
+    let group = group_named("EHDSMedicationUse")?;
+    let harness = annex_x().await?;
+    let mut composition = composition_of(&harness, &group);
+    let at = order_at(&composition).ok_or("the composition holds the order")?;
+    let activities = composition
+        .pointer_mut(&format!("{at}/activities"))
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or("the order holds its medicine")?;
+    let one = activities.first().ok_or("the one medicine")?.clone();
+    activities.push(one);
+    mount_rows(&harness.cdr, &[entry_row(&composition, group.archetype)?]).await;
+    let (status, body) = get(&harness, "MedicationStatement?patient=Patient/p-1").await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let found = matches(&body);
+    let [first, second] = found.as_slice() else {
+        return Err(format!("two medicines: {body}").into());
+    };
+    for place in ["/resource/id", "/resource/medicationReference/reference"] {
+        assert!(first.pointer(place).is_some(), "{place}: {body}");
+        assert_ne!(first.pointer(place), second.pointer(place), "{place}");
+    }
+    Ok(())
+}

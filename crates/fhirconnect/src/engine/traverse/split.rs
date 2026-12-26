@@ -120,7 +120,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 let count = seen.entry(part.clone()).or_insert(0);
                 *count = count.saturating_add(1);
                 among_equal = *count;
-                self.part = Some(part);
+                self.stand_in((part, among_equal), with.occurrences(), &members);
             }
             let outer = (index > 0).then(|| {
                 (
