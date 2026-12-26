@@ -297,4 +297,5 @@ const KNOWN: &[&str] = &[
     "ferrobridge_eu_laboratory.context: descriptionOfSpecimen takes Specimen.condition into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.specimen.v1,'Probenmaterial']/items[at0097]/value",
     "ferrobridge_eu_laboratory.context: eventParent.eventTime.resultTimes.resultTime.resultEffective takes DiagnosticReport.result into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002]/time",
     "ferrobridge_eu_mpd_dispense.context: performer takes MedicationDispense.performer into /composer",
+    "ferrobridge_eu_mpd_dispense.context: substitutionReason takes MedicationDispense.substitution.reason into /content[openEHR-EHR-ACTION.medication.v1]/description[at0017]/items[at0133]/value",
 ];

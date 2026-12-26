@@ -370,7 +370,7 @@ impl Walk<'_> {
             return;
         }
         let reached = self.held.iter().any(|held| covers(path, held));
-        if weighs(member, path)
+        if (weighs(member, path) || limits_substitution(value, path))
             && !as_missing(owner, member, value)
             && (!reached || half_a_quantity(value, member.kind, path, &arrived))
         {
@@ -485,6 +485,17 @@ fn weighs(member: &Member, path: &str) -> bool {
         && ABOUT
             .iter()
             .any(|(about, elements)| *about == resource && elements.contains(&name.as_str()))
+}
+
+/// Whether `value` at `path` limits what may be dispensed in place of the
+/// medicine.
+///
+/// R4 labels `substitution.allowed[x]` a modifier "because whether
+/// substitution is allow or not, it cannot be ignored", though its definition
+/// carries no `isModifier`, and says "If nothing is specified substitution may
+/// be done". So a plain permission alone says what a missing one says.
+fn limits_substitution(value: &Value, path: &str) -> bool {
+    path == "MedicationRequest.substitution.allowed" && *value != Value::Bool(true)
 }
 
 /// Returns the name the definition gives the element `member` names, a choice
@@ -635,6 +646,33 @@ pub(super) mod tests {
                 &request(r#","occurrenceDateTime":"2026-03-02""#),
                 &["ServiceRequest.code", "ServiceRequest.occurrence"]
             ))
+        );
+    }
+
+    #[test]
+    fn a_forbidden_substitution_that_reached_nothing_is_another_meaning() {
+        let missing = |allowed: &str| {
+            let sent = format!(
+                r#"{{"resourceType":"MedicationRequest","medicationCodeableConcept":{{"text":"a"}},
+                    "substitution":{{{allowed}}}}}"#
+            );
+            found(&sent, &["MedicationRequest.medication"])
+        };
+        let element = "MedicationRequest.substitution.allowed";
+        for limits in [
+            r#""allowedBoolean":false"#,
+            r#""allowedCodeableConcept":{"coding":[{"code":"N"}]}"#,
+        ] {
+            assert_eq!(
+                vec![(Weight::Meaning, element)],
+                paths(&missing(limits)),
+                "{limits}"
+            );
+        }
+        assert_eq!(
+            vec![(Weight::Detail, element)],
+            paths(&missing(r#""allowedBoolean":true"#)),
+            "a missing one permits it too"
         );
     }
 
