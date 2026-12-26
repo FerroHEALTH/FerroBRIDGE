@@ -372,3 +372,16 @@ async fn id_resolves_through_the_identity_map_to_the_composition() -> Result<(),
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn a_token_by_address_also_finds_the_name_openehr_gives_the_system()
+-> Result<(), Box<dyn Error>> {
+    // The declaration names no LOINC, and a record another application wrote keeps it as
+    // `LOINC` (openEHR RM 1.1.0, Support IM, Terminology Identifiers).
+    let query = query_of("code=http://loinc.org%7C8480-6").await?;
+    let values = bound(&query);
+    for name in ["http://loinc.org", "LOINC"] {
+        assert!(values.contains(&String::from(name)), "{values:?}");
+    }
+    Ok(())
+}
