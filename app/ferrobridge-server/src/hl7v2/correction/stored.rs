@@ -83,7 +83,7 @@ pub enum Why {
     /// of them cannot be replaced.
     InPart,
     /// Another message about the same order was still being stored when
-    /// [`ORDER_WAIT`] passed.
+    /// `ORDER_WAIT` passed.
     Busy,
 }
 
