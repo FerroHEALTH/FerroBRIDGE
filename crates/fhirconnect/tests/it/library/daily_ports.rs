@@ -156,6 +156,8 @@ impl MappingCodeRegistry for TwoFrequencies {
 }
 
 impl MappingFunctions for TwoFrequencies {
+    nothing_special!();
+
     fn to_fhir(&self, _code: &str, _ports: &Ports) -> Result<Option<Value>, MappingCodeError> {
         Ok(None)
     }

@@ -683,7 +683,7 @@ async fn carry_out(facade: &Facade, ehr: &str, order: &str) -> Result<(), Box<dy
         &fhirconnect::engine::demographics::IssuerDemographics::new(BASE_URL)?,
     )?;
     let mut composition = built.into_value().into_value();
-    composition["content"][0]["instruction_details"] = json!({
+    composition["content"][0]["items"][0]["instruction_details"] = json!({
         "_type": "INSTRUCTION_DETAILS",
         "instruction_id": {
             "_type": "LOCATABLE_REF",

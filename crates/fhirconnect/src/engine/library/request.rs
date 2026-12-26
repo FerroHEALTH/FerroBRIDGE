@@ -94,6 +94,35 @@ impl MappingFunctions for Following<'_> {
         Library.writes_subject(code)
     }
 
+    fn joins(&self, code: &str) -> bool {
+        Library.joins(code)
+    }
+
+    fn join(
+        &self,
+        code: &str,
+        held: Option<&Value>,
+        told: &[Value],
+    ) -> Result<Value, MappingCodeError> {
+        Library.join(code, held, told)
+    }
+
+    fn takes_whole_list(&self, code: &str) -> bool {
+        Library.takes_whole_list(code)
+    }
+
+    fn chosen(&self, code: &str, entries: &[Value]) -> Option<Vec<usize>> {
+        Library.chosen(code, entries)
+    }
+
+    fn leaves_one_to_the_cell(&self, code: &str) -> bool {
+        Library.leaves_one_to_the_cell(code)
+    }
+
+    fn reads(&self, code: &str) -> &'static [&'static str] {
+        Library.reads(code)
+    }
+
     fn to_subject(
         &self,
         code: &str,

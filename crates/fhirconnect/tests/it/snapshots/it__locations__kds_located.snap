@@ -9,7 +9,7 @@ expression: "serde_json::json!({\n    \"first_leg\": rows(inbound.warnings()), \
     "DV_CODED_TEXT against CodeableConcept filled DV_TEXT.value by a rule that runs one way | Condition.bodySite[0] | /content[openEHR-EHR-EVALUATION.problem_diagnosis.v1,'Diagnose']/data[at0001]/items[openEHR-EHR-CLUSTER.anatomical_location.v1]/items[at0001]/value",
     "the mapping metaURL did not run: its unidirectional marker names the other direction | Condition.meta | -",
     "DV_CODED_TEXT against CodeableConcept filled DV_TEXT.value by a rule that runs one way | Condition.clinicalStatus | /content[openEHR-EHR-EVALUATION.problem_diagnosis.v1,'Diagnose']/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2,'Klinischer Status']/items[at0003,'Klinischer Status']/value",
-    "the engine filled /composer | - | /composer",
+    "the engine filled /composer | Condition.recorder | /composer",
     "the engine filled /context/setting | - | /context/setting",
     "the engine filled /language | - | /language",
     "the engine filled /territory | - | /territory"

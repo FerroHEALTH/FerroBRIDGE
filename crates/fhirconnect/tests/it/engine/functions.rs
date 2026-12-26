@@ -358,6 +358,8 @@ impl MappingCodeRegistry for Stray {
 }
 
 impl MappingFunctions for Stray {
+    nothing_special!();
+
     fn to_fhir(&self, _code: &str, _ports: &Ports) -> Result<Option<Value>, MappingCodeError> {
         Ok(None)
     }

@@ -93,13 +93,18 @@ pub(crate) fn stored(bundle: &Value) -> Result<Value, Box<dyn Error>> {
 }
 
 /// Every object below `node` whose archetype node id is `id`.
+///
+/// The audits are left out: what a value was filled with stands there under node ids of its own.
 pub(crate) fn nodes<'a>(node: &'a Value, id: &str, found: &mut Vec<&'a Value>) {
     match node {
         Value::Object(object) => {
             if object.get("archetype_node_id").and_then(Value::as_str) == Some(id) {
                 found.push(node);
             }
-            object.values().for_each(|child| nodes(child, id, found));
+            object
+                .iter()
+                .filter(|(name, _)| *name != "feeder_audit")
+                .for_each(|(_, child)| nodes(child, id, found));
         }
         Value::Array(items) => items.iter().for_each(|child| nodes(child, id, found)),
         _ => {}

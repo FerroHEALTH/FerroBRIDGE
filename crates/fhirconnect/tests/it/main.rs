@@ -20,6 +20,67 @@ macro_rules! json_snapshot {
     }};
 }
 
+/// The answers of a test registry whose functions take one entry at a time,
+/// join nothing, choose nothing and write no subject.
+macro_rules! nothing_special {
+    () => {
+        fn writes_subject(&self, _code: &str) -> bool {
+            false
+        }
+
+        fn joins(&self, _code: &str) -> bool {
+            false
+        }
+
+        fn join(
+            &self,
+            code: &str,
+            _held: Option<&fhir_types::codec::Value>,
+            _told: &[fhir_types::codec::Value],
+        ) -> Result<
+            fhir_types::codec::Value,
+            fhirconnect::engine::traverse::functions::MappingCodeError,
+        > {
+            Err(
+                fhirconnect::engine::traverse::functions::MappingCodeError::Unknown {
+                    code: String::from(code),
+                },
+            )
+        }
+
+        fn takes_whole_list(&self, _code: &str) -> bool {
+            false
+        }
+
+        fn chosen(&self, _code: &str, _entries: &[fhir_types::codec::Value]) -> Option<Vec<usize>> {
+            None
+        }
+
+        fn leaves_one_to_the_cell(&self, _code: &str) -> bool {
+            false
+        }
+
+        fn reads(&self, _code: &str) -> &'static [&'static str] {
+            &[]
+        }
+
+        fn to_subject(
+            &self,
+            code: &str,
+            _element: &fhir_types::codec::Value,
+        ) -> Result<
+            Vec<fhirconnect::engine::subject::SubjectIdentifier>,
+            fhirconnect::engine::traverse::functions::MappingCodeError,
+        > {
+            Err(
+                fhirconnect::engine::traverse::functions::MappingCodeError::Unknown {
+                    code: String::from(code),
+                },
+            )
+        }
+    };
+}
+
 mod action_time;
 mod another_subject;
 mod condition_instance;

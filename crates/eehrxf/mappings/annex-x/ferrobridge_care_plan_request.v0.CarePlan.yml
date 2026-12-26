@@ -60,10 +60,12 @@ mappings:
           with:
             fhir: "addresses.display"
             openehr: "items[at0011]"
+          mappingCode: "joinedTexts"
         - name: "comment"
           with:
             fhir: "note.text"
             openehr: "items[at0019]"
+          mappingCode: "joinedTexts"
         - name: "periodStart"
           with:
             fhir: "period.start"
