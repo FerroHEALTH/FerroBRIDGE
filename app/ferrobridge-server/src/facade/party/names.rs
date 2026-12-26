@@ -8,9 +8,10 @@
 //! (`datatypes.html`, `HumanName`), and the extension `name-usage` for a usage
 //! that has no code. A `PARTY_IDENTITY` says it in one, its name (RM Demographic
 //! IM, the `PARTY` class). So [`stated`] settles the three into one before the
-//! mapping runs: a name whose period has ended is an old one, `use` wins over
-//! the extension, and a newborn's name is `temp` with the words for it. No
-//! specification governs the order: our own design.
+//! mapping runs: a name whose period has ended is an old one, but for a maiden
+//! name, which stays one; `use` wins over the extension; and a newborn's name is
+//! `temp` with the words for it. No specification governs the order: our own
+//! design.
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
@@ -34,7 +35,7 @@ const USES: [(&str, &str); 7] = [
     ("usual", "Reporting name"),
     ("official", "Legal name"),
     (TEMPORARY, "Temporary name"),
-    ("maiden", "Maiden name"),
+    (MAIDEN, "Maiden name"),
     ("nickname", "Nickname"),
     ("anonymous", "Anonymous name"),
     (OLD, "Old name"),
@@ -42,6 +43,9 @@ const USES: [(&str, &str); 7] = [
 
 /// The use of a name that is no longer the person's.
 const OLD: &str = "old";
+
+/// The use of a name before a marriage, which is a former name by itself.
+const MAIDEN: &str = "maiden";
 
 /// The use of a name given for the time being.
 const TEMPORARY: &str = "temp";
@@ -68,8 +72,8 @@ const TAKEN: [&str; 8] = [
 /// # Errors
 ///
 /// Returns [`EngineError::MappingCode`] for an extension that does not say what
-/// the name is used for or says it in words that stand for a `use`, and for an
-/// end of a period that is no date.
+/// the name is used for or says it in words that stand for a `use`, for a
+/// `use` that is no code of FHIR R4 and for an end of a period that is no date.
 pub(crate) fn stated(
     document: &Value,
     now: &Timestamp,
@@ -113,12 +117,20 @@ fn settle(
     };
     let words = usage(name, path)?;
     let sent = name.get("use").and_then(Value::as_str).map(String::from);
+    if let Some(sent) = &sent
+        && !USES.iter().any(|(used, _)| used == sent)
+    {
+        return Err(refused(format!(
+            "`{path}.use` is no code of FHIR R4 `name-use`"
+        )));
+    }
     let mut over = false;
     if let Some(period) = name.get("period") {
         leave("period");
         if let Some(end) = period.get("end").and_then(Value::as_str) {
             over = ended(end, now)
-                .ok_or_else(|| refused(format!("`{path}.period.end` is no date")))?;
+                .ok_or_else(|| refused(format!("`{path}.period.end` is no date")))?
+                && sent.as_deref() != Some(MAIDEN);
         }
     }
     if over {

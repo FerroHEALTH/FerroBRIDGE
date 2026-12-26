@@ -329,14 +329,15 @@ name of its own (a `PARTY_IDENTITY`), called by what it is used for:
 | `temp` | "Temporary name" | `temp` |
 | `temp` with "Newborn name" in the extension | "Newborn name" | the same pair |
 | `nickname`, `anonymous`, `old`, `maiden` | "Nickname", "Anonymous name", "Old name", "Maiden name" | the same `use` |
-| any `use` with a `period.end` that has passed | "Old name" | `old` |
+| any other `use` than `maiden`, or none, with a `period.end` that has passed | "Old name" | `old` |
 | no `use`, with "Professional or business name" or "Other name" in the extension | those words | the extension |
 | no `use`, with other words in the extension | the words sent | the extension |
 
 The extension is `https://ferrobridge.eu/fhir/StructureDefinition/name-usage`, a
-`valueString`. FHIR has no `use` for a professional name or for an other name, so
-a reader has to look at the extension: without it, such a name looks like one
-with nothing said about it. These names come after the names in use, and the
+`valueString`. FHIR has no `use` for a professional name, an other name or a name
+with words of its own, so a reader has to look at the extension: without it, such
+a name looks like one with nothing said about it, and sent back without it, it is
+stored as one. These names come after the names in use, and the
 maiden name is the last.
 
 - Where a name has both, the `use` wins over the extension.
@@ -345,7 +346,9 @@ maiden name is the last.
 - The record has no place for `period`. The day a name ended, the `use` it had
   until then and an extension that lost to the `use` are named in the answer to
   `Prefer: return=OperationOutcome`. An end in the future leaves the name as it
-  is, and it stays so until the person is sent again.
+  is, and it stays so until the person is sent again. A name whose period has yet
+  to start is stored as one in use from today.
+- A `use` that is no code of FHIR R4 is refused with a `422`.
 - The record holds the given names as one text. Two given names and one given
   name with a space in it are stored alike and both come back as two: `"Anna",
   "Maria"` and `"Anna Maria"` cannot be told apart.

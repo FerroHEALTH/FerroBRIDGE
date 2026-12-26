@@ -455,6 +455,65 @@ async fn a_name_whose_period_has_ended_is_an_old_one() -> Result<(), Box<dyn Err
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
+async fn a_maiden_name_whose_period_has_ended_is_a_maiden_name() -> Result<(), Box<dyn Error>> {
+    // R4 valueset-name-use.html, maiden: "A name used prior to changing name because of marriage".
+    let sent = serde_json::json!([
+        { "use": "maiden", "family": "Müller", "period": { "end": "2015" } },
+        { "use": "official", "family": "Weber" }
+    ]);
+    for of in PERSONS {
+        let (held, read) = both_ways(of, sent.clone()).await?;
+        assert_eq!("Maiden name", held[1]["name"]["value"], "{}", of.1);
+        assert_eq!(
+            serde_json::json!([
+                { "use": "official", "family": "Weber" },
+                { "use": "maiden", "family": "Müller" }
+            ]),
+            read,
+            "{}",
+            of.1
+        );
+        assert_eq!(
+            vec![format!("{}.name[0].period", of.1)],
+            not_stored(of, sent.clone()).await?
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_use_that_is_no_code_of_fhir_is_refused() -> Result<(), Box<dyn Error>> {
+    for sent in [
+        serde_json::json!([{ "use": "former", "family": "Müller" }]),
+        serde_json::json!([{
+            "extension": usage("Other name"), "use": "former", "family": "Müller"
+        }]),
+    ] {
+        for of in PERSONS {
+            let refused = person(of, &[("name", sent.clone())])
+                .await?
+                .err()
+                .ok_or("the name is refused")?;
+            let reason = refused.source().map_or_default(ToString::to_string);
+            assert!(
+                reason.contains(&format!("{}.name[0].use", of.1)),
+                "{reason}"
+            );
+            assert!(!reason.contains("Müller"), "no part of the name: {reason}");
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_period_ends_with_the_last_day_it_names() -> Result<(), Box<dyn Error>> {
     // R4 datatypes.html, Period: "If the end of the period has a value of 2012-02-03, then this
     // includes that whole day"; the cases run on 2026-06-15 at noon.
