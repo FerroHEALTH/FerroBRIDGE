@@ -227,7 +227,8 @@ impl<'a> Run<'a> {
 
     /// Applies a row of a map that spreads OBX-5 to each instance it makes: the
     /// name, the unit and the range of a repeated result stand beside each of
-    /// its values.
+    /// its values. The row's condition reads the value it stands beside, so the
+    /// unit of a number is not given to an interval next to it.
     fn spread(
         &mut self,
         scope: &Scope<'a>,
@@ -240,16 +241,26 @@ impl<'a> Run<'a> {
             return Ok(());
         };
         let datum = Datum::Repetition(value).at(components);
-        if !datum.valued() || !self.gate(scope, row, reference)? {
+        if !datum.valued() {
+            return Ok(());
+        }
+        let computable = matches!(row.condition, Condition::Computable(_));
+        if !computable && !self.gate(scope, row, reference)? {
             return Ok(());
         }
         let values = segment
             .field(SPREAD_FIELD)
             .map_or_default(Field::repetitions);
         for (instance, value) in values.iter().enumerate() {
-            if value.is_valued() {
-                self.apply(scope, row, reference, datum, instance, base)?;
+            if !value.is_valued() {
+                continue;
             }
+            let mut inner = scope.clone();
+            inner.repetition = Some((SPREAD_FIELD, instance));
+            if computable && !self.gate(&inner, row, reference)? {
+                continue;
+            }
+            self.apply(&inner, row, reference, datum, instance, base)?;
         }
         Ok(())
     }

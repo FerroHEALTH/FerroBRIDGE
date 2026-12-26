@@ -113,6 +113,27 @@ impl Delivered {
         Ok(found.into_iter().collect())
     }
 
+    /// Returns at most `limit` compositions something was delivered for, each
+    /// with its EHR, ordered by versioned object after `after`.
+    ///
+    /// # Errors
+    /// Returns [`DeliveredError`] when the read fails.
+    pub async fn held(
+        &self,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<(String, String)>, DeliveredError> {
+        Ok(sqlx::query_as(
+            "SELECT ehr_id, versioned_object_id FROM outbound_delivered \
+             WHERE $1::text IS NULL OR versioned_object_id > $1 \
+             ORDER BY versioned_object_id LIMIT $2",
+        )
+        .bind(after)
+        .bind(i64::from(limit))
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// Stages `refs` as what the composition `vo_id` of the EHR `ehr_id`
     /// stands at once the endpoint accepted its delivery: none retracts it.
     pub fn stage(&self, ehr_id: &str, vo_id: &str, refs: BTreeSet<String>) {

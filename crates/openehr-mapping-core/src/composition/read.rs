@@ -198,6 +198,7 @@ impl WebTemplateIndex {
                     .iter()
                     .map(|(generation, error)| format!("{generation}: {error}"))
                     .collect(),
+                missing: Vec::new(),
             },
         )
     }
@@ -244,6 +245,11 @@ impl WebTemplateIndex {
                 messages: findings
                     .iter()
                     .map(|finding| format!("{}: {}", finding.path, finding.message))
+                    .collect(),
+                missing: findings
+                    .iter()
+                    .filter(|finding| finding.kind == ValidationKind::Required)
+                    .map(|finding| finding.path.clone())
                     .collect(),
             });
         }

@@ -2889,7 +2889,12 @@ area on the store (`0006`): the watermarks of the AQL source, the dead
 letters with the operator's settlement (who decided, retry or discard, and
 why) and the poisoned-pass counts, every follower write fenced by its
 reader's lease; the reference CDR's feed keeps its cursor in the CDR and
-takes only the lease. The outbound lane (`0007`) stages what each accepted
+takes the lease. That CDR answers `410` when its retention removed events a
+reader had not read. `feed_gap` (`0024`) holds how far making up for them came:
+the versions committed since the last instant in `reader_handled`, read over
+AQL, then each composition the consumer holds, and the acknowledgement last. A
+record the CDR no longer answers may be erased or restricted, so it is parked
+for an operator. The outbound lane (`0007`) stages what each accepted
 delivery stands at and writes `outbound_delivered` in the transaction that
 moves its watermark, so with idempotent `PUT` and `DELETE` entries
 (<https://hl7.org/fhir/R4/http.html#transaction>) and one leader per lane

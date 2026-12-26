@@ -251,6 +251,11 @@ async fn start_change_feed(
         max_attempts: feed_settings.max_attempts,
         traffic: Arc::clone(state.traffic()),
     };
+    // NOTE: no specification governs this: our own design; only the reference CDR's feed says
+    // that events were removed, the AQL source reads the record itself.
+    let gaps = matches!(feed_settings.source, change_feed::Source::FerroEhr { .. }).then(|| {
+        change_feed::missed::Gaps::new(store.pool().clone(), client.clone(), parking.clone())
+    });
     let mut report = change_feed::report::Report::new(feed_settings.source.clone(), dead_letters);
     let map: Option<Arc<dyn crate::identity::store::Store>> = if store.numbers().is_some() {
         let map = crate::identity::state::StateStore::open(&store)
@@ -268,6 +273,7 @@ async fn start_change_feed(
             &store,
             feed_settings,
             &parking,
+            gaps.as_ref(),
             reader,
             following.clone(),
             state
@@ -309,6 +315,7 @@ fn follower_lane(
     store: &crate::store::Store,
     feed_settings: &change_feed::Settings,
     parking: &change_feed::follow::Parking,
+    gaps: Option<&change_feed::missed::Gaps>,
     reader: &change_feed::ReaderName,
     following: change_feed::health::Following,
     switches: Option<crate::settings::general::Switches>,
@@ -321,6 +328,7 @@ fn follower_lane(
             parking: Some(parking.clone()),
             following,
             switches,
+            gaps: gaps.cloned(),
         },
     ))
 }

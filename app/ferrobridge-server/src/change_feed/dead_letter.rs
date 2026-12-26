@@ -433,6 +433,13 @@ enum StoredPosition {
         /// The versions finished at it.
         versions: BTreeSet<String>,
     },
+    /// Something the bridge holds that the CDR no longer answers.
+    Unanswered {
+        /// The highest clinical sequence number the CDR removed.
+        through: u64,
+        /// The EHR or the composition.
+        object: String,
+    },
 }
 
 /// One changed version as it is stored.
@@ -462,6 +469,10 @@ impl From<&Position> for StoredPosition {
             Position::Committed(committed) => Self::Committed {
                 at: committed.text().to_owned(),
                 versions: committed.versions().clone(),
+            },
+            Position::Unanswered { through, object } => Self::Unanswered {
+                through: through.get(),
+                object: object.clone(),
             },
         }
     }
@@ -500,11 +511,8 @@ impl StoredEvent {
     fn into_event(self) -> Result<Event, DeadLetterError> {
         let position = match self.position {
             StoredPosition::Outbox { domain, seq } => Position::Outbox {
-                domain: match domain.as_str() {
-                    "clinical" => Domain::Clinical,
-                    "party" => Domain::Party,
-                    _ => return Err(DeadLetterError::Value { what: "an outbox" }),
-                },
+                domain: Domain::parse(&domain)
+                    .ok_or(DeadLetterError::Value { what: "an outbox" })?,
                 seq: Seq::new(seq),
             },
             StoredPosition::Committed { at, versions } => {
@@ -513,6 +521,10 @@ impl StoredEvent {
                 })?;
                 Position::Committed(Committed::new(instant, at, versions))
             }
+            StoredPosition::Unanswered { through, object } => Position::Unanswered {
+                through: Seq::new(through),
+                object,
+            },
         };
         let contribution_id = self
             .contribution_id

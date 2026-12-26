@@ -42,8 +42,7 @@ use crate::cdr::CdrClient;
 use crate::cdr::error::CdrError;
 use crate::cdr::ids::EhrId;
 use crate::change_feed::Event;
-use crate::change_feed::follow::Consumer;
-use crate::change_feed::follow::ConsumerError;
+use crate::change_feed::follow::{Consumer, ConsumerError, HELD_PAGE, HeldPage};
 use crate::change_feed::health::Following;
 use crate::config::CdmSettings;
 use crate::config::{DeletionPolicy, EtlSettings};
@@ -587,6 +586,28 @@ impl Consumer for Incremental {
         let pass = std::mem::take(&mut state.pass);
         state.templates = Templates::default();
         self.settle_pass(&mut state, pass).await.map_err(failure)
+    }
+
+    async fn held(&self, after: Option<&str>) -> Result<HeldPage, ConsumerError> {
+        let after = after
+            .map(HierObjectId::new)
+            .transpose()
+            .map_err(ConsumerError::poisoned)?;
+        let mut state = self.state.lock().await;
+        let writer = self.writer(&mut state.writer).await.map_err(failure)?;
+        let rows: Vec<(String, String)> = writer
+            .watermarks_after(after.as_ref(), HELD_PAGE)
+            .await
+            .map_err(|source| failure(LoadError::Write(source)))?
+            .iter()
+            .map(|committed| {
+                (
+                    committed.ehr_id().value().to_owned(),
+                    committed.versioned_object_uid().value().to_owned(),
+                )
+            })
+            .collect();
+        HeldPage::of(&rows, false)
     }
 }
 

@@ -495,13 +495,20 @@ fn guide(id: &'static str, url: &str, title: Option<&str>) -> Map {
     }
 }
 
+/// How the guide opens the instruction to write a v2 time as a FHIR one. Every row
+/// into a FHIR time does that, so such a row has no assignment beside it.
+const TIME_CONVERSION: &str = "/must convert v2 date time format to FHIR date time format";
+
 /// Reads one generated row.
 fn row(declared: &DeclaredRow) -> Row {
     let target_code = declared.target.unwrap_or_default();
     // NOTE: `segment-obx-component-to-observation` alone writes `component[each]`: an Observation
     // component for each repetition of OBX-5.
     let component = target_code.strip_prefix("component[each].");
-    let assignment = declared.assignment.map(|text| {
+    let converts = declared
+        .assignment
+        .is_some_and(|text| text.starts_with(TIME_CONVERSION));
+    let assignment = declared.assignment.filter(|_| !converts).map(|text| {
         match text
             .strip_prefix('"')
             .and_then(|rest| rest.strip_suffix('"'))
@@ -527,7 +534,10 @@ fn row(declared: &DeclaredRow) -> Row {
         });
     Row {
         source: declared.source,
-        source_type: declared.source_type.map(String::from),
+        source_type: declared
+            .source_type
+            .or(converts.then_some("DTM"))
+            .map(String::from),
         target: match component {
             Some(path) => notation::parse(&format!("component.{path}")),
             None => notation::parse(target_code),

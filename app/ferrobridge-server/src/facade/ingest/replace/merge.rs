@@ -156,6 +156,15 @@ impl Mapped {
         self.rows(path).next().is_some()
     }
 
+    /// Returns the element of the resource that the mandatory node at the openEHR
+    /// `path` is written from, whose row names the node or the `ELEMENT` it is the
+    /// value of.
+    pub(super) fn element(&self, path: &str) -> Option<String> {
+        let path = unnamed(path);
+        let holder = path.strip_suffix("/value").unwrap_or(&path);
+        self.rows(holder).flatten().next().cloned()
+    }
+
     /// Returns the element of the resource each row that writes at `path` or
     /// below it takes, `None` for a row that names none.
     fn rows<'a>(&'a self, path: &'a str) -> impl Iterator<Item = Option<&'a String>> {

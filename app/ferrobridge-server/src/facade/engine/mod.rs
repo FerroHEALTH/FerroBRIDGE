@@ -250,30 +250,40 @@ pub fn outbound(
 
 /// Runs a party program over one inbound resource, building its party.
 ///
+/// A name whose period has ended by `now` is an old one, and each part of a name
+/// the record has no place for is a loss of the outcome.
+///
 /// A party carries no composition default (no specification governs a party
 /// context: our own design).
 ///
 /// # Errors
 ///
-/// Returns the engine's refusal, a party the values do not build included.
+/// Returns the engine's refusal, a party the values do not build and a name that
+/// does not say what it is used for included.
 pub fn party_inbound(
     program: &Program,
     index: &WebTemplateIndex,
     document: &Value,
+    now: &jiff::Timestamp,
     terminology: &dyn Terminology,
     demographics: &dyn Demographics,
 ) -> Result<Outcome<CanonicalParty>, EngineError> {
-    to_party(
+    let (document, lost) = crate::facade::party::names::stated(document, now)?;
+    let mut outcome = to_party(
         program,
         &fhir_types::r4::schema::SCHEMAS,
         index,
-        document,
+        &document,
         &Seams::default()
             .with_functions(&Library)
             .with_terminology(terminology)
             .with_demographics(demographics),
         &CallContext::new(),
-    )
+    )?;
+    for loss in lost {
+        outcome.warn(loss);
+    }
+    Ok(outcome)
 }
 
 /// Runs a party program over a party, producing its resource.

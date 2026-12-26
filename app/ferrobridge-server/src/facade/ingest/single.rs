@@ -55,6 +55,7 @@ use super::refusal::store_refusal;
 use super::refusal::upstream_refusal;
 use super::replace::Part;
 use super::replace::Sent;
+use super::replace::left_out;
 
 impl Ingest<'_> {
     /// Returns what the identity map knows of the source a single create of
@@ -309,8 +310,14 @@ impl Ingest<'_> {
             .id;
         let built = match linking {
             Linking::Commit => {
-                self.build_linked(program, inbound, provenance, (None, &just_written()))
-                    .await?
+                self.build_linked(
+                    program,
+                    inbound,
+                    provenance,
+                    (None, &just_written()),
+                    &engine_refusal,
+                )
+                .await?
             }
             Linking::Refuse => {
                 let engined = self.build_offering(program, inbound, provenance).await?;
@@ -411,7 +418,8 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns a [`Refused`] for a resource the program cannot map, a `404`
+    /// Returns a [`Refused`] for a resource the program cannot map, one naming
+    /// each element it leaves out that the record has to state ([`left_out`]), a `404`
     /// when the standing composition no longer holds the entry, a composition
     /// the strict reader refuses, every CDR refusal through the status table
     /// (a `412` carrying the latest version as its `ETag`), and an identity
@@ -426,7 +434,15 @@ impl Ingest<'_> {
         let (program, part) = writing_under(program, revision)?;
         let order = self.order_under(&program, revision).await?;
         let linked = self
-            .build_linked(&program, inbound, provenance, (part.as_ref(), &order))
+            .build_linked(
+                &program,
+                inbound,
+                provenance,
+                (part.as_ref(), &order),
+                &|error| {
+                    left_out(&program, revision, error).unwrap_or_else(|| engine_refusal(error))
+                },
+            )
             .await?;
         self.revise(inbound, &program, revision, &linked)
             .await

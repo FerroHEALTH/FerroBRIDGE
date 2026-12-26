@@ -75,7 +75,8 @@ pub fn issue(severity: &str, code: &str, text: &str) -> OperationOutcomeIssue {
 /// Returns the issue one declared loss renders as.
 ///
 /// The issue's `expression` is the FHIRPath of the FHIR element the loss
-/// concerns, when it has one, and its `details` carry the openEHR path in
+/// concerns, when it has one, save one the engine filled a value in for, which the
+/// text names. Its `details` carry the openEHR path in
 /// [`OPENEHR_PATH_SYSTEM`], when it has one.
 #[must_use]
 pub fn of_warning(warning: &Warning) -> OperationOutcomeIssue {

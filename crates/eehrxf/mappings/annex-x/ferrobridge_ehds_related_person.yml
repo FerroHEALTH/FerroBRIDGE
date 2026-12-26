@@ -27,25 +27,380 @@ mappings:
     with:
       fhir: "$resource.birthDate"
       openehr: "$archetype/details[id2]/items[id4]"
+  # The names come in the order of these three mappings, both ways: the names in
+  # use, then those of another usage, and the maiden name last.
   - name: "name"
     with:
       fhir: "$resource.name"
-      openehr: "$archetype/identities[id5]/details[id6]"
+      openehr: "$archetype/identities[id5]"
       type: "NONE"
+    fhirCondition:
+      targetRoot: "$resource.name"
+      targetAttributes:
+        - "use"
+        - "extension.url"
+      operator: "not of"
+      criteria:
+        - "temp"
+        - "nickname"
+        - "anonymous"
+        - "old"
+        - "maiden"
+        - "https://ferrobridge.eu/fhir/StructureDefinition/name-usage"
+    openehrCondition:
+      targetRoot: "$archetype/identities[id5]"
+      targetAttributes:
+        - "name/value"
+      operator: "one of"
+      criteria:
+        - "Name"
+        - "Reporting name"
+        - "Legal name"
     followedBy:
       mappings:
         - name: "fullName"
           with:
             fhir: "text"
-            openehr: "items[id7]"
+            openehr: "details[id6]/items[id7]"
+        - name: "wholeName"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "details[id6]/items[id7]"
+          fhirCondition:
+            targetRoot: "$fhirRoot"
+            targetAttribute: "text"
+            operator: "empty"
+          mappingCode: "wholeName"
         - name: "givenName"
           with:
             fhir: "given"
-            openehr: "items[id8]"
+            openehr: "details[id6]/items[id8]"
+          mappingCode: "givenNames"
         - name: "familyName"
           with:
             fhir: "family"
-            openehr: "items[id9]"
+            openehr: "details[id6]/items[id9]"
+        - name: "usage"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "name"
+          manual:
+            - name: "reporting"
+              fhir:
+                - path: "use"
+                  value: "usual"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "use"
+                operator: "one of"
+                criteria: "usual"
+              openehr:
+                - path: "value"
+                  value: "Reporting name"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttributes:
+                  - "value"
+                operator: "one of"
+                criteria:
+                  - "Reporting name"
+            - name: "legal"
+              fhir:
+                - path: "use"
+                  value: "official"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "use"
+                operator: "one of"
+                criteria: "official"
+              openehr:
+                - path: "value"
+                  value: "Legal name"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttributes:
+                  - "value"
+                operator: "one of"
+                criteria:
+                  - "Legal name"
+  - name: "otherName"
+    with:
+      fhir: "$resource.name"
+      openehr: "$archetype/identities[id5]"
+      type: "NONE"
+    fhirCondition:
+      targetRoot: "$resource.name"
+      targetAttributes:
+        - "use"
+        - "extension.url"
+      operator: "one of"
+      criteria:
+        - "temp"
+        - "nickname"
+        - "anonymous"
+        - "old"
+        - "https://ferrobridge.eu/fhir/StructureDefinition/name-usage"
+    openehrCondition:
+      targetRoot: "$archetype/identities[id5]"
+      targetAttributes:
+        - "name/value"
+      operator: "not of"
+      criteria:
+        - "Name"
+        - "Reporting name"
+        - "Legal name"
+        - "Maiden name"
+    followedBy:
+      mappings:
+        - name: "fullName"
+          with:
+            fhir: "text"
+            openehr: "details[id6]/items[id7]"
+        - name: "wholeName"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "details[id6]/items[id7]"
+          fhirCondition:
+            targetRoot: "$fhirRoot"
+            targetAttribute: "text"
+            operator: "empty"
+          mappingCode: "wholeName"
+        - name: "givenName"
+          with:
+            fhir: "given"
+            openehr: "details[id6]/items[id8]"
+          mappingCode: "givenNames"
+        - name: "familyName"
+          with:
+            fhir: "family"
+            openehr: "details[id6]/items[id9]"
+        - name: "usage"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "name"
+          manual:
+            - name: "temporary"
+              fhir:
+                - path: "use"
+                  value: "temp"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "use"
+                operator: "one of"
+                criteria: "temp"
+              openehr:
+                - path: "value"
+                  value: "Temporary name"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttributes:
+                  - "value"
+                operator: "one of"
+                criteria:
+                  - "Temporary name"
+            # A name that is `temp` and a newborn's arrives as the extension alone.
+            - name: "newborn"
+              fhir:
+                - path: "use"
+                  value: "temp"
+                - path: "extension('https://ferrobridge.eu/fhir/StructureDefinition/name-usage').value.as(String)"
+                  value: "Newborn name"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "extension('https://ferrobridge.eu/fhir/StructureDefinition/name-usage').value.as(String)"
+                operator: "one of"
+                criteria: "Newborn name"
+              openehr:
+                - path: "value"
+                  value: "Newborn name"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttributes:
+                  - "value"
+                operator: "one of"
+                criteria:
+                  - "Newborn name"
+            - name: "nickname"
+              fhir:
+                - path: "use"
+                  value: "nickname"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "use"
+                operator: "one of"
+                criteria: "nickname"
+              openehr:
+                - path: "value"
+                  value: "Nickname"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttributes:
+                  - "value"
+                operator: "one of"
+                criteria:
+                  - "Nickname"
+            - name: "anonymous"
+              fhir:
+                - path: "use"
+                  value: "anonymous"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "use"
+                operator: "one of"
+                criteria: "anonymous"
+              openehr:
+                - path: "value"
+                  value: "Anonymous name"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttributes:
+                  - "value"
+                operator: "one of"
+                criteria:
+                  - "Anonymous name"
+            - name: "old"
+              fhir:
+                - path: "use"
+                  value: "old"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "use"
+                operator: "one of"
+                criteria: "old"
+              openehr:
+                - path: "value"
+                  value: "Old name"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttributes:
+                  - "value"
+                operator: "one of"
+                criteria:
+                  - "Old name"
+            - name: "professional"
+              fhir:
+                - path: "extension('https://ferrobridge.eu/fhir/StructureDefinition/name-usage').value.as(String)"
+                  value: "Professional or business name"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "extension('https://ferrobridge.eu/fhir/StructureDefinition/name-usage').value.as(String)"
+                operator: "one of"
+                criteria: "Professional or business name"
+              openehr:
+                - path: "value"
+                  value: "Professional or business name"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttributes:
+                  - "value"
+                operator: "one of"
+                criteria:
+                  - "Professional or business name"
+            - name: "other"
+              fhir:
+                - path: "extension('https://ferrobridge.eu/fhir/StructureDefinition/name-usage').value.as(String)"
+                  value: "Other name"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "extension('https://ferrobridge.eu/fhir/StructureDefinition/name-usage').value.as(String)"
+                operator: "one of"
+                criteria: "Other name"
+              openehr:
+                - path: "value"
+                  value: "Other name"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttributes:
+                  - "value"
+                operator: "one of"
+                criteria:
+                  - "Other name"
+        # A name with words of its own keeps them, and is never taken for the name in use.
+        - name: "ownWords"
+          with:
+            fhir: "extension('https://ferrobridge.eu/fhir/StructureDefinition/name-usage').value.as(String)"
+            openehr: "name/value"
+          openehrCondition:
+            targetRoot: "$archetype/identities[id5]"
+            targetAttributes:
+              - "name/value"
+            operator: "not of"
+            criteria:
+              - "Temporary name"
+              - "Newborn name"
+              - "Nickname"
+              - "Anonymous name"
+              - "Old name"
+              - "Professional or business name"
+              - "Other name"
+  - name: "maidenName"
+    with:
+      fhir: "$resource.name"
+      openehr: "$archetype/identities[id5]"
+      type: "NONE"
+    fhirCondition:
+      targetRoot: "$resource.name"
+      targetAttribute: "use"
+      operator: "one of"
+      criteria: "maiden"
+    openehrCondition:
+      targetRoot: "$archetype/identities[id5]"
+      targetAttributes:
+        - "name/value"
+      operator: "one of"
+      criteria:
+        - "Maiden name"
+    followedBy:
+      mappings:
+        - name: "fullName"
+          with:
+            fhir: "text"
+            openehr: "details[id6]/items[id7]"
+        - name: "wholeName"
+          unidirectional: "fhir->openehr"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "details[id6]/items[id7]"
+          fhirCondition:
+            targetRoot: "$fhirRoot"
+            targetAttribute: "text"
+            operator: "empty"
+          mappingCode: "wholeName"
+        - name: "givenName"
+          with:
+            fhir: "given"
+            openehr: "details[id6]/items[id8]"
+          mappingCode: "givenNames"
+        - name: "familyName"
+          with:
+            fhir: "family"
+            openehr: "details[id6]/items[id9]"
+        - name: "usage"
+          with:
+            fhir: "$fhirRoot"
+            openehr: "name"
+          manual:
+            - name: "maiden"
+              fhir:
+                - path: "use"
+                  value: "maiden"
+              fhirCondition:
+                targetRoot: "$fhirRoot"
+                targetAttribute: "use"
+                operator: "one of"
+                criteria: "maiden"
+              openehr:
+                - path: "value"
+                  value: "Maiden name"
+              openehrCondition:
+                targetRoot: "$openehrRoot"
+                targetAttributes:
+                  - "value"
+                operator: "one of"
+                criteria:
+                  - "Maiden name"
   - name: "patient"
     with:
       fhir: "$resource.patient"
