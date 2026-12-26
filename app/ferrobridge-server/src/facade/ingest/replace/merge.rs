@@ -220,7 +220,8 @@ pub(super) fn beside(
     target: &Entry,
 ) -> Vec<String> {
     let own = |node: &serde_json::Value, id: &str| {
-        mapped.knows(id) || (target.identity_path() != ROOT_PATH && target.holds(composition, node))
+        mapped.knows(id)
+            || (target.identity_path() != ROOT_PATH && target.holds(composition.value(), node))
     };
     let mut found = Vec::new();
     others(composition.value(), &own, &mut found);

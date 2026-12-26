@@ -153,7 +153,6 @@ async fn the_statement_lists_each_group_s_searches() -> Result<(), Box<dyn Error
 async fn each_date_search_compares_the_instant_the_mapping_writes() -> Result<(), Box<dyn Error>> {
     // A date search reads the RM attribute the mapping fills from the
     // resource's own date, so the stub's rows and a CDR's WHERE agree.
-    let harness = annex_x().await?;
     for (name, pointer, path, date) in [
         ("EHDSProcedure", "/time/value", "/time/value", "2026-02-01"),
         (
@@ -173,6 +172,7 @@ async fn each_date_search_compares_the_instant_the_mapping_writes() -> Result<()
             .into_iter()
             .find(|group| group.name == name)
             .ok_or(name)?;
+        let harness = annex_x().await?;
         let composition = composition_of(&harness, &group);
         let entry = node_of(&composition, group.archetype).ok_or(name)?;
         assert!(
@@ -190,6 +190,7 @@ async fn each_date_search_compares_the_instant_the_mapping_writes() -> Result<()
         )
         .await?;
         assert_eq!(StatusCode::OK, status, "{name}: {body}");
+        assert_eq!(1, matches(&body).len(), "{name}: {body}");
         let sent = queries(&harness).await;
         assert!(
             sent.iter()

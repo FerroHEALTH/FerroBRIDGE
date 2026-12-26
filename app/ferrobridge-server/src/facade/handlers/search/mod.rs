@@ -25,6 +25,7 @@ pub(crate) mod identifier;
 mod include;
 mod issues;
 mod party;
+mod rows;
 mod total;
 
 use std::collections::BTreeMap;
@@ -47,16 +48,14 @@ use crate::cdr::query::KeysetError;
 use crate::cdr::query::QueryPageError;
 use crate::facade::Facade;
 use crate::facade::context::Context;
-use crate::facade::engine;
-use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::Body;
 use crate::facade::handlers::read;
 use crate::facade::handlers::search::entry::render_entry;
+use crate::facade::handlers::search::rows::matched;
 use crate::facade::handlers::search::total::Accuracy;
 use crate::facade::handlers::search::total::count_all;
 use crate::facade::handlers::search::total::total_of;
 use crate::facade::handlers::write;
-use crate::facade::ingest::Refused;
 use crate::facade::media;
 use crate::facade::orders::Orders;
 use crate::facade::outcome::Issue;
@@ -817,77 +816,6 @@ fn read_row(
         version,
         composition: canonical,
     })
-}
-
-/// Returns the entries of the program's archetype one row answers.
-///
-/// Each bound node the row selects names the entry that holds it, and the
-/// row answers the entries that hold every such node; a node outside every
-/// entry constrains none. One of the entries' own archetype is in one of them,
-/// so when it is not found there the answer is a `502`: a resource that did not
-/// match is never answered. A row that names no entry this way, which is every
-/// row of a search that binds no node, answers every entry of the archetype
-/// (R4 search.html §3.1.1: each matching resource is in the searchset). The
-/// `_id` criteria then keep the entries they name. An entry about somebody
-/// else is among them, for the caller to leave out and count. No specification
-/// governs how a row names its entry: our own design.
-fn matched(
-    plan: &Plan<'_>,
-    read: &Row,
-    row: &ResultSetRow,
-    position: usize,
-) -> Result<Vec<Entry>, Refusal> {
-    let program = plan.program.program();
-    let index = plan.program.index();
-    let every = engine::entry::entries_of(program, index, &read.composition)
-        .map_err(|error| Refusal::from(Refused::from(error)))?;
-    let nodes = plan.conditions.as_ref().map_or(0, Conditions::node_count);
-    let mut chosen: Option<Vec<Entry>> = None;
-    for node in 0..nodes {
-        let value = row
-            .get(aql::column::FIRST_NODE.saturating_add(node))
-            .ok_or_else(|| malformed_row(position, &format!("n{node}")))?;
-        let holding: Vec<Entry> = every
-            .iter()
-            .filter(|entry| entry.holds(&read.composition, value))
-            .cloned()
-            .collect();
-        if holding.is_empty() {
-            let own = engine::entry::archetype_of(program);
-            let bound = plan.conditions.as_ref().and_then(|all| all.node(node));
-            if bound.is_some_and(|bound| own.as_ref() == Some(&bound.archetype)) {
-                return Err(malformed_row(position, &format!("n{node}")));
-            }
-            continue;
-        }
-        chosen = Some(match chosen {
-            None => holding,
-            Some(earlier) => earlier
-                .into_iter()
-                .filter(|entry| holding.contains(entry))
-                .collect(),
-        });
-    }
-    let mut entries = chosen.unwrap_or(every);
-    let container = read.version.versioned_object_id();
-    for bindings in &plan.ids {
-        let mut named = Vec::new();
-        for binding in bindings {
-            if binding.versioned_object_uid == container.value()
-                && let Some(entry) = engine::entry::entry_named(
-                    program,
-                    index,
-                    &read.composition,
-                    &binding.entry_path,
-                )
-                .map_err(|error| Refusal::from(Refused::from(error)))?
-            {
-                named.push(entry.ordinal());
-            }
-        }
-        entries.retain(|entry| named.contains(&entry.ordinal()));
-    }
-    Ok(entries)
 }
 
 /// Returns, for each `_id` occurrence, the entries of `declared`'s context

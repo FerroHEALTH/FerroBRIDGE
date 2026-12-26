@@ -32,7 +32,7 @@ use super::{
     AQL, OTHER_CONTAINER, PSEUDONYM, SUBJECT, get, matches, mount_rows, node_row, result_set, row,
 };
 use crate::operations::hl7v2_laboratory::{PROJECT, bundle, nodes, quantity, result, stored};
-use crate::support::{PIX_PATH, merged_answer};
+use crate::support::{PIX_PATH, pseudonym_answer};
 
 /// The pseudonym domain of the settings of the facade.
 const NAMESPACE: &str = "http://example.org/fhir";
@@ -122,6 +122,8 @@ fn potassium(value: f64) -> Result<Value, Box<dyn Error>> {
 // additional referenced information", so a search for results covers both records.
 #[tokio::test]
 async fn the_results_of_a_merged_person_are_found_in_both_records() -> Result<(), Box<dyn Error>> {
+    // PIXm 3.1.0 §2:3.83.4.2.2.1: asked by the pseudonym of the merged person, the
+    // patient index answers the current one and never repeats the one it was asked by.
     let harness = laboratory().await?;
     let current = "synthetic-pseudonym-now";
     let current_ehr = "bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f22";
@@ -134,7 +136,10 @@ async fn the_results_of_a_merged_person_are_found_in_both_records() -> Result<()
         .await?;
     Mock::given(matchers::method("POST"))
         .and(matchers::path(PIX_PATH))
-        .respond_with(merged_answer(NAMESPACE, (current, PSEUDONYM)))
+        .and(matchers::body_string_contains(format!(
+            "\"{NAMESPACE}|{PSEUDONYM}\""
+        )))
+        .respond_with(pseudonym_answer(NAMESPACE, current))
         .with_priority(1)
         .mount(&harness.cdr)
         .await;
@@ -481,5 +486,40 @@ async fn a_match_that_no_result_of_the_report_holds_is_never_answered_with_them_
     let search = format!("Observation?patient={SUBJECT}&code=2951-2");
     let (status, body) = get(&harness, &search).await?;
     assert_eq!(StatusCode::BAD_GATEWAY, status, "{body}");
+    Ok(())
+}
+
+/// Puts `new` in the place of `old` in `node`, and says whether it was there.
+fn replace(node: &mut Value, old: &Value, new: &Value) -> bool {
+    if node == old {
+        *node = new.clone();
+        return true;
+    }
+    match node {
+        Value::Object(members) => members.values_mut().any(|held| replace(held, old, new)),
+        Value::Array(items) => items.iter_mut().any(|held| replace(held, old, new)),
+        _ => false,
+    }
+}
+
+// The model the bridge reads a composition into holds an empty list as none, so the
+// node is found where the CDR wrote it and not where the bridge writes it anew.
+#[tokio::test]
+async fn a_result_the_record_writes_with_an_empty_list_is_the_one_that_matched()
+-> Result<(), Box<dyn Error>> {
+    let harness = laboratory().await?;
+    let (mut report, sodium) = whole_numbers()?;
+    let mut written = sodium.clone();
+    written["links"] = json!([]);
+    assert!(replace(&mut report, &sodium, &written), "{report}");
+    mount_rows(&harness.cdr, &[node_row(VERSION_ONE, &report, &written)]).await;
+    let search = format!("Observation?patient={SUBJECT}&code=2951-2");
+    let (status, body) = get(&harness, &search).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let codes: Vec<&Value> = matches(&body)
+        .into_iter()
+        .map(|entry| &entry["resource"]["code"]["coding"][0]["code"])
+        .collect();
+    assert_eq!(json!(["2951-2"]), json!(codes), "{body}");
     Ok(())
 }

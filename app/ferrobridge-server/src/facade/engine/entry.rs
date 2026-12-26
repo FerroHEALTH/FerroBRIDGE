@@ -168,9 +168,13 @@ impl Entry {
     }
 
     /// Whether the entry's item in `composition` is `node` or holds it.
+    ///
+    /// `composition` is the document the entry was found in, or the same one as
+    /// `node` is written, such as the row of a CDR that holds both.
     #[must_use]
-    pub fn holds(&self, composition: &CanonicalComposition, node: &serde_json::Value) -> bool {
-        self.item(composition)
+    pub fn holds(&self, composition: &serde_json::Value, node: &serde_json::Value) -> bool {
+        composition
+            .pointer(&self.pointer)
             .is_some_and(|item| contains(item, node))
     }
 }
@@ -195,7 +199,7 @@ fn sweep(value: &mut serde_json::Value) {
 }
 
 /// Whether `value` is `node` or holds it at any depth.
-fn contains(value: &serde_json::Value, node: &serde_json::Value) -> bool {
+pub(crate) fn contains(value: &serde_json::Value, node: &serde_json::Value) -> bool {
     if same(value, node) {
         return true;
     }
@@ -206,19 +210,27 @@ fn contains(value: &serde_json::Value, node: &serde_json::Value) -> bool {
     }
 }
 
-/// Whether `one` and `other` are the same JSON value, a number by what it is
-/// and not by how it is written: a CDR may answer a `Real` of 140 as `140`, which
-/// the composition read into its model holds as `140.0`.
+/// Whether `one` and `other` are one node of a record, however each is written.
+///
+/// A number is what it says: `140` and `140.0` are one `Real`. A `_type` or a
+/// `null` on one side alone says nothing of the node: canonical JSON names the type
+/// where it differs from the one the definition gives (ITS-REST 1.1.0 overview,
+/// `_type`), and a node selected on its own has no definition around it.
 fn same(one: &serde_json::Value, other: &serde_json::Value) -> bool {
     use serde_json::Value;
+    let silent = |name: &str, held: &Value| name == "_type" || held.is_null();
     match (one, other) {
         (Value::Number(a), Value::Number(b)) => {
             let value = serde_json::Number::as_f64;
             a == b || (value(a).zip(value(b))).is_some_and(|(a, b)| a.total_cmp(&b).is_eq())
         }
         (Value::Object(a), Value::Object(b)) => {
-            a.len() == b.len()
-                && (a.iter()).all(|(name, held)| b.get(name).is_some_and(|other| same(held, other)))
+            a.iter().all(|(name, held)| {
+                b.get(name)
+                    .map_or_else(|| silent(name, held), |other| same(held, other))
+            }) && b
+                .iter()
+                .all(|(name, held)| a.contains_key(name) || silent(name, held))
         }
         (Value::Array(a), Value::Array(b)) => {
             a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
@@ -467,8 +479,34 @@ mod tests {
     fn a_node_held_by_an_entry_is_found_in_that_entry_alone() {
         let held = nested();
         let node = serde_json::json!({ "archetype_node_id": DIAGNOSIS, "n": 3 });
-        assert!(entry(3).holds(&held, &node));
-        assert!(!entry(1).holds(&held, &node));
+        assert!(entry(3).holds(held.value(), &node));
+        assert!(!entry(1).holds(held.value(), &node));
+    }
+
+    #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    fn a_node_is_the_same_however_the_record_writes_it() {
+        let held = serde_json::json!({ "items": [{ "name": "a", "value": { "magnitude": 140 } }] });
+        for node in [
+            serde_json::json!({ "_type": "ELEMENT", "name": "a", "value": { "magnitude": 140.0 } }),
+            serde_json::json!({ "name": "a", "value": { "magnitude": 140 }, "uid": null }),
+        ] {
+            assert!(super::contains(&held, &node), "{node}");
+        }
+        for node in [
+            serde_json::json!({ "name": "b", "value": { "magnitude": 140 } }),
+            serde_json::json!({ "name": "a", "value": { "magnitude": 141 } }),
+            serde_json::json!({ "name": "a" }),
+            serde_json::json!({ "name": "a", "value": { "magnitude": 140 }, "uid": "u" }),
+        ] {
+            assert!(!super::contains(&held, &node), "{node}");
+        }
+        let typed = serde_json::json!({ "_type": "DV_TEXT", "value": "a" });
+        let coded = serde_json::json!({ "_type": "DV_CODED_TEXT", "value": "a" });
+        assert!(!super::contains(&typed, &coded), "two types are two nodes");
     }
 
     #[test]
