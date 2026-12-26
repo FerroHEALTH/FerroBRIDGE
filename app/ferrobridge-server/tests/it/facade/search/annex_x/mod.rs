@@ -339,6 +339,7 @@ mod party;
 mod queries;
 mod several;
 mod sides;
+mod structures;
 mod two_entries;
 mod versions;
 mod written;

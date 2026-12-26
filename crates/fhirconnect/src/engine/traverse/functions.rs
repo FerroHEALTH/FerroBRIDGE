@@ -181,6 +181,35 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
         false
     }
 
+    /// Returns whether the function `code` names tells several values in one
+    /// element, where the FHIR element it writes takes one
+    /// (`join`). Of any other function the last value
+    /// stands alone.
+    fn joins(&self, _code: &str) -> bool {
+        false
+    }
+
+    /// Returns the one element that says what each of `told` says, in the
+    /// order of the composition, and what another mapping wrote there before,
+    /// `held`.
+    ///
+    /// The run writes it in place of `held`, so what it leaves out is gone.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MappingCodeError::Unknown`] when the registry holds no such
+    /// function, and the function's refusal of its input otherwise.
+    fn join(
+        &self,
+        code: &str,
+        _held: Option<&Value>,
+        _told: &[Value],
+    ) -> Result<Value, MappingCodeError> {
+        Err(MappingCodeError::Unknown {
+            code: String::from(code),
+        })
+    }
+
     /// Returns whether the function `code` names takes every entry of the list
     /// the mapping's `with.fhir` names in one call, as a JSON array, where any
     /// other runs once for each entry. Going out it returns the array of the
