@@ -106,6 +106,7 @@ fn result_statuses() -> Tables {
     [
         ("table-hl70085-to-observation-status", "F", "final", "Final"),
         (shipped, "F", "final", "Final"),
+        (shipped, "C", "corrected", "Corrected"),
         (shipped, "I", "registered", "Registered"),
         (shipped, "R", "preliminary", "Preliminary"),
         (shipped, "S", "preliminary", "Preliminary"),
