@@ -583,8 +583,8 @@ async fn a_refused_delivery_keeps_the_codes_and_places_of_the_endpoints_outcome(
 #[tokio::test]
 async fn a_copy_the_endpoint_will_not_delete_never_holds_back_what_was_corrected()
 -> Result<(), Box<dyn Error>> {
-    // R4 http.html#delete: a server may refuse a delete "for reasons such as referential
-    // integrity", and a transaction with one then fails whole.
+    // R4 http.html#delete: a server may refuse a delete for referential integrity (409), and a
+    // transaction with one then fails whole.
     let harness = harness().await;
     let id = create_one(&harness).await?;
     mount_read(&harness.cdr, VERSION_ONE, &harness.composition()).await;
