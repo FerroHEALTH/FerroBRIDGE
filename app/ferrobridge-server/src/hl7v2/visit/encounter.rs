@@ -196,8 +196,19 @@ fn period(standing: Option<&Value>, edits: &BTreeMap<VisitField, Edit>) -> BTree
 /// Returns the place PV1-3 names as one active location, its valued
 /// components in the order a reader looks for them.
 fn place(message: &Message) -> Option<Value> {
-    let place = visit_field(message, 3)?;
-    let parts: Vec<String> = PLACE
+    let parts = parts(message, visit_field(message, 3)?);
+    if parts.is_empty() {
+        return None;
+    }
+    let named = object([("display", text(&parts.join(", ")))]);
+    let active = object([("location", named), ("status", text("active"))]);
+    Some(Value::Array(vec![active]))
+}
+
+/// Returns the valued components of `place`, a PV1-3, in the order a reader looks
+/// for them.
+pub(super) fn parts(message: &Message, place: &Repetition) -> Vec<String> {
+    PLACE
         .into_iter()
         .filter_map(|position| {
             let part = place.component(position)?;
@@ -208,13 +219,7 @@ fn place(message: &Message) -> Option<Value> {
             }
             whole(message, part)
         })
-        .collect();
-    if parts.is_empty() {
-        return None;
-    }
-    let named = object([("display", text(&parts.join(", ")))]);
-    let active = object([("location", named), ("status", text("active"))]);
-    Some(Value::Array(vec![active]))
+        .collect()
 }
 
 /// Whether `coding` has a code of one of `systems`, by which the shipped mapping
@@ -300,7 +305,7 @@ fn whole(message: &Message, part: &Component) -> Option<String> {
 }
 
 /// Returns the first repetition of PV1-`position`.
-fn visit_field(message: &Message, position: usize) -> Option<&Repetition> {
+pub(super) fn visit_field(message: &Message, position: usize) -> Option<&Repetition> {
     message
         .segments()
         .iter()

@@ -420,7 +420,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         Settled::Visit(fault) => visits::reason_of_visit(fault),
         Settled::Lost(_) => Some((
             "value-lost",
-            "the message holds a value or a code this receiver cannot store, so nothing of it is stored",
+            "the message holds a value or a code this receiver cannot store, so none of it is in the record. The patient index may hold what it says of the patient",
         )),
         Settled::Vaccination(changed) => Some(match changed.change {
             vaccination::Change::Update => {
@@ -572,12 +572,12 @@ fn value_lost(at: &Location) -> Error {
     let (code, text) = if at.segment == "OBX" && at.field == Some(5) {
         (
             ErrorCode::Application,
-            "the value of this result cannot be stored, so nothing of the message is",
+            "the value of this result cannot be stored, so none of the message is in the record. The patient index may hold what it says of the patient",
         )
     } else {
         (
             ErrorCode::TableValue,
-            "this value cannot be stored whole, or the terminology server has no translation for its code, and the content means something else without it, so nothing of the message is stored",
+            "this value cannot be stored whole, or the terminology server has no translation for its code, and the content means something else without it, so none of the message is in the record. The patient index may hold what it says of the patient",
         )
     };
     Error {
