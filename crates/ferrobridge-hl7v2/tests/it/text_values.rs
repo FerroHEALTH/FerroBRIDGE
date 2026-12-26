@@ -218,6 +218,20 @@ async fn a_pending_test_with_its_unit_holds_no_value() {
     assert_eq!(lost(&mapped), Vec::<String>::new());
 }
 
+// A final result without its value is never one a reader sees: its unit stays, which the ingest
+// refuses as a quantity without a number.
+#[tokio::test]
+async fn a_final_result_with_its_unit_alone_is_not_made_to_look_whole() {
+    for status in ["F", "C"] {
+        let result = format!("OBX|1|NM|1^First^L|||mmol/L|||||{status}");
+        let mapped = run("2.5.1", &[&result], support::shipped()).await;
+        let observations = resources(mapped.bundle(), "Observation");
+        let quantity = observations[0].get("valueQuantity").expect("the unit");
+        assert!(quantity.get("unit").is_some(), "{status}");
+        assert_eq!(quantity.get("value"), None, "{status}");
+    }
+}
+
 #[tokio::test]
 async fn a_result_that_holds_no_value_loses_none() {
     for value in ["", "\"\""] {
