@@ -17,6 +17,9 @@
 //! line, so the texts that follow one another under one OBX-3 and OBX-4 are one
 //! attachment, a line each.
 //!
+//! A document whose blocks are all empty is none: it would stand in the record as a
+//! letter that says nothing, so the run names its value as lost.
+//!
 //! A note (NTE) on a block is a text of its own after it, under the block's name. The
 //! segments are read in the order of the message, so a part that the definition of
 //! its version gives no place (#3140) keeps its own.
@@ -29,7 +32,7 @@ use crate::map::encapsulated::Encapsulated;
 use crate::map::run::text::{line_of, with_unit};
 use crate::map::run::{Base, Kept, Pending, Run, Slot};
 use crate::map::{Outcome, RowRef};
-use crate::parse::{Delimiters, Location, Repetition, Segment};
+use crate::parse::{Delimiters, Field, Location, Repetition, Segment};
 
 /// The message structure whose OBX segments are a document (HL7 v2.5.1 §9.5.2).
 const STRUCTURE: &str = "MDM_T02";
@@ -127,6 +130,14 @@ enum Body {
 }
 
 impl Part {
+    /// Whether this holds nothing a person can read.
+    fn is_blank(&self) -> bool {
+        match self.body {
+            Body::Text { ref lines, .. } => lines.iter().all(|line| line.trim().is_empty()),
+            Body::File(ref file) => file.base64().is_empty(),
+        }
+    }
+
     /// Returns the lines of this text when it stands under `wanted`.
     fn under(&mut self, wanted: &(String, String)) -> Option<&mut Vec<String>> {
         match self.body {
@@ -159,7 +170,12 @@ impl Run<'_> {
             |outcome| !matches!(outcome, Outcome::UnknownElement { row, .. } if GUIDE_ROWS.contains(&row.map)),
         );
         self.header(resource);
-        for (index, part) in self.parts(resource).into_iter().enumerate() {
+        let parts = self.parts(resource);
+        if parts.iter().all(Part::is_blank) {
+            self.without_content();
+            return;
+        }
+        for (index, part) in parts.into_iter().enumerate() {
             let data = match part.body {
                 Body::File(file) => file,
                 Body::Text { ref lines, .. } => Encapsulated::text(&lines.join("\n")),
@@ -185,6 +201,25 @@ impl Run<'_> {
                 self.write(&leaf, value, &part.at, &CONTENT, false);
             }
         }
+    }
+
+    /// Names what a document without content leaves out.
+    ///
+    /// The run names each value that no part holds itself (`Run::lost`), so this
+    /// names the first empty one of a message that has no other.
+    fn without_content(&mut self) {
+        let segments = self.parsed.message().segments();
+        let of = |id: &str| segments.iter().position(|segment| segment.id() == id);
+        let valued = segments
+            .iter()
+            .any(|segment| segment.id() == "OBX" && segment.field(5).is_some_and(Field::is_valued));
+        let at = match (of("OBX"), of("TXA")) {
+            (Some(_), _) if valued => return,
+            (Some(index), _) => self.parsed.location(index).with_field(5),
+            (None, Some(index)) => self.parsed.location(index),
+            (None, None) => return,
+        };
+        self.outcomes.push(Outcome::ValueLost { at });
     }
 
     /// Takes away what the guide's rows wrote of the document `resource` where

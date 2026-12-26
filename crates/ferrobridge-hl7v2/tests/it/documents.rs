@@ -295,3 +295,44 @@ async fn a_time_of_the_header_without_an_offset_is_in_the_zone_of_the_message() 
         document.get("date").and_then(Value::as_str)
     );
 }
+
+/// It would stand in the record as a letter that says nothing.
+#[tokio::test]
+async fn a_document_without_a_text_is_named_as_lost_and_makes_no_document() {
+    for (content, named) in [
+        (&["OBX|1|TX|1^Findings^L||||||||F"][..], vec!["OBX[1]-5"]),
+        (&["OBX|1|TX|1^Findings^L||\"\"||||||F"], vec!["OBX[1]-5"]),
+        (&["OBX|1|FT|1^Findings^L||  ||||||F"], vec!["OBX[1]-5(1)"]),
+        (
+            &[
+                "OBX|1|TX|1^Findings^L||||||||F",
+                "OBX|2|TX|2^Plan^L||||||||F",
+            ],
+            vec!["OBX[1]-5"],
+        ),
+    ] {
+        let mapped = run(TXA, content).await;
+        assert_eq!(attachments(&mapped), [], "{content:?}");
+        assert_eq!(lost(&mapped), named, "{content:?}");
+        let documents = resources(mapped.bundle(), "DocumentReference").len();
+        assert_eq!(documents, 0, "{content:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_empty_block_beside_one_with_a_text_costs_no_document() {
+    let mapped = run(
+        TXA,
+        &[
+            "OBX|1|TX|1^Findings^L||||||||F",
+            "OBX|2|TX|2^Plan^L||Rest.||||||F",
+        ],
+    )
+    .await;
+    assert_eq!(
+        attachments(&mapped),
+        [("Plan", "text/plain", "UmVzdC4=")],
+        "the text of the second"
+    );
+    assert_eq!(lost(&mapped), Vec::<String>::new());
+}

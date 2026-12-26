@@ -75,7 +75,7 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
             "this document is stored as one of its own: that it belongs to the document of TXA-13 is not in the record, and that one is unchanged"
         }
         Note::Unsure => {
-            "this vaccination is stored, and the record holds one of the same vaccine and day: without an order number (ORC-3), or the same lot (RXA-15) and time (RXA-3) on both, nothing tells whether the two are one, so look whether they are"
+            "this vaccination is stored, and the record holds one of the same vaccine and day, or with the same order number (ORC-3), that this message does not repeat: look whether this one corrects it"
         }
         Note::Unpaired => {
             "the vaccinations of this message could not be compared with the ones stored before: sent again, they are stored again"

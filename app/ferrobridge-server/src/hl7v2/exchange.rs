@@ -94,7 +94,7 @@ pub(super) struct Ready {
     /// Who is responsible for its compositions.
     responsible: origin::Responsible,
     /// The observations and notes kept as text with its vaccinations.
-    beside: Beside,
+    pub(super) beside: Beside,
     /// The identifier of the message in the bridge.
     control: ItemId,
 }

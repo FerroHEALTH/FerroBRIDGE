@@ -18,6 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fhir_types::codec::Value as Fhir;
+use fhirconnect::engine::origin::OriginalContent;
 use serde_json::Value;
 
 use super::entries::{Resolve, Resolved};
@@ -52,8 +53,10 @@ pub struct Compared {
     /// say as it stands.
     pub new: BTreeSet<String>,
     /// Whether the composition says what the message says and nothing else, who
-    /// wrote it aside.
+    /// wrote it and what it keeps as it was sent aside.
     pub same: bool,
+    /// What the composition that stands keeps as it was sent.
+    pub original: Option<OriginalContent>,
 }
 
 /// Returns what `said`, the composition a message makes, does to `standing`
@@ -92,7 +95,19 @@ pub(super) fn compared(
         unkept,
         new,
         same,
+        original: original(standing),
     }
+}
+
+/// Returns what `composition` keeps as it was sent, the `DV_PARSABLE` of its
+/// `FEEDER_AUDIT.original_content`.
+fn original(composition: &Value) -> Option<OriginalContent> {
+    let kept = composition.get(AUDIT)?.get("original_content")?;
+    let text = |member: &str| kept.get(member)?.as_str().map(str::to_owned);
+    Some(OriginalContent {
+        text: text("value")?,
+        formalism: text("formalism")?,
+    })
 }
 
 /// Returns `value` without what names its nodes and its message.
@@ -358,6 +373,19 @@ mod tests {
         let found = compared((&stands, &more), &more, "now");
         assert!(found.changes);
         assert!(found.unkept.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn what_a_composition_keeps_as_it_was_sent_is_told_apart() {
+        let mut stands = composition("VXU-1", "WARD-1", &[]);
+        let said = stands.clone();
+        assert_eq!(None, compared((&stands, &said), &said, "now").original);
+        stands["feeder_audit"]["original_content"] =
+            json!({"_type": "DV_PARSABLE", "value": "OBX|1|TX", "formalism": "er7"});
+        let found = compared((&stands, &said), &said, "now");
+        assert!(found.same);
+        let kept = found.original.expect("it keeps a text");
+        assert_eq!(("OBX|1|TX", "er7"), (&*kept.text, &*kept.formalism));
     }
 
     #[test]

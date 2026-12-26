@@ -711,10 +711,10 @@ ERR-3 and the text in ERR-8.
 | A result that withdraws an earlier one: OBX-11 `D` (deleted) or `W` (posted as wrong) | `AE` | `207` at the first such OBX-11, and nothing is committed |
 | A correction that cannot be made, or a final result sent again with another value and without `C` | `AE` | `207` at OBX-11, or `101` at OBR-3 when the order has no number, and nothing is committed |
 | A document or a vaccination that [came before](#a-document-or-a-vaccination-that-comes-again) in another message, unchanged | `AA` | none, and it is not stored again |
-| The number of a document (TXA-12) again, with other content and a completion status that did not move forward | `AE` | `205` at TXA-12, and nothing is committed |
+| The number of a document (TXA-12) again, with other content and [no status that makes it a new version](#a-letter-that-is-signed-later) | `AE` | `205` at TXA-12, and nothing is committed |
 | A list with a [corrected vaccination](#a-vaccination-that-was-corrected) beside others | `AA` | `207` as a warning (`W`) at its ORC-3 or RXA-5. The others are stored |
 | Nothing but corrected vaccinations | `AE` | `205` at ORC-3, or `207` at RXA-5 without a number, and nothing is committed |
-| A document that names a parent (TXA-13), has no number or has the number of another patient's, or a vaccination that could not be compared | `AA` | `207` as a warning (`W`) at the field, and it is stored |
+| A document that names a parent (TXA-13), has no number or has the number of another patient's, or a vaccination that may correct one that stands | `AA` | `207` as a warning (`W`) at the field, and it is stored |
 | A document message (MDM) of another event than T02, a new document with its content ([documents](../evaluate/hl7v2-document-mapping.md#which-messages-it-takes)) | `AR` | `201` at MSH^1^9, and nothing is committed |
 | One test in two groups of results that belong together (OBX-4, OBR-26) | `AE` | `207` at the first such OBX-4 or OBR-26, and nothing is committed |
 | A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) with no R4 code, such as `R` | `AE` | `207` at each OBX-5, and nothing is committed |
@@ -809,7 +809,7 @@ The bridge remembers what it stored, for each patient:
 | What comes again | What happens |
 |---|---|
 | The same number and the same content | `AA`. Nothing is stored again. Of a list, only what is new is stored |
-| The same document number, and a completion status (TXA-17) that moved forward | `AA`. The composition gets a new version with the text of the new message ([below](#a-letter-that-is-signed-later)) |
+| The same document number, and a completion status (TXA-17) that is a step towards the signature, or another one before it from a newer message | `AA`. The composition gets a new version with the text of the new message ([below](#a-letter-that-is-signed-later)) |
 | The same document number and other content otherwise | `AE` at TXA-12. Nothing of the message is stored and the record stays as it is. The failures queue lists it as `document-number-reused` |
 | The same order number of a vaccination and other content | The vaccination stays as it stands, and the other ones of the message are stored ([below](#a-vaccination-that-was-corrected)) |
 | The same number from another assigning authority | A document or a vaccination of its own |
@@ -825,18 +825,24 @@ time (RXA-3):
 - The same three and the same content are one vaccination.
 - The same three with other content are a vaccination that was corrected, listed as
   `vaccination-differs`.
-- Another vaccine, another lot or another day is another vaccination.
-- When the vaccine and the day are the same, and one of the two names no lot or no time
-  of day, or the times differ, nothing tells whether they are one. The vaccination is
-  stored, and the sender gets a warning at RXA-15.
+- Another vaccine or another day is another vaccination.
 
 Some senders give one order number to several vaccinations of one message. Those are
 told apart by the vaccine, the day and the lot. The number of a vaccination that was not
-given names no single one, since senders use `9999` for all of them.
+given names no single one, since senders use `9999` for all of them. A vaccination that
+was refused and one that is given later under the same number are both stored.
 
-A vaccination that was refused and one that is given later under the same number are both
-stored. So are one told from history (RXA-9) and one that is not, and when their vaccine
-and day are the same the sender gets a warning at RXA-9.
+Under one number a vaccination that is told from history (RXA-9) and was seen given
+before, or the other way round, is a corrected one.
+
+A vaccination that is stored may still correct one that stands. The sender gets a warning
+to look when the message does not repeat the one that stands, and the new one has:
+
+| What the two share | The warning |
+|---|---|
+| The vaccine and the day, with another lot, another time, another number or no telling | RXA-15 |
+| The vaccine and the day, and one of the two is told from history | RXA-9 |
+| An order number the sender gives to several vaccinations | ORC-3 |
 
 #### A vaccination that was corrected
 
@@ -853,21 +859,28 @@ A message that brings nothing but such vaccinations is answered `AE` at the same
 Ask the sender which of the two holds. Then correct the composition in the CDR, or leave it
 when it is right and dismiss the entry in the queue. The next list passes without the
 warning when the composition says what the list says, who wrote it aside, or when the
-entry is dismissed. Another correction of the same vaccination is a new entry. Without a
+entry is dismissed. The observations beside the vaccination count too, which the
+composition keeps as text in its `feeder_audit`. Another correction of the same vaccination is a new entry. Without a
 `[state]` database there is no queue, so only a corrected composition ends the warning.
 
 #### A letter that is signed later
 
 A sender can send a letter as `T02` when it is dictated and again as `T02` when it is
-signed. The bridge follows the completion status (TXA-17) in the order `DI`, `DO`, `IP`,
-`IN`, `PA`, `AU`, `LA`:
+signed. The bridge follows the completion status (TXA-17). HL7 gives its codes no order,
+so these levels are our own: `DI`, `DO`, `IP` and `IN` are one, then come `PA`, `AU` and
+`LA`.
 
 | The new message, against the letter that stands | What happens |
 |---|---|
-| A later status | A new version of the same composition, with the text of the new message |
-| An earlier status, from a message that is not newer (MSH-7), or what an earlier version said | `AA`, and nothing changes |
-| An earlier status with other content, from a newer message | `AE`, `document-number-reused` |
+| A higher level, whatever the time of the message | A new version of the same composition, with the text of the new message |
+| Another status of the same level, from a newer message (MSH-7) | A new version as well |
+| Another status of the same level from an older message, a lower level from one that is not newer, or what an earlier version said | `AA`, and nothing changes |
+| Another status of the same level, from a message of the same time | `AE`, `document-number-reused` |
+| A lower level with other content, from a newer message | `AE`, `document-number-reused` |
 | The same status, or none, and other content | `AE`, `document-number-reused` |
+
+A letter without any text or file is refused with `AE` at OBX-5, so an empty signed one
+never takes the place of the text that stands.
 
 A signed letter (`AU` or `LA`) is never replaced by an unsigned one. The versions before
 stay readable in the CDR. Read as FHIR, the letter is there once, as its last version.

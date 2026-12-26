@@ -42,8 +42,9 @@ pub struct Beside {
     /// The segments of each vaccination that has any, by the place of its
     /// `Immunization` among the entries of the Bundle.
     pub texts: BTreeMap<usize, String>,
-    /// The place of each OBX among the OBX segments of the message, from one.
-    pub places: BTreeSet<usize>,
+    /// The place of each OBX among the OBX segments of the message, with that of
+    /// its RXA among the RXA segments, both from one.
+    pub places: BTreeMap<usize, usize>,
     /// The place of each RXA whose notes (RXA-9) stand beside the source of its
     /// information, among the RXA segments of the message, from one.
     pub notes: BTreeSet<usize>,
@@ -61,17 +62,17 @@ impl std::fmt::Debug for Beside {
 }
 
 impl Beside {
-    /// Returns the places of what is kept as text.
+    /// Returns the places of what is kept as text, each with that of its RXA.
     #[must_use]
-    pub fn told(&self) -> Vec<Location> {
+    pub fn told(&self) -> Vec<(usize, Location)> {
         let notes = self
             .notes
             .iter()
-            .map(|place| Location::segment("RXA", *place).with_field(NOTES));
+            .map(|rxa| (*rxa, Location::segment("RXA", *rxa).with_field(NOTES)));
         let observations = self
             .places
             .iter()
-            .map(|place| Location::segment("OBX", *place));
+            .map(|(place, rxa)| (*rxa, Location::segment("OBX", *place)));
         notes.chain(observations).collect()
     }
 
@@ -90,6 +91,46 @@ impl Beside {
             })
             .collect()
     }
+
+    /// Whether `kept`, what the composition of a vaccination keeps as it was
+    /// sent, says what this message says beside the one at `position`.
+    #[must_use]
+    pub fn stands_in(&self, position: usize, kept: Option<&OriginalContent>) -> bool {
+        let said = self.texts.get(&position).map_or_default(|text| says(text));
+        kept.map_or(said.is_empty(), |kept| {
+            kept.formalism == FORMALISM && says(&kept.text) == said
+        })
+    }
+}
+
+/// Returns what the segments of `text` say of their vaccination.
+///
+/// A sender may count the observations through the whole message, so OBX-1 and
+/// NTE-1 are left out and a sub-id (OBX-4) is told by its place. An RXA stands
+/// there for its notes alone.
+fn says(text: &str) -> Vec<String> {
+    let mut said = Vec::new();
+    let mut groups: BTreeMap<&str, usize> = BTreeMap::new();
+    for segment in text.split(['\r', '\n']) {
+        let Some(separator) = segment.chars().nth(3) else {
+            continue;
+        };
+        let mut fields = segment.split(separator).enumerate();
+        let id = fields.next().map_or_default(|(_, id)| id);
+        for (position, field) in fields.filter(|(_, field)| !field.is_empty()) {
+            match (id, position) {
+                ("OBX" | "NTE", 1) => {}
+                ("OBX", 4) => {
+                    let next = groups.len();
+                    let group = groups.entry(field).or_insert(next);
+                    said.push(format!("OBX-4={group}"));
+                }
+                ("RXA", position) if position != NOTES => {}
+                _ => said.push(format!("{id}-{position}={field}")),
+            }
+        }
+    }
+    said
 }
 
 /// Returns whether `segment`, an RXA, has a note beside the source of what it
@@ -141,7 +182,7 @@ pub fn keep(message: &Message, bundle: &mut Value, lost: &mut Vec<Location>) -> 
     }
     let separator = message.delimiters().field;
     let mut segments: Vec<Vec<String>> = Vec::new();
-    let mut places = BTreeSet::new();
+    let mut places = BTreeMap::new();
     let mut notes = BTreeSet::new();
     let (mut place, mut rxa) = (0_usize, 0_usize);
     // Whether the segments now read stand after an RXA and after an OBX of it.
@@ -166,7 +207,7 @@ pub fn keep(message: &Message, bundle: &mut Value, lost: &mut Vec<Location>) -> 
                     return Beside::default();
                 }
                 observed = true;
-                places.insert(place);
+                places.insert(place, rxa);
             }
             _ => {}
         }
@@ -200,7 +241,7 @@ pub fn keep(message: &Message, bundle: &mut Value, lost: &mut Vec<Location>) -> 
     if !places.is_empty() {
         entries.retain(|entry| !is(entry, "Observation"));
     }
-    lost.retain(|at| !(at.segment == "OBX" && places.contains(&at.sequence)));
+    lost.retain(|at| !(at.segment == "OBX" && places.contains_key(&at.sequence)));
     let texts = entries
         .iter()
         .enumerate()
@@ -224,7 +265,9 @@ mod tests {
     use ferrobridge_hl7v2::parse::lex::lex;
     use fhir_types::codec::Value;
 
-    use super::{Beside, keep};
+    use fhirconnect::engine::origin::OriginalContent;
+
+    use super::{Beside, FORMALISM, keep, says};
 
     /// The message of `segments` after a header of `kind`, with the Bundle of
     /// `types` and every OBX of it lost.
@@ -296,6 +339,37 @@ mod tests {
             texts
         );
         assert_eq!((4, Vec::<usize>::new()), (left, lost));
+    }
+
+    #[test]
+    fn a_text_says_the_same_wherever_its_segments_are_counted() {
+        let first = "OBX|1|TX|A-2^Earlier reaction^L|1|None||||||F\rNTE|1||Told by the parent";
+        let counted = "OBX|4|TX|A-2^Earlier reaction^L|3|None||||||F||\rNTE|2||Told by the parent";
+        assert_eq!(says(first), says(counted));
+        assert_ne!(says(first), says(&first.replace("None", "Fever")));
+        let noted = "RXA|0|1|20261204||141^Influenza^CVX|0.5|||01^Told^NIP001~^Sore";
+        assert_eq!(says(noted), says(&noted.replace("0.5", "0.25")));
+        assert_ne!(says(noted), says(&noted.replace("Sore", "Red")));
+    }
+
+    #[test]
+    fn what_a_composition_keeps_is_held_against_the_message() {
+        let kept = |text: &str, formalism: &str| OriginalContent {
+            text: text.to_owned(),
+            formalism: formalism.to_owned(),
+        };
+        let mut beside = Beside::default();
+        beside.texts.insert(1, String::from("NTE|1||Fever"));
+        for (position, standing, same) in [
+            (1, Some(kept("NTE|2||Fever", FORMALISM)), true),
+            (1, Some(kept("NTE|1||None", FORMALISM)), false),
+            (1, Some(kept("NTE|1||Fever", "text/plain")), false),
+            (1, None, false),
+            (2, None, true),
+            (2, Some(kept("NTE|1||Fever", FORMALISM)), false),
+        ] {
+            assert_eq!(same, beside.stands_in(position, standing.as_ref()));
+        }
     }
 
     #[test]

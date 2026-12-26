@@ -55,6 +55,9 @@ const PATIENT: &str = "synthetic-subject-0001";
 /// An influenza vaccination of one lot.
 const INFLUENZA: &str = "RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|0.5|mL^mL^UCUM||||||||LOT-1|||||CP|A";
 
+/// The same vaccination, told from history.
+const TOLD: &str = "RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|0.5|mL^mL^UCUM||01^Historical information^NIP001|||||||||||CP|A";
+
 /// A pneumococcal vaccination of the same visit.
 const PNEUMOCOCCAL: &str = "RXA|0|1|20261204080000+0100||133^Pneumococcal conjugate^CVX|0.5|mL^mL^UCUM||||||||LOT-2|||||CP|A";
 
@@ -222,6 +225,8 @@ async fn another_letter_under_a_known_number_is_refused() -> Result<(), Box<dyn 
     for (first, second) in [
         (&first, mdm("M-2", ("DOC-0087", "", "DI"), &[other])),
         (&signed, mdm("M-2", ("DOC-0087", "", "AU"), &[other])),
+        // Of one time nothing tells which of two unsigned ones is the later.
+        (&first, mdm("M-2", ("DOC-0087", "", "DO"), &[other])),
         // What is newer than the signed letter is no late copy of it.
         (&signed, newer(mdm("M-2", ("DOC-0087", "", "DI"), &[other]))),
     ] {
@@ -248,6 +253,24 @@ async fn an_unsigned_copy_that_arrives_after_the_signed_letter_changes_nothing()
         mdm("M-3", ("DOC-0087", "", "DI"), &[LETTER]),
     ];
     accepted(DOCUMENTS, &messages, &[1]).await
+}
+
+/// It would take the place of the text that stands.
+#[tokio::test]
+async fn a_signed_letter_without_a_text_is_refused_and_the_dictated_one_stays()
+-> Result<(), Box<dyn Error>> {
+    let first = mdm("M-1", ("DOC-0087", "", "DI"), &[LETTER]);
+    for text in ["", "\"\"", " "] {
+        let empty = LETTER.replace("Seen today.", text);
+        let signed = mdm("M-2", ("DOC-0087", "", "AU"), &[&empty]);
+        refused(
+            DOCUMENTS,
+            (&first, &signed),
+            ("OBX^1^5", "cannot be stored", "DOC-0087"),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 #[tokio::test]
@@ -320,6 +343,9 @@ async fn the_whole_list_again_stores_the_one_new_vaccination() -> Result<(), Box
 async fn another_vaccination_under_a_known_number_is_refused() -> Result<(), Box<dyn Error>> {
     let first = vxu("M-1", &[("V-1", &[INFLUENZA])]);
     for other in [
+        // The sender tells it from history now, once of another vaccine.
+        TOLD.to_owned(),
+        TOLD.replace("141^", "133^"),
         INFLUENZA.replace("LOT-1", "LOT-9"),
         INFLUENZA.replace("|0.5|", "|0.25|"),
         PNEUMOCOCCAL.to_owned(),
@@ -425,12 +451,53 @@ async fn another_time_of_the_same_vaccine_day_and_lot_is_stored_with_a_warning()
 #[tokio::test]
 async fn one_told_from_history_and_the_one_seen_given_are_both_stored() -> Result<(), Box<dyn Error>>
 {
-    let told = "RXA|0|1|20261204080000+0100||141^Influenza, seasonal, injectable^CVX|0.5|mL^mL^UCUM||01^Historical information^NIP001|||||||||||CP|A";
-    let messages = [
-        vxu("M-1", &[("V-1", &[told])]),
-        vxu("M-2", &[("V-1", &[INFLUENZA])]),
-    ];
-    warned(&messages, "RXA^1^9", &[1, 1]).await
+    for number in ["P-1", ""] {
+        let messages = [
+            vxu("M-1", &[(number, &[TOLD])]),
+            vxu("M-2", &[("V-1", &[INFLUENZA])]),
+        ];
+        warned(&messages, "RXA^1^9", &[1, 1]).await?;
+    }
+    Ok(())
+}
+
+/// Each may correct the one that stands, or be another one.
+#[tokio::test]
+async fn one_that_may_correct_what_stands_is_stored_with_a_warning() -> Result<(), Box<dyn Error>> {
+    let lot = INFLUENZA.replace("LOT-1", "LOT-9");
+    for (first, second) in [("", ""), ("V-1", "V-2")] {
+        let messages = [
+            vxu("M-1", &[(first, &[INFLUENZA])]),
+            vxu("M-2", &[(second, &[&lot])]),
+        ];
+        warned(&messages, "RXA^1^15", &[1, 1]).await?;
+        let list = vxu("M-3", &[(first, &[INFLUENZA]), (second, &[&lot])]);
+        accepted(VACCINATIONS, &[messages[0].clone(), list], &[1, 1]).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn another_vaccine_under_a_shared_number_is_stored_with_a_warning()
+-> Result<(), Box<dyn Error>> {
+    let running = start(VACCINATIONS).await?;
+    let later = PNEUMOCOCCAL.replace("20261204", "20261211");
+    let first = vxu("M-1", &[("V-1", &[INFLUENZA])]);
+    assert_eq!("AA", send(&running, &first).await?.0);
+    let corrected = INFLUENZA.replace("141^Influenza, seasonal, injectable", "20^Another");
+    let list = |control| vxu(control, &[("V-1", &[&corrected]), ("V-1", &[&later])]);
+    let (code, errors) = send(&running, &list("M-2")).await?;
+    assert_eq!(("AA", 2), (code.as_str(), errors.len()), "{errors:?}");
+    for (warning, place) in errors.iter().zip(["ORC^1^3", "ORC^2^3"]) {
+        assert!(
+            warning.contains(place) && warning.contains("|W|"),
+            "{warning}"
+        );
+    }
+    assert_eq!(vec![1, 2], stored(&running).await?);
+    let again = send(&running, &list("M-3")).await?;
+    assert_eq!((String::from("AA"), Vec::new()), again);
+    running.stop().await
 }
 
 #[tokio::test]
@@ -449,14 +516,11 @@ async fn without_a_number_the_same_lot_and_time_with_other_content_is_refused()
 
 #[tokio::test]
 async fn two_vaccinations_of_one_day_are_two() -> Result<(), Box<dyn Error>> {
-    let lot = INFLUENZA.replace("LOT-1", "LOT-9");
-    for other in [lot.as_str(), PNEUMOCOCCAL] {
-        let messages = [
-            vxu("M-1", &[("", &[INFLUENZA])]),
-            vxu("M-2", &[("", &[other])]),
-        ];
-        accepted(VACCINATIONS, &messages, &[1, 1]).await?;
-    }
+    let messages = [
+        vxu("M-1", &[("", &[INFLUENZA])]),
+        vxu("M-2", &[("", &[PNEUMOCOCCAL])]),
+    ];
+    accepted(VACCINATIONS, &messages, &[1, 1]).await?;
     let numbers = [
         vxu("M-1", &[("V-1^^2.999.7^ISO", &[INFLUENZA])]),
         vxu("M-2", &[("V-1^^2.999.8^ISO", &[PNEUMOCOCCAL])]),
@@ -536,6 +600,9 @@ async fn a_vaccination_with_results_beside_it_is_stored_once() -> Result<(), Box
         errors.iter().any(|error| error.contains("ORC^2^3")),
         "{errors:?}"
     );
+    let kept = |place: &str| errors.iter().any(|error| error.contains(place));
+    assert!(kept("OBX^1|"), "the first is in the record: {errors:?}");
+    assert!(!kept("OBX^2|"), "the changed one is not kept: {errors:?}");
     assert_eq!(vec![2], stored(&running).await?);
     running.stop().await
 }

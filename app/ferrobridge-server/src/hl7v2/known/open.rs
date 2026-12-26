@@ -34,6 +34,8 @@ pub struct Open {
 /// A vaccination of the message that stands with other content.
 #[derive(Debug)]
 pub(super) struct Changed {
+    /// The place of its RXA among those of the message, from one.
+    pub(super) sequence: usize,
     /// The place of its entry.
     pub(super) position: usize,
     /// Where it stands.
@@ -125,7 +127,12 @@ impl Face {
                 .compare(&ready.bundle, unmapped, &ready.provenance)
                 .await
             {
-                Ok(found) if found.get(&changed.position).is_some_and(|one| one.same) => {
+                Ok(found)
+                    if found.get(&changed.position).is_some_and(|one| {
+                        let kept = one.original.as_ref();
+                        one.same && ready.beside.stands_in(changed.position, kept)
+                    }) =>
+                {
                     corrected.push(changed.key.clone());
                 }
                 Ok(_) => {}
@@ -145,6 +152,12 @@ impl Face {
         {
             tracing::warn!(reason = %crate::indicators::reason(&error), "what a person corrected could not be closed in the failures queue");
         }
+        known.unkept = known
+            .changed
+            .iter()
+            .filter(|changed| !corrected.contains(&changed.key))
+            .map(|changed| changed.sequence)
+            .collect();
         closed.extend(corrected);
         known.told(&closed).map_err(Settled::Known)
     }
