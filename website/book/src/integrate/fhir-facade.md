@@ -419,6 +419,31 @@ FerroEHR lets a system client write only for the facilities its
 `commit_composition` grant names, so list the custodian's identifier there
 ([The rights in the CDR](../operate/cdr-rights.md)).
 
+### A time nobody stated
+
+An openEHR record needs a start time, an origin for each history and a time for each event and
+action. When the sender states none, FerroBRIDGE fills in the moment it received the resource and
+names each filled time in the record:
+
+- `FEEDER_AUDIT.feeder_system_item_ids` holds the path of the time, with the type `defaulted`.
+- `FEEDER_AUDIT.feeder_system_audit.time` holds the value it was filled with.
+
+The sender is told of each one as `information`. An answer leaves a filled time out, and so does
+the OMOP load. A time somebody corrects in the record afterwards is no longer equal to that value,
+so it is answered. A new version that states the date names nothing as filled.
+
+A resource whose profile requires the date is refused without it, with the element's name:
+`MedicationRequest.authoredOn`, `Procedure.performed[x]`, and `effective[x]` of a laboratory
+result, a body weight, a pregnancy status and an administration. An extension on the element that
+says why the date is missing is accepted.
+
+A search by date compares the time the record holds. It finds a record with a filled time by the
+moment of receipt, and the resource in the answer has no date.
+
+A record written by release 0.0.43 or earlier names only its filled start. That start is left out
+as well. The filled time of an event or an action in such a record is not named, so it still reads
+back as stated.
+
 ## Writes
 
 A create resolves the subject to an EHR: the identity map first, then the CDR

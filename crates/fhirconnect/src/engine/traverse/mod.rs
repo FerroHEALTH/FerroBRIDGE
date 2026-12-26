@@ -295,6 +295,7 @@ pub fn to_openehr<T: Table + ?Sized>(
     context: &CallContext,
 ) -> Result<Outcome<CanonicalComposition>, EngineError> {
     composition_program(program)?;
+    times::required(program.profile().url().as_str(), document)?;
     let mut run = Run::inbound(program, table, index, seams, context, document);
     run.whole_program()?;
     let mut defaulted = run.apply_defaults(defaults)?;
@@ -314,6 +315,7 @@ pub fn to_openehr<T: Table + ?Sized>(
             source: Box::new(source),
         })?;
     let built = run.amend_intervals(built)?;
+    let built = run.declare_times(built, defaults, defaulted)?;
     run.carried_whole(&built, &routed)?;
     let (arrived, displaced) = run.arrivals.held(
         run.written
@@ -338,6 +340,8 @@ pub fn to_openehr<T: Table + ?Sized>(
 /// mixed into the resource; [`to_fhir_each`] maps every occurrence on its own.
 /// An occurrence about somebody else than the patient is passed over and
 /// declared as [`crate::engine::outcome::Loss::AnotherSubject`].
+/// A time the composition names as filled is no value of it
+/// ([`CanonicalComposition::stated`]), so no element states it.
 ///
 /// `seams` carries what the run calls out to: the `mappingCode` registry and
 /// the sink that assigns the id of every resource a `reference` mapping or a
@@ -366,6 +370,8 @@ pub fn to_fhir<T: Table + ?Sized>(
     context: &CallContext,
 ) -> Result<Outcome<Value>, EngineError> {
     composition_program(program)?;
+    let stated = composition.stated();
+    let composition = stated.as_ref();
     let others = Others::of(program.context().as_str(), index, composition)?;
     let mut instances = Vec::new();
     let mut left_out = 0_usize;
@@ -493,6 +499,8 @@ pub fn to_fhir_each<T: Table + ?Sized>(
     context: &CallContext,
 ) -> Result<Vec<Each>, EngineError> {
     composition_program(program)?;
+    let stated = composition.stated();
+    let composition = stated.as_ref();
     let mut each = Vec::new();
     for (_, root, instance) in occurrence::root_instances(program, index, composition)? {
         let occurrence: Vec<u32> = instance.iter().map(|position| position.get()).collect();

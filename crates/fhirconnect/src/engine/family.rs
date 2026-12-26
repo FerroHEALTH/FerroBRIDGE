@@ -31,6 +31,7 @@ use openehr_its::json::from_canonical_value;
 use openehr_its::json::to_canonical_value;
 use openehr_mapping_core::composition::NodeValue;
 use openehr_mapping_core::composition::RmPosition;
+use openehr_mapping_core::composition::filled::DEFAULTED;
 use openehr_mapping_core::index::ResolvedNode;
 use openehr_rm::v1_2::common::archetyped::feeder_audit::FeederAudit;
 use openehr_rm::v1_2::common::archetyped::feeder_audit_details::FeederAuditDetails;
@@ -53,11 +54,6 @@ use crate::engine::origin::UNKNOWN_SOURCE;
 use crate::engine::rm::RAW;
 use crate::engine::rm::RmError;
 use crate::engine::traverse::defaults::ComposerId;
-
-/// The `feeder_system_item_ids` type every defaulted field is recorded under.
-///
-/// No specification governs the spelling: our own design.
-pub const DEFAULTED: &str = "defaulted";
 
 /// Why a family a node carries could not be read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

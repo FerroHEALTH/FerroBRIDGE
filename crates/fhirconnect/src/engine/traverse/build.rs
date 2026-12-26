@@ -154,6 +154,60 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
         Ok(filled)
     }
 
+    /// Declares every mandatory time of `built` the run wrote no value for as a
+    /// default, and names it in the `FEEDER_AUDIT` beside the time it was filled
+    /// with. `defaulted` holds the fields the audit names already.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Build`] when a written time has no place in `built`
+    /// or the result does not validate.
+    pub(super) fn declare_times(
+        &mut self,
+        built: CanonicalComposition,
+        defaults: &Defaults,
+        mut defaulted: Vec<String>,
+    ) -> Result<CanonicalComposition, EngineError> {
+        let refuse = |source: PathError| EngineError::Build {
+            source: Box::new(source),
+        };
+        let mut stated = BTreeSet::new();
+        for written in &self.written {
+            let node = self
+                .index
+                .node_by_flat_id(&written.flat_id)
+                .map_err(refuse)?;
+            let path = node.aql_path().as_str();
+            let time = ["/time", "/origin", "/start_time"]
+                .iter()
+                .any(|attribute| path.ends_with(attribute));
+            if time {
+                stated.extend(
+                    self.index
+                        .entry_pointer(&built, node, &written.positions)
+                        .map_err(refuse)?,
+                );
+            }
+        }
+        let known = defaulted.len();
+        let filled = built.unstated_times(&stated);
+        if filled.is_empty() {
+            return Ok(built);
+        }
+        for path in filled {
+            if !defaulted.contains(&path) {
+                self.defaulted(&mut defaulted, &path);
+            }
+        }
+        let Some(origin) = defaults.origin() else {
+            return Ok(built);
+        };
+        let added = defaulted.get(known..).unwrap_or_default();
+        self.index
+            .record_filled(built, added, (&defaults.start_time, origin.system_id()))
+            .map_err(refuse)
+    }
+
     /// Writes the default facility as the `_health_care_facility` family of the
     /// `context` node when the template has one and no mapping wrote the
     /// family, and answers whether the composition has no `EVENT_CONTEXT` to

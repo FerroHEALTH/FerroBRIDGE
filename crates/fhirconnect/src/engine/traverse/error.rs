@@ -64,6 +64,14 @@ pub enum EngineError {
         /// The reference to the result, as its FHIRPath in the report.
         result: String,
     },
+    /// The resource states no time where the profile it is mapped as requires one.
+    #[error("{element} is missing: {profile} requires it, and no time is filled in for it")]
+    NoTime {
+        /// The element, as the profile names it.
+        element: String,
+        /// The canonical URL of the profile.
+        profile: String,
+    },
     /// The entry the run would map is about somebody else than the person of the
     /// record, so no resource of the patient may come of it.
     #[error(

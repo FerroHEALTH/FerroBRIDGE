@@ -103,6 +103,16 @@ pub fn group(query: &CheckedQuery, rows: &[Vec<serde_json::Value>], zone: &TimeZ
                 .map_err(|error| refused(format!("the visit row's ehr_id: {error}")))?;
             let source = VisitSource::new(text(query, row, "visit_source")?)
                 .map_err(|error| refused(format!("the visit row's visit_source: {error}")))?;
+            let handled = query
+                .column("visit_handled")
+                .and_then(|position| row.get(position))
+                .and_then(serde_json::Value::as_str);
+            if handled.is_some() && handled == text(query, row, "visit_start").ok() {
+                return Err(refused(String::from(
+                    "visit_start is the time the bridge handled the record, and nobody stated a start",
+                ))
+                .with_element("visit_start"));
+            }
             let start = moment(text(query, row, "visit_start")?, zone).ok_or_else(|| {
                 refused(String::from("visit_start carries no date the CDM can hold"))
                     .with_element("visit_start")
@@ -167,6 +177,32 @@ mod tests {
             moment("2026-06", &zone).is_none(),
             "a partial date is no CDM date"
         );
+    }
+
+    #[test]
+    fn a_start_the_bridge_filled_opens_no_visit() {
+        let text = VISITS.replace(
+            "v/uid/value AS visit_version",
+            "c/feeder_audit/feeder_system_audit/time/value AS visit_handled, v/uid/value AS visit_version",
+        );
+        let query = CheckedQuery::new(Query::Visits, &text).expect("the query checks");
+        let start = "2026-06-14T10:00:00Z";
+        let row = |handled: serde_json::Value| {
+            vec![
+                json!("ehr-1"),
+                json!("enc-1"),
+                json!(start),
+                json!("2026-06-15T10:00:00Z"),
+                handled,
+            ]
+        };
+        let zone = TimeZone::fixed(Offset::constant(0));
+        let filled = group(&query, &[row(json!(start))], &zone);
+        assert_eq!((0, 1), (filled.visits.len(), filled.refusals.len()));
+        for handled in [json!("2026-06-14T11:00:00Z"), serde_json::Value::Null] {
+            let stated = group(&query, &[row(handled)], &zone);
+            assert_eq!((1, 0), (stated.visits.len(), stated.refusals.len()));
+        }
     }
 
     #[test]

@@ -59,6 +59,11 @@ pub const OPTIONAL_COMPOSITION_PROJECTIONS: [&str; 1] = ["versioned_object_uid"]
 /// The projections the visit query must alias, in no particular order.
 pub const VISIT_PROJECTIONS: [&str; 4] = ["ehr_id", "visit_source", "visit_start", "visit_end"];
 
+/// The projection the visit query may alias: the time the bridge handled the
+/// record at (`c/feeder_audit/feeder_system_audit/time/value`), which a
+/// `visit_start` nobody stated holds.
+pub const OPTIONAL_VISIT_PROJECTIONS: [&str; 1] = ["visit_handled"];
+
 /// The query parameter `etl run --since` binds.
 pub const SINCE_PARAMETER: &str = "since";
 
@@ -195,7 +200,8 @@ impl CheckedQuery {
             ),
             Query::Visits => {
                 const QUERY: &str = "visit query";
-                let checked = Self::check(QUERY, text, &VISIT_PROJECTIONS, &[])?;
+                let checked =
+                    Self::check(QUERY, text, &VISIT_PROJECTIONS, &OPTIONAL_VISIT_PROJECTIONS)?;
                 if checked.names_parameter(SINCE_PARAMETER) {
                     return Err(AqlError::Windowed { query: QUERY });
                 }

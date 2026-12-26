@@ -116,7 +116,13 @@ pub fn anchor(composition: &CanonicalComposition, zone: &TimeZone) -> Result<Anc
             PartyIdentified::PartyRelated(related) => related.name.clone(),
         });
     Ok(Anchor {
-        moment: in_zone(&context.start_time.value, zone).and_then(|local| Wall::read(&local)),
+        // A start nobody stated ties the record to no visit.
+        moment: composition
+            .stated()
+            .value()
+            .pointer("/context/start_time")
+            .and_then(|_| in_zone(&context.start_time.value, zone))
+            .and_then(|local| Wall::read(&local)),
         facility,
     })
 }

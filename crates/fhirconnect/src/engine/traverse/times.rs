@@ -21,6 +21,9 @@ const REPORT: &str = "DiagnosticReport";
 /// The element of a result that states its time.
 const TIME: &str = "Observation.effective";
 
+/// The elements of a result, a member of a panel included.
+const MEMBER: &str = "Observation.";
+
 /// Checks that no result of the report `document` is given the time of
 /// another: `arrived` was stored, and so was `displaced` until another value
 /// took its place.
@@ -50,27 +53,101 @@ pub(super) fn own(
         .enumerate()
         .filter_map(|(index, result)| Some((index, result.get("reference")?.as_str()?)))
         .collect();
-    let stored = |literal: &str, timed: bool| {
-        arrived.iter().chain(displaced).any(|arrival| {
-            arrival.reference() == Some(literal)
-                && (!timed
-                    || arrival
-                        .location()
-                        .fhir()
-                        .is_some_and(|path| path.starts_with(TIME)))
-        })
+    let arrivals = || arrived.iter().chain(displaced);
+    let states_time = |arrival: &Arrival| {
+        arrival
+            .location()
+            .fhir()
+            .is_some_and(|path| path.starts_with(TIME))
     };
-    if !results.iter().any(|(_, literal)| stored(literal, true)) {
+    if !arrivals().any(states_time) {
         return Ok(());
     }
+    let stored = |literal: &str| arrivals().any(|arrival| arrival.reference() == Some(literal));
+    let timed = |literal: &str| {
+        arrivals().any(|arrival| arrival.reference() == Some(literal) && states_time(arrival))
+    };
     // A result that left nothing in the record is given no time either.
-    let untimed = results
+    let refuse = |result: String| Err(EngineError::TimeOfAnother { result });
+    if let Some((index, _)) = results
         .iter()
-        .find(|(_, literal)| stored(literal, false) && !stored(literal, true));
-    match untimed {
-        Some((index, _)) => Err(EngineError::TimeOfAnother {
-            result: format!("{REPORT}.result[{index}]"),
-        }),
-        None => Ok(()),
+        .find(|(_, literal)| stored(literal) && !timed(literal))
+    {
+        return refuse(format!("{REPORT}.result[{index}]"));
     }
+    // A member of a panel stands in the same event, and the report does not name it itself.
+    let member = arrivals().any(|arrival| {
+        arrival
+            .location()
+            .fhir()
+            .is_some_and(|path| path.starts_with(MEMBER))
+            && arrival.reference().is_some_and(|literal| {
+                !timed(literal) && !results.iter().any(|(_, result)| *result == literal)
+            })
+    });
+    if member {
+        return refuse(format!("{REPORT}.result.resolve().hasMember"));
+    }
+    Ok(())
+}
+
+/// Each profile that requires the time its element states (`min` 1), of the
+/// elements whose openEHR time is mandatory too.
+const REQUIRED: [(&str, &str); 6] = [
+    (
+        "http://hl7.eu/fhir/mpd/StructureDefinition/MedicationRequest-eu-mpd",
+        "MedicationRequest.authoredOn",
+    ),
+    (
+        "http://hl7.eu/fhir/base/StructureDefinition/procedure-eu-core",
+        "Procedure.performed[x]",
+    ),
+    (
+        "http://hl7.eu/fhir/hdr/StructureDefinition/medicationAdministration-eu-hdr",
+        "MedicationAdministration.effective[x]",
+    ),
+    (
+        "http://hl7.eu/fhir/laboratory/StructureDefinition/Observation-resultslab-eu-lab",
+        "Observation.effective[x]",
+    ),
+    (
+        "http://hl7.org/fhir/uv/ips/StructureDefinition/Observation-pregnancy-status-uv-ips",
+        "Observation.effective[x]",
+    ),
+    (
+        "http://hl7.org/fhir/StructureDefinition/bodyweight",
+        "Observation.effective[x]",
+    ),
+];
+
+/// Checks that `document` states the time the `profile` it is mapped as
+/// requires.
+///
+/// The element is there when it has a value or an extension, so a sender that
+/// says why it has no time (R4 data-absent-reason) meets the profile.
+///
+/// # Errors
+///
+/// Returns [`EngineError::NoTime`] naming the element that is missing.
+pub(super) fn required(profile: &str, document: &Value) -> Result<(), EngineError> {
+    let Value::Object(members) = document else {
+        return Ok(());
+    };
+    for (_, element) in REQUIRED.iter().filter(|(url, _)| *url == profile) {
+        let Some((kind, name)) = element.split_once('.') else {
+            continue;
+        };
+        let name = name.trim_end_matches("[x]");
+        if members.get("resourceType").and_then(Value::as_str) == Some(kind)
+            && !members
+                .keys()
+                .any(|key| key.trim_start_matches('_').starts_with(name))
+        {
+            return Err(EngineError::NoTime {
+                element: (*element).to_owned(),
+                profile: profile.to_owned(),
+            });
+        }
+    }
+    Ok(())
 }

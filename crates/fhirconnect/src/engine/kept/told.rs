@@ -75,7 +75,10 @@ fn lost(skipped: &Location, document: &Value, missing: &[Missing], arrived: &[Ar
             .filter_map(|missing| missing.path().split_once('.'))
             .any(|(_, path)| holds(path, below));
     }
-    let Some(index) = contained(document).iter().position(|held| is(skipped, kind, held)) else {
+    let Some(index) = contained(document)
+        .iter()
+        .position(|held| is(skipped, kind, held))
+    else {
         return !stored(skipped, document, arrived);
     };
     let step = format!("contained[{index}]");
@@ -220,10 +223,7 @@ mod tests {
     /// The rows on `rows` told of a run over `sent` that stored `held`.
     fn beside_of(sent: &str, held: &[&str], rows: &[&str]) -> usize {
         let warnings: Vec<Warning> = rows.iter().map(|path| skipped(path)).collect();
-        let arrived: Vec<Arrival> = held
-            .iter()
-            .map(|path| Arrival::of_own(path))
-            .collect();
+        let arrived: Vec<Arrival> = held.iter().map(|path| Arrival::of_own(path)).collect();
         beside(&warnings, &read(sent), &arrived).len()
     }
 
@@ -244,7 +244,11 @@ mod tests {
             "meta":{"security":[{"code":"R"}]}}"#;
         for row in ["MedicationRequest.meta", "MedicationRequest.meta.security"] {
             assert_eq!([row].as_slice(), told(labelled, &[], &[row]));
-            assert_eq!(Vec::<String>::new(), told(TWO, &[], &[row]), "no label was sent");
+            assert_eq!(
+                Vec::<String>::new(),
+                told(TWO, &[], &[row]),
+                "no label was sent"
+            );
         }
     }
 
