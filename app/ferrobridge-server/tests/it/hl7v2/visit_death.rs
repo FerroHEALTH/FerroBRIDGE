@@ -209,3 +209,21 @@ fn a_debug_rendering_shows_no_time_of_a_death() {
     let shown = format!("{record:?}");
     assert!(record.given.is_some() && !shown.contains(time), "{shown}");
 }
+
+#[test]
+fn a_death_older_than_a_denial_is_an_outcome_of_its_own() {
+    let denied = (None, "", 13, Said::Denied);
+    let update = (None, "", 12, Said::Died);
+    let unnumbered = (Some(Trigger::Discharge), "", 12, Said::Died);
+    for late in [update, DIED, unnumbered] {
+        assert_eq!((Outcome::DeniedSince, false), run(&[denied, late]));
+        let later = (None, "", 14, Said::Denied);
+        assert_eq!(
+            (Outcome::AsSaid, false),
+            run(&[denied, late, later]),
+            "no visit holds a death that was not taken"
+        );
+    }
+    let listed = Outcome::DeniedSince.listed().map(|(code, _)| code);
+    assert_eq!(Some("death-denied-since"), listed);
+}

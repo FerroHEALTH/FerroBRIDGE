@@ -308,6 +308,9 @@ impl Face {
             _ if outcome == Outcome::TakenBack => Registration::Death,
             _ if outcome == Outcome::Cancelled => Registration::None,
             None if moved => Registration::Death,
+            Some(intake::Trigger::Death) if outcome == Outcome::DeniedSince && !moved => {
+                Registration::None
+            }
             None => Registration::None,
             Some(intake::Trigger::Death) => Registration::Death,
             Some(intake::Trigger::Upsert | intake::Trigger::Merge) => Registration::Stored,

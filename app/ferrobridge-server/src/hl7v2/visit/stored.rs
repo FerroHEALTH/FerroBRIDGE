@@ -336,7 +336,7 @@ fn agreed(outcome: Outcome, said: &mut read::Said, record: Option<&VisitRecord>)
                 return Outcome::TakenBack;
             }
         }
-        Outcome::Cancelled => {
+        Outcome::Cancelled | Outcome::DeniedSince => {
             said.edits.remove(&VisitField::Death);
         }
         // The visit holds a death, and nothing says that the cancelled discharge told it.

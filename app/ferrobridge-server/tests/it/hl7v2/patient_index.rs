@@ -51,6 +51,8 @@ struct Adt<'a> {
     born: &'a str,
     /// PID-29 and PID-30.
     died: &'a str,
+    /// PV1-19.
+    visit: &'a str,
 }
 
 impl Desk {
@@ -102,8 +104,13 @@ impl Desk {
             minute,
             born,
             died,
+            visit,
         } = adt;
-        let structure = if event == "A03" { "ADT_A03" } else { "ADT_A01" };
+        let structure = match event {
+            "A03" => "ADT_A03",
+            "A31" => "ADT_A05",
+            _ => "ADT_A01",
+        };
         let at = format!("2026092514{minute:02}00+0200");
         let message = [
             format!(
@@ -114,7 +121,7 @@ impl Desk {
                 "PID|1||{PATIENT}^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||{born}{}{died}",
                 "|".repeat(21)
             ),
-            String::from("PV1|1|I"),
+            format!("PV1|1|I{}{visit}", "|".repeat(17)),
         ]
         .join("\r");
         self.running.send(message.as_bytes()).await
@@ -155,6 +162,7 @@ const UPDATE: Adt<'static> = Adt {
     minute: 20,
     born: "19800101|M",
     died: "",
+    visit: "",
 };
 
 /// PID-7 and PID-8 of a message that leaves the birth date out.
@@ -404,4 +412,33 @@ async fn a_death_the_index_did_not_take_goes_with_the_next_message() -> Result<(
     assert_eq!(2, events, "a death not taken counts as not given");
     assert_eq!(json!(true), patient["deceasedBoolean"], "{patient}");
     desk.running.stop().await
+}
+
+#[tokio::test]
+async fn a_death_older_than_its_denial_is_told_and_not_taken() -> Result<(), Box<dyn Error>> {
+    for (event, visit) in [("A31", ""), ("A03", "VISIT-1"), ("A03", "")] {
+        let Some(desk) = Desk::open().await? else {
+            return Ok(());
+        };
+        let denied = Adt {
+            event: "A31",
+            died: "|N",
+            ..UPDATE
+        };
+        desk.send(denied).await?;
+        let late = Adt {
+            event,
+            visit,
+            ..discharge("|Y")
+        };
+        let ack = desk.send(late).await?;
+        assert_eq!(1, warned(&ack, 30), "{event} {visit}: {ack}");
+        assert!(desk.listed("death-denied-since").await?, "{event} {visit}");
+        assert!(!desk.listed("death-in-visit").await?, "{event} {visit}");
+        let (events, patient) = desk.handed().await?;
+        assert_eq!(1, events, "{event} {visit}: the denial stands");
+        assert_eq!(json!(false), patient["deceasedBoolean"], "{patient}");
+        desk.running.stop().await?;
+    }
+    Ok(())
 }

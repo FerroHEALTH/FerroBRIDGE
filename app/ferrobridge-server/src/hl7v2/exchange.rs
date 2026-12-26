@@ -820,10 +820,10 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
             .extend(places.map(|at| answer::left_aside(vec![at.clone()], administered::NOT_KEPT)));
         errors.extend(known::answer::told(&tally.notes));
     }
-    if code == Code::Accept {
-        let notices = tally.notices.iter().cloned();
-        errors.extend(notices.map(|(at, why)| answer::left_aside(vec![at], why)));
-    }
+    // What is said of the patient (PID) stands when the rest of the message is refused.
+    let notices = tally.notices.iter().cloned();
+    let notices = notices.filter(|(at, _)| code == Code::Accept || at.segment == "PID");
+    errors.extend(notices.map(|(at, why)| answer::left_aside(vec![at], why)));
     if let Some(why) = tally.visit_unkept {
         let visit = answer::left_aside(vec![Location::segment("PV1", 1).with_field(19)], why);
         match settled {

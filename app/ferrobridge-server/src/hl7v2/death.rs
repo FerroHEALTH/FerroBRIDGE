@@ -39,6 +39,8 @@ pub enum Outcome {
     Cancelled,
     /// The patient is not dead any more, and another visit still holds the death.
     InVisit,
+    /// The message states a death that a newer one denied, so it is not taken.
+    DeniedSince,
     /// The message says nothing of a death that stands, so the patient stays dead.
     Omitted,
 }
@@ -60,6 +62,10 @@ impl Outcome {
             Self::InVisit => Some((
                 "death-in-visit",
                 "the message says that the patient is not dead, and a visit it does not name still holds the death: send PID-30 N in an A08 of that visit",
+            )),
+            Self::DeniedSince => Some((
+                "death-denied-since",
+                "a newer message says that the patient is not dead, so this death is not stored: if the patient did die, send an A08 with PID-29 and PID-30 now",
             )),
             Self::AsSaid | Self::Gone | Self::Unknown | Self::Cancelled | Self::Omitted => None,
         }
@@ -193,14 +199,10 @@ pub fn decide(record: &mut DeathRecord, about: &About, word: Word) -> Outcome {
             if trigger == Some(Trigger::CancelDischarge) {
                 withdraw(record, &about.visit, at);
             }
-            let held = in_visit(record, about, at, true);
             if record.denied.is_some_and(|denied| denied > at) {
-                return if held && about.kept {
-                    Outcome::InVisit
-                } else {
-                    Outcome::AsSaid
-                };
+                return Outcome::DeniedSince;
             }
+            in_visit(record, about, at, true);
             let by = if discharge {
                 By::Discharge(about.visit.clone())
             } else {
@@ -244,20 +246,19 @@ fn of(one: &Statement, visit: &Digest) -> bool {
 }
 
 /// Notes in `record` whether the visit of a message recorded at `at` is `dead`
-/// from then on, and returns whether the note was taken.
+/// from then on.
 ///
 /// A visit without a number is not stored, and a newer message has the last word.
-fn in_visit(record: &mut DeathRecord, about: &About, at: Timestamp, dead: bool) -> bool {
+fn in_visit(record: &mut DeathRecord, about: &About, at: Timestamp, dead: bool) {
     if about.trigger.is_none() || !about.numbered {
-        return false;
+        return;
     }
     let held = record.visits.get(&about.visit);
     if held.is_some_and(|held| held.at > at) || (held.is_none() && !dead) {
-        return false;
+        return;
     }
     let held = InVisit { at, dead };
     record.visits.insert(about.visit.clone(), held);
-    true
 }
 
 /// Takes the statement `by` makes into `record`: it stands from the newest of its
