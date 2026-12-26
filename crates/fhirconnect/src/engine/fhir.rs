@@ -136,7 +136,7 @@ impl FhirKind {
             "Count" => Some(Self::Count),
             "time" => Some(Self::Time),
             "Duration" => Some(Self::Duration),
-            "url" => Some(Self::Url),
+            "url" | "uri" => Some(Self::Url),
             "Attachment" => Some(Self::Attachment),
             "Range" => Some(Self::Range),
             _ => None,

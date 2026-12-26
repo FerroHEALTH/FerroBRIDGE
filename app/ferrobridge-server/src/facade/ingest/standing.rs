@@ -1,0 +1,363 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What a message that repeats a report would change in it, and what of the
+//! message the record would not hold.
+//!
+//! The composition the message makes is laid over the one that stands and the
+//! two are compared, so no list of the fields that count has to be kept. What
+//! is new is taken in, and what stands is never replaced without a correction.
+//! What the record then does not hold is told by its name. No specification
+//! governs what a receiver does with a repeat: our own design.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "a composition is compared as the canonical JSON it is committed in"
+)]
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use fhir_types::codec::Value as Fhir;
+use serde_json::Value;
+
+use super::entries::{Resolve, Resolved};
+use super::nodes::{self, node_id};
+use super::refusal::store_refusal;
+use super::transaction::committable;
+use super::{Ingest, Provenance, Refused, UnmappedEntries};
+use crate::identity::subject::Subject;
+
+/// The member that holds the identifier the bridge gave a node, which says
+/// where a result stands and nothing of it.
+const NODE: &str = "uid";
+
+/// The member of the audit that names the message itself (MSH-10) and the
+/// fields the engine filled in. The numbers of its orders are in another one.
+const MESSAGE: &str = "feeder_system_item_ids";
+
+/// The member that says where a composition came from.
+const AUDIT: &str = "feeder_audit";
+
+/// What one entry of a message would do to the composition it is about.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Compared {
+    /// Whether the composition would say anything else than it does.
+    pub changes: bool,
+    /// The name of each thing the message says that the composition would not.
+    pub unkept: BTreeSet<String>,
+    /// The name of each thing the message says that the composition does not
+    /// say as it stands.
+    pub new: BTreeSet<String>,
+}
+
+/// Returns what `said`, the composition a message makes, does to `standing`
+/// when it becomes `merged`.
+///
+/// Three things belong to the message and are never told as left out: the
+/// identifiers of the bridge's own nodes ([`NODE`]), the number of the message
+/// ([`MESSAGE`]) and `instant`, the time the engine filled in where the message
+/// gives none.
+pub(super) fn compared(
+    (standing, merged): (&Value, &Value),
+    said: &Value,
+    instant: &str,
+) -> Compared {
+    let changes = content(standing) != content(merged);
+    let said = leaves(said);
+    let beside = |held: &Value| -> BTreeSet<String> {
+        let held = leaves(held);
+        said.iter()
+            .filter(|(leaf, _)| leaf.1 != instant && !held.contains_key(*leaf))
+            .map(|(_, name)| name.clone())
+            .collect()
+    };
+    let new = beside(standing);
+    let unkept = if changes { beside(merged) } else { new.clone() };
+    Compared {
+        changes,
+        unkept,
+        new,
+    }
+}
+
+/// Returns `value` without what names its nodes and its message.
+fn content(value: &Value) -> Value {
+    match value {
+        Value::Object(members) => members
+            .iter()
+            .filter(|(name, _)| name.as_str() != NODE && name.as_str() != AUDIT)
+            .map(|(name, member)| (name.clone(), content(member)))
+            .collect::<serde_json::Map<String, Value>>()
+            .into(),
+        Value::Array(items) => items.iter().map(content).collect(),
+        single => single.clone(),
+    }
+}
+
+/// A thing a composition says: where, by the attributes and the node ids that
+/// lead there, and what.
+type Leaf = (String, String);
+
+/// Returns each thing `composition` says, with the name it is told by.
+fn leaves(composition: &Value) -> BTreeMap<Leaf, String> {
+    let mut found = BTreeMap::new();
+    gather(composition, (String::new(), ""), "", &mut found);
+    found
+}
+
+/// Adds what `value` says to `found`. It is told by `name`, and `archetype` is
+/// the one it stands in.
+fn gather(
+    value: &Value,
+    (path, name): (String, &str),
+    archetype: &str,
+    found: &mut BTreeMap<Leaf, String>,
+) {
+    match value {
+        Value::Object(members) => {
+            let id = node_id(value);
+            let place = id.map_or_else(|| path.clone(), |id| format!("{path}[{id}]"));
+            let archetype = id
+                .filter(|id| id.starts_with("openEHR-"))
+                .unwrap_or(archetype);
+            let element = id.filter(|_| is_element(value));
+            let element = element.map(|id| format!("{id} of {archetype}"));
+            for (member, held) in members {
+                if member == NODE || member == MESSAGE {
+                    continue;
+                }
+                let name = element.as_deref().unwrap_or_else(|| told_by(member, name));
+                gather(held, (format!("{place}/{member}"), name), archetype, found);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                gather(item, (path.clone(), name), archetype, found);
+            }
+        }
+        Value::Null => {}
+        Value::String(text) => {
+            found.insert((path, text.clone()), name.to_owned());
+        }
+        single => {
+            found.insert((path, single.to_string()), name.to_owned());
+        }
+    }
+}
+
+/// Whether `value` is an `ELEMENT`, the node that holds one value.
+fn is_element(value: &Value) -> bool {
+    value.get("_type").and_then(Value::as_str) == Some("ELEMENT")
+}
+
+/// Returns the name what stands under `member` outside an `ELEMENT` is told by:
+/// an attribute of the reference model, such as `health_care_facility`, and
+/// `outer`, the one above it, unless that only holds others.
+///
+/// No name is a value of the message, so none says anything of a patient.
+fn told_by<'n>(member: &'n str, outer: &'n str) -> &'n str {
+    match outer {
+        "" | "context" | "content" | "data" | "events" | "items" | "protocol" | "state" | AUDIT => {
+            member
+        }
+        _ => outer,
+    }
+}
+
+/// Returns `said` without each `ELEMENT` that `standing` holds once already, so
+/// that what is laid over `standing` adds to it and replaces nothing.
+pub(super) fn additions(standing: &Value, said: &Value) -> Value {
+    let (Value::Object(old), Value::Object(new)) = (standing, said) else {
+        return said.clone();
+    };
+    new.iter()
+        .map(|(name, value)| {
+            let kept = match (old.get(name), value) {
+                (Some(Value::Array(stood)), Value::Array(told)) => told
+                    .iter()
+                    .filter_map(|item| addition(stood, item))
+                    .collect(),
+                (Some(stood), told) => additions(stood, told),
+                (None, told) => told.clone(),
+            };
+            (name.clone(), kept)
+        })
+        .collect::<serde_json::Map<String, Value>>()
+        .into()
+}
+
+/// Returns what the node `told` adds to the list `stood`, `None` for an
+/// `ELEMENT` that has its like there.
+fn addition(stood: &[Value], told: &Value) -> Option<Value> {
+    let mut alike = stood.iter().filter(|item| node_id(item) == node_id(told));
+    let Some(first) = alike.next() else {
+        return Some(told.clone());
+    };
+    if is_element(told) {
+        return None;
+    }
+    Some(if alike.next().is_some() {
+        told.clone()
+    } else {
+        additions(first, told)
+    })
+}
+
+/// The resolution of a comparison, which asks nobody: the patient of what
+/// stands was asked for before.
+struct Asked;
+
+#[async_trait::async_trait]
+impl Resolve for Asked {
+    type Person = ();
+
+    async fn resolve(&self, _: &Ingest<'_>, _: Subject) -> Result<Resolved<()>, Refused> {
+        Ok(Resolved {
+            person: (),
+            number: None,
+        })
+    }
+}
+
+impl Ingest<'_> {
+    /// Returns what each entry of `bundle` that changes a part of a composition
+    /// ([`Ingest::with_results`]) would do to it, by its position, writing
+    /// nothing. A Bundle a delivery refuses for itself has none.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a composition that cannot be read or does not
+    /// hold a result where it was stored.
+    pub async fn compare(
+        &self,
+        bundle: &Fhir,
+        unmapped: UnmappedEntries,
+        provenance: &Provenance,
+    ) -> Result<BTreeMap<usize, Compared>, Refused> {
+        let entries = bundle
+            .get("entry")
+            .and_then(Fhir::as_array)
+            .unwrap_or_default();
+        let Some(update) = self.updates.values().next() else {
+            return Ok(BTreeMap::new());
+        };
+        let mut partition = self
+            .map_entries(entries, unmapped, provenance, &Asked)
+            .await;
+        // NOTE: no specification governs this: our own design; the delivery that follows maps the
+        // same Bundle and refuses it with every reason.
+        if committable(&mut partition, provenance, (entries, &self.matched)).is_err() {
+            return Ok(BTreeMap::new());
+        }
+        nodes::mark_each(self.store, provenance, entries, &mut partition.mapped)?;
+        let ehr_id = update
+            .binding
+            .ehr(&update.id)
+            .map_err(|error| store_refusal(&error))?;
+        self.changes(&ehr_id, &mut partition.mapped, provenance)
+            .await?;
+        Ok(partition
+            .mapped
+            .into_iter()
+            .filter_map(|entry| Some((entry.position, entry.compared?)))
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::{additions, compared};
+
+    /// An `ELEMENT` holding `value`.
+    fn element(id: &str, value: &str) -> Value {
+        json!({"_type": "ELEMENT", "archetype_node_id": id, "value": {"value": value}})
+    }
+
+    /// A composition of the message `number` at `facility`, holding `items`.
+    fn composition(number: &str, facility: &str, items: &[Value]) -> Value {
+        json!({
+            "_type": "COMPOSITION",
+            "archetype_node_id": "openEHR-EHR-COMPOSITION.report.v1",
+            "uid": {"value": number},
+            "context": {
+                "start_time": {"value": "now"},
+                "health_care_facility": {"name": facility},
+            },
+            "feeder_audit": {
+                "originating_system_item_ids": [{"id": "FILL-1"}],
+                "feeder_system_item_ids": [{"id": number}],
+            },
+            "content": [{
+                "_type": "OBSERVATION",
+                "archetype_node_id": "openEHR-EHR-OBSERVATION.result.v1",
+                "items": items,
+            }],
+        })
+    }
+
+    /// The names of what `said` says that `standing` does not.
+    fn unkept(standing: &Value, said: &Value) -> Vec<String> {
+        let found = compared((standing, standing), said, "now");
+        assert!(!found.changes);
+        found.unkept.into_iter().collect()
+    }
+
+    #[test]
+    fn the_same_report_under_another_message_number_leaves_nothing_out() {
+        let stands = composition("ORU-1", "WARD-1", &[element("at0005", "5.4")]);
+        let said = composition("ORU-2", "WARD-1", &[element("at0005", "5.4")]);
+        assert_eq!(Vec::<String>::new(), unkept(&stands, &said));
+    }
+
+    #[test]
+    fn what_the_record_does_not_hold_is_named_by_its_attribute() {
+        let stands = composition("ORU-1", "WARD-1", &[element("at0005", "5.4")]);
+        let moved = composition("ORU-2", "WARD-2", &[element("at0005", "5.4")]);
+        assert_eq!(vec!["health_care_facility"], unkept(&stands, &moved));
+        let said = composition("ORU-2", "WARD-1", &[element("at0005", "9.1")]);
+        assert_eq!(
+            vec!["at0005 of openEHR-EHR-OBSERVATION.result.v1"],
+            unkept(&stands, &said)
+        );
+        let mut placed = composition("ORU-2", "WARD-1", &[element("at0005", "5.4")]);
+        placed["feeder_audit"]["originating_system_item_ids"] = json!([{"id": "PLAC-1"}]);
+        assert_eq!(
+            vec!["originating_system_item_ids"],
+            unkept(&stands, &placed),
+            "the number of an order is no number of the message"
+        );
+    }
+
+    #[test]
+    fn a_node_with_another_identifier_is_no_change_and_a_new_value_is_one() {
+        let stands = composition("ORU-1", "WARD-1", &[element("at0005", "5.4")]);
+        let again = composition("ORU-2", "WARD-1", &[element("at0005", "5.4")]);
+        assert!(!compared((&stands, &again), &again, "now").changes);
+        let more = composition(
+            "ORU-2",
+            "WARD-1",
+            &[element("at0005", "5.4"), element("at0057", "normal")],
+        );
+        let found = compared((&stands, &more), &more, "now");
+        assert!(found.changes);
+        assert!(found.unkept.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn only_what_has_no_like_adds_to_a_report() {
+        let stands = composition("ORU-1", "WARD-1", &[element("at0073", "corrected")]);
+        let said = composition(
+            "ORU-2",
+            "WARD-1",
+            &[element("at0073", "final"), element("at0057", "normal")],
+        );
+        let added = additions(&stands, &said);
+        assert_eq!(
+            json!([element("at0057", "normal")]),
+            added["content"][0]["items"],
+            "a repeat takes no corrected report back to final"
+        );
+    }
+}

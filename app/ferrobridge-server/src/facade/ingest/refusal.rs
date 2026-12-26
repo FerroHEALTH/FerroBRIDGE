@@ -144,6 +144,19 @@ pub(crate) fn about_another(named: &str) -> Refused {
     )
 }
 
+/// Returns the refusal of a resource whose entry the condition of its context
+/// does not admit: the record states of `named` what that context maps to no
+/// resource, so it is a `404` that says why (no specification governs this:
+/// our own design).
+pub(crate) fn not_admitted(named: &str) -> Refused {
+    Refused::new(
+        StatusCode::NOT_FOUND,
+        Issue::error(IssueType::Suppressed).diagnosing(format!(
+            "{named} is not given: what the record states in the entry it comes from is no such resource, by the condition of its mapping (FHIRconnect Conditions, in the preprocessor)"
+        )),
+    )
+}
+
 /// Returns the refusal of a committed contribution whose answer cannot bind
 /// its entries, naming the contribution so it can be reconciled.
 pub(super) fn unbound(contribution: &ContributionUid, why: &str) -> Refused {

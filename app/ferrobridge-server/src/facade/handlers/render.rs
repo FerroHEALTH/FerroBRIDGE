@@ -33,6 +33,7 @@ use url::Url;
 use crate::facade::Facade;
 use crate::facade::engine;
 use crate::facade::handlers::complete;
+use crate::facade::handlers::narrative;
 use crate::facade::ingest::Refused;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
@@ -422,6 +423,9 @@ async fn produce(
     }
     let warnings = produced.warnings().to_vec();
     let (mut value, mut created) = produced.into_parts();
+    if let Value::Object(body) = &mut value {
+        narrative::fill(body, composition, &warnings);
+    }
     // NOTE: no specification governs this: our own design; a counting run answers no body.
     if origin.standing.is_none() {
         for resource in std::iter::once(&mut value).chain(&mut created) {

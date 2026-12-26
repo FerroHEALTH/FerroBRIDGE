@@ -104,7 +104,7 @@ pub(super) fn occurrences<T: Table + ?Sized>(
         source: Box::new(source),
     };
     let container = composition_uid(composition).map(identity::versioned_object_uid);
-    let named = occurrence::occurrences(program, index, composition).map_err(refused)?;
+    let named = occurrence::occurrences(program, table, index, composition).map_err(refused)?;
     // NOTE: FHIRconnect 1.0.0 context-mappings.adoc §Start and rest-api.adoc §$tofhir: the run
     // begins at the start archetype and answers "one or more" resources, so with none it refuses.
     if named.is_empty() {
