@@ -172,7 +172,7 @@ impl Others {
 
 /// Whether `node` is a template node strictly below `ancestor`: a flat id is
 /// the `/`-joined chain of node ids from the root of the template.
-fn is_below(ancestor: &FlatId, node: &FlatId) -> bool {
+pub(super) fn is_below(ancestor: &FlatId, node: &FlatId) -> bool {
     node.as_str()
         .strip_prefix(ancestor.as_str())
         .is_some_and(|below| below.starts_with('/'))

@@ -15,13 +15,16 @@
 use openehr_mapping_core::composition::RmPosition;
 use openehr_mapping_core::index::ResolvedNode;
 use openehr_mapping_core::index::paths::FlatId;
+use openehr_mapping_core::subject::ENTRY;
 use openehr_mapping_core::template::PathError;
+use openehr_rm::v1_2::model;
 
 use crate::engine::identity::base32;
 use crate::engine::seam::identity::FramedDigest;
 use crate::engine::traverse::Binding;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::others::is_below;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::mapping::Method;
 use crate::tree::element::Table;
@@ -43,6 +46,19 @@ pub(super) struct Part {
 }
 
 impl Part {
+    /// Returns what stands in an id for the member of the part the instance
+    /// `positions` of `axes` is or lies in, `None` where it is in none.
+    fn member(&self, axes: &[FlatId], positions: &[RmPosition]) -> Option<&[u32]> {
+        let depth = self.axes.len();
+        if axes.get(..depth) != Some(self.axes.as_slice()) {
+            return None;
+        }
+        self.members
+            .iter()
+            .find(|(member, _)| positions.get(..depth) == Some(member.as_slice()))
+            .map(|(_, name)| name.as_slice())
+    }
+
     /// Returns what stands in an id for the instance `positions` of `axes`,
     /// never the place of the part itself.
     ///
@@ -52,11 +68,7 @@ impl Part {
     fn places(&self, axes: &[FlatId], positions: &[RmPosition]) -> Vec<u32> {
         let depth = self.axes.len();
         let mut places = vec![self.alike];
-        let member = self.members.iter().find(|(member, _)| {
-            axes.get(..depth) == Some(self.axes.as_slice())
-                && positions.get(..depth) == Some(member.as_slice())
-        });
-        if let Some((_, name)) = member {
+        if let Some(name) = self.member(axes, positions) {
             places.extend(name);
             places.extend(numbers(positions.get(depth..).unwrap_or_default()));
         } else {
@@ -64,6 +76,15 @@ impl Part {
             places.extend(places_in(self.around.as_deref(), axes, positions));
         }
         places
+    }
+}
+
+/// Adds to `rows` the node each of `mappings` reads, in the resource they fill
+/// alone and not in one they create.
+fn rows_of<'m>(mappings: &'m [Mapping], rows: &mut Vec<&'m FlatId>) {
+    for mapping in mappings {
+        rows.extend(mapping.openehr().map(|target| target.node().flat_id()));
+        rows_of(mapping.followed_by(), rows);
     }
 }
 
@@ -119,47 +140,96 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
     /// Returns the digest of what the instances `members` of `node` hold,
     /// within the part the run stands in.
+    ///
+    /// # Errors
+    ///
+    /// [`EngineError::UnreadPart`] for an instance that reads as nothing.
     pub(super) fn part_of(
         &self,
         name: &str,
         node: &ResolvedNode,
         members: &[Vec<RmPosition>],
     ) -> Result<String, EngineError> {
+        self.held_by(name, node, members)?
+            .ok_or_else(|| EngineError::UnreadPart {
+                mapping: String::from(name),
+                node: String::from(node.aql_path().as_str()),
+            })
+    }
+
+    /// Returns the digest [`Self::part_of`] names the instances by, `None` where
+    /// one of them reads as nothing.
+    fn held_by(
+        &self,
+        name: &str,
+        node: &ResolvedNode,
+        members: &[Vec<RmPosition>],
+    ) -> Result<Option<String>, EngineError> {
+        let Some(composition) = self.composition else {
+            return Ok(None);
+        };
         let mut digest = FramedDigest::default();
         if let Some(ref around) = self.part {
             digest.frame(around.digest.as_bytes());
         }
-        let Some(composition) = self.composition else {
-            return Ok(base32(&digest.finish()));
-        };
         for positions in members {
             let held = self
                 .index
                 .read(composition, node, positions)
                 .map_err(refuse(name, node))?;
-            digest.frame(held.map_or_default(|value| value.to_string()).as_bytes());
+            let Some(held) = held else {
+                return Ok(None);
+            };
+            digest.frame(held.to_string().as_bytes());
         }
-        Ok(base32(&digest.finish()))
+        Ok(Some(base32(&digest.finish())))
+    }
+
+    /// Whether `mappings`, which fill a resource made at `binding`, also read
+    /// the entry around the repeating node `axis` they are bound to: through a
+    /// slot, or by a row of their own.
+    fn climbs(&self, mappings: &[Mapping], binding: &Binding, axis: &FlatId) -> bool {
+        let slotted = mappings.iter().any(|mapping| {
+            matches!(
+                mapping.method(),
+                Method::Slot { .. } | Method::SlotContext { .. }
+            ) && !Self::below(mapping, binding).is_empty()
+        });
+        if slotted {
+            return true;
+        }
+        let mut rows = Vec::new();
+        rows_of(mappings, &mut rows);
+        rows.retain(|row| *row != axis && !is_below(axis, row));
+        !rows.is_empty()
+            && self
+                .index
+                .nodes()
+                .filter(|node| is_below(node.flat_id(), axis) && model::is_a(node.rm_type(), ENTRY))
+                .any(|entry| {
+                    rows.iter()
+                        .any(|row| *row == entry.flat_id() || is_below(entry.flat_id(), row))
+                })
     }
 
     /// Returns the part a resource stands for whose `mappings` climb from
-    /// `binding` to the entry around it, `None` where they do not climb or the
-    /// entry has no other part.
+    /// `binding` to the entry around it, `None` where they do not climb, the
+    /// entry has no other part or the run stands in this one already.
     pub(super) fn climbed_from(
         &self,
         name: &str,
         mappings: &[Mapping],
         binding: &Binding,
     ) -> Result<Option<Part>, EngineError> {
-        let climbs = mappings.iter().any(|mapping| {
-            matches!(
-                mapping.method(),
-                Method::Slot { .. } | Method::SlotContext { .. }
-            ) && !Self::below(mapping, binding).is_empty()
+        let standing = self.part.as_ref().is_some_and(|part| {
+            part.axes == binding.axes && part.member(&binding.axes, &binding.openehr).is_some()
         });
         let (Some(composition), Some(axis), Some((last, above))) = (
             self.composition,
-            binding.axes.last().filter(|_| climbs),
+            binding
+                .axes
+                .last()
+                .filter(|axis| !standing && self.climbs(mappings, binding, axis)),
             binding.openehr.split_last(),
         ) else {
             return Ok(None);
@@ -185,17 +255,18 @@ impl<T: Table + ?Sized> Run<'_, T> {
         for place in 1..last.get() {
             let mut before = above.to_vec();
             before.push(position(name, place)?);
-            if self.part_of(name, node, &[before])? == digest {
+            // A sibling with no value, such as an element of a null flavour, is like none.
+            if self.held_by(name, node, &[before])?.as_ref() == Some(&digest) {
                 alike = alike.saturating_add(1);
             }
         }
-        let mut standing = vec![1];
-        standing.extend(places_in(self.part.as_ref(), &binding.axes, above));
+        let mut place = vec![1];
+        place.extend(places_in(self.part.as_ref(), &binding.axes, above));
         Ok(Some(Part {
             digest,
             alike,
             axes: binding.axes.clone(),
-            members: vec![(binding.openehr.clone(), standing)],
+            members: vec![(binding.openehr.clone(), place)],
             around: self.part.clone().map(Box::new),
         }))
     }

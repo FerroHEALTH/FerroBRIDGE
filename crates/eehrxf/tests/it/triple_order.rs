@@ -40,6 +40,20 @@ pub(crate) fn triple(order: &str) -> Result<String, Box<dyn Error>> {
     Ok(order.to_string())
 }
 
+/// `order` without its first medicine, as a new version of it holds the rest.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(crate) fn without_first(order: &str) -> Result<String, Box<dyn Error>> {
+    let mut order: serde_json::Value = serde_json::from_str(order)?;
+    order["activities"]
+        .as_array_mut()
+        .ok_or("the order holds its medicines")?
+        .remove(0);
+    Ok(order.to_string())
+}
+
 /// The ATC code of each medicine of the therapy, with its directions.
 pub(crate) const TRIPLE: [(&str, &str); 3] = [
     ("A02BC01", "20 mg twice a day"),
