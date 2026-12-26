@@ -561,13 +561,27 @@ for the medicine, so an answer names nobody:
 - `MedicationDispense.performer` is left out.
 
 This holds for a professional who signed in and sent the resource too: to stand as the requester, the
-resource has to name them. A create without a requester is stored and not refused. A clinician an HL7
-v2 message names is stated, and is answered. A device that sends its own results is not.
+resource has to name them. A create without a requester is stored and not refused. When the resource
+has an element for the author, the outcome of the write and of `$validate` holds an informational
+issue that names it, says that nobody stated it and that the resource can name it.
+
+The responsible observer an HL7 v2 message names (OBX-16) is stated, and is answered, and so is the
+ordering provider (ORC-12, OBR-16) of a message without results. The ordering provider of a result,
+the operator who keyed in the event (EVN-5) and a device that sends its own results are not
+([HL7 v2](../operate/hl7v2-face.md)).
+
+The mappings of the patient summary (`eps`), the hospital discharge report (`hdr`) and the vaccination
+card (`euvac`) do not map a received `Composition.author` into the record. Such a document reads back
+with an `unknown` author, also when it named one.
 
 The `feeder_audit` of the composition lists such a composer as `/composer`, with the type
-`defaulted`, and its `other_details` holds the elements `/composer/name` and, for each identifier,
-`/composer/identifiers`. A composer somebody corrects in the record afterwards differs from those and is
-answered. No specification says what is read from a composer that was filled in: this is
+`defaulted`, and its `other_details` holds the elements `/composer/name`, for each identifier
+`/composer/identifiers`, and for an external reference `/composer/external_ref`. A composer somebody
+corrects in the record afterwards, or gives an external reference, differs from those and is
+answered. A later message or resource that states the same party takes the mark away. Somebody who
+confirms by hand that the filled party or time is the right one changes no value, so FerroBRIDGE cannot
+tell and still reads it as filled; to state it, send it, or remove its `defaulted` entry from
+`feeder_system_item_ids`. No specification says what is read from a composer that was filled in: this is
 FerroBRIDGE's own design.
 
 A record of release 0.0.43 or earlier lists every composer that no element of the resource gave, a

@@ -10,6 +10,7 @@
 
 use std::collections::BTreeSet;
 
+use fhir_types::codec::Value;
 use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::NodeValue;
@@ -33,7 +34,9 @@ use crate::engine::rm;
 use crate::engine::rm::RmError;
 use crate::engine::rm::RmValue;
 
+use crate::tree::Occurrence;
 use crate::tree::element::Table;
+use crate::tree::locate::locate;
 
 use crate::engine::traverse::Held;
 use crate::engine::traverse::Routed;
@@ -41,7 +44,10 @@ use crate::engine::traverse::Run;
 use crate::engine::traverse::defaults::Defaults;
 use crate::engine::traverse::error::EngineError;
 use crate::engine::traverse::times;
+use crate::model::ast::keyword::Direction;
 use crate::resolve::compile::openehr::occurrences;
+use crate::resolve::program::mapping::Mapping;
+use crate::resolve::program::walk_mappings;
 
 /// The archetype path of `COMPOSITION.context`.
 const CONTEXT: &str = "/context";
@@ -51,6 +57,16 @@ const HEALTH_CARE_FACILITY_PATH: &str = "/context/health_care_facility";
 
 /// The RM type of an `INSTRUCTION` entry (RM EHR IM §INSTRUCTION).
 const INSTRUCTION: &str = "INSTRUCTION";
+
+/// Whether `value` holds nothing but extensions, such as the reason that the
+/// value is absent.
+fn says_nothing(value: &Value) -> bool {
+    match value {
+        Value::Object(members) => members.keys().all(|name| name == "extension"),
+        Value::Array(items) => items.iter().all(says_nothing),
+        _ => false,
+    }
+}
 
 impl<'a, T: Table + ?Sized> Run<'a, T> {
     /// Fills the composition fields no mapping wrote.
@@ -165,9 +181,37 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             ));
         }
         if !defaults.composer_is_stated {
-            self.defaulted(filled, COMPOSER);
+            let mut location = Location::default().with_openehr(COMPOSER);
+            if let Some(element) = self.unstated_author() {
+                location = location.with_fhir(element);
+            }
+            self.defaulted_at(filled, COMPOSER, location);
         }
         Ok(())
+    }
+
+    /// Returns the element of the resource that gives the composer, when a
+    /// mapping reads one and the resource says nobody there.
+    ///
+    /// An element that says somebody the run could not name is stated, so it is
+    /// none.
+    fn unstated_author(&self) -> Option<String> {
+        let kind = self.fhir.get("resourceType")?.as_str()?;
+        let target = walk_mappings(self.root.mappings())
+            .filter(|mapping| mapping.direction() != Some(Direction::OpenehrToFhir))
+            .filter(|mapping| {
+                mapping
+                    .openehr()
+                    .is_some_and(|target| target.node().aql_path().as_str() == COMPOSER)
+            })
+            .filter_map(Mapping::fhir)
+            .find(|target| target.resolved().resource() == kind)?;
+        let element = locate(&Value::Null, target.resolved(), &Occurrence::default());
+        let member = element.split('.').nth(1)?;
+        self.fhir
+            .get(member)
+            .is_none_or(says_nothing)
+            .then_some(element)
     }
 
     /// Declares every mandatory time of `draft` the run wrote no value for as a
@@ -311,11 +355,17 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
 
     /// Records that the engine filled the field at `path`.
     fn defaulted(&mut self, filled: &mut Vec<String>, path: &str) {
+        self.defaulted_at(filled, path, Location::default().with_openehr(path));
+    }
+
+    /// Records that the engine filled the field at `path`, which `location`
+    /// tells the sender of.
+    fn defaulted_at(&mut self, filled: &mut Vec<String>, path: &str, location: Location) {
         self.warnings.push(Warning::new(
             Loss::Defaulted {
                 field: String::from(path),
             },
-            Location::default().with_openehr(path),
+            location,
         ));
         filled.push(String::from(path));
     }

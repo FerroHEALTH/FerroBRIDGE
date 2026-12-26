@@ -273,7 +273,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             Some(("OBX", 16)),
             ErrorCode::RequiredFieldMissing,
             String::from(
-                "the message names no clinician (EVN-5, OBX-16, ORC-12 or OBR-16) to be the composer of its results",
+                "the message names no clinician (OBX-16, ORC-12, OBR-16 or EVN-5) to be the composer of its results",
             ),
         ),
         Settled::Certificate => one(

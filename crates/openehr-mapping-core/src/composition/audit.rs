@@ -8,8 +8,9 @@
 //! attribute to carry any custom meta-data" (openEHR RM Release 1.1.0, Common
 //! IM, `FEEDER_AUDIT_DETAILS`). That is an `ITEM_TREE` with one `ELEMENT` of the
 //! node id [`FILLED_VALUE`] per value, named as the value is: `/time`, `/origin`,
-//! `/context/start_time`, and for the composer `/composer/name` and
-//! `/composer/identifiers`. `feeder_system_audit.time` stays what the RM makes
+//! `/context/start_time`, and for the composer `/composer/name`,
+//! `/composer/identifiers` and `/composer/external_ref`.
+//! `feeder_system_audit.time` stays what the RM makes
 //! it, the "Time of handling the item". A value counts as filled while the
 //! record holds what it was filled with, so one somebody corrected since is a
 //! stated one. No specification governs this form: our own design.
@@ -42,6 +43,12 @@ const COMPOSER_NAME: &str = "/composer/name";
 
 /// The name of each filled identifier of a composer.
 const COMPOSER_IDENTIFIERS: &str = "/composer/identifiers";
+
+/// The name of the filled external reference of a composer.
+///
+/// It is held as a `DV_IDENTIFIER`: the namespace is its issuer, and the scheme
+/// of the id its type.
+const COMPOSER_REFERENCE: &str = "/composer/external_ref";
 
 /// The attribute that holds the audit of a `LOCATABLE`.
 pub(super) const AUDIT: &str = "feeder_audit";
@@ -90,19 +97,42 @@ pub(super) fn composer_is_filled(root: &Value) -> bool {
     let Some(name) = filled(audit, COMPOSER_NAME).next() else {
         return true;
     };
-    let held = composer.get("identifiers").and_then(Value::as_array);
-    let mut recorded = filled(audit, COMPOSER_IDENTIFIERS);
-    let same = |one: &Value, other: &Value| {
-        ["issuer", "id", "type"]
-            .iter()
-            .all(|part| text(one, part) == text(other, part))
-    };
     text(name, "value") == text(composer, "name")
-        && held
-            .into_iter()
-            .flatten()
-            .all(|one| recorded.next().is_some_and(|other| same(one, other)))
-        && recorded.next().is_none()
+        && identifiers(composer).eq(filled(audit, COMPOSER_IDENTIFIERS).map(identity))
+        && reference(composer) == filled(audit, COMPOSER_REFERENCE).next().map(identity)
+}
+
+/// What identifies a party: the issuer, the id and its type.
+type Identity<'a> = [Option<&'a str>; 3];
+
+/// Returns what the `DV_IDENTIFIER` `value` says.
+fn identity(value: &Value) -> Identity<'_> {
+    ["issuer", "id", "type"].map(|part| text(value, part))
+}
+
+/// Returns what each identifier of `party` says.
+fn identifiers(party: &Value) -> impl Iterator<Item = Identity<'_>> {
+    let held = party.get("identifiers").and_then(Value::as_array);
+    held.into_iter().flatten().map(identity)
+}
+
+/// Returns what the external reference of `party` names, when it has one.
+fn reference(party: &Value) -> Option<Identity<'_>> {
+    let held = party.get("external_ref").filter(|held| !held.is_null())?;
+    let id = |part: &str| held.get("id").and_then(|id| text(id, part));
+    Some([text(held, "namespace"), id("value"), id("scheme")])
+}
+
+/// Returns whether the composer of `said` is stated, and is the very party the
+/// composer of `standing` is.
+fn states_composer_of(said: &Value, standing: &Value) -> bool {
+    let (Some(one), Some(other)) = (said.get("composer"), standing.get("composer")) else {
+        return false;
+    };
+    !composer_is_filled(said)
+        && text(one, "name") == text(other, "name")
+        && identifiers(one).eq(identifiers(other))
+        && reference(one) == reference(other)
 }
 
 /// Returns whether `audit` names `name` as a defaulted field.
@@ -181,9 +211,20 @@ pub(super) fn record_composer(root: &mut Value, handling: Handling<'_>) {
         .map(|name| element(COMPOSER_NAME, json!({"_type": "DV_TEXT", "value": name})));
     let identifiers = composer.get("identifiers").and_then(Value::as_array);
     let identifiers = identifiers.into_iter().flatten().cloned();
+    let reference = reference(composer).map(|parts| {
+        let mut identifier = Map::new();
+        identifier.insert(String::from("_type"), json!("DV_IDENTIFIER"));
+        for (member, part) in ["issuer", "id", "type"].into_iter().zip(parts) {
+            if let Some(part) = part {
+                identifier.insert(String::from(member), json!(part));
+            }
+        }
+        element(COMPOSER_REFERENCE, Value::Object(identifier))
+    });
     let elements = name
         .into_iter()
         .chain(identifiers.map(|identifier| element(COMPOSER_IDENTIFIERS, identifier)))
+        .chain(reference)
         .collect();
     if let Some(audit) = root.get_mut(AUDIT) {
         handled(audit, handling);
@@ -192,16 +233,19 @@ pub(super) fn record_composer(root: &mut Value, handling: Handling<'_>) {
 }
 
 /// Makes the audit of `merged`, whose composer is that of `standing`, say of it
-/// what the audit of `standing` says.
+/// what the audit of `standing` says, unless `said`, the content that changed
+/// it, states that very party.
 ///
 /// A later version that keeps the composer and takes the audit of what changed
-/// it would otherwise call a filled one stated.
-pub fn keep_composer(standing: &Value, merged: &mut Value) {
+/// it would otherwise call a filled one stated. A composer `said` states is
+/// stated from then on, so nothing marks it.
+pub fn keep_composer(standing: &Value, said: &Value, merged: &mut Value) {
     let Some(audit) = merged.get_mut(AUDIT) else {
         return;
     };
     forget(audit, COMPOSER);
-    let Some(stood) = standing.get(AUDIT).filter(|_| composer_is_filled(standing)) else {
+    let filled = composer_is_filled(standing) && !states_composer_of(said, standing);
+    let Some(stood) = standing.get(AUDIT).filter(|_| filled) else {
         return;
     };
     let originating = stood.pointer("/originating_system_audit/system_id");
@@ -332,16 +376,16 @@ pub(super) fn forget_handling(audit: &mut Value) {
     }
 }
 
-/// Returns `composition` without the time it was handled at and without what
-/// says that its composer was filled.
+/// Returns `composition` without the time it was handled at and without what its
+/// composer was filled with.
 ///
 /// Neither is content: a resource sent again is handled at another time, and a
-/// release up to 0.0.43 recorded no such time and listed a composer whoever
-/// gave it.
+/// release up to 0.0.43 recorded neither. That nobody stated the composer is
+/// content and stays, so a resource that now states the filled party differs.
 #[must_use]
 pub fn unhandled(mut composition: Value) -> Value {
     if let Some(audit) = composition.get_mut(AUDIT) {
-        forget(audit, COMPOSER);
+        drop_elements(audit, COMPOSER);
         forget_handling(audit);
     }
     composition
@@ -511,8 +555,85 @@ mod tests {
             let mut merged = recorded(&caller("machine-2"));
             merged["composer"] = standing["composer"].clone();
             assert!(!composer_is_filled(&merged));
-            keep_composer(&standing, &mut merged);
+            let said = recorded(&caller("machine-2"));
+            keep_composer(&standing, &said, &mut merged);
             assert!(composer_is_filled(&merged), "{merged}");
+        }
+    }
+
+    /// The composition of `composer` as a message that states them maps to.
+    fn stated(composer: &Value) -> Value {
+        let mut value = recorded(composer);
+        super::forget(&mut value["feeder_audit"], COMPOSER);
+        value
+    }
+
+    /// A composer with an external reference beside the name.
+    fn referred(id: &str) -> Value {
+        json!({
+            "_type": "PARTY_IDENTIFIED",
+            "name": "Dana Doctor",
+            "external_ref": {
+                "_type": "PARTY_REF", "type": "PERSON", "namespace": "NORTHLAB",
+                "id": {"_type": "GENERIC_ID", "value": id, "scheme": "XCN"}
+            }
+        })
+    }
+
+    #[test]
+    fn a_kept_composer_the_later_message_states_is_no_longer_marked() {
+        for composer in [caller("dr-1"), referred("DR-1")] {
+            for standing in [recorded(&composer), earlier(&composer)] {
+                let said = stated(&composer);
+                let mut merged = said.clone();
+                keep_composer(&standing, &said, &mut merged);
+                assert!(!composer_is_filled(&merged), "{merged}");
+                assert!(!is_named(&merged["feeder_audit"], COMPOSER));
+            }
+        }
+    }
+
+    #[test]
+    fn a_kept_composer_stays_filled_when_the_later_message_states_another() {
+        for (stood, other) in [
+            (caller("dr-1"), caller("dr-2")),
+            (referred("DR-1"), referred("DR-2")),
+        ] {
+            let standing = recorded(&stood);
+            let said = stated(&other);
+            let mut merged = said.clone();
+            merged["composer"] = stood;
+            keep_composer(&standing, &said, &mut merged);
+            assert!(composer_is_filled(&merged), "{merged}");
+        }
+    }
+
+    #[test]
+    fn an_external_reference_is_recorded_and_one_added_since_is_a_correction() {
+        let filled = recorded(&referred("DR-1"));
+        assert!(composer_is_filled(&filled), "{filled}");
+        let held = &filled["feeder_audit"]["feeder_system_audit"]["other_details"]["items"][1];
+        assert_eq!("/composer/external_ref", held["name"]["value"]);
+        assert_eq!(
+            json!({"_type": "DV_IDENTIFIER", "issuer": "NORTHLAB", "id": "DR-1", "type": "XCN"}),
+            held["value"]
+        );
+        let mut added = recorded(&caller("dr-1"));
+        added["composer"]["external_ref"] = referred("DR-1")["external_ref"].clone();
+        let mut changed = recorded(&referred("DR-1"));
+        changed["composer"]["external_ref"]["id"]["value"] = json!("DR-2");
+        let mut removed = recorded(&referred("DR-1"));
+        removed["composer"]["external_ref"] = Value::Null;
+        for corrected in [added, changed, removed] {
+            assert!(!composer_is_filled(&corrected), "{corrected}");
+        }
+    }
+
+    #[test]
+    fn a_composition_that_now_states_the_filled_composer_is_another_one() {
+        let composer = caller("dr-1");
+        for standing in [recorded(&composer), earlier(&composer)] {
+            assert_ne!(unhandled(standing), unhandled(stated(&composer)));
         }
     }
 
@@ -522,7 +643,8 @@ mod tests {
         standing["feeder_audit"]["feeder_system_item_ids"] = json!([]);
         let mut merged = recorded(&caller("dr-1"));
         assert!(composer_is_filled(&merged));
-        keep_composer(&standing, &mut merged);
+        let said = merged.clone();
+        keep_composer(&standing, &said, &mut merged);
         assert!(!composer_is_filled(&merged));
         assert!(!is_named(&merged["feeder_audit"], COMPOSER));
     }

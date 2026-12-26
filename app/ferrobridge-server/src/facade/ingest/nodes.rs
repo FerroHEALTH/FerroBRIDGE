@@ -239,7 +239,7 @@ pub(super) fn corrected(
     }
     keep_filled_times(standing.value(), &mut merged);
     // The composer has no node id, so `overlaid` left the standing one.
-    keep_composer(standing.value(), &mut merged);
+    keep_composer(standing.value(), mapped.built.value(), &mut merged);
     mapped.program.index().accept(merged).map_err(|error| {
         Refused::new(
             StatusCode::UNPROCESSABLE_ENTITY,

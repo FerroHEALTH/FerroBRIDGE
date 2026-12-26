@@ -20,12 +20,14 @@ use fhirconnect::engine::context::CallContext;
 use fhirconnect::engine::library::Library;
 use fhirconnect::engine::origin::ItemId;
 use fhirconnect::engine::origin::Origin;
+use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::seam::BundleReferences;
 use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::traverse::defaults::Defaults;
 use fhirconnect::engine::traverse::to_fhir;
 use fhirconnect::engine::traverse::to_openehr;
+use fhirconnect::operations::issues::of_warning;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::template::Generation;
 use serde_json::json;
@@ -70,6 +72,15 @@ fn stored(
     sent: serde_json::Value,
     defaults: &Defaults,
 ) -> Result<serde_json::Value, Box<dyn Error>> {
+    Ok(run(context, sent, defaults)?.into_value().into_value())
+}
+
+/// The run of `sent` into openEHR under `context` and `defaults`.
+fn run(
+    context: &str,
+    sent: serde_json::Value,
+    defaults: &Defaults,
+) -> Result<Outcome<CanonicalComposition>, Box<dyn Error>> {
     let (program, index) = program(context)?;
     let references = BundleReferences::new(
         vec![(
@@ -78,7 +89,7 @@ fn stored(
         )],
         &NoReferences,
     );
-    let into = to_openehr(
+    Ok(to_openehr(
         &program,
         &SCHEMAS,
         &index,
@@ -88,8 +99,48 @@ fn stored(
             .with_references(&references),
         defaults,
         &CallContext::new(),
-    )?;
-    Ok(into.into_value().into_value())
+    )?)
+}
+
+/// What the sender of `sent` is told of an author nobody stated.
+fn told(context: &str, sent: serde_json::Value) -> Result<Vec<String>, Box<dyn Error>> {
+    let outcome = run(context, sent, &sent_by("Practitioner/pr-1"))?;
+    Ok(outcome
+        .warnings()
+        .iter()
+        .filter_map(|warning| of_warning(warning).details?.text?.value)
+        .filter(|text| text.contains("/composer"))
+        .collect())
+}
+
+#[test]
+fn a_sender_who_states_no_author_is_told_which_element_names_one() -> Result<(), Box<dyn Error>> {
+    let mut absent = request();
+    absent["requester"] = unknown();
+    for (context, sent, element) in [
+        (
+            REQUEST,
+            without(request(), "requester"),
+            "MedicationRequest.requester",
+        ),
+        (REQUEST, absent, "MedicationRequest.requester"),
+        (
+            DISPENSE,
+            without(dispense(), "performer"),
+            "MedicationDispense.performer.actor",
+        ),
+    ] {
+        assert_eq!(
+            vec![format!(
+                "the engine filled /composer because nobody stated {element}, which the resource can name"
+            )],
+            told(context, sent)?
+        );
+    }
+    for (context, sent) in [(REQUEST, request()), (DISPENSE, dispense())] {
+        assert_eq!(Vec::<String>::new(), told(context, sent)?);
+    }
+    Ok(())
 }
 
 /// The resource `composition` reads back as under `context`.

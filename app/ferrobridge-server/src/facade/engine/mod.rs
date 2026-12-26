@@ -116,9 +116,9 @@ pub struct Composer {
     /// (`PARTY_IDENTIFIED.identifiers`).
     pub identifiers: Vec<ItemId>,
     /// Whether what was received names this composer as who is responsible for
-    /// its content, as an HL7 v2 message names its clinician. Who only sent the
-    /// content, a caller of the facade or a device, is a default, so no reader
-    /// takes them for an author.
+    /// its content, as an HL7 v2 message names the observer of a result. Who only
+    /// sent the content, keyed it in or ordered the test is a default, so no
+    /// reader takes them for an author.
     pub stated: bool,
 }
 

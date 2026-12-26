@@ -25,6 +25,7 @@ use serde_json::Value;
 use crate::composition::CanonicalComposition;
 use crate::composition::NodeValue;
 use crate::composition::audit::AUDIT;
+use crate::composition::audit::COMPOSER;
 use crate::composition::audit::Handling;
 use crate::composition::audit::composer_is_filled;
 use crate::composition::audit::date_time;
@@ -268,10 +269,12 @@ pub fn keep_filled_times(standing: &Value, merged: &mut Value) {
     }
 }
 
-/// Returns `composition` without what says that a time in it was filled.
+/// Returns `composition` without what says that a time in it or its composer
+/// was filled.
 ///
 /// Two compositions of one message are one entry, whichever of them was made
-/// before a filled time was recorded.
+/// before a filled time was recorded. A release up to 0.0.43 listed a composer
+/// the message stated too.
 #[must_use]
 pub fn unrecorded(mut composition: Value) -> Value {
     for time in times(&composition) {
@@ -291,6 +294,9 @@ pub fn unrecorded(mut composition: Value) -> Value {
         if name != START && !says_more {
             node.remove(AUDIT);
         }
+    }
+    if let Some(audit) = composition.get_mut(AUDIT) {
+        forget(audit, COMPOSER);
     }
     composition
 }
@@ -645,5 +651,15 @@ mod tests {
         let earlier = composition(HANDLED, &[], HANDLED).into_value();
         assert_ne!(recorded, earlier);
         assert_eq!(earlier, unrecorded(recorded));
+    }
+
+    #[test]
+    fn without_its_record_a_stated_composer_is_the_one_an_earlier_release_listed() {
+        let stated = composition(HANDLED, &[], HANDLED).into_value();
+        let mut earlier = stated.clone();
+        earlier["feeder_audit"]["feeder_system_item_ids"] = json!([
+            {"_type": "DV_IDENTIFIER", "issuer": "bridge", "id": "/composer", "type": "defaulted"}
+        ]);
+        assert_eq!(unrecorded(stated), unrecorded(earlier));
     }
 }

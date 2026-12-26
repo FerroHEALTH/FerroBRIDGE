@@ -524,15 +524,20 @@ accepts again; it never stops the bridge.
    `facility_identifier_issuer` when it names none.
    performing organisation (OBX-23) is `originating_system_audit.provider`,
    never the facility or the composer.
-   The composer is the clinician the message names, from the first of EVN-5,
-   OBX-16, ORC-12 and OBR-16 (`XCN`: the given and family name, XCN.1 as
+   The composer is the person the message names, from the first of OBX-16,
+   ORC-12, OBR-16 and EVN-5 (`XCN`: the given and family name, XCN.1 as
    the identifier in the namespace XCN.9: its namespace id, or its universal id such as
    `urn:oid:2.999.8` when it names none), never the committer. With an
    assigning authority (XCN.9) the composer also carries XCN.1 as an
    identifier issued by it, typed by XCN.13 or `XCN`, so a CDR that checks
-   for the professional finds one. The message states this composer, so an
-   answer over FHIR may name them as the author. A message
-   carrying a result (an `OBX`) that names no clinician is answered `AE`.
+   for the professional finds one. An answer over FHIR names them as the
+   author only when the message says that they are responsible for its content:
+   the responsible observer (OBX-16), or the ordering provider (ORC-12, OBR-16)
+   of a message without results. The ordering provider of a result asked for the
+   test, and the operator (EVN-5) keyed in the event, so either only fills in
+   the composer, and the `feeder_audit` says so. Which field states an author is
+   FerroBRIDGE's own design. A message
+   carrying a result (an `OBX`) that names nobody in these fields is answered `AE`.
    A device sender's result is an act of the device: the composer is the
    equipment instance (OBX-18), or MSH-3 when none, in the sender's
    `device_identifier_issuer`, and the device is the originating system. The

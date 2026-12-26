@@ -9,6 +9,9 @@
 use std::error::Error;
 use std::time::Duration;
 
+use ferrobridge_hl7v2::decode::{self, Charset};
+use ferrobridge_hl7v2::parse::lex::lex;
+use ferrobridge_server::hl7v2::origin::clinician;
 use openehr_mapping_core::composition::filled::Stated;
 use wiremock::ResponseTemplate;
 
@@ -71,8 +74,8 @@ async fn the_ordering_provider_is_the_composer() -> Result<(), Box<dyn Error>> {
             "XCN.9 is the namespace: {composer}"
         );
         assert!(
-            Stated::of(composition).value().get("composer").is_some(),
-            "the message names its clinician, so nothing was filled in: {composition}"
+            Stated::of(composition).value().get("composer").is_none(),
+            "who ordered the test is no author of its result: {composition}"
         );
     }
     running.stop().await
@@ -95,8 +98,55 @@ async fn the_responsible_observer_wins_over_the_ordering_provider() -> Result<()
             composition["composer"]["name"].as_str(),
             "OBX-16 is read before ORC-12 and OBR-16: {composition}"
         );
+        assert!(
+            Stated::of(&composition).value().get("composer").is_some(),
+            "the message names who observed the result, so nothing was filled in: {composition}"
+        );
     }
     running.stop().await
+}
+
+/// The name of a composer and whether the message states it.
+type Named = Option<(&'static str, bool)>;
+
+/// Returns who `segments` name as the composer, and whether they state it.
+fn named(segments: &[&str]) -> Result<Option<(String, bool)>, Box<dyn Error>> {
+    let mut text = String::from(
+        "MSH|^~\\&|ADT|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||ADT^A01^ADT_A01|MSG-1|P|2.5.1",
+    );
+    for segment in segments {
+        text.push('\r');
+        text.push_str(segment);
+    }
+    let decoded = decode::decode(text.as_bytes(), Charset::Ascii)?;
+    let message = lex(&decoded.text, decoded.charset)?.message;
+    Ok(clinician(&message).map(|composer| (composer.name, composer.stated)))
+}
+
+#[test]
+fn who_ordered_or_keyed_in_is_an_author_only_where_the_message_says_so()
+-> Result<(), Box<dyn Error>> {
+    const OPERATOR: &str = "EVN||20260925143000+0200|||OP-1^Operator^Olive";
+    const ORDER: &str = "ORC|NW|PLC-1||||||||||DR-1^Doctor^Dana";
+    const REQUEST: &str = "OBR|1|PLC-1||2345-7^Glucose^LN||||||||||||DR-1^Doctor^Dana";
+    const RESULT: &str = "OBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L|||||F";
+    const OBSERVED: &str = "OBX|1|NM|2345-7^Glucose^LN||5.4|mmol/L|||||F|||||OBS-7^Observer^Omar";
+    let cases: [(&[&str], Named); 9] = [
+        (&[OPERATOR], Some(("Olive Operator", false))),
+        (&[OPERATOR, ORDER], Some(("Dana Doctor", true))),
+        (&[OPERATOR, REQUEST], Some(("Dana Doctor", true))),
+        (&[OPERATOR, RESULT], Some(("Olive Operator", false))),
+        (&[OPERATOR, ORDER, RESULT], Some(("Dana Doctor", false))),
+        (&[REQUEST, RESULT], Some(("Dana Doctor", false))),
+        (&[ORDER, REQUEST, OBSERVED], Some(("Omar Observer", true))),
+        (&[OPERATOR, OBSERVED], Some(("Omar Observer", true))),
+        (&[RESULT], None),
+    ];
+    for (segments, expected) in cases {
+        let expected = expected.map(|(name, stated)| (name.to_owned(), stated));
+        assert_eq!(expected, named(segments)?, "{segments:?}");
+    }
+    Ok(())
 }
 
 #[tokio::test]
@@ -104,7 +154,7 @@ async fn the_responsible_observer_wins_over_the_ordering_provider() -> Result<()
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn the_event_operator_is_the_composer_of_an_admission() -> Result<(), Box<dyn Error>> {
+async fn the_event_operator_fills_in_the_composer_of_an_admission() -> Result<(), Box<dyn Error>> {
     let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
     let running = Running::start_with(face_settings(true), lookup).await?;
     let ack = running.send(&adt_a01("MSG-CLIN-EVN5")).await?;
@@ -120,7 +170,11 @@ async fn the_event_operator_is_the_composer_of_an_admission() -> Result<(), Box<
         assert_eq!(
             Some("Olive Operator"),
             composer["name"].as_str(),
-            "EVN-5 is read first: {composer}"
+            "EVN-5 is read when no other field names anybody: {composer}"
+        );
+        assert!(
+            Stated::of(composition).value().get("composer").is_none(),
+            "who keyed in the admission is no author of it: {composition}"
         );
         assert_eq!(
             Some("OP-1"),

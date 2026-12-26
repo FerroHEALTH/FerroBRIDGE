@@ -78,7 +78,7 @@ impl Defaults {
     }
 
     /// Returns these defaults saying that what the resource came from names the
-    /// composer, as an HL7 v2 message names its clinician.
+    /// composer, as an HL7 v2 message names the observer of a result.
     ///
     /// Such a composer is stated, so it is no [`Loss::Defaulted`], and the
     /// `FEEDER_AUDIT` does not name it as one the run filled in. Who only sent
