@@ -281,6 +281,13 @@ not say which of its words is the side. The variant, the cause and the clinical
 description of a diagnosis have no place in the `Condition`; the summary and the
 discharge report name them as left out.
 
+**A `BodyStructure`** tells the same parts apart, in the extension
+`includedStructure` of `bodyStructure-eu-core`: the site is its `structure`, the
+side its `laterality` (SNOMED CT left, right, or right and left), the specific
+site and the aspect each a `qualifier`, and the anatomical line a
+`landmarkDescription`. The side is read from its code when a client sends one; a
+`qualifier` and a landmark are not stored.
+
 A create of these resources through the set is checked value by value against
 the reference CDR. These are not kept yet:
 
