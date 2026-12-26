@@ -211,7 +211,7 @@ impl World {
             compiled,
             handle(&store),
             CdrClient::new(&config)?,
-            settings(),
+            crate::support::served_identity(&cdr, settings()).await,
         );
         let searches = ferrobridge_server::facade::search::load(
             std::path::Path::new(FIXTURES),
