@@ -51,6 +51,7 @@ use super::binding::canonical_of;
 use super::binding::strict_read;
 use super::refusal::about_another;
 use super::refusal::engine_refusal;
+use super::refusal::not_admitted;
 
 /// The classes of the openEHR EHR IM that hold clinical content of their own.
 const ENTRIES: [&str; 6] = [
@@ -177,7 +178,8 @@ impl Ingest<'_> {
     /// # Errors
     ///
     /// Returns a `404` when the standing version no longer holds the entry, or
-    /// when it is about somebody else than the patient ([`about_another`]); the
+    /// when it is about somebody else than the patient ([`about_another`]) or is
+    /// no resource of the mapping ([`not_admitted`]); the
     /// refusal of [`next`]; and a `422` naming each element the resource would
     /// change outside its entry, where other content shares it.
     pub(super) async fn replaced(
@@ -204,6 +206,9 @@ impl Ingest<'_> {
         })?;
         if !target.is_about_patient() {
             return Err(about_another("the resource to update"));
+        }
+        if !target.is_admitted() {
+            return Err(not_admitted("the resource to update"));
         }
         let next = next(
             program,

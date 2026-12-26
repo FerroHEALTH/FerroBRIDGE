@@ -23,6 +23,7 @@ mod entries;
 mod held;
 pub(crate) mod linked;
 pub(crate) mod meaning;
+pub mod nodes;
 mod pairing;
 mod plan;
 mod reconcile;
@@ -30,6 +31,7 @@ pub(crate) mod refusal;
 mod replace;
 mod results;
 pub(crate) mod single;
+pub mod standing;
 mod transaction;
 pub mod trial;
 pub mod withdrawal;
@@ -149,6 +151,8 @@ pub enum Cause {
     DomainUnknown,
     /// No loaded mapping takes any entry of the Bundle.
     NothingMapped,
+    /// The composition does not hold a result where the bridge left it.
+    ResultUnclear,
     /// A person has to decide first in whose record the composition belongs.
     AwaitsDecision,
 }
@@ -412,6 +416,9 @@ pub struct Committed {
     /// The losses the entry's mapping declared, in the order it took them;
     /// empty when this delivery committed nothing for the entry.
     pub losses: Vec<Warning>,
+    /// The `fullUrl` of each result of a message that has a node of its own in
+    /// the composition, with the `uid` of that node.
+    pub nodes: Vec<(String, String)>,
 }
 
 /// How the committed entries of a Bundle reached the CDR.
@@ -563,6 +570,9 @@ pub struct Ingest<'a> {
     /// The Bundle entries that update a resource the identity map binds, by
     /// position; every other mapped entry creates.
     updates: BTreeMap<usize, Update>,
+    /// What each of those updates does to the results of its composition, when
+    /// a message makes it.
+    corrections: BTreeMap<usize, nodes::Correction>,
     /// The compositions the Bundle's CONTRIBUTION withdraws.
     withdrawals: Vec<HierObjectId>,
 }
@@ -607,6 +617,7 @@ impl<'a> Ingest<'a> {
             on_behalf: ihe_atna::user::OnBehalfOf::System,
             matched: BTreeSet::new(),
             updates: BTreeMap::new(),
+            corrections: BTreeMap::new(),
             withdrawals: Vec::new(),
         }
     }
@@ -639,6 +650,23 @@ impl<'a> Ingest<'a> {
     #[must_use]
     pub fn with_updates(mut self, updates: BTreeMap<usize, Update>) -> Self {
         self.updates = updates;
+        self
+    }
+
+    /// Returns this ingest also passing over the entries `settled` names, which
+    /// the record holds already, and changing the results `corrected` names in
+    /// the compositions they stand in.
+    #[must_use]
+    pub fn with_results(
+        mut self,
+        settled: BTreeSet<usize>,
+        corrected: BTreeMap<usize, (Update, nodes::Correction)>,
+    ) -> Self {
+        self.matched.extend(settled);
+        for (position, (update, correction)) in corrected {
+            self.updates.insert(position, update);
+            self.corrections.insert(position, correction);
+        }
         self
     }
 

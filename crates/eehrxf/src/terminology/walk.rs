@@ -17,6 +17,8 @@ use fhir_types::r4::schema::SCHEMAS;
 use fhir_types::schema::Kind;
 use fhir_types::schema::TypeSchema;
 
+use crate::terminology::Unwalkable;
+
 /// One step from a resource to an element: a member name or an array index.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Step {
@@ -50,14 +52,6 @@ pub(crate) struct Occurrence<'d> {
     pub(crate) element: &'static str,
     /// The value.
     pub(crate) value: Coded<'d>,
-}
-
-/// An element the R4 table does not describe, at the location it names.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{location} is an element the R4 element table does not describe")]
-pub(crate) struct Unwalkable {
-    /// The element path.
-    pub(crate) location: String,
 }
 
 /// Returns every coded element of `resource`, found at `location`, and of
