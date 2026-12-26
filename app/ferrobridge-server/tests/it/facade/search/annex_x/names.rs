@@ -31,7 +31,8 @@ const PERSONS: [&str; 3] = ["Patient", "Practitioner", "RelatedPerson"];
 /// The instant the cases map a person at.
 const NOW: &str = "2026-06-15T12:00:00Z";
 
-/// Maps a synthetic `kind` with `elements` through `context` at [`NOW`].
+/// Maps a synthetic `kind` with `elements` through the context that serves it, at
+/// [`NOW`].
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
