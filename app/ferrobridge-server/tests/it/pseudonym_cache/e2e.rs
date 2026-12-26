@@ -368,6 +368,22 @@ impl Stack {
         Ok(person.current().id().to_owned())
     }
 
+    /// Asserts that either of `pseudonyms`, the current one first, leads to both
+    /// (`PIXm` 3.1.0 §2:3.83.4.2.2.1).
+    async fn both_found(&self, pseudonyms: [&str; 2]) -> Result<(), Box<dyn Error>> {
+        for held in pseudonyms {
+            let held = PersonId::new(PSEUDONYMS, held)?;
+            let person = self.identity.person_of(&held, &OnBehalfOf::System).await?;
+            let answered: Vec<&str> = person.pseudonyms().map(PersonId::id).collect();
+            assert_eq!(
+                pseudonyms.as_slice(),
+                answered,
+                "either pseudonym leads to both, the current one first"
+            );
+        }
+        Ok(())
+    }
+
     /// Looks `source` up until a lookup is served from the cache, and
     /// returns its pseudonym; a lookup that asks `FerroPIX` answers the same.
     async fn cached(&self, source: &SourceIdentifier) -> Result<String, Box<dyn Error>> {
@@ -543,15 +559,7 @@ async fn the_pseudonym_cache_follows_ferropix_through_its_pmir_feed() -> Result<
             .await?,
         "the subsumed patient resolves to the survivor's pseudonym"
     );
-    // Either pseudonym leads to both, the survivor's as the current one (`PIXm` 3.1.0 §2:3.83.4.2.2.1).
-    for held in [&pseudonym_a, &pseudonym_b] {
-        let person = stack
-            .identity
-            .person_of(&PersonId::new(PSEUDONYMS, held)?, &OnBehalfOf::System)
-            .await?;
-        let answered: Vec<&str> = person.pseudonyms().map(PersonId::id).collect();
-        assert_eq!(vec![pseudonym_b.as_str(), pseudonym_a.as_str()], answered);
-    }
+    stack.both_found([&pseudonym_b, &pseudonym_a]).await?;
 
     // A revise forgets the patient it names.
     let pseudonym_c = stack.cached(&c).await?;
