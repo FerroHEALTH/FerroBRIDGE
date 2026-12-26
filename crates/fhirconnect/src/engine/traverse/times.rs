@@ -151,3 +151,48 @@ pub(super) fn required(profile: &str, document: &Value) -> Result<(), EngineErro
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use fhir_types::codec::Value;
+
+    use super::REQUIRED;
+    use super::required;
+    use crate::engine::traverse::error::EngineError;
+
+    /// The prescription profile, which has `authoredOn` 1..1.
+    const PRESCRIPTION: &str = REQUIRED[0].0;
+
+    fn check(profile: &str, members: &str) -> Result<(), EngineError> {
+        let document = format!(r#"{{"resourceType":"MedicationRequest"{members}}}"#);
+        let document: Value = serde_json::from_str(&document).expect("the document parses");
+        required(profile, &document)
+    }
+
+    #[test]
+    fn a_prescription_without_its_date_is_refused_by_name() {
+        let refused = check(PRESCRIPTION, "").expect_err("the date is required");
+        assert!(refused.to_string().contains("MedicationRequest.authoredOn"));
+    }
+
+    #[test]
+    fn a_date_and_the_reason_it_is_missing_both_meet_the_profile() {
+        for members in [
+            r#","authoredOn":"2019-03-01""#,
+            r#","_authoredOn":{"extension":[]}"#,
+        ] {
+            assert!(check(PRESCRIPTION, members).is_ok(), "{members}");
+        }
+    }
+
+    #[test]
+    fn a_profile_that_leaves_the_date_open_refuses_nothing() {
+        assert!(
+            check(
+                "http://hl7.org/fhir/StructureDefinition/MedicationRequest",
+                ""
+            )
+            .is_ok()
+        );
+    }
+}
