@@ -17,6 +17,7 @@ use fhirconnect::engine::kept::Weight;
 use fhirconnect::engine::kept::missing;
 use fhirconnect::engine::kept::settled::may_come_back;
 use fhirconnect::engine::kept::settled::settled;
+use fhirconnect::engine::kept::told;
 use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Outcome;
@@ -82,26 +83,35 @@ pub(crate) async fn not_kept(
     }
 }
 
-/// Returns a loss for each of `missing` that the composition only leaves out and
-/// that no warning of the run, `told`, names already.
-pub(crate) fn details<'a>(
-    missing: &'a [Missing],
-    told: &'a [Warning],
-) -> impl Iterator<Item = Warning> + 'a {
+/// Returns what the sender of `document` is told was lost: each loss the run
+/// declared, and each of `missing` that the composition only leaves out and
+/// that no declared loss names.
+///
+/// `unstored` names what a skipped one-way row is held against
+/// ([`fhirconnect::engine::kept::told::of`]).
+pub(crate) fn losses(
+    document: &Value,
+    built: &Outcome<CanonicalComposition>,
+    (missing, unstored): (&[Missing], &[Missing]),
+) -> Vec<Warning> {
+    let mut told = told::of(built.warnings(), document, (unstored, built.arrived()));
     let named = |path: &str| {
-        told.iter().any(|warning| {
+        built.warnings().iter().any(|warning| {
             matches!(*warning.loss(), Loss::NotStored) && warning.location().fhir() == Some(path)
         })
     };
-    missing
-        .iter()
-        .filter(move |missing| missing.weight() == Weight::Detail && !named(missing.path()))
-        .map(|missing| {
-            Warning::new(
-                Loss::NotStored,
-                Location::default().with_fhir(missing.path()),
-            )
-        })
+    told.extend(
+        missing
+            .iter()
+            .filter(|missing| missing.weight() == Weight::Detail && !named(missing.path()))
+            .map(|missing| {
+                Warning::new(
+                    Loss::NotStored,
+                    Location::default().with_fhir(missing.path()),
+                )
+            }),
+    );
+    told
 }
 
 /// Checks that nothing `missing` names changes what the resource says.

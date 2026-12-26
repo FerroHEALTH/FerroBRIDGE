@@ -305,15 +305,21 @@ fn issues_naming<'a>(body: &'a serde_json::Value, text: &str) -> Vec<&'a serde_j
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn validate_locates_a_loss_by_its_fhirpath_and_its_openehr_path() -> Result<(), Box<dyn Error>>
 {
     // `engine/rest-api.adoc` §Reporting partial results with `OperationOutcome`:
     // the gap is explicit, and R4 `OperationOutcome.issue.expression` is where
     // the FHIRPath of the element it concerns goes.
     let harness = harness_over(ONE_WAY_FIXTURES, settings()).await;
+    let mut resource = condition();
+    resource["note"] = serde_json::json!([{ "text": "a synthetic remark" }]);
     let request = Request::post(VALIDATE)
         .header(header::CONTENT_TYPE, "application/fhir+json")
-        .body(Body::from(condition().to_string()))?;
+        .body(Body::from(resource.to_string()))?;
     let (status, body) = call(harness.app(), request).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
     let skipped = issues_naming(&body, "the mapping comment did not run");

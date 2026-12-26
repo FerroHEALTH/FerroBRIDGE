@@ -313,22 +313,33 @@ impl Ingest<'_> {
                 crate::usage_report::record_mapping_failure(usage);
             }
         })?;
-        let missing = if matches!(*provenance, Provenance::Message { .. }) {
-            Vec::new()
+        // The results of a message have a check of their own, so what is missing of it only judges
+        // its one-way rows.
+        let (missing, unstored) = if matches!(*provenance, Provenance::Message { .. }) {
+            let unstored = fhirconnect::engine::kept::missing(
+                program.program(),
+                inbound.document(),
+                (built.arrived(), built.displaced()),
+            );
+            (Vec::new(), Some(unstored))
         } else {
-            super::meaning::not_kept(
+            let missing = super::meaning::not_kept(
                 (self.translator, self.demographics),
                 program,
                 inbound.document(),
                 &built,
             )
-            .await?
+            .await?;
+            (missing, None)
         };
         let consumed = built.consumed().to_vec();
         let subject = built.subject().to_vec();
         let arrived = built.arrived().to_vec();
-        let mut losses = built.warnings().to_vec();
-        losses.extend(super::meaning::details(&missing, built.warnings()));
+        let losses = super::meaning::losses(
+            inbound.document(),
+            &built,
+            (&missing, unstored.as_deref().unwrap_or(&missing)),
+        );
         Ok(Engined {
             composition: built.into_value(),
             instant: now,
