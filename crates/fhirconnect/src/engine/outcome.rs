@@ -44,6 +44,7 @@ pub struct Outcome<T> {
     subject: Vec<SubjectIdentifier>,
     reads: Vec<Location>,
     arrived: Vec<Arrival>,
+    displaced: Vec<Arrival>,
     reached: Vec<Reached>,
 }
 
@@ -65,6 +66,7 @@ impl<T> Outcome<T> {
             subject: Vec::new(),
             reads: Vec::new(),
             arrived: Vec::new(),
+            displaced: Vec::new(),
             reached: Vec::new(),
         }
     }
@@ -129,6 +131,27 @@ impl<T> Outcome<T> {
     #[must_use]
     pub fn arrived(&self) -> &[Arrival] {
         &self.arrived
+    }
+
+    /// Returns this outcome with the elements whose value another one took the
+    /// place of.
+    #[must_use]
+    pub fn with_displaced(mut self, displaced: Vec<Arrival>) -> Self {
+        self.displaced = displaced;
+        self
+    }
+
+    /// Returns the FHIR elements a mapping stored and another value then took the
+    /// place of, in the order the run read them.
+    ///
+    /// FHIRconnect maps the last entry of a list that ends in one place
+    /// (`recurrence/TransformingList.adoc`) and lets a later mapping overwrite
+    /// an earlier one (`recurrence/Overwriting.adoc`). A caller that stores the
+    /// composition as a record refuses one that lost a value this way (no
+    /// specification governs this: our own design). Empty going out of openEHR.
+    #[must_use]
+    pub fn displaced(&self) -> &[Arrival] {
+        &self.displaced
     }
 
     /// Returns this outcome with where the referenced resources stand.
@@ -216,6 +239,7 @@ impl<T> Outcome<T> {
             subject: self.subject,
             reads: self.reads,
             arrived: self.arrived,
+            displaced: self.displaced,
             reached: self.reached,
         }
     }

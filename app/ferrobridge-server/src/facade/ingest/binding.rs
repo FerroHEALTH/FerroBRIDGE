@@ -332,7 +332,7 @@ impl Ingest<'_> {
         let arrived = built.arrived().to_vec();
         let reached = built.reached().to_vec();
         let mut losses = built.warnings().to_vec();
-        losses.extend(super::meaning::details(&missing));
+        losses.extend(super::meaning::details(&missing, built.warnings()));
         Ok(Engined {
             composition: built.into_value(),
             instant: now,

@@ -283,6 +283,43 @@ fn a_flag_openehr_has_no_code_for_stands_as_the_sender_wrote_it() -> Result<(), 
 }
 
 #[test]
+fn several_flags_are_all_kept_and_the_critical_one_is_the_status() -> Result<(), Box<dyn Error>> {
+    // HL7 v2.5.1 §7.4.2.8: OBX-8 may repeat, as `HH~U`.
+    let flag = |code: &str, text: &str| {
+        json!({"coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
+            "code": code}], "text": text})
+    };
+    let critical = flag("HH", "Critically high");
+    let rising = flag("U", "Rising");
+    for (sent, words) in [
+        (json!([critical, rising]), "Critically high\nRising"),
+        (json!([rising, critical]), "Rising\nCritically high"),
+    ] {
+        let composition = stored(&bundle(
+            &[result(
+                "1988-5",
+                "CRP",
+                json!({"valueQuantity": quantity(12.0, "mg/L"), "interpretation": sent}),
+            )],
+            json!({}),
+            &[],
+        ))?;
+        let analyte = element(
+            &composition,
+            "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1",
+        )?;
+        assert_eq!(words, text(analyte, "at0004", "/value/value")?);
+        assert_eq!("DV_TEXT", text(analyte, "at0004", "/value/_type")?);
+        assert_eq!(
+            "HH",
+            text(analyte, "at0001", "/value/normal_status/code_string")?
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn a_missing_result_keeps_its_name_and_says_why() -> Result<(), Box<dyn Error>> {
     let composition = stored(&bundle(
         &[result(

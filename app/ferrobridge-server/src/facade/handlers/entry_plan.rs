@@ -413,12 +413,21 @@ pub(super) async fn bound(
     if let Some(ref created) = binding.created {
         // NOTE: a created resource is content of its parent's entry, as the single update of
         // it refuses (R4 http.html §3.1.0.4.2, "405 Method Not allowed").
-        let issue = Issue::error(IssueType::NotSupported).diagnosing(format!(
-            "{resource_type}/{} is created by the mapping of {}/{}; update that resource instead",
-            id.as_str(),
-            created.parent_type,
-            created.parent_id
-        ));
+        let issue = Issue::error(IssueType::NotSupported).diagnosing(
+            if created.parent_type == resource_type {
+                format!(
+                    "{resource_type}/{} is one of several resources that one entry of the record holds, and one of them is not updated apart from the others, so nothing is changed",
+                    id.as_str()
+                )
+            } else {
+                format!(
+                    "{resource_type}/{} is created by the mapping of {}/{}; update that resource instead",
+                    id.as_str(),
+                    created.parent_type,
+                    created.parent_id
+                )
+            },
+        );
         let issue = match at {
             Some(at) => issue.at(String::from(at)),
             None => issue,
