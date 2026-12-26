@@ -46,7 +46,18 @@ pub(super) fn taken(
         .any(|(_, _, plan)| *plan == Some(Plan::Older));
     let altered = planned.iter().any(alters);
     if older && !altered {
-        return Ok(Taken::Nothing(part_of(report, planned).0));
+        // An older correction that names another time or specimen says something else.
+        return if takes || !planned.iter().any(|(one, _, _)| one.corrects()) {
+            Ok(Taken::Nothing(part_of(report, planned).0))
+        } else {
+            Err(Why::OlderCorrection)
+        };
+    }
+    if !takes
+        && planned.iter().any(|(one, _, _)| one.corrects())
+        && report.frame.is_of_another_measurement(said)
+    {
+        return Err(Why::OtherMeasurement);
     }
     let covered = report.results.iter().all(|stored| {
         planned

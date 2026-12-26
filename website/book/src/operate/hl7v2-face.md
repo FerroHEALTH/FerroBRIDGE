@@ -267,8 +267,32 @@ counts each such time as `clock-change`.
 A result is compared with MSH-7 to the coarser precision of the two, so one of the
 same minute passes when MSH-7 has no seconds.
 
-**The time of a result** is OBX-14, or the order's OBR-7. An analyser often leaves
-both empty. The result then takes the time of its analysis (OBX-19).
+**The time of a result** is when the specimen was taken, or when the patient was
+measured. The bridge takes the first of these that the message fills:
+
+1. OBX-14, the result's own time.
+2. OBR-7, the time of its order, up to OBR-8 when the specimen was collected over a
+   period, such as urine of 24 hours.
+3. SPM-17, when the order has one specimen.
+
+Two of these times are the same when they agree to the coarser precision of the two, so
+`08:15` and `08:15:30` are one moment, and the bridge keeps the finer one. A day alone
+never makes the points of a curve one, and never takes the hour of another result. A
+correction that names the time less precisely leaves the time as it stands.
+
+An order whose results have several times, such as a glucose curve, is stored as a
+report for each time, and each report has the order numbers, the specimen and the
+conclusion. HL7 v2.5.1 §7.4.2.14 has OBX-14 hold the time the specimen was collected. A
+laboratory that writes the time of its analysis there gets a report for each of those
+times, so let it write that time in OBX-19.
+
+**A result without any of these is stored, and the record says so.** The `AA` carries
+an `ERR` at OBR-7. The event in the record is named `Time of measurement not stated`,
+and the comment of the test result says the same. An event cannot do without a time in
+openEHR, so it has the latest the result can be of: the time of its analysis (OBX-19),
+or else when the message was made (MSH-7). Over FHIR the report has no time and says
+that it is unknown. A search by date finds the report at that latest time. No
+specification says what a receiver does without a time: this is our own design.
 
 ## Patient triggers and the inbound intake
 
@@ -858,11 +882,11 @@ HL7 v2 corrects a result by sending it again (HL7 v2.5.1 §7.4.2.11, OBX-11). Th
 bridge finds the result it stored by four things of the message: the filler order
 number (OBR-3) with who gave it, the test that was ordered (OBR-4), the result's own
 test and sub-ID (OBX-3, OBX-4), and the device that measured it when it names one
-(OBX-18). A number without an assigning authority is the sender's own (MSH-3 and
-MSH-4). It changes nothing in the record of another patient than the message names.
-It keeps digests of all of these, never the number or a
-value. No specification says how a receiver finds a result again: this is our own
-design.
+(OBX-18). Of a test that was measured at several times, it takes the result of the
+time the message names. A number without an assigning authority is the sender's own
+(MSH-3 and MSH-4). It changes nothing in the record of another patient than the
+message names. It keeps digests of all of these, never the number or a value. No
+specification says how a receiver finds a result again: this is our own design.
 
 | What arrives | What the bridge does |
 |---|---|
@@ -872,12 +896,26 @@ design.
 | `F` after `F` with the same value and something new beside it, such as a first comment or another time of analysis | It is taken in, in a new version |
 | `F` after `F` with the same value and another comment, reference range, flag or method | `AE`: these change what a reader makes of the value, so they take a correction |
 | `F` from a second device (OBX-18) with the same value | A report of its own: two devices that agree are two results |
-| `F` from a second device with another value | `AE`, unless nobody names a specimen and the two were measured at two times (OBX-14): those are two results |
-| A new result of an order the record holds a report of | It joins that report, in a new version. On another specimen (SPM-2, also when the first result is still preliminary), at another time (OBR-7) or with another conclusion it becomes a report of its own |
+| `F` from a second device with another value | `AE`. Measured at another time (OBX-14, OBR-7) it is a result of its own, unless both messages give one specimen number (SPM-2): then it is `AE` as well |
+| A new result of an order the record holds a report of | It joins that report, in a new version. On another specimen (SPM-2), at another time (OBX-14, OBR-7) or with another conclusion it becomes a report of its own |
+| A result on another specimen or at another time than a preliminary one (`P`, `R`, `S`, `I`) | A report of its own. The preliminary one stays as it is, at its own time, until its final result comes |
 | `F` after a final result, with another value | `AE`: the message does not say that it corrects the first |
 | `F` after a correction, with something new beside the same value | The new is taken in, and the result, its report and its status stay corrected |
 | A message older (MSH-7) than the one that set the result | Nothing is stored for that result: the newer one holds, and the `AA` names the result. An older correction that says something else is refused with `AE`, and so is an older final result with another value when nobody corrected the one that stands |
+| `C` that names another time than the result, and the same specimen or none | It corrects the time as well, when the message holds the whole report |
+| `C` that names another specimen than the result, and not its time | `AE`: it may be about another measurement |
 | `U`: a status that changes, without the result | `AE` |
+
+**Two final results of one test can stand under one order number.** The bridge
+compares a second `F` with the first only when nothing says that it is another
+measurement, so a second `F` with another value is stored and not refused when:
+
+- the second names another specimen (SPM-2) or conclusion than the first,
+- the first message states no time and the second does (OBX-14, OBR-7), or
+- both state a time, the times differ, and the messages do not name two devices
+  (OBX-18) for one specimen number (SPM-2).
+
+A laboratory that means to change the first value has to send a correction (OBX-11 `C`).
 
 The other results of the report stay as they are, with their specimen and their time,
 and the versions before stay readable in the CDR. A message that corrects one result
@@ -907,6 +945,7 @@ it. The old value then still stands in the record, so act on each of these:
 | `correction-other-patient` | The result is in the record of another patient than the message names. Ask the laboratory whose it is. Nothing is changed in either record |
 | `correction-original-gone` | The bridge no longer knows where the result is. Look for it in the record, and correct it by hand |
 | `correction-other-collection` | The message corrects a part of the report and names another specimen, collection time or conclusion than the report. Ask the laboratory for the whole report, or correct the record by hand |
+| `correction-other-measurement` | The message names another specimen than the result, and not its time. Ask the laboratory which result it corrects |
 | `correction-in-part` | A mapping of your own gives the results of a report no node of their own, so one cannot be replaced. Correct the record by hand, or let the sender send the whole report |
 
 A correction of a result that the bridge never stored is stored as a result, with

@@ -10,8 +10,13 @@ use std::error::Error;
 
 use super::{CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte, segments};
 
-/// When every result of a message was measured (OBX-14).
-pub(super) const MEASURED: &str = "20260925130000+0200";
+/// The end of each result of a message, whose own time (OBX-14) is empty.
+pub(super) const END: &str = "|||\r";
+
+/// The end of each result with `fields` after OBX-14.
+pub(super) fn ending(fields: &str) -> String {
+    format!("|||{fields}\r")
+}
 
 /// The potassium of the panel alone.
 pub(super) const POTASSIUM_ALONE: Oru<'static> = Oru {
@@ -74,7 +79,7 @@ impl Laboratory {
 
 /// The edit that names `device` in OBX-18 of a message.
 fn by(device: &str) -> String {
-    format!("{MEASURED}||||{device}")
+    ending(&format!("||||{device}"))
 }
 
 /// The report that holds the potassium `value` with `status` alone, at its
@@ -142,7 +147,7 @@ async fn two_devices_that_agree_are_two_results_and_a_correction_finds_its_own()
     };
     for (oru, device) in [(POTASSIUM_ALONE, "DEV-1"), (AGAIN, "DEV-2")] {
         laboratory
-            .accepted_edited(oru, &[(MEASURED, &by(device))])
+            .accepted_edited(oru, &[(END, &by(device))])
             .await?;
     }
     let both = vec![potassium("1", 5.4, "Final"), potassium("1", 5.4, "Final")];
@@ -156,7 +161,7 @@ async fn two_devices_that_agree_are_two_results_and_a_correction_finds_its_own()
         ..CORRECTED
     };
     laboratory
-        .accepted_edited(correction, &[(MEASURED, &by("DEV-2"))])
+        .accepted_edited(correction, &[(END, &by("DEV-2"))])
         .await?;
     assert_eq!(
         vec![
@@ -174,10 +179,10 @@ async fn a_second_device_with_another_value_is_shown_to_a_person() -> Result<(),
         return Ok(());
     };
     laboratory
-        .accepted_edited(POTASSIUM_ALONE, &[(MEASURED, &by("DEV-1"))])
+        .accepted_edited(POTASSIUM_ALONE, &[(END, &by("DEV-1"))])
         .await?;
     let (code, ack) = laboratory
-        .send_edited(AGAIN, &[(MEASURED, &by("DEV-2")), ("||5.4|", "||9.1|")])
+        .send_edited(AGAIN, &[(END, &by("DEV-2")), ("||5.4|", "||9.1|")])
         .await?;
     assert_eq!("AE", code, "{ack}");
     assert!(
@@ -198,10 +203,10 @@ async fn a_rerun_on_a_second_device_corrects_the_first() -> Result<(), Box<dyn E
         return Ok(());
     };
     laboratory
-        .accepted_edited(POTASSIUM_ALONE, &[(MEASURED, &by("DEV-1"))])
+        .accepted_edited(POTASSIUM_ALONE, &[(END, &by("DEV-1"))])
         .await?;
     laboratory
-        .accepted_edited(CORRECTED, &[(MEASURED, &by("DEV-2"))])
+        .accepted_edited(CORRECTED, &[(END, &by("DEV-2"))])
         .await?;
     assert_eq!(potassium("2", 4.5, "Corrected"), laboratory.report().await?);
     Ok(())
@@ -256,9 +261,9 @@ async fn another_time_of_analysis_is_taken_in_as_a_new_version() -> Result<(), B
     let Some(laboratory) = Laboratory::open().await? else {
         return Ok(());
     };
-    let analysed = |minute: &str| format!("{MEASURED}|||||202609251{minute}00+0200");
+    let analysed = |minute: &str| ending(&format!("|||||202609251{minute}00+0200"));
     laboratory
-        .accepted_edited(PANEL, &[(MEASURED, &analysed("310"))])
+        .accepted_edited(PANEL, &[(END, &analysed("310"))])
         .await?;
     let again = Oru {
         control: "ORU-2",
@@ -266,7 +271,7 @@ async fn another_time_of_analysis_is_taken_in_as_a_new_version() -> Result<(), B
         ..PANEL
     };
     laboratory
-        .accepted_edited(again, &[(MEASURED, &analysed("315"))])
+        .accepted_edited(again, &[(END, &analysed("315"))])
         .await?;
     let results = vec![
         analyte(POTASSIUM, 5.4, "Final"),
@@ -287,9 +292,9 @@ async fn what_the_mapping_stores_nowhere_is_told_to_the_sender() -> Result<(), B
     };
     laboratory.accepted(POTASSIUM_ALONE).await?;
     let before = laboratory.report().await?;
-    let observed = format!("{MEASURED}||OBS-2^Synthetic^Olive");
+    let observed = ending("||OBS-2^Synthetic^Olive");
     let ack = laboratory
-        .accepted_edited(AGAIN, &[(MEASURED, &observed)])
+        .accepted_edited(AGAIN, &[(END, &observed)])
         .await?;
     assert!(
         ack.contains("not stored from this one: OBX 1"),

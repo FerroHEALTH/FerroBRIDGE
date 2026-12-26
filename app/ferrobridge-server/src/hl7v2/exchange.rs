@@ -27,15 +27,14 @@ use crate::config::hl7v2::Sender;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::{Settled, Tally, lost, unsettled};
-use crate::hl7v2::correction;
 use crate::hl7v2::kept::{Attempt, attributed, sender_of, waits};
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
-    Face, Routed, answer, control, edit, failed, groups, intake, message_type_of, number, origin,
-    repeat, route_of, wait,
+    Face, Routed, answer, collection, control, edit, failed, groups, intake, message_type_of,
+    number, origin, repeat, route_of, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -530,8 +529,7 @@ impl Face {
             Ok(attempt) => attempt,
             Err(settled) => return (settled, tally),
         };
-        tally.specimen_unkept = results.unkept();
-        tally.left_out = correction::answer::left_out(results.left_out());
+        tally.settled(&results, &ready.bundle);
         match outcome {
             Ok(ingested) => {
                 tally.stored(&ingested);
@@ -831,6 +829,13 @@ pub(super) fn checked(
     let message = inbound.parsed().message();
     number::identify(&mut bundle, message, mllp.patient_number_system.as_deref())
         .map_err(Settled::PatientNumber)?;
+    let made = message.header().and_then(|header| header.text(7));
+    let made = made.and_then(|made| times::instant(made, &zones));
+    tally.untimed = collection::place(
+        &mut bundle,
+        (message, &zones),
+        made.unwrap_or_else(jiff::Timestamp::now),
+    );
     Ok(Checked {
         message_type,
         bundle,
@@ -873,8 +878,8 @@ pub(super) fn printable(text: &str) -> String {
 
 /// Returns the acknowledgment code and the errors `settled` owes, with the
 /// reasons `tally` holds why the message's visit, a specimen or something it
-/// says of a report is not kept: a warning beside an `AA`, and for a visit the
-/// first error of a message nothing takes.
+/// says of a report is not kept: a warning beside an `AA`, as for a time nobody
+/// states, and for a visit the first error of a message nothing takes.
 pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Error>) {
     let (code, mut errors) = answer::acknowledgment(settled);
     if let Some(why) = tally.visit_unkept {
@@ -890,6 +895,10 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
     }
     if let Some(why) = tally.specimen_unkept.filter(|_| code == Code::Accept) {
         errors.push(answer::left_aside(Location::segment("SPM", 1), why));
+    }
+    if tally.untimed && code == Code::Accept {
+        let at = Location::segment("OBR", 1).with_field(7);
+        errors.push(answer::left_aside(at, answer::UNTIMED));
     }
     let left_out = tally.left_out.as_deref();
     if let Some(why) = left_out.filter(|_| code == Code::Accept) {

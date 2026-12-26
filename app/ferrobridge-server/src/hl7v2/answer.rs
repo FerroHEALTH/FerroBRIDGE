@@ -19,10 +19,12 @@ use std::collections::BTreeMap;
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::map::{MapError, Outcome};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
+use fhir_types::codec::Value;
 use http::StatusCode;
 
 use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
+use crate::hl7v2::collection;
 use crate::hl7v2::correction;
 use crate::hl7v2::intake::PID_30;
 use crate::hl7v2::number::{self, Why};
@@ -207,6 +209,9 @@ impl Unsettled {
     }
 }
 
+/// What the sender is told of results whose time nobody states.
+pub(super) const UNTIMED: &str = "no time says when these results were measured (OBX-14, OBR-7, SPM-17): they are stored as measured at a time that is not stated";
+
 /// What one settled message produced, for the log.
 #[derive(Debug, Default)]
 pub struct Tally {
@@ -220,12 +225,22 @@ pub struct Tally {
     pub visit_unkept: Option<&'static str>,
     /// Why something the message says of a specimen is not kept, when it is not.
     pub specimen_unkept: Option<&'static str>,
+    /// Whether a report has results whose time nobody states.
+    pub untimed: bool,
     /// What the message says of a report that stands and the record does not
     /// take in, as its sender is told it.
     pub left_out: Option<String>,
 }
 
 impl Tally {
+    /// Notes what the message, which wrote `bundle`, says that is not kept as it
+    /// says it, now that its `results` are settled.
+    pub(super) fn settled(&mut self, results: &correction::stored::Settling<'_>, bundle: &Value) {
+        self.specimen_unkept = results.unkept();
+        self.left_out = correction::answer::left_out(results.left_out());
+        self.untimed = collection::is_untimed(&results.stated(bundle));
+    }
+
     /// Counts what `ingested` stored. A visit a mapping of the site's own took is
     /// kept as well.
     pub(super) fn stored(&mut self, ingested: &Ingested) {

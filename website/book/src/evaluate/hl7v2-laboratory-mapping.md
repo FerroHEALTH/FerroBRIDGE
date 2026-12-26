@@ -28,7 +28,7 @@ Knowledge Manager.
 |---|---|
 | The test (OBR-4) | Test name |
 | The order numbers (OBR-2, OBR-3) | Requester and Receiver order identifier |
-| When the specimen was taken (OBR-7) | The time of the event |
+| When the specimen was taken ([OBX-14, OBR-7 or SPM-17](../operate/hl7v2-face.md#times-without-a-time-zone)) | The time of the event. A period (OBR-7 to OBR-8) is an interval event with its start and its end. An event without a stated time is named `Time of measurement not stated` |
 | When the report was issued (OBR-22) | Overall test status timestamp |
 | The status of the report (OBR-25) | Overall test status |
 | The specimen (SPM) | Specimen detail |
@@ -64,11 +64,13 @@ promise.
 
 ## Finding a result
 
-This AQL query lists the results of one record: the time, the code and its system, the
-value and the unit, the two ends of its normal range and its normal status.
+This AQL query lists the results of one record: the time and the name
+of its event, which says when the time is not stated, the code and its system, the value
+and the unit, the two ends of its normal range and its normal status.
 
 ```sql
 SELECT o/data[at0001]/events[at0002]/time/value AS time,
+  o/data[at0001]/events[at0002]/name/value AS event,
   a/items[at0024]/value/defining_code/code_string AS code,
   a/items[at0024]/value/defining_code/terminology_id/value AS system,
   a/items[at0001]/value/magnitude AS value,

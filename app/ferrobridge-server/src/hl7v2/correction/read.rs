@@ -6,7 +6,8 @@
 //!
 //! The OBX segments after an OBR are its results (HL7 v2.5.1 §7.3.1), and the
 //! ones with one observation identifier and sub-ID are one result, which "is
-//! replaced or deleted as a unit" (§7.4.2.11).
+//! replaced or deleted as a unit" (§7.4.2.11). The same test measured at another
+//! time (OBX-14) is another result.
 
 use std::collections::BTreeSet;
 
@@ -15,9 +16,10 @@ use ferrobridge_hl7v2::parse::{Field, Message, Segment};
 use jiff::Timestamp;
 
 use super::plan::{Said, Status};
+use crate::hl7v2::measured::{Stated, stated};
 use crate::hl7v2::times;
 use crate::identity::placed::{Digest, Issuer};
-use crate::identity::result::Mark;
+use crate::identity::result::{Mark, Measured};
 use crate::identity::store::Store;
 
 /// What the digest of an ordered test is taken for.
@@ -29,26 +31,26 @@ const WHAT: &str = "placed.result.what";
 /// What the digest of a value is taken for.
 const VALUE: &str = "placed.result.value";
 
-/// What the digest of a field that tells one result from another is taken for.
-const MARK: &str = "placed.result.mark";
+/// What the digest of the device that measured a result is taken for.
+const DEVICE: &str = "placed.result.device";
 
 /// What the digest of all a message says of a result is taken for.
 const CONTENT: &str = "placed.result.content";
 
-/// The fields of an OBX that are its value: the type (OBX-2), the value
-/// (OBX-5), the unit (OBX-6) and the time (OBX-14).
-const OF_THE_VALUE: [usize; 4] = [2, 5, 6, 14];
+/// What the digest of a time is taken for.
+const TIME: &str = "placed.result.time";
 
-/// The fields of an OBX that are its value without its time.
-const OF_THE_MEASURE: [usize; 3] = [2, 5, 6];
+/// The fields of an OBX that are its value: the type (OBX-2), the value
+/// (OBX-5) and the unit (OBX-6).
+const OF_THE_VALUE: [usize; 3] = [2, 5, 6];
+
+/// The fields of an OBX that say nothing of the result: the counter (OBX-1),
+/// and the status (OBX-11) and the time (OBX-14), which are read on their own.
+const BESIDE: [usize; 3] = [1, 11, 14];
 
 /// The fields of an OBX a reader judges the value by: the reference range
 /// (OBX-7), the flags (OBX-8) and the method (OBX-17).
 const READ: [usize; 3] = [7, 8, 17];
-
-/// The fields of an OBX that say nothing of the result: the counter (OBX-1)
-/// and the status (OBX-11), which is read on its own.
-const BESIDE: [usize; 2] = [1, 11];
 
 /// One result of an order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +58,8 @@ pub struct Unit {
     /// The place of each of its OBX segments among those of the message, from
     /// one.
     pub segments: Vec<usize>,
+    /// When it was measured, `None` when nobody states it.
+    pub measured: Option<Measured>,
     /// The code of the test (OBX-3.1), or its name without one.
     pub code: String,
     /// What it says.
@@ -93,6 +97,7 @@ pub fn orders<'a>(
     let segments = message.segments();
     let mut orders: Vec<Order<'a>> = Vec::new();
     let mut control: Option<&'a Segment> = None;
+    let measured = stated(message, zones);
     let (mut requests, mut results) = (0_usize, 0_usize);
     let mut open = false;
     for (index, segment) in segments.iter().enumerate() {
@@ -122,7 +127,11 @@ pub fn orders<'a>(
                     .iter()
                     .skip(index.saturating_add(1))
                     .take_while(|next| next.id() == "NTE");
-                add(order, store, (segment, comments), (results, at));
+                let time = results
+                    .checked_sub(1)
+                    .and_then(|place| measured.get(place)?.as_ref())
+                    .map(|time| measured_at(store, time));
+                add(order, store, (segment, comments), (results, time, at));
             }
             _ => {}
         }
@@ -132,12 +141,12 @@ pub fn orders<'a>(
 }
 
 /// Adds the result `segment` with its `comments` to `order`: a unit of its own,
-/// or a further part of the unit of the same test and sub-ID.
+/// or a further part of the unit of the same test, sub-ID and time.
 fn add<'a>(
     order: &mut Order<'_>,
     store: &dyn Store,
     (segment, comments): (&'a Segment, impl Iterator<Item = &'a Segment>),
-    (sequence, at): (usize, Option<Timestamp>),
+    (sequence, measured, at): (usize, Option<Measured>, Option<Timestamp>),
 ) {
     let what = digest(
         store,
@@ -166,21 +175,16 @@ fn add<'a>(
     };
     let content = |part| taken(part, &|position| !BESIDE.contains(&position));
     let read = |part| taken(part, &|position| READ.contains(&position));
-    let told = |field: usize| {
-        let text = written(segment, field);
-        (!text.is_empty()).then(|| digest(store, MARK, [field.to_string().as_str(), text]))
+    let device = || {
+        let text = written(segment, 18);
+        (!text.is_empty()).then(|| digest(store, DEVICE, [text]))
     };
-    let measure = valued.then(|| {
-        digest(
-            store,
-            VALUE,
-            OF_THE_MEASURE.map(|field| written(segment, field)),
-        )
-    });
     let status = Status::of(segment.text(11));
-    let Some(unit) = order.units.iter_mut().find(|unit| unit.said.what == what) else {
+    let same = |unit: &&mut Unit| unit.said.what == what && unit.measured == measured;
+    let Some(unit) = order.units.iter_mut().find(same) else {
         order.units.push(Unit {
             segments: vec![sequence],
+            measured,
             code: code(segment).to_owned(),
             said: Said {
                 status,
@@ -188,9 +192,7 @@ fn add<'a>(
                 value,
                 content: content(0),
                 mark: Mark {
-                    measure,
-                    time: told(14),
-                    device: told(18),
+                    device: device(),
                     read: read(0),
                 },
                 at,
@@ -203,9 +205,7 @@ fn add<'a>(
     unit.said.content.extend(content(part));
     let mark = &mut unit.said.mark;
     mark.read.extend(read(part));
-    mark.time = mark.time.take().or_else(|| told(14));
-    mark.device = mark.device.take().or_else(|| told(18));
-    mark.measure = both(store, mark.measure.take(), measure);
+    mark.device = mark.device.take().or_else(device);
     unit.said.value = both(store, unit.said.value.take(), value);
     // One part that corrects makes the unit a correction, and one that is open keeps it open.
     unit.said.status = match (unit.said.status, status) {
@@ -214,6 +214,20 @@ fn add<'a>(
         (Status::Absent, Status::Absent) => Status::Absent,
         (Status::Final | Status::Absent, Status::Final | Status::Absent) => Status::Final,
     };
+}
+
+/// Returns the digests of `time`.
+fn measured_at(store: &dyn Store, time: &Stated) -> Measured {
+    let digests = |levels: &[String]| {
+        levels
+            .iter()
+            .map(|level| digest(store, TIME, [level]))
+            .collect()
+    };
+    Measured {
+        from: digests(&time.from),
+        to: digests(&time.to),
+    }
 }
 
 /// Returns the digest of a value in two parts, or of the one part there is.
@@ -247,7 +261,7 @@ fn identifier(segment: &Segment, field: usize) -> String {
 pub(super) const STATUS_ALONE: &str = "U";
 
 /// Returns the code of the test of each OBX of `message`, in message order.
-pub(super) fn codes(message: &Message) -> Vec<&str> {
+pub(in crate::hl7v2) fn codes(message: &Message) -> Vec<&str> {
     message
         .segments()
         .iter()

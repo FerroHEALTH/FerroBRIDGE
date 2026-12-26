@@ -61,6 +61,10 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
             "correction-other-collection",
             "this change was not made; the old value still stands: the message names another specimen, collection time or conclusion than the report that holds the result, and holds only a part of that report: ask the laboratory for the whole report, or correct the record by hand",
         ),
+        Why::OtherMeasurement => (
+            "correction-other-measurement",
+            "this correction was not made; the old value still stands: the message names another specimen (SPM-2) than the result the record holds, and does not name the time of that result (OBX-14, OBR-7), so it may be about another measurement: ask the laboratory which result it corrects",
+        ),
         Why::InPart => (
             "correction-in-part",
             "this correction was not made; the old value still stands: the mapping of this source gives the results of a report no place of their own, so one of them cannot be replaced: correct the record by hand",

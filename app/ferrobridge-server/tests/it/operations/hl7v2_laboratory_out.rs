@@ -25,6 +25,14 @@ fn read_back(results: &[Value]) -> Result<Vec<Value>, Box<dyn Error>> {
 
 /// The Observations a FHIR read of the report `composition` gives.
 pub(crate) fn observations_of(composition: &Value) -> Result<Vec<Value>, Box<dyn Error>> {
+    Ok(answered(composition)?
+        .into_iter()
+        .filter(|resource| resource["resourceType"] == "Observation")
+        .collect())
+}
+
+/// The resources `composition` is read back as.
+pub(super) fn answered(composition: &Value) -> Result<Vec<Value>, Box<dyn Error>> {
     let answer = to_fhir_in(
         (PROJECT, TEMPLATES, "ferrobridge_laboratory_report.opt"),
         "ferrobridge_hl7v2_laboratory.context",
@@ -39,7 +47,6 @@ pub(crate) fn observations_of(composition: &Value) -> Result<Vec<Value>, Box<dyn
         .ok_or("the answer has entries")?
         .iter()
         .map(|entry| entry["resource"].clone())
-        .filter(|resource| resource["resourceType"] == "Observation")
         .collect())
 }
 

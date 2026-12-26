@@ -28,7 +28,6 @@ use serde_json::value::RawValue;
 
 use crate::facade::ingest::{Cause, Refused, SkipReason, Skipped, trial};
 use crate::hl7v2::answer::{self, Settled, Tally};
-use crate::hl7v2::correction;
 use crate::hl7v2::dry_run::{DryRunError, refused};
 use crate::hl7v2::exchange::{
     Run, alone, answered, charset_of, references_of, registered, routed_by,
@@ -78,6 +77,13 @@ impl Face {
                             step: Step::Resource,
                             at: String::from("PV1[1]-19"),
                             what: why.to_owned(),
+                        });
+                    }
+                    if tally.untimed {
+                        tried.losses.push(Loss {
+                            step: Step::Resource,
+                            at: String::from("OBR[1]-7"),
+                            what: answer::UNTIMED.to_owned(),
                         });
                     }
                     if let Some(why) = tally.specimen_unkept {
@@ -164,6 +170,8 @@ impl Face {
             stored::Change::Withdrawn => Visit::Withdrawn,
             stored::Change::Unchanged => Visit::Unchanged,
         });
+        // The maps write the time of an analysis where a result states none.
+        tried.results = results::rows(&ready.bundle);
         tried.patient_event = ready.stores_patient();
         tried.bundle =
             Some(serde_json::value::to_raw_value(&ready.bundle).map_err(DryRunError::Bundle)?);
@@ -183,8 +191,7 @@ impl Face {
             Ok(results) => results,
             Err(settled) => return Ok(Some(settled)),
         };
-        tally.specimen_unkept = results.unkept();
-        tally.left_out = correction::answer::left_out(results.left_out());
+        tally.settled(&results, &ready.bundle);
         let stated = results.stated(&ready.bundle);
         let restated = references_of(&stated);
         let ingest = results.apply_to(made()).with_references(&restated);

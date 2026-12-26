@@ -160,6 +160,23 @@ fn after(time: &str, made: &str, zones: &Zones<'_>) -> bool {
     }
 }
 
+/// Returns the moment the time stamp `text` names at each precision it has, the
+/// coarsest first: the year, the month, the day, the hour, the minute and the
+/// second. None is made up for a part it leaves out.
+pub(super) fn levels(text: &str, zones: &Zones<'_>) -> Vec<String> {
+    let digits = digits(text);
+    let days = [4, 6, 8]
+        .into_iter()
+        .filter(|end| digits >= *end)
+        .filter_map(|end| text.get(..end).map(str::to_owned));
+    let at = instant(text, zones).map(Timestamp::as_second);
+    let clock = [(10, 3600), (12, 60), (14, 1)]
+        .into_iter()
+        .filter(|(end, _)| digits >= *end)
+        .filter_map(|(_, unit)| Some(format!("{unit}:{}", at?.div_euclid(unit))));
+    days.chain(clock).collect()
+}
+
 /// Returns how many digits the time stamp `text` opens with, its precision.
 fn digits(text: &str) -> usize {
     text.bytes().take_while(u8::is_ascii_digit).count()
