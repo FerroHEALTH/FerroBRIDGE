@@ -274,7 +274,7 @@ fn an_entry_that_says_there_is_none_is_left_out_and_named_and_the_rest_is_kept()
         .ok_or("the sections")?;
     let named = sections
         .iter_mut()
-        .filter_map(|section| section["entry"].as_array_mut())
+        .filter_map(|section| section.get_mut("entry")?.as_array_mut())
         .find(|named| !named.is_empty())
         .ok_or("the section with the diagnosis")?;
     // The statement stands first, so the diagnosis after it keeps its place.
