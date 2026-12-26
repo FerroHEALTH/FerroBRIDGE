@@ -76,6 +76,9 @@ sequenceDiagram
   admits) is retried `[change_feed] max_attempts` passes and then parked in
   the dead-letter store, where the operator API and the console can inspect
   it and retry or discard it.
+- **Nothing missed goes unsaid:** when the reference CDR [removed events the
+  lane had not read](change-feed.md#when-events-were-removed-unread), the lane
+  delivers what was committed since and retracts what was deleted.
 - **No resource without a subject:** a composition of an EHR the identity map
   binds to no patient, or a resource of a type that names its subject and
   carries none, is refused and parked; nothing of the event reaches the

@@ -18,9 +18,11 @@ use ferrobridge_server::change_feed::Stream;
 use ferrobridge_server::change_feed::aql::AqlFeed;
 use ferrobridge_server::change_feed::aql::Start;
 use ferrobridge_server::change_feed::ferroehr::FerroEhrFeed;
+use ferrobridge_server::change_feed::follow::Consumer as _;
 use ferrobridge_server::change_feed::follow::Cursor;
 use ferrobridge_server::change_feed::follow::PassError;
 use ferrobridge_server::change_feed::follow::pass;
+use ferrobridge_server::change_feed::missed::Missed;
 use ferrobridge_server::change_feed::watermark::Watermarks;
 use ferrobridge_server::events::Publisher;
 use ferrobridge_server::traffic::Traffic;
@@ -348,5 +350,92 @@ async fn the_aql_source_publishes_under_the_same_grammar() -> Result<(), Box<dyn
     assert_eq!(json!(0), body["version_index"]);
     let watermark = store.get(&reader()).await?.ok_or("the watermark moved")?;
     assert_eq!("2026-11-02T10:00:00Z", watermark.text());
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_older_version_that_arrives_last_is_told_with_its_own_number()
+-> Result<(), Box<dyn Error>> {
+    // No specification governs the feed: our own design. The CDR serves a version it had
+    // withheld after a later one, so the message has to say which version it is.
+    let server = MockServer::start().await;
+    let newer = envelope(7);
+    let mut older = envelope(8);
+    older["versions"][0]["sys_version"] = json!(2);
+    outbox(&server, &[newer, older]).await;
+    Mock::given(method("POST"))
+        .and(path(ACK))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    let broker = Arc::new(Recording::default());
+    pass(
+        &ferroehr(&server)?,
+        &reader(),
+        &publisher(&broker),
+        limit(),
+        &mut Cursor::default(),
+        &idle_term(),
+    )
+    .await?;
+    let versions: Vec<Option<u64>> = broker
+        .confirmed()
+        .iter()
+        .filter(|(key, _)| key.starts_with("COMPOSITION."))
+        .map(|(_, body)| body["versions"][0]["sys_version"].as_u64())
+        .collect();
+    assert_eq!(vec![Some(3), Some(2)], versions);
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn missed_events_are_told_under_every_kind_the_outbox_serves() -> Result<(), Box<dyn Error>> {
+    let broker = Arc::new(Recording::default());
+    let lane = publisher(&broker);
+    lane.missed(&Missed {
+        domain: Domain::Clinical,
+        pruned_through: Seq::new(40),
+        since: Some(String::from("2026-11-01T10:00:00Z")),
+    })
+    .await?;
+    lane.missed(&Missed {
+        domain: Domain::Party,
+        pruned_through: Seq::new(9),
+        since: None,
+    })
+    .await?;
+    let told = broker.confirmed();
+    let keys: Vec<&str> = told.iter().map(|(key, _)| key.as_str()).collect();
+    assert_eq!(
+        vec![
+            "COMPOSITION.missed.-",
+            "EHR.missed.-",
+            "EHR_ACCESS.missed.-",
+            "EHR_STATUS.missed.-",
+            "FOLDER.missed.-",
+            "AGENT.missed.-",
+            "GROUP.missed.-",
+            "ORGANISATION.missed.-",
+            "PARTY_RELATIONSHIP.missed.-",
+            "PERSON.missed.-",
+            "ROLE.missed.-",
+        ],
+        keys
+    );
+    let (_, first) = told.first().ok_or("a message")?;
+    assert_eq!(
+        &json!({
+            "event": "missed",
+            "domain": "clinical",
+            "kind": "COMPOSITION",
+            "since": "2026-11-01T10:00:00Z",
+            "pruned_through": 40
+        }),
+        first
+    );
     Ok(())
 }

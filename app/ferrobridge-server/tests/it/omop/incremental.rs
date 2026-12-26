@@ -30,7 +30,7 @@ use openehr_mapping_core::template::TemplateSource;
 
 use super::support::{
     LABORATORIES, build_cdm, canonical, configuration, copy_mappings, create, create_ehr, etl_run,
-    rows, upload_template,
+    rows, update, upload_template,
 };
 
 /// Returns the event of the commit of `version` in `ehr`, at `seq`, with
@@ -263,6 +263,62 @@ async fn a_one_composition_pass_derives_again_only_for_its_person() -> Result<()
         quiet,
         crate::etl::dump(&postgres).await?,
         "a pass that touches no person derives nothing"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_older_version_that_arrives_last_leaves_the_newer_one_in_the_cdm()
+-> Result<(), Box<dyn Error>> {
+    // No specification governs the feed: our own design. The load reads the latest version
+    // whatever the event names, so the order the events arrive in changes nothing.
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let cdr = containers::cdr().await?;
+    let postgres = containers::postgres().await?;
+    build_cdm(&postgres).await?;
+    upload_template(&cdr).await?;
+    let client = CdrClient::new(&CdrConfig::new(format!("{}/", cdr.base_url()).parse()?))?;
+    let ehr = create_ehr(&client).await?;
+    let index = WebTemplateIndex::build(&TemplateSource::opt14(LABORATORY_REPORT_OPT)?)?;
+    let [mut laboratory, _, _] = LABORATORIES;
+    let older = create(&client, &ehr, &canonical(&index, &laboratory)?).await?;
+    if let Some(analyte) = laboratory.analytes.first_mut() {
+        analyte.magnitude = 5.4;
+    }
+    let newer = update(&client, &ehr, &older, &canonical(&index, &laboratory)?).await?;
+    let scratch = tempfile::tempdir()?;
+    let mappings = tempfile::tempdir()?;
+    copy_mappings(mappings.path())?;
+    let config = configuration(scratch.path(), &cdr, &postgres, mappings.path())?;
+    let settings = ferrobridge_server::config::Config::from_loaded(
+        ferrobridge_server::config::Config::load(Some(&config), &[])?,
+    )
+    .resolve(Process::Server)?;
+    let load = Incremental::start(&settings, None, client.clone()).await?;
+    load.process(&event(7, &ehr, &newer, "251")?).await?;
+    load.settle().await?;
+    let stands = crate::etl::dump(&postgres).await?;
+    load.process(&event(8, &ehr, &older, "249")?).await?;
+    load.settle().await?;
+    assert_eq!(stands, crate::etl::dump(&postgres).await?);
+    let values = rows(
+        &postgres,
+        "SELECT count(*) FROM cdm.measurement WHERE value_as_number = 5.4",
+    )
+    .await?;
+    assert_eq!(vec![vec![String::from("1")]], values);
+
+    let held = load.held(None).await?;
+    let held: Vec<(&EhrId, String)> = held
+        .compositions
+        .iter()
+        .map(|one| (&one.ehr_id, one.composition.to_string()))
+        .collect();
+    assert_eq!(
+        vec![(&ehr, older.versioned_object_id().value().to_owned())],
+        held
     );
     Ok(())
 }

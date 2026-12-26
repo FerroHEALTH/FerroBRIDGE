@@ -16,8 +16,16 @@ use std::sync::Arc;
 
 use crate::change_feed::Event;
 use crate::change_feed::Ledger;
-use crate::change_feed::follow::{Consumer, ConsumerError};
+use crate::change_feed::follow::{Consumer, ConsumerError, HELD_PAGE, HeldPage};
+use crate::change_feed::missed::Missed;
 use crate::identity::store::{NumbersOf, Store};
+
+/// What a page of held compositions is asked for with once every number was
+/// paged: the wrapped consumer's own page follows it.
+const INNER: &str = "held:";
+
+/// What a page of the compositions with a number is asked for with.
+const NUMBERS: &str = "numbers:";
 
 /// The RM type name of a composition in an erasure.
 const COMPOSITION: &str = "COMPOSITION";
@@ -84,6 +92,41 @@ impl Consumer for Forgetting {
 
     async fn settle(&self) -> Result<(), ConsumerError> {
         self.inner.settle().await
+    }
+
+    async fn held(&self, after: Option<&str>) -> Result<HeldPage, ConsumerError> {
+        if let Some(inner) = after.and_then(|after| after.strip_prefix(INNER)) {
+            let page = self
+                .inner
+                .held(Some(inner).filter(|after| !after.is_empty()))
+                .await?;
+            return Ok(HeldPage {
+                next: page.next.map(|next| format!("{INNER}{next}")),
+                ..page
+            });
+        }
+        let rows = self
+            .map
+            .numbered(
+                after.and_then(|after| after.strip_prefix(NUMBERS)),
+                HELD_PAGE,
+            )
+            .await
+            .map_err(ConsumerError::transient)?;
+        // NOTE: no specification governs this: our own design; a deleted composition can be
+        // read again in an earlier version, so its number goes with an erasure alone.
+        let page = HeldPage::of(&rows, true)?;
+        Ok(HeldPage {
+            next: Some(
+                page.next
+                    .map_or_else(|| String::from(INNER), |next| format!("{NUMBERS}{next}")),
+            ),
+            ..page
+        })
+    }
+
+    async fn missed(&self, missed: &Missed) -> Result<(), ConsumerError> {
+        self.inner.missed(missed).await
     }
 }
 
@@ -190,6 +233,20 @@ mod tests {
             .await
             .expect("taken");
         assert_eq!([0, 1], held(&map).await);
+    }
+
+    #[tokio::test]
+    async fn every_composition_with_a_number_is_held_until_an_erasure() {
+        let consumer = Forgetting::new(Arc::new(Taking), map().await);
+        let first = consumer.held(None).await.expect("a page");
+        let held: Vec<(String, bool)> = first
+            .compositions
+            .iter()
+            .map(|one| (one.composition.to_string(), one.outlives_deletion))
+            .collect();
+        assert_eq!(CONTAINERS.map(|one| (one.to_owned(), true)).to_vec(), held);
+        let inner = consumer.held(first.next.as_deref()).await.expect("a page");
+        assert_eq!((0, None), (inner.compositions.len(), inner.next));
     }
 
     #[tokio::test]

@@ -503,7 +503,9 @@ refuses is a poisoned event, parked in the [dead-letter
 store](change-feed.md#poisoned-events-and-the-dead-letter-store) after
 `[change_feed] max_attempts` passes; a CDR or CDM database that does not
 answer is transient, and the load reconnects to the database on its next
-event.
+event. When the reference CDR [removed events the load had not
+read](change-feed.md#when-events-were-removed-unread), the load commits what
+was committed since and checks every composition the CDM holds for a deletion.
 
 The load ignores `[etl] aql`: it commits every composition the feed names.
 A batch run after an incremental run over the same compositions writes the
