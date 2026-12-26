@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 use super::eps_mapped::{call, composition, run, section, section_entries, summary};
 use super::eps_sections::{APPENDECTOMY, PROCEDURES, PROCEDURES_CODE, procedure};
-use super::problem_status::{SIDES, wrist};
+use super::problem_status::{SIDES, unvalued, wrist};
 use super::procedure_steps::{STEPS, at_step, item, without_step};
 use super::support::vendored;
 
@@ -147,11 +147,34 @@ fn an_operation_keeps_the_side_of_its_body_site() -> Result<(), Box<dyn Error>> 
             return Err(format!("{} procedures", listed.len()).into());
         };
         assert_eq!(
-            json!([{ "text": "Arm" }, { "text": format!("Wrist, {}", side.1) }]),
+            json!([{ "text": format!("Wrist, {}", side.1) }, { "text": "Arm" }]),
             procedure["bodySite"],
             "{procedure}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_site_that_is_not_known_leaves_no_gap_before_the_one_that_is() -> Result<(), Box<dyn Error>> {
+    let mut unknown = wrist(SIDES[0]);
+    for part in unknown["items"].as_array_mut().ok_or("the parts")? {
+        unvalued(part)?;
+    }
+    let entry = at_step(
+        &procedure(APPENDECTOMY),
+        ("at0043", "532", "Procedure completed"),
+        &[item("at0063", "Body site", "DV_TEXT", "Arm"), unknown],
+    )?;
+    let listed = listed(&[entry])?;
+    let [procedure] = listed.as_slice() else {
+        return Err(format!("{} procedures", listed.len()).into());
+    };
+    assert_eq!(
+        json!([{ "text": "Arm" }]),
+        procedure["bodySite"],
+        "{procedure}"
+    );
     Ok(())
 }
 

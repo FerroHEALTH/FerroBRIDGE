@@ -59,6 +59,9 @@ use crate::model::semantic::MappingCodeRegistry;
 /// The direction into openEHR of a function that writes the subject of the EHR.
 type ToSubject = fn(&Value) -> Result<Vec<SubjectIdentifier>, MappingCodeError>;
 
+/// One element told of the one held and of several values.
+type Join = fn(Option<&Value>, &[Value]) -> Result<Value, MappingCodeError>;
+
 /// One registered function: its name, its ports and its two directions.
 #[derive(Debug, Clone, Copy)]
 struct Function {
@@ -75,6 +78,9 @@ struct Function {
     /// The direction into openEHR of a function that writes the subject
     /// reference of the EHR, `None` for one that writes template nodes.
     subject: Option<ToSubject>,
+    /// How several values, and what the element held before them, are told in
+    /// one element, `None` for a function whose last value stands alone.
+    join: Option<Join>,
 }
 
 /// Every function the library registers, by name.
@@ -86,6 +92,7 @@ const FUNCTIONS: &[Function] = &[
         to_fhir: dosage::administration_duration_to_fhir,
         to_openehr: dosage::administration_duration_to_openehr,
         subject: None,
+        join: None,
     },
     Function {
         code: timing::NON_DAILY,
@@ -94,6 +101,7 @@ const FUNCTIONS: &[Function] = &[
         to_fhir: timing::non_daily_to_fhir,
         to_openehr: timing::non_daily_to_openehr,
         subject: None,
+        join: None,
     },
     Function {
         code: daily::DAILY,
@@ -102,6 +110,7 @@ const FUNCTIONS: &[Function] = &[
         to_fhir: daily::to_fhir,
         to_openehr: daily::to_openehr,
         subject: None,
+        join: None,
     },
     Function {
         code: location::BODY_SITE,
@@ -110,6 +119,16 @@ const FUNCTIONS: &[Function] = &[
         to_fhir: location::to_fhir,
         to_openehr: location::to_openehr,
         subject: None,
+        join: Some(location::join),
+    },
+    Function {
+        code: location::ONE_STRUCTURE,
+        ports: &[],
+        repeating: &[],
+        to_fhir: |_ports| Ok(None),
+        to_openehr: location::one_structure,
+        subject: None,
+        join: None,
     },
     Function {
         code: range::DOSE_RANGE,
@@ -118,6 +137,7 @@ const FUNCTIONS: &[Function] = &[
         to_fhir: range::dose_range_to_fhir,
         to_openehr: range::dose_range_to_openehr,
         subject: None,
+        join: None,
     },
     Function {
         code: range::RANGE_TEXT,
@@ -126,6 +146,7 @@ const FUNCTIONS: &[Function] = &[
         to_fhir: range::range_text_to_fhir,
         to_openehr: range::range_text_to_openehr,
         subject: None,
+        join: None,
     },
     Function {
         code: ratio::DOSAGE_RATE,
@@ -134,6 +155,7 @@ const FUNCTIONS: &[Function] = &[
         to_fhir: |ports| ratio::to_fhir(ratio::DOSAGE_RATE, ports),
         to_openehr: |element| ratio::to_openehr(ratio::DOSAGE_RATE, element),
         subject: None,
+        join: None,
     },
     Function {
         code: ratio::ACTION_RATE,
@@ -142,6 +164,7 @@ const FUNCTIONS: &[Function] = &[
         to_fhir: |ports| ratio::to_fhir(ratio::ACTION_RATE, ports),
         to_openehr: |element| ratio::to_openehr(ratio::ACTION_RATE, element),
         subject: None,
+        join: None,
     },
     Function {
         code: ehr_status::EXTERNAL_REF,
@@ -150,6 +173,7 @@ const FUNCTIONS: &[Function] = &[
         to_fhir: ehr_status::to_fhir,
         to_openehr: ehr_status::to_openehr,
         subject: Some(ehr_status::to_subject),
+        join: None,
     },
 ];
 
@@ -207,6 +231,24 @@ impl MappingFunctions for Library {
 
     fn writes_subject(&self, code: &str) -> bool {
         function(code).is_ok_and(|function| function.subject.is_some())
+    }
+
+    fn joins(&self, code: &str) -> bool {
+        function(code).is_ok_and(|function| function.join.is_some())
+    }
+
+    fn join(
+        &self,
+        code: &str,
+        held: Option<&Value>,
+        told: &[Value],
+    ) -> Result<Value, MappingCodeError> {
+        let join = function(code)?
+            .join
+            .ok_or_else(|| MappingCodeError::Unknown {
+                code: String::from(code),
+            })?;
+        join(held, told)
     }
 
     fn to_subject(

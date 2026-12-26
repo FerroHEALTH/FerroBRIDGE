@@ -441,8 +441,15 @@ pub(crate) fn unnamed(mut problem: Value) -> Result<Value, &'static str> {
                 .iter_mut()
                 .find(|item| item["archetype_node_id"] == "at0002")
         })
-        .and_then(Value::as_object_mut)
         .ok_or("the name")?;
+    unvalued(name)?;
+    Ok(problem)
+}
+
+/// Takes the value of `element` away, and says that it is not known (RM
+/// `ELEMENT.null_flavour`).
+pub(crate) fn unvalued(element: &mut Value) -> Result<(), &'static str> {
+    let name = element.as_object_mut().ok_or("the element")?;
     name.remove("value");
     name.insert(
         String::from("null_flavour"),
@@ -455,7 +462,7 @@ pub(crate) fn unnamed(mut problem: Value) -> Result<Value, &'static str> {
             }
         }),
     );
-    Ok(problem)
+    Ok(())
 }
 
 /// The two projects that map a problem to a resource of its own and to a

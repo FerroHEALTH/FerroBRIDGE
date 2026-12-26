@@ -22,6 +22,13 @@ spec:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/BodyStructure
 
 mappings:
+  # A second included structure has no place in the record, whose template holds one such cluster for a
+  # problem, so a BodyStructure with several is refused (our own design).
+  - name: "oneIncludedStructure"
+    with:
+      fhir: "$resource"
+    mappingCode: "oneIncludedStructure"
+
   - name: "includedStructure"
     with:
       fhir: "$resource.extension"
