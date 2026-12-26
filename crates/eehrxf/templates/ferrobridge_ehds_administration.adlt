@@ -3,7 +3,8 @@
 -- FerroBRIDGE's EHDS medication administration template over published CKM
 -- archetypes (crates/eehrxf/templates/ckm/medication): an encounter COMPOSITION holding the
 -- ACTION.medication.v1 of a medication administration, its amount slot
--- filled with CLUSTER.dosage.v2 by a template overlay. The administration has
+-- filled with CLUSTER.dosage.v2 by a template overlay, and the category of the
+-- care it was given in (crates/eehrxf/templates/ckm/ehds). The administration has
 -- a template of its own because the EHDS record template holds the same
 -- archetype for an immunisation, and a template overlay leaves no trace in
 -- the data that would tell the two apart. No specification governs this
@@ -11,7 +12,7 @@
 -- identifiers are at-coded, the ADL 1.4 codes of the CKM sources.
 
 template (adl_version=2.4.0; rm_release=1.1.0)
-    openEHR-EHR-COMPOSITION.ferrobridge_ehds_administration.v1.0.0
+    openEHR-EHR-COMPOSITION.ferrobridge_ehds_administration.v1.1.0
 
 specialize
     openEHR-EHR-COMPOSITION.encounter.v1
@@ -35,6 +36,7 @@ definition
     COMPOSITION[at0000.1] matches {
         content matches {
             use_archetype ACTION[at0000.2, openEHR-EHR-ACTION.medication-ferrobridge_administration.v1] occurrences matches {0..*}
+            use_archetype EVALUATION[at0000.3, openEHR-EHR-EVALUATION.reason_for_encounter.v1] occurrences matches {0..1}
         }
     }
 
@@ -48,6 +50,10 @@ terminology
             ["at0000.2"] = <
                 text = <"Medication administration">
                 description = <"The administration of a medicine a MedicationAdministration carries, with its dosage.">
+            >
+            ["at0000.3"] = <
+                text = <"Category of the care">
+                description = <"The category a MedicationAdministration carries, as its contact type.">
             >
         >
     >
