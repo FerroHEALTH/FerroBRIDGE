@@ -343,6 +343,7 @@ mod requester;
 mod several;
 mod shared;
 mod sides;
+mod structures;
 mod two_entries;
 mod versions;
 mod written;

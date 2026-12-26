@@ -20,10 +20,12 @@ use std::error::Error;
 
 use eehrxf::receive::conform::check_resource;
 use fhir_types::codec::Json;
+use fhirconnect::engine::outcome::Loss;
 use serde_json::{Value, json};
 
-use super::eps_mapped::{call, composition, run, section, section_entries, summary};
+use super::eps_mapped::{call, composition, run, section, section_entries, settings, summary};
 use super::eps_sections::{DEVICES, DEVICES_CODE, PACEMAKER, device};
+use super::problem_status::{SIDES, unvalued, wrist};
 use super::support::vendored;
 
 /// The EPS profile of a medical devices entry.
@@ -340,6 +342,166 @@ fn a_type_the_patient_never_had_is_no_device_and_keeps_the_others() -> Result<()
     assert_eq!(2, listed.len(), "{listed:?}");
     for (statement, _) in &listed {
         assert_eq!("active", statement["status"], "{statement}");
+    }
+    Ok(())
+}
+
+/// `device` with the structured body sites `sites`.
+fn placed(mut device: Value, sites: Vec<Value>) -> Result<Value, Box<dyn Error>> {
+    device["items"]
+        .as_array_mut()
+        .ok_or("the items")?
+        .extend(sites);
+    Ok(device)
+}
+
+#[test]
+fn a_device_keeps_the_side_of_its_body_site() -> Result<(), Box<dyn Error>> {
+    let plain = details(&[("at0007", "Device name", "Synthetic plate")]);
+    for side in SIDES {
+        // The second one holds the simple site as well, and both are told.
+        for (device, simple) in [(plain.clone(), ""), (left(), "Left hip; ")] {
+            let listed = listed(&[summary_of(CURRENT, &[placed(device, vec![wrist(side)])?])?])?;
+            let [(statement, _)] = listed.as_slice() else {
+                return Err(format!("{} statements", listed.len()).into());
+            };
+            assert_eq!(
+                json!({ "text": format!("{simple}Wrist, {}", side.1) }),
+                statement["bodySite"],
+                "{statement}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn each_device_of_a_type_keeps_its_own_side() -> Result<(), Box<dyn Error>> {
+    let devices = [
+        placed(right(), vec![wrist(SIDES[1])])?,
+        left(),
+        placed(left(), vec![wrist(SIDES[0])])?,
+    ];
+    let told: Vec<Value> = listed(&[summary_of(CURRENT, &devices)?])?
+        .into_iter()
+        .map(|(statement, _)| statement["bodySite"]["text"].clone())
+        .collect();
+    assert_eq!(
+        vec![
+            "Right hip; Wrist, Right",
+            "Left hip",
+            "Left hip; Wrist, Left"
+        ],
+        told
+    );
+    Ok(())
+}
+
+#[test]
+fn every_site_of_one_device_is_told_in_one_text() -> Result<(), Box<dyn Error>> {
+    let mut coded = wrist(SIDES[0]);
+    coded["items"][0]["value"] = json!({
+        "_type": "DV_CODED_TEXT", "value": "Wrist",
+        "defining_code": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "http://snomed.info/sct" },
+            "code_string": "8205005"
+        }
+    });
+    let mut ankle = wrist(SIDES[1]);
+    ankle["items"][0]["value"]["value"] = json!("Ankle");
+    let entry = summary_of(CURRENT, &[placed(right(), vec![coded, ankle])?])?;
+    let (answer, warnings) = summary()?.to_fhir_with_warnings(
+        &composition(&[section(DEVICES, &[entry.to_string()])]),
+        &settings(),
+        call("Patient/synthetic-subject", "Device/gateway"),
+    )?;
+    let resources: Vec<_> = answer
+        .bundle()
+        .entry
+        .iter()
+        .filter_map(|entry| entry.resource.clone())
+        .collect();
+    let entries = section_entries(&resources, DEVICES_CODE)?;
+    let [statement] = entries.as_slice() else {
+        return Err(format!("{} statements", entries.len()).into());
+    };
+    let statement = serde_json::to_value(statement)?;
+    assert_eq!(
+        json!({ "text": "Right hip; Wrist, Left; Ankle, Right" }),
+        statement["bodySite"],
+        "the words of each, and the code of none: {statement}"
+    );
+    assert!(
+        !warnings
+            .iter()
+            .any(|warning| matches!(warning.loss(), Loss::LastOfMany { .. })),
+        "{warnings:?}"
+    );
+    for node in ["at0001", "at0002", "at0012"] {
+        assert!(
+            !warnings.iter().any(|warning| matches!(
+                warning.loss(),
+                Loss::Unread { node: unread } if unread == node
+            )),
+            "{node} is told: {warnings:?}"
+        );
+    }
+    Ok(())
+}
+
+/// A structured body site named `name`, on `side` where the record says one.
+fn site(name: &str, side: Option<(&str, &str)>) -> Result<Value, Box<dyn Error>> {
+    let mut cluster = wrist(side.unwrap_or(SIDES[0]));
+    cluster["items"][0]["value"]["value"] = json!(name);
+    if side.is_none() {
+        cluster["items"]
+            .as_array_mut()
+            .ok_or("the parts")?
+            .truncate(1);
+    }
+    Ok(cluster)
+}
+
+/// A structured body site of which nothing is known.
+fn unknown() -> Result<Value, Box<dyn Error>> {
+    let mut site = site("Hip", None)?;
+    unvalued(&mut site["items"][0])?;
+    Ok(site)
+}
+
+#[test]
+fn nothing_the_record_says_of_the_site_of_a_device_goes_missing() -> Result<(), Box<dyn Error>> {
+    let plain = details(&[("at0007", "Device name", "Synthetic plate")]);
+    let hip = details(&[
+        ("at0007", "Device name", "Synthetic plate"),
+        ("at0012", "Body site", "Hip"),
+    ]);
+    let (lefthand, righthand) = (Some(SIDES[0]), Some(SIDES[1]));
+    for (device, sites, told) in [
+        (left(), vec![site("Hip", None)?], "Left hip; Hip"),
+        (hip, vec![site("Hip", lefthand)?], "Hip, Left"),
+        (
+            plain.clone(),
+            vec![site("Hip", lefthand)?, site("Hip", righthand)?],
+            "Hip, Left; Hip, Right",
+        ),
+        (
+            plain.clone(),
+            vec![site("Hip", lefthand)?, unknown()?],
+            "Hip, Left",
+        ),
+        (left(), vec![unknown()?], "Left hip"),
+    ] {
+        let listed = listed(&[summary_of(CURRENT, &[placed(device, sites)?])?])?;
+        let [(statement, _)] = listed.as_slice() else {
+            return Err(format!("{} statements", listed.len()).into());
+        };
+        assert_eq!(
+            json!({ "text": told }),
+            statement["bodySite"],
+            "{statement}"
+        );
     }
     Ok(())
 }

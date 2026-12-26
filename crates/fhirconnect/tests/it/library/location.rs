@@ -90,3 +90,69 @@ fn a_side_without_a_site_is_told_and_nothing_gives_nothing() -> Result<(), Box<d
     assert_eq!(Ok(None), Library.to_fhir(BODY_SITE, &Ports::new()));
     Ok(())
 }
+
+/// A concept as the run holds it.
+fn concept(value: Value) -> fhir_types::codec::Value {
+    fhir_types::codec::Value::from_serde_json(value)
+}
+
+/// The one concept told of the simple site `held` and the structured `told`.
+fn joined(held: Option<Value>, told: &[Value]) -> Result<Value, Box<dyn Error>> {
+    let told: Vec<_> = told.iter().cloned().map(concept).collect();
+    let one = Library.join(BODY_SITE, held.map(concept).as_ref(), &told)?;
+    Ok(serde_json::to_value(one)?)
+}
+
+#[test]
+fn several_sites_are_told_in_one_text_with_no_code() -> Result<(), Box<dyn Error>> {
+    let coding = json!([{ "system": "http://snomed.info/sct", "code": "29836001" }]);
+    let left = json!({ "coding": coding, "text": "Hip, Left" });
+    let right = json!({ "coding": coding, "text": "Hip, Right" });
+    assert_eq!(
+        json!({ "text": "Hip, Left; Hip, Right" }),
+        joined(None, &[left.clone(), right.clone()])?
+    );
+    assert_eq!(
+        json!({ "text": "Left hip; Hip" }),
+        joined(
+            Some(json!({ "text": "Left hip" })),
+            &[json!({ "text": "Hip" })]
+        )?
+    );
+    assert_eq!(
+        left,
+        joined(None, std::slice::from_ref(&left))?,
+        "one stays as it is"
+    );
+    assert_eq!(
+        json!({ "text": "Hip, Left; Hip, Right" }),
+        joined(
+            Some(json!({ "text": "Hip, Left; Hip, Right" })),
+            &[left, right]
+        )?,
+        "what was told before is not told twice"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_simple_site_that_only_names_the_structured_one_gives_it_its_code() -> Result<(), Box<dyn Error>>
+{
+    let coding = json!([{ "system": "http://snomed.info/sct", "code": "29836001" }]);
+    assert_eq!(
+        json!({ "coding": coding, "text": "Hip, Left" }),
+        joined(
+            Some(json!({ "coding": coding, "text": "Hip" })),
+            &[json!({ "text": "Hip, Left" })]
+        )?
+    );
+    // "Hip" opens the words of "Hipbone", and is no part of it.
+    assert_eq!(
+        json!({ "text": "Hip; Hipbone, Left" }),
+        joined(
+            Some(json!({ "coding": coding, "text": "Hip" })),
+            &[json!({ "text": "Hipbone, Left" })]
+        )?
+    );
+    Ok(())
+}

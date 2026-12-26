@@ -75,6 +75,7 @@ use crate::facade::search::criteria::Included;
 use crate::facade::search::criteria::Subject;
 use crate::facade::search::cursor;
 use crate::facade::search::cursor::Position;
+use crate::facade::search::names::Names;
 use crate::facade::search::plan;
 use crate::facade::search::plan::Resolved;
 use crate::facade::status;
@@ -181,11 +182,14 @@ pub(crate) async fn search(
         resolved.ehrs.push(ehrs);
     }
     let session = facade.translator().session();
+    let names = Names::ask(&session, declarations, &criteria)
+        .await
+        .map_err(|error| write::refuse(&status::of_unaddressed(&error.into())))?;
     let plans = plans_of(
         (facade, &client),
         declarations,
         &criteria,
-        &resolved,
+        (&resolved, &names),
         &session,
     )
     .await?;
@@ -206,7 +210,7 @@ pub(crate) async fn search(
     .await?;
     page_reply(
         (base, resource_type),
-        &criteria,
+        (&criteria, &names),
         (page_size, &fingerprint),
         answered,
     )
@@ -220,7 +224,7 @@ pub(crate) async fn search(
 )]
 fn page_reply(
     (base, resource_type): (&str, &str),
-    criteria: &Criteria,
+    (criteria, names): (&Criteria, &Names),
     (page_size, fingerprint): (u32, &str),
     (page, total): (Page, Option<u64>),
 ) -> Result<Response, Refusal> {
@@ -232,6 +236,7 @@ fn page_reply(
     } = page;
     let mut outcome = ignored_issues(&criteria.ignored);
     outcome.extend(left_out_issue(resource_type, left_out));
+    outcome.extend(names.issues());
     outcome.extend(not_admitted_issue(resource_type, not_admitted));
     let self_cursor = criteria.cursor.as_deref();
     let envelope = bundle::Envelope {
@@ -370,7 +375,7 @@ async fn plans_of<'a>(
     (facade, client): (&Facade, &CdrClient),
     declarations: &'a [Declared],
     criteria: &'a Criteria,
-    resolved: &Resolved,
+    (resolved, names): (&Resolved, &Names),
     session: &'a Session<'a>,
 ) -> Result<Vec<Plan<'a>>, Refusal> {
     let mut plans = Vec::with_capacity(declarations.len());
@@ -385,7 +390,7 @@ async fn plans_of<'a>(
             held.insert(mapped, versions);
         }
         let templates = held.get(mapped).map_or(&[][..], Vec::as_slice);
-        let conditions = plan::conditions((declared, templates), criteria, resolved)
+        let conditions = plan::conditions((declared, templates), criteria, resolved, names)
             .map_err(|error| reply::refusal(StatusCode::BAD_REQUEST, error.issue()))?;
         plans.push(Plan {
             declared,
