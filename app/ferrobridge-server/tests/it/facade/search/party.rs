@@ -219,6 +219,7 @@ async fn harness(search: Option<PartySearch>) -> Result<(MockServer, Arc<Facade>
     let set = programs::read_set(std::path::Path::new(FIXTURES))?;
     let templates = programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
+    crate::conform::checked(&cdr, &compiled).await;
     programs::check_parties(&compiled, true)?;
     programs::check_party_search(&compiled, search.as_ref())?;
     let store = Arc::new(MemoryStore::default());

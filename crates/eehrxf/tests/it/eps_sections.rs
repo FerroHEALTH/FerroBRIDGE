@@ -32,6 +32,7 @@ use eehrxf::terminology::translation::{MYHEALTH_EU_CORE, Translator};
 use fhir_types::r4::bundle::{Bundle, BundleEntry};
 use fhir_types::r4::device::Device;
 use fhir_types::r4::resource::Resource;
+use fhirconnect::engine::outcome::Loss;
 
 use super::eps_mapped::{
     BASE, ENTRY, call, composition, details, patient, run, section, section_entries, settings,
@@ -265,6 +266,41 @@ fn each_section_maps_its_entry_with_its_snomed_ct_code() -> Result<(), Box<dyn E
         assert_eq!(kind, object["resourceType"], "{code}");
         assert_eq!(vec![snomed.to_owned()], snomed_codes(entry)?, "{code}");
     }
+    Ok(())
+}
+
+#[test]
+fn a_problem_of_the_mother_is_no_condition_of_the_patients_summary() -> Result<(), Box<dyn Error>> {
+    // openEHR RM 1.1.0 EHR IM, ENTRY.subject; openEHR terminology, group
+    // "subject relationship", 10 is "mother".
+    let mothers = diagnosis("Pneumonia", PNEUMONIA).replace(
+        r#""subject": { "_type": "PARTY_SELF" }"#,
+        r#""subject": { "_type": "PARTY_RELATED", "name": "Synthetic mother", "relationship": { "_type": "DV_CODED_TEXT", "value": "mother", "defining_code": { "_type": "CODE_PHRASE", "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "openehr" }, "code_string": "10" } } }"#,
+    );
+    assert!(mothers.contains("PARTY_RELATED"), "{mothers}");
+    let both = composition(&[section(PROBLEM_LIST, &[mothers, problem(HYPERTENSION)])]);
+    let (answer, warnings) = summary()?.to_fhir_with_warnings(
+        &both,
+        &settings(),
+        call("Patient/synthetic-subject", "Device/gateway"),
+    )?;
+    let mut codes = Vec::new();
+    for resource in answer
+        .bundle()
+        .entry
+        .iter()
+        .filter_map(|entry| entry.resource.as_ref())
+        .filter(|resource| matches!(resource, Resource::Condition(_)))
+    {
+        codes.extend(snomed_codes(resource)?);
+    }
+    assert_eq!(vec![HYPERTENSION], codes, "the patient's problem alone");
+    assert!(
+        warnings
+            .iter()
+            .any(|warning| matches!(warning.loss(), Loss::AnotherSubject { count: 1, .. })),
+        "the run names the entry it left out: {warnings:?}"
+    );
     Ok(())
 }
 
@@ -583,5 +619,26 @@ fn the_summary_with_past_problems_validates_in_both_forms() -> Result<(), Box<dy
         assert_eq!(condition["resource"]["resourceType"], "Condition");
         emit(name, &text)?;
     }
+    Ok(())
+}
+
+// NOTE: R4 MedicationStatement, "a record of a medication that is being consumed by a patient": the
+// template has a place for an order and for an action, and either says something else.
+#[tokio::test]
+async fn a_received_summary_is_refused_and_never_stored_as_orders_and_actions()
+-> Result<(), Box<dyn Error>> {
+    let source = composition(&[section(PROBLEM_LIST, &[problem(HYPERTENSION)])]);
+    let text = document_of(&PATIENT_SUMMARY_FORM, &source, &["sectionProblems"]).await?;
+    let refused = summary()?.to_openehr(&ReceivedDocument::read(&text)?, &settings());
+    let Err(eehrxf::receive::openehr::ReceiveMappingError::Run { source }) = refused else {
+        return Err(format!("the summary is taken in: {refused:?}").into());
+    };
+    assert!(
+        matches!(
+            *source,
+            fhirconnect::operations::error::OperationError::ReadOnly { .. }
+        ),
+        "{source}"
+    );
     Ok(())
 }

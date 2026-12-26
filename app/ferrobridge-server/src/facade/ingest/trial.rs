@@ -207,7 +207,7 @@ impl Ingest<'_> {
         match Known.resolve(self, subject).await?.person {
             Asked::Held(person) => self
                 .store
-                .ehr_of(&person)
+                .ehr_of(person.current())
                 .await
                 .map_err(|error| store_refusal(&error)),
             Asked::Unnamed { .. } => Ok(None),

@@ -86,7 +86,7 @@ fn diagnosis(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn two_diagnoses(
+pub(crate) fn two_diagnoses(
     program: &Program,
     index: &WebTemplateIndex,
 ) -> Result<CanonicalComposition, Box<dyn Error>> {
@@ -132,7 +132,7 @@ fn two_diagnoses(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn code_of(resource: &Value) -> Result<String, Box<dyn Error>> {
+pub(crate) fn code_of(resource: &Value) -> Result<String, Box<dyn Error>> {
     let json = resource.to_serde_json(&mut fhir_types::codec::Path::root("Condition"))?;
     Ok(json
         .pointer("/code/coding/0/code")
@@ -175,7 +175,9 @@ fn each_occurrence_of_the_start_archetype_is_its_own_resource() -> Result<(), Bo
     let paths: Vec<&str> = each
         .iter()
         .map(|one| match *one {
-            Each::Mapped { ref path, .. } | Each::NotApplicable { ref path, .. } => path.as_str(),
+            Each::Mapped { ref path, .. }
+            | Each::AnotherSubject { ref path, .. }
+            | Each::NotApplicable { ref path, .. } => path.as_str(),
         })
         .collect();
     assert_eq!(
@@ -230,6 +232,7 @@ fn the_occurrences_are_named_as_each_run_names_them() -> Result<(), Box<dyn Erro
         Each::Mapped {
             occurrence, path, ..
         }
+        | Each::AnotherSubject { occurrence, path }
         | Each::NotApplicable { occurrence, path } => (occurrence, path),
     })
     .collect();
@@ -377,19 +380,29 @@ impl ResourceIdentity for Recorder {
     }
 }
 
-/// Runs `$tofhir` with `program` over the two-diagnosis composition, its
-/// `uid` stamped.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
+/// Runs `$tofhir` with `program` over the two-diagnosis composition.
 fn tofhir(
     program: std::sync::Arc<Program>,
     index: WebTemplateIndex,
     seams: &Seams<'_>,
 ) -> Result<Result<Transformed<ToFhirResponse>, OperationError>, Box<dyn Error>> {
     let (builder, _) = eu_condition_program()?;
-    let mut composition = two_diagnoses(&builder, &kds_template()?)?.value().clone();
+    let composition = two_diagnoses(&builder, &kds_template()?)?;
+    tofhir_of((program, index), &composition, seams)
+}
+
+/// Runs `$tofhir` with a program and its template over `composition`, its
+/// `uid` stamped.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(crate) fn tofhir_of(
+    (program, index): (std::sync::Arc<Program>, WebTemplateIndex),
+    composition: &CanonicalComposition,
+    seams: &Seams<'_>,
+) -> Result<Result<Transformed<ToFhirResponse>, OperationError>, Box<dyn Error>> {
+    let mut composition = composition.value().clone();
     composition
         .as_object_mut()
         .ok_or("the composition is an object")?
@@ -419,7 +432,7 @@ fn tofhir(
 
 /// The ids and codes of the Conditions an answer carries, and the Provenance
 /// targets.
-fn conditions(answer: &ToFhirResponse) -> (Vec<(String, String)>, Vec<String>) {
+pub(crate) fn conditions(answer: &ToFhirResponse) -> (Vec<(String, String)>, Vec<String>) {
     let mut found = Vec::new();
     let mut targets = Vec::new();
     for entry in &answer.bundle().entry {

@@ -209,6 +209,8 @@ composition with the number of its entries already answered. `Bundle.total`
 counts matching entries, never the page and never the nodes: a first page
 that holds every match carries it at no cost, and `_total=accurate` on a
 paged search costs one AQL count of the entries, which reads no composition.
+An entry about somebody else than the patient is in no page and no total: see
+[Entries about somebody else](fhir-facade.md#entries-about-somebody-else).
 The count binds the entry as `CONTAINS <class> x[<archetype>]`, and AQL
 `CONTAINS` also finds an entry nested in a `SECTION`, so a search that binds
 a node or an `_id`, or a template that nests the entry, reads the rows and
