@@ -176,6 +176,7 @@ mod sides;
 mod structures;
 mod told;
 mod two_entries;
+mod unshown;
 mod versions;
 mod written;
 
