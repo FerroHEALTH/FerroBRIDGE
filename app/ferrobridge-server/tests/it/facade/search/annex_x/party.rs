@@ -496,8 +496,8 @@ async fn a_patient_identifier_without_a_type_is_refused() -> Result<(), Box<dyn 
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn a_telecom_writes_its_system_as_the_coded_name_of_its_address() -> Result<(), Box<dyn Error>>
-{
+async fn each_telecom_writes_its_own_system_as_the_coded_name_of_its_address()
+-> Result<(), Box<dyn Error>> {
     // R4 cpt-2: a ContactPoint with a value carries its system, which the
     // patient PERSON records as the coded name of the electronic ADDRESS.
     let harness = annex_x().await?;
@@ -521,7 +521,10 @@ async fn a_telecom_writes_its_system_as_the_coded_name_of_its_address() -> Resul
         }],
         "name": [{ "family": "Patient", "given": ["Synthetic"] }],
         "birthDate": "1970-01-01",
-        "telecom": [{ "system": "email", "value": "patient@synthetic.example" }]
+        "telecom": [
+            { "system": "email", "value": "patient@synthetic.example" },
+            { "system": "phone", "value": "synthetic number" }
+        ]
     });
     let (status, body) = call(
         harness.app(),
@@ -539,21 +542,30 @@ async fn a_telecom_writes_its_system_as_the_coded_name_of_its_address() -> Resul
         })
         .ok_or("the CDR received the person")?;
     let sent: serde_json::Value = serde_json::from_slice(&sent.body)?;
-    let address = sent["contacts"][0]["addresses"]
+    let addresses: Vec<&serde_json::Value> = sent["contacts"]
         .as_array()
-        .and_then(|addresses| {
-            addresses
-                .iter()
-                .find(|address| address["archetype_node_id"] == "id19")
+        .into_iter()
+        .flatten()
+        .filter_map(|contact| contact["addresses"].as_array())
+        .flatten()
+        .filter(|address| address["archetype_node_id"] == "id19")
+        .collect();
+    let held: Vec<[&serde_json::Value; 3]> = addresses
+        .iter()
+        .map(|address| {
+            [
+                &address["name"]["_type"],
+                &address["name"]["defining_code"]["code_string"],
+                &address["details"]["items"][0]["value"]["value"],
+            ]
         })
-        .ok_or_else(|| format!("no electronic address in {sent}"))?;
-    assert_eq!("DV_CODED_TEXT", address["name"]["_type"], "{sent}");
+        .collect();
     assert_eq!(
-        "at44", address["name"]["defining_code"]["code_string"],
-        "{sent}"
-    );
-    assert_eq!(
-        "patient@synthetic.example", address["details"]["items"][0]["value"]["value"],
+        serde_json::json!([
+            ["DV_CODED_TEXT", "at44", "patient@synthetic.example"],
+            ["DV_CODED_TEXT", "at40", "synthetic number"]
+        ]),
+        serde_json::json!(held),
         "{sent}"
     );
     Ok(())

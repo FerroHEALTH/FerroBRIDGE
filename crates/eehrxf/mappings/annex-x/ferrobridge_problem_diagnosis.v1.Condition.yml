@@ -30,10 +30,21 @@ mappings:
           - path: "profile"
             value: "http://hl7.eu/fhir/base/StructureDefinition/condition-eu-core"
 
+  # NOTE: CKM EVALUATION.problem_diagnosis.v1 is for one identified problem. The IPS code system
+  # absent-unknown and R4 condition-code (SNOMED CT 160245001, "No current problems or disability")
+  # say that there is none, so no row takes them and the write is refused (#3219).
   - name: "problemDiagnosis"
     with:
       fhir: "$resource.code"
       openehr: "$archetype/data[at0001]/items[at0002]"
+    fhirCondition:
+      targetRoot: "$resource.code"
+      targetAttribute: "coding.code"
+      operator: "not of"
+      criteria:
+        - "160245001"
+        - "no-problem-info"
+        - "no-known-problems"
 
   - name: "onset"
     with:
@@ -67,20 +78,21 @@ mappings:
                 - path: "url"
                   value: "http://hl7.org/fhir/StructureDefinition/condition-assertedDate"
 
-  - name: "bodySite"
-    with:
-      fhir: "$resource.bodySite"
-      openehr: "$archetype/data[at0001]/items[at0012]"
-
   # A site recorded in parts holds the side of the body, left or right, which no coding of R4
   # bodySite takes beside the site, so every part is told in its text (#3226). A client's concept
-  # does not say which of its words is the side, so what comes in is the simple site above.
+  # does not say which of its words is the side, so what comes in is the simple site below.
+  # It stands before the simple one, so a reader of the first site alone has the side.
   - name: "structuredBodySite"
     unidirectional: "openEHR->fhir"
     with:
       fhir: "$resource.bodySite"
       openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.anatomical_location.v1]"
     mappingCode: "anatomicalLocationToBodySite"
+
+  - name: "bodySite"
+    with:
+      fhir: "$resource.bodySite"
+      openehr: "$archetype/data[at0001]/items[at0012]"
 
   - name: "comment"
     with:

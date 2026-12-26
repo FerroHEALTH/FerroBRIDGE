@@ -21,6 +21,7 @@ use crate::model::ast::keyword::Direction;
 use crate::resolve::derive;
 use crate::resolve::program::mapping::Derived;
 use crate::resolve::program::mapping::Mapping;
+use crate::resolve::program::mapping::Method;
 use crate::resolve::program::mapping::Pairing;
 use crate::resolve::program::target::FhirTarget;
 use crate::resolve::program::target::ListAxis;
@@ -35,6 +36,7 @@ use crate::engine::traverse::Held;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::Written;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::frame::shared_instances;
 
 impl<T: Table + ?Sized> Run<'_, T> {
     /// Returns which FHIR element a mapping writes.
@@ -321,7 +323,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     ) -> Result<Vec<Binding>, EngineError> {
         let parent = &self.scoped(mapping.fhir(), parent);
         let axes = self.output_axes(mapping);
-        let mut bound = parent_depth(parent, mapping, self.direction);
+        let mut bound = parent_depth(parent, mapping, &axes, self.direction);
         while axes.get(bound).is_some_and(|axis| self.pin(axis).is_some()) {
             bound = bound.saturating_add(1);
         }
@@ -341,7 +343,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 count: inputs.len(),
             });
         }
-        if placement.lossy() {
+        let joins = self.direction == Direction::OpenehrToFhir
+            && matches!(*mapping.method(), Method::Programmed { ref code, .. }
+                if self.seams.functions().joins(code));
+        if placement.lossy() && !joins {
             let location = self.locate(mapping, &parent.fhir);
             self.warnings.push(Warning::new(
                 Loss::LastOfMany {
@@ -372,7 +377,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         taken: Option<usize>,
     ) -> Result<Binding, EngineError> {
         let level = mapping.fhir().map_or(parent.level, FhirTarget::level);
-        let bound = parent_depth(parent, mapping, self.direction);
+        let bound = parent_depth(parent, mapping, axes, self.direction);
         let mut indices: Vec<usize> = match self.direction {
             // NOTE: an openEHR position is 1-based and an instance index is
             // 0-based (Simplified Formats §Instance Indexing), so the parent's
@@ -419,9 +424,6 @@ impl<T: Table + ?Sized> Run<'_, T> {
             };
             indices.push(index);
         }
-        let steps = mapping
-            .fhir()
-            .map_or_else(|| parent.steps.clone(), |target| Some(fhir_axes(target)));
         match self.direction {
             Direction::FhirToOpenehr => {
                 let mut positions = Vec::with_capacity(indices.len());
@@ -439,15 +441,16 @@ impl<T: Table + ?Sized> Run<'_, T> {
                     )?);
                 }
                 Ok(Binding {
-                    steps,
+                    fhir_axes: parent.fhir_axes_of(input, mapping.fhir()),
                     ..parent.of_openehr(mapping.openehr(), input.clone(), positions, level)
                 })
             }
             Direction::OpenehrToFhir => {
                 let openehr = rm_positions(mapping.name(), input.indices())?;
+                let fhir = Occurrence::new(indices);
                 Ok(Binding {
-                    steps,
-                    ..parent.of_openehr(mapping.openehr(), Occurrence::new(indices), openehr, level)
+                    fhir_axes: parent.fhir_axes_of(&fhir, mapping.fhir()),
+                    ..parent.of_openehr(mapping.openehr(), fhir, openehr, level)
                 })
             }
         }
@@ -481,7 +484,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     }
 }
 
-/// Returns how many axes of the output side the parent bound.
+/// Returns how many of the `axes` of the output side the parent bound.
 ///
 /// Going into openEHR those are the repeating nodes the mapping's node shares
 /// with the parent's, followed by the `List` axes below the node the two
@@ -489,7 +492,12 @@ impl<T: Table + ?Sized> Run<'_, T> {
 /// Coming out of openEHR they are the repeating elements the mapping's FHIR path
 /// shares with the parent's, since `$resource` leaves the element the parent is
 /// at, and every one the parent bound when it has no FHIR side.
-fn parent_depth(parent: &Binding, mapping: &Mapping, direction: Direction) -> usize {
+fn parent_depth(
+    parent: &Binding,
+    mapping: &Mapping,
+    axes: &[String],
+    direction: Direction,
+) -> usize {
     match direction {
         Direction::FhirToOpenehr => mapping.openehr().map_or(parent.openehr.len(), |target| {
             parent
@@ -498,8 +506,8 @@ fn parent_depth(parent: &Binding, mapping: &Mapping, direction: Direction) -> us
         }),
         Direction::OpenehrToFhir => mapping
             .fhir()
-            .map_or(parent.fhir.indices().len(), |target| {
-                parent.shared_fhir(&fhir_axes(target)).len()
+            .map_or(parent.fhir.indices().len(), |_target| {
+                shared_instances(&parent.fhir, &parent.fhir_axes, axes).len()
             }),
     }
 }

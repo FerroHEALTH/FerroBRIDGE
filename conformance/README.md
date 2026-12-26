@@ -57,7 +57,7 @@ certification.
 | Patient Summary | 360 of 360 annex elements held | - | 15 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-patient-summary/pass-list.txt) |
 | ePrescription | 25 of 25 annex elements held | - | 4 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-eprescription/pass-list.txt) |
 | eDispensation | 15 of 15 annex elements held | - | 0 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-edispensation/pass-list.txt) |
-| Medical test report | 137 of 137 annex elements held | - | 7 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-medical-test-report/pass-list.txt) |
+| Medical test report | 177 of 177 annex elements held | - | 8 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-medical-test-report/pass-list.txt) |
 | Imaging report | 96 of 97 annex elements held | 1 ([#2120](https://github.com/FerroHEALTH/FerroBRIDGE/issues/2120)) | 2 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-imaging/pass-list.txt) |
 | Discharge report | 263 of 263 annex elements held | - | 9 unmapped | the EEHRxF draft 2026-11-23 | [pass list](eehrxf-draft-discharge/pass-list.txt) |
 | Annex X groups served | 33 of 33 cases passing | - | - | - | [pass list](eehrxf-annex-x/pass-list.txt) |
@@ -67,9 +67,9 @@ certification.
 
 | Badge | Count | Held upstream | Also counted | Edition | Pass list |
 |---|---|---|---|---|---|
-| Core 1.0.1 | 86 of 88 documents valid | 2 ([#2112](https://github.com/FerroHEALTH/FerroBRIDGE/issues/2112)) | - | MyHealth@EU, the CI build | [pass list](myhealth-eu-core/pass-list.txt) |
+| Core 1.0.1 | 89 of 93 documents valid | 3 ([#2112](https://github.com/FerroHEALTH/FerroBRIDGE/issues/2112)) | - | MyHealth@EU, the CI build | [pass list](myhealth-eu-core/pass-list.txt) |
 | Laboratory 9.2.0 | 1 of 1 documents valid | - | - | MyHealth@EU, the CI build | [pass list](myhealth-eu-laboratory/pass-list.txt) |
 | HDR 9.2.0 | 5 of 5 documents valid | - | - | MyHealth@EU, the CI build | [pass list](myhealth-eu-hdr/pass-list.txt) |
 | Imaging 9.1.1 | 0 of 1 documents valid | 1 ([#2566](https://github.com/FerroHEALTH/FerroBRIDGE/issues/2566)) | - | MyHealth@EU, the CI build | [pass list](myhealth-eu-imaging/pass-list.txt) |
-| MVC 10.1.0 | 117 of 122 codes that meet their binding | 5 ([#2112](https://github.com/FerroHEALTH/FerroBRIDGE/issues/2112)) | 4 extensible misses reviewed | MyHealth@EU, the CI build | [pass list](myhealth-eu-mvc/pass-list.txt) |
+| MVC 10.1.0 | 118 of 126 codes that meet their binding | 7 ([#2112](https://github.com/FerroHEALTH/FerroBRIDGE/issues/2112)) | 4 extensible misses reviewed | MyHealth@EU, the CI build | [pass list](myhealth-eu-mvc/pass-list.txt) |
 | EuVAC 10.0.0-preview | 1 of 1 documents valid | - | - | MyHealth@EU, the pinned preview package | [pass list](myhealth-eu-euvac/pass-list.txt) |

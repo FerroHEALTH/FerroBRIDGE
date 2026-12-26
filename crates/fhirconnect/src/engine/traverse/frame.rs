@@ -7,6 +7,7 @@
 
 use super::{Binding, Frame, Run, openehr_path};
 use crate::engine::arrival::{Entered, Reached};
+use crate::engine::condition;
 use crate::engine::lens::Fallback;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Warning;
@@ -15,8 +16,10 @@ use crate::engine::shared::Place;
 use crate::engine::shared::Split;
 use crate::engine::shared::Stored;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::place::fhir_axes;
 use crate::model::ast::keyword::Direction;
 use crate::resolve::compile::openehr::occurrences;
+use crate::resolve::program::condition::Condition;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::target::FhirTarget;
 use crate::resolve::program::target::OpenehrTarget;
@@ -29,6 +32,63 @@ use crate::tree::write::write;
 use fhir_types::codec::Value;
 use openehr_mapping_core::composition::{CanonicalComposition, RmPosition};
 use std::collections::BTreeMap;
+
+impl Binding {
+    /// Returns the binding of the occurrence `fhir` of the input `read`, or of
+    /// this binding's own element when a mapping reads none, that keeps this
+    /// binding's openEHR instance, for a mapping with no openEHR node of its own.
+    pub(super) fn keeping_openehr(&self, fhir: Occurrence, read: Option<&FhirTarget>) -> Self {
+        Self {
+            fhir_axes: self.fhir_axes_of(&fhir, read),
+            fhir,
+            openehr: self.openehr.clone(),
+            axes: self.axes.clone(),
+            elements: self.elements.clone(),
+            lists: self.lists.clone(),
+            level: read.map_or(self.level, FhirTarget::level),
+        }
+    }
+
+    /// Returns the binding a document `level` references deep starts under,
+    /// `fhir` the occurrence of `fhir_axes` it holds there.
+    pub(super) fn entering(&self, fhir: Occurrence, fhir_axes: Vec<String>, level: usize) -> Self {
+        Self {
+            fhir,
+            fhir_axes,
+            level,
+            ..self.clone()
+        }
+    }
+
+    /// Returns the repeating elements the occurrence `fhir` of `read` holds an
+    /// instance of, this binding's own when a mapping reads none.
+    pub(super) fn fhir_axes_of(&self, fhir: &Occurrence, read: Option<&FhirTarget>) -> Vec<String> {
+        if fhir.indices().is_empty() {
+            return Vec::new();
+        }
+        read.map_or_else(|| self.fhir_axes.clone(), fhir_axes)
+    }
+}
+
+/// Returns the leading instances of `held`, one per element of `held_axes`, that a
+/// path through the repeating elements `wanted` shares.
+///
+/// `$resource` names the resource from anywhere (`basics/Variables.adoc`), so a
+/// child may leave the element its parent is at, and only the repeating
+/// elements the two share keep the parent's instance.
+pub(super) fn shared_instances<'held>(
+    held: &'held Occurrence,
+    held_axes: &[String],
+    wanted: &[String],
+) -> &'held [usize] {
+    let indices = held.indices();
+    let shared = held_axes
+        .iter()
+        .zip(wanted)
+        .take_while(|&(held, wanted)| held == wanted)
+        .count();
+    indices.get(..shared).unwrap_or(indices)
+}
 
 impl<T: Table + ?Sized> Run<'_, T> {
     /// Returns where a loss at `mapping` happened, its FHIR side at
@@ -290,11 +350,83 @@ impl<T: Table + ?Sized> Run<'_, T> {
         })
     }
 
-    /// Returns the FHIR document a condition's `targetRoot` is rooted in.
-    pub(super) fn condition_document(
+    /// Returns the inputs a `fhirCondition` on another element admits, `None`
+    /// when it admits none, or does not hold for a mapping whose input is not
+    /// there.
+    ///
+    /// The condition is evaluated once per input, as an `openehrCondition` is,
+    /// so one that shares a repeating element with the input answers for the
+    /// input's own instance and any other answers the same for all of them.
+    pub(super) fn gated(
         &self,
-        gate: &crate::resolve::program::condition::Condition,
-    ) -> &Value {
+        mapping: &Mapping,
+        gate: &Condition,
+        parent: &Binding,
+        inputs: Vec<Occurrence>,
+    ) -> Result<Option<Vec<Occurrence>>, EngineError> {
+        if inputs.is_empty() {
+            let holds = self.fhir_holds(mapping.name(), gate, parent)?;
+            return Ok(holds.then_some(inputs));
+        }
+        let mut admitted = Vec::with_capacity(inputs.len());
+        for input in inputs {
+            let binding = parent.keeping_openehr(input.clone(), mapping.fhir());
+            if self.fhir_holds(mapping.name(), gate, &binding)? {
+                admitted.push(input);
+            }
+        }
+        Ok((!admitted.is_empty()).then_some(admitted))
+    }
+
+    /// Whether the `fhirCondition` `gate` admits what `binding` holds.
+    ///
+    /// "Conditions are always applied on the input data"
+    /// (`basics/Conditions.adoc`), so of a repeating element the binding holds
+    /// an instance of, the condition reads that instance alone, as an
+    /// `openehrCondition` does. An element the binding does not lie under is
+    /// read whole, "handled as simple true/false".
+    pub(super) fn fhir_holds(
+        &self,
+        name: &str,
+        gate: &Condition,
+        binding: &Binding,
+    ) -> Result<bool, EngineError> {
+        condition::admits_at(self.table, self.condition_document(gate), gate, &|read| {
+            self.held_occurrence(read, binding)
+        })
+        .map_err(|source| EngineError::Condition {
+            mapping: String::from(name),
+            source: Box::new(source),
+        })
+    }
+
+    /// Returns the instance of each repeating element of `read` that `binding`
+    /// or a split fixes, as far as the two share them.
+    pub(super) fn held_occurrence(&self, read: &FhirTarget, binding: &Binding) -> Occurrence {
+        let nowhere = Occurrence::default();
+        let (held, held_axes) = if read.level() == binding.level {
+            (&binding.fhir, binding.fhir_axes.as_slice())
+        } else if let Some(frame) = self.frames.get(read.level()) {
+            (&frame.occurrence, frame.axes.as_slice())
+        } else {
+            (&nowhere, [].as_slice())
+        };
+        let pinned = self.pin_for(read);
+        if held_axes.is_empty() && pinned.is_none() {
+            return Occurrence::default();
+        }
+        let axes = fhir_axes(read);
+        let shared = shared_instances(held, held_axes, &axes);
+        match pinned {
+            Some((pinned, pin)) if pinned.len() > shared.len() && axes.starts_with(pinned) => {
+                pin.clone()
+            }
+            _ => Occurrence::new(shared.to_vec()),
+        }
+    }
+
+    /// Returns the FHIR document a condition's `targetRoot` is rooted in.
+    pub(super) fn condition_document(&self, gate: &Condition) -> &Value {
         match *gate.target() {
             crate::resolve::program::target::Target::Fhir(ref target) => self.document_for(target),
             crate::resolve::program::target::Target::Openehr(_) => &self.fhir,
@@ -344,7 +476,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         };
         self.frames.get(target.level()).map_or_else(
             || parent.clone(),
-            |frame| parent.keeping_openehr(frame.occurrence.clone(), target.level()),
+            |frame| parent.entering(frame.occurrence.clone(), frame.axes.clone(), target.level()),
         )
     }
 
@@ -355,7 +487,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// split pin and the counters stay with the openEHR output; coming out
     /// the FHIR side is the output, so the frame keeps the instance counters
     /// of the document left.
-    pub(super) fn enter_frame(&mut self, document: Value, occurrence: Occurrence) -> usize {
+    pub(super) fn enter_frame(&mut self, document: Value, binding: &Binding) -> usize {
         // NOTE: no specification governs this: our own design, the document a
         // `^` run climbs back into is kept whole beside the occurrence it left.
         let document = core::mem::replace(&mut self.fhir, document);
@@ -365,7 +497,8 @@ impl<T: Table + ?Sized> Run<'_, T> {
         };
         self.frames.push(Frame {
             document,
-            occurrence,
+            occurrence: binding.fhir.clone(),
+            axes: binding.fhir_axes.clone(),
             pin,
             counters,
         });
@@ -417,4 +550,38 @@ fn reference_of(document: &Value) -> Option<String> {
     let kind = document.get("resourceType").and_then(Value::as_str)?;
     let id = document.get("id").and_then(Value::as_str)?;
     Some(format!("{kind}/{id}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shared_instances;
+    use crate::tree::Occurrence;
+
+    /// Names the repeating elements of a path.
+    fn axes(names: &[&str]) -> Vec<String> {
+        names.iter().copied().map(String::from).collect()
+    }
+
+    #[test]
+    fn a_path_below_the_element_held_keeps_every_instance() {
+        let held = Occurrence::new(vec![2, 1]);
+        let content = axes(&["Bundle.entry", "Bundle.entry.link"]);
+        let below = axes(&["Bundle.entry", "Bundle.entry.link", "Bundle.entry.link.id"]);
+        assert_eq!([2, 1], shared_instances(&held, &content, &below));
+    }
+
+    #[test]
+    fn a_path_that_leaves_the_element_held_keeps_what_the_two_share() {
+        // basics/Variables.adoc: `$resource` names the resource from anywhere.
+        let held = Occurrence::new(vec![2, 1]);
+        let link = axes(&["Bundle.entry", "Bundle.entry.link"]);
+        let search = axes(&["Bundle.entry", "Bundle.entry.request"]);
+        assert_eq!([2], shared_instances(&held, &link, &search));
+        let none: [usize; 0] = [];
+        assert_eq!(
+            none,
+            shared_instances(&held, &link, &axes(&["Bundle.link"]))
+        );
+        assert_eq!(none, shared_instances(&held, &link, &[]));
+    }
 }

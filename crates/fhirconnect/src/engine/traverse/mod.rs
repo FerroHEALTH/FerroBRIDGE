@@ -104,9 +104,9 @@ const LINK_TYPE: &str = "reference";
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Binding {
     fhir: Occurrence,
-    /// The repeating FHIR elements `fhir` indexes, outermost first; `None` where
-    /// the occurrence is that of a frame, whose path the run no longer holds.
-    steps: Option<Vec<String>>,
+    /// The repeating FHIR elements `fhir` holds an instance of, outermost
+    /// first.
+    fhir_axes: Vec<String>,
     openehr: Vec<RmPosition>,
     /// The repeating openEHR nodes `openehr` holds an instance of, one per
     /// position, outermost first.
@@ -136,40 +136,6 @@ impl Binding {
             .zip(&self.openehr)
             .take_while(|&((held, wanted), _)| held == wanted)
             .count()
-    }
-
-    /// Returns the indices of this binding's FHIR occurrence that an element
-    /// below the repeating elements `wanted` shares.
-    ///
-    /// `$resource` names the resource from anywhere (`basics/Variables.adoc`), so a
-    /// child may leave the element its parent is at, and only the repeating
-    /// elements the two share keep the parent's instance.
-    fn shared_fhir(&self, wanted: &[String]) -> &[usize] {
-        let held = self.fhir.indices();
-        let Some(ref steps) = self.steps else {
-            return held;
-        };
-        let shared = steps
-            .iter()
-            .zip(wanted)
-            .take_while(|&(held, wanted)| held == wanted)
-            .count();
-        held.get(..shared).unwrap_or(held)
-    }
-
-    /// Returns the binding of a FHIR occurrence at `level` that keeps this
-    /// binding's openEHR instance, for a mapping with no openEHR node of
-    /// its own.
-    fn keeping_openehr(&self, fhir: Occurrence, level: usize) -> Self {
-        Self {
-            fhir,
-            steps: None,
-            openehr: self.openehr.clone(),
-            axes: self.axes.clone(),
-            elements: self.elements.clone(),
-            lists: self.lists.clone(),
-            level,
-        }
     }
 
     /// Returns how many of the `List` axes of `target` this binding holds an
@@ -206,7 +172,7 @@ impl Binding {
         let Some(target) = target else {
             return Self {
                 fhir,
-                steps: None,
+                fhir_axes: Vec::new(),
                 axes: self.axes_of(None, positions.len()),
                 openehr: positions,
                 elements: self.elements.clone(),
@@ -223,7 +189,7 @@ impl Binding {
             .to_vec();
         Self {
             fhir,
-            steps: None,
+            fhir_axes: Vec::new(),
             axes: self.axes_of(Some(target), positions.len()),
             openehr: positions,
             elements,
@@ -252,6 +218,8 @@ struct Frame {
     document: Value,
     /// The occurrence of the reference element in that document.
     occurrence: Occurrence,
+    /// The repeating elements `occurrence` holds an instance of.
+    axes: Vec<String>,
     /// The split pin that document held.
     pin: Option<(Vec<String>, Occurrence)>,
     /// The instance counters of that document.
