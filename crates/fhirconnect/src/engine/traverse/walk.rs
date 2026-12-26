@@ -127,8 +127,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let Some(admitted) = self.admits(mapping, parent)? else {
             return Ok(Ran::Gated);
         };
-        if admitted.is_empty() && self.direction == Direction::FhirToOpenehr {
-            self.note_unread_time(mapping);
+        if admitted.is_empty() {
+            match self.direction {
+                Direction::FhirToOpenehr => self.note_unread_time(mapping, parent),
+                Direction::OpenehrToFhir => self.write_worded_time(mapping, parent)?,
+            }
         }
         let bindings = self.apply(mapping, parent, &admitted)?;
         for binding in &bindings {
