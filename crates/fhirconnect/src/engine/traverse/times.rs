@@ -324,7 +324,8 @@ const STAY: &str = "http://hl7.eu/fhir/hdr/StructureDefinition/encounter-eu-hdr"
 /// requires, and that a stay with an end has a start.
 ///
 /// The element is there when it has a value or an extension, so a sender that
-/// says why it has no time (R4 data-absent-reason) meets the profile.
+/// says why it has no time (R4 data-absent-reason) meets the profile. An empty
+/// list of extensions says nothing, so it does not.
 ///
 /// # Errors
 ///
@@ -350,10 +351,15 @@ pub(super) fn required(profile: &str, document: &Value) -> Result<(), EngineErro
             continue;
         };
         let name = name.trim_end_matches("[x]");
+        let states = |(key, value): (&String, &Value)| match key.strip_prefix('_') {
+            Some(key) => {
+                let extensions = value.get("extension").and_then(Value::as_array);
+                key.starts_with(name) && extensions.is_some_and(|held| !held.is_empty())
+            }
+            None => key.starts_with(name),
+        };
         if members.get("resourceType").and_then(Value::as_str) == Some(kind)
-            && !members
-                .keys()
-                .any(|key| key.trim_start_matches('_').starts_with(name))
+            && !members.iter().any(states)
         {
             return Err(EngineError::NoTime {
                 element: (*element).to_owned(),
@@ -593,7 +599,7 @@ mod tests {
     fn a_date_and_the_reason_it_is_missing_both_meet_the_profile() {
         for members in [
             r#","authoredOn":"2019-03-01""#,
-            r#","_authoredOn":{"extension":[]}"#,
+            r#","_authoredOn":{"extension":[{"url":"http://hl7.org/fhir/StructureDefinition/data-absent-reason","valueCode":"unknown"}]}"#,
         ] {
             assert!(check(PRESCRIPTION, members).is_ok(), "{members}");
         }
@@ -606,12 +612,21 @@ mod tests {
             let document: Value = serde_json::from_str(&document).expect("the document parses");
             required("https://example.org/fhir/dose", &document)
         };
-        let refused = sent("").expect_err("R4 requires the date");
-        assert!(refused.to_string().contains("Immunization.occurrence[x]"));
+        for members in [
+            "",
+            r#","_occurrenceDateTime":{"extension":[]}"#,
+            r#","_occurrenceDateTime":{"id":"when"}"#,
+        ] {
+            let refused = sent(members).expect_err("R4 requires the date");
+            assert!(
+                refused.to_string().contains("Immunization.occurrence[x]"),
+                "{members}"
+            );
+        }
         for members in [
             r#","occurrenceDateTime":"2019-03-01""#,
             r#","occurrenceString":"as a child""#,
-            r#","_occurrenceDateTime":{"extension":[]}"#,
+            r#","_occurrenceDateTime":{"extension":[{"url":"http://hl7.org/fhir/StructureDefinition/data-absent-reason","valueCode":"unknown"}]}"#,
         ] {
             assert!(sent(members).is_ok(), "{members}");
         }
