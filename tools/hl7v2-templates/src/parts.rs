@@ -9,10 +9,10 @@ use openehr_base::v1_3::base_types::identification::template_id::TemplateId;
 use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
 use openehr_base::v1_3::base_types::terminology::code_phrase::CodePhrase;
 use openehr_its::opt14::types::{
-    CAttribute, CComplexObject, CObject, CSingleAttribute, Intervalofinteger, ResourceDescription,
-    ResourceDescriptionItem,
+    CAttribute, CComplexObject, CObject, CPrimitive, CPrimitiveObject, CSingleAttribute, CString,
+    Intervalofinteger, ResourceDescription, ResourceDescriptionItem,
 };
-use openehr_its::opt14_writer::{ArchetypeUse, Narrowing, SlotFill, TemplateDefinition};
+use openehr_its::opt14_writer::{ArchetypeUse, Narrowing, NodeClone, SlotFill, TemplateDefinition};
 
 /// A media file: a document, an image or a text as it was sent.
 pub(crate) const MEDIA_FILE: &str = "openEHR-EHR-CLUSTER.media_file.v1";
@@ -150,6 +150,61 @@ pub(crate) fn valued(path: &str, classes: &[&str]) -> Narrowing {
             children: objects(classes),
         }),
     }
+}
+
+/// The `name` attribute fixed to `name`.
+fn name_attribute(name: &str) -> CAttribute {
+    let single = |attribute: &str, child: CObject| {
+        CAttribute::CSingleAttribute(CSingleAttribute {
+            rm_attribute_name: attribute.to_owned(),
+            existence: between(1, 1),
+            children: vec![child],
+        })
+    };
+    let text = CObject::CPrimitiveObject(CPrimitiveObject {
+        rm_type_name: "STRING".to_owned(),
+        occurrences: between(1, 1),
+        node_id: String::new(),
+        item: Some(Box::new(CPrimitive::CString(CString {
+            pattern: None,
+            list: vec![name.to_owned()],
+            list_open: None,
+            assumed_value: None,
+        }))),
+    });
+    single(
+        "name",
+        CObject::CComplexObject(CComplexObject {
+            rm_type_name: "DV_TEXT".to_owned(),
+            occurrences: between(1, 1),
+            node_id: String::new(),
+            attributes: vec![single("value", text)],
+        }),
+    )
+}
+
+/// The node at `path` held to the name `name`, which tells it apart from its
+/// [`copied`] siblings.
+pub(crate) fn named(path: &str, name: &str) -> Narrowing {
+    Narrowing::Constrain {
+        path: path.to_owned(),
+        attribute: name_attribute(name),
+    }
+}
+
+/// A copy of the node at `path` under the name `name`, as often as
+/// `occurrences` says or the node itself where it says nothing, with
+/// `narrowings` relative to the copy.
+pub(crate) fn copied(
+    path: &str,
+    name: &str,
+    occurrences: Option<Intervalofinteger>,
+    narrowings: Vec<Narrowing>,
+) -> Narrowing {
+    let mut copy = NodeClone::new(path, name_attribute(name));
+    copy.occurrences = occurrences;
+    copy.narrowings = narrowings;
+    Narrowing::Clone(copy)
 }
 
 /// The `value` of the element at `path`, a text in the archetype, coded or not.
