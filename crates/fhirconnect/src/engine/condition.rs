@@ -341,7 +341,7 @@ fn under(occurrence: &Occurrence, root: &Occurrence) -> bool {
 /// A criteria list is text, so a boolean and a number are compared in their
 /// lexical form (<https://hl7.org/fhir/R4/json.html>); an object or an array
 /// is no criterion.
-fn scalar(value: &Value) -> Option<String> {
+pub(super) fn scalar(value: &Value) -> Option<String> {
     match *value {
         Value::String(ref text) => Some(text.clone()),
         Value::Bool(flag) => Some(String::from(if flag { "true" } else { "false" })),

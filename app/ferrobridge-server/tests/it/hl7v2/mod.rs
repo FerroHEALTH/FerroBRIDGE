@@ -161,9 +161,46 @@ fn segments<'a>(ack: &'a str, id: &str) -> Vec<&'a str> {
 
 /// The table values the stub terminology server translates: the map, the code
 /// and the system, code and display it becomes. As `FerroTERM` over the published maps, a
-/// translation has no display, and a `$lookup` of the code has it. A result needs OBX-11 `F` and
-/// OBR-25 `F`, the visit PV1-2 `I` and PV1-4 `R`, and a vaccination RXA-20 `CP`.
-const TRANSLATED: [(&str, &str, [&str; 3]); 5] = [
+/// translation has no display, and a `$lookup` of the code has it. A result needs OBX-11 and
+/// OBR-25, each `F`, `P` or `C`, the visit
+/// PV1-2 `I` and PV1-4 `R`, and a vaccination RXA-20 `CP`.
+const TRANSLATED: [(&str, &str, [&str; 3]); 8] = [
+    (
+        "/table-hl70085-to-observation-status",
+        "P",
+        [
+            "http://hl7.org/fhir/observation-status",
+            "preliminary",
+            "Preliminary",
+        ],
+    ),
+    (
+        "/table-hl70085-to-observation-status",
+        "C",
+        [
+            "http://hl7.org/fhir/observation-status",
+            "corrected",
+            "Corrected",
+        ],
+    ),
+    (
+        "/table-hl70123-queries-to-diagnostic-report-status",
+        "P",
+        [
+            "http://hl7.org/fhir/diagnostic-report-status",
+            "preliminary",
+            "Preliminary",
+        ],
+    ),
+    (
+        "/table-hl70123-queries-to-diagnostic-report-status",
+        "C",
+        [
+            "http://hl7.org/fhir/diagnostic-report-status",
+            "corrected",
+            "Corrected",
+        ],
+    ),
     (
         "/table-hl70085-to-observation-status",
         "F",
@@ -862,6 +899,7 @@ fn assert_counted(counts: &Counts, (aa, ae, ar): (u64, u64, u64), mapping_failur
 mod answers;
 mod certificate;
 mod clinician;
+mod correction_record;
 mod documents;
 mod domains;
 mod dry_run;
@@ -874,6 +912,7 @@ mod number;
 mod plain;
 mod processing;
 mod proofs;
+mod ranges;
 mod registry;
 mod relay;
 mod repeats;

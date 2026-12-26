@@ -83,21 +83,23 @@ struct Held<'m> {
 }
 
 /// Checks that every result, vaccination and document of the message `entries` is
-/// in the compositions of `mapped`, or in the record already, as those at the
-/// positions `passed` are; a Bundle that is no message has no sender to acknowledge.
+/// in the compositions of `mapped`; a Bundle that is no message has no sender to acknowledge.
+///
+/// The entries at the places `settled` names are left out: the record holds them
+/// already.
 ///
 /// # Errors
 ///
 /// Returns a `422` with an issue for each result that is not.
 pub(super) fn kept(
     provenance: &Provenance,
-    (entries, passed): (&[Value], &BTreeSet<usize>),
+    (entries, settled): (&[Value], &BTreeSet<usize>),
     mapped: &[Mapped],
 ) -> Result<(), Refused> {
     if !matches!(*provenance, Provenance::Message { .. }) {
         return Ok(());
     }
-    let lost = lost(entries, passed, mapped);
+    let lost = lost(entries, settled, mapped);
     if lost.is_empty() {
         return Ok(());
     }
@@ -105,9 +107,9 @@ pub(super) fn kept(
 }
 
 /// Returns an issue for each result, vaccination and document of `entries`, but
-/// those `passed`, that is in none of the compositions of `mapped`, or of which a
+/// those `settled`, that is in none of the compositions of `mapped`, or of which a
 /// value is not.
-fn lost(entries: &[Value], passed: &BTreeSet<usize>, mapped: &[Mapped]) -> Vec<Issue> {
+fn lost(entries: &[Value], settled: &BTreeSet<usize>, mapped: &[Mapped]) -> Vec<Issue> {
     let held = held(mapped);
     let mut numbers: BTreeMap<&str, usize> = BTreeMap::new();
     let mut lost = Vec::new();
@@ -128,7 +130,7 @@ fn lost(entries: &[Value], passed: &BTreeSet<usize>, mapped: &[Mapped]) -> Vec<I
         };
         let number = numbers.entry(kind.resource).or_default();
         *number = number.saturating_add(1);
-        if passed.contains(&position)
+        if settled.contains(&position)
             || held
                 .get(full_url)
                 .is_some_and(|held| whole(kind, resource, held))

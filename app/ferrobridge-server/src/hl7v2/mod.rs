@@ -31,6 +31,7 @@ pub mod answer;
 pub mod authorities;
 pub mod beside;
 pub mod control;
+pub mod correction;
 pub mod directory;
 pub mod document;
 pub mod dry_run;

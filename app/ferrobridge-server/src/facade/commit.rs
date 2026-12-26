@@ -52,6 +52,8 @@ pub enum Change {
     Creation,
     /// A later version of a composition.
     Modification,
+    /// A later version that corrects or adds to one that was final.
+    Amendment,
     /// The deletion of the latest version.
     Deleted,
 }
@@ -74,6 +76,7 @@ impl Change {
         match self {
             Self::Creation => AuditChangeType::Creation,
             Self::Modification => AuditChangeType::Modification,
+            Self::Amendment => AuditChangeType::Amendment,
             Self::Deleted => AuditChangeType::Deleted,
         }
     }
@@ -226,7 +229,7 @@ pub fn context(
             // NOTE: RM Common IM, Logical Deletion: a delete commits a version in the `deleted`
             // lifecycle state (`version_lifecycle_state` 523 of the openEHR terminology).
             Change::Deleted => lifecycle_state(VersionLifecycleState::Deleted),
-            Change::Creation | Change::Modification => {
+            Change::Creation | Change::Modification | Change::Amendment => {
                 lifecycle_state(VersionLifecycleState::Complete)
             }
         }),

@@ -1,0 +1,59 @@
+{
+  "resourceType": "StructureDefinition",
+  "id": "recorded-value",
+  "url": "https://ferrobridge.eu/fhir/StructureDefinition/recorded-value",
+  "name": "RecordedValue",
+  "title": "The value the record holds",
+  "status": "active",
+  "experimental": false,
+  "date": "2026-12-25",
+  "publisher": "Cadasto B.V.",
+  "description": "What the record holds for a required element that takes a code of FHIR alone, when no code of FHIR says the same. It stands on the element in place of its value.",
+  "copyright": "Cadasto B.V., under the Business Source License 1.1.",
+  "fhirVersion": "4.0.1",
+  "kind": "complex-type",
+  "abstract": false,
+  "context": [
+    {
+      "type": "element",
+      "expression": "code"
+    }
+  ],
+  "type": "Extension",
+  "baseDefinition": "http://hl7.org/fhir/StructureDefinition/Extension",
+  "derivation": "constraint",
+  "differential": {
+    "element": [
+      {
+        "id": "Extension",
+        "path": "Extension",
+        "short": "The value the record holds",
+        "definition": "What the record holds for a required element that takes a code of FHIR alone, when no code of FHIR says the same. It stands on the element in place of its value.",
+        "min": 0,
+        "max": "1"
+      },
+      {
+        "id": "Extension.extension",
+        "path": "Extension.extension",
+        "max": "0"
+      },
+      {
+        "id": "Extension.url",
+        "path": "Extension.url",
+        "fixedUri": "https://ferrobridge.eu/fhir/StructureDefinition/recorded-value"
+      },
+      {
+        "id": "Extension.value[x]",
+        "path": "Extension.value[x]",
+        "short": "The value as recorded, its words in text",
+        "definition": "The value as recorded, its words in text",
+        "min": 1,
+        "type": [
+          {
+            "code": "CodeableConcept"
+          }
+        ]
+      }
+    ]
+  }
+}

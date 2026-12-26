@@ -1,0 +1,64 @@
+{
+  "resourceType": "StructureDefinition",
+  "id": "limit-included",
+  "url": "https://ferrobridge.eu/fhir/StructureDefinition/limit-included",
+  "version": "1.0.0",
+  "name": "LimitIncluded",
+  "title": "Limit included in the reference range",
+  "status": "active",
+  "experimental": false,
+  "date": "2026-12-25",
+  "publisher": "Cadasto B.V.",
+  "description": "Whether the one limit of a reference range is in the range. An HL7 v2 message writes a range as text, such as \"<5.0\", which leaves 5.0 out. R4 counts both limits of a range in and has no element that says otherwise.",
+  "copyright": "Cadasto B.V., under the MIT License or the Apache License 2.0.",
+  "fhirVersion": "4.0.1",
+  "kind": "complex-type",
+  "abstract": false,
+  "context": [
+    {
+      "type": "element",
+      "expression": "Observation.referenceRange"
+    },
+    {
+      "type": "element",
+      "expression": "Observation.component.referenceRange"
+    }
+  ],
+  "type": "Extension",
+  "baseDefinition": "http://hl7.org/fhir/StructureDefinition/Extension",
+  "derivation": "constraint",
+  "differential": {
+    "element": [
+      {
+        "id": "Extension",
+        "path": "Extension",
+        "short": "Whether the limit is in the range",
+        "definition": "Whether the one limit of the reference range is in the range.",
+        "min": 0,
+        "max": "1"
+      },
+      {
+        "id": "Extension.extension",
+        "path": "Extension.extension",
+        "max": "0"
+      },
+      {
+        "id": "Extension.url",
+        "path": "Extension.url",
+        "fixedUri": "https://ferrobridge.eu/fhir/StructureDefinition/limit-included"
+      },
+      {
+        "id": "Extension.value[x]",
+        "path": "Extension.value[x]",
+        "short": "False when the limit is outside the range",
+        "definition": "False when the limit is outside the range, as 5.0 is of \"<5.0\".",
+        "min": 1,
+        "type": [
+          {
+            "code": "boolean"
+          }
+        ]
+      }
+    ]
+  }
+}

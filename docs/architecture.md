@@ -2997,7 +2997,8 @@ entity or by received range through `/operator/sources/{id}/…`.
 The workers run one handler, `inbound::apply::Apply`, and every inbound step
 is written inside it (our own design). An upsert reads the source's entity
 as an R4 `Patient` through the source's declared resolution, keeps only the
-identifiers, names, birth date, gender and deceased status with the
+identifiers, names, birth date, gender, deceased status and multiple birth
+(without which two newborns who are not named yet are one patient) with the
 tenant's local identifier (GDPR Art 5(1)(c)), feeds it to the identity
 source as an ITI-104 Add or Revise Patient through the `ihe-iti` Patient
 Identity Source (PIXm 3.1.0 §2:3.104.4.1), asks ITI-83 by the local

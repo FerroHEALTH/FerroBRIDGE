@@ -13,7 +13,8 @@
 //! inside every element present, and a resource that still lacks one is
 //! refused: a read never answers an instance R4 does not admit
 //! (<https://hl7.org/fhir/R4/conformance-rules.html#cardinality>). No
-//! specification governs the fill: our own design.
+//! specification governs the fill: our own design. [`address`] gives the codes
+//! of a resource the address of their code system.
 
 #![expect(
     clippy::disallowed_types,
@@ -31,10 +32,42 @@ use crate::facade::ingest::Refused;
 use crate::facade::outcome::Issue;
 use crate::facade::status;
 use crate::identity::PersonId;
+use crate::terminology::Session;
 
 /// The element names a resource names its subject by, in the order the fill
 /// tries them.
 const SUBJECT_ELEMENTS: [&str; 2] = ["subject", "patient"];
+
+/// Gives each code system `body` names without an address its address
+/// ([`Session::address`]), `kind` being the type of a body that states none,
+/// and logs how many names have none.
+///
+/// # Errors
+///
+/// The refusal of [`status::of_unaddressed`].
+pub(crate) async fn address(
+    session: &Session<'_>,
+    body: &mut Object,
+    kind: &str,
+) -> Result<(), Refused> {
+    let resource_type = body
+        .get("resourceType")
+        .and_then(Value::as_str)
+        .unwrap_or(kind)
+        .to_owned();
+    let unregistered = session
+        .address(body, &resource_type)
+        .await
+        .map_err(|error| Refused::of_answer(&status::of_unaddressed(&error)))?;
+    if unregistered > 0 {
+        tracing::debug!(
+            resource_type,
+            unregistered,
+            "a resource names code systems no address is known for"
+        );
+    }
+    Ok(())
+}
 
 /// Returns the `Reference` a resource names `person` by.
 ///
