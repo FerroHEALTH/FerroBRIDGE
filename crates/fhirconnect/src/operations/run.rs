@@ -399,7 +399,7 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
     })?;
     let serialized = serialize(index, outcome.value(), request.format())?;
     let answer = ToOpenehrResponse::new(serialized);
-    let warnings = told::beside(outcome.warnings(), outcome.arrived());
+    let warnings = told::beside(outcome.warnings(), &document, outcome.arrived());
     let response = match issues::of_warnings(&warnings) {
         Some(reported) => answer.with_outcome(reported),
         None => answer,

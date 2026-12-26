@@ -19,13 +19,13 @@ use crate::engine::outcome::Loss;
 use crate::engine::outcome::SkipReason;
 use crate::engine::outcome::Warning;
 
-/// Returns the losses among `warnings` of a run that `arrived` names what was
-/// stored of: a skipped row is none when another one stored its element.
+/// Returns the losses among `warnings` of a run over `document` that
+/// `arrived` names what was stored of: a skipped row is none when another one stored its element.
 #[must_use]
-pub fn beside(warnings: &[Warning], arrived: &[Arrival]) -> Vec<Warning> {
+pub fn beside(warnings: &[Warning], document: &Value, arrived: &[Arrival]) -> Vec<Warning> {
     warnings
         .iter()
-        .filter(|warning| !(one_way(warning) && stored(warning.location(), arrived)))
+        .filter(|warning| !(one_way(warning) && stored(warning.location(), document, arrived)))
         .cloned()
         .collect()
 }
@@ -66,21 +66,17 @@ fn lost(skipped: &Location, document: &Value, missing: &[Missing], arrived: &[Ar
     let Some((kind, below)) = skipped.fhir().and_then(|path| path.split_once('.')) else {
         return false;
     };
-    let is = |resource: &Value| {
-        let member = |name: &str| resource.get(name).and_then(Value::as_str);
-        member("resourceType") == Some(kind)
-            && skipped
-                .resource()
-                .is_none_or(|named| member("id").is_none_or(|id| named == format!("{kind}/{id}")))
-    };
-    if is(document) {
+    if label_lost(skipped, document, below, arrived) {
+        return true;
+    }
+    if is(skipped, kind, document) {
         return missing
             .iter()
             .filter_map(|missing| missing.path().split_once('.'))
             .any(|(_, path)| holds(path, below));
     }
-    let Some(index) = contained(document).iter().position(is) else {
-        return !stored(skipped, arrived);
+    let Some(index) = contained(document).iter().position(|held| is(skipped, kind, held)) else {
+        return !stored(skipped, document, arrived);
     };
     let step = format!("contained[{index}]");
     missing
@@ -94,17 +90,92 @@ fn lost(skipped: &Location, document: &Value, missing: &[Missing], arrived: &[Ar
         })
 }
 
-/// Whether one of `arrived` stored the element at `skipped`.
-fn stored(skipped: &Location, arrived: &[Arrival]) -> bool {
-    skipped
-        .fhir()
-        .filter(|path| path.contains('.'))
-        .is_some_and(|path| {
-            arrived.iter().map(Arrival::location).any(|location| {
-                location.resource() == skipped.resource()
-                    && location.fhir().is_some_and(|held| holds(held, path))
-            })
+/// Whether `resource` is the one of type `kind` that `skipped` names.
+fn is(skipped: &Location, kind: &str, resource: &Value) -> bool {
+    let member = |name: &str| resource.get(name).and_then(Value::as_str);
+    member("resourceType") == Some(kind)
+        && skipped
+            .resource()
+            .is_none_or(|named| member("id").is_none_or(|id| named == format!("{kind}/{id}")))
+}
+
+/// Returns the resource `skipped` names, in `document` or carried by it.
+fn named<'a>(skipped: &Location, kind: &str, document: &'a Value) -> Option<&'a Value> {
+    let entries = document
+        .get("entry")
+        .and_then(Value::as_array)
+        .unwrap_or_default();
+    core::iter::once(document)
+        .chain(entries.iter().filter_map(|entry| entry.get("resource")))
+        .flat_map(|resource| core::iter::once(resource).chain(contained(resource)))
+        .find(|resource| is(skipped, kind, resource))
+}
+
+/// Whether the row at `below` leaves a security label of its resource out.
+///
+/// `missing` never names an element of `meta`, which says nothing about the
+/// patient, yet a label says who may read the resource (R4 security-labels).
+fn label_lost(skipped: &Location, document: &Value, below: &str, arrived: &[Arrival]) -> bool {
+    const LABEL: &str = "meta.security";
+    let Some((kind, _)) = skipped.fhir().and_then(|path| path.split_once('.')) else {
+        return false;
+    };
+    (holds(below, LABEL) || holds(LABEL, below))
+        && named(skipped, kind, document)
+            .and_then(|resource| resource.get("meta")?.get("security")?.as_array())
+            .is_some_and(|labels| !labels.is_empty())
+        && !stored(
+            &skipped.clone().with_fhir(format!("{kind}.{LABEL}")),
+            document,
+            arrived,
+        )
+}
+
+/// Whether `arrived` stored the element at `skipped`, every entry of it where
+/// the row names a list and `document` holds it.
+fn stored(skipped: &Location, document: &Value, arrived: &[Arrival]) -> bool {
+    let Some((kind, below)) = skipped.fhir().and_then(|path| path.split_once('.')) else {
+        return false;
+    };
+    let stores = |path: &str| {
+        arrived.iter().map(Arrival::location).any(|location| {
+            location.resource() == skipped.resource()
+                && location.fhir().is_some_and(|held| holds(held, path))
         })
+    };
+    entries(kind, below, named(skipped, kind, document))
+        .iter()
+        .all(|path| stores(path))
+}
+
+/// Returns the path of each entry `resource`, of type `kind`, holds at `below`:
+/// a list step without an index is every entry of the list.
+fn entries(kind: &str, below: &str, resource: Option<&Value>) -> Vec<String> {
+    let mut open = vec![(String::from(kind), resource)];
+    for step in below.split('.') {
+        let name = step.split('[').next().unwrap_or(step);
+        let index = step
+            .strip_prefix(name)
+            .and_then(|rest| rest.strip_prefix('[')?.strip_suffix(']')?.parse().ok());
+        open = open
+            .into_iter()
+            .flat_map(|(path, held)| {
+                let member = held.and_then(|held| held.get(name));
+                match (member.and_then(Value::as_array), index) {
+                    (Some(items), None) => items
+                        .iter()
+                        .enumerate()
+                        .map(|(place, item)| (format!("{path}.{name}[{place}]"), Some(item)))
+                        .collect(),
+                    (Some(items), Some(place)) => {
+                        vec![(format!("{path}.{step}"), items.get::<usize>(place))]
+                    }
+                    (None, _) => vec![(format!("{path}.{step}"), member)],
+                }
+            })
+            .collect();
+    }
+    open.into_iter().map(|(path, _)| path).collect()
 }
 
 /// Whether `outer` is the element at `path` or one above it. A step that has no
@@ -122,7 +193,8 @@ fn holds(outer: &str, path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{found, read};
-    use super::{holds, of};
+    use super::{beside, holds, of};
+    use crate::engine::arrival::Arrival;
     use crate::engine::outcome::{Location, Loss, SkipReason, Warning};
 
     /// A row that runs out of openEHR only, on the element at `path`.
@@ -143,6 +215,37 @@ mod tests {
             .iter()
             .filter_map(|warning| warning.location().fhir().map(String::from))
             .collect()
+    }
+
+    /// The rows on `rows` told of a run over `sent` that stored `held`.
+    fn beside_of(sent: &str, held: &[&str], rows: &[&str]) -> usize {
+        let warnings: Vec<Warning> = rows.iter().map(|path| skipped(path)).collect();
+        let arrived: Vec<Arrival> = held
+            .iter()
+            .map(|path| Arrival::of_own(path))
+            .collect();
+        beside(&warnings, &read(sent), &arrived).len()
+    }
+
+    #[test]
+    fn one_stored_entry_does_not_silence_the_one_beside_it() {
+        let (row, first, second) = (
+            ["MedicationRequest.dosageInstruction.text"],
+            "MedicationRequest.dosageInstruction[0].text",
+            "MedicationRequest.dosageInstruction[1].text",
+        );
+        assert_eq!(1, beside_of(TWO, &[first], &row));
+        assert_eq!(0, beside_of(TWO, &[first, second], &row));
+    }
+
+    #[test]
+    fn a_security_label_that_is_lost_is_told() {
+        let labelled = r#"{"resourceType":"MedicationRequest",
+            "meta":{"security":[{"code":"R"}]}}"#;
+        for row in ["MedicationRequest.meta", "MedicationRequest.meta.security"] {
+            assert_eq!([row].as_slice(), told(labelled, &[], &[row]));
+            assert_eq!(Vec::<String>::new(), told(TWO, &[], &[row]), "no label was sent");
+        }
     }
 
     /// A prescription with two dosages.

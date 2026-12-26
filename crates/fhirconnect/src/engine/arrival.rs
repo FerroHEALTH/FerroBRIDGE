@@ -24,6 +24,15 @@ pub struct Arrival {
 }
 
 impl Arrival {
+    /// Returns the arrival of the element at `path` of the mapped resource.
+    #[cfg(test)]
+    pub(crate) fn of_own(path: &str) -> Self {
+        Self {
+            reference: None,
+            location: Location::default().with_fhir(path),
+        }
+    }
+
     /// Returns the literal reference the run reached the element's resource
     /// through, as the document wrote it; `None` for an element of the
     /// resource the run mapped.
