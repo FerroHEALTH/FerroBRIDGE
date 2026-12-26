@@ -473,6 +473,30 @@ async fn what_is_not_stored_of_a_place_is_named() -> Result<(), Box<dyn Error>> 
             Some("Synthetic clinic"),
             vec!["RXA^1^11"],
         ),
+        // Two sites under the one number of their organisation.
+        (
+            "^^^Clinic South&2.999.7&ISO^^^^^9 Other Street",
+            "^^^Clinic North&2.999.7&ISO",
+            "",
+            Some("Clinic North"),
+            vec!["RXA^1^11"],
+        ),
+        // Two buildings of one hospital.
+        (
+            "^^^Synthetic hospital^^^Building A^^9 Other Street",
+            "^^^Synthetic hospital^^^Building B",
+            "",
+            Some("Synthetic hospital, Building B"),
+            vec!["RXA^1^11"],
+        ),
+        // One number of two kinds.
+        (
+            "^^^&123&L^^^^^9 Other Street",
+            "^^^Synthetic clinic&123&DNS",
+            "",
+            Some("Synthetic clinic"),
+            vec!["RXA^1^11"],
+        ),
         // The same place in both.
         (
             "^^^Synthetic clinic",

@@ -59,7 +59,9 @@ system the message names.
 RXA-27 names the place and RXA-28 gives its address. RXA-11, the older field, stands in
 for the one that says nothing. It is one statement of a name and its address, so it is
 used only when it does not contradict the later fields: no part of the two addresses
-differs, and both name the same facility. Case and spaces do not count.
+differs, and nor does the name of the facility, its number or the building where both
+fields give one. Another ward, room or bed of the same building is not stored either, but
+the address stands. Case and spaces do not count.
 
 | In the message | In the composition |
 |---|---|

@@ -47,9 +47,12 @@ struct Form {
 /// `PL`: its name, its number and the kind of that number.
 const FACILITY: usize = 4;
 
+/// The component of a place that holds its building, in `LA2` and in `PL`.
+const BUILDING: usize = 7;
+
 /// The facility, the building and its floor, then the ward, the room and the
 /// bed: the same components in `LA2` and in `PL`.
-const NAME: &[usize] = &[FACILITY, 7, 8, 1, 2, 3];
+const NAME: &[usize] = &[FACILITY, BUILDING, 8, 1, 2, 3];
 
 /// The element of `Address` that holds each line of the street.
 const LINE: &str = "line";
@@ -124,19 +127,33 @@ impl Said {
         }
     }
 
-    /// Returns whether this place and `other` are one: their facilities have one
-    /// number, or one name when a number is missing, or the places one name when a
-    /// facility is. A place without a name is no other place.
+    /// Returns whether this place and `other` are one. They are two when the name of the
+    /// facility, its number or the building is given by both and differs: one number may
+    /// stand for an organisation with several sites. A ward, a room or a bed that differs
+    /// is in one place still. With no facility in common, the whole names are compared,
+    /// and a place without a name is no other place.
     fn is_one_with(&self, other: &Self) -> bool {
-        if let (Some((own, _)), Some((others, _))) = (&self.number, &other.number) {
-            return same(own, others);
+        let both = |part: usize| self.parts.get(&part).zip(other.parts.get(&part));
+        if [FACILITY, BUILDING]
+            .into_iter()
+            .filter_map(both)
+            .any(|(own, others)| !same(own, others))
+        {
+            return false;
         }
-        match (self.parts.get(&FACILITY), other.parts.get(&FACILITY)) {
-            (Some(own), Some(others)) => same(own, others),
-            _ => match (self.name(), other.name()) {
-                (Some(own), Some(others)) => same(&own, &others),
-                _ => true,
-            },
+        if let (Some((own, kind)), Some((others, other_kind))) = (&self.number, &other.number) {
+            let one_kind = kind
+                .as_ref()
+                .zip(other_kind.as_ref())
+                .is_none_or(|(own, others)| same(own, others));
+            return one_kind && same(own, others);
+        }
+        if both(FACILITY).is_some() {
+            return true;
+        }
+        match (self.name(), other.name()) {
+            (Some(own), Some(others)) => same(&own, &others),
+            _ => true,
         }
     }
 
@@ -171,11 +188,14 @@ impl Said {
                     .is_some_and(|held| same(held, value)),
                 // The kind of a number says nothing without the number.
                 (2 | 3, None) if position == FACILITY && named => {
-                    let given = component.subcomponent(2);
-                    given.is_none_or(|given| {
-                        self.number
-                            .as_ref()
-                            .is_some_and(|(held, _)| same(held, given))
+                    let kind = component.subcomponent(3);
+                    component.subcomponent(2).is_none_or(|given| {
+                        self.number.as_ref().is_some_and(|(held, held_kind)| {
+                            same(held, given)
+                                && kind.is_none_or(|kind| {
+                                    held_kind.as_ref().is_some_and(|held| same(held, kind))
+                                })
+                        })
                     })
                 }
                 (part, Some((_, element))) if part == 1 || *element == LINE => self
