@@ -254,6 +254,19 @@ pub fn of_outbound_refusal(error: &fhirconnect::engine::traverse::error::EngineE
     Answer::new(row, ferrohealth_server::run::chain(error))
 }
 
+/// Returns the answer of a resource whose code systems have no answer: the
+/// [`UPSTREAM`] row for a terminology server that did not say, and the
+/// [`INTERNAL`] row for a resource the bridge cannot read back.
+#[must_use]
+pub fn of_unaddressed(error: &crate::terminology::names::AddressError) -> Answer {
+    use crate::terminology::names::AddressError;
+    let row = match error {
+        AddressError::Terminology(_) => UPSTREAM,
+        AddressError::Unwalkable(_) => INTERNAL,
+    };
+    Answer::new(row, ferrohealth_server::run::chain(error))
+}
+
 /// Returns the answer a CDR refusal of an extension query renders as.
 ///
 /// The query is one of Cadasto's experimental AQL demographic extension,

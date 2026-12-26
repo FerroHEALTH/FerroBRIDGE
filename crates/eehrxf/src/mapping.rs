@@ -29,6 +29,7 @@ use fhir_types::r4::operation_outcome::OperationOutcome;
 use fhir_types::r4::resource::Resource;
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::context::CallContext;
+use fhirconnect::engine::library::Library;
 use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Warning;
@@ -36,7 +37,6 @@ use fhirconnect::engine::seam::Seams;
 use fhirconnect::model::load::MappingSet;
 use fhirconnect::model::load::load_set;
 use fhirconnect::model::load::load_set_from_text;
-use fhirconnect::model::semantic::StaticMappingCodes;
 use fhirconnect::operations::contract::CompositionPayload;
 use fhirconnect::operations::contract::ToFhirRequest;
 use fhirconnect::operations::contract::ToFhirResponse;
@@ -60,6 +60,7 @@ use openehr_mapping_core::template::TemplateSource;
 
 use crate::mappings::Note;
 use crate::mappings::Project;
+use crate::terminology::system::known;
 use crate::terminology::system::rewrite_systems;
 use crate::transformation::Pin;
 
@@ -126,7 +127,7 @@ impl Mapping {
         let index = WebTemplateIndex::build(source).map_err(|source| MappingError::Template {
             source: Box::new(source),
         })?;
-        let codes = StaticMappingCodes::default();
+        let codes = Library;
         let set = load_set(files.iter().map(AsRef::as_ref), &codes)
             .map_err(|diagnostics| MappingError::Refused { diagnostics })?;
         let files = files
@@ -157,7 +158,7 @@ impl Mapping {
                 .files()
                 .iter()
                 .map(|file| (Path::new(project.directory()).join(file.name), file.text)),
-            &StaticMappingCodes::default(),
+            &Library,
         )
         .map_err(|diagnostics| MappingError::Refused { diagnostics })?;
         let files = project
@@ -176,7 +177,7 @@ impl Mapping {
         contexts: &[&str],
         files: Vec<String>,
     ) -> Result<Self, MappingError> {
-        let codes = StaticMappingCodes::default();
+        let codes = Library;
         let names = contexts
             .iter()
             .map(|context| MappingName::new(*context))
@@ -241,7 +242,7 @@ impl Mapping {
                 template: index.template_id().to_owned(),
             });
         }
-        let codes = StaticMappingCodes::default();
+        let codes = Library;
         let mut compiled = Vec::with_capacity(self.contexts.len());
         for name in &self.contexts {
             compiled.push(
@@ -468,7 +469,7 @@ impl Mapping {
         let (response, warnings) = run::to_fhir_with_warnings(
             &self.programs,
             &SCHEMAS,
-            &Seams::default(),
+            &Seams::default().with_functions(&Library),
             settings,
             &request,
         )
@@ -624,7 +625,7 @@ fn systems(bundle: &mut Bundle) -> Result<(), MappingError> {
         let kind = text(&object, "resourceType")
             .unwrap_or("Resource")
             .to_owned();
-        if rewrite_systems(&mut object, &kind).map_err(system_error)? {
+        if rewrite_systems(&mut object, &kind, known).map_err(system_error)? {
             *resource = Resource::from_json(&object, &mut fhir_types::codec::Path::root(&kind))
                 .map_err(system_error)?;
         }

@@ -21,6 +21,7 @@ pub mod daily;
 pub mod dosage;
 pub mod duration;
 pub mod ehr_status;
+pub mod location;
 pub mod range;
 pub mod ratio;
 pub mod request;
@@ -106,6 +107,15 @@ const FUNCTIONS: &[Function] = &[
         repeating: daily::REPEATING_PORTS,
         to_fhir: daily::to_fhir,
         to_openehr: daily::to_openehr,
+        subject: None,
+        standing: None,
+    },
+    Function {
+        code: location::BODY_SITE,
+        ports: location::PORTS,
+        repeating: location::REPEATING_PORTS,
+        to_fhir: location::to_fhir,
+        to_openehr: location::to_openehr,
         subject: None,
         standing: None,
     },
