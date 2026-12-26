@@ -6,4 +6,6 @@
   name is not stored (#3375). A record stored before keeps the name it has, so look at messages with
   several orders.
 - **A corrected report by specimen (`OUL^R22` to `OUL^R24`) finds the report it corrects.** Its ORC
-  stands after the OBR, and the results behind it were read as those of no order (#3375).
+  stands after the OBR, and the results behind it were read as those of no order (#3375). A new report
+  has the time of its own OBR-7 or SPM-17 now. FerroBRIDGE does not know the reports by specimen that an
+  earlier version stored: a correction of one of those still stands beside it, so look for them.
