@@ -489,7 +489,7 @@ pub async fn subject(
     let patients = facade.patients(client, access);
     // NOTE: no specification governs this: our own design; a consent is about a record that exists, so
     // asking for it gives nobody a pseudonym.
-    let person = patients.look_up(subject).await?.ok_or_else(|| {
+    let person = patients.look_up_current(subject).await?.ok_or_else(|| {
         reply::refusal(
             StatusCode::UNPROCESSABLE_ENTITY,
             Issue::error(IssueType::NotFound)

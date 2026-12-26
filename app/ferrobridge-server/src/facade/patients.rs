@@ -65,8 +65,12 @@ enum Ask {
     /// To write a record, so the patient gets a pseudonym when they have
     /// none.
     Write,
-    /// To look a patient up, which leaves nothing behind.
+    /// To look a patient up with every record of theirs, which leaves nothing
+    /// behind.
     Look,
+    /// To look up the pseudonym a patient is written under, which leaves nothing
+    /// behind either.
+    Current,
 }
 
 /// What resolving a subject to its person reaches: the identity source, the
@@ -130,6 +134,35 @@ impl Patients<'_> {
             Found::Unrecorded => Ok(None),
             Found::Nobody => Err(self.nobody(&id)),
         }
+    }
+
+    /// Returns the person `subject` is written under, `None` for a patient who
+    /// has no pseudonym and so no record. Nobody gets one by this question.
+    ///
+    /// It is for what concerns one EHR alone: a pseudonym `subject` itself names
+    /// is answered as it stands, as [`Patients::person`] does, without a question
+    /// about any other of theirs.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`Patients::person`].
+    pub async fn look_up_current(&self, subject: Subject) -> Result<Option<Person>, Refused> {
+        match self.found(subject, Ask::Current).await? {
+            (Found::Nobody, id) => Err(self.nobody(&id)),
+            (Found::Person(named), _) => Ok(Some(named.person)),
+            (Found::Unrecorded, _) => Ok(None),
+        }
+    }
+
+    /// Whether `id` is the pseudonym of `person` itself, which says without a
+    /// question that the two are one patient. `false` says nothing.
+    #[must_use]
+    pub fn names(&self, id: &str, person: &PersonId) -> bool {
+        self.programs.party(PATIENT).is_none()
+            && self
+                .link
+                .person_of_pseudonym(id)
+                .is_ok_and(|named| named == *person)
     }
 
     /// Returns what `subject` names, asking the identity source for `ask`, with
@@ -197,7 +230,7 @@ impl Patients<'_> {
             let Ok(pseudonym) = self.link.person_of_pseudonym(id) else {
                 return Ok(Found::Nobody);
             };
-            if ask == Ask::Write {
+            if ask != Ask::Look {
                 return Ok(unasked(Some(pseudonym)));
             }
             let named = Named {
@@ -419,7 +452,7 @@ impl Patients<'_> {
         let identity = self.link.identity();
         let person = match ask {
             Ask::Write => identity.pseudonym(&source, &self.on_behalf).await.map(Some),
-            Ask::Look => identity.recorded(&source, &self.on_behalf).await,
+            Ask::Look | Ask::Current => identity.recorded(&source, &self.on_behalf).await,
         }
         .map_err(|error| refused(&error))?;
         Ok(person.map_or(Found::Unrecorded, |person| {

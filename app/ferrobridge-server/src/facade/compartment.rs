@@ -53,6 +53,10 @@ pub async fn admit_person(
     match access.reach(permission, resource_type) {
         Some(Compartment::Any) => Ok(()),
         Some(Compartment::Patient(patient)) => {
+            // The patient's own record needs no question about their others.
+            if person.is_some_and(|person| patients.names(&patient, person)) {
+                return Ok(());
+            }
             // NOTE: no specification governs this: our own design, a launch patient that
             // names no person admits nothing.
             let launched = patients.known_person(&patient).await?;
