@@ -329,10 +329,9 @@ fn text(value: &str) -> Value {
 
 /// Returns an object of `members`.
 fn object<const N: usize>(members: [(&str, Value); N]) -> Value {
-    Value::Object(
-        members
-            .into_iter()
-            .map(|(name, value)| (String::from(name), value))
+    Value::Object(BTreeMap::from(
+        members.map(|(name, value)| (String::from(name), value)),
+    ))|(name, value)| (String::from(name), value))
             .collect(),
     )
 }
