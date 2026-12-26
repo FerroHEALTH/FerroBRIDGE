@@ -221,8 +221,8 @@ pub const FERROPIX: PinnedImage = PinnedImage {
 /// `/r5`, `/r6`), which is why [`Terminology::base_url`] takes the release.
 pub const TERMINOLOGY: PinnedImage = PinnedImage {
     repository: "ghcr.io/ferrohealth/ferroterm",
-    tag: "0.8.4",
-    digest: "sha256:41b6b82c01e1e11b74c0c3ce2dfd366dbbb6f7a559937e13458cb44685d9b399",
+    tag: "0.8.6",
+    digest: "sha256:4bf813e57e35b3a5ccca2db2a1be1f8252e754750ec3528203b240b77d9aeed5",
 };
 
 /// A container could not be started, or did not become usable.
