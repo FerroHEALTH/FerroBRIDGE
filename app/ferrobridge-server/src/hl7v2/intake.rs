@@ -4,9 +4,10 @@
 //! The ADT patient triggers the face stores in the inbound intake.
 //!
 //! A01, A04, A05 and A08 (IHE ITI-8) and A28 and A31 (IHE ITI-30) store the
-//! message's `Patient` as an upsert, and so does an A03 that states whether
-//! the patient died (HL7 v2.4 §3.3.3: "To indicate that a patient has expired,
-//! use an A03 event with the PID-29 ... and PID-30 ... filled in"); A40 and A47 store the source's own
+//! message's `Patient` as an upsert, and so does a message about a visit that states
+//! whether the patient died (HL7 v2.4 §3.3.3: "To indicate that a patient has expired,
+//! use an A03 event with the PID-29 ... and PID-30 ... filled in") or cancels the
+//! discharge that did ([`crate::hl7v2::death`]); A40 and A47 store the source's own
 //! merge statement, the prior identifier of MRG-1 `replaced-by` the
 //! identifier of PID-3, which the one handler forwards as Resolve Duplicate.
 //! The de-duplication key is MSH-10 and the stamp EVN-2, or MSH-7 without
@@ -23,6 +24,7 @@ use ferrobridge_hl7v2::parse::{Field, Message, Segment};
 use fhir_types::codec::{Object, Value};
 
 use crate::hl7v2::times;
+use crate::identity::death::{Death, Detail};
 use crate::identity::message::MessageKey;
 use crate::identity::subject::identifiers_of;
 use crate::identity_source::domains::Domains;
@@ -33,12 +35,25 @@ use crate::sources::document::Tenant;
 /// The triggers whose `Patient` is stored as an upsert.
 const UPSERTS: [&str; 6] = ["A01", "A04", "A05", "A08", "A28", "A31"];
 
-/// The discharge, whose `Patient` is stored when it states a death or takes one
-/// back.
-const DISCHARGE: &str = "A03";
+/// The triggers about a visit, whose `Patient` is stored when they state a death
+/// or take one back, so the patient index never says another thing than the visit.
+const VISITS: [&str; 5] = ["A02", "A03", "A11", "A12", "A13"];
+
+/// The details of a patient beside the death, each with the fields of the PID that
+/// say it and the members of the `Patient` that hold it.
+pub const DETAILS: [(Detail, &[usize], &[&str]); 4] = [
+    (Detail::Name, &[5], &["name"]),
+    (Detail::BirthDate, &[7], &["birthDate"]),
+    (Detail::Sex, &[8], &["gender"]),
+    (
+        Detail::BirthOrder,
+        &[24, 25],
+        &["multipleBirthBoolean", "multipleBirthInteger"],
+    ),
+];
 
 /// PID-29, the patient death date and time.
-const PID_29: usize = 29;
+pub const PID_29: usize = 29;
 
 /// PID-30, the patient death indicator.
 pub const PID_30: usize = 30;
@@ -60,7 +75,7 @@ const MERGES: [&str; 2] = ["A40", "A47"];
 pub enum Trigger {
     /// Register or update the patient.
     Upsert,
-    /// The discharge says whether the patient died.
+    /// The message is about a visit and says whether the patient died.
     Death,
     /// The source merged the prior identifier into the patient.
     Merge,
@@ -68,14 +83,82 @@ pub enum Trigger {
 
 /// One patient event of a message: the identifier system it is stored
 /// under as the tenant, the event and the minimised record it carries.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Its `Debug` hides all three, since each names or describes the patient.
+#[derive(Clone, PartialEq, Eq)]
 pub struct PatientEvent {
     /// The identifier system of the patient's identifier.
     pub tenant: String,
     /// The event.
     pub event: Event,
     /// The record the worker applies.
-    pub body: Body,
+    pub patient: Value,
+}
+
+/// What a message says of one detail of its patient.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Given {
+    /// A value.
+    Value,
+    /// The sender deletes it.
+    Deleted,
+    /// Nothing the maps could read.
+    Nothing,
+}
+
+impl std::fmt::Debug for PatientEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PatientEvent(..)")
+    }
+}
+
+impl PatientEvent {
+    /// Returns the record as the body its event carries.
+    #[must_use]
+    pub fn body(&self) -> Body {
+        Body::new(written(&self.patient))
+    }
+
+    /// Returns what `message` says of the detail its `fields` hold, and this record
+    /// under one of `members`.
+    #[must_use]
+    pub fn given(&self, message: &Message, fields: &[usize], members: &[&str]) -> Given {
+        if members.iter().any(|name| self.patient.get(name).is_some()) {
+            Given::Value
+        } else if fields.iter().any(|field| deleted(message, *field)) {
+            Given::Deleted
+        } else {
+            Given::Nothing
+        }
+    }
+
+    /// Returns the time of the death this record states, a FHIR `dateTime`.
+    #[must_use]
+    pub fn died_at(&self) -> Option<&str> {
+        self.patient.get(DECEASED_AT).and_then(Value::as_str)
+    }
+
+    /// Writes into this record the death that `stands`, at its time when one is
+    /// known. Without one, a death that a newer message took back leaves the record,
+    /// and a statement that the patient is not dead stays.
+    pub fn follow(&mut self, stands: Option<&Death>) {
+        let Value::Object(patient) = &mut self.patient else {
+            return;
+        };
+        patient.remove(DECEASED_AT);
+        if stands.is_some() || patient.get(DECEASED) == Some(&Value::Bool(true)) {
+            patient.remove(DECEASED);
+        }
+        match stands {
+            Some(Death { time: Some(time) }) => {
+                patient.insert(String::from(DECEASED_AT), Value::String(time.clone()));
+            }
+            Some(Death { time: None }) => {
+                patient.insert(String::from(DECEASED), Value::Bool(true));
+            }
+            None => {}
+        }
+    }
 }
 
 /// Why a patient trigger names no patient the intake can key, with the
@@ -101,7 +184,7 @@ pub fn trigger(message: &Message) -> Option<Trigger> {
         Some(Trigger::Upsert)
     } else if MERGES.contains(&event) {
         Some(Trigger::Merge)
-    } else if event == DISCHARGE && states_death(message) {
+    } else if VISITS.contains(&event) && states_death(message) {
         Some(Trigger::Death)
     } else {
         None
@@ -129,7 +212,7 @@ pub fn events(
     let zones = Zones::of(message, None);
     let stamp = times::recorded(message, &zones).map(|at| at.to_string());
     let patients = patients(bundle);
-    let event = |index: usize, tenant: String, entity: String, body: &Value| PatientEvent {
+    let event = |index: usize, tenant: String, entity: String, patient: Value| PatientEvent {
         event: Event {
             change: Change::Upsert,
             tenant: Some(tenant.clone()),
@@ -143,7 +226,7 @@ pub fn events(
             stamp: stamp.clone(),
         },
         tenant,
-        body: body_of(body),
+        patient,
     };
     match trigger {
         Trigger::Upsert | Trigger::Death => {
@@ -153,7 +236,7 @@ pub fn events(
             let mut kept =
                 crate::inbound::apply::minimised(&own(patient, domains), &tenant, &value);
             corrected(message, &mut kept);
-            Ok(vec![event(0, system, value, &kept)])
+            Ok(vec![event(0, system, value, kept)])
         }
         Trigger::Merge => {
             let pids = segments(message, "PID");
@@ -188,7 +271,7 @@ pub fn events(
                         return Err(MRG_1);
                     }
                     let merged = merge_statement(&system, value, &survivor);
-                    Ok(event(index, system, value.to_owned(), &merged))
+                    Ok(event(index, system, value.to_owned(), merged))
                 })
                 .collect()
         }
@@ -210,13 +293,15 @@ fn pid(message: &Message, field: usize) -> Option<&Field> {
 
 /// Returns the first value of field `field` of the message's PID, `None` when
 /// it holds none.
-fn told(message: &Message, field: usize) -> Option<&str> {
+#[must_use]
+pub fn told(message: &Message, field: usize) -> Option<&str> {
     let first = pid(message, field)?.repetitions().first()?;
     first.component(1)?.subcomponent(1)
 }
 
 /// Whether the sender deletes field `field` of the message's PID.
-fn deleted(message: &Message, field: usize) -> bool {
+#[must_use]
+pub fn deleted(message: &Message, field: usize) -> bool {
     pid(message, field).is_some_and(|field| field.written() == NULL)
 }
 
@@ -310,6 +395,15 @@ fn identifier(patient: &Value) -> Option<(String, String)> {
     })
 }
 
+/// Returns `patient` written as JSON.
+#[expect(
+    clippy::expect_used,
+    reason = "a codec Value has string keys and numbers read from JSON, so it always writes"
+)]
+fn written(patient: &Value) -> Vec<u8> {
+    serde_json::to_vec(patient).expect("a codec Value should write as JSON")
+}
+
 /// Returns the tenant an MLLP patient event is stored under: its identifier
 /// system.
 fn tenant_of(system: &str) -> Tenant {
@@ -353,13 +447,4 @@ fn merge_statement(system: &str, prior: &str, survivor: &str) -> Value {
         Value::Array(vec![Value::Object(link)]),
     );
     Value::Object(patient)
-}
-
-/// Returns `patient` written as JSON, the body its event carries.
-#[expect(
-    clippy::expect_used,
-    reason = "a codec Value has string keys and numbers read from JSON, so it always writes"
-)]
-fn body_of(patient: &Value) -> Body {
-    Body::new(serde_json::to_vec(patient).expect("a codec Value should write as JSON"))
 }

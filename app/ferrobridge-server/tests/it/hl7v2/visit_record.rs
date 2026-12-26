@@ -23,6 +23,7 @@ use ferrobridge_operator_api::trial::{Tried, Visit};
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::{Facade, Settings, programs};
+use ferrobridge_server::hl7v2::visit::encounter::DEATH;
 use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::placed::{self, Issuer, Key};
 use ferrobridge_server::identity::store::MemoryStore;
@@ -333,6 +334,29 @@ impl Hospital {
         Ok(encounter)
     }
 
+    /// Asserts that the visit holds the death at 11:55 and reads back as an
+    /// `Encounter` with it, `status` and `period`.
+    async fn reads_dead(&self, status: &str, period: &Value) -> Result<(), Box<dyn Error>> {
+        const AT: &str = "2026-09-25T11:55:00+02:00";
+        let (_, composition) = self.visit().await?;
+        let mut deaths = Vec::new();
+        crate::operations::hl7v2_laboratory::nodes(&composition, "at0092", &mut deaths);
+        let times: Vec<_> = deaths
+            .iter()
+            .map(|death| &death["value"]["value"])
+            .collect();
+        assert_eq!(vec![&json!(AT)], times, "the composition holds the death");
+        let encounter = self.encounter().await?;
+        assert_eq!(json!(status), encounter["status"], "{encounter}");
+        assert_eq!(*period, encounter["period"], "{encounter}");
+        assert_eq!(
+            json!([{"url": DEATH, "valueDateTime": AT}]),
+            encounter["extension"],
+            "the death goes out with the visit"
+        );
+        Ok(())
+    }
+
     /// Returns the one standing composition with the number of its version.
     async fn visit(&self) -> Result<(String, Value), Box<dyn Error>> {
         let mut found = self.compositions().await?;
@@ -487,13 +511,11 @@ async fn a_stay_is_one_composition_with_a_version_for_each_change() -> Result<()
         context["end_time"]["value"]
     );
     assert_eq!(json!("WARD-2, ROOM-7"), context["location"]);
-    let mut deaths = Vec::new();
-    crate::operations::hl7v2_laboratory::nodes(&composition, "at0092", &mut deaths);
-    let times: Vec<_> = deaths
-        .iter()
-        .map(|death| &death["value"]["value"])
-        .collect();
-    assert_eq!(vec![&json!("2026-09-25T11:55:00+02:00")], times);
+    let period = json!({
+        "start": "2026-09-25T08:45:00+02:00",
+        "end": "2026-09-25T12:00:00+02:00",
+    });
+    hospital.reads_dead("finished", &period).await?;
 
     let back = Adt {
         event: "A13",
@@ -503,10 +525,28 @@ async fn a_stay_is_one_composition_with_a_version_for_each_change() -> Result<()
         admitted: "",
         ..ADMITTED
     };
-    accepted(&hospital.send(back).await?);
+    let answer = hospital.send(back).await?;
+    accepted(&answer);
+    assert!(
+        answer.1.contains("PID^1^30"),
+        "the sender is told that the death is taken back: {}",
+        answer.1
+    );
     let (version, composition) = hospital.visit().await?;
     assert_eq!("4", version);
     assert_eq!(Value::Null, composition["context"]["end_time"]);
+    let period = json!({"start": "2026-09-25T08:45:00+02:00"});
+    let mut deaths = Vec::new();
+    crate::operations::hl7v2_laboratory::nodes(&composition, "at0092", &mut deaths);
+    assert_eq!(
+        0,
+        deaths.len(),
+        "the death goes with the discharge that stated it"
+    );
+    let encounter = hospital.encounter().await?;
+    assert_eq!(json!("in-progress"), encounter["status"], "{encounter}");
+    assert_eq!(period, encounter["period"], "{encounter}");
+    assert_eq!(Value::Null, encounter["extension"], "{encounter}");
     assert_eq!(
         4,
         hospital.versions(&composition).await?,
@@ -706,6 +746,82 @@ async fn a_message_about_a_visit_somebody_is_writing_changes_nothing() -> Result
     hospital.serving.stop().await
 }
 
+/// Admits the patient, lets another application change the visit as `change`
+/// says, and asserts that a cancel of the admission withdraws nothing of it.
+async fn a_cancel_leaves(
+    change: impl FnOnce(&mut Value) -> Option<()>,
+) -> Result<(), Box<dyn Error>> {
+    let Some(hospital) = Hospital::open_with(&template_with_a_slot()?).await? else {
+        return Ok(());
+    };
+    accepted(&hospital.send(ADMITTED).await?);
+    let (_, mut composition) = hospital.visit().await?;
+    change(&mut composition).ok_or("a place for the change")?;
+    hospital.rewrite(&composition).await?;
+    let (version, before) = hospital.visit().await?;
+    let cancel = Adt {
+        event: "A11",
+        control: "ADT-2",
+        recorded: "0930",
+        ..ADMITTED
+    };
+    let refused = hospital.tried(cancel).await?.refused.ok_or("a refusal")?;
+    assert_eq!(Acknowledgment::Error, refused.code, "the trial refuses it");
+    let (code, ack) = hospital.send(cancel).await?;
+    assert_eq!("AE", code, "{ack}");
+    assert!(ack.contains("PV1^1^19"), "{ack}");
+    assert_eq!(
+        (version, before),
+        hospital.visit().await?,
+        "nothing changed"
+    );
+    // A later change of the visit does not make it the bridge's own again.
+    let moved = Adt {
+        event: "A02",
+        control: "ADT-3",
+        recorded: "1000",
+        place: "WARD-2",
+        admitted: "",
+        ..ADMITTED
+    };
+    accepted(&hospital.send(moved).await?);
+    let later = Adt {
+        control: "ADT-4",
+        recorded: "1100",
+        ..cancel
+    };
+    let (code, ack) = hospital.send(later).await?;
+    assert_eq!("AE", code, "{ack}");
+    assert_eq!("3", hospital.visit().await?.0, "the visit stands");
+    hospital.serving.stop().await
+}
+
+#[tokio::test]
+async fn a_cancelled_admission_leaves_a_visit_with_an_entry_of_another_application()
+-> Result<(), Box<dyn Error>> {
+    Box::pin(a_cancel_leaves(|visit| {
+        visit["content"].as_array_mut()?.push(precaution());
+        Some(())
+    }))
+    .await
+}
+
+#[tokio::test]
+async fn a_cancelled_admission_leaves_a_visit_with_a_comment_in_its_own_entry()
+-> Result<(), Box<dyn Error>> {
+    Box::pin(a_cancel_leaves(|visit| {
+        let items = visit["content"][0]["data"]["items"].as_array_mut()?;
+        let mut comment = items.first()?.clone();
+        comment["archetype_node_id"] = json!("at0004");
+        comment["name"]["value"] = json!("Presenting problem");
+        comment["value"] = json!({"_type": "DV_TEXT", "value": "Synthetic comment"});
+        comment.as_object_mut()?.remove("uid");
+        items.push(comment);
+        Some(())
+    }))
+    .await
+}
+
 #[tokio::test]
 async fn a_change_to_an_unknown_visit_is_refused_and_a_result_opens_none()
 -> Result<(), Box<dyn Error>> {
@@ -727,6 +843,64 @@ async fn a_change_to_an_unknown_visit_is_refused_and_a_result_opens_none()
         .replace("BED-1", &format!("BED-1{}VISIT-1", "|".repeat(16)));
     let (_code, _ack) = hospital.answered(result.as_bytes(), "ADT-7").await?;
     assert_eq!(0, hospital.compositions().await?.len());
+    hospital.serving.stop().await
+}
+
+/// Messages without PV1-44 and PV1-45, sent again hours later (#3244).
+#[tokio::test]
+async fn a_message_sent_again_moves_no_time_of_the_visit() -> Result<(), Box<dyn Error>> {
+    let Some(hospital) = Hospital::open().await? else {
+        return Ok(());
+    };
+    let told = |event, control, recorded| Adt {
+        event,
+        control,
+        recorded,
+        admitted: "",
+        ..ADMITTED
+    };
+    for adt in [
+        told("A04", "ADT-1", "0900"),
+        told("A01", "ADT-2", "1000"),
+        told("A03", "ADT-3", "1200"),
+        told("A03", "ADT-4", "1500"),
+    ] {
+        accepted(&hospital.send(adt).await?);
+    }
+    let trial = hospital.tried(told("A01", "ADT-5", "1700")).await?;
+    assert!(
+        trial
+            .losses
+            .iter()
+            .any(|loss| loss.what.starts_with("the visit has ended and stays so")),
+        "a trial says so too: {trial:?}"
+    );
+    let again = hospital.send(told("A01", "ADT-5", "1700")).await?;
+    accepted(&again);
+    assert!(
+        segments(&again.1, "ERR")
+            .iter()
+            .any(|err| { err.contains("|W|") && err.contains("the visit has ended and stays so") }),
+        "the sender is told to look: {}",
+        again.1
+    );
+    let (_, composition) = hospital.visit().await?;
+    let context = &composition["context"];
+    assert_eq!(
+        json!("2026-09-25T09:00:00+02:00"),
+        context["start_time"]["value"]
+    );
+    assert_eq!(
+        json!("2026-09-25T12:00:00+02:00"),
+        context["end_time"]["value"]
+    );
+
+    let back = Adt {
+        admitted: "202609251730+0200",
+        ..told("A01", "ADT-6", "1735")
+    };
+    let (code, ack) = hospital.send(back).await?;
+    assert_eq!("AE", code, "{ack}");
     hospital.serving.stop().await
 }
 
