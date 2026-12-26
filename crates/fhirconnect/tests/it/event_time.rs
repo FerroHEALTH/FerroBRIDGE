@@ -485,6 +485,7 @@ fn an_event_without_a_time_beside_one_with_a_time_is_the_filled_one() -> Result<
         at: HANDLED,
     };
     let held = index.fill_times(built, &unstated, HANDLED, bridge)?;
+    assert_eq!(held, index.accept(held.value().clone())?, "its audits are valid");
     let at = |pointer: &str| held.value().pointer(&format!("{pointer}/value")).cloned();
     assert_eq!(at(&event(0)), Some(json!(STATED)));
     assert_eq!(at(&event(1)), Some(json!(HANDLED)));
@@ -497,5 +498,30 @@ fn an_event_without_a_time_beside_one_with_a_time_is_the_filled_one() -> Result<
             .pointer(&format!("{first}/data/origin"))
             .is_some()
     );
+    // Each value the index reads of the composition as it is shown is the one of the copy.
+    let shown = held.shown();
+    let mut hidden = 0_usize;
+    for node in index.nodes() {
+        for positions in [vec![], vec![RmPosition::new(1)?], vec![RmPosition::new(2)?]] {
+            let positions = positions.as_slice();
+            let Ok(copied) = index.read(stated.as_ref(), node, positions) else {
+                continue;
+            };
+            let path = node.aql_path().as_str();
+            assert_eq!(copied, index.read(&shown, node, positions)?, "{path}");
+            assert_eq!(
+                index.holds(stated.as_ref(), node, positions)?,
+                index.holds(&shown, node, positions)?,
+                "{path}"
+            );
+            assert_eq!(
+                index.read_holder(stated.as_ref(), node, positions)?,
+                index.read_holder(&shown, node, positions)?,
+                "{path}"
+            );
+            hidden += usize::from(copied != index.read(&held, node, positions)?);
+        }
+    }
+    assert!(hidden > 0, "the filled time is in what is read as it is");
     Ok(())
 }

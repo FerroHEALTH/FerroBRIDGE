@@ -309,7 +309,8 @@ impl WebTemplateIndex {
         node: &ResolvedNode,
         occurrences: &[RmPosition],
     ) -> Result<Option<Value>, PathError> {
-        let Some(value) = self.read_any(composition, node, occurrences)? else {
+        let path = self.instance_in(composition.document_template_id(), node, occurrences)?;
+        let Some(value) = self.walk(composition, &path.segments) else {
             return Ok(None);
         };
         Ok(self.belongs(node, &value)?.then_some(value))
@@ -327,18 +328,8 @@ impl WebTemplateIndex {
         node: &ResolvedNode,
         occurrences: &[RmPosition],
     ) -> Result<bool, PathError> {
-        Ok(self.read_any(composition, node, occurrences)?.is_some())
-    }
-
-    /// Reads what a composition holds at one instance of a node's path.
-    fn read_any<D: CanonicalDocument + ?Sized>(
-        &self,
-        composition: &D,
-        node: &ResolvedNode,
-        occurrences: &[RmPosition],
-    ) -> Result<Option<Value>, PathError> {
         let path = self.instance_in(composition.document_template_id(), node, occurrences)?;
-        Ok(self.walk(composition.document(), &path.segments))
+        Ok(self.find(composition, &path.segments).is_some())
     }
 
     /// Reads the `ELEMENT` a value node sits in out of a composition.
@@ -374,7 +365,7 @@ impl WebTemplateIndex {
                 });
             }
         };
-        Ok(self.walk(composition.document(), element))
+        Ok(self.walk(composition, element))
     }
 
     /// Reads the object that holds one instance of a node out of a
@@ -400,7 +391,7 @@ impl WebTemplateIndex {
         let Some((_, holder)) = path.segments.split_last() else {
             return Ok(None);
         };
-        Ok(self.walk(composition.document(), holder))
+        Ok(self.walk(composition, holder))
     }
 
     /// Returns the path that names one instance of `node` in a composition,
@@ -481,23 +472,46 @@ impl WebTemplateIndex {
         Ok(found.first().map(Instance::pointer))
     }
 
+    /// Returns a copy of what `document` holds at the instance path `segments`
+    /// ([`Self::find`]), without a time below it that the document does not show.
+    fn walk<D: CanonicalDocument + ?Sized>(
+        &self,
+        document: &D,
+        segments: &[PathSegment],
+    ) -> Option<Value> {
+        let instance = self.find(document, segments)?;
+        let mut value = instance.value().clone();
+        if let Some(unstated) = document.unstated() {
+            unstated.leave_out(&mut value, document.document(), instance.steps());
+        }
+        Some(value)
+    }
+
     /// Walks the instance path `segments` down a canonical document to the
     /// first instance it reaches, in document order.
     ///
     /// NOTE: no specification governs this: our own design, an absent optional
     /// node is a legitimate absence and never a defect, so it reads as `None`.
-    /// So does a composer nobody stated ([`crate::composition::audit`]).
-    fn walk(&self, document: &Value, segments: &[PathSegment]) -> Option<Value> {
+    /// So does a composer nobody stated ([`crate::composition::audit`]), and so
+    /// does a time the document does not show (`unstated` of it).
+    fn find<'d, D: CanonicalDocument + ?Sized>(
+        &self,
+        document: &'d D,
+        segments: &[PathSegment],
+    ) -> Option<Instance<'d>> {
+        let root = document.document();
         let composer = segments
             .first()
             .is_some_and(|segment| segment.attribute == "composer");
-        if composer && composer_is_filled(document) {
+        if composer && composer_is_filled(root) {
             return None;
         }
-        self.navigator()
-            .descend(&Instance::root(document), segments)
-            .first()
-            .map(|instance| instance.value().clone())
+        let found = self.navigator().descend(&Instance::root(root), segments);
+        let instance = found.into_iter().next()?;
+        let hidden = document
+            .unstated()
+            .is_some_and(|unstated| unstated.hides(root, instance.steps()));
+        (!hidden).then_some(instance)
     }
 
     /// Returns the FLAT key one value is written under.

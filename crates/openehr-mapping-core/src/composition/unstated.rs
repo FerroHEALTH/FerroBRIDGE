@@ -3,17 +3,21 @@
 
 //! The walk that finds the filled times of a composition and leaves them out.
 //!
-//! Every read of a stored composition asks whether it holds a filled time, so
-//! the answer comes from the `FEEDER_AUDIT` of the composition first, then from
-//! that of each node, and nothing is allocated for it. What a filled time is
-//! stands in [`super::filled`]. A filled composer goes with them.
+//! A mapping reads a composition as it is [`Shown`]: the audit of a node is
+//! asked when a time that node holds is read, so nothing is searched or copied
+//! beforehand. A reader that needs the whole document takes the filled times out
+//! of it. What a filled time is stands in [`super::filled`]. A filled composer
+//! goes with them.
 
 use std::borrow::Cow;
+use std::fmt;
 
+use openehr_sdt::flat::navigate::InstanceStep;
 use serde_json::Map;
 use serde_json::Value;
 
 use super::CanonicalComposition;
+use super::CanonicalDocument;
 use super::audit::AUDIT;
 use super::audit::COMPOSER;
 use super::audit::composer_is_filled;
@@ -39,17 +43,15 @@ impl CanonicalComposition {
     }
 
     /// Returns this composition for a reader that takes every value of it
-    /// through [`crate::index::WebTemplateIndex::read`]: [`Self::stated`], but
-    /// for a composer nobody stated, which is still there.
-    ///
-    /// The index reads no such composer, and most records FerroBRIDGE writes
-    /// name one, so it alone costs that reader no copy.
+    /// through [`crate::index::WebTemplateIndex::read`], which is given none that
+    /// nobody stated.
     #[must_use]
-    pub fn with_stated_times(&self) -> Cow<'_, Self> {
-        if holds_filled(&self.value) {
-            Cow::Owned(self.clone().into_stated())
-        } else {
-            Cow::Borrowed(self)
+    pub fn shown(&self) -> Shown<'_> {
+        Shown {
+            composition: self,
+            unstated: Unstated {
+                earlier: earlier_start(&self.value),
+            },
         }
     }
 
@@ -96,6 +98,106 @@ impl CanonicalComposition {
     }
 }
 
+/// A composition as a mapping is shown it: a time or a composer nobody stated
+/// reads as none, and every other value where it stands.
+#[derive(Clone, Copy)]
+pub struct Shown<'a> {
+    composition: &'a CanonicalComposition,
+    unstated: Unstated<'a>,
+}
+
+// NOTE: no specification governs this: our own design; a composition is clinical data, so
+// nothing of it reaches a log.
+impl fmt::Debug for Shown<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Shown").finish_non_exhaustive()
+    }
+}
+
+impl Shown<'_> {
+    /// Returns whether the composition lacks a time because nobody stated it, be
+    /// it still there or left out.
+    #[must_use]
+    pub fn lacks_a_time(&self) -> bool {
+        holds_filled(&self.composition.value) || self.composition.leaves_a_time_out()
+    }
+}
+
+impl CanonicalDocument for Shown<'_> {
+    fn document(&self) -> &Value {
+        &self.composition.value
+    }
+
+    fn document_template_id(&self) -> &str {
+        &self.composition.template_id
+    }
+
+    fn unstated(&self) -> Option<Unstated<'_>> {
+        Some(self.unstated)
+    }
+}
+
+/// What tells a time nobody stated from a stated one, where a reader is shown a
+/// composition without the first.
+#[derive(Clone, Copy)]
+pub struct Unstated<'a> {
+    /// The [`earlier_start`] of the composition.
+    earlier: Option<&'a str>,
+}
+
+// NOTE: no specification governs this: our own design; a composition is clinical data, so
+// nothing of it reaches a log.
+impl fmt::Debug for Unstated<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Unstated").finish_non_exhaustive()
+    }
+}
+
+impl Unstated<'_> {
+    /// Returns whether what `steps` reach in the composition `root` is a time
+    /// nobody stated, or a part of one.
+    pub(super) fn hides(self, root: &Value, steps: &[InstanceStep<'_>]) -> bool {
+        let (mut above, mut holder) = ("", root);
+        for step in steps {
+            let attribute = step.segment().attribute.as_str();
+            let hidden = match attribute {
+                "start_time" => above == "context" && filled_start(root).is_some(),
+                "origin" | "time" => holder.as_object().is_some_and(|members| {
+                    time_of(members, above) == Some(attribute)
+                        && is_filled(members, attribute, self.earlier)
+                }),
+                _ => false,
+            };
+            if hidden {
+                return true;
+            }
+            (above, holder) = (attribute, step.value());
+        }
+        false
+    }
+
+    /// Takes what nobody stated out of `value`, a copy of what `steps` reach in
+    /// the composition `root`.
+    pub(super) fn leave_out(self, value: &mut Value, root: &Value, steps: &[InstanceStep<'_>]) {
+        let Some(step) = steps.last() else {
+            leave_out(value);
+            return;
+        };
+        let Value::Object(members) = value else {
+            return;
+        };
+        let attribute = step.segment().attribute.as_str();
+        if attribute == "context" {
+            if filled_start(root).is_some() {
+                members.remove("start_time");
+            }
+        } else if members.contains_key("archetype_node_id") {
+            // Only a `LOCATABLE` holds one of these times, so a data value is not searched.
+            leave_out_below(members, attribute, self.earlier);
+        }
+    }
+}
+
 /// Returns the mandatory time `members`, which is `attribute` of its parent,
 /// holds, the start of a composition aside.
 pub(super) fn time_of(members: &Map<String, Value>, attribute: &str) -> Option<&'static str> {
@@ -106,6 +208,32 @@ pub(super) fn time_of(members: &Map<String, Value>, attribute: &str) -> Option<&
         _ => return None,
     };
     members.contains_key(time).then_some(time)
+}
+
+/// The attributes that lead from a composition to its mandatory times: those of
+/// `COMPOSITION`, `SECTION`, `OBSERVATION` and `HISTORY` that hold a `HISTORY`, an
+/// `EVENT` or an `ACTION` at the end (openEHR RM Release 1.1.0, EHR IM and Data
+/// Structures IM), and the context.
+const LEADS: [&str; 6] = ["content", "items", "data", "state", "events", "context"];
+
+/// Returns whether a mandatory time can stand at or below `node`, the attribute
+/// `name` of its parent, so that no walk goes where none can.
+///
+/// An `ITEM` and an `ITEM_STRUCTURE` stand under the same names and hold none.
+pub(super) fn leads_to_time(name: &str, node: &Value) -> bool {
+    const ITEMS: [&str; 6] = [
+        "ELEMENT",
+        "CLUSTER",
+        "ITEM_TREE",
+        "ITEM_LIST",
+        "ITEM_SINGLE",
+        "ITEM_TABLE",
+    ];
+    LEADS.contains(&name)
+        && !node
+            .get("_type")
+            .and_then(Value::as_str)
+            .is_some_and(|class| ITEMS.contains(&class))
 }
 
 /// Returns the start of the composition `root`, when it holds one.
@@ -172,7 +300,10 @@ fn leave_out_below(members: &mut Map<String, Value>, attribute: &str, earlier: O
     {
         members.remove(time);
     }
-    for (name, member) in members.iter_mut().filter(|(name, _)| *name != AUDIT) {
+    for (name, member) in members
+        .iter_mut()
+        .filter(|(name, member)| leads_to_time(name, member))
+    {
         match member {
             Value::Object(member) => leave_out_below(member, name, earlier),
             Value::Array(items) => {
@@ -202,7 +333,7 @@ fn is_filled(members: &Map<String, Value>, time: &str, earlier: Option<&str>) ->
 }
 
 /// Returns whether `test` holds for `members`, which is `attribute` of its
-/// parent, or for an object below it that is no part of an audit.
+/// parent, or for an object below it that can hold a mandatory time.
 fn any(
     members: &Map<String, Value>,
     attribute: &str,
@@ -211,7 +342,7 @@ fn any(
     test(attribute, members)
         || members
             .iter()
-            .filter(|(name, _)| *name != AUDIT)
+            .filter(|(name, member)| leads_to_time(name, member))
             .any(|(name, member)| match member {
                 Value::Object(member) => any(member, name, test),
                 Value::Array(items) => items
@@ -227,6 +358,7 @@ mod tests {
     use serde_json::json;
 
     use crate::composition::CanonicalComposition;
+    use crate::composition::CanonicalDocument as _;
     use crate::template::Generation;
 
     /// A composition of one action, with `start` and `time` as its two times and
@@ -284,10 +416,10 @@ mod tests {
             }
         });
         let held = CanonicalComposition::new(document, "synthetic", Generation::Adl14);
-        assert!(matches!(
-            held.with_stated_times(),
-            std::borrow::Cow::Borrowed(_)
-        ));
+        assert!(
+            std::ptr::eq(held.value(), held.shown().document()),
+            "nothing is copied"
+        );
         assert!(held.has_no_stated_composer());
         let stated = held.into_stated();
         assert!(stated.value().get("composer").is_none());

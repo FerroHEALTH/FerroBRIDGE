@@ -173,7 +173,8 @@ impl WebTemplateIndex {
     /// composition built in part: our own design.
     ///
     /// The times are filled before the composition is validated, so it is
-    /// validated once.
+    /// validated once. What the audits say of them is written after: it repeats
+    /// validated values in one fixed form.
     ///
     /// # Errors
     ///
@@ -188,13 +189,13 @@ impl WebTemplateIndex {
     ) -> Result<CanonicalComposition, PathError> {
         let draft = self.draft_composition(values, filled)?;
         let unstated = unstated(&draft)?;
-        let mut value = draft.into_value();
-        if let Some(handling) = handling {
-            fill(&mut value, &unstated, filled, handling);
-        }
-        match part {
+        let accept = |value| match part {
             Some(part) => self.accept_part(value, part),
             None => self.accept(value),
+        };
+        match handling {
+            Some(handling) => fill(draft.into_value(), &unstated, filled, handling, accept),
+            None => accept(draft.into_value()),
         }
     }
 
@@ -218,21 +219,32 @@ impl WebTemplateIndex {
         filled: &str,
         handling: Handling<'_>,
     ) -> Result<CanonicalComposition, PathError> {
-        let mut value = composition.into_value();
-        fill(&mut value, unstated, filled, handling);
-        self.accept(value)
+        fill(
+            composition.into_value(),
+            unstated,
+            filled,
+            handling,
+            |value| self.accept(value),
+        )
     }
 }
 
 /// Fills each of `unstated` in `value` with `filled`, as
-/// [`WebTemplateIndex::fill_times`] says.
-fn fill(value: &mut Value, unstated: &[MandatoryTime], filled: &str, handling: Handling<'_>) {
+/// [`WebTemplateIndex::fill_times`] says, and has it validated by `accept` before
+/// the audits name what was filled.
+fn fill(
+    mut value: Value,
+    unstated: &[MandatoryTime],
+    filled: &str,
+    handling: Handling<'_>,
+    accept: impl FnOnce(Value) -> Result<CanonicalComposition, PathError>,
+) -> Result<CanonicalComposition, PathError> {
     let Some(originating) = value
         .pointer("/feeder_audit/originating_system_audit/system_id")
         .and_then(Value::as_str)
         .map(String::from)
     else {
-        return;
+        return accept(value);
     };
     for time in unstated {
         if let Some(holder) = value
@@ -241,12 +253,16 @@ fn fill(value: &mut Value, unstated: &[MandatoryTime], filled: &str, handling: H
         {
             holder.insert(String::from(time.attribute), date_time(filled));
         }
+    }
+    let mut built = accept(value)?;
+    for time in unstated {
         let (node, name) = time.record();
-        if let Some(node) = value.pointer_mut(node).and_then(Value::as_object_mut) {
+        if let Some(node) = built.value.pointer_mut(node).and_then(Value::as_object_mut) {
             record_time(node, (&name, filled), handling, &originating);
         }
     }
-    record_composer(value, handling);
+    record_composer(&mut built.value, handling);
+    Ok(built)
 }
 
 /// Names the start of `merged` as filled when it is the filled one of
@@ -400,7 +416,7 @@ fn visit(
         });
     }
     for (name, member) in members {
-        if name == AUDIT {
+        if !unstated::leads_to_time(name, member) {
             continue;
         }
         match member {

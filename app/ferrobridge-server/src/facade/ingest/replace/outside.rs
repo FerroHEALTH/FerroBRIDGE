@@ -122,13 +122,12 @@ impl Ingest<'_> {
         program: &Loaded,
         composition: &CanonicalComposition,
     ) -> Result<Value, EngineError> {
-        let stated = composition.with_stated_times();
         self.translator
             .run(crate::terminology::Direction::ToFhir, |terminology| {
                 engine::outbound(
                     program.program(),
                     program.index(),
-                    &stated,
+                    composition,
                     (&DerivedIdentity, &just_written()),
                     terminology,
                     self.demographics,

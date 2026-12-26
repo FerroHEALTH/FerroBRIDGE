@@ -365,7 +365,7 @@ async fn answer(
             };
             let one = match written.entry.as_ref() {
                 Some(entry) => entry.view(&written.composition),
-                None => std::borrow::Cow::Owned(written.composition.into_stated()),
+                None => std::borrow::Cow::Borrowed(&written.composition),
             };
             let rendered = render::render(
                 program.program(),

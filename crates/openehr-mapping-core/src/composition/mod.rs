@@ -24,6 +24,7 @@ use openehr_sdt::flat::path::Segment;
 use openehr_sdt::flat::path::Suffix;
 use serde_json::Value;
 
+use crate::composition::unstated::Unstated;
 use crate::index::ResolvedNode;
 use crate::index::paths::FlatId;
 use crate::template::Generation;
@@ -318,6 +319,12 @@ pub trait CanonicalDocument {
 
     /// Returns the template the document was built against.
     fn document_template_id(&self) -> &str;
+
+    /// Returns what tells the times nobody stated, where the index reads none of
+    /// them ([`unstated::Shown`]), and nothing where it reads the document as it is.
+    fn unstated(&self) -> Option<Unstated<'_>> {
+        None
+    }
 }
 
 impl CanonicalDocument for CanonicalComposition {
@@ -334,7 +341,7 @@ pub mod audit;
 mod example;
 pub mod filled;
 mod read;
-mod unstated;
+pub mod unstated;
 
 #[cfg(test)]
 mod tests {

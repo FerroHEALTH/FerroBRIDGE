@@ -66,13 +66,12 @@ pub(crate) async fn not_kept(
     if !may_come_back(program.program(), document, &missing) {
         return Ok(missing);
     }
-    let stated = held.with_stated_times();
     let back = translator
         .run(Direction::ToFhir, |terminology| {
             engine::outbound(
                 program.program(),
                 program.index(),
-                &stated,
+                held,
                 (&DerivedIdentity, order),
                 terminology,
                 demographics,

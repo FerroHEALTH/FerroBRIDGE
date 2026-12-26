@@ -123,18 +123,14 @@ impl Entry {
         CanonicalComposition::new(value, composition.template_id(), composition.generation())
     }
 
-    /// Returns `composition` as a reader of this entry is shown it: the entry
-    /// alone ([`Self::isolate`]), without the times nobody stated
-    /// ([`CanonicalComposition::with_stated_times`]).
-    ///
-    /// It is copied once at most, and not at all when it holds this entry alone
-    /// and no such time.
+    /// Returns `composition` as a mapping of this entry reads it: the entry
+    /// alone ([`Self::isolate`]), copied only when it holds another one.
     #[must_use]
     pub fn view<'c>(&self, composition: &'c CanonicalComposition) -> Cow<'c, CanonicalComposition> {
         if self.is_alone() {
-            composition.with_stated_times()
+            Cow::Borrowed(composition)
         } else {
-            Cow::Owned(self.isolate(composition).into_stated())
+            Cow::Owned(self.isolate(composition))
         }
     }
 

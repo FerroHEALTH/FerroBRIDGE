@@ -154,6 +154,7 @@ fn admitted<T: Table + ?Sized>(
         return Ok(true);
     }
     let context = CallContext::new();
+    let shown = composition.shown();
     let mut run = Run::new(
         program,
         root,
@@ -163,7 +164,7 @@ fn admitted<T: Table + ?Sized>(
         Seams::default(),
         &context,
         Value::Null,
-        Some(composition),
+        Some(&shown),
     );
     run.pin_root(instance);
     match run.admits_context() {
@@ -203,8 +204,6 @@ pub fn to_fhir_at<T: Table + ?Sized>(
     occurrence: &StartOccurrence,
 ) -> Result<Outcome<Value>, EngineError> {
     super::composition_program(program)?;
-    let stated = composition.with_stated_times();
-    let composition = stated.as_ref();
     let mut instance = Vec::with_capacity(occurrence.positions.len());
     for position in &occurrence.positions {
         instance.push(
@@ -225,7 +224,7 @@ pub fn to_fhir_at<T: Table + ?Sized>(
         root,
         table,
         index,
-        composition,
+        &composition.shown(),
         Some(composition),
         seams,
         context,

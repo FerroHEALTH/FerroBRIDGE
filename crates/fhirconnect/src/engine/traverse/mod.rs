@@ -363,7 +363,7 @@ pub fn to_openehr<T: Table + ?Sized>(
 /// An occurrence about somebody else than the patient is passed over and
 /// declared as [`crate::engine::outcome::Loss::AnotherSubject`].
 /// A time or a composer the composition names as filled is no value of it
-/// ([`CanonicalComposition::stated`]), so no element states it.
+/// ([`CanonicalComposition::shown`]), so no element states it.
 ///
 /// `seams` carries what the run calls out to: the `mappingCode` registry and
 /// the sink that assigns the id of every resource a `reference` mapping or a
@@ -392,8 +392,6 @@ pub fn to_fhir<T: Table + ?Sized>(
     context: &CallContext,
 ) -> Result<Outcome<Value>, EngineError> {
     composition_program(program)?;
-    let stated = composition.with_stated_times();
-    let composition = stated.as_ref();
     let others = Others::of(program.context().as_str(), index, composition)?;
     let mut instances = Vec::new();
     let mut left_out = 0_usize;
@@ -421,7 +419,7 @@ pub fn to_fhir<T: Table + ?Sized>(
         root,
         table,
         index,
-        composition,
+        &composition.shown(),
         Some(composition),
         seams,
         context,
@@ -522,8 +520,6 @@ pub fn to_fhir_each<T: Table + ?Sized>(
     context: &CallContext,
 ) -> Result<Vec<Each>, EngineError> {
     composition_program(program)?;
-    let stated = composition.with_stated_times();
-    let composition = stated.as_ref();
     let mut each = Vec::new();
     for (_, root, instance) in occurrence::root_instances(program, index, composition)? {
         let occurrence: Vec<u32> = instance.iter().map(|position| position.get()).collect();
@@ -539,7 +535,7 @@ pub fn to_fhir_each<T: Table + ?Sized>(
             root,
             table,
             index,
-            composition,
+            &composition.shown(),
             Some(composition),
             seams,
             context,

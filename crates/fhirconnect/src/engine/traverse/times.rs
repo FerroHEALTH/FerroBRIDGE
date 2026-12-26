@@ -232,7 +232,7 @@ pub(super) fn unknown(outcome: &mut Outcome<Value>, composition: &CanonicalCompo
                 continue;
             }
             let unstated = match expected.lacks {
-                Lacks::Time => composition.leaves_a_time_out(),
+                Lacks::Time => composition.shown().lacks_a_time(),
                 Lacks::Author | Lacks::Authors => composition.has_no_stated_composer(),
             };
             if unstated {
