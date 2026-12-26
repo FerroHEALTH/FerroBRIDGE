@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# A FerroBRIDGE-authored model mapping that gives each batch of the protocol out
+# as a note: its lot and its expiry belong together, so they stand under one row
+# over the batch (recurrence/TransformingList.adoc).
+grammar: FHIRConnect/v1.0.0
+type: model
+metadata:
+  name: ferrobridge_every_batch
+  version: 1.0.0
+spec:
+  system: FHIR
+  version: R4
+  openEhrConfig:
+    archetype: openEHR-EHR-OBSERVATION.ferrobridge_reading.v1
+  fhirConfig:
+    structureDefinition: http://hl7.org/fhir/StructureDefinition/Observation
+
+mappings:
+  - name: "batch"
+    with:
+      fhir: "$resource.note"
+      openehr: "$archetype/protocol[at0005]/items[at0009]"
+      type: "NONE"
+    followedBy:
+      mappings:
+        - name: "lot"
+          with:
+            fhir: "text"
+            openehr: "items[at0010]"
+        - name: "expiry"
+          with:
+            fhir: "author.as(String)"
+            openehr: "items[at0011]"
+
+  - name: "status"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource"
+    manual:
+      - name: "final"
+        fhir:
+          - path: "status"
+            value: "final"
+
+  - name: "code"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource"
+    manual:
+      - name: "text"
+        fhir:
+          - path: "code.text"
+            value: "Synthetic reading"

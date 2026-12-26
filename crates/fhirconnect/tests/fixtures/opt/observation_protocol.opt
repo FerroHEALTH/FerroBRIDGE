@@ -4,8 +4,8 @@
 <!-- A synthetic operational template authored for the FerroBRIDGE tests: one
      COMPOSITION holding one OBSERVATION whose HISTORY carries any number of
      EVENTs, each with an ITEM_TREE holding one quantity, and whose protocol
-     holds three texts and a repeating batch of lots outside the events; each
-     event may hold one detail CLUSTER. No clinical content. -->
+     holds three texts and a repeating batch of lots with an expiry outside the
+     events; each event may hold one detail CLUSTER. No clinical content. -->
 <template xmlns="http://schemas.openehr.org/v1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <language>
     <terminology_id>
@@ -502,6 +502,41 @@
                             </children>
                           </attributes>
                         </children>
+                  <children xsi:type="C_COMPLEX_OBJECT">
+                    <rm_type_name>ELEMENT</rm_type_name>
+                    <occurrences>
+                      <lower_included>true</lower_included>
+                      <upper_included>true</upper_included>
+                      <lower_unbounded>false</lower_unbounded>
+                      <upper_unbounded>false</upper_unbounded>
+                      <lower>0</lower>
+                      <upper>1</upper>
+                    </occurrences>
+                      <node_id>at0011</node_id>
+                      <attributes xsi:type="C_SINGLE_ATTRIBUTE">
+                        <rm_attribute_name>value</rm_attribute_name>
+                      <existence>
+                        <lower_included>true</lower_included>
+                        <upper_included>true</upper_included>
+                        <lower_unbounded>false</lower_unbounded>
+                        <upper_unbounded>false</upper_unbounded>
+                        <lower>0</lower>
+                        <upper>1</upper>
+                      </existence>
+                          <children xsi:type="C_COMPLEX_OBJECT">
+                            <rm_type_name>DV_TEXT</rm_type_name>
+                        <occurrences>
+                          <lower_included>true</lower_included>
+                          <upper_included>true</upper_included>
+                          <lower_unbounded>false</lower_unbounded>
+                          <upper_unbounded>false</upper_unbounded>
+                          <lower>1</lower>
+                          <upper>1</upper>
+                        </occurrences>
+                              <node_id></node_id>
+                            </children>
+                          </attributes>
+                        </children>
                   <cardinality>
                     <is_ordered>false</is_ordered>
                     <is_unique>false</is_unique>
@@ -573,6 +608,10 @@
         <term_definitions code="at0010">
           <items id="text">Lot</items>
           <items id="description">The synthetic lot of one reagent</items>
+        </term_definitions>
+        <term_definitions code="at0011">
+          <items id="text">Expiry</items>
+          <items id="description">What the synthetic batch says of its expiry</items>
         </term_definitions>
       </children>
       <cardinality>

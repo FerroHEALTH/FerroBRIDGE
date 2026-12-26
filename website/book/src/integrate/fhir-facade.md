@@ -149,6 +149,11 @@ diagnosis is stored and the answer names the element, whose words are not in the
 record. That the illness has ended is in `clinicalStatus`, which is kept or
 refused; an abatement sent without one refuses the write when it is lost.
 
+A visit (`Encounter`) of the set `annex-x` is `finished` when it has a `period.end` and `in-progress`
+when it has none, so any other status, and `finished` without an end, is refused. The class comes back
+as it was sent. A record with neither an end nor a class reads as `unknown`. For a contact of one moment,
+send the same time as the start and the end.
+
 A mapping of your own has to say where a status goes, `active` and `final`
 included. Map it to a node of the template, or write its one value back with a
 `manual` entry that has no condition, as

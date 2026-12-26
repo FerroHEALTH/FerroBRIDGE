@@ -402,6 +402,10 @@ a visit without a number and for a planned one, where the `ERR` says which it is
 | A08 | Changes what the message names |
 | A11 | Withdraws it: a deletion, and the earlier versions stay readable |
 
+A visit that no A03 ends stays open: over FHIR it reads as `in-progress`, also after years, and also
+when the patient has died. That holds for a clinic visit opened by an A04 too. Send an A03 for each
+visit, with the time it ended in PV1-45.
+
 - **A message changes only what it names.** What it leaves out stays, and `""`
   takes a value away (HL7 v2.4 §2.7).
 - **The order of arrival does not matter.** The bridge remembers when the message
