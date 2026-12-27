@@ -37,6 +37,7 @@ mod names;
 mod outbound;
 mod outbound_crash;
 mod party;
+mod party_batch;
 mod patient_ehr;
 mod person;
 mod professional;
