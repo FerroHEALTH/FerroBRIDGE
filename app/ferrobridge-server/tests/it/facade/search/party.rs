@@ -340,6 +340,43 @@ async fn a_page_with_a_row_left_links_the_next_page() -> Result<(), Box<dyn Erro
     Ok(())
 }
 
+/// A party of a definition no mapping reads, such as one of a site's own, is left
+/// out and named, and the others are found.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_party_of_an_unmapped_definition_is_named_and_hides_no_other()
+-> Result<(), Box<dyn Error>> {
+    let (cdr, facade) = harness(Some(searching(&["Patient"]))).await?;
+    let (class, concept) = ("PERSON", "ferrobridge_person");
+    mount_rows(&cdr, &[OTHER, UID]).await;
+    let own = party(class, concept, "site.person.v1", OTHER);
+    mount_party(&cdr, "person", &own, OTHER).await;
+    let known = party(class, concept, "ferrobridge.person.v1", UID);
+    mount_party(&cdr, "person", &known, UID).await;
+    let (status, body) = get(&facade, "Patient?identifier=SYN-0001").await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let entries = body["entry"].as_array().ok_or("entries")?;
+    let found: Vec<_> = entries
+        .iter()
+        .filter(|entry| entry["search"]["mode"] == "match")
+        .map(|entry| &entry["resource"]["id"])
+        .collect();
+    assert_eq!(vec![UID], found, "{body}");
+    let outcome = entries
+        .iter()
+        .find(|entry| entry["search"]["mode"] == "outcome")
+        .ok_or("the outcome is in the answer")?;
+    let said = outcome["resource"].to_string();
+    assert!(
+        said.contains(OTHER) && said.contains("site.person.v1"),
+        "{said}"
+    );
+    Ok(())
+}
+
 /// RFC 9110 §15.6.2: a CDR without the extension refuses the query, and the
 /// server cannot serve the search.
 #[tokio::test]

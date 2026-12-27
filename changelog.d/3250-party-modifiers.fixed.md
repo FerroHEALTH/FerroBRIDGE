@@ -1,6 +1,6 @@
 - **A patient who has died is no longer stored as living.** This concerns a site that
   set `[cdr] demographic = true`, which is off by default. There, from v0.0.30 to
-  v0.0.43, the facade answered `201` and dropped, without a word, what the record had no
+  v0.0.44, the facade answered `201` and dropped, without a word, what the record had no
   place for. Of a `Patient` that was `deceased[x]`, and `link` to the record a patient was
   merged into; of a `Patient`, an `Organization` or a `RelatedPerson`, `active` `false`; of
   each of them and of a `Practitioner`, a `use` of `old`, `temp` or `maiden` on a name, an

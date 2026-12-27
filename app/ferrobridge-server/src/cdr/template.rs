@@ -177,6 +177,34 @@ impl CdrClient {
         }
     }
 
+    /// Returns the ADL 2 text the CDR stored under `template_id`, `None` when the
+    /// `adl2` route answers none.
+    ///
+    /// The route answers the operational template as JSON and the artefact as
+    /// `text/plain` (ITS-REST 1.1.0 `definition_template_adl2_get`).
+    ///
+    /// # Errors
+    /// Returns [`CdrError`] when the route reached no documented answer.
+    pub async fn template_text(
+        &self,
+        template_id: &TemplateId,
+    ) -> Result<Option<Vec<u8>>, CdrError> {
+        let client = self.call(crate::cdr::representation())?;
+        let params = DefinitionTemplateAdl2GetParams {
+            template_id: template_id.value.clone(),
+            accept: Some(String::from(ADL2_TEXT)),
+        };
+        let answered = DefinitionClient::new(&client)
+            .definition_template_adl2_get(&params)
+            .await;
+        let answered = crate::cdr::answered_by(&client, answered)?;
+        Ok(match answered.outcome {
+            DefinitionTemplateAdl2GetOutcome::Ok { body, .. } => Some(body.to_vec()),
+            DefinitionTemplateAdl2GetOutcome::BadRequest { .. }
+            | DefinitionTemplateAdl2GetOutcome::NotFound { .. } => None,
+        })
+    }
+
     /// Stores the template `form` holds, on the route of its generation
     /// (`definition_template_adl1.4_upload`, `definition_template_adl2_upload`).
     ///

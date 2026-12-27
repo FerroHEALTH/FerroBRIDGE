@@ -15,8 +15,8 @@ spec:
   system: FHIR
   version: R4
   openEhrConfig:
-    archetype: openEHR-DEMOGRAPHIC-PERSON.patient.v1
-    revision: 1.0.0
+    archetype: openEHR-DEMOGRAPHIC-PERSON.patient.v3
+    revision: 3.0.0
   fhirConfig:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/Patient
 

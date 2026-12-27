@@ -75,6 +75,19 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   longer reads some documents that `$toopenehr` stored.
 - [Patients who have died](#patients-who-have-died-0044): after the upgrade to 0.0.44,
   HL7 v2 senders state each death once more.
+- [The patient definition](#the-patient-definition-0045): 0.0.45 writes patients under the
+  definition FerroEHR uses.
+
+### The patient definition (0.0.45)
+
+This concerns you when you set `[cdr] demographic = true` with the set `annex-x`.
+
+From 0.0.45 the bridge writes a `Patient` under `openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0`,
+which FerroEHR loads itself, and reads the patients it wrote under `patient.v1.0.0` before.
+A patient moves to the new definition with their next update. For another CDR, set
+`[mappings] store_templates = true`, or write the files with
+`ferrobridge mapping templates --directory templates annex-x` and upload them before you
+upgrade. Leave `patient.v1.0.0` in the CDR: the patients under it need it.
 
 ### Laboratory documents with one event too many (0.0.44)
 

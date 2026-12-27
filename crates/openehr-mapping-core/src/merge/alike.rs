@@ -16,9 +16,6 @@ use super::Unclear;
 /// Returns for each node of `standing` the node of `base` a reader was shown of
 /// it, `None` for one it was not shown.
 ///
-/// A run may write a value of its own from others, as the whole name from its parts.
-/// So a node of `base` whose like nowhere stands is no node a reader was shown.
-///
 /// # Errors
 ///
 /// Returns the node of `base` that no standing one holds.
@@ -34,18 +31,12 @@ pub(super) fn placed<'b>(
         let only = node_id(shown).is_some()
             && base.iter().filter(|other| alike(other, shown)).count() == 1
             && standing.iter().filter(|other| alike(other, shown)).count() == 1;
-        if node_id(shown).is_some() && !standing.iter().any(|stands| alike(stands, shown)) {
-            continue;
-        }
-        let place = |fits: &dyn Fn(&Value) -> bool| {
+        let place = |named: bool| {
             standing.iter().zip(&stands_as).position(|(stands, taken)| {
-                taken.is_none() && alike(stands, shown) && (only || fits(stands))
+                taken.is_none() && alike(stands, shown) && (only || holds(stands, shown, named))
             })
         };
-        let place = place(&|stands| holds(stands, shown, true))
-            .or_else(|| place(&|stands| holds(stands, shown, false)))
-            .or_else(|| place(&|stands| fills_in(shown, stands)))
-            .ok_or(shown)?;
+        let place = place(true).or_else(|| place(false)).ok_or(shown)?;
         if let Some(place) = stands_as.get_mut(place) {
             *place = Some(at);
         }
@@ -93,7 +84,7 @@ pub(super) fn paired(
     }
     let hides = |at: usize| {
         let pair = stands(at).zip(base.get(at));
-        pair.is_some_and(|(stands, shown)| carries_more(stands, shown))
+        pair.is_none_or(|(stands, shown)| carries_more(stands, shown))
     };
     for (place, sent) in built.iter().enumerate() {
         if pairs.get(place).is_some_and(Option::is_some) {
@@ -188,32 +179,6 @@ pub(super) fn holds(outer: &Value, inner: &Value, named: bool) -> bool {
         }
         _ => outer == inner,
     }
-}
-
-/// Whether `shown` is the node `standing` with nodes a run wrote of its own beside
-/// those that stand: each node that has its like in `standing` is held there, and
-/// one at least says the same.
-fn fills_in(shown: &Value, standing: &Value) -> bool {
-    fn within(standing: &Value, shown: &Value) -> bool {
-        match (standing, shown) {
-            (Value::Object(stands), Value::Object(shown)) => shown.iter().all(|(key, shown)| {
-                key == "name"
-                    || OWN.contains(&key.as_str())
-                    || stands.get(key).is_some_and(|stands| within(stands, shown))
-            }),
-            (Value::Array(stands), Value::Array(shown)) if nodes(stands) && nodes(shown) => {
-                shown.iter().all(|shown| {
-                    let mut alike = stands
-                        .iter()
-                        .filter(|stands| node_id(stands) == node_id(shown))
-                        .peekable();
-                    alike.peek().is_none() || alike.any(|stands| within(stands, shown))
-                })
-            }
-            _ => holds(standing, shown, false),
-        }
-    }
-    within(standing, shown) && says_alike(standing, shown)
 }
 
 /// Whether `one` and `other` say the same, but for what a run writes by itself.

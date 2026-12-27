@@ -267,9 +267,8 @@ impl Patients<'_> {
                 .map(unasked)
                 .map_err(|error| crate::facade::ingest::refusal::store_refusal(&error));
         };
-        let accepted = crate::facade::party::accept(loaded, PATIENT, id, &held)?;
-        let resource =
-            crate::facade::party::render(self.renders, loaded, &accepted, &held.version).await?;
+        let accepted = crate::facade::party::accept(&self.programs, loaded, (PATIENT, id), &held)?;
+        let resource = crate::facade::party::render(self.renders, &accepted).await?;
         let subject = self
             .link
             .patient(&Value::Object(resource))

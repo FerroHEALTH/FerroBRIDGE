@@ -107,6 +107,7 @@ pub(super) const ADL: &[Source] = &[
     source!("templates/ferrobridge_related_person.adls"),
     source!("templates/ferrobridge_test_report.adlt"),
     source!("templates/ferroehr-patient/openEHR-DEMOGRAPHIC-PERSON.patient.v1.0.0.adls"),
+    source!("templates/ferroehr-patient/openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0.adls"),
     source!(
         "templates/ferroehr-professional/openEHR-DEMOGRAPHIC-PERSON.healthcare_professional.v1.0.0.adls"
     ),

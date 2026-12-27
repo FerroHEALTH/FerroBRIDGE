@@ -62,6 +62,7 @@ use crate::facade::ingest::Refused;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
+use crate::facade::programs::Programs;
 use crate::facade::reply;
 use crate::facade::reply::Refusal;
 use crate::facade::status;
@@ -370,12 +371,11 @@ async fn fetch(
     })
 }
 
-/// Answers whether `held` is a party of `loaded`'s template.
-pub(crate) fn of_template(loaded: &Loaded, held: &Held) -> bool {
+/// Returns the template `held` stands under, when it names one.
+pub(crate) fn template_of(held: &Held) -> Option<&str> {
     held.value
         .pointer("/archetype_details/template_id/value")
         .and_then(serde_json::Value::as_str)
-        == Some(loaded.program().template().id().as_str())
 }
 
 /// Returns the `410` of a party the CDR reports deleted.
@@ -387,37 +387,47 @@ fn gone(resource_type: &str, uid: &str) -> Refused {
     )
 }
 
-/// Returns the party `held` carries as one of `loaded`'s template.
+/// One party of the CDR with the program that reads it.
+pub(crate) struct Accepted<'a> {
+    /// The program over the definition the party stands under.
+    pub(crate) reader: &'a Loaded,
+    /// The party.
+    pub(crate) party: CanonicalParty,
+    /// Its version.
+    pub(crate) version: ObjectVersionId,
+}
+
+/// Returns the party `held` carries with the program of `programs` that reads it
+/// as the resource `serving` serves.
 ///
-/// A party built against another template is no resource this program
-/// serves, so it is `404` (no specification governs this: our own design).
-pub(crate) fn accept(
-    loaded: &Loaded,
-    resource_type: &str,
-    id: &str,
+/// A party of a definition neither `serving` nor an earlier one maps is no
+/// resource this server serves, so it is `404` (no specification governs this:
+/// our own design).
+pub(crate) fn accept<'a>(
+    programs: &'a Programs,
+    serving: &'a Loaded,
+    (resource_type, id): (&str, &str),
     held: &Held,
-) -> Result<CanonicalParty, Refused> {
+) -> Result<Accepted<'a>, Refused> {
     crate::cdr::reach::touched(
         crate::cdr::reach::Touch::Read,
         None,
         crate::cdr::reach::canonical(&held.value),
     );
-    let template = held
-        .value
-        .pointer("/archetype_details/template_id/value")
-        .and_then(serde_json::Value::as_str);
-    let wanted = loaded.program().template().id().as_str();
-    if template != Some(wanted) {
+    let template = template_of(held);
+    let Some(reader) = template.and_then(|stored| programs.reader(serving, stored)) else {
         return Err(Refused::new(
             StatusCode::NOT_FOUND,
             Issue::error(IssueType::NotFound).diagnosing(format!(
                 "{resource_type}/{id} is a party of the template {}, and this server serves \
-                 {resource_type} from {wanted}",
-                template.unwrap_or("(none)")
+                 {resource_type} from {}",
+                template.unwrap_or("(none)"),
+                serving.program().template().id().as_str()
             )),
         ));
-    }
-    loaded.index().accept_party(&held.value).map_err(|error| {
+    };
+    programs.ready(reader)?;
+    let party = reader.index().accept_party(&held.value).map_err(|error| {
         Refused::new(
             StatusCode::BAD_GATEWAY,
             Issue::error(IssueType::Exception).diagnosing(format!(
@@ -426,25 +436,29 @@ pub(crate) fn accept(
                 ferrohealth_server::run::chain(&error)
             )),
         )
+    })?;
+    Ok(Accepted {
+        reader,
+        party,
+        version: held.version.clone(),
     })
 }
 
-/// Maps `party` back to a resource carrying its id and version, translating
+/// Maps `accepted` back to a resource carrying its id and version, translating
 /// through `translator` and resolving party references through
 /// `demographics`.
 pub(crate) async fn render(
     (translator, demographics): (&Translator, &dyn Demographics),
-    loaded: &Loaded,
-    party: &CanonicalParty,
-    version: &ObjectVersionId,
+    accepted: &Accepted<'_>,
 ) -> Result<Object, Refused> {
+    let loaded = accepted.reader;
     let session = translator.session();
     let outcome = session
         .run(Direction::ToFhir, |terminology| {
             crate::facade::engine::party_outbound(
                 loaded.program(),
                 loaded.index(),
-                party,
+                &accepted.party,
                 terminology,
                 demographics,
             )
@@ -464,7 +478,7 @@ pub(crate) async fn render(
         loaded.program().resource().as_str(),
     )
     .await?;
-    stamp(&mut resource, version);
+    stamp(&mut resource, &accepted.version);
     claim(&mut resource, loaded.program().profile().url().as_str());
     Ok(resource)
 }
