@@ -28,7 +28,7 @@ use super::bundle::{
 };
 use super::changes::{Planned, Taken, alters, leaves_open, left_out, planned, restates, taken};
 use super::fault::Fault;
-use super::listed::{self, Replaced};
+use super::listed::Replaced;
 use super::matching::{Again, gives_the_time, holding, of_another_device};
 use super::meant::{is_lost, late};
 use super::patient::{Patient, of_nobody_else};
@@ -652,8 +652,7 @@ impl<'f> Settling<'f> {
             Taken::Whole => (None, all()),
             Taken::Part(part, recorded) => (Some(part), (recorded, false)),
         };
-        listed::note(&mut self.listing, &planned);
-        self.parts_gone.extend(listed::replaced(&planned));
+        self.lists(&planned);
         self.take_over(&planned, part.is_some());
         self.finish(place, reports, leaves_open(report, &planned));
         if said.time.is_none() {

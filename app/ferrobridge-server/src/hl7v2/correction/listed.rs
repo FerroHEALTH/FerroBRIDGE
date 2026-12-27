@@ -13,6 +13,7 @@ use ferrobridge_hl7v2::parse::Location;
 use super::answer::{Aside, VERIFIED_PART_GONE};
 use super::changes::Planned;
 use super::plan::{Plan, Status, verified_gone};
+use super::stored::Settling;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::pending::Listing;
 
@@ -21,7 +22,7 @@ use crate::hl7v2::pending::Listing;
 ///
 /// A text is settled by a value, or by an `X` that says that there will be none. Until
 /// then nobody knows whether it was the result, whatever else comes.
-pub(super) fn note(listing: &mut Listing, planned: &[Planned<'_, '_>]) {
+fn note(listing: &mut Listing, planned: &[Planned<'_, '_>]) {
     for (one, stood, plan) in planned {
         let unit = &one.unit;
         if *plan == Some(Plan::Older) {
@@ -57,7 +58,7 @@ pub(in crate::hl7v2) struct Replaced {
 
 /// Returns those of `planned` that take the place of a verified part and do not say
 /// that they correct it.
-pub(super) fn replaced(planned: &[Planned<'_, '_>]) -> Vec<Replaced> {
+fn replaced(planned: &[Planned<'_, '_>]) -> Vec<Replaced> {
     planned
         .iter()
         .filter(|(_, _, plan)| *plan == Some(Plan::Replace { corrects: false }))
@@ -70,6 +71,14 @@ pub(super) fn replaced(planned: &[Planned<'_, '_>]) -> Vec<Replaced> {
             })
         })
         .collect()
+}
+
+impl Settling<'_> {
+    /// Notes what `planned` means for the failures queue.
+    pub(super) fn lists(&mut self, planned: &[Planned<'_, '_>]) {
+        note(&mut self.listing, planned);
+        self.parts_gone.extend(replaced(planned));
+    }
 }
 
 impl Replaced {
