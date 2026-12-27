@@ -7,8 +7,9 @@ The HL7 v2 face is a second listener in the `ferrobridge serve` process. It
 accepts HL7 v2 messages over MLLP, turns each one into an R4 message Bundle
 with the ConceptMaps of the HL7 v2-to-FHIR implementation guide, and writes the
 Bundle's resources into the CDR through the same ingest service the FHIR
-facade's transaction uses. It answers each message with an original-mode
-acknowledgment once the CDR has committed or refused it.
+facade's transaction uses. It answers each message once the CDR has committed or
+refused it, with an application acknowledgment or, for a sender that asks for
+one, a [commit acknowledgment](#a-commit-acknowledgment).
 
 No specification governs the hand-off from a message Bundle to the CDR. It is
 FerroBRIDGE's own design, and this page states it.
@@ -80,7 +81,7 @@ read and committed. Its document:
 
 | Field | Default | Meaning |
 |---|---|---|
-| `routes` | none, at least one | Each sender: `sending_application` (MSH-3) and `sending_facility` (MSH-4), each a namespace id (HD.1) or `^<universal id>^<type>` (HD.2 and HD.3), bound to the `certificate_subject` its client certificate carries in its subject alternative name, to `source_cidrs` (networks in CIDR notation) for a device on the plain listener, or to both, in which case a connection must prove both. A sender is routed by one source at a time; a facility a composition names is one of the routes' facilities |
+| `routes` | none, at least one | Each sender: `sending_application` (MSH-3) and `sending_facility` (MSH-4), each a namespace id (HD.1) or `^<universal id>^<type>` (HD.2 and HD.3), bound to the `certificate_subject` its client certificate carries in its subject alternative name, to `source_cidrs` (networks in CIDR notation) for a device on the plain listener, or to both, in which case a connection must prove both. Leave `sending_facility` out for a sender that sends MSH-4 empty, as many analysers do: the route then takes the messages with an empty MSH-4 and no other. A sender is routed by one source at a time; a facility a composition names is one of the routes' facilities |
 | `origin` | `clinician` | `device` for an analyser feed with no human, whose results commit as acts of the device |
 | `device_identifier_issuer` | none | The namespace of the device identifiers, one of the CDR client's `device_identifier_issuers`; named with `origin = "device"` and only then |
 | `profiles` | `{}` | Each R4 resource type to the profile a resource of that type claims in `meta.profile` when the guide's maps wrote none. Empty, the resources go to the [shipped HL7 v2 sets](#what-a-site-needs-before-a-message-is-stored) this bridge runs |
@@ -146,7 +147,14 @@ route's `source_cidrs`. The TLS listener takes only a route with a
 A message no enabled route takes, or one whose connection fails a proof of
 its route, is answered `AR`; on the plain listener the connection also
 closes. While the routes
-cannot be read the message is answered `AE`, so the sender sends it again.
+cannot be read the message is answered `AR`, so the sender sends it again.
+
+A source you switch off (`enabled` false) is paused. Each of its messages is
+answered `AR` with the words that the source is paused, and the failures queue
+lists it as `source-paused`, so the sender keeps the message and sends it again.
+A message that is sent again once the source is served resolves its entry. Only a
+connection that proves the route reads that the source is paused; any other is
+answered as one of a sender no route takes.
 
 ```mermaid
 sequenceDiagram
@@ -164,8 +172,10 @@ sequenceDiagram
 
 The TLS listener requires a client certificate that chains to
 `tls.client_ca_file`; a peer without one never completes the handshake. The
-authorities file is read again when its modification time changes, so a
-rotated file is in force for the next handshake without a restart.
+certificate, the key and the authorities are read again when one of the files
+changes, so a renewed certificate is shown to the next connection without a
+restart. While the files do not read or do not fit together, as between the
+certificate and its key, the ones read last stay in force and the log says so.
 
 The TLS listener speaks TLS 1.3 alone, as the bridge's HTTP listener does.
 Many HL7 v2 senders speak only TLS 1.2, and such a sender's handshake fails
@@ -268,19 +278,20 @@ counts each such time as `clock-change`.
 | RXA-3 of a vaccination lies after MSH-7 | `AE` at that field, and nothing of the message is stored: nobody gave it yet | `vaccination-time-after-message` |
 | TXA-4 of a document lies after MSH-7 | `AE` at that field, and nothing of the message is stored | `document-time-after-message` |
 | RXA-3 lies more than one day before the patient was born (PID-7), such as `19000101` for no date | `AE` at that field, and nothing of the message is stored. One of the two dates is wrong | `vaccination-before-birth` |
+| RXA-3 of a vaccination that is told from history (RXA-9 is a code of `NIP001` other than `00`) is any of the three above: no date that exists, after MSH-7, or before the birth | `AA` with a warning (`W`) at each such RXA-3. The vaccination is stored as one whose date nobody states, and so is the rest of the list. Nobody can correct a date that was copied from paper; a vaccination that was given now keeps the `AE` | |
 | OBX-19 holds something that is no date or time that exists | `AA` with a warning (`W`) at each such field. The result is stored without the time of its analysis | |
 
-A message can say who may see its content: a confidentiality (ORC-28 or MSH-26
+A message can say who may see its content: a confidentiality (ORC-28, TXA-18 or MSH-26
 above `N`), a protection indicator (PD1-12 or PV2-22 other than `N`) or an ARV segment. A
-field with a text and no code counts too. The record has no place for it, since openEHR keeps
+field with a text and no code counts too. The record does not act on it, since openEHR keeps
 access outside the content. The content is stored, the `AA` has a warning (`W`) that names each
 such field, and the failures queue lists the message as `restriction-not-kept`, with the
 fields and the composition. A message of several orders is stored as several compositions and the entry names one: every
 composition of the message is meant, and you find the others by the message number in their
 `feeder_audit`. **Let somebody at your site read that entry at once and restrict
 the access in the record itself**: until then everybody who can open the record sees the
-content. The confidentiality of a document (TXA-18) is
-[kept with it](../evaluate/hl7v2-document-mapping.md).
+content. The confidentiality of a document (TXA-18) is also
+[kept with it](../evaluate/hl7v2-document-mapping.md), which closes no access either.
 
 A time of the day is after its message when it is more than 15 minutes later than MSH-7,
 so the clocks of the devices and the systems that send may differ by that much. A date
@@ -861,7 +872,7 @@ reference a labelled instance of the resource type they fill:
 
 ## The acknowledgment
 
-The codes are HL7 table 0008 in original mode (HL7 v2.5.1 chapter 2
+The codes are those of HL7 table 0008 in original mode (HL7 v2.5.1 chapter 2
 §2.9.2.2). MSA-2 echoes MSH-10, and each `ERR` carries its places in ERR-2, which
 repeats when one thing is said of several, its table 0357 code in ERR-3 and the text in
 ERR-8.
@@ -901,10 +912,13 @@ ERR-8.
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
 | A required field or segment missing, an RXA without a place of its own ([vaccinations](#vaccinations)), an undecoded escape | `AE` | `101`, `100` or `102`, located |
 | MSH-3 and MSH-4 name a sender no enabled route takes | `AR` | `207` at MSH^1^4 |
+| The source of the sender is paused, and the connection proves its route | `AR` | `207` |
 | The connection's client certificate does not carry the `certificate_subject` of the message's route | `AR` | `207` at MSH^1^4 |
 | The message's route holds no network the peer address lies in, or, on the plain listener, names no network; on the plain listener the connection then closes | `AR` | `207` at MSH^1^4 |
-| The routes cannot be read | `AE` | `207` |
-| A patient trigger's event cannot be stored in the inbound intake | `AE` | `207` |
+| The routes cannot be read | `AR` | `207` |
+| A patient trigger's event cannot be stored in the inbound intake, or the state store does not say what was stored before | `AR` | `207` |
+| Another delivery of the same message is still being stored | `AR` | `207`, naming the entries |
+| Somebody has a draft of the composition open that the message would change | `AE` | `207`. Nothing is wrong with the message, but a draft can stay open for days, and a sender that repeats would hold up its other messages |
 | A patient trigger names no identifier its event can be keyed by, or MRG-1 names another assigning authority than PID-3 | `AE` | `101` at PID-3 or MRG-1 |
 | MSH-10 empty | `AE` | `101` at MSH-10 |
 | A result whose message names no clinician, from a sender that is no device | `AE` | `101` at OBX^1^16 |
@@ -919,10 +933,29 @@ ERR-8.
 | The CDR failed, was unreachable, timed out, or refused the bridge's credentials (`5xx`, `401`, `403`, `407`, `408`, `429`) | `AR` | `207` |
 
 An `AR` asks the sender to resend later; an `AE` says the message itself cannot
-be taken as it is. A message that arrives while another delivery of the same
-message is still in flight is `AE` naming the entries, and commits nothing.
-Resend it after the first delivery answered. The ERR-8 text is printable ASCII,
+be taken as it is. The ERR-8 text is printable ASCII,
 so it encodes in every character set a message can declare.
+
+### A commit acknowledgment
+
+A sender that fills MSH-15 or MSH-16 asks for the enhanced mode of HL7 v2.4
+§2.13.1, and each of the two fields says when it wants its acknowledgment (table
+0155): always (`AL`), never (`NE`), on an error alone (`ER`) or on success alone
+(`SU`).
+
+| MSH-15 | MSH-16 | The answer |
+|---|---|---|
+| empty | empty | `AA`, `AE` or `AR`, as in the table above |
+| wants one | anything | One commit acknowledgment: `CA`, `CR` or `CE` |
+| wants none, or empty | wants one | One application acknowledgment: `AA`, `AE` or `AR` |
+| wants none, or empty | wants none, or empty | None. The connection stays open, and a refused message is in the failures queue |
+
+`CA` stands where the table above has `AA`, so the CDR holds the message. `CR`
+says that the message type, the version (MSH-12) or the processing id (MSH-11) is
+not taken, and `CE` stands for every other `AE` and `AR`. The `ERR` segments are the
+same. **A message gets one answer.** Where both fields want one, it is the commit
+acknowledgment: FerroBRIDGE stores or refuses the message before it answers, so a
+second message would say the same, and it does not send one.
 
 ### What the record does not hold
 
@@ -943,7 +976,8 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | Each other field of PV1 and PV2 | The message writes the visit, and the visit has no place for the field. The composition keeps both segments as they were sent, in `FEEDER_AUDIT.original_content` |
 | The discharge disposition (PV1-36) | As above. Without PID-29 and PID-30 the warning adds that a death may be stated there alone, so have a person look |
 | The fields of PV1, PV2, PD1, NK1 and IN1 about care or privacy, such as a living will, an advance directive, precautions or the diet | In any message |
-| What says who may see the content: ORC-28, MSH-26, PD1-12, PV2-22 and `ARV` | In any message, unless the value asks for no more than the usual care (ORC-28 `U`, MSH-26 `U`, `L`, `M` or `N`, PD1-12 and PV2-22 `N`) |
+| The role of a contact, such as the emergency contact (NK1-7) | In any message, unless it is `U`, unknown (table 0131) |
+| What says who may see the content: ORC-28, TXA-18, MSH-26, PD1-12, PV2-22 and `ARV` | In any message, unless the value asks for no more than the usual care (ORC-28 and TXA-18 `U`, MSH-26 `U`, `L`, `M` or `N`, PD1-12 and PV2-22 `N`) |
 | A death (PID-29, PID-30) | In a message that is no ADT message |
 | A death indicator (PID-30) other than `Y`, `N` and the explicit null | Beside a PID-29, which is read. Without a PID-29 the message is refused with `AE`, since the terminology server has no translation for the code |
 | A death in an accident (ACC-6 `Y`) | PID-29 and PID-30 do not tell the death |
@@ -1466,8 +1500,9 @@ acknowledged, and the connection closes, within the same
 - The claims that hold a message in flight live in one process, so point
   every sender of a feed at one replica. The identity map that recognises a
   resent message is shared through the state store.
-- MLLP Release 2's commit acknowledgment is not spoken, and enhanced-mode
-  acknowledgments are not sent.
+- MLLP Release 2's commit acknowledgment is not spoken. A sender that asks for
+  both acknowledgments of the enhanced mode gets the
+  [commit acknowledgment](#a-commit-acknowledgment) alone.
 - The allow list matches MSH-4, tied to the client certificate of the
   connection, or for a plain device to the network address it connects
   from; the sending application (MSH-3) is not checked.

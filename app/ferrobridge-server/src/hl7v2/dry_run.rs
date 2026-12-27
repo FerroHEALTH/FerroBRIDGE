@@ -26,7 +26,7 @@ use crate::hl7v2::answer::{self, Settled};
 use crate::hl7v2::checked::checked;
 use crate::hl7v2::exchange::{charset_of, printable};
 use crate::hl7v2::stamped::Stamped;
-use crate::hl7v2::{Face, Routed};
+use crate::hl7v2::{Face, Routed, undated};
 
 /// Why a dry run answers no document.
 #[derive(Debug, thiserror::Error)]
@@ -108,10 +108,12 @@ impl Face {
         tally: &mut Tally,
     ) -> Result<Value, Settled> {
         let routed = match routed {
-            Ok(Some(routed)) => routed,
+            Ok(Some(routed)) if routed.source.enabled => routed,
+            Ok(Some(_)) => return Err(Settled::Paused),
             Ok(None) => return Err(Settled::Sender),
             Err(()) => return Err(Settled::Routes),
         };
+        let inbound = &*undated::read(inbound, routed.mllp(), tally);
         let (_control, mapped) = self.guided(inbound, routed.mllp()).await?;
         let mut checked = checked(inbound, mapped, routed.mllp(), tally)?;
         self.edited(&mut checked, inbound.parsed(), routed.mllp())?;
