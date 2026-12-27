@@ -89,7 +89,7 @@ From 0.0.45 the id is made of [what identifies the result or the
 specimen](../integrate/fhir-facade.md#laboratory-results-and-specimens). Every id from before
 answers `404`. FerroBRIDGE does not translate one to the other, because it cannot know which result
 a client meant when it kept the id. That page also names the two cases in which an id can still come
-to name another result of the same code and specimen.
+to name another result of the same code and specimen, or another specimen.
 
 - **Clients:** search for the results of the patient again and keep the new ids. Of several results
   of one code and specimen, such as three glucose values, a corrected one gets another id. The id of the

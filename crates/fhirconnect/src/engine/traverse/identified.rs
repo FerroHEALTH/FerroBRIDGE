@@ -10,7 +10,8 @@
 //! corrected value. So the id of one that stands alone, no other in the report
 //! being identified alike, is made of what identifies it:
 //!
-//! - a specimen by the identifiers it carries, and by its type where it has none
+//! - a specimen by the identifiers it carries, and by its type and the time it was
+//!   collected where it has none
 //! - an analyte by its code, or its name where it has no code, and the specimen
 //!   it belongs to: the one it names itself, or else those of its event
 //! - one that states none of these by all it holds, as any other part
@@ -177,7 +178,7 @@ impl Found<'_> {
         digest.frame(b"content");
         digest.frame(self.identity.as_bytes());
         digest.frame(self.time.unwrap_or_default().as_bytes());
-        digest.frame(self.cluster.to_string().as_bytes());
+        digest.frame(said(self.cluster).as_bytes());
         base32(&digest.finish())
     }
 }
@@ -261,11 +262,15 @@ fn specimen(cluster: &Value) -> String {
     let mut digest = FramedDigest::default();
     digest.frame(SPECIMEN.as_bytes());
     // NOTE: CLUSTER.specimen.v1: at0001 is "Laboratory specimen identifier", at0088 "External
-    // identifier" and at0029 "Specimen type".
+    // identifier", at0029 "Specimen type" and at0015 "Collection date/time".
     let numbered = frame(&mut digest, cluster, "at0001");
     let external = frame(&mut digest, cluster, "at0088");
-    if !numbered && !external && !frame(&mut digest, cluster, "at0029") {
-        return whole(cluster);
+    if !numbered && !external {
+        let typed = frame(&mut digest, cluster, "at0029");
+        let collected = frame(&mut digest, cluster, "at0015");
+        if !typed && !collected {
+            return whole(cluster);
+        }
     }
     base32(&digest.finish())
 }
@@ -274,8 +279,19 @@ fn specimen(cluster: &Value) -> String {
 fn whole(cluster: &Value) -> String {
     let mut digest = FramedDigest::default();
     digest.frame(b"whole");
-    digest.frame(cluster.to_string().as_bytes());
+    digest.frame(said(cluster).as_bytes());
     base32(&digest.finish())
+}
+
+/// Returns all `cluster` says, which its own `uid` is no part of.
+// NOTE: openEHR RM common, LOCATABLE.uid: an "Optional globally unique object identifier for root
+// points of archetyped structures", which a new version may give the same result anew.
+fn said(cluster: &Value) -> String {
+    let mut said = cluster.clone();
+    if let Some(members) = said.as_object_mut() {
+        members.remove("uid");
+    }
+    said.to_string()
 }
 
 /// Adds to `digest` what each element `code` of `cluster` says, and returns
@@ -307,6 +323,9 @@ fn frame(digest: &mut FramedDigest, cluster: &Value, code: &str) -> bool {
             [Some("code"), system, coded, None]
         } else if text("/id").is_some() {
             [Some("id"), text("/id"), text("/issuer"), text("/type")]
+        } else if text("/lower/value").or(text("/upper/value")).is_some() {
+            let (from, to) = (text("/lower/value"), text("/upper/value"));
+            [Some("interval"), from, to, None]
         } else {
             [Some("text"), text("/value"), None, None]
         };
@@ -478,6 +497,49 @@ mod tests {
         assert_ne!(
             names(&[specimen("serum", None)]),
             names(&[specimen("plasma", None)])
+        );
+    }
+
+    #[test]
+    fn a_specimen_without_a_number_is_named_by_when_it_was_collected() {
+        let of = |number: Option<&str>, collected: &Value| {
+            let mut blood = specimen("blood", number);
+            blood["items"]
+                .as_array_mut()
+                .expect("the items")
+                .push(element("at0015", collected));
+            names(&[blood, analyte("2345-7", 5.1)])
+        };
+        let on = |day: &str| json!({ "_type": "DV_DATE_TIME", "value": day });
+        let (first, second) = (on("2026-12-01T08:00:00Z"), on("2026-12-02T08:00:00Z"));
+        let over = json!({ "_type": "DV_INTERVAL", "lower": first, "upper": second });
+        let unnumbered = [&first, &second, &over].map(|time| of(None, time));
+        for (one, other) in [(0, 1), (0, 2), (1, 2)] {
+            assert_ne!(unnumbered[one][0], unnumbered[other][0], "the specimen");
+            assert_ne!(unnumbered[one][1], unnumbered[other][1], "its result");
+        }
+        assert_eq!(unnumbered[0], of(None, &first));
+        assert_eq!(of(Some("S-1"), &first), of(Some("S-1"), &second));
+    }
+
+    #[test]
+    fn the_uid_a_message_gave_a_result_is_no_part_of_its_name() {
+        let marked = |mut cluster: Value, uid: &str| {
+            cluster["uid"] = json!({ "_type": "HIER_OBJECT_ID", "value": uid });
+            cluster
+        };
+        let of = |value| analyte("2345-7", value);
+        let before = names(&[marked(of(5.1), "a"), marked(of(9.9), "b")]);
+        let after = names(&[marked(of(9.9), "c"), marked(of(5.1), "d")]);
+        assert_eq!([&before[0], &before[1]], [&after[1], &after[0]]);
+        let mut unnamed = of(5.1);
+        unnamed["items"]
+            .as_array_mut()
+            .expect("the items")
+            .remove(0);
+        assert_eq!(
+            names(&[marked(unnamed.clone(), "a")]),
+            names(&[marked(unnamed, "b")])
         );
     }
 

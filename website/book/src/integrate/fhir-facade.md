@@ -240,7 +240,7 @@ and of what identifies it, however you reach it: with its report or by a search 
 | Resource | What its id is made of |
 |---|---|
 | A result | Its code, or its name where it has no code, and its specimen: the one the result names, or else the specimens of its event |
-| A specimen | The identifiers it carries, or its type where it carries none |
+| A specimen | The identifiers it carries, or its type and the time it was collected where it carries none |
 | One that states none of these | All it holds |
 
 Of several results of one code and one specimen, such as three glucose values of one
@@ -253,20 +253,25 @@ of all it holds, with the time it is of. The same goes for several specimens ide
 - **Another result that is added or removed** changes no id of a result of another code or specimen.
   When a result was the only one of its code and specimen, a second one gives both new ids, and one
   that is left alone gets the id of a result that stands alone.
-- **A corrected code or specimen** gives another id.
+- **A corrected code or specimen** gives another id. So does a collection time that is corrected or
+  first stated, of a specimen without an identifier: that specimen, and each result that is told by it, answers `404`
+  under the id of before.
 - **An id that is no longer given** answers `404`, and a search gives the resource under its id of
   now.
 - **An update** that would change what the id is made of is refused with `422`. Send the whole report
   with the change.
 
-An id never comes to name a result of another code, or of a specimen with another identifier or
-type. **Two exceptions hold for repeats**, where an id can come to name another result of the same
-code and specimen:
+An id never comes to name a result of another code, or of a specimen with another identifier, or
+with another type or collection time where it has no identifier. **Two exceptions hold**, where an
+id can come to name another result of the same code and specimen, or another specimen identified
+alike:
 
 - **A result that stands alone** has the id of its code and specimen, and the record does not say
   whether the value in its place is a correction or another measurement. A report holds glucose 5.1,
   a later version 5.1 and 9.9, and the one after that only 9.9: the id that 5.1 had in the first
-  version names 9.9 in the last. In the version between, it answers `404`.
+  version names 9.9 in the last. In the version between, it answers `404`. The same holds for a
+  specimen that stands alone and has neither an identifier nor a collection time: its id names
+  whichever specimen of its type the report holds, and the ids of its results go with it.
 - **A composition with several reports:** the id of a result or a specimen that is reached with its
   report also holds the place of that report in the composition. When a report before it is removed,
   the next report takes over its id, and its results and specimens those of the same code, specimen
