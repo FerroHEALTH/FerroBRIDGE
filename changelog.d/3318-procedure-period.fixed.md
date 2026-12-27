@@ -1,0 +1,1 @@
+- A procedure that is over and states a start but no end is no longer stored as if it was completed at its start. The start is kept, and the time of its completion is named as not stated. A procedure that is in progress is at its start.

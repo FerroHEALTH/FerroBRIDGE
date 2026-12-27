@@ -241,19 +241,29 @@ mappings:
       fhir: "$resource.performed.as(Period).end"
       openehr: "$archetype/description[at0001]/items[at0060]"
 
-  # NOTE: openEHR RM ehr §ACTION: `time` is mandatory, so a period received gives it its end, or its start
-  # when it has no end.
+  # NOTE: openEHR RM ehr §ACTION: `time` is when the step was reached: the start of a procedure that goes on,
+  # and the end of any other. With no end stated it is filled and named as filled, and never the start.
   - name: "timeOfStart"
     unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.performed.as(Period).start"
       openehr: "$archetype/time"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "status"
+      operator: "one of"
+      criteria: "in-progress"
 
   - name: "timeOfEnd"
     unidirectional: "fhir->openehr"
     with:
       fhir: "$resource.performed.as(Period).end"
       openehr: "$archetype/time"
+    fhirCondition:
+      targetRoot: "$resource"
+      targetAttribute: "status"
+      operator: "not of"
+      criteria: "in-progress"
 
   # NOTE: the IPS code system absent-unknown and SNOMED CT 787480003 say that there is no
   # procedure, or that nothing is known of one, which is no procedure done (#3219).
