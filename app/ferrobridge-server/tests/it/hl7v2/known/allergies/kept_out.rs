@@ -8,6 +8,7 @@
 
 use std::error::Error;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use eehrxf::record::gather;
 use ferrobridge_operator_api::failures::{FailureSummary, State};
@@ -19,6 +20,7 @@ use ferrobridge_server::mappings::shipped::holds::{Fault, Holds};
 use ferrobridge_server::mappings::shipped::{Library, Shipped};
 use ferrobridge_server::terminology::Translator;
 use ferrobridge_testkit::containers;
+use ferrobridge_testkit::stubs::its_rest;
 use serde_json::{Value, json};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers};
 
@@ -30,7 +32,7 @@ use crate::hl7v2::{
 };
 
 /// The template an allergy is stored on.
-const SUMMARY: &str = "ferrobridge_patient_summary.v1.1.0";
+const SUMMARY: &str = "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0";
 
 /// The archetype of an allergy.
 const ALLERGY: &str = "adverse_reaction_risk";
@@ -190,6 +192,9 @@ async fn a_code_the_terminology_server_does_not_know_is_told_and_not_stored()
         ("^NKDA", false),
         ("716186003^No known allergy^SCT", false),
         ("NKA^None^L^716186003^No known allergy^SCT", false),
+        // It contradicts itself, and a severity or a reaction makes it no allergy.
+        ("716186003^No known allergy^SCT|SV|Rash", false),
+        ("NKA^None^L^716186003^No known allergy^SCT|SV|Rash", false),
         ("91935009^Allergy to peanut^SCT", true),
         ("7980^Penicillin^RXNORM", true),
     ] {
@@ -266,6 +271,9 @@ async fn a_terminology_server_that_refuses_the_question_does_not_know_the_code()
         (404, "AA", vec![1]),
         (422, "AA", vec![1]),
         (401, "AR", vec![]),
+        (403, "AR", vec![]),
+        (408, "AR", vec![]),
+        (429, "AR", vec![]),
     ] {
         let (running, names) = start(None).await?;
         Mock::given(matchers::method("POST"))
@@ -340,7 +348,13 @@ async fn a_message_sent_again_once_the_template_came_is_told_what_happened()
 
     let (code, errors) = send(&running, &admission("M-2", &[PENICILLIN])).await?;
     assert_eq!("AA", code, "{errors:?}");
-    assert_eq!(vec![1, 1], stored(&running).await?, "the allergy alone");
+    // M-2 is another message about the visit, and each one that is no older writes a version
+    // of it (`hl7v2::visit::plan`), so the allergy stands beside the visit.
+    assert_eq!(
+        vec![1, 2],
+        stored(&running).await?,
+        "the visit and the allergy"
+    );
     assert!(last(&running).await?.to_string().contains(ALLERGY));
 
     let (code, errors) = send(&running, &admission("M-2", &[PEANUT])).await?;
@@ -398,4 +412,132 @@ async fn entry(queue: &Queue, reason_code: &str) -> Result<FailureSummary, Box<d
     let count = found.len();
     let one = found.pop().filter(|_| count == 1);
     one.ok_or_else(|| format!("{count} entries of {reason_code}, not one").into())
+}
+
+#[tokio::test]
+async fn a_code_for_none_known_beside_a_reaction_goes_to_a_person() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let (running, _names) = start_listing(held(None), Some(Arc::clone(&queue))).await?;
+    let none = "AL1|1|DA|716186003^No known allergy^SCT|SV|Rash";
+    let (code, errors) = send(&running, &admission("M-1", &[none])).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert!(!last(&running).await?.to_string().contains(ALLERGY));
+    let one = entry(&queue, "allergy-not-taken").await?;
+    assert_eq!(State::NeedsDecision, one.state);
+    running.stop().await
+}
+
+/// Somebody writes the allergy between the reading of it and the commit.
+#[tokio::test]
+async fn a_change_the_cdr_refuses_leaves_the_rest_stored() -> Result<(), Box<dyn Error>> {
+    let (running, _names) = start(None).await?;
+    let (code, errors) = send(&running, &admission("M-1", &[PENICILLIN])).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    // The other allergy has hives too, so the changed one is known by its code.
+    refuse(&running, 409, "7980").await;
+    // A CDR that refused a contribution does not hold it.
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path_regex(format!(
+            "^/ehr/{EHR_ID}/contribution/[^/]+$"
+        )))
+        .respond_with(its_rest::not_found("no such contribution"))
+        .with_priority(1)
+        .mount(&running.cdr)
+        .await;
+    let hives = PENICILLIN.replace("Rash", "Hives");
+    let (code, errors) = send(&running, &admission("M-2", &[&hives, PEANUT])).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert!(
+        (errors.iter())
+            .any(|one| one.contains("AL1^1^3") && one.contains("the change was refused")),
+        "{errors:?}"
+    );
+    let stored = last(&running).await?.to_string();
+    assert!(
+        stored.contains("91935009") && !stored.contains("7980"),
+        "{stored}"
+    );
+    running.stop().await
+}
+
+/// Each deletion is a CONTRIBUTION of its own, and somebody writes the second allergy
+/// while the first is deleted.
+#[tokio::test]
+async fn after_the_first_deletion_nobody_is_told_that_nothing_is_withdrawn()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let (running, _names) = start_listing(held(None), Some(Arc::clone(&queue))).await?;
+    let change = |control: &str, allergies: &[&str]| {
+        let body = [&["EVN||20261204100000+0100", "PV1|1|N"][..], allergies].concat();
+        message(("ADT^A60^ADT_A60", control, PATIENT), &body)
+    };
+    let both = [
+        "IAM|1|DA|7980^Penicillin^RXNORM|SV|Rash|A|77",
+        "IAM|2|FA|91935009^Allergy to peanut^SCT|MO|Hives|A|78",
+    ];
+    let (code, errors) = send(&running, &change("M-1", &both)).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!(vec![2], stored(&running).await?);
+
+    let second = CONTAINERS.get(1).ok_or("a container")?;
+    let written = last(&running).await?["versions"][1]["data"].clone();
+    let version = its_rest::version_body(
+        &format!("{second}::ferrobridge.test::2"),
+        "532",
+        "2026-12-04T10:00:00Z",
+        Some(&written),
+    );
+    let is_deleted = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&is_deleted);
+    // It watches the deletion (`523`, openEHR version lifecycle state) and answers nothing.
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path(format!("/ehr/{EHR_ID}/contribution")))
+        .and(move |request: &Request| {
+            let is_deletion = String::from_utf8_lossy(&request.body).contains("\"523\"");
+            seen.fetch_or(is_deletion, Ordering::SeqCst);
+            false
+        })
+        .respond_with(ResponseTemplate::new(500))
+        .with_priority(1)
+        .mount(&running.cdr)
+        .await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path(format!(
+            "/ehr/{EHR_ID}/versioned_composition/{second}/version"
+        )))
+        .and(move |_: &Request| is_deleted.load(Ordering::SeqCst))
+        .respond_with(its_rest::retrieved(&version))
+        .with_priority(1)
+        .mount(&running.cdr)
+        .await;
+
+    let gone = ["IAM|1|||||D|77", "IAM|2|||||D|78"];
+    let (code, errors) = send(&running, &change("M-2", &gone)).await?;
+    assert_eq!("AE", code, "{errors:?}");
+    let one = entry(&queue, "withdrawal-changed-since").await?;
+    assert!(
+        one.reason.contains("may be withdrawn already")
+            && !one.reason.contains("nothing is withdrawn"),
+        "{}",
+        one.reason
+    );
+
+    let (code, errors) = send(&running, &change("M-2", &gone)).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert!(
+        (errors.iter()).any(|one| one.contains("IAM^2") && one.contains("changed or removed")),
+        "{errors:?}"
+    );
+    assert_eq!(vec![2, 1], stored(&running).await?, "one deletion");
+    running.stop().await
 }

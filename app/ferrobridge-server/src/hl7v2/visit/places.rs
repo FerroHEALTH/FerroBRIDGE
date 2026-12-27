@@ -52,8 +52,8 @@ impl Places {
     ///
     /// When a later message only names the same place again, it is the admission or
     /// the transfer that brought the patient there. An admission at the place the
-    /// patient arrived at leaves them there since the arrival, unless a transfer
-    /// lies between the two.
+    /// patient arrived at leaves them there since the arrival, unless a transfer or
+    /// another place lies between the two.
     #[must_use]
     pub fn standing(&self) -> Option<&Move> {
         let last = self.last()?;
@@ -64,8 +64,19 @@ impl Places {
             .iter()
             .filter(|one| one.by != Arrival::Named && self.rank(one) < self.rank(stands))
             .max_by_key(|one| self.rank(one));
+        // One who was somewhere else in between came back, and did not stay since then.
+        let left_since = |one: &Move| {
+            let between = |other: &&Move| {
+                self.rank(one) < self.rank(other) && self.rank(other) < self.rank(stands)
+            };
+            let mut between = self.moves.iter().filter(between);
+            between.any(|other| !other.same_ward(stands))
+        };
         let arrived = before.filter(|one| {
-            one.by == Arrival::Admitted && stands.by == Arrival::Admitted && one.same_ward(stands)
+            one.by == Arrival::Admitted
+                && stands.by == Arrival::Admitted
+                && one.same_ward(stands)
+                && !left_since(one)
         });
         Some(arrived.unwrap_or(stands))
     }
@@ -328,7 +339,7 @@ pub fn admits_again(record: &VisitRecord, said: &Said) -> bool {
         && !is_first(record, said)
         && !is_admitted_since
         && !occurred.is_some_and(|told| is_after(&told.text))
-        && moved.happened <= said.happened()
+        && (moved.at <= said.at || moved.happened <= said.happened())
 }
 
 /// Whether `said` is the first admission of the patient of `record`, who only arrived

@@ -24,6 +24,7 @@ use fhir_types::r4::reference::Reference;
 use fhirconnect::engine::context::CallContext;
 use fhirconnect::engine::library::Library;
 use fhirconnect::engine::outcome::Warning;
+use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::traverse::defaults::Defaults;
 use fhirconnect::operations::contract::ToOpenehrRequest;
@@ -101,7 +102,9 @@ pub(super) fn map_in(
     let transformed = match run::to_openehr_with_warnings(
         &programs,
         &fhir_types::r4::schema::SCHEMAS,
-        &Seams::default().with_functions(&Library),
+        &Seams::default()
+            .with_functions(&Library)
+            .with_references(&NoReferences),
         &settings,
         &ToOpenehrRequest::new(document).with_focus(report),
     ) {

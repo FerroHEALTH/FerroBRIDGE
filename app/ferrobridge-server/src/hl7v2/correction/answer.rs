@@ -62,6 +62,10 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
             "result-already-final",
             "this change was not made; the old value still stands: a final result came again with another value and does not say that it corrects the first (OBX-11 C): ask the laboratory which value holds, and let it send a correction",
         ),
+        Why::TakenAway => (
+            "result-already-final",
+            "this change was not made; the old value still stands: a final result says that its value is deleted (`\"\"` in OBX-5) and does not say that it corrects the first (OBX-11 C): ask the laboratory whether the value holds, and let it take the value away with a correction when it does not",
+        ),
         Why::ReadsOtherwise => (
             "result-already-final",
             "this change was not made; the old result still stands: a final result came again with another comment, reference range, flag or method and does not say that it corrects the first (OBX-11 C): let the laboratory send it as a correction",

@@ -220,7 +220,7 @@ fn partly_consumed(mapped: &[Mapped], seen: &[bool]) -> Refused {
             );
         }
     }
-    Refused::of(StatusCode::CONFLICT, issues)
+    Refused::of(StatusCode::CONFLICT, issues).with_cause(Cause::ConsumedInPart)
 }
 
 /// Returns one outcome per entry, in Bundle order, each mapped entry at the

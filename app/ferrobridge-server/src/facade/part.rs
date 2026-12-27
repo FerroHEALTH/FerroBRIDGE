@@ -42,7 +42,7 @@ pub(crate) fn required_beside(loaded: &Loaded) -> Option<&AqlPath> {
         .index()
         .nodes()
         .find(|node| {
-            node.min().is_some_and(|min| min >= 1)
+            loaded.index().requires(node)
                 && stands_beside(node, part)
                 && !written.iter().any(|held| held.lies_in(node.flat_id()))
         })

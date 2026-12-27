@@ -9,6 +9,10 @@
 //! FHIR (`openehr_to_fhir`, a read, a search row and an outbound delivery),
 //! and the HL7 v2 face's parse and acknowledgment of the perf gate's ORU^R01
 //! (`hl7v2_ack`). Only the `measured` call is counted.
+//!
+//! It is a binary target, since an example links the dev-dependencies, whose
+//! features compile every crate of the server a second time (#3487). So it
+//! names the testkit's fixtures by their files and links no testkit.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -22,7 +26,6 @@ use ferrobridge_hl7v2::parse::structure::structure_for;
 use ferrobridge_server::facade::{Custodian, Settings, engine, programs};
 use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::subject::SubjectLink;
-use ferrobridge_testkit::fixtures;
 use fhirconnect::engine::demographics::IssuerDemographics;
 use fhirconnect::engine::library::request::Standing;
 use fhirconnect::engine::seam::identity::DerivedIdentity;
@@ -44,6 +47,17 @@ const BASE: &str = "http://ferrobridge.invalid/fhir";
 
 /// The perf gate's ORU^R01.
 const ORU: &str = include_str!("../../../perf/messages/oru-r01.hl7");
+
+/// The operational templates the mapping set reads, as the testkit holds them.
+const DIAGNOSE: &str = include_str!("../../../tools/ferrobridge-testkit/fixtures/opt/diagnose.opt");
+const DIAGNOSES: &str =
+    include_str!("../../../tools/ferrobridge-testkit/fixtures/opt/diagnoses.opt");
+const DIAGNOSE_SECTIONED: &str =
+    include_str!("../../../tools/ferrobridge-testkit/fixtures/opt/diagnose_sectioned.opt");
+
+/// The synthetic Condition the write maps.
+const CONDITION: &str =
+    include_str!("../../../tools/ferrobridge-testkit/fixtures/fhir/r4/condition.json");
 
 /// Runs `path` and keeps its result opaque to the optimizer.
 #[inline(never)]
@@ -103,11 +117,7 @@ fn settings() -> Result<Settings, Box<dyn Error>> {
 /// Returns the program of [`CONTEXT`] with its template index.
 fn loaded() -> Result<programs::Loaded, Box<dyn Error>> {
     let mut indexes = BTreeMap::new();
-    for opt in [
-        fixtures::DIAGNOSE_OPT,
-        fixtures::DIAGNOSES_OPT,
-        fixtures::DIAGNOSE_SECTIONED_OPT,
-    ] {
+    for opt in [DIAGNOSE, DIAGNOSES, DIAGNOSE_SECTIONED] {
         let index = WebTemplateIndex::build(&TemplateSource::opt14(opt)?)?;
         indexes.insert(index.template_id().to_owned(), Arc::new(index));
     }
@@ -145,8 +155,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let settings = settings()?;
     let loaded = loaded()?;
     let demographics = IssuerDemographics::new(BASE)?;
-    let mut resource: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_str(fixtures::R4_CONDITION)?;
+    let mut resource: serde_json::Map<String, serde_json::Value> = serde_json::from_str(CONDITION)?;
     resource.insert(
         String::from("meta"),
         serde_json::json!({ "profile": [PROFILE] }),

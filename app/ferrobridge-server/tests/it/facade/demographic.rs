@@ -809,12 +809,13 @@ async fn a_person_a_record_is_about_is_not_deleted() -> Result<(), Box<dyn Error
 async fn a_person_that_names_its_record_is_not_deleted() -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = harness().await?;
     let mut body = person(1);
-    body["details"]["items"]
-        .as_array_mut()
-        .ok_or("the details have items")?
-        .push(serde_json::json!({
+    body["details"] = serde_json::json!({
+        "_type": "ITEM_TREE",
+        "name": {"_type": "DV_TEXT", "value": "Details"},
+        "archetype_node_id": "at0001",
+        "items": [{
             "_type": "ELEMENT",
-            "archetype_node_id": "id36",
+            "archetype_node_id": "at0002",
             "name": {
                 "_type": "DV_CODED_TEXT",
                 "value": "record_subject",
@@ -825,7 +826,8 @@ async fn a_person_that_names_its_record_is_not_deleted() -> Result<(), Box<dyn E
                 }
             },
             "value": {"_type": "DV_IDENTIFIER", "issuer": "urn:oid:2.999.30", "id": "p-1"}
-        }));
+        }]
+    });
     let (status, answer, sent) = deleted((&cdr, &facade), "Patient", &body).await?;
     assert_eq!(StatusCode::CONFLICT, status, "{answer}");
     assert!(!sent, "the CDR is asked nothing");

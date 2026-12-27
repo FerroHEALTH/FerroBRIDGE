@@ -608,11 +608,14 @@ time, and `IAM` a change of one (§2.10.4, §3.4.7):
 | A list that leaves an allergy out, or that asks to delete all (`""`) | **The allergy stays in the record.** The sender is told, and the failures queue lists it for a person |
 | One older than the last message about the same allergy | Nothing, and the sender is told |
 | One that was changed or removed in the CDR since | The record stays as it is. The sender is told, and the failures queue lists it until the record says the same |
+| A change or an IAM-6 `D` of one that stands in the other record of a merged patient, in a message that also brings something for the current one, such as the visit | That allergy stays as it is, and the rest is stored. The sender is told, and the failures queue lists it as `allergy-in-other-record`: correct it by hand. A message of allergies alone makes the change where the allergy stands |
+| One that stands in a composition a person still has to decide about after an [undone merge](undone-merge.md) | Nothing is stored, changed or deleted, and the rest is stored. The sender is told, and the failures queue lists it as `allergy-awaits-decision` |
+| A change or an IAM-6 `D` that is refused, for example since somebody else wrote the allergy meanwhile | That allergy stays as it is, and the rest is stored. The sender is told, and the failures queue lists it as `allergy-not-changed` |
 
 These are not stored, and the sender is told which segment and why:
 
 - A code that says that there is no allergy, or that nothing is known of one, such as SNOMED
-  CT 716186003.
+  CT 716186003, also with a severity or a reaction beside it.
 - An allergen in words, or in a code the terminology server does not know, that has neither a
   severity nor a reaction. It can be "NKDA", which some senders write as a code under the
   name of a published system, and the bridge holds no list of such words. A known code is one
@@ -621,9 +624,10 @@ These are not stored, and the sender is told which segment and why:
   **The price:** without RxNorm or SNOMED CT on the terminology server, a bare
   `7980^Penicillin^RXNORM` is not stored and goes to a person, also when it is right. With a
   severity or a reaction it is stored, whatever the server holds. A server that does not
-  answer says nothing of the code: the message is answered `AR`, and the sender sends it again.
-  A server that answers and refuses the question does not say that it knows the code, so the
-  allergy goes to a person and the rest is stored.
+  answer, refuses the bridge (401, 403, 407) or has no time for it (408, 429) says nothing of the
+  code: the message is answered `AR`, and the sender sends it again. One that refuses the
+  question does not say that it knows the code, so the allergy goes to a person and the rest is
+  stored.
 - An allergy the sender calls erroneous (IAM-17 `E`), also where another segment of the same
   message states it, and an `IAM` without a known action code.
 - An allergy whose template the CDR does not serve, and one of which the CDR refuses the
@@ -636,7 +640,8 @@ a new message, since the first one counts as received. The first one sent again 
 `AE` at MSH-10 when only the allergy is left to store, and Failures lists it as
 `message-stored-in-part`. An entry for a missing template (`allergy-without-template`) or a
 refused content (`allergy-refused`) closes by itself when a later message of the sender brings
-that allergy and it is stored. The entry of another allergy that is not stored waits for a
+that allergy and it is stored, and one for an allergy that waited for a decision or was not
+changed when the record says what the sender says. The entry of another allergy that is not stored waits for a
 person. A CDR that does not answer is another matter: the message is answered `AR` and sent again whole.
 
 **Over FHIR it is different.** An `AllergyIntolerance` that is written to the
@@ -1494,8 +1499,9 @@ is. The shipped laboratory mapping stores it with the result:
   another is not verified (`R`), the whole takes the place of the result it corrects and is
   not final, so its final value needs no `C`. A value that is not verified never takes the
   place of a whole with a verified part: it is refused as `result-already-final`.
-  Nor does another value for a verified part, without `C`. One final value in one part is
-  that of the whole, so it is stored. When a verified part is not in it, the `AA` has a
+  Nor does another value for a verified part, without `C`, also when that part is the only one
+  with a value. Of several values, one final value in one part is that of the whole, so it is
+  stored. When a verified part is not in it, the `AA` has a
   warning at that OBX-5, and the failures queue lists it as `verified-part-replaced`: the
   entry names the field and the message the part came in, and an earlier version of the
   composition holds its value.
@@ -1537,7 +1543,7 @@ specification says how a receiver finds a result again: this is our own design.
 | `F` from a second device with another value | `AE`. Measured at another time (OBX-14, OBR-7) it is a result of its own, unless both messages give one specimen number (SPM-2): then it is `AE` as well |
 | A new result of an order the record holds a report of | It joins that report, in a new version. On another specimen (SPM-2), at another time (OBX-14, OBR-7) or with another conclusion it becomes a report of its own |
 | A result on another specimen or at another time than a preliminary one (`P`, `R`, `S`, `I`) | A report of its own. The preliminary one stays as it is, at its own time, until its final result comes |
-| `F` after a final result, with another value | `AE`: the message does not say that it corrects the first |
+| `F` after a final result, with another value | `AE`: the message does not say that it corrects the first. A final `""` is told the same: it deletes the value, which a `C` has to say |
 | `F`, `V`, `B`, `C` or `A` without a value (OBX-5 empty), after a result with one | `AE`: an empty field does not say that the value is wrong, so it still stands. A line that is not verified (`R`) and has no value either, beside it for the same result, changes nothing of that |
 | `C` or `A` that deletes the value (OBX-5 `""`) | The result stands without a value, in a new version, and the `AA` names it |
 | `D` or `W` beside another line of the same test, such as `I` with "pending", `X` or `P` | The old value is taken out first, and the other line is held against what stands then. With `I` the test stands as Registered without a value. With `F` or `C` and a value it is a correction |
@@ -1653,6 +1659,10 @@ it out of the record:
 | The message that brought the result, again | Nothing is stored, and the `AA` says that the result was taken back |
 | The withdrawn result in a message that is not dated (MSH-7) after the withdrawal | `AE`, as it may be the old one that comes late. A newer message stores it as a new result, and so does one of the same moment with another value |
 
+When the bridge stored the same result before and could not find it again, that earlier copy
+still stands. The `AA` then says so at the OBX, and the failures queue lists its composition as
+`withdrawn-copy-stands`: correct it by hand.
+
 The versions before stay readable in the CDR. FHIR reads and searches no longer show the
 result, and the next OMOP run takes its rows out, unless `[etl] deletions` is `report`: a
 run then keeps the rows of a deleted composition. The `AA` says at the OBX that the result
@@ -1678,7 +1688,7 @@ A withdrawal that is not made is refused with `AE`, nothing of the message is st
 | `withdrawal-without-original` | The bridge knows no such result, for example because it was stored before the bridge kept its place. Look whether the record holds it, and correct it by hand. When the result still comes, it is stored, so let the laboratory take it back again |
 | `withdrawal-unclear` | The time, the specimen, the device or the value is another than what stands, or several results fit. Let the laboratory send the withdrawal as it sent the result |
 | `withdrawal-original-unfound` | The withdrawal can mean a result that a mapping of your own puts where the bridge does not find it again, so no other result is taken out for it, and it is not answered as done when another result was taken back before. The first `AA` to its message had a warning that names every such result at its OBX. Correct the record by hand, or let the laboratory send the withdrawal with the value and the time of the result it means |
-| `withdrawal-changed-since` | Somebody else, or an earlier release of the bridge, changed the composition in the CDR. Look at what stands there, and correct the record by hand |
+| `withdrawal-changed-since` | Somebody else, or an earlier release of the bridge, changed the composition in the CDR. Look at what stands there, and correct the record by hand. A message that takes back several things and stores none deletes them one after another, so the reason can say that a part may be withdrawn already. Sent again, it finishes the rest |
 | `awaits-a-decision` | A person has to decide first in whose record the composition belongs. Decide about it in the failures queue, then send the message again |
 | `draft-open` | Somebody is still writing in the composition. Send the message again when they are done |
 | `withdrawal-older` | The message is dated before the one that set the result. Ask the laboratory whether it holds |

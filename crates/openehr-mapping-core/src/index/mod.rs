@@ -27,6 +27,7 @@ mod facts;
 pub mod matching;
 pub mod ordinals;
 pub mod paths;
+mod required;
 pub mod slots;
 
 use std::collections::BTreeMap;
@@ -229,6 +230,8 @@ pub struct WebTemplateIndex {
     root_lineage: Vec<String>,
     /// The archetype slots the template keeps open.
     open_slots: Vec<OpenSlot>,
+    /// The paths a stored form of the template requires a value at.
+    required: BTreeSet<AqlPath>,
     /// The instance navigation of `openehr-sdt` over this template.
     navigator: Navigator,
 }
@@ -332,6 +335,7 @@ impl WebTemplateIndex {
             ordinals: BTreeMap::new(),
             root_lineage: Vec::new(),
             open_slots,
+            required: BTreeSet::new(),
             navigator,
         })
     }

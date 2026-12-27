@@ -598,7 +598,9 @@ encounter composition gives one read-only Location from its
 as the managing organization, FerroBRIDGE's own design; a write of a
 Location answers `405`, and a type whose contexts only read declares no
 write. Draft Annex X gives `EHDSPatient.identifier.type` the cardinality
-1..1, so a `Patient` write whose identifier has no type answers `422`. NI
+1..1, so a `Patient` write whose identifier has no type answers `422`. An
+update may send an identifier back without a type when the server gave it so,
+since FerroEHR registers patients without one. NI
 and SS take HL7 v2-0203, and HI, HIN, REGPID and REGION the FerroTERM code
 system `https://ferroterm.eu/fhir/CodeSystem/ehds-identifier-type`, since no
 code system for them is published. The

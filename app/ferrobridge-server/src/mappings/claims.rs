@@ -20,8 +20,12 @@ use std::path::Path;
 use fhirconnect::model::ast::ContextMappingFile;
 use fhirconnect::model::load::MappingSet;
 
+use crate::cdr::versions::succeeds;
 use crate::mappings::compile::roots;
 use crate::mappings::compile::template_of;
+
+/// How the id of a definition of the openEHR demographic model starts.
+const DEMOGRAPHIC: &str = "openEHR-DEMOGRAPHIC-";
 
 /// One context, and what it claims.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,6 +122,7 @@ impl Claims {
         let held = self.by_profile.entry(profile.clone()).or_default();
         let shared = held
             .iter()
+            .filter(|first| !is_one_party(&first.template, &claim.template))
             .map(|first| Shared {
                 profile: profile.clone(),
                 first: first.clone(),
@@ -127,6 +132,13 @@ impl Claims {
         held.push(claim);
         shared
     }
+}
+
+/// Whether `one` and `other` are two major versions of one demographic definition. The
+/// context over the later one serves the resource, and the one over the earlier reads what
+/// still stands under it ([`crate::facade::programs::Programs::reader`]), so nobody chooses.
+fn is_one_party(one: &str, other: &str) -> bool {
+    one.starts_with(DEMOGRAPHIC) && (succeeds(one, other) || succeeds(other, one))
 }
 
 /// Returns every pair of root contexts of `sets` that claim one profile.

@@ -48,6 +48,79 @@ pub(crate) fn coded(code: &str, text: &str) -> serde_json::Value {
     })
 }
 
+/// Returns the source of the definition `archetype` of a person.
+fn definition(archetype: &str) -> Option<&'static str> {
+    use ferrobridge_testkit::fixtures;
+    let known = [
+        (
+            fixtures::FERROEHR_PATIENT_PERSON_ID,
+            fixtures::FERROEHR_PATIENT_PERSON_ADL2,
+        ),
+        (FIRST, fixtures::FERROEHR_FIRST_PATIENT_PERSON_ADL2),
+        (
+            fixtures::FERROEHR_PROFESSIONAL_PERSON_ID,
+            fixtures::FERROEHR_PROFESSIONAL_PERSON_ADL2,
+        ),
+        (
+            fixtures::FERROBRIDGE_RELATED_PERSON_ID,
+            fixtures::FERROBRIDGE_RELATED_PERSON_ADL2,
+        ),
+    ];
+    let found = known.into_iter().find(|(id, _)| *id == archetype);
+    found.map(|(_, source)| source)
+}
+
+/// Returns `person` with each node that [`node`] names by its id named by the term of
+/// its definition, as an application names it that builds a person from the definition
+/// (openEHR RM 1.1.0, Common IM, `LOCATABLE.name`). An update tells a node with a name
+/// of its own from a new one.
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+fn by_terms(mut person: serde_json::Value) -> serde_json::Value {
+    let archetype = person["archetype_node_id"].as_str().map(str::to_owned);
+    if let Some(source) = archetype.as_deref().and_then(definition) {
+        name_by(&mut person, source);
+    }
+    person
+}
+
+/// Names each node in `value` that is named by its id by its term in `source`.
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+fn name_by(value: &mut serde_json::Value, source: &str) {
+    match value {
+        serde_json::Value::Object(members) => {
+            let id = members.get("archetype_node_id").and_then(|id| id.as_str());
+            let id = id.filter(|id| members.get("name").is_some_and(|name| name["value"] == *id));
+            // The root is named by the first term of its archetype.
+            let code = id.map(|id| {
+                if id.starts_with("openEHR-") {
+                    "id1"
+                } else {
+                    id
+                }
+            });
+            let term = code.and_then(|code| {
+                let (_, rest) = source.split_once(&format!("[\"{code}\"] = <text = <\""))?;
+                rest.split_once('"').map(|(term, _)| term)
+            });
+            if let Some(term) = term {
+                members.insert(
+                    String::from("name"),
+                    json!({"_type": "DV_TEXT", "value": term}),
+                );
+            }
+            for member in members.values_mut() {
+                name_by(member, source);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                name_by(item, source);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// A node `id` of `class`, `more` being the rest of it.
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
 pub(crate) fn node(class: &str, id: &str, more: serde_json::Value) -> serde_json::Value {
@@ -196,7 +269,7 @@ pub(crate) async fn holding(
         .respond_with(
             ResponseTemplate::new(200)
                 .insert_header("ETag", format!("\"{STANDS}\""))
-                .set_body_json(person),
+                .set_body_json(by_terms(person.clone())),
         )
         .mount(&cdr)
         .await;
@@ -250,9 +323,11 @@ fn kept() -> serde_json::Value {
     unversioned(standing())
 }
 
-/// `kept` without the uid of its version, which a write does not repeat.
+/// `kept` as [`holding`] holds it, without the uid of its version, which a write does
+/// not repeat.
 #[expect(clippy::disallowed_types, reason = "the wire assertions are JSON")]
-pub(crate) fn unversioned(mut kept: serde_json::Value) -> serde_json::Value {
+pub(crate) fn unversioned(kept: serde_json::Value) -> serde_json::Value {
+    let mut kept = by_terms(kept);
     if let Some(members) = kept.as_object_mut() {
         members.remove("uid");
     }
@@ -321,7 +396,11 @@ async fn what_the_client_takes_out_goes() -> Result<(), Box<dyn Error>> {
 
 #[tokio::test]
 async fn two_numbers_changed_at_once_are_refused_by_name() -> Result<(), Box<dyn Error>> {
-    let (status, answer, sent) = updated(&standing(), |resource| {
+    // Both are of one type: RM Demographic IM, `ADDRESS`, has the name say the type, so it
+    // would tell a telephone from a mobile.
+    let mut person = standing();
+    person["contacts"][1]["addresses"][0]["name"] = coded("at40", "Telephone");
+    let (status, answer, sent) = updated(&person, |resource| {
         telecom(resource, "555-0100")?["value"] = json!("555-0198");
         telecom(resource, "555-0111")?["value"] = json!("555-0199");
         Some(())

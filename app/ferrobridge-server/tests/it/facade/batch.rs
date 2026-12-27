@@ -299,7 +299,7 @@ async fn an_entry_referencing_another_entry_is_refused_and_the_other_proceeds()
     assert_eq!(Some("invalid"), issue["code"].as_str(), "{body}");
     assert_eq!(
         Some("Bundle.entry[1].resource"),
-        issue["location"][0].as_str()
+        issue["expression"][0].as_str()
     );
     assert_eq!(
         (1, 0, 0),
@@ -333,7 +333,7 @@ async fn an_entry_without_a_request_refuses_the_whole_batch() -> Result<(), Box<
     let locations: Vec<&str> = body["issue"].as_array().map_or_default(|issues| {
         issues
             .iter()
-            .filter_map(|issue| issue["location"][0].as_str())
+            .filter_map(|issue| issue["expression"][0].as_str())
             .collect()
     });
     assert_eq!(

@@ -46,7 +46,8 @@ fn named(
 #[tokio::test]
 async fn an_admission_sent_again_is_told_and_listed_and_moves_nobody() -> Result<(), Box<dyn Error>>
 {
-    for event in ["A02", "A08"] {
+    // With EVN-6, the time of the admission itself, and without it.
+    for (event, occurred) in [("A02", ""), ("A08", ""), ("A02", "0900"), ("A08", "0900")] {
         let Some(hospital) = Hospital::open().await? else {
             return Ok(());
         };
@@ -56,14 +57,19 @@ async fn an_admission_sent_again_is_told_and_listed_and_moves_nobody() -> Result
                 .send(named(event, "ADT-2", ("1200", "WARD-3")))
                 .await?,
         );
-        let again = hospital
-            .send(named("A01", "ADT-3", ("1400", "WARD-1^ROOM-1^BED-1")))
-            .await?;
+        let again = named("A01", "ADT-3", ("1400", "WARD-1^ROOM-1^BED-1")).written();
+        let again = if occurred.is_empty() {
+            again
+        } else {
+            let recorded = "EVN||202609251400+0200";
+            again.replace(recorded, &format!("{recorded}||||20260925{occurred}+0200"))
+        };
+        let again = hospital.answered(again.as_bytes(), "ADT-3").await?;
         accepted(&again);
         let warned = segments(&again.1, "ERR")
             .iter()
             .any(|err| err.contains("PV1^1^3") && err.contains("|W|"));
-        assert!(warned, "{event}: {}", again.1);
+        assert!(warned, "{event} {occurred}: {}", again.1);
         let (_, composition) = hospital.visit().await?;
         assert_eq!(
             json!("WARD-3"),

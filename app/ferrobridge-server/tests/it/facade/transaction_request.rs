@@ -100,7 +100,7 @@ async fn an_entry_without_a_request_refuses_the_bundle() -> Result<(), Box<dyn E
     assert_eq!(StatusCode::BAD_REQUEST, status, "{body}");
     assert_eq!(
         Some("Bundle.entry[0].request"),
-        first_issue(&body)["location"][0].as_str(),
+        first_issue(&body)["expression"][0].as_str(),
         "{body}"
     );
     assert_eq!(0, contributions(&harness).await);
@@ -132,7 +132,7 @@ async fn a_delete_entry_refuses_the_bundle_with_four_hundred_and_five() -> Resul
     assert_eq!(StatusCode::METHOD_NOT_ALLOWED, status, "{body}");
     assert_eq!(
         Some("Bundle.entry[1].request.method"),
-        first_issue(&body)["location"][0].as_str(),
+        first_issue(&body)["expression"][0].as_str(),
         "{body}"
     );
     assert_eq!(
@@ -283,7 +283,7 @@ async fn a_put_entry_whose_resource_names_another_id_refuses_the_bundle()
     assert_eq!(StatusCode::BAD_REQUEST, status, "{body}");
     assert_eq!(
         Some("Bundle.entry[0].resource.id"),
-        first_issue(&body)["location"][0].as_str(),
+        first_issue(&body)["expression"][0].as_str(),
         "{body}"
     );
     Ok(())
@@ -512,7 +512,7 @@ async fn a_label_of_the_bundle_refuses_all_of_it() -> Result<(), Box<dyn Error>>
         assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{kind}: {body}");
         assert_eq!(
             Some("Bundle.meta.security[0]"),
-            first_issue(&body)["location"][0].as_str(),
+            first_issue(&body)["expression"][0].as_str(),
             "{kind}: {body}"
         );
     }

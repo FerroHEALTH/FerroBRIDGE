@@ -115,6 +115,16 @@ impl Ingest<'_> {
             .map_err(|error| store_refusal(&error))
     }
 
+    /// Returns the EHR in which something stands that this changes or withdraws, `None`
+    /// when it changes nothing that stands.
+    #[must_use]
+    pub fn changes_in(&self) -> Option<String> {
+        let changed = self.updates.values().next();
+        let changed = changed.map(|update| update.binding.ehr_id.clone());
+        let withdrawn = self.withdrawn_from.as_ref();
+        changed.or_else(|| withdrawn.map(|ehr| ehr.as_str().to_owned()))
+    }
+
     /// Returns the EHR in which what `mapped` changes and this withdraws
     /// stands, `None` when nothing that stands is changed.
     ///

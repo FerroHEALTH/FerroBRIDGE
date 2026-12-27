@@ -38,6 +38,7 @@ use crate::facade::handlers::write;
 use crate::facade::ingest::meaning;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
+use crate::facade::part;
 use crate::facade::party;
 use crate::facade::programs::Loaded;
 use crate::facade::reply;
@@ -71,15 +72,15 @@ pub(crate) async fn validate(
     }
     let inbound = crate::facade::handlers::inbound(facade, resource_type, (headers, uri), body)?;
     let program = &write::select_program(facade, &inbound, headers)?;
-    let link = &facade.settings().subject;
-    let subject = match inbound.subject(link) {
+    if let Some(issue) = part::refused(program) {
+        return Ok(judged(issue));
+    }
+    let subject = match inbound.subject(&facade.settings().subject) {
         Ok(subject) => subject,
         Err(refusal) => {
             let refused = ferrohealth_server::run::chain(&refusal);
             let issue = Issue::error(IssueType::Required).diagnosing(refused);
-            let at = format!("{resource_type}.subject");
-            let issues = [issue.detailing(VALIDATOR).at(at)];
-            return Ok(reply::issues(StatusCode::OK, &issues, &[]));
+            return Ok(judged(issue.at(format!("{resource_type}.subject"))));
         }
     };
     let client = facade.client_for(headers, access).await?;
@@ -188,6 +189,7 @@ async fn party_of(
     }
     let document = inbound.document();
     let now = jiff::Timestamp::now();
+    party::ehds::typed_identifiers(loaded, document, None)?;
     let built = party::write::build(cx.facade, loaded, document, &now).await?;
     let missing = party::write::missing(cx.facade, loaded, document, &built).await?;
     let mut refused = party::unkept::issues(document, &missing);
@@ -304,13 +306,13 @@ async fn disposition(facade: &Facade, person: Option<&PersonId>) -> Result<Strin
 /// The validator's message travels verbatim, which is what makes the dry run
 /// worth running.
 fn invalid(message: &str) -> axum::response::Response {
-    reply::issues(
-        StatusCode::OK,
-        &[Issue::error(IssueType::Invalid)
-            .diagnosing(String::from(message))
-            .detailing(VALIDATOR)],
-        &[],
-    )
+    judged(Issue::error(IssueType::Invalid).diagnosing(String::from(message)))
+}
+
+/// Returns the `200` whose one issue is why the resource would not commit, with the
+/// validator that said so.
+fn judged(issue: Issue) -> axum::response::Response {
+    reply::issues(StatusCode::OK, &[issue.detailing(VALIDATOR)], &[])
 }
 
 /// Admits a dry run of a write of `resource_type` about `person`: a caller who

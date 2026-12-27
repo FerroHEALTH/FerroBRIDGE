@@ -89,7 +89,7 @@ impl Answered {
         let issue = &body["issue"][0];
         assert_eq!(Some("not-supported"), issue["code"].as_str(), "{body}");
         assert!(
-            issue["location"][0]
+            issue["expression"][0]
                 .as_str()
                 .is_some_and(|named| named.starts_with(element)),
             "{element} is named: {body}"
@@ -219,6 +219,10 @@ pub(super) async fn sent_over(
         .to_owned();
 
     let mut resource = group.resource;
+    // A resource that names no profile goes to no mapping.
+    if resource.get("meta").is_none() {
+        resource["meta"] = serde_json::json!({ "profile": [group.profile] });
+    }
     change(&mut resource);
     resource["id"] = serde_json::json!(id);
     let request = Request::put(format!("/fhir/{kind}/{id}"))
@@ -671,10 +675,11 @@ async fn a_specimen_or_an_analyte_in_a_transaction_is_replaced_as_it_is_alone()
     ] {
         let harness = annex_x().await?;
         mount_ehr(&harness.cdr).await;
-        mount_echo(&harness.cdr, &[CONTAINER], Echo::Sent).await;
         let stood = stored(&harness, &diagnostic_report(), Holds::Alone)?;
         mount_rows(&harness.cdr, &[entry_row(&stood, group.archetype)?]).await;
+        // The first stub that matches answers, and the echo knows nothing of what stood.
         mount_read(&harness.cdr, VERSION_ONE, &stood).await;
+        mount_echo(&harness.cdr, &[CONTAINER], Echo::Sent).await;
         let kind = group.resource_type;
         let search = group.searches.first().ok_or("a search")?;
         let (_, found) = get(&harness, &format!("{kind}?{search}")).await?;
@@ -733,7 +738,7 @@ async fn an_analyte_with_another_time_than_its_result_is_refused_and_named()
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, answered.status, "{body}");
     assert_eq!(
         Some("Observation.effective"),
-        body["issue"][0]["location"][0].as_str(),
+        body["issue"][0]["expression"][0].as_str(),
         "the time belongs to the result: {body}"
     );
     assert!(

@@ -195,6 +195,8 @@ mod tests {
     const KEPT_NONE: Answer = ("kept", "it cannot be obtained, which still stands");
     /// Another value, and no correction.
     const OTHER: Answer = ("AE", "came again with another value");
+    /// The value is deleted, and no correction.
+    const TAKEN: Answer = ("AE", "says that its value is deleted");
     /// The value is left out.
     const LEFT: Answer = ("AE", "came again without a value");
     /// A value stands that has to be taken away first.
@@ -214,7 +216,9 @@ mod tests {
         let verified = lines
             .iter()
             .filter(|(status, value)| Status::of(Some(status)).is_verified() && is_value(value));
-        let value = written().find(|value| is_value(value));
+        let values: Vec<&str> = written().filter(|value| is_value(value)).collect();
+        let value = (!values.is_empty()).then(|| values.join(" and "));
+        let value = value.as_deref();
         Sent {
             unit: Unit {
                 segments: (1..=lines.len()).collect(),
@@ -290,10 +294,14 @@ mod tests {
 
     /// What can stand, the columns of [`ROWS`]. A result of which nothing stands is new, and
     /// `decide` is not asked.
-    const STANDING: [(&str, &[Line]); 6] = [
+    const STANDING: [(&str, &[Line]); 7] = [
         ("a preliminary value", &[("P", "5.4")]),
         ("a pending result", &[("I", "")]),
         ("a value verified in part", &[("F", "5.4"), ("R", "")]),
+        (
+            "a verified value beside another",
+            &[("F", "5.4"), ("R", "4.6")],
+        ),
         ("a final value", &[("F", "5.4")]),
         ("a final result without a value", &[("F", "")]),
         ("a test that gave no result", &[("X", "")]),
@@ -303,59 +311,63 @@ mod tests {
     // TODO(#3522): `P` with `""` over a preliminary value is told at its line alone.
     // TODO(#3523): `X` with a value over a pending result is stored with it.
     // TODO(#3528): `F` with `""` takes the place of a test that gave no result.
-    const ROWS: [(&[Line], [Answer; 6]); 17] = [
+    const ROWS: [(&[Line], [Answer; 7]); 17] = [
         (
             &[("F", "5.4")],
-            [REPLACES, REPLACES, REPLACES, SAME, OTHER, REPLACES],
+            [
+                REPLACES, REPLACES, REPLACES, REPLACES, SAME, OTHER, REPLACES,
+            ],
         ),
         (
             &[("F", "4.5")],
-            [REPLACES, REPLACES, PART_GONE, OTHER, OTHER, REPLACES],
+            [REPLACES, REPLACES, OTHER, PART_GONE, OTHER, OTHER, REPLACES],
         ),
-        (&[("F", "")], [LEFT, REPLACES, LEFT, LEFT, SAME, SAME]),
+        (&[("F", "")], [LEFT, REPLACES, LEFT, LEFT, LEFT, SAME, SAME]),
         (
             &[("F", "\"\"")],
-            [REPLACES, REPLACES, OTHER, OTHER, REPLACES, REPLACES],
+            [REPLACES, REPLACES, TAKEN, TAKEN, TAKEN, REPLACES, REPLACES],
         ),
-        (&[("C", "4.5")], [CORRECTS; 6]),
-        (&[("C", "")], [LEFT, REPLACES, LEFT, LEFT, SAME, SAME]),
-        (&[("C", "\"\"")], [CORRECTS; 6]),
+        (&[("C", "4.5")], [CORRECTS; 7]),
+        (&[("C", "")], [LEFT, REPLACES, LEFT, LEFT, LEFT, SAME, SAME]),
+        (&[("C", "\"\"")], [CORRECTS; 7]),
         (
             &[("P", "5.4")],
-            [SAME, REPLACES, FINAL, FINAL, OTHER, REPLACES],
+            [SAME, REPLACES, FINAL, OTHER, FINAL, OTHER, REPLACES],
         ),
         (
             &[("P", "4.5")],
-            [REPLACES, REPLACES, OTHER, OTHER, OTHER, REPLACES],
+            [REPLACES, REPLACES, OTHER, OTHER, OTHER, OTHER, REPLACES],
         ),
-        (&[("P", "")], [SAME, SAME, FINAL, FINAL, FINAL, NONE]),
+        (&[("P", "")], [SAME, SAME, FINAL, FINAL, FINAL, FINAL, NONE]),
         (
             &[("P", "\"\"")],
             [
-                KEPT, REPLACES, KEPT_FINAL, KEPT_FINAL, KEPT_FINAL, KEPT_NONE,
+                KEPT, REPLACES, KEPT_FINAL, KEPT_FINAL, KEPT_FINAL, KEPT_FINAL, KEPT_NONE,
             ],
         ),
         (
             &[("X", "")],
-            [ENDS, REPLACES, STANDS, STANDS, REPLACES, SAME],
+            [ENDS, REPLACES, STANDS, STANDS, STANDS, REPLACES, SAME],
         ),
         (
             &[("X", "4.5")],
-            [BRINGS, REPLACES, STANDS, STANDS, BRINGS, REPLACES],
+            [BRINGS, REPLACES, STANDS, STANDS, STANDS, BRINGS, REPLACES],
         ),
         (
             &[("C", ""), ("R", "")],
-            [LEFT, REPLACES, LEFT, LEFT, FINAL, NONE],
+            [LEFT, REPLACES, LEFT, LEFT, LEFT, FINAL, NONE],
         ),
         (
             &[("F", ""), ("R", "")],
-            [LEFT, REPLACES, LEFT, LEFT, FINAL, NONE],
+            [LEFT, REPLACES, LEFT, LEFT, LEFT, FINAL, NONE],
         ),
         (
             &[("F", "\"\""), ("R", "")],
-            [REPLACES, REPLACES, OTHER, OTHER, KEPT_FINAL, KEPT_NONE],
+            [
+                REPLACES, REPLACES, TAKEN, TAKEN, TAKEN, KEPT_FINAL, KEPT_NONE,
+            ],
         ),
-        (&[("C", "\"\""), ("R", "")], [CORRECTS; 6]),
+        (&[("C", "\"\""), ("R", "")], [CORRECTS; 7]),
     ];
 
     // NOTE: HL7 table 0085 and HL7 v2.5.1 §2.5.3 (`""` deletes) say what a status and a value mean;

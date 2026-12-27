@@ -9,10 +9,10 @@ use std::error::Error;
 use std::sync::Arc;
 
 use axum::body::Body;
-use ferrobridge_operator_api::failures::{FailureSummary, Lane, State};
+use ferrobridge_operator_api::failures::{FailureSummary, State};
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
-use ferrobridge_server::facade::{Facade, Settings, programs};
+use ferrobridge_server::facade::{Facade, Settings, programs, search};
 use ferrobridge_server::failures;
 use ferrobridge_server::failures::queue::{Filter, Queue};
 use ferrobridge_server::identity::document::Documents;
@@ -31,12 +31,12 @@ use openehr_mapping_core::composition::filled::Stated;
 use serde_json::{Value, json};
 
 use super::{
-    DOCUMENTS, INFLUENZA, LETTER, PATIENT, PNEUMOCOCCAL, Set, VACCINATIONS, mdm, told, vxu,
+    DOCUMENTS, INFLUENZA, LETTER, Lane, PATIENT, PNEUMOCOCCAL, Set, VACCINATIONS, mdm, told, vxu,
 };
 use crate::hl7v2::Serving;
 
 /// The patient the second record is of.
-const OTHER: &str = "synthetic-subject-0002";
+pub(super) const OTHER: &str = "synthetic-subject-0002";
 
 /// The face over a CDR of its own.
 pub(super) struct Record {
@@ -44,9 +44,9 @@ pub(super) struct Record {
     cdr: containers::Cdr,
     /// The identity source and the terminology server, held so they keep
     /// answering.
-    answering: (wiremock::MockServer, wiremock::MockServer),
+    pub(super) answering: (wiremock::MockServer, wiremock::MockServer),
     /// The facade the face stores through.
-    facade: Arc<Facade>,
+    pub(super) facade: Arc<Facade>,
     /// The face.
     serving: Serving,
     /// The source its messages are tried as.
@@ -75,7 +75,10 @@ impl Record {
         let sets = std::slice::from_ref(&mappings);
         let templates = programs::fetch_templates(sets, &client, None).await?;
         let compiled = programs::compile_sets(sets, &templates)?;
-        Self::over((cdr, client), compiled, queue).await.map(Some)
+        let (lane, store) = (super::lane(), Arc::new(MemoryStore::default()));
+        let searched = (compiled, search::Catalog::default());
+        let started = Self::over((cdr, client), searched, (lane, queue), store).await;
+        started.map(Some)
     }
 
     /// Starts the same over the set `name` the server ships, whose templates the
@@ -84,26 +87,42 @@ impl Record {
         name: &str,
         queue: Option<Arc<Queue>>,
     ) -> Result<Option<Self>, Box<dyn Error>> {
+        let lane = super::lane();
+        Self::shipping_all(&[name], (lane, queue), Arc::new(MemoryStore::default())).await
+    }
+
+    /// Starts the same over each set of `names`, with the source of `lane` and the
+    /// identity map `store`.
+    pub(super) async fn shipping_all(
+        names: &[&str],
+        (lane, queue): (Lane, Option<Arc<Queue>>),
+        store: Arc<dyn Store>,
+    ) -> Result<Option<Self>, Box<dyn Error>> {
         if !containers::e2e_enabled() {
             return Ok(None);
         }
-        let set = Shipped::named(name).ok_or("the set is shipped")?;
+        let shipped = (names.iter())
+            .map(|name| Shipped::named(name).ok_or("the set is shipped"))
+            .collect::<Result<Vec<_>, _>>()?;
         let cdr = containers::cdr().await?;
         let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?))?;
-        let sets = programs::read_sets(&[set], None)?;
+        let sets = programs::read_sets(&shipped, None)?;
         let keeper = Keeper::new(Library::of(&sets)?, client.clone(), true);
         keeper.settle().await?;
         let library = Some(keeper.library());
         let templates = programs::fetch_templates(&sets, &client, library).await?;
         let compiled = programs::compile_sets(&sets, &templates)?;
-        Self::over((cdr, client), compiled, queue).await.map(Some)
+        let catalog = search::load_sets(&shipped, None, &compiled)?;
+        let started = Self::over((cdr, client), (compiled, catalog), (lane, queue), store).await;
+        started.map(Some)
     }
 
     /// Starts the face over the mappings `compiled` and the CDR `client` calls.
     async fn over(
         (cdr, client): (containers::Cdr, CdrClient),
-        compiled: programs::Programs,
-        queue: Option<Arc<Queue>>,
+        (compiled, catalog): (programs::Programs, search::Catalog),
+        (mut lane, queue): (Lane, Option<Arc<Queue>>),
+        store: Arc<dyn Store>,
     ) -> Result<Self, Box<dyn Error>> {
         let (pix, subject) = crate::support::per_identifier(&[]).await;
         let (names, term) = crate::hl7v2::terminology_stub().await;
@@ -117,10 +136,9 @@ impl Record {
             ehr_status_system: None,
             custodian: crate::facade::custodian(),
         };
-        let store = Arc::new(MemoryStore::default());
-        let facade = Facade::new(compiled, store, client, settings);
+        let facade = Facade::new(compiled, store, client, settings)
+            .with_search(catalog, search::Limits::default());
         let facade = Arc::new(facade.with_translator(Translator::new(Some(term))));
-        let mut lane = super::lane();
         lane.failures = queue;
         let source = crate::hl7v2::trial::source(&lane, true)?;
         let routes = lane.routes()?;
@@ -546,7 +564,15 @@ async fn a_corrected_vaccination_is_listed_until_a_person_settles_it() -> Result
         by: String::from("operator-1"),
         reason: String::from("the record is right"),
     };
-    failures::decided(&mut tx, (Lane::Hl7v2, &targets[0].record_key), &decided).await?;
+    failures::decided(
+        &mut tx,
+        (
+            ferrobridge_operator_api::failures::Lane::Hl7v2,
+            &targets[0].record_key,
+        ),
+        &decided,
+    )
+    .await?;
     tx.commit().await?;
     assert_eq!(quiet, record.answered(&list("M-7", "LOT-7")).await?);
     assert_eq!(vec![2], record.held().await?);

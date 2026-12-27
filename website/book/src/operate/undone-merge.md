@@ -104,6 +104,14 @@ dismiss the entry does not end the warning.
 One that only may be the same, such as another lot under another number, is stored with a
 warning.
 
+## An allergy
+
+While a person has to decide about a composition with an allergy, a list (`AL1`) or a change
+(`IAM`) of either patient that means it changes nothing and stores no second one. The rest of the
+message is stored, the sender is told, and the failures queue lists it in the lane **HL7 v2** as
+`allergy-awaits-decision`. Once you moved it, the next list of each patient finds or stores their
+own allergy and closes the entry.
+
 ## What FerroBRIDGE cannot see
 
 - **Undecided.** When nothing ever came in under the first person's own number, no

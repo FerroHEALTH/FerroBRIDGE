@@ -320,9 +320,10 @@ async fn in_a_transaction(
     change: impl FnOnce(&mut Value),
 ) -> Result<Value, Box<dyn Error>> {
     mount_ehr(&harness.cdr).await;
-    mount_echo(&harness.cdr, &[CONTAINER], Echo::Sent).await;
     mount_rows(&harness.cdr, &[entry_row(stood, group.archetype)?]).await;
+    // The first stub that matches answers, and the echo knows nothing of what stood.
     mount_read(&harness.cdr, VERSION_ONE, stood).await;
+    mount_echo(&harness.cdr, &[CONTAINER], Echo::Sent).await;
     let kind = group.resource_type;
     let search = group.searches.first().ok_or("a search")?;
     let (_, found) = get(&harness, &format!("{kind}?{search}")).await?;
@@ -331,6 +332,9 @@ async fn in_a_transaction(
         .and_then(|entry| entry["resource"]["id"].as_str().map(str::to_owned));
     let id = first.ok_or("the search gives the resource")?;
     let mut resource = group.resource;
+    if resource.get("meta").is_none() {
+        resource["meta"] = json!({ "profile": [group.profile] });
+    }
     change(&mut resource);
     resource["id"] = json!(id);
     let url = format!("{kind}/{id}");
@@ -411,6 +415,7 @@ async fn a_create_keeps_every_line_of_its_notes() -> Result<(), Box<dyn Error>> 
     let group = group_named("EHDSAllergyIntolerance")?;
     let line = "verificationStatus in the record: Refuted";
     let mut resource = group.resource;
+    resource["meta"] = json!({ "profile": [group.profile] });
     resource["note"] = json!([{ "text": line }, { "text": TYPED }]);
     let bundle = json!({
         "resourceType": "Bundle",

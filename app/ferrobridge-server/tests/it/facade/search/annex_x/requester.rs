@@ -34,6 +34,7 @@ use super::caller::another_place;
 use super::compiled::mount_list;
 use super::compiled::mount_template;
 use super::compiled::operational;
+use super::compiled::published;
 use super::groups::subject;
 use super::mount_read;
 use super::served;
@@ -59,6 +60,7 @@ async fn prescriptions() -> Result<Harness, Box<dyn Error>> {
     let template = operational(
         FERROBRIDGE_MEDICATION_TEMPLATE,
         CKM_MEDICATION_ARCHETYPES.iter(),
+        published,
     )?;
     mount_template(&cdr, FERROBRIDGE_MEDICATION_TEMPLATE_ID, template).await;
     mount_list(&cdr, &[]).await;
@@ -191,7 +193,7 @@ async fn a_shared_requester_known_by_name_alone_is_not_changed_or_taken_away()
         let (harness, status, body) = requested(&stood, &sent, true).await?;
         assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{sent}: {body}");
         assert!(
-            body["issue"][0]["location"][0]
+            body["issue"][0]["expression"][0]
                 .as_str()
                 .is_some_and(|named| named.starts_with("MedicationRequest.requester")),
             "{sent}: {body}"
@@ -272,7 +274,7 @@ async fn a_requester_that_is_left_out_is_refused_and_never_becomes_the_caller()
                 "{caller:?}: {body}"
             );
             assert!(
-                body["issue"][0]["location"][0]
+                body["issue"][0]["expression"][0]
                     .as_str()
                     .is_some_and(|named| named.starts_with("MedicationRequest.requester")),
                 "{caller:?}: {body}"

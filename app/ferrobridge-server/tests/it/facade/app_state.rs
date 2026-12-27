@@ -374,7 +374,7 @@ async fn a_create_breaking_the_profile_is_refused_at_its_element() -> Result<(),
     assert_eq!(StatusCode::BAD_REQUEST, status);
     assert_eq!(
         Some("Basic.id"),
-        body["issue"][0]["location"][0].as_str(),
+        body["issue"][0]["expression"][0].as_str(),
         "{body}"
     );
     Ok(())

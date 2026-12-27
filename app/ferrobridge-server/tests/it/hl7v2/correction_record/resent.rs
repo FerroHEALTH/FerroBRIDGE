@@ -7,9 +7,11 @@
 
 use std::error::Error;
 
+use ferrobridge_operator_api::failures::State;
 use ferrobridge_server::identity::result::Report;
 
 use super::apart::{END, POTASSIUM_ALONE, ending, potassium};
+use super::pending::{listed_as, listing};
 use super::{CHLORIDE, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte, segments};
 
 /// What the sender is told of a result the bridge does not find again.
@@ -530,5 +532,47 @@ async fn a_correction_that_is_not_found_again_says_so_each_time_it_is_sent()
         assert!(ack.contains(LOST), "{delivery}: {ack}");
         assert_eq!(before, laboratory.report().await?, "{delivery}");
     }
+    Ok(())
+}
+
+/// A result that was lost and stored again stands twice, and a withdrawal reaches the
+/// later copy alone.
+#[tokio::test]
+async fn a_withdrawal_names_the_earlier_copy_that_still_stands() -> Result<(), Box<dyn Error>> {
+    const COPY: &str = "an earlier copy of this result still stands";
+    let Some((laboratory, queue, _state)) = listing().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(POTASSIUM_ALONE).await?;
+    laboratory.first_lost().await?;
+    laboratory
+        .accepted(Oru {
+            control: "ORU-2",
+            minute: 15,
+            ..POTASSIUM_ALONE
+        })
+        .await?;
+    let taken = Oru {
+        control: "ORU-3",
+        minute: 30,
+        status: "C",
+        results: &[(POTASSIUM, "5.4", "D")],
+        ..PANEL
+    };
+    for delivery in ["first", "again"] {
+        let (code, ack) = laboratory.send(taken).await?;
+        assert_eq!("AA", code, "{delivery}: {ack}");
+        assert!(ack.contains(COPY), "{delivery}: {ack}");
+        assert_eq!(
+            vec![potassium("1", 5.4, "Final")],
+            laboratory.sorted().await?,
+            "{delivery}: the earlier copy"
+        );
+    }
+    let listed = listed_as(&queue, "withdrawn-copy-stands").await?;
+    let [(_, State::NeedsDecision, reason)] = listed.as_slice() else {
+        return Err(format!("one entry: {listed:?}").into());
+    };
+    assert!(reason.contains(COPY) && !reason.contains("5.4"), "{reason}");
     Ok(())
 }

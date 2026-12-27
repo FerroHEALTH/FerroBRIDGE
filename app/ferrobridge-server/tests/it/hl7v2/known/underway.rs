@@ -154,7 +154,10 @@ async fn a_letter_without_an_answer_is_looked_for_in_the_record_of_its_patient()
     assert!(placed::write(store, &key, &row.record, Some(row.revision)).await?);
 
     // It can be read now, by each of the two that ask for it.
-    let held = its_rest::contribution_body("7b0a4c2e-0000-4000-8000-00000000000c", &[]);
+    let held = its_rest::contribution_body(
+        "7b0a4c2e-0000-4000-8000-00000000000c",
+        &["7b0a4c2e-0000-4000-8000-00000000000d::ferrobridge.test::1"],
+    );
     Mock::given(matchers::method("GET"))
         .and(matchers::path_regex(format!(
             "^/ehr/{EHR_ID}/contribution/[^/]+$"

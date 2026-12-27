@@ -212,7 +212,7 @@ async fn by_query(
     found.retain(|uid| keep(uid));
     let reached = party::reach(client, loaded)?;
     let mut answered = Found {
-        matches: Vec::with_capacity(found.len()),
+        matches: Vec::new(),
         more,
         total: None,
         left_out: Vec::new(),

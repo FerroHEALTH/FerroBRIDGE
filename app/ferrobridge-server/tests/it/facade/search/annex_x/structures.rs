@@ -30,6 +30,7 @@ use super::super::get;
 use super::super::matches;
 use super::super::mount_rows;
 use super::annex_x;
+use super::annex_x_stored;
 use super::composition_of;
 use super::entry_row;
 use super::groups::group_body_structure;
@@ -268,7 +269,7 @@ fn offered(statement: &Value, named: &str) -> Vec<String> {
 #[tokio::test]
 async fn a_body_structure_on_its_own_is_refused_before_the_cdr_is_asked()
 -> Result<(), Box<dyn Error>> {
-    let harness = annex_x().await?;
+    let harness = annex_x_stored().await?;
     let group = group_body_structure();
     let mut resource = group.resource.clone();
     resource["meta"] = json!({ "profile": [group.profile] });
@@ -292,6 +293,17 @@ async fn a_body_structure_on_its_own_is_refused_before_the_cdr_is_asked()
             assert!(told.contains(named), "{path}, {named}: {body}");
         }
     }
+    // The dry run says what the create says.
+    let (status, body) = call(
+        harness.app(),
+        Request::post("/fhir/BodyStructure/$validate")
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(resource.to_string()))?,
+    )
+    .await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!("error", body["issue"][0]["severity"], "{body}");
+    assert!(body.to_string().contains("items[at0002]"), "{body}");
     // A specimen stands in its report, whose name it does not state either.
     let specimen = json!({
         "resourceType": "Specimen",

@@ -241,9 +241,13 @@ async fn no_shipped_set_gives_several_nodes_to_one_resource() -> Result<(), Box<
 /// Loads every shipped set but `apart`, each program with its template.
 ///
 /// `annex-x` and `laboratory` both map the laboratory profiles of HL7 Europe,
-/// so a server runs one of the two.
+/// so a server runs one of the two. `annex-x` holds the mapping of `hl7v2-allergy`
+/// itself, so a server runs one of these two as well.
 pub(crate) async fn shipped_but(apart: &str) -> Result<ProgramSet, Box<dyn Error>> {
-    let sets: Vec<Shipped> = Shipped::all().filter(|set| set.name() != apart).collect();
+    let beside = |set: &Shipped| apart == "annex-x" || set.name() != "hl7v2-allergy";
+    let sets: Vec<Shipped> = Shipped::all()
+        .filter(|set| set.name() != apart && beside(set))
+        .collect();
     let templates = tempfile::tempdir()?;
     std::fs::write(
         templates.path().join("diagnose.opt"),

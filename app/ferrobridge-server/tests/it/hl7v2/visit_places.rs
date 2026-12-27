@@ -397,6 +397,39 @@ fn an_admission_sent_again_after_an_update_moves_nobody_back() -> Result<(), Box
     Ok(())
 }
 
+/// A sender that fills EVN-6 with when the admission took place sends the same
+/// admission again.
+#[test]
+fn an_admission_sent_again_with_the_time_it_took_place_moves_nobody_back()
+-> Result<(), Box<dyn Error>> {
+    const FIVE_PAST_NINE: &str = "20260301090500+0000";
+    let admitted = dated("A01", (NINE, "", NINE), "W1")?;
+    let update = dated("A08", (NOON, "", ""), "W5")?;
+    let transfer = dated("A02", (TEN, "", ""), "W5")?;
+    let first_known = dated("A08", (NOON, "", NINE), "W5")?;
+    for (name, before) in [
+        ("after an A08", vec![admitted.clone(), update]),
+        ("after an A02", vec![admitted, transfer]),
+        ("after a first A08", vec![first_known]),
+    ] {
+        for event in ["A01", "A04"] {
+            for occurred in [NINE, FIVE_PAST_NINE] {
+                let named = format!("{event} of {occurred} {name}");
+                let again = dated(event, (FOUR, occurred, NINE), "W1")?;
+                assert!(told(&before, &again)?.is_some(), "{named}: they are told");
+                let after = [before.clone(), vec![again]].concat();
+                assert_eq!(Some(Digest::of(b"W5")), stands(&after)?.0, "{named}");
+            }
+        }
+        // One that took place after the move is another admission.
+        let new = dated("A01", (FOUR, ONE, NINE), "W1")?;
+        assert_eq!(None, told(&before, &new)?, "{name}");
+        let after = [before, vec![new]].concat();
+        assert_eq!(there("W1", "13", "EVN-6"), stands(&after)?, "{name}");
+    }
+    Ok(())
+}
+
 #[test]
 fn an_admission_after_a_visit_first_known_by_another_message_moves_nobody()
 -> Result<(), Box<dyn Error>> {

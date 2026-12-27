@@ -71,6 +71,11 @@
 # package set is fetched the same way through scripts/vendor/profile-packages.sh,
 # for the whole run and for the validator-agreement corpus alone.
 #
+# CONFORMANCE_ARCHIVE names a nextest archive to run the tests from, one that
+# holds every package of the corpus table, so a CI job compiles nothing (#3487);
+# a corpus the archive lacks has no result and fails the run. Without it cargo
+# builds them.
+#
 # Needs cargo, cargo-nextest, jq, and the tools that script needs. Exit 0 when
 # clean, 1 on a regression, (under --check) drift or no cargo on PATH, 2 on a
 # usage error, a missing result or a failed fetch.
@@ -762,11 +767,20 @@ measure_and_compare() {
   measure() {
     local test_filter="$1" package
     shift
-    local args=()
-    for package in "$@"; do
-      args+=(-p "$package")
-    done
-    if ! cargo nextest run --locked "${args[@]}" --no-tests=fail --no-fail-fast -E "$test_filter"; then
+    local args=() held=""
+    if [[ -n "${CONFORMANCE_ARCHIVE:-}" ]]; then
+      for package in "$@"; do
+        held+="${held:+ | }package(=$package)"
+      done
+      args=(--archive-file "$CONFORMANCE_ARCHIVE" --workspace-remap . --extract-to . --extract-overwrite)
+      test_filter="($held) & $test_filter"
+    else
+      args=(--locked)
+      for package in "$@"; do
+        args+=(-p "$package")
+      done
+    fi
+    if ! cargo-nextest nextest run "${args[@]}" --no-tests=fail --no-fail-fast -E "$test_filter"; then
       echo "conformance: a corpus test of $* failed; a case its list records no longer passes"
       failed=1
     fi

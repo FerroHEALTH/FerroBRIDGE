@@ -49,7 +49,7 @@ async fn a_correction_without_its_value_beside_an_unverified_line_is_refused()
         (
             "ORU-5",
             &[(POTASSIUM, "\"\"", "F"), (POTASSIUM, "", "R")],
-            "came again with another value",
+            "says that its value is deleted",
         ),
     ];
     for (control, results, why) in cases {
@@ -245,6 +245,50 @@ async fn a_withdrawal_with_a_final_and_an_unverified_line_corrects() -> Result<(
             line(SODIUM, true, "Final"),
         ],
         lines
+    );
+    Ok(())
+}
+
+/// The line that is not verified brings no value, so the verified one is the value of
+/// the whole (HL7 table 0085, `F`).
+#[tokio::test]
+async fn the_verified_value_beside_an_empty_line_changes_with_a_correction_alone()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let first: &Lines = &[(POTASSIUM, "5.4", "F"), (POTASSIUM, "", "R")];
+    laboratory
+        .accepted(Oru {
+            results: first,
+            ..PANEL
+        })
+        .await?;
+    let before = laboratory.lines().await?;
+    for (control, value, why) in [
+        ("ORU-2", "4.5", "came again with another value"),
+        ("ORU-3", "\"\"", "says that its value is deleted"),
+    ] {
+        let changed = Oru {
+            control,
+            minute: 20,
+            results: &[(POTASSIUM, value, "F")],
+            ..PANEL
+        };
+        laboratory.refused(changed, why).await?;
+        assert_eq!(before, laboratory.lines().await?, "{control}");
+    }
+    laboratory
+        .accepted(Oru {
+            control: "ORU-4",
+            minute: 30,
+            results: &[(POTASSIUM, "4.5", "C")],
+            ..PANEL
+        })
+        .await?;
+    assert_eq!(
+        vec![line(POTASSIUM, true, "Corrected")],
+        laboratory.lines().await?.1
     );
     Ok(())
 }

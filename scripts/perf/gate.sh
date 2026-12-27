@@ -29,6 +29,13 @@
 #       cargo rebuilds for the head only the crates the change reaches.
 #   scripts/perf/gate.sh build-base [BASE]
 #       Builds the base alone, as `build` does, into target/perf-base.
+#   scripts/perf/gate.sh take-base [BASE]
+#       Fetches the base's binary instead of building it: the head arm a push
+#       run of ci.yml on main packed for that very commit, into
+#       target/perf-base, as build-base leaves it (#3487). Exits 3 when no
+#       such run holds one, or GitHub does not answer, and build-base then
+#       builds it. A pull request's own runs are never asked, so nothing one
+#       built becomes a base.
 #   scripts/perf/gate.sh build-head
 #       Builds target/release/ferrobridge of the checkout alone, so the two
 #       arms can build on two runners at once.
@@ -398,19 +405,59 @@ to_checkout() {
   done < <(git -C "$root" diff --name-only --no-renames -z "$rev" -- && git -C "$root" ls-files --others --exclude-standard -z)
 }
 
+# resolve_base [BASE]: a new target/perf-base with the base's tree, its commit
+# and why it is the base.
+resolve_base() {
+  local base="${1:-}" rev why
+  why="$(mktemp)"
+  rev="$(base_rev "$base" 2> "$why")" || die "the base of ${base:-the previous release} cannot be resolved: $(< "$why")"
+  echo "perf-gate: the base is $rev, $(< "$why")"
+  rm -rf "$BASE_TREE"
+  base_source "$rev"
+  mv "$why" "$BASE_TREE/why"
+}
+
+# take_base [BASE]: the base's binary from the head arm that a push run of
+# ci.yml on main packed for its commit; 3 when there is none to take.
+take_base() {
+  local repo="${GITHUB_REPOSITORY:-FerroHEALTH/FerroBRIDGE}" rev runs run found
+  cd "$root"
+  resolve_base "${1:-}"
+  rev="$(< "$BASE_TREE/rev")"
+  runs="$(gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$rev&event=push&branch=main" --jq '.workflow_runs[].id')" || {
+    echo "perf-gate: GitHub did not list the runs of $rev, so the base is built" >&2
+    return 3
+  }
+  for run in $runs; do
+    found="$(gh api "repos/$repo/actions/runs/$run/artifacts?name=perf-arm-head" --jq '[.artifacts[] | select(.expired | not)] | length')" || continue
+    [[ "$found" -gt 0 ]] || continue
+    rm -rf "$BASE_TREE/taken"
+    mkdir -p "$BASE_TREE/taken"
+    if gh run download "$run" --repo "$repo" --name perf-arm-head --dir "$BASE_TREE/taken" &&
+      tar -xf "$BASE_TREE/taken/perf-arm-head.tar" -C "$BASE_TREE/taken" target/release/ferrobridge &&
+      [[ -x "$BASE_TREE/taken/target/release/ferrobridge" ]]; then
+      mv "$BASE_TREE/taken/target/release/ferrobridge" "$BASE_TREE/ferrobridge"
+      rm -rf "$BASE_TREE/taken"
+      echo "perf-gate: the base is the binary run $run of main built from $rev"
+      return 0
+    fi
+    echo "perf-gate: the head arm of run $run could not be fetched" >&2
+  done
+  rm -rf "$BASE_TREE/taken"
+  echo "perf-gate: no push run of main holds a binary of $rev, so the base is built"
+  return 3
+}
+
 # build_base [BASE]: the base's release binary into
 # target/perf-base/ferrobridge, built in target/perf-build from its commit
 # with that tree's own toolchain pin.
 build_base() {
-  local base="${1:-}" rev why
+  local rev
   cd "$root"
-  why="$(mktemp)"
-  rev="$(base_rev "$base" 2> "$why")" || die "the base of ${base:-the previous release} cannot be resolved: $(< "$why")"
-  echo "perf-gate: the base is $rev, $(< "$why")"
-  rm -rf "$BASE_TREE" "$BUILD_TREE"
+  resolve_base "${1:-}"
+  rev="$(< "$BASE_TREE/rev")"
+  rm -rf "$BUILD_TREE"
   mkdir -p "$BUILD_TREE"
-  base_source "$rev"
-  mv "$why" "$BASE_TREE/why"
   git archive "$rev" | tar -x -C "$BUILD_TREE"
   (cd "$BUILD_TREE" && cargo build --release --locked -p ferrobridge-server --bin ferrobridge --target-dir "$root/target")
   cp target/release/ferrobridge "$BASE_TREE/ferrobridge"
@@ -1547,6 +1594,38 @@ GATE
   printf '%s\n' 0123456789012345678901234567890123456789 > "$repo/$BASE_TREE/rev"
   (cd "$repo" && tar -cf "$work/stranger.tar" "$BASE_TREE/ferrobridge" "$BASE_TREE/rev" "$TOOLS/ferrohealth-perf")
   check "a base outside the history is refused" 2 "$( (unpack "$work/stranger.tar" "$work/head.tar") > /dev/null 2>&1; echo $?)"
+  # take-base over a stub of gh: a run of main that holds the arm, one that
+  # does not, a failed download and an API that does not answer.
+  mkdir -p "$repo/target/release"
+  printf '#!/bin/sh\necho main\n' > "$repo/target/release/ferrobridge"
+  chmod 0755 "$repo/target/release/ferrobridge"
+  (pack head "$work/perf-arm-head.tar")
+  local asked="$work/asked" STUB_RUNS="" STUB_HELD="" STUB_API=0 STUB_DOWNLOAD=0
+  # shellcheck disable=SC2317,SC2329 # take_base calls it
+  gh() {
+    printf '%s\n' "$*" >> "$asked"
+    case "$1 $2" in
+      "api "*/workflows/ci.yml/runs*) [[ "$STUB_API" -eq 0 ]] && printf '%s\n' "$STUB_RUNS" ;;
+      "api "*/artifacts*) if [[ "$2" == *"/runs/$STUB_HELD/"* ]]; then echo 1; else echo 0; fi ;;
+      "run download") [[ "$STUB_DOWNLOAD" -eq 0 ]] && cp "$work/perf-arm-head.tar" "${!#}/" ;;
+    esac
+  }
+  taken() { (take_base "$from") > /dev/null 2>&1; echo $?; }
+  STUB_RUNS=$'11\n12' STUB_HELD=12
+  check "a base that main built is taken" 0 "$(taken)"
+  check "it runs" main "$("$repo/$BASE_TREE/ferrobridge")"
+  check "it is of the commit asked for" "$from" "$(cat "$repo/$BASE_TREE/rev")"
+  check "its tree is that commit's" b "$(cat "$repo/$BASE_TREE/src/changed" 2> /dev/null)"
+  check "only push runs of main for that commit are asked" 1 \
+    "$(grep -c "ci.yml/runs?head_sha=$from&event=push&branch=main" "$asked")"
+  STUB_HELD=99
+  check "a base no run holds is left to build" 3 "$(taken)"
+  check "and leaves no binary behind" 0 "$([[ -e "$repo/$BASE_TREE/ferrobridge" ]] && echo 1 || echo 0)"
+  STUB_HELD=12 STUB_DOWNLOAD=1
+  check "a download that fails leaves the base to build" 3 "$(taken)"
+  STUB_DOWNLOAD=0 STUB_API=1
+  check "an API that does not answer leaves the base to build" 3 "$(taken)"
+  unset -f gh
   root="$saved_root"
   [[ "$failed" -eq 0 ]] || exit 1
   echo "perf-gate: self-test OK ($n checks)."
@@ -1560,6 +1639,10 @@ case "${1:-}" in
   build-base)
     shift
     build_base "$@"
+    ;;
+  take-base)
+    shift
+    take_base "$@"
     ;;
   build-head)
     shift
@@ -1579,5 +1662,5 @@ case "${1:-}" in
     unpack "$@"
     ;;
   --self-test) self_test ;;
-  *) die "usage: gate.sh build [BASE] | build-base [BASE] | build-head | pack base|head FILE | unpack FILE... | run | --self-test" ;;
+  *) die "usage: gate.sh build [BASE] | build-base [BASE] | take-base [BASE] | build-head | pack base|head FILE | unpack FILE... | run | --self-test" ;;
 esac

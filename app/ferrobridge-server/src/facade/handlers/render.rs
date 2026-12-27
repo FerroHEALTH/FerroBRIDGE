@@ -521,18 +521,7 @@ async fn produce(
     if origin.standing.is_none()
         && let Some(traffic) = origin.traffic
     {
-        let outcome = if produced.is_ok() {
-            crate::traffic::Outcome::Mapped
-        } else {
-            crate::traffic::Outcome::Refused
-        };
-        traffic.record(
-            ferrobridge_operator_api::overview::TrafficLane::Fhir,
-            outcome,
-            1,
-            &jiff::Timestamp::now(),
-        );
-        traffic.record_context(program.context().as_str(), outcome, &jiff::Timestamp::now());
+        traffic.record_run(program.context().as_str(), produced.is_ok());
     }
     let produced = produced?;
     if origin.standing.is_none() {
