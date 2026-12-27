@@ -22,6 +22,7 @@
 )]
 
 pub mod document;
+mod senders;
 pub mod store;
 
 use std::collections::BTreeMap;
@@ -470,6 +471,9 @@ impl Sources {
     /// or one whose resolution names a map the revision does not run.
     pub fn validate(&self, kind: Kind, value: &serde_json::Value) -> Result<Document, Invalid> {
         let document = Document::read(kind, value)?;
+        if kind == Kind::Mllp {
+            senders::spelled_empty(value)?;
+        }
         if let Document::Webhook(webhook) = &document
             && let Some(resolution) = webhook.resolve.as_ref()
         {

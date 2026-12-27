@@ -154,6 +154,7 @@ pub struct Route {
     /// MSH-3, the sending application, as its namespace id.
     pub sending_application: String,
     /// MSH-4, the sending facility, as its namespace id.
+    /// A sender that leaves the field empty has what its message reads there.
     pub sending_facility: String,
     /// What the connection must prove: the subject its client certificate
     /// names first, then the networks its peer lies in.
@@ -190,7 +191,8 @@ impl Route {
 #[serde(deny_unknown_fields)]
 struct RouteDocument {
     sending_application: String,
-    sending_facility: String,
+    #[serde(default)]
+    sending_facility: Option<String>,
     #[serde(default)]
     certificate_subject: Option<String>,
     #[serde(default, deserialize_with = "crate::inbound::verify::networks")]
@@ -214,7 +216,9 @@ impl From<RouteDocument> for Route {
         }));
         Self {
             sending_application: document.sending_application,
-            sending_facility: document.sending_facility,
+            sending_facility: document
+                .sending_facility
+                .unwrap_or_else(|| String::from(super::senders::NO_FACILITY)),
             proofs: subject.into_iter().chain(networks).collect(),
         }
     }
@@ -372,7 +376,7 @@ impl Mllp {
 
     /// Refuses a setting that does not read.
     fn check(&self) -> Result<(), Invalid> {
-        routes(&self.routes)?;
+        super::senders::check(&self.routes)?;
         if self.time_zone.is_some() && self.zone().is_none() {
             return Err(Invalid(String::from(
                 "time_zone is no name of the IANA time zone database, such as Europe/Amsterdam",
@@ -678,40 +682,6 @@ fn tenants(tenants: &[Tenant]) -> Result<(), Invalid> {
             return Err(Invalid(format!(
                 "the tenant {} is named twice",
                 tenant.name
-            )));
-        }
-    }
-    Ok(())
-}
-
-/// Refuses an MLLP source without routes, a route without a sender, one bound
-/// to neither a certificate subject nor a network, and a sender routed twice.
-fn routes(routes: &[Route]) -> Result<(), Invalid> {
-    if routes.is_empty() {
-        return Err(Invalid(String::from(
-            "an MLLP source names at least one route",
-        )));
-    }
-    let mut seen = BTreeSet::new();
-    for route in routes {
-        if route.sending_application.is_empty() || route.sending_facility.is_empty() {
-            return Err(Invalid(String::from(
-                "a route names its sending application and facility",
-            )));
-        }
-        if route.proofs.is_empty() {
-            return Err(Invalid(format!(
-                "the route {}^{} is bound to no certificate subject and no network",
-                route.sending_application, route.sending_facility
-            )));
-        }
-        if !seen.insert((
-            route.sending_application.as_str(),
-            route.sending_facility.as_str(),
-        )) {
-            return Err(Invalid(format!(
-                "the route {}^{} is named twice",
-                route.sending_application, route.sending_facility
             )));
         }
     }
