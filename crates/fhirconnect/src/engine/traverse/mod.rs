@@ -64,7 +64,7 @@ use openehr_mapping_core::composition::audit::Handling;
 use openehr_mapping_core::index::WebTemplateIndex;
 use openehr_mapping_core::index::paths::FlatId;
 
-use crate::engine::arrival::{Arrivals, Entered, Place};
+use crate::engine::arrival::{Arrivals, Entered};
 use crate::engine::context::CallContext;
 use crate::engine::family;
 use crate::engine::invariant;

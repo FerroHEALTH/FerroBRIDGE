@@ -127,11 +127,6 @@ async fn a_modifier_a_party_has_no_place_for_refuses_the_write_by_name()
         ),
         (
             "Patient",
-            json!({"name": [{"use": "maiden", "family": "Wolderink"}]}),
-            "Patient.name[0].use",
-        ),
-        (
-            "Patient",
             json!({"address": [{"use": "old", "city": "Wisselstede"}]}),
             "Patient.address[0].use",
         ),
@@ -144,11 +139,6 @@ async fn a_modifier_a_party_has_no_place_for_refuses_the_write_by_name()
             "Organization",
             json!({"active": false}),
             "Organization.active",
-        ),
-        (
-            "Practitioner",
-            json!({"name": [{"use": "old", "family": "Wolderink"}]}),
-            "Practitioner.name[0].use",
         ),
     ];
     for (resource_type, more, path) in cases {
@@ -199,6 +189,14 @@ async fn what_every_client_sends_refuses_nothing() -> Result<(), Box<dyn Error>>
         ),
         ("Organization", json!({"active": true})),
         ("Practitioner", json!({"active": true})),
+        (
+            "Patient",
+            json!({"name": [{"use": "maiden", "family": "Wolderink"}]}),
+        ),
+        (
+            "Practitioner",
+            json!({"name": [{"use": "old", "family": "Wolderink"}]}),
+        ),
     ] {
         let body = party(resource_type, &more);
         let at = format!("/fhir/{resource_type}/$validate");
