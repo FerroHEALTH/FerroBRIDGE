@@ -13,7 +13,9 @@
 //! `Condition`, and so are the parts that say how it stands ([`STANDS_FOR`]), so a
 //! `verificationStatus` or a `clinicalStatus` that the standing version does not
 //! give replaces all of its own. A line that is no quote of the standing version is what a
-//! person wrote, and stays. No specification governs it: our own design.
+//! person wrote, and stays. The onset of an allergy that is held as a duration is quoted
+//! by its own element ([`ONSET`]), and comes back the same way. No specification governs
+//! it: our own design.
 
 #![expect(
     clippy::disallowed_types,
@@ -25,8 +27,12 @@ use std::collections::BTreeSet;
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
+use fhirconnect::engine::library::onset;
 use fhirconnect::engine::library::quoted;
 use fhirconnect::engine::library::quoted::Quoting;
+use fhirconnect::engine::traverse::functions::Datum;
+use fhirconnect::engine::traverse::functions::Ports;
+use fhirconnect::engine::traverse::functions::SELF_PORT;
 use fhirconnect::resolve::program::Program;
 use fhirconnect::resolve::program::mapping::Mapping;
 use fhirconnect::resolve::program::mapping::Method;
@@ -70,6 +76,10 @@ const STANDS_FOR: [(&str, &[Quoting]); 2] = [
     ),
 ];
 
+/// The element that quotes an onset the record holds as a duration
+/// ([`onset::QUOTED_DURATION`]).
+const ONSET: &str = "onsetString";
+
 /// What an update says in an element of [`STANDS_FOR`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Said {
@@ -81,11 +91,11 @@ enum Said {
     Another,
 }
 
-/// A value of an entry that its resource quotes in a note.
+/// A value of an entry that its resource quotes in a note, or in [`ONSET`].
 struct Quote {
     /// The name of what it says.
     name: String,
-    /// The line of the note.
+    /// The line of the note, or the whole text of [`ONSET`].
     line: String,
     /// The path of its node, from the entry.
     path: String,
@@ -102,7 +112,8 @@ impl Quote {
 }
 
 /// Returns `inbound`, which updates the entry `revision` names, without the lines
-/// of its notes that quote that entry as it stands; `None` when it has none.
+/// of its notes, and the [`ONSET`], that quote that entry as it stands; `None` when it
+/// has none.
 ///
 /// # Errors
 ///
@@ -116,9 +127,9 @@ pub(in crate::facade::ingest) fn without(
         return Ok(None);
     };
     let notes = document.get("note").and_then(Value::as_array);
-    if !(notes.into_iter().flatten())
-        .any(|note| text_of(note).is_some_and(|at| at.contains(QUOTED)))
-    {
+    let is_quoting = (notes.into_iter().flatten())
+        .any(|note| text_of(note).is_some_and(|at| at.contains(QUOTED)));
+    if !is_quoting && !document.contains_key(ONSET) {
         return Ok(None);
     }
     let (program, index) = (program.program(), program.index());
@@ -127,9 +138,20 @@ pub(in crate::facade::ingest) fn without(
     let Some(item) = target.as_ref().and_then(|entry| entry.item(&standing)) else {
         return Ok(None);
     };
-    let quotes_now = quotes(program, item).into_iter().map(|quote| quote.line);
+    let (onsets, noted): (Vec<Quote>, Vec<Quote>) = quotes(program, item)
+        .into_iter()
+        .partition(|quote| quote.name == ONSET);
     let mut body = document.clone();
-    let taken = take_out(&mut body, &quotes_now.collect());
+    let mut taken = take_out(
+        &mut body,
+        &noted.into_iter().map(|quote| quote.line).collect(),
+    );
+    for Quote { line, .. } in onsets {
+        if body.get(ONSET).and_then(Value::as_str) == Some(line.as_str()) {
+            body.remove(ONSET);
+            taken.insert(line);
+        }
+    }
     Ok((!taken.is_empty()).then(|| inbound.clone().unquoted(Value::Object(body), taken)))
 }
 
@@ -330,7 +352,7 @@ fn below<'p>(path: &'p str, own: &str) -> &'p str {
 }
 
 /// Returns each value of the entry `item` that a resource of `program` quotes when
-/// no code of FHIR says the same.
+/// no code or element of FHIR says the same.
 fn quotes(program: &Program, item: &serde_json::Value) -> Vec<Quote> {
     let mut rows = BTreeSet::new();
     for root in program.roots() {
@@ -340,19 +362,39 @@ fn quotes(program: &Program, item: &serde_json::Value) -> Vec<Quote> {
     for (name, path) in rows {
         let path = below(&path, node_id(item));
         for node in nodes(item, path) {
-            if let Some(words) = node
-                .pointer("/value/value")
-                .and_then(serde_json::Value::as_str)
-            {
+            let line = if name == ONSET {
+                onset_of(node)
+            } else {
+                let words = node
+                    .pointer("/value/value")
+                    .and_then(serde_json::Value::as_str);
+                words.map(|words| format!("{name}{QUOTED}{words}"))
+            };
+            if let Some(line) = line {
                 found.push(Quote {
                     name: name.clone(),
-                    line: format!("{name}{QUOTED}{words}"),
+                    line,
                     path: path.to_owned(),
                 });
             }
         }
     }
     found
+}
+
+/// Returns what [`ONSET`] says of the duration `node` holds, by the function that writes
+/// it; `None` for a node that holds another value.
+fn onset_of(node: &serde_json::Value) -> Option<String> {
+    let held = node.get("value")?;
+    let class = held.get("_type").and_then(serde_json::Value::as_str)?;
+    if class != "DV_DURATION" {
+        return None;
+    }
+    let ports = Ports::new().with(SELF_PORT, Datum::new(class, held.clone()));
+    // NOTE: no specification governs this: our own design; a duration the function cannot read
+    // was given to no reader, so nothing quotes it.
+    let said = onset::duration_to_fhir(&ports).ok()??;
+    said.as_str().map(str::to_owned)
 }
 
 /// Adds to `rows` the name and the path of what each of `mappings`, and of the rows
@@ -366,6 +408,9 @@ fn quoting(mappings: &[Mapping], rows: &mut BTreeSet<(String, String)>) {
             | Method::Reference { mappings, .. } => {
                 quoting(mappings, rows);
                 None
+            }
+            Method::Programmed { code, .. } if code.as_str() == onset::QUOTED_DURATION => {
+                Some(String::from(ONSET))
             }
             Method::Programmed { code, .. } => quoted::ALL
                 .iter()
