@@ -7,6 +7,8 @@
 
 use std::error::Error;
 
+use ferrobridge_server::identity::result::Report;
+
 use super::apart::{END, POTASSIUM_ALONE, ending, potassium};
 use super::{CHLORIDE, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte, segments};
 
@@ -292,7 +294,8 @@ async fn a_result_that_adds_nothing_beside_a_new_one_of_another_order_is_not_los
         "the potassium adds nothing: {ack}"
     );
     assert!(!ack.contains(LOST), "and stands where it stood: {ack}");
-    assert!((laboratory.row().await?.1).record.unfound.is_empty());
+    let (_, row) = laboratory.row().await?;
+    assert_eq!(Vec::<Report>::new(), row.record.unfound);
     laboratory
         .accepted(Oru {
             control: "ORU-3",
