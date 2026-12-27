@@ -21,6 +21,7 @@ use fhir_types::codec::Value;
 use super::Walk;
 use super::Weight;
 use super::contained;
+use super::excluded::Excluded;
 use super::local;
 use super::paths_of;
 use crate::engine::arrival::Arrival;
