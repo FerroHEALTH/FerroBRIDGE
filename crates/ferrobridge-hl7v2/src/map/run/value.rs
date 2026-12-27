@@ -252,7 +252,7 @@ impl<'a> Run<'a> {
     /// change of the clock makes ambiguous.
     fn in_zone<'t>(&mut self, text: &'t str, at: &Location) -> Cow<'t, str> {
         let (completed, occurrence) = self.zones.complete(text);
-        let change = crate::map::ClockChange {
+        let change = crate::map::zone::ClockChange {
             at: at.clone(),
             occurrence,
         };
