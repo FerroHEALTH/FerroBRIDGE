@@ -17,10 +17,10 @@
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::map::{MapError, Outcome};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
-use http::StatusCode;
 
 use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
+use crate::facade::status::is_no_answer;
 use crate::hl7v2::correction;
 use crate::hl7v2::document;
 use crate::hl7v2::intake::PID_30;
@@ -696,16 +696,7 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
         return (Code::Reject, errors);
     }
     let status = refused.upstream().unwrap_or(refused.status());
-    let unrelated = status.is_server_error()
-        || [
-            StatusCode::UNAUTHORIZED,
-            StatusCode::FORBIDDEN,
-            StatusCode::PROXY_AUTHENTICATION_REQUIRED,
-            StatusCode::REQUEST_TIMEOUT,
-            StatusCode::TOO_MANY_REQUESTS,
-        ]
-        .contains(&status);
-    let code = if unrelated { Code::Reject } else { Code::Error };
+    let code = if is_no_answer(status) { Code::Reject } else { Code::Error };
     let errors = refused.issues().iter().map(error_of).collect();
     (code, errors)
 }

@@ -621,8 +621,8 @@ These are not stored, and the sender is told which segment and why:
   **The price:** without RxNorm or SNOMED CT on the terminology server, a bare
   `7980^Penicillin^RXNORM` is not stored and goes to a person, also when it is right. With a
   severity or a reaction it is stored, whatever the server holds. A server that does not
-  answer says nothing of the code: the message is answered `AR`, and the sender sends it again.
-  A server that answers and refuses the question does not say that it knows the code, so the
+  answer, refuses the bridge (401, 403, 407) or has no time for it (408, 429) says nothing of the
+  code: the message is answered `AR`, and the sender sends it again. One that refuses the question does not say that it knows the code, so the
   allergy goes to a person and the rest is stored.
 - An allergy the sender calls erroneous (IAM-17 `E`), also where another segment of the same
   message states it, and an `IAM` without a known action code.

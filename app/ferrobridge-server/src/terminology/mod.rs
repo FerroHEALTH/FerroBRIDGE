@@ -50,6 +50,7 @@ use fhir_types::r4::primitives;
 use fhir_types::r4::primitives::Boolean;
 use fhirconnect::engine::terminology::{NoTerminology, Terminology, TerminologyError};
 
+use crate::facade::status::is_no_answer;
 use crate::terminology::cache::Cache;
 use crate::terminology::fetch::{Answer, Displayed, Lookup, Stored, fetch};
 
@@ -602,12 +603,14 @@ pub fn failed_upstream(error: &(dyn core::error::Error + 'static)) -> bool {
 /// Whether the terminology server answered a question and refused it, `error` or
 /// a cause of it: it works, and it does not say what was asked.
 ///
-/// A `401` refuses the credentials of the bridge and no question, and a `5xx` is a
-/// failure of the server, so neither is one.
+/// A status that says nothing of the question is none, such as a `403`, which refuses the
+/// bridge, or a `429` ([`is_no_answer`]).
 pub(crate) fn refused_question(error: &(dyn core::error::Error + 'static)) -> bool {
     causes(error)
         .find_map(|cause| cause.downcast_ref::<ferrobridge_term::error::Error>())
-        .is_some_and(|failure| matches!(failure, ferrobridge_term::error::Error::Refused { .. }))
+        .filter(|failure| matches!(failure, ferrobridge_term::error::Error::Refused { .. }))
+        .and_then(ferrobridge_term::error::Error::upstream_status)
+        .is_some_and(|status| !is_no_answer(status))
 }
 
 /// Returns `error` and its causes, one a session shares taken out of its [`Arc`].

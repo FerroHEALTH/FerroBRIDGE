@@ -266,6 +266,9 @@ async fn a_terminology_server_that_refuses_the_question_does_not_know_the_code()
         (404, "AA", vec![1]),
         (422, "AA", vec![1]),
         (401, "AR", vec![]),
+        (403, "AR", vec![]),
+        (408, "AR", vec![]),
+        (429, "AR", vec![]),
     ] {
         let (running, names) = start(None).await?;
         Mock::given(matchers::method("POST"))
