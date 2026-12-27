@@ -568,7 +568,7 @@ impl<'f> Settling<'f> {
             let fate = decide(&step, (one.act, *found), latest)?;
             self.end(step, fate);
         }
-        self.left_out(facade, (&told, &ehrs, sender), &held, &found)
+        self.left_out(facade, (&told, &ehrs), sender, &held, &found)
             .await?;
         self.kept_out(ingest, (bundle, unmapped, provenance)).await
     }
@@ -602,7 +602,8 @@ impl<'f> Settling<'f> {
     async fn left_out(
         &mut self,
         facade: &Facade,
-        (told, ehrs, sender): (&[(&Place, Said)], &[EhrId], (&str, &str)),
+        (told, ehrs): (&[(&Place, Said)], &[EhrId]),
+        sender: (&str, &str),
         held: &[Allergy],
         found: &[Found],
     ) -> Result<(), Unsettled> {

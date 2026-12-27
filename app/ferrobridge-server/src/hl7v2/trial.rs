@@ -168,13 +168,8 @@ impl Face {
         let ingest = known
             .apply_to(results.apply_to(made()))
             .with_references(&restated);
-        let run = || {
-            ingest.try_bundle(
-                &stated,
-                routed.mllp().unmapped_entries.into(),
-                &ready.provenance,
-            )
-        };
+        let unmapped = routed.mllp().unmapped_entries.into();
+        let run = || ingest.try_bundle(&stated, unmapped, &ready.provenance);
         let mut found = run().await;
         // A person waits for the answer, so a registration on its way is looked for once.
         let refused = found.refused.as_ref();
@@ -196,7 +191,6 @@ impl Face {
             let ingest = known
                 .apply_to(results.apply_to(made()))
                 .with_references(&restated);
-            let unmapped = routed.mllp().unmapped_entries.into();
             found.arrived = ingest.arrivals(&stated, unmapped, &ready.provenance).await;
         }
         tally.tried(message, &found);
