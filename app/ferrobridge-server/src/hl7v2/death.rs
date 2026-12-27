@@ -12,7 +12,6 @@
 //! governs which statement counts: our own design.
 
 use ferrobridge_hl7v2::parse::{Location, Message};
-use jiff::Timestamp;
 
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::intake;
@@ -20,6 +19,7 @@ use crate::hl7v2::known::open::Open;
 use crate::hl7v2::visit::read::Trigger;
 use crate::identity::death::{By, DeathRecord, InVisit, Statement};
 use crate::identity::placed::Digest;
+use crate::identity::recorded::Recorded;
 
 /// What a message does to the death of its patient.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,10 +162,9 @@ impl std::fmt::Debug for Dated {
 pub struct About {
     /// What it does to its visit, when it is about one.
     pub trigger: Option<Trigger>,
-    /// The visit.
-    pub visit: Digest,
-    /// Whether the message numbers its visit, so the visit can be found again.
-    pub numbered: bool,
+    /// The visit, `None` when the message does not number it, so nothing ties it to
+    /// another message.
+    pub visit: Option<Digest>,
     /// Whether the bridge stores visits.
     pub kept: bool,
 }
@@ -174,7 +173,7 @@ pub struct About {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Word {
     /// When it was recorded.
-    pub at: Timestamp,
+    pub at: Recorded,
     /// What it says of the death.
     pub said: Said,
     /// What it says of the time of the death.
@@ -185,30 +184,31 @@ pub struct Word {
 /// tells of, and leaves in `record` the statements that stand now.
 pub fn decide(record: &mut DeathRecord, about: &About, word: Word) -> Outcome {
     let Word { at, said, dated } = word;
-    if about.trigger == Some(Trigger::CancelDischarge) {
-        let newest = record.cancelled.entry(about.visit.clone()).or_insert(at);
+    if about.trigger == Some(Trigger::CancelDischarge)
+        && let Some(visit) = &about.visit
+    {
+        let newest = record.cancelled.entry(visit.clone()).or_insert(at);
         *newest = at.max(*newest);
     }
     match (said, about.trigger) {
         (Said::Died, trigger) => {
             let discharge = trigger == Some(Trigger::Discharge);
-            // Two events of one minute are taken in the order they arrive in.
-            let cancelled = record.cancelled.get(&about.visit);
+            // Two messages of one time are taken in the order they arrive in.
+            let cancelled = about.visit.as_ref();
+            let cancelled = cancelled.and_then(|visit| record.cancelled.get(visit));
             if discharge && cancelled.is_some_and(|since| *since > at) {
                 return Outcome::Cancelled;
             }
             if trigger == Some(Trigger::CancelDischarge) {
-                withdraw(record, &about.visit, at);
+                withdraw(record, about, at);
             }
             if record.denied.is_some_and(|denied| denied > at) {
                 return Outcome::DeniedSince;
             }
             in_visit(record, about, at, true);
-            let by = if discharge {
-                By::Discharge(about.visit.clone())
-            } else {
-                By::Message
-            };
+            // A discharge without a visit number is one no cancel can name.
+            let visit = about.visit.clone().filter(|_| discharge);
+            let by = visit.map_or(By::Message, By::Discharge);
             state(record, by, at, dated);
             Outcome::AsSaid
         }
@@ -225,9 +225,10 @@ pub fn decide(record: &mut DeathRecord, about: &About, word: Word) -> Outcome {
         }
         (Said::Nothing, Some(Trigger::CancelDischarge)) => cancel(record, about, at),
         (Said::Nothing, Some(Trigger::CancelOpen)) => {
-            let stated = record.stated.iter().any(|one| of(one, &about.visit));
+            let stated = record.stated.iter().any(|one| of(one, about));
             // The same time is that of this message, sent again.
-            let held = record.visits.get(&about.visit);
+            let held = about.visit.as_ref();
+            let held = held.and_then(|visit| record.visits.get(visit));
             let held = held.is_some_and(|one| one.at <= at && (one.dead || one.at == at));
             in_visit(record, about, at, false);
             if record.dead() && (stated || held) {
@@ -241,30 +242,30 @@ pub fn decide(record: &mut DeathRecord, about: &About, word: Word) -> Outcome {
     }
 }
 
-/// Whether the discharge of `visit` makes the statement `one`.
-fn of(one: &Statement, visit: &Digest) -> bool {
-    matches!(&one.by, By::Discharge(by) if by == visit)
+/// Whether the discharge of the visit a message is `about` makes the statement `one`.
+fn of(one: &Statement, about: &About) -> bool {
+    matches!(&one.by, By::Discharge(by) if Some(by) == about.visit.as_ref())
 }
 
 /// Notes in `record` whether the visit of a message recorded at `at` is `dead`
 /// from then on.
 ///
 /// A visit without a number is not stored, and a newer message has the last word.
-fn in_visit(record: &mut DeathRecord, about: &About, at: Timestamp, dead: bool) {
-    if about.trigger.is_none() || !about.numbered {
+fn in_visit(record: &mut DeathRecord, about: &About, at: Recorded, dead: bool) {
+    let Some(visit) = about.visit.as_ref().filter(|_| about.trigger.is_some()) else {
         return;
-    }
-    let held = record.visits.get(&about.visit);
+    };
+    let held = record.visits.get(visit);
     if held.is_some_and(|held| held.at > at) || (held.is_none() && !dead) {
         return;
     }
     let held = InVisit { at, dead };
-    record.visits.insert(about.visit.clone(), held);
+    record.visits.insert(visit.clone(), held);
 }
 
 /// Takes the statement `by` makes into `record`: it stands from the newest of its
 /// messages, and a message that gives no time takes none away.
-fn state(record: &mut DeathRecord, by: By, at: Timestamp, dated: Dated) {
+fn state(record: &mut DeathRecord, by: By, at: Recorded, dated: Dated) {
     let time = match dated {
         Dated::At(time) => Some(time),
         Dated::Unsaid => None,
@@ -285,21 +286,21 @@ fn state(record: &mut DeathRecord, by: By, at: Timestamp, dated: Dated) {
     }
 }
 
-/// Takes back what the discharge of `visit` stated up to `at`, and returns whether
-/// it had stated anything.
-fn withdraw(record: &mut DeathRecord, visit: &Digest, at: Timestamp) -> bool {
+/// Takes back what the discharge of the visit a message is `about` stated up to `at`,
+/// and returns whether it had stated anything.
+fn withdraw(record: &mut DeathRecord, about: &About, at: Recorded) -> bool {
     let before = record.stated.len();
     record
         .stated
-        .retain(|one| !(of(one, visit) && one.at <= at));
+        .retain(|one| !(of(one, about) && one.at <= at));
     record.stated.len() != before
 }
 
 /// Returns what a cancel of a discharge, recorded at `at`, does to the death when
 /// it says nothing of it.
-fn cancel(record: &mut DeathRecord, about: &About, at: Timestamp) -> Outcome {
-    let withdrawn = withdraw(record, &about.visit, at);
-    if record.stated.iter().any(|one| of(one, &about.visit)) {
+fn cancel(record: &mut DeathRecord, about: &About, at: Recorded) -> Outcome {
+    let withdrawn = withdraw(record, about, at);
+    if record.stated.iter().any(|one| of(one, about)) {
         // The patient was discharged as dead again after this cancel.
         return Outcome::AsSaid;
     }

@@ -167,6 +167,7 @@ async fn a_visit_is_found_by_its_number_and_changes_one_revision_at_a_time()
     let open = VisitRecord {
         encounter: None,
         standing: Standing::Open,
+        is_unadmitted: false,
         since: at,
         marks: BTreeMap::from([(
             VisitField::Start,

@@ -38,6 +38,7 @@ pub mod control;
 pub mod correction;
 pub mod death;
 pub mod directory;
+pub mod disposition;
 pub mod document;
 pub mod dry_run;
 pub mod edit;

@@ -377,6 +377,19 @@ pub fn clinicians(composition: &Composition) -> Value {
     Value::Array(found.collect())
 }
 
+/// Whether `message` names somebody by an identifier with its issuer, as the composer
+/// of its visit or as a clinician of it.
+#[must_use]
+pub fn names_a_clinician(message: &Message) -> bool {
+    let doctors = CLINICIANS
+        .into_iter()
+        .filter_map(|(_, position, ..)| origin::person(visit_field(message, position)?));
+    origin::clinician(message)
+        .into_iter()
+        .chain(doctors)
+        .any(|one| !one.identifiers.is_empty())
+}
+
 /// Whether `participant` takes the part `code` names.
 fn has_code(participant: &Value, code: &str) -> bool {
     let codings = participant

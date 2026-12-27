@@ -843,6 +843,7 @@ mod authors;
 mod certificate;
 mod clinician;
 mod correction_record;
+mod disposition;
 mod documents;
 mod domains;
 mod dry_run;

@@ -346,7 +346,8 @@ the patient with the identity source and ensure its one EHR
   dead nor alive, and the A13 is listed as `death-taken-back`. While another stands,
   such as an A08 that repeats PID-29 and PID-30, the patient stays dead and the A13 is
   listed as `death-still-stated`. Both are answered `AA` with a warning at PID-30. A
-  PID-30 in the A13 itself decides.
+  PID-30 in the A13 itself decides. An A13 without a visit number (PV1-19) names no
+  discharge, so it takes no death back, and is listed as `death-still-stated`.
 - **PID-30 `N` in a message that names no visit** (A28, A31), or another one, ends the
   death in the identity source and leaves the visit that holds it as it is. It is
   answered `AA` with a warning at PID-30 and listed as `death-in-visit`: send the `N`
@@ -357,6 +358,12 @@ the patient with the identity source and ensure its one EHR
   and PID-30 now.
 - **A field that is left out takes nothing away in the patient index** (HL7 v2.4
   §2.7), although the index is updated as a whole:
+  - With one instance of FerroBRIDGE, two messages about one patient are read one after
+    the other. With two or more, an A03 with the death and an A08 without it that arrive at
+    the same moment at different instances can both be read before either is written. The
+    index can then miss the death until the next message about the patient
+    ([#3427](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3427)). Send all messages
+    of one sender to one instance to rule it out.
   - A death that stands goes along with a message that does not name it. An A01, A04,
     A05, A08, A28 or A31 that leaves it out is answered with a warning at PID-30 that
     the patient stays recorded as dead. If the patient lives, send `N` or `""` in
@@ -440,7 +447,9 @@ visit, with the time it ended in PV1-45.
   takes a value away (HL7 v2.4 §2.7).
 - **The order of arrival does not matter.** The bridge remembers when the message
   that last set each part was recorded (EVN-2, or MSH-7 without it). An older
-  message changes nothing a newer one set, and is answered `AA`.
+  message changes nothing a newer one set, and is answered `AA`. Of two messages with
+  the same EVN-2 the one that was made last (MSH-7) counts as the newer one. When those
+  are the same too, the order of arrival decides.
 - **The place** is ordered by when each event happened (EVN-6, or EVN-2 without it), so
   a transfer entered late moves nobody back to a ward they left. Only an admission and
   a transfer have a time here: an A08 that names the ward again does not hide a
@@ -448,7 +457,14 @@ visit, with the time it ended in PV1-45.
   cancelled. The record holds one
   place, and its `FEEDER_AUDIT` says since when the patient is there
   (`visit-place-since`) and which field said so. The places before it are in the
-  earlier versions of the composition.
+  earlier versions of the composition. An A01 or A04 that arrives after a transfer
+  moves the patient when it is another admission: it says in EVN-6, or in a PV1-44 the
+  visit does not have, that it took place after the transfer, or it is the first A01 of a
+  patient who only arrived (A04). Any other one is the admission sent again or its time
+  corrected, so the patient stays where the transfer brought them. When it names another
+  place, the `AA` has a warning at PV1-3 and the message is listed as
+  `visit-place-differs`: if the patient is there, send an A02. A day without an hour, in
+  EVN-6 or PV1-44, does not say that it was after a transfer of that day.
 - **The start** is PV1-44. Without it the event's own time stands in: EVN-6, or else
   EVN-2. The composition says in its `FEEDER_AUDIT` which one it was, so nobody
   takes the time of entry for a stated admission. The end (PV1-45) works the same.
@@ -485,7 +501,7 @@ A message that does not fit its visit is refused, and is listed under **Failures
 | `visit-ended` | An admission or arrival after the end of the visit |
 | `visit-shared` | A cancel of a visit into which another application wrote |
 | `visit-place-unnamed` | A cancelled transfer that does not say where the patient is |
-| `visit-place-differs` | A cancelled transfer whose PV1-3 is another place than the one the patient stays at. The message itself is taken |
+| `visit-place-differs` | A cancelled transfer, or an admission sent again after a transfer, whose PV1-3 is another place than the one the patient stays at. The message itself is taken |
 | `death-still-stated` | A cancelled discharge or admission of a patient who stays recorded as dead. |
 | `death-taken-back` | A cancelled discharge that alone stated the death, which is gone with it. |
 | `death-in-visit` | A patient who is not dead, while another visit holds the death. |
@@ -500,6 +516,33 @@ What the rows of a death and of the patient index say of the patient holds when 
 
 When two messages about one visit arrive at the same moment, one is answered `AR`
 and the sender sends it again.
+
+### A visit that names no clinician
+
+HL7 makes the operator (EVN-5) and the doctors of a visit (PV1-7, PV1-8, PV1-9) optional.
+A CDR can ask for one: FerroEHR stores what a system relays only when it names a
+professional by a number. Ask the sender before you connect it to fill in EVN-5 or PV1-7,
+each with the number (XCN.1) and the authority that gave it (XCN.9). When the CDR refuses
+a visit without one, the message is answered `AE` with code `101` at EVN-5 and PV1-7,
+followed by what the CDR said. A death the message tells still reaches the patient index.
+
+### Which discharge disposition is a death
+
+The discharge disposition (PV1-36) is of HL7 table 0112, which each site fills with codes of
+its own, so the bridge asks the terminology server what a code means. HL7 publishes no map
+for it. Load a `ConceptMap` of your own into the terminology server:
+
+- its source is the table, `http://terminology.hl7.org/CodeSystem/v2-0112`,
+- its target is `http://terminology.hl7.org/CodeSystem/discharge-disposition`,
+- each code you use maps to one of the target with the equivalence `equivalent`: to `exp`
+  when the patient died, and to another one, such as `home`, when not. Do not map a code
+  to `oth` (Other): it does not say that the patient lives, so the code counts as unknown.
+
+A discharge with a code that is no death then has the plain warning of a field without a
+place. For a code that is a death the warning says that the patient died and that the
+record does not show it. A code without a translation keeps the warning that a death may
+be stated there, which names the map to load, and so does every code while the terminology
+server does not answer.
 
 ## Devices without TLS
 
@@ -941,7 +984,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | Fields of a result that change how it is read: its probability (OBX-9), the site that was observed (OBX-20) and its mood, such as a goal (OBX-22) | As above |
 | Fields of a specimen that change how its results are read: the modifier of its type (SPM-5), the additives (SPM-6), the modifier of the source site, such as the side (SPM-9), the collection site (SPM-10), the amount (SPM-12), the description (SPM-14), the risk (SPM-16), the availability (SPM-20), the reject reason (SPM-21), the quality (SPM-22), the appropriateness (SPM-23), the condition (SPM-24), and the type and the condition of the container (SPM-27, SPM-28) | As above |
 | Each other field of PV1 and PV2 | The message writes the visit, and the visit has no place for the field. The composition keeps both segments as they were sent, in `FEEDER_AUDIT.original_content` |
-| The discharge disposition (PV1-36) | As above. Without PID-29 and PID-30 the warning adds that a death may be stated there alone, so have a person look |
+| The discharge disposition (PV1-36) | As above. Without PID-29 and PID-30 the warning adds that a death may be stated there alone, so have a person look, unless the terminology server says that the code is no death ([how](#which-discharge-disposition-is-a-death)) |
 | The fields of PV1, PV2, PD1, NK1 and IN1 about care or privacy, such as a living will, an advance directive, precautions or the diet | In any message |
 | What says who may see the content: ORC-28, MSH-26, PD1-12, PV2-22 and `ARV` | In any message, unless the value asks for no more than the usual care (ORC-28 `U`, MSH-26 `U`, `L`, `M` or `N`, PD1-12 and PV2-22 `N`) |
 | A death (PID-29, PID-30) | In a message that is no ADT message |

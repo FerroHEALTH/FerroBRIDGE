@@ -24,6 +24,8 @@ const SENDER: (&str, &str) = ("ADMIT", "NORTHHOSP");
 /// The fields of one ADT message a case sets.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Adt<'a> {
+    /// MSH-7, when the message was made, a fixed time when a case does not say.
+    pub(super) made: &'a str,
     /// EVN-2, when the event was recorded.
     recorded: &'a str,
     /// EVN-6, when it occurred.
@@ -35,7 +37,7 @@ pub(super) struct Adt<'a> {
     /// PV1-19, the visit number.
     number: &'a str,
     /// PV1-44, the admit time.
-    admitted: &'a str,
+    pub(super) admitted: &'a str,
     /// PV1-45, the discharge time.
     discharged: &'a str,
 }
@@ -55,10 +57,13 @@ impl Adt<'_> {
         ] {
             *visit.get_mut(position).ok_or("a PV1 field")? = value;
         }
+        let made = if self.made.is_empty() {
+            "20260301235900+0000"
+        } else {
+            self.made
+        };
         let text = [
-            format!(
-                "MSH|^~\\&|ADMIT|NORTHHOSP|EHR|SOUTH|20260301235900+0000||ADT^{event}|MSG-1|P|2.4"
-            ),
+            format!("MSH|^~\\&|ADMIT|NORTHHOSP|EHR|SOUTH|{made}||ADT^{event}|MSG-1|P|2.4"),
             format!("EVN|{event}|{}||||{}", self.recorded, self.occurred),
             String::from("PID|1||PAT-0002^^^NORTHHOSP^MR||Doe^Anna"),
             visit.join("|"),
@@ -93,6 +98,14 @@ pub(super) const TEN: &str = "20260301100000+0000";
 pub(super) const ELEVEN: &str = "20260301110000+0000";
 pub(super) const NOON: &str = "20260301120000+0000";
 
+/// Returns a message recorded at noon and made `made` seconds after it.
+pub(super) fn made_at<'a>(made: &'a str, ward: &'a str) -> Adt<'a> {
+    Adt {
+        made,
+        ..at(NOON, ward)
+    }
+}
+
 /// Runs `messages` in order from a visit nobody knows, and returns the record
 /// that stands with the plan of the last one.
 pub(super) fn run(messages: &[Said]) -> Result<(Option<VisitRecord>, Plan), Box<dyn Error>> {
@@ -125,6 +138,31 @@ fn time_of(plan: &Plan, field: VisitField) -> Option<(String, TimeSource)> {
         Edit::Time { text, source } => Some((text.clone(), *source)),
         Edit::Take | Edit::Clear => None,
     }
+}
+
+#[test]
+fn two_events_of_one_minute_are_ordered_by_when_their_messages_were_made()
+-> Result<(), Box<dyn Error>> {
+    let admitted = at(NINE, "W1").said("A01")?;
+    let first = made_at("20260301120010+0000", "W1").said("A03")?;
+    let cancel = made_at("20260301120020+0000", "W1").said("A13")?;
+    let again = made_at("20260301120030+0000", "W1").said("A03")?;
+    for order in [[&cancel, &again], [&again, &cancel]] {
+        let (record, _) = run(&[
+            admitted.clone(),
+            first.clone(),
+            order[0].clone(),
+            order[1].clone(),
+        ])?;
+        let record = record.ok_or("the visit")?;
+        assert!(record.times.end().is_some(), "the new discharge stands");
+    }
+    for order in [[&first, &cancel], [&cancel, &first]] {
+        let (record, _) = run(&[admitted.clone(), order[0].clone(), order[1].clone()])?;
+        let record = record.ok_or("the visit")?;
+        assert!(record.times.end().is_none(), "the cancel stands");
+    }
+    Ok(())
 }
 
 #[test]

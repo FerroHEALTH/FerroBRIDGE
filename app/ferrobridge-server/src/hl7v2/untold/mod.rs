@@ -20,6 +20,7 @@ use fhirconnect::engine::origin::OriginalContent;
 
 use crate::facade::ingest::arrived::Arrived;
 use crate::hl7v2::beside::{FORMALISM, written};
+use crate::hl7v2::disposition::Disposition;
 use crate::hl7v2::labels;
 use crate::hl7v2::untold::fields::{
     ADMINISTRATIVE, BILLING, CARE, ENVELOPE, OF_A_RESULT, OF_A_SOURCE, ORDER, READ, SOURCE, VISIT,
@@ -41,8 +42,10 @@ pub enum Why {
     Field,
     /// A field of a visit that is stored.
     AsSent,
-    /// A discharge disposition without a death.
+    /// A discharge disposition nobody knows the meaning of, without a death.
     Disposition,
+    /// A discharge disposition that says that the patient died, without a death.
+    DispositionOfDeath,
     /// A death outside a message about the patient.
     Death,
     /// A PID-30 that is neither `Y` nor `N`.
@@ -67,7 +70,10 @@ impl Why {
                 "these fields are not in the record as data: the visit keeps its PV1 and PV2 as they were sent, where no query finds them"
             }
             Self::Disposition => {
-                "the discharge disposition is not in the record as data. If it says that the patient died, the record does not show the death: state it in PID-29 and PID-30"
+                "the discharge disposition is not in the record as data. If it says that the patient died, the record does not show the death: state it in PID-29 and PID-30. The terminology server does not say what the code means: load a ConceptMap from http://terminology.hl7.org/CodeSystem/v2-0112 to http://terminology.hl7.org/CodeSystem/discharge-disposition"
+            }
+            Self::DispositionOfDeath => {
+                "this code says that the patient died, and the record does not show the death: state it in PID-29 and PID-30"
             }
             Self::Death => "that the patient died is not in the record: send it in an ADT message",
             Self::DeathUnread => {
@@ -88,7 +94,7 @@ impl Why {
             Self::Result => Some("result-not-in-record"),
             Self::Range => Some("range-not-in-record"),
             Self::Field => Some("field-not-in-record"),
-            Self::Disposition => Some("disposition-not-in-record"),
+            Self::Disposition | Self::DispositionOfDeath => Some("disposition-not-in-record"),
             Self::Death | Self::DeathUnread | Self::DeathOfAccident => Some("death-not-in-record"),
             Self::AsSent => None,
         }
@@ -116,6 +122,8 @@ pub struct About {
     pub visit: Visit,
     /// Whether the patient index or the visit is told of a death.
     pub is_death_told: bool,
+    /// What the discharge disposition (PV1-36) says of a death.
+    pub disposition: Disposition,
     /// The segments the answer names already, each with its place among those of
     /// its id.
     pub told: BTreeSet<(String, usize)>,
@@ -296,8 +304,10 @@ impl<'a> Asked<'a> {
             })
             .filter(|field| !is_ordinary(self.segment, *field) && !self.holds(*field))
             .map(|field| {
-                let why = match (id, field) {
-                    ("PV1", 36) if !self.is_dead => Why::Disposition,
+                let is_asked = (id, field) == ("PV1", 36) && !self.is_dead;
+                let why = match self.about.disposition {
+                    Disposition::Unknown if is_asked => Why::Disposition,
+                    Disposition::Died if is_asked => Why::DispositionOfDeath,
                     _ if is_written => Why::AsSent,
                     _ => Why::Field,
                 };
@@ -401,7 +411,7 @@ mod tests {
     use ferrobridge_hl7v2::inbound::{Received, receive};
     use ferrobridge_hl7v2::parse::structure::structure_for;
 
-    use super::{About, Arrived, Visit, Why, untold};
+    use super::{About, Arrived, Disposition, Visit, Why, untold};
     use crate::hl7v2::stamped::Stamped;
 
     /// Returns the places of `segments` in a message of `event` that are told, with
@@ -499,6 +509,44 @@ mod tests {
         assert!(
             found.contains(&(at(&["PV1^1^36"]), Why::Disposition)),
             "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_disposition_is_asked_about_unless_it_is_no_death_or_the_death_is_told() {
+        let of = |died: &str, disposition| {
+            let segments = format!(
+                "{PATIENT}{}{died}\rPV1|1|I{}SYNTHETIC-DISPOSITION",
+                "|".repeat(25),
+                "|".repeat(34)
+            );
+            let about = About {
+                visit: Visit::Written,
+                is_death_told: true,
+                disposition,
+                ..About::default()
+            };
+            told("ADT^A03^ADT_A03", &segments, &about)
+        };
+        let place = || at(&["PV1^1^36"]);
+        for (asked, why) in [
+            (Disposition::Unknown, Why::Disposition),
+            (Disposition::Died, Why::DispositionOfDeath),
+        ] {
+            assert_eq!(vec![(place(), why)], of("", asked));
+        }
+        assert!(Why::Disposition.text().contains("load a ConceptMap"));
+        let died = Why::DispositionOfDeath.text();
+        assert!(died.starts_with("this code says that the patient died"));
+        assert_eq!(
+            vec![(place(), Why::AsSent)],
+            of("", Disposition::Left),
+            "the patient left another way"
+        );
+        assert_eq!(
+            vec![(place(), Why::AsSent)],
+            of("Y", Disposition::Died),
+            "PID-30 tells the death"
         );
     }
 

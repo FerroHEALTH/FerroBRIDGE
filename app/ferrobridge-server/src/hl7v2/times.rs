@@ -22,6 +22,8 @@ use jiff::civil::{Date, DateTime};
 use jiff::tz::{AmbiguousOffset, Offset, TimeZone};
 use jiff::{Timestamp, ToSpan as _};
 
+use crate::identity::recorded::Recorded;
+
 /// The fields that say when something was that a message tells of, so none can
 /// be from after it: OBX-14, the time of an observation, OBX-19, the time of its
 /// analysis, RXA-3, when a vaccination was given, and TXA-4, when the activity of a
@@ -286,19 +288,20 @@ pub fn instant(text: &str, zones: &Zones<'_>) -> Option<Timestamp> {
 }
 
 /// Returns when the event of `message` was recorded: EVN-2, or MSH-7 when it
-/// names no instant, as a date alone does not.
+/// names no instant, as a date alone does not, with when the message was made.
 #[must_use]
-pub fn recorded(message: &Message, zones: &Zones<'_>) -> Option<Timestamp> {
+pub fn recorded(message: &Message, zones: &Zones<'_>) -> Option<Recorded> {
     let event = message
         .segments()
         .iter()
         .find(|segment| segment.id() == "EVN")
         .and_then(|event| event.text(2));
     let made = message.header().and_then(|header| header.text(7));
-    [event, made]
-        .into_iter()
-        .flatten()
-        .find_map(|text| instant(text, zones))
+    let made = made.and_then(|text| instant(text, zones));
+    match event.and_then(|text| instant(text, zones)) {
+        Some(event) => Some(Recorded::new(event, made)),
+        None => made.map(Recorded::from),
+    }
 }
 
 /// Returns where the first of the `PAST` times is that lies after the message's
