@@ -243,14 +243,30 @@ fn page_reply(
         matches,
         next,
         left_out,
-        not_admitted,
         ..
     } = page;
     let mut outcome = issues::ignored_issues(&criteria.ignored);
-    outcome.extend(issues::left_out_issue(resource_type, left_out));
+    outcome.extend(issues::left_out_issue(
+        resource_type,
+        left_out.somebody_else,
+    ));
     outcome.extend(caveat.map(|caveat| Issue::warning(IssueType::Incomplete).diagnosing(caveat)));
     outcome.extend(names.issues());
-    outcome.extend(issues::not_admitted_issue(resource_type, not_admitted));
+    outcome.extend(issues::another_step_issue(
+        resource_type,
+        left_out.another_step,
+    ));
+    outcome.extend(issues::not_admitted_issue(
+        resource_type,
+        left_out.not_admitted,
+    ));
+    if left_out.another_step > 0 {
+        tracing::warn!(
+            resource_type,
+            entries = left_out.another_step,
+            "matching entries at another step of their activity were left out of a search"
+        );
+    }
     let subsetted = matches
         .iter()
         .filter(|found| subset::is_marked(&found.resource))
@@ -283,7 +299,7 @@ fn page_reply(
         resource_type,
         matches = matches.len(),
         paged = next.is_some(),
-        left_out,
+        left_out = left_out.somebody_else,
         "the search answered"
     );
     searchset_reply(&envelope, &matches)
