@@ -7,16 +7,29 @@
 //! the list, and a new version of the report may take one away or put one
 //! before it. An id made of the place would then come to mean another one, and
 //! an id made of all they hold ([`super::parts`]) would be lost with every
-//! corrected value. So the id is made of what identifies them:
+//! corrected value. So the id of one that stands alone, no other in the report
+//! being identified alike, is made of what identifies it:
 //!
 //! - a specimen by the identifiers it carries, and by its type where it has none
 //! - an analyte by its code, or its name where it has no code, and the specimen
 //!   it belongs to: the one it names itself, or else those of its event
 //! - one that states none of these by all it holds, as any other part
 //!
-//! Those that are identified alike are told apart by their order and by how
-//! many there are. The order of the rest moves when one of them is removed,
-//! and their number moves with it, so none takes the id of another.
+//! Of those identified alike, as three glucose values of one test, nothing in
+//! the record says which one a later version holds: a laboratory may send them
+//! in another order, correct one or leave one out. So each is made of all it
+//! holds with the time of its event, as the medicines of an order are, and an
+//! id is found while what it named stands unchanged, and never means another.
+//! Only those that hold the same at the same time are numbered.
+//!
+//! The id of one that stands alone names the one of its code and specimen, in
+//! each version that holds one. A version that holds another repeat there, in
+//! place of the one before, gives it the same id, since the record does not
+//! tell a corrected result from a replaced one.
+//!
+//! The names hold for the part of the composition that is read: one entry of
+//! it for what the mapping of a report creates, whose ids hold the path of the
+//! report too, and all of it for a context that starts at the cluster.
 //! FHIRconnect v1.0.0 asks that an exported id "must remain the same"
 //! (`engine/id-management.adoc`) and is silent on the parts of an entry: our
 //! own design.
@@ -58,11 +71,12 @@ const STRUCTURE: [&str; 11] = [
 /// What stands in an id for one analyte or specimen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Name {
-    /// The digest of what identifies it.
+    /// The digest of what identifies it, or of all it holds where another one is
+    /// identified alike.
     pub(super) digest: String,
-    /// Its order among those identified alike, from 1.
+    /// Its order among those of the same digest, from 1.
     pub(super) order: u32,
-    /// How many are identified alike.
+    /// How many have the same digest.
     pub(super) among: u32,
 }
 
@@ -85,11 +99,19 @@ impl Names {
     pub(super) fn below(document: &Value, scope: &str) -> Self {
         let mut found = Vec::new();
         if let Some(value) = document.pointer(scope) {
-            walk(value, &[], scope, &mut found);
+            walk(value, (&[], None), scope, &mut found);
+        }
+        let mut alike: BTreeMap<String, u32> = BTreeMap::new();
+        for one in &found {
+            let count = alike.entry(one.identity.clone()).or_insert(0);
+            *count = count.saturating_add(1);
         }
         let mut among: BTreeMap<String, u32> = BTreeMap::new();
         let mut named = Vec::with_capacity(found.len());
-        for (pointer, digest) in found {
+        for one in found {
+            let alone = alike.get(&one.identity) == Some(&1);
+            let digest = if alone { one.identity } else { one.content() };
+            let pointer = one.pointer;
             let order = among.entry(digest.clone()).or_insert(0);
             *order = order.saturating_add(1);
             named.push((pointer, digest, *order));
@@ -135,28 +157,73 @@ fn is_of(node_id: &str, archetype: &str) -> bool {
     version.is_some_and(|version| version == "v1" || version.starts_with("v1."))
 }
 
-/// Adds to `found` the pointer and the digest of every analyte and specimen at
-/// `value`, which is at `pointer` beside `siblings`, or below it.
-fn walk(value: &Value, siblings: &[Value], pointer: &str, found: &mut Vec<(String, String)>) {
-    if holds(value, ANALYTE) {
-        found.push((String::from(pointer), analyte(value, siblings)));
-    } else if holds(value, SPECIMEN) {
-        found.push((String::from(pointer), specimen(value)));
+/// An analyte or a specimen of a composition.
+struct Found<'v> {
+    /// The JSON pointer it is at.
+    pointer: String,
+    /// The digest of what identifies it.
+    identity: String,
+    /// The cluster.
+    cluster: &'v Value,
+    /// The time of the event it is in.
+    time: Option<&'v str>,
+}
+
+impl Found<'_> {
+    /// Returns the digest of what identifies it with all it holds and the time
+    /// of its event.
+    fn content(&self) -> String {
+        let mut digest = FramedDigest::default();
+        digest.frame(b"content");
+        digest.frame(self.identity.as_bytes());
+        digest.frame(self.time.unwrap_or_default().as_bytes());
+        digest.frame(self.cluster.to_string().as_bytes());
+        base32(&digest.finish())
     }
+}
+
+/// Adds to `found` every analyte and specimen at `value`, which is at `pointer`
+/// beside `siblings` in an event of the time `time`, or below it.
+fn walk<'v>(
+    value: &'v Value,
+    (siblings, time): (&[Value], Option<&'v str>),
+    pointer: &str,
+    found: &mut Vec<Found<'v>>,
+) {
+    let identity = if holds(value, ANALYTE) {
+        Some(analyte(value, siblings))
+    } else if holds(value, SPECIMEN) {
+        Some(specimen(value))
+    } else {
+        None
+    };
+    if let Some(identity) = identity {
+        found.push(Found {
+            pointer: String::from(pointer),
+            identity,
+            cluster: value,
+            time,
+        });
+    }
+    // The nearest one around it that states a time, which is its event (openEHR RM, EVENT.time).
+    let time = value
+        .pointer("/time/value")
+        .and_then(Value::as_str)
+        .or(time);
     for attribute in STRUCTURE {
         match value.get(attribute) {
             Some(Value::Array(items)) => {
                 for (place, item) in items.iter().enumerate() {
                     walk(
                         item,
-                        items,
+                        (items, time),
                         &format!("{pointer}/{attribute}/{place}"),
                         found,
                     );
                 }
             }
             Some(held @ Value::Object(_)) => {
-                walk(held, &[], &format!("{pointer}/{attribute}"), found);
+                walk(held, (&[], time), &format!("{pointer}/{attribute}"), found);
             }
             _ => {}
         }
@@ -203,7 +270,7 @@ fn specimen(cluster: &Value) -> String {
     base32(&digest.finish())
 }
 
-/// Returns the digest of all `cluster` holds.
+/// Returns the digest of all `cluster` holds, which nothing identifies.
 fn whole(cluster: &Value) -> String {
     let mut digest = FramedDigest::default();
     digest.frame(b"whole");
@@ -333,9 +400,53 @@ mod tests {
     fn of_those_identified_alike_none_takes_the_name_of_a_removed_one() {
         let (first, second) = (analyte("2345-7", 5.1), analyte("2345-7", 9.9));
         let both = names(&[first, second.clone()]);
-        assert_eq!((both[0].order, both[1].order), (1, 2));
         let left = names(&[second]);
         assert!(!both.contains(&left[0]), "{left:?} was in {both:?}");
+    }
+
+    #[test]
+    fn those_identified_alike_keep_their_names_in_another_order() {
+        let of = |value| analyte("2345-7", value);
+        let both = names(&[of(5.1), of(9.9)]);
+        let turned = names(&[of(9.9), of(5.1)]);
+        assert_eq!([&both[0], &both[1]], [&turned[1], &turned[0]]);
+    }
+
+    #[test]
+    fn a_correction_of_one_of_those_identified_alike_renames_it_alone() {
+        let of = |value| analyte("2345-7", value);
+        let both = names(&[of(5.1), of(9.9)]);
+        let corrected = names(&[of(9.9), of(5.3)]);
+        assert_eq!(both[1], corrected[0]);
+        assert!(!both.contains(&corrected[1]), "{corrected:?}");
+    }
+
+    #[test]
+    fn those_that_hold_the_same_at_one_time_share_no_name() {
+        let same = names(&[analyte("2345-7", 5.1), analyte("2345-7", 5.1)]);
+        assert_eq!(same[0].digest, same[1].digest);
+        assert_eq!((same[0].order, same[1].order), (1, 2));
+        assert_eq!((same[0].among, same[1].among), (2, 2));
+    }
+
+    #[test]
+    fn those_that_hold_the_same_are_told_apart_by_the_time_of_their_event() {
+        let at = |time: &str| {
+            let items = [analyte("2345-7", 5.1)];
+            json!({ "time": { "value": time }, "data": { "items": items } })
+        };
+        let of = |events: [Value; 2]| {
+            let entry = json!({ "data": { "events": events } });
+            let names = Names::below(&entry, "");
+            [0, 1].map(|event| {
+                let pointer = format!("/data/events/{event}/data/items/0");
+                names.at(&pointer).cloned().expect("each is named")
+            })
+        };
+        let (early, late) = ("2026-12-01T08:00:00Z", "2026-12-01T10:00:00Z");
+        let [first, second] = of([at(early), at(late)]);
+        assert_ne!(first, second);
+        assert_eq!([second, first], of([at(late), at(early)]));
     }
 
     #[test]

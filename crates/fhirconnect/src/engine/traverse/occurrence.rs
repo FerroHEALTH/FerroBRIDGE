@@ -99,8 +99,9 @@ impl StartOccurrence {
     /// That is its path, which stays when an entry is added behind it. The
     /// place of an analyte or a specimen of a laboratory report comes to be
     /// another one's when one before it is removed, so it is named by what
-    /// identifies it: its code and its specimen, or its identifiers, its order
-    /// among those alike and their number, and never its result.
+    /// identifies it, its code and its specimen or its identifiers, and never by
+    /// its result while it stands alone. One of several identified alike is
+    /// named by all it holds.
     #[must_use]
     pub fn name(&self) -> &str {
         self.name.as_deref().unwrap_or(&self.path)

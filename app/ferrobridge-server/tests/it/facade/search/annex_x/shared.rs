@@ -710,7 +710,7 @@ async fn an_update_that_makes_a_result_or_a_specimen_another_one_is_refused()
         assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, answered.status, "{body}");
         assert!(
             body.to_string()
-                .contains("changes what the resource is about"),
+                .contains("changes what the id of the resource is made of"),
             "{id}: {body}"
         );
         assert_eq!(

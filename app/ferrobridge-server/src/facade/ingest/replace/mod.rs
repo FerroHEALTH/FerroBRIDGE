@@ -393,8 +393,9 @@ impl Ingest<'_> {
 /// Refuses an update that makes the analyte or the specimen named `path` another
 /// one in `next`, the composition it would commit.
 ///
-/// Its id is made of what identifies it, so the id would name nothing any more,
-/// and a client that kept it must never read another test under it (no
+/// Its id is made of what identifies it, and of all it holds where the report
+/// has another one identified alike. The id would then name nothing any more, and
+/// a client that kept it must never read another result under it (no
 /// specification governs this: our own design).
 fn stays_itself(program: &Loaded, next: &CanonicalComposition, path: &str) -> Result<(), Refused> {
     let held = engine::entry::entry_named(program.program(), program.index(), next, path)?;
@@ -404,7 +405,7 @@ fn stays_itself(program: &Loaded, next: &CanonicalComposition, path: &str) -> Re
     Err(Refused::new(
         StatusCode::UNPROCESSABLE_ENTITY,
         Issue::error(IssueType::NotSupported).diagnosing(
-            "the update changes what the resource is about: the code or the specimen of a result, or the identifier or the type of a specimen. Its id names that one alone, so nothing is changed; send the whole report with the change",
+            "the update changes what the id of the resource is made of: the code or the specimen of a result, the identifier or the type of a specimen, or anything at all of one that the report holds several of. The id would no longer name it, so nothing is changed; send the whole report with the change",
         ),
     ))
 }

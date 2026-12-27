@@ -76,7 +76,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 - [Patients who have died](#patients-who-have-died-0044): after the upgrade to 0.0.44,
   HL7 v2 senders state each death once more.
 - [New ids of laboratory results and specimens](#new-ids-of-laboratory-results-and-specimens-0045):
-  0.0.45 gives them an id that never names another one, so an id from before answers `404`.
+  0.0.45 makes their ids of what identifies them and no longer of their place, so an id from
+  before answers `404`.
 
 ### New ids of laboratory results and specimens (0.0.45)
 
@@ -87,9 +88,11 @@ lacked a result, or had one more before it, the id came to name another result.
 From 0.0.45 the id is made of [what identifies the result or the
 specimen](../integrate/fhir-facade.md#laboratory-results-and-specimens). Every id from before
 answers `404`. FerroBRIDGE does not translate one to the other, because it cannot know which result
-a client meant when it kept the id.
+a client meant when it kept the id. That page also names the two cases in which an id can still come
+to name another result of the same code and specimen.
 
-- **Clients:** search for the results of the patient again and keep the new ids. The id of the
+- **Clients:** search for the results of the patient again and keep the new ids. Of several results
+  of one code and specimen, such as three glucose values, a corrected one gets another id. The id of the
   report itself stays.
 - **A FHIR server that FerroBRIDGE [sends to](../integrate/fhir-outbound.md):** nothing to do. With
   the next version of a report the lane sends its results under the new ids and deletes the old

@@ -12,6 +12,7 @@
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 
+use std::collections::BTreeMap;
 use std::error::Error;
 
 use ferrobridge_server::cdr::ids::EhrId;
@@ -156,6 +157,70 @@ async fn the_id_of_a_removed_result_answers_404_and_the_others_read_as_themselve
         let (status, body) = get(&harness, &id(potassium)).await?;
         assert_eq!(StatusCode::OK, status, "{search}: {body}");
         assert_eq!("2823-3", body["code"]["coding"][0]["code"], "{body}");
+    }
+    Ok(())
+}
+
+/// Returns the reference of each result `search` finds in `harness`, whose CDR
+/// holds a report with the glucose values `values`, by its value.
+async fn glucose(
+    harness: &Harness,
+    values: &[f64],
+    search: &str,
+) -> Result<BTreeMap<String, String>, Box<dyn Error>> {
+    let results: Vec<_> = values.iter().map(|value| ("2345-7", *value)).collect();
+    let held = found(harness, &report(&results)?, (search, "Observation")).await?;
+    assert_eq!(values.len(), held.len(), "{search}: {held:?}");
+    held.iter()
+        .map(|one| {
+            let id = one["id"].as_str().ok_or("an id")?;
+            let value = one["valueQuantity"]["value"].to_string();
+            Ok((value, format!("Observation/{id}")))
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn two_glucose_values_keep_their_ids_when_a_corrected_report_sends_them_the_other_way_round()
+-> Result<(), Box<dyn Error>> {
+    for search in SEARCHES {
+        let before = glucose(&laboratory().await?, &[5.1, 9.9], search).await?;
+        let turned = glucose(&laboratory().await?, &[9.9, 5.1], search).await?;
+        assert_eq!(before, turned, "{search}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_id_of_a_corrected_glucose_value_beside_another_answers_404()
+-> Result<(), Box<dyn Error>> {
+    for search in SEARCHES {
+        let harness = laboratory().await?;
+        let before = glucose(&harness, &[5.1, 9.9], search).await?;
+        let corrected = report(&[("2345-7", 9.9), ("2345-7", 5.3)])?;
+        mount_read(&harness.cdr, VERSION_ONE, &corrected).await;
+        let (status, body) = get(&harness, &before["5.1"]).await?;
+        assert_eq!(StatusCode::NOT_FOUND, status, "{search}: {body}");
+        let (status, body) = get(&harness, &before["9.9"]).await?;
+        assert_eq!(StatusCode::OK, status, "{search}: {body}");
+        assert_eq!(json!(9.9), body["valueQuantity"]["value"], "{body}");
+    }
+    Ok(())
+}
+
+/// The one exception the book states: the id of a result that stands alone names
+/// the one of its code and specimen, and the record does not tell a corrected
+/// result from another one in its place.
+#[tokio::test]
+async fn the_id_of_a_glucose_value_that_stands_alone_names_the_one_that_is_left_alone()
+-> Result<(), Box<dyn Error>> {
+    for search in SEARCHES {
+        let first = glucose(&laboratory().await?, &[5.1], search).await?;
+        let both = glucose(&laboratory().await?, &[5.1, 9.9], search).await?;
+        let left = glucose(&laboratory().await?, &[9.9], search).await?;
+        assert_eq!(first["5.1"], left["9.9"], "{search}");
+        let alone = &first["5.1"];
+        assert!(both.values().all(|id| id != alone), "{search}: {both:?}");
     }
     Ok(())
 }

@@ -14,7 +14,7 @@
 //!
 //! An analyte or a specimen of a laboratory report is a part that something
 //! identifies, so its id is made of that alone ([`identified`]) and stays when
-//! its value is corrected.
+//! its value is corrected, unless another one is identified alike.
 
 use openehr_mapping_core::composition::RmPosition;
 use openehr_mapping_core::index::ResolvedNode;
