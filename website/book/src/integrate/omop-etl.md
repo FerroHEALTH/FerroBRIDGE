@@ -330,8 +330,9 @@ something else writes no row, and the run report counts it under `left_out` by r
   the stop, the start is lost with it: check that count against your data.
 - A laboratory result that is not final: Registered, Partial, Preliminary, Cancelled or
   Entered in error (`CLUSTER.laboratory_test_analyte.v1`, Result status). So is each
-  result of a report that was entered in error (`OBSERVATION.laboratory_test_result.v1`,
-  Overall test status).
+  result of a report that was entered in error or of a test that was cancelled
+  (`OBSERVATION.laboratory_test_result.v1`, Overall test status), also one that says itself
+  that it is final.
 - A laboratory result that nothing says is final. Its own Result status counts, and where
   it states none, the Overall test status of its test. Several statuses can stand beside
   each other: one finished status (Final, Corrected, Amended or Appended) is enough, and one
