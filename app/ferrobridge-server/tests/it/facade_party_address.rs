@@ -423,6 +423,7 @@ async fn an_ended_number_that_is_not_stored_refuses_nothing() -> Result<(), Box<
 /// A desk program fills in members the record has no place for, and drops the `period` it
 /// does not know. The address is the one that ended all the same (#3515).
 #[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
 async fn an_end_that_goes_beside_members_the_record_does_not_keep_is_refused()
 -> Result<(), Box<dyn Error>> {
     let person = moved().ok_or("the person has contacts")?;
