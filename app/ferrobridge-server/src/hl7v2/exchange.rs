@@ -23,7 +23,7 @@ use fhirconnect::engine::origin::{ItemId, MessageControlId, MessageType, SourceI
 use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
 use tracing::Instrument;
 
-use crate::facade::ingest::{Ingest, Provenance, Refused};
+use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
