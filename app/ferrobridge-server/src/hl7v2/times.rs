@@ -298,8 +298,10 @@ pub fn recorded(message: &Message, zones: &Zones<'_>) -> Option<Recorded> {
         .and_then(|event| event.text(2));
     let made = message.header().and_then(|header| header.text(7));
     let made = made.and_then(|text| instant(text, zones));
-    let event = event.and_then(|text| instant(text, zones)).or(made)?;
-    Some(Recorded::new(event, made))
+    match event.and_then(|text| instant(text, zones)) {
+        Some(event) => Some(Recorded::new(event, made)),
+        None => made.map(Recorded::from),
+    }
 }
 
 /// Returns where the first of the `PAST` times is that lies after the message's

@@ -55,6 +55,8 @@ pub enum Edit {
 pub struct Said {
     /// What the message does.
     pub trigger: Trigger,
+    /// Whether it admits the patient (A01), which an arrival (A04) does not.
+    pub is_admission: bool,
     /// When its event was recorded, which orders the messages of one visit.
     pub at: Recorded,
     /// What it does to each part it names.
@@ -229,6 +231,7 @@ pub fn said(message: &Message, trigger: Trigger, zones: &Zones<'_>) -> Result<Sa
     };
     Ok(Said {
         trigger,
+        is_admission: message.message_type(2) == Some("A01"),
         at,
         edits,
         event,

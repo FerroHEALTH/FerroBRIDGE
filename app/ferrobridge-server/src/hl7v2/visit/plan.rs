@@ -220,6 +220,7 @@ fn opened(said: &Said, unstarted: Refusal) -> Result<Plan, Refusal> {
         next: VisitRecord {
             encounter: None,
             standing: Standing::Open,
+            is_unadmitted: said.trigger == Trigger::Open && !said.is_admission,
             since: said.at,
             marks,
             times,
@@ -234,6 +235,7 @@ fn cancelled(encounter: Option<String>, said: &Said) -> VisitRecord {
     VisitRecord {
         encounter,
         standing: Standing::Cancelled,
+        is_unadmitted: false,
         since: said.at,
         marks: BTreeMap::new(),
         times: Times::default(),
@@ -268,6 +270,7 @@ fn changed(record: &VisitRecord, said: &Said) -> Result<Plan, Refusal> {
     let mut next = record.clone();
     if said.trigger == Trigger::Open {
         next.since = record.since.max(said.at);
+        next.is_unadmitted &= !said.is_admission;
     }
     let mut edits = moved(record, &mut next, said);
     if next.times.backwards() {

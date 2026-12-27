@@ -193,6 +193,10 @@ pub struct VisitRecord {
     pub encounter: Option<String>,
     /// Whether the visit stands.
     pub standing: Standing,
+    /// Whether the patient only arrived (A04), and no admission (A01) followed yet. A row
+    /// written before this was kept says nothing, and counts as admitted.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_unadmitted: bool,
     /// When the message that last opened or cancelled the visit was recorded.
     pub since: Recorded,
     /// The message that last set each part.
@@ -264,6 +268,7 @@ mod tests {
         VisitRecord {
             encounter: Some(String::from("encounter-1")),
             standing: Standing::Open,
+            is_unadmitted: false,
             since: at,
             marks: BTreeMap::from([(
                 VisitField::Start,

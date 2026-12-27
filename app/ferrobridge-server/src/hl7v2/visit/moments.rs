@@ -143,7 +143,7 @@ fn latest(told: &Told) -> Timestamp {
 
 /// Returns the first and the last instant the FHIR `dateTime` `text` can mean:
 /// a day without a zone is that day anywhere.
-fn span(text: &str) -> Option<(Timestamp, Timestamp)> {
+pub(super) fn span(text: &str) -> Option<(Timestamp, Timestamp)> {
     if let Ok(instant) = text.parse::<Timestamp>() {
         return Some((instant, instant));
     }

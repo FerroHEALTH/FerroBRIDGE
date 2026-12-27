@@ -154,12 +154,9 @@ pub struct Due {
     withdrawn: Option<Held>,
     /// Why a person should look at the message, which is taken all the same.
     notice: Option<&'static str>,
-    /// Whether the message cancels a transfer and names another place than the one
-    /// the patient stays at.
-    elsewhere: bool,
-    /// Whether the message sends an admission again and names another place than the
-    /// one the patient was moved to.
-    admitted_elsewhere: bool,
+    /// Why a person should look at the place the message names, when the patient stays
+    /// at another.
+    elsewhere: Option<&'static str>,
     /// What the message does to the death of the patient.
     death: Outcome,
 }
@@ -172,19 +169,15 @@ impl Due {
             tally.notices.push((at, why));
         }
         let key = self.key.claim();
-        if self.elsewhere {
+        if let Some(why) = self.elsewhere {
             let at = Location::segment("PV1", 1).with_field(3);
-            tally.notices.push((at, places::ELSEWHERE.1));
+            tally.notices.push((at, why));
             tally.open.push(Open {
                 key: format!("{key}/place"),
-                code: places::ELSEWHERE.0,
-                reason: places::ELSEWHERE.1.into(),
+                code: places::DIFFERS,
+                reason: why.into(),
                 composition: None,
             });
-        }
-        if self.admitted_elsewhere {
-            let at = Location::segment("PV1", 1).with_field(3);
-            tally.notices.push((at, places::ADMITTED_BEFORE));
         }
         self.death.tell(Some(&key), tally);
     }
@@ -422,16 +415,14 @@ pub async fn due(
         notice: held
             .as_ref()
             .and_then(|visit| plan::after_the_end(&visit.record, &said)),
-        elsewhere: false,
-        admitted_elsewhere: held
-            .as_ref()
-            .is_some_and(|visit| places::admitted_elsewhere(&visit.record, &said)),
+        elsewhere: None,
         death,
     };
     let written = held
         .as_ref()
         .and_then(|visit| visit.record.written.version.clone());
-    let encounter = held.and_then(|visit| visit.record.encounter);
+    let held = held.map(|visit| visit.record);
+    let encounter = held.as_ref().and_then(|record| record.encounter.clone());
     match decided {
         Plan::Open { edits, next } => {
             let whole = encounter::merged(message, (&told, None), &edits);
@@ -461,8 +452,7 @@ pub async fn due(
         }
         Plan::Superseded => replace(bundle, position, unclaimed(told)),
     }
-    let next = due.next.as_ref();
-    due.elsewhere = next.is_some_and(|next| places::elsewhere(next, &said));
+    due.elsewhere = places::differs(held.as_ref(), &said, due.next.as_ref());
     Ok(Some(due))
 }
 

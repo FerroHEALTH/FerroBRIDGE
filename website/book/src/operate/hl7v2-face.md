@@ -358,6 +358,12 @@ the patient with the identity source and ensure its one EHR
   and PID-30 now.
 - **A field that is left out takes nothing away in the patient index** (HL7 v2.4
   §2.7), although the index is updated as a whole:
+  - With one instance of FerroBRIDGE, two messages about one patient are read one after
+    the other. With two or more, an A03 with the death and an A08 without it that arrive at
+    the same moment at different instances can both be read before either is written. The
+    index can then miss the death until the next message about the patient
+    ([#3427](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3427)). Send all messages
+    of one sender to one instance to rule it out.
   - A death that stands goes along with a message that does not name it. An A01, A04,
     A05, A08, A28 or A31 that leaves it out is answered with a warning at PID-30 that
     the patient stays recorded as dead. If the patient lives, send `N` or `""` in
@@ -451,10 +457,14 @@ visit, with the time it ended in PV1-45.
   cancelled. The record holds one
   place, and its `FEEDER_AUDIT` says since when the patient is there
   (`visit-place-since`) and which field said so. The places before it are in the
-  earlier versions of the composition. An A01 or A04 that arrives after a transfer and
-  has no EVN-6 and no new PV1-44 is the admission sent again, so the patient stays where
-  the transfer brought them. When it names another place, the `AA` has a warning at
-  PV1-3: if the patient is there, send an A02.
+  earlier versions of the composition. An A01 or A04 that arrives after a transfer
+  moves the patient when it is another admission: it says in EVN-6, or in a PV1-44 the
+  visit does not have, that it took place after the transfer, or it is the first A01 of a
+  patient who only arrived (A04). Any other one is the admission sent again or its time
+  corrected, so the patient stays where the transfer brought them. When it names another
+  place, the `AA` has a warning at PV1-3 and the message is listed as
+  `visit-place-differs`: if the patient is there, send an A02. A day without an hour, in
+  EVN-6 or PV1-44, does not say that it was after a transfer of that day.
 - **The start** is PV1-44. Without it the event's own time stands in: EVN-6, or else
   EVN-2. The composition says in its `FEEDER_AUDIT` which one it was, so nobody
   takes the time of entry for a stated admission. The end (PV1-45) works the same.
@@ -491,7 +501,7 @@ A message that does not fit its visit is refused, and is listed under **Failures
 | `visit-ended` | An admission or arrival after the end of the visit |
 | `visit-shared` | A cancel of a visit into which another application wrote |
 | `visit-place-unnamed` | A cancelled transfer that does not say where the patient is |
-| `visit-place-differs` | A cancelled transfer whose PV1-3 is another place than the one the patient stays at. The message itself is taken |
+| `visit-place-differs` | A cancelled transfer, or an admission sent again after a transfer, whose PV1-3 is another place than the one the patient stays at. The message itself is taken |
 | `death-still-stated` | A cancelled discharge or admission of a patient who stays recorded as dead. |
 | `death-taken-back` | A cancelled discharge that alone stated the death, which is gone with it. |
 | `death-in-visit` | A patient who is not dead, while another visit holds the death. |
@@ -525,11 +535,14 @@ for it. Load a `ConceptMap` of your own into the terminology server:
 - its source is the table, `http://terminology.hl7.org/CodeSystem/v2-0112`,
 - its target is `http://terminology.hl7.org/CodeSystem/discharge-disposition`,
 - each code you use maps to one of the target with the equivalence `equivalent`: to `exp`
-  when the patient died, and to another one, such as `home`, when not.
+  when the patient died, and to another one, such as `home`, when not. Do not map a code
+  to `oth` (Other): it does not say that the patient lives, so the code counts as unknown.
 
 A discharge with a code that is no death then has the plain warning of a field without a
-place. A code without a translation keeps the warning about the death, and so does every
-code while the terminology server does not answer.
+place. For a code that is a death the warning says that the patient died and that the
+record does not show it. A code without a translation keeps the warning that a death may
+be stated there, which names the map to load, and so does every code while the terminology
+server does not answer.
 
 ## Devices without TLS
 

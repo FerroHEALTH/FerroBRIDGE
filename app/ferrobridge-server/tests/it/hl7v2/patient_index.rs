@@ -463,9 +463,17 @@ async fn a_death_and_an_update_without_it_at_one_moment_lose_no_death() -> Resul
             (UPDATE, discharge(&died))
         };
         let (one, other) = tokio::join!(desk.send(first), desk.send(second));
-        for ack in [one?, other?] {
-            assert!(ack.contains("MSA|AA|"), "both are taken: {ack}");
-        }
+        let acks = [one?, other?];
+        // This face stores no visit, so the discharge itself is answered `AE`, and its
+        // death reaches the index. An `AR` would say that one of them was not taken.
+        assert!(
+            acks.iter().any(|ack| ack.contains("MSA|AA|MSG-20")),
+            "the update is taken: {acks:?}"
+        );
+        assert!(
+            acks.iter().any(|ack| ack.contains("MSA|AE|MSG-10")),
+            "the discharge is read: {acks:?}"
+        );
         let (_, patient) = desk.handed().await?;
         assert!(
             patient["deceasedDateTime"] == json!(DIED_AT)

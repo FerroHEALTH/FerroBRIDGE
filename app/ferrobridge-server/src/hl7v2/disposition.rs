@@ -20,14 +20,17 @@ const TABLE_NAME: &str = "HL70112";
 /// HL7's FHIR code system of discharge dispositions.
 const DISPOSITIONS: &str = "http://terminology.hl7.org/CodeSystem/discharge-disposition";
 
-/// The disposition of a patient who died.
-// NOTE: HL7 terminology, `CodeSystem/discharge-disposition`: `exp` is "Expired".
+/// The disposition of a patient who died, and the one that names none of the others.
+// NOTE: HL7 terminology, `CodeSystem/discharge-disposition`: `exp` is "Expired", and `oth` is
+// "Other", which does not say that the patient lives.
 const EXPIRED: &str = "exp";
+const OTHER: &str = "oth";
 
 /// What a discharge disposition says of a death.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Disposition {
-    /// Nobody knows: the server has no translation for the code, or did not answer.
+    /// Nobody knows: the server has no translation for the code, translates it to one
+    /// that says no more, or did not answer.
     #[default]
     Unknown,
     /// The patient died.
@@ -50,16 +53,16 @@ pub async fn of(message: &Message, client: Option<&Client>) -> Disposition {
             return Disposition::Unknown;
         }
     };
-    let mut meant = answer
+    let meant: Vec<&str> = answer
         .accepted()
         .filter_map(|one| one.concept.as_ref())
         .filter(|concept| concept.system.as_deref() == Some(DISPOSITIONS))
         .filter_map(|concept| concept.code.as_deref())
-        .peekable();
-    if meant.peek().is_none() {
-        Disposition::Unknown
-    } else if meant.any(|code| code == EXPIRED) {
+        .collect();
+    if meant.contains(&EXPIRED) {
         Disposition::Died
+    } else if meant.is_empty() || meant.contains(&OTHER) {
+        Disposition::Unknown
     } else {
         Disposition::Left
     }

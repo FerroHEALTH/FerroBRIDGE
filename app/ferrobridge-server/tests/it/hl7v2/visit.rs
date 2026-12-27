@@ -37,7 +37,7 @@ pub(super) struct Adt<'a> {
     /// PV1-19, the visit number.
     number: &'a str,
     /// PV1-44, the admit time.
-    admitted: &'a str,
+    pub(super) admitted: &'a str,
     /// PV1-45, the discharge time.
     discharged: &'a str,
 }

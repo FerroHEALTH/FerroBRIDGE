@@ -55,10 +55,22 @@ async fn the_terminology_server_says_which_disposition_is_a_death() -> Result<()
     let (server, client) = super::terminology_stub().await;
     translates(&server, "SITE-DIED", "exp").await;
     translates(&server, "SITE-HOME", "home").await;
+    translates(&server, "SITE-OTHER", "oth").await;
+    Mock::given(method("POST"))
+        .and(path("/r4/ConceptMap/$translate"))
+        .and(body_string_contains("SITE-DOWN"))
+        .respond_with(wiremock::ResponseTemplate::new(503))
+        .with_priority(1)
+        .mount(&server)
+        .await;
     for (code, expected) in [
         ("SITE-DIED", Disposition::Died),
         ("SITE-HOME", Disposition::Left),
+        // "Other" does not say that the patient lives.
+        ("SITE-OTHER", Disposition::Unknown),
         ("SITE-UNKNOWN", Disposition::Unknown),
+        // The server does not answer.
+        ("SITE-DOWN", Disposition::Unknown),
         // A code of another code system is not one of the table.
         ("SITE-HOME^^OTHER", Disposition::Unknown),
         ("", Disposition::Unknown),
@@ -66,9 +78,7 @@ async fn the_terminology_server_says_which_disposition_is_a_death() -> Result<()
         let message = discharge(code)?;
         assert_eq!(expected, of(&message, Some(&client)).await, "{code}");
     }
-    drop(server);
     let message = discharge("SITE-HOME")?;
-    assert_eq!(Disposition::Unknown, of(&message, Some(&client)).await);
     assert_eq!(Disposition::Unknown, of(&message, None).await);
     Ok(())
 }
