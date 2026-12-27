@@ -425,6 +425,7 @@ The checks, in the order the plan job runs them:
 | No fragment is left under `changelog.d/` for the notes to miss | `plan.sh` (`check_changelog_fragments`, with `scripts/release/changelog.sh --check`) |
 | The previous release resolves from the pushed tags | `plan.sh prev-tag` |
 | The changelog section becomes the notes, with the support period, the CRA user information link and the pinned EHDS system documents | `plan.sh notes` |
+| The notes fit GitHub's release body, which refuses more than 125,000 characters. A section over 90,000 bytes goes in as its summary (everything above its first `### ` heading), its Security entries and links to the whole list, and notes over 110,000 bytes refuse the tag | `plan.sh` (`shorten_section`, `check_notes_size`) |
 | The information sheet and the instructions for use at the pinned FerroHEALTH commit carry the pinned revision, are written with this release's facts, and the notes name the pinned revisions | `plan.sh` (`check_ehds_documents`, with `scripts/release/system-documents.sh`) |
 | The pin names the newest revision of every EHDS system document, or its `KEPT_BECAUSE=` line says why it keeps an older one | `plan.sh` (`check_ehds_fresh`, with `scripts/release/system-documents.sh fresh`) |
 | The generated configuration reference matches the configuration types at this version | `plan.sh` (`check_generated_pages`, with `cargo run -p config-reference -- --check`) |

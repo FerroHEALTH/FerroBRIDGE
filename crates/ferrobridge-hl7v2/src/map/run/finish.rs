@@ -11,9 +11,9 @@ use ferrobridge_term::request::Translation;
 use fhir_types::codec::{Json, Value};
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::tree::Occurrence;
-use fhirconnect::tree::element::{Move, resolve};
+use fhirconnect::tree::element::Move;
 use fhirconnect::tree::path::FhirPath;
-use fhirconnect::tree::write::write;
+use fhirconnect::tree::write::{write, write_resolved};
 
 use crate::map::carried::Carried;
 use crate::map::constraint;
@@ -27,9 +27,9 @@ use crate::map::run::resource::document_of;
 use crate::map::run::text::has_all;
 use crate::map::run::undated;
 use crate::map::run::unit;
-use crate::map::run::write::{path_of, repeats};
+use crate::map::run::write::resolve_path;
 use crate::map::run::{Identity, Pending, Request, Resource, Run, Write};
-use crate::map::{ElementError, MapError, Outcome};
+use crate::map::{MapError, Outcome};
 use crate::parse::Location;
 use ferrobridge_term::client::Client;
 
@@ -400,12 +400,8 @@ impl Run<'_> {
                 continue;
             };
             let names: Vec<&str> = pending.slots.iter().map(|slot| &*slot.name).collect();
-            let resolved = path_of(&names).and_then(|path| -> Result<_, ElementError> {
-                let resolved = resolve(&SCHEMAS, &resource.type_name, &path)?;
-                Ok((path, resolved))
-            });
-            let (path, resolved) = match resolved {
-                Ok(resolved) => resolved,
+            let place = match resolve_path(&resource.type_name, &names) {
+                Ok(place) => place,
                 Err(error) => {
                     self.outcomes.push(Outcome::UnknownElement {
                         at: pending.at.clone(),
@@ -418,7 +414,7 @@ impl Run<'_> {
             let mut occurrence = Vec::new();
             let mut fresh = Vec::new();
             let mut prefix = String::new();
-            for (slot, repeats) in pending.slots.iter().zip(repeats(&resolved, names.len())) {
+            for (slot, repeats) in pending.slots.iter().zip(&place.repeats) {
                 prefix.push('.');
                 prefix.push_str(&slot.name);
                 if !repeats {
@@ -436,21 +432,21 @@ impl Run<'_> {
                 occurrence.push(index);
             }
             let leaf = (prefix.clone(), occurrence.clone());
-            let taken = alternatives(&resolved, &occurrence);
+            let taken = alternatives(&place.resolved, &occurrence);
             let superseded = written.contains(&leaf)
                 || taken
                     .iter()
                     .any(|(choice, key)| chosen.get(choice).is_some_and(|earlier| earlier != key));
-            if !self.admits(pending, &resolved, &value, superseded) {
+            if !self.admits(pending, &place.resolved, &value, superseded) {
                 continue;
             }
             let cut = value
                 .as_str()
                 .is_some_and(|text| !has_all(&pending.words, text));
-            match write(
-                &SCHEMAS,
+            match write_resolved(
                 &mut document,
-                &path,
+                &place.path,
+                &place.resolved,
                 &Occurrence::new(occurrence),
                 value,
             ) {
@@ -654,15 +650,15 @@ mod tests {
         .expect("a path");
         let choice = (String::from(".extension.value"), vec![0]);
         assert_eq!(
-            alternatives(&string, &[0]),
+            alternatives(&string.resolved, &[0]),
             vec![(choice.clone(), String::from("valueString"))]
         );
         assert_eq!(
-            alternatives(&concept, &[0, 0]),
+            alternatives(&concept.resolved, &[0, 0]),
             vec![(choice, String::from("valueCodeableConcept"))]
         );
         assert_eq!(
-            alternatives(&concept, &[1, 0]),
+            alternatives(&concept.resolved, &[1, 0]),
             vec![(
                 (String::from(".extension.value"), vec![1]),
                 String::from("valueCodeableConcept")

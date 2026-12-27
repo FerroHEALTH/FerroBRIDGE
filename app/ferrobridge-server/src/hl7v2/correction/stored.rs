@@ -32,6 +32,7 @@ use super::read::{Order, STATUS_ALONE, Unit, codes, orders};
 use super::recorded::{place, stored};
 use super::standing::{Outranked, gives_none, giving_none, kept_beside, outranked};
 use crate::facade::Facade;
+use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::nodes::Correction;
 use crate::facade::ingest::{Ingest, Ingested, Provenance, Refused, UnmappedEntries, Update};
 use crate::hl7v2::collection;
@@ -200,6 +201,9 @@ pub struct Settling<'f> {
     again: Vec<Aside>,
     /// The results that are not final and meet one that is.
     outranked: Vec<Outranked>,
+    /// What the compositions of the message hold of it, once each is mapped as at its
+    /// first delivery ([`Settling::compare`]).
+    arrived: Option<Arrived>,
     /// The claim on the numbers, so no other message changes them meanwhile.
     claim: Option<Claim<'f>>,
 }
@@ -800,6 +804,13 @@ impl<'f> Settling<'f> {
         ingest.with_results(self.passed.clone(), self.corrected.clone())
     }
 
+    /// Returns what the compositions of the message hold of it, once
+    /// [`Settling::compare`] mapped each as at its first delivery.
+    #[must_use]
+    pub const fn arrived(&self) -> Option<&Arrived> {
+        self.arrived.as_ref()
+    }
+
     /// Whether the record holds every result of the message already.
     #[must_use]
     pub fn whole(&self) -> bool {
@@ -833,8 +844,11 @@ impl<'f> Settling<'f> {
         ingest: &Ingest<'_>,
         (bundle, unmapped, provenance): (&Value, UnmappedEntries, &Provenance),
     ) -> Result<(), Refused> {
-        let bundle = self.stated(bundle).into_owned();
-        for (place, mut found) in ingest.compare(&bundle, unmapped, provenance).await? {
+        let stated = self.stated(bundle);
+        let (compared, arrived) = ingest.compare(&stated, unmapped, provenance).await?;
+        drop(stated);
+        self.arrived = arrived;
+        for (place, mut found) in compared {
             if self.untimed.contains(&place) {
                 for names in [&mut found.new, &mut found.unkept] {
                     names.retain(|name| !OF_THE_TIME.contains(&name.as_str()));

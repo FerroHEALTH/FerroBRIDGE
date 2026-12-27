@@ -21,9 +21,10 @@ write a record or query every record.
 | Every lane, to check that the CDR holds its templates | `system/template-*.r` | none |
 | Every lane, when the bridge stores its templates itself (`[mappings] store_templates`) | `system/template-*.cr` | none |
 | Patients over HL7 v2: find a record, open one | `system/template-*.r system/composition-*.cr` | `commit_composition` |
-| Documents and vaccinations over HL7 v2 | the same | `commit_composition` |
+| Vaccinations over HL7 v2 | the same | `commit_composition` |
+| Documents over HL7 v2, where a signed letter takes the place of the dictated one | `system/template-*.r system/composition-*.cru` | `commit_composition` |
 | Results over HL7 v2, which later messages correct or complete | `system/template-*.r system/composition-*.cru` | `commit_composition` |
-| FHIR in, with `[mappings] store_templates` on | `system/template-*.cr system/composition-*.cr` | `commit_composition` |
+| FHIR in, with `[mappings] store_templates` on | `system/template-*.cr system/composition-*.cr`, and the `u` of `composition-*` when a client updates (`PUT`) | `commit_composition` |
 | A visit, which later messages change or cancel | `system/template-*.r system/composition-*.crud` | `commit_composition` |
 | FHIR out: read and search | `system/template-*.r system/composition-*.r system/aql-*.s` | `query_system_wide` |
 | The patient summary | `system/template-*.r system/composition-*.r system/aql-*.s` | `query_system_wide`; by a `Patient` id also `access_demographic` |

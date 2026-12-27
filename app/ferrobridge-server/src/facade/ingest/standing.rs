@@ -15,13 +15,16 @@
     reason = "a composition is compared as the canonical JSON it is committed in"
 )]
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use fhir_types::codec::Value as Fhir;
+use fhirconnect::engine::library::request::reads_standing;
 use fhirconnect::engine::origin::OriginalContent;
 use openehr_mapping_core::composition::filled::Stated;
 use serde_json::Value;
 
+use super::arrived::Arrived;
 use super::entries::{Resolve, Resolved};
 use super::nodes::{self, node_id};
 use super::refusal::store_refusal;
@@ -76,15 +79,14 @@ pub(super) fn compared(
     said: &Value,
     instant: &str,
 ) -> Compared {
-    let stated = |held: &Value| content(Stated::of(held).value());
-    let (stood, told) = (stated(standing), stated(said));
+    let (stood, told) = (Stated::of(standing), Stated::of(said));
     // NOTE: no specification governs this: our own design; a value that was filled in and is
     // stated now is a change, also when it is the same one.
-    let changes = content(standing) != content(merged) || stood != stated(merged);
+    let changes = !alike(standing, merged) || !alike(stood.value(), Stated::of(merged).value());
     // A time that was filled in says nothing, so two that differ are no difference.
     let same = {
-        let (stood, told) = (leaves(&stood), leaves(&told));
-        let apart = |one: &BTreeMap<Leaf, String>, other: &BTreeMap<Leaf, String>| {
+        let (stood, told) = (content(stood.value()), content(told.value()));
+        let apart = |one: &Leaves<'_>, other: &Leaves<'_>| {
             one.iter()
                 .any(|(leaf, name)| name != COMPOSER && !other.contains_key(leaf))
         };
@@ -120,43 +122,67 @@ fn original(composition: &Value) -> Option<OriginalContent> {
     })
 }
 
-/// Returns `value` without what names its nodes and its message.
-fn content(value: &Value) -> Value {
-    match value {
-        Value::Object(members) => members
-            .iter()
-            .filter(|(name, _)| name.as_str() != NODE && name.as_str() != AUDIT)
-            .map(|(name, member)| (name.clone(), content(member)))
-            .collect::<serde_json::Map<String, Value>>()
-            .into(),
-        Value::Array(items) => items.iter().map(content).collect(),
-        single => single.clone(),
+/// Whether a member called `name` says what the composition holds, and not what
+/// names its nodes and its message.
+fn is_content(name: &str) -> bool {
+    name != NODE && name != AUDIT
+}
+
+/// Whether `one` and `other` hold the same content ([`is_content`]).
+fn alike(one: &Value, other: &Value) -> bool {
+    match (one, other) {
+        (Value::Object(one), Value::Object(other)) => {
+            let content = |members: &serde_json::Map<String, Value>| {
+                members.keys().filter(|name| is_content(name)).count()
+            };
+            content(one) == content(other)
+                && (one.iter().filter(|(name, _)| is_content(name)))
+                    .all(|(name, held)| other.get(name).is_some_and(|other| alike(held, other)))
+        }
+        (Value::Array(one), Value::Array(other)) => {
+            one.len() == other.len() && one.iter().zip(other).all(|(one, other)| alike(one, other))
+        }
+        _ => one == other,
     }
 }
 
 /// A thing a composition says: where, by the attributes and the node ids that
 /// lead there, and what.
-type Leaf = (String, String);
+type Leaf<'v> = (String, Cow<'v, str>);
+
+/// The things a composition says, each with the name it is told by.
+type Leaves<'v> = BTreeMap<Leaf<'v>, String>;
 
 /// Returns each thing `composition` says, with the name it is told by.
-fn leaves(composition: &Value) -> BTreeMap<Leaf, String> {
+fn leaves(composition: &Value) -> Leaves<'_> {
     let mut found = BTreeMap::new();
-    gather(composition, (String::new(), ""), "", &mut found);
+    gather(composition, (String::new(), ""), ("", true), &mut found);
+    found
+}
+
+/// Returns what [`leaves`] returns, of the content alone ([`is_content`]).
+fn content(composition: &Value) -> Leaves<'_> {
+    let mut found = BTreeMap::new();
+    gather(composition, (String::new(), ""), ("", false), &mut found);
     found
 }
 
 /// Adds what `value` says to `found`. It is told by `name`, and `archetype` is
-/// the one it stands in.
-fn gather(
-    value: &Value,
+/// the one it stands in. The audits are part of it when it is `audited`.
+fn gather<'v>(
+    value: &'v Value,
     (path, name): (String, &str),
-    archetype: &str,
-    found: &mut BTreeMap<Leaf, String>,
+    (archetype, audited): (&str, bool),
+    found: &mut Leaves<'v>,
 ) {
     match value {
         Value::Object(members) => {
             let id = node_id(value);
-            let place = id.map_or_else(|| path.clone(), |id| format!("{path}[{id}]"));
+            let is_root = path.is_empty();
+            let mut place = path;
+            if let Some(id) = id {
+                place.extend(["[", id, "]"]);
+            }
             let archetype = id
                 .filter(|id| id.starts_with("openEHR-"))
                 .unwrap_or(archetype);
@@ -165,26 +191,31 @@ fn gather(
             for (member, held) in members {
                 // The audit of a node, and these two in that of the composition, say when the bridge
                 // handled the message and what it filled in.
-                let filled = member == AUDIT && !path.is_empty()
+                let filled = member == AUDIT && (!audited || !is_root)
                     || name == HANDLED && matches!(member.as_str(), "time" | "other_details");
                 if member == NODE || member == MESSAGE || filled {
                     continue;
                 }
                 let name = element.as_deref().unwrap_or_else(|| told_by(member, name));
-                gather(held, (format!("{place}/{member}"), name), archetype, found);
+                gather(
+                    held,
+                    ([&place, "/", member].concat(), name),
+                    (archetype, audited),
+                    found,
+                );
             }
         }
         Value::Array(items) => {
             for item in items {
-                gather(item, (path.clone(), name), archetype, found);
+                gather(item, (path.clone(), name), (archetype, audited), found);
             }
         }
         Value::Null => {}
         Value::String(text) => {
-            found.insert((path, text.clone()), name.to_owned());
+            found.insert((path, Cow::Borrowed(text)), name.to_owned());
         }
         single => {
-            found.insert((path, single.to_string()), name.to_owned());
+            found.insert((path, Cow::Owned(single.to_string())), name.to_owned());
         }
     }
 }
@@ -266,7 +297,8 @@ impl Resolve for Asked {
 impl Ingest<'_> {
     /// Returns what each entry of `bundle` that changes a part of a composition
     /// ([`Ingest::with_results`]) would do to it, by its position, writing
-    /// nothing. A Bundle a delivery refuses for itself has none.
+    /// nothing. A Bundle a delivery refuses for itself has none. With it comes what
+    /// [`Ingest::arrivals`] says of the Bundle, when this mapped it whole.
     ///
     /// # Errors
     ///
@@ -277,13 +309,13 @@ impl Ingest<'_> {
         bundle: &Fhir,
         unmapped: UnmappedEntries,
         provenance: &Provenance,
-    ) -> Result<BTreeMap<usize, Compared>, Refused> {
+    ) -> Result<(BTreeMap<usize, Compared>, Option<Arrived>), Refused> {
         let entries = bundle
             .get("entry")
             .and_then(Fhir::as_array)
             .unwrap_or_default();
         if self.updates.is_empty() {
-            return Ok(BTreeMap::new());
+            return Ok((BTreeMap::new(), None));
         }
         let mut partition = self
             .map_entries(entries, unmapped, provenance, &Asked)
@@ -291,8 +323,11 @@ impl Ingest<'_> {
         // NOTE: no specification governs this: our own design; the delivery that follows maps the
         // same Bundle and refuses it with every reason.
         if committable(&mut partition, provenance, (entries, &self.matched)).is_err() {
-            return Ok(BTreeMap::new());
+            return Ok((BTreeMap::new(), None));
         }
+        let arrived = self
+            .maps_as_new(&partition.mapped)
+            .then(|| Arrived::of(&partition.mapped, entries, &BTreeSet::new()));
         nodes::mark_each(self.store, provenance, entries, &mut partition.mapped)?;
         // A merged patient has two records, and what repeats a report of the one changes nothing
         // beside a change to the other.
@@ -316,7 +351,17 @@ impl Ingest<'_> {
                     .filter_map(|entry| Some((entry.position, entry.compared?))),
             );
         }
-        Ok(found)
+        Ok((found, arrived))
+    }
+
+    /// Whether this ingest maps every entry of its Bundle, `mapped`, as at its first
+    /// delivery: it passes over none, and no mapping reads what stands.
+    fn maps_as_new(&self, mapped: &[Mapped]) -> bool {
+        self.matched.is_empty()
+            && !mapped.iter().any(|entry| {
+                self.updates.contains_key(&entry.position)
+                    && reads_standing(entry.program.program())
+            })
     }
 }
 

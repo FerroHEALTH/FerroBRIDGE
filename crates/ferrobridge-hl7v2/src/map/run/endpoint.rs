@@ -150,7 +150,7 @@ impl<'a> Run<'a> {
         // NOTE: no specification governs this: our own design; both HD endpoint maps of the
         // guide write HD.1 into the `name` beside the endpoint, so the namespace ID stays.
         let holds_name = resolve_path(&resource_type, &names)
-            .is_ok_and(|resolved| resolved.type_code() == Some("string"));
+            .is_ok_and(|place| place.resolved.type_code() == Some("string"));
         if holds_name {
             let value = Value::String(String::from(namespace));
             self.write(&name, Pending::Ready(value), at, reference, true);

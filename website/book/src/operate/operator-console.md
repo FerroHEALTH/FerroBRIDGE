@@ -47,7 +47,8 @@ idle_timeout = "30min"
 `[server] trusted_proxies` names the proxies that end TLS in front of the
 console, each an address or a CIDR block ([Serving it over HTTPS](proxy.md)).
 It is empty by default, and a forwarded header from any other address is
-ignored. `[site]` names what the frame shows: the organisation under the product, the
+ignored. The console reads `X-Forwarded-For` and `X-Forwarded-Proto` and no
+other forwarded header. `[site]` names what the frame shows: the organisation under the product, the
 operator's profile page at FerroSMART, and the other FerroHEALTH consoles
 the site runs, for the product switcher. `[bridge]` names the bridge the
 console calls: `base_url`, `timeout` and `min_version`. A call to an `https`
