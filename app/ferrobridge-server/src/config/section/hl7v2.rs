@@ -77,7 +77,8 @@ pub struct Hl7v2Plain {
 }
 
 /// The HL7 v2 messages kept, sealed under `[state.seal]`, until their patient
-/// is registered; then the bridge stores them by itself.
+/// is registered; then the bridge compares the two and stores them. It keeps none
+/// without `[identity_source] pdqm`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
@@ -89,9 +90,6 @@ pub struct Hl7v2Waiting {
     /// How many messages are kept at most; one past it is answered `AR`, so its
     /// sender sends it again. One sender takes at most a quarter of them.
     pub messages: u32,
-    /// How much room the kept messages take at most, and one sender a quarter of
-    /// it, as `messages` says.
-    pub size: ByteSize,
 }
 
 impl Default for Hl7v2Waiting {
@@ -99,7 +97,6 @@ impl Default for Hl7v2Waiting {
         Self {
             retention: Duration::from_secs(7 * 24 * 60 * 60),
             messages: 1_000,
-            size: ByteSize::from_mib(256),
         }
     }
 }

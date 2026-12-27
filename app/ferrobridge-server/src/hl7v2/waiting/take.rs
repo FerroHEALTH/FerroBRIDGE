@@ -40,7 +40,7 @@ const NO_ROUTE: &str = "the patient is registered, and no enabled route takes th
 /// What became of a message that was taken up.
 enum Taken {
     /// It is in the record, and a delivery would have been told this of what is
-    /// left out of it.
+    /// left out of it and has no entry of its own.
     Stored(Vec<String>),
     /// It is looked at again later, for this reason when there is a new one.
     Later(Option<(&'static str, &'static str)>),
@@ -70,9 +70,7 @@ impl Face {
             Ok(Taken::Stored(told)) => {
                 let left = (!told.is_empty())
                     .then(|| format!("stored, and not all as it was sent: {}", told.join("; ")));
-                if !waiting.stored(&claimed.key, left.as_deref()).await? {
-                    waiting.stored_all_the_same(&claimed).await?;
-                }
+                waiting.stored(&claimed, left.as_deref()).await?;
                 tracing::info!("a kept HL7 v2 message is stored");
             }
             Ok(Taken::Later(reason)) => waiting.later(&claimed, reason).await?,
@@ -125,8 +123,8 @@ impl Face {
         let Some(answered) = settled else {
             return Ok(Taken::Later(None));
         };
-        if answered.waits {
-            return Ok(Taken::Later(None));
+        if answered.waits.is_some() {
+            return Ok(Taken::Later(answered.waits));
         }
         if let Some(queue) = self.failures.as_deref() {
             let header = Header::from_bytes(&message);
@@ -157,30 +155,6 @@ impl Face {
         })
     }
 
-    /// Returns how many kept messages wait under a key this replica does not list,
-    /// and logs it when that is another number than `before`. They stay as they
-    /// are for a replica that has the key.
-    async fn told_locked(&self, before: i64) -> i64 {
-        let Some(waiting) = self.waiting.as_ref() else {
-            return 0;
-        };
-        match waiting.locked().await {
-            Ok(messages) => {
-                if messages > 0 && messages != before {
-                    tracing::warn!(
-                        messages,
-                        "kept HL7 v2 messages are sealed under a key this replica does not list in [state.seal]: they stay for a replica that lists it"
-                    );
-                }
-                messages
-            }
-            Err(error) => {
-                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the keys of the waiting HL7 v2 messages could not be read");
-                before
-            }
-        }
-    }
-
     /// Takes up the waiting messages on a task of its own until `stop` reads
     /// `true`.
     #[must_use]
@@ -191,11 +165,10 @@ impl Face {
         let face = Arc::clone(self);
         let mut stop = stop.clone();
         tokio::spawn(crate::connections::calls::LANE.scope("hl7v2", async move {
-            let mut locked = 0;
             while !*stop.borrow() {
                 match Box::pin(face.take_waiting()).await {
                     Ok(true) => continue,
-                    Ok(false) => locked = face.told_locked(locked).await,
+                    Ok(false) => {}
                     Err(error) => {
                         tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the waiting HL7 v2 messages could not be read");
                     }

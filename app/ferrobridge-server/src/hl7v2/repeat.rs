@@ -10,7 +10,6 @@ use ferrobridge_hl7v2::parse::{Field, Message};
 
 use crate::identity::IdError;
 use crate::identity::message::{MessageKey, MessageSender};
-use crate::identity::placed::Digest;
 use crate::identity::store::Store;
 use crate::sources::document::Route;
 
@@ -47,11 +46,6 @@ pub(super) fn key_of(
         control,
         &store.digest(CONTENT, &content(message)),
     )
-}
-
-/// Returns the digest of what `message` says, as its key ends with it.
-pub(super) fn digest_of(message: &Message, store: &dyn Store) -> String {
-    Digest::of(&store.digest(CONTENT, &content(message))).to_string()
 }
 
 /// Returns the device the first result that names one came from, its OBX-18 as

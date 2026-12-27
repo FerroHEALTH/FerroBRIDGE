@@ -49,7 +49,7 @@ pub enum Settled {
     /// stands in the record.
     Known(Box<known::Refusal>),
     /// The results of the message are refused, for what stands in the record.
-    Results(correction::stored::Refusal),
+    Results(correction::refusal::Refusal),
     /// The ingest refused the message's Bundle.
     Refused(Refused),
     /// The inbound intake stored the patient of the message, and no mapping
@@ -105,9 +105,6 @@ pub enum Settled {
     /// terminology server's registry does not settle, so the patient carries
     /// an identifier with no system.
     Unregistered(Vec<Unsettled>),
-    /// A result withdraws one stored before (OBX-11 `D` or `W`), by its place
-    /// among the OBX segments.
-    Withdrawn(usize),
     /// A document message has this event (MSH-9.2), which brings no new
     /// document with its content.
     DocumentEvent(String),
@@ -290,7 +287,6 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
             Code::Error,
             unsettled.iter().map(Unsettled::error).collect(),
         ),
-        Settled::Withdrawn(sequence) => withdrawn(*sequence),
         Settled::DocumentEvent(event) => other_event(event),
         Settled::Grouped(at) => (Code::Error, vec![grouped(at)]),
         Settled::Status(fault) => fault.answer(),
@@ -420,7 +416,6 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         Settled::RegistrationParked(_) => Some(("registration-parked", PARKED)),
         Settled::Waits(waits) => waits.reason(),
         Settled::NoDeath => Some(("death-not-registered", NO_DEATH)),
-        Settled::Withdrawn(_) => Some(("result-withdrawn", WITHDRAWN)),
         Settled::DocumentEvent(_) => Some((
             "document-event-not-taken",
             "the message changes, replaces, cancels or announces a document, and this receiver stores a new document alone (MDM^T02): bring the record up to date by hand",
@@ -463,8 +458,9 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         }
         Cause::TwoRecords => Some(("patient-with-two-records", TWO_RECORDS)),
         Cause::ResultUnclear => Some(("correction-unclear", correction::answer::RESULT_UNCLEAR)),
+        Cause::WrittenSince => Some(correction::fault::Fault::Shared.reason()),
         Cause::BeingWritten => Some(("draft-open", DRAFT_OPEN)),
-        Cause::NothingMapped | Cause::SeveralValues => None,
+        Cause::NothingMapped | Cause::SeveralValues | Cause::WithoutEhr => None,
     }
 }
 
@@ -541,9 +537,6 @@ const TWO_RECORDS: &str = "the patient was merged and has two records, and the m
 /// writing.
 const DRAFT_OPEN: &str = "somebody has a draft of this composition open in the record, and the message would store it as finished: finish the draft, or store the last finished version again as complete, then send the message again. Deleting the draft takes the whole composition away";
 
-/// What a person has to do about a withdrawn result.
-const WITHDRAWN: &str = "the sender withdraws a result it sent before as deleted or wrong, and the record still holds it: correct the record by hand";
-
 /// What a person has to know of a report whose groups would be lost.
 const GROUPED: &str = "the report has one test in two groups, such as an antibiotic for two organisms, and the record cannot say yet which result belongs to which, so nothing of the message is stored: read this report at the sender";
 
@@ -556,17 +549,6 @@ fn grouped(at: &Location) -> Error {
         code: ErrorCode::Application,
         text: String::from(GROUPED),
     }
-}
-
-/// Returns the answer to a message whose OBX at `sequence` withdraws a result.
-fn withdrawn(sequence: usize) -> (Code, Vec<Error>) {
-    let error = Error {
-        severity: Severity::Error,
-        locations: vec![Location::segment("OBX", sequence).with_field(11)],
-        code: ErrorCode::Application,
-        text: String::from(WITHDRAWN),
-    };
-    (Code::Error, vec![error])
 }
 
 /// Returns the answer to a document message of `event`, which the face does not

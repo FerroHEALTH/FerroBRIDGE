@@ -8,7 +8,7 @@
 -- its failure, which is what a person sees. The message and the number of the
 -- patient are sealed under a [state.seal] key. Everything a message is found by
 -- is a keyed digest, so a later message is held against it unopened. A row is
--- deleted once its message is stored, taken out, dismissed or out of time
+-- deleted once its message is stored, dismissed, erased or out of time
 -- (GDPR Art 5(1)(c) and (e)); the failure stays.
 --
 -- No specification governs what a receiver keeps: our own design.
@@ -19,12 +19,10 @@ CREATE TABLE hl7v2_waiting (
     sender text NOT NULL,
     -- The digest of the number the index is asked for, as patient_number has it.
     patient bytea NOT NULL CONSTRAINT hl7v2_waiting_patient_check CHECK (octet_length(patient) = 32),
-    -- The digests of the patient numbers as the message writes them, of its order,
-    -- document and vaccination numbers, and of each result, document or
-    -- vaccination under such a number; whether each of these has a number.
-    persons bytea[] NOT NULL,
-    numbers bytea[] NOT NULL,
-    things bytea[] NOT NULL,
+    -- The digests of the patient numbers as the message writes them, and of its
+    -- order, document and vaccination numbers; whether everything it brings has one.
+    persons text[] NOT NULL,
+    numbers text[] NOT NULL,
     is_numbered boolean NOT NULL,
     -- The sealed number with its system, the sealed message, and their key.
     number bytea NOT NULL,

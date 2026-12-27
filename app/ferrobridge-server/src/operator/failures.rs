@@ -502,7 +502,7 @@ async fn settled(
             Some(target) if decided.decision == Decision::Retry && !target.can_retry() => {
                 OutcomeKind::NotReadable
             }
-            Some(target) => lane_settled(queue, target, decided).await?,
+            Some(target) => lane_settled(queue, target, (decided, ids.len() == 1)).await?,
         };
         outcomes.push(Outcome { id: *id, outcome });
     }
@@ -511,14 +511,15 @@ async fn settled(
 
 /// Settles the open failure `target` as `decided` says through its own
 /// lane's row; a retry of a lane that keeps no copy of the record changes
-/// nothing, since only its sender can send it again.
+/// nothing, since only its sender can send it again. What a person has to look
+/// at one by one is retried only when it is asked for `alone`.
 ///
 /// # Errors
 /// Returns the refusal of a store that could not be written.
 async fn lane_settled(
     queue: &Queue,
     target: &Target,
-    decided: &Decided,
+    (decided, alone): (&Decided, bool),
 ) -> Result<OutcomeKind, Refused> {
     let done = match (target.lane, &target.dead_letter, &target.inbound) {
         (failures::Lane::OmopEtl, _, _) => true,
@@ -542,9 +543,10 @@ async fn lane_settled(
         }
         (failures::Lane::Hl7v2, _, _) if decided.decision == Decision::Retry => {
             let mut tx = queue.begin().await.map_err(|error| unavailable(&error))?;
-            let kept = waiting::ask_again(&mut tx, &target.record_key).await;
-            if !kept.map_err(|error| unavailable(&error))? {
-                return Ok(OutcomeKind::SenderResends);
+            let asked = waiting::ask_again(&mut tx, &target.record_key, alone).await;
+            let asked = asked.map_err(|error| unavailable(&error))?;
+            if asked != OutcomeKind::Done {
+                return Ok(asked);
             }
             crate::failures::decided(&mut tx, (target.lane, &target.record_key), decided)
                 .await

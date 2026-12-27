@@ -54,16 +54,31 @@ fn message(application: &str, head: &str, segments: &[&str]) -> Vec<u8> {
     text.into_bytes()
 }
 
+/// Sends `first`, which is kept, and `later`, which is about it, and asserts that a
+/// person decides about both: nothing of either is stored once the patient is
+/// registered.
+async fn is_for_a_person(
+    keeping: &Keeping,
+    first: &[u8],
+    later: &[u8],
+) -> Result<(), Box<dyn Error>> {
+    let registered = keeping.running.unknown_patient().await;
+    keeping.sent(first, "AE", "not in the record").await?;
+    keeping.sent(later, "AE", "neither is this").await?;
+    assert_eq!(1, keeping.kept().await?);
+    registered.store(true, Ordering::SeqCst);
+    assert!(!keeping.look().await?, "it is not stored by itself");
+    keeping.sent(later, "AE", "neither is this").await?;
+    assert_eq!(0, keeping.running.contributions().await);
+    Ok(())
+}
+
 #[tokio::test]
-async fn a_cancelled_document_is_never_stored_afterwards() -> Result<(), Box<dyn Error>> {
-    for (event, code, told, left) in [
-        ("T11^MDM_T01", "AA", "took it out", 0),
-        ("T10^MDM_T02", "AE", "a person decides", 1),
-    ] {
+async fn a_changed_document_is_for_a_person() -> Result<(), Box<dyn Error>> {
+    for event in ["T11^MDM_T01", "T10^MDM_T02"] {
         let Some(keeping) = shipped(("document", "DocumentReference"), "DOC").await? else {
             return Ok(());
         };
-        let registered = keeping.running.unknown_patient().await;
         let document = |status: &str| {
             format!(
                 "TXA|1|11488-4^Consult note^LN|TX|20260925095000+0200|DR-1^Doctor^Dana||||DR-1^Doctor^Dana|||DOC-0087|||||{status}"
@@ -75,33 +90,24 @@ async fn a_cancelled_document_is_never_stored_afterwards() -> Result<(), Box<dyn
             "20260925100000+0200||MDM^T02^MDM_T02|DOC-1",
             &["EVN||20260925100000+0200", "PV1|1|O", &document("AU"), text],
         );
-        keeping.sent(&first, "AE", "not in the record").await?;
-        let head = format!("20260925110000+0200||MDM^{event}|DOC-2");
-        let second = message(
+        let later = message(
             "DOC",
-            &head,
+            &format!("20260925110000+0200||MDM^{event}|DOC-2"),
             &["EVN||20260925110000+0200", "PV1|1|O", &document("CA"), text],
         );
-        keeping.sent(&second, code, told).await?;
-        assert_eq!(left, keeping.kept().await?, "{event}");
-        registered.store(true, Ordering::SeqCst);
-        assert!(!keeping.look().await?);
-        assert_eq!(0, keeping.running.contributions().await, "{event}");
+        is_for_a_person(&keeping, &first, &later).await?;
+        assert_eq!(State::Parked, keeping.entry("DOC-1").await?.state);
         keeping.running.stop().await?;
     }
     Ok(())
 }
 
 #[tokio::test]
-async fn a_deleted_vaccination_is_never_stored_afterwards() -> Result<(), Box<dyn Error>> {
-    for (action, code, told, left) in [
-        ("D", "AA", "took it out", 0),
-        ("U", "AE", "a person decides", 1),
-    ] {
+async fn a_changed_vaccination_is_for_a_person() -> Result<(), Box<dyn Error>> {
+    for action in ["D", "U"] {
         let Some(keeping) = shipped(("vaccination", "Immunization"), "VAX").await? else {
             return Ok(());
         };
-        let registered = keeping.running.unknown_patient().await;
         let given = |action: &str| {
             format!(
                 "RXA|0|1|20261204093000+0100||140^Influenza^CVX|0.5|mL^mL^UCUM|||||||||||||CP|{action}"
@@ -112,39 +118,40 @@ async fn a_deleted_vaccination_is_never_stored_afterwards() -> Result<(), Box<dy
             "20261204100000+0100||VXU^V04^VXU_V04|VAX-1",
             &["ORC|RE||V-1", &given("A")],
         );
-        keeping.sent(&first, "AE", "not in the record").await?;
-        let second = message(
+        let later = message(
             "VAX",
             "20261204110000+0100||VXU^V04^VXU_V04|VAX-2",
             &["ORC|RE||V-1", &given(action)],
         );
-        keeping.sent(&second, code, told).await?;
-        assert_eq!(left, keeping.kept().await?, "{action}");
-        registered.store(true, Ordering::SeqCst);
-        assert!(!keeping.look().await?);
-        assert_eq!(0, keeping.running.contributions().await, "{action}");
+        is_for_a_person(&keeping, &first, &later).await?;
+        assert_eq!(State::Parked, keeping.entry("VAX-1").await?.state);
         keeping.running.stop().await?;
     }
     Ok(())
 }
 
 #[tokio::test]
-async fn a_withdrawn_result_is_never_stored_afterwards() -> Result<(), Box<dyn Error>> {
-    for status in ["W", "D"] {
+async fn a_result_that_is_withdrawn_or_corrected_is_never_stored_as_valid()
+-> Result<(), Box<dyn Error>> {
+    for status in ["W", "D", "C"] {
         let Some(keeping) = Keeping::start(WEEK, |_, _| ()).await? else {
             return Ok(());
         };
-        let registered = keeping.running.unknown_patient().await;
         let first = oru_r01(CONTROL_ID);
-        keeping.sent(&first, "AE", "not in the record").await?;
-        let withdrawn = again(&first, "MSG-WITHDRAWN", status);
-        keeping.sent(&withdrawn, "AA", "took it out").await?;
-        assert_eq!(0, keeping.kept().await?);
-        assert_eq!(State::Dismissed, keeping.entry(CONTROL_ID).await?.state);
-        keeping.sent(&first, "AE", "").await?;
+        is_for_a_person(&keeping, &first, &again(&first, "MSG-LATER", status)).await?;
+        let entry = keeping.entry(CONTROL_ID).await?;
+        assert_eq!(
+            (State::Parked, "changed-while-kept"),
+            (entry.state, entry.reason_code.as_str())
+        );
+        let later = keeping.entry("MSG-LATER").await?;
+        assert_eq!("about-a-kept-message", later.reason_code);
+        keeping.sent(&first, "AE", "a person decides").await?;
+        let renumbered = again(&first, "MSG-AGAIN", "F");
+        keeping.sent(&renumbered, "AE", "neither is this").await?;
+        keeping.settle("dismiss", CONTROL_ID).await?;
+        keeping.sent(&first, "AE", "as a new message").await?;
         assert_eq!(0, keeping.kept().await?, "it is not kept again");
-        registered.store(true, Ordering::SeqCst);
-        assert!(!keeping.look().await?);
         assert_eq!(0, keeping.running.contributions().await, "{status}");
         keeping.running.stop().await?;
     }
@@ -152,25 +159,26 @@ async fn a_withdrawn_result_is_never_stored_afterwards() -> Result<(), Box<dyn E
 }
 
 #[tokio::test]
-async fn a_result_that_is_withdrawn_in_part_is_for_a_person() -> Result<(), Box<dyn Error>> {
+async fn a_person_who_retries_the_first_lets_the_correction_follow() -> Result<(), Box<dyn Error>> {
     let Some(keeping) = Keeping::start(WEEK, |_, _| ()).await? else {
         return Ok(());
     };
-    let registered = keeping.running.unknown_patient().await;
-    let mut both = oru_r01(CONTROL_ID);
-    both.extend_from_slice(b"OBX|2|NM|2951-2^Sodium^LN||140|mmol/L|||||F\r");
-    keeping.sent(&both, "AE", "not in the record").await?;
-    let withdrawn = again(&oru_r01(CONTROL_ID), "MSG-WITHDRAWN", "W");
-    keeping.sent(&withdrawn, "AE", "a person decides").await?;
-    registered.store(true, Ordering::SeqCst);
-    assert!(!keeping.look().await?, "it is not stored by itself");
-    assert_eq!(1, keeping.kept().await?);
-    assert_eq!(State::Parked, keeping.entry(CONTROL_ID).await?.state);
+    let first = oru_r01(CONTROL_ID);
+    let correction = String::from_utf8(again(&first, "MSG-CORRECTED", "C"))?
+        .replace("||5.4|", "||6.1|")
+        .into_bytes();
+    is_for_a_person(&keeping, &first, &correction).await?;
+    keeping.settle("retry", CONTROL_ID).await?;
+    assert!(keeping.look().await?);
+    let committed = keeping.committed().await;
+    assert_eq!(1, committed.len());
+    assert!(committed.iter().all(|body| body.contains("5.4")));
+    assert_eq!(0, keeping.kept().await?, "nothing holds the correction up");
     keeping.running.stop().await
 }
 
 #[tokio::test]
-async fn a_withdrawal_without_an_order_number_leaves_the_kept_one_to_a_person()
+async fn a_withdrawal_without_an_order_number_is_about_every_kept_result_of_the_patient()
 -> Result<(), Box<dyn Error>> {
     let Some(keeping) = Keeping::start(WEEK, |_, _| ()).await? else {
         return Ok(());
@@ -178,40 +186,19 @@ async fn a_withdrawal_without_an_order_number_leaves_the_kept_one_to_a_person()
     let _registered = keeping.running.unknown_patient().await;
     let first = oru_r01(CONTROL_ID);
     keeping.sent(&first, "AE", "not in the record").await?;
-    let unnumbered = String::from_utf8(again(&first, "MSG-WITHDRAWN", "W"))?.replace("FIL-1", "");
-    keeping
-        .sent(unnumbered.as_bytes(), "AE", "a person decides")
-        .await?;
-    assert_eq!(State::Parked, keeping.entry(CONTROL_ID).await?.state);
     let training = String::from_utf8(again(&first, "MSG-T", "W"))?.replace("|P|2.5.1", "|T|2.5.1");
     keeping.sent(training.as_bytes(), "AR", "").await?;
-    assert_eq!(1, keeping.kept().await?, "a training message says nothing");
+    let other = String::from_utf8(again(&first, "MSG-OTHER", "W"))?.replace("FIL-1", "FIL-2");
+    keeping.sent(other.as_bytes(), "AE", "").await?;
+    assert_eq!(
+        State::WaitingToRetry,
+        keeping.entry(CONTROL_ID).await?.state,
+        "a training message and one about another order say nothing of it"
+    );
+    let unnumbered = String::from_utf8(again(&first, "MSG-WITHDRAWN", "W"))?.replace("FIL-1", "");
+    keeping
+        .sent(unnumbered.as_bytes(), "AE", "neither is this")
+        .await?;
+    assert_eq!(State::Parked, keeping.entry(CONTROL_ID).await?.state);
     keeping.running.stop().await
-}
-
-#[tokio::test]
-async fn a_correction_takes_the_place_of_the_kept_result() -> Result<(), Box<dyn Error>> {
-    for is_known in [false, true] {
-        let Some(keeping) = Keeping::start(WEEK, |_, _| ()).await? else {
-            return Ok(());
-        };
-        let registered = keeping.running.unknown_patient().await;
-        let first = oru_r01(CONTROL_ID);
-        keeping.sent(&first, "AE", "not in the record").await?;
-        registered.store(is_known, Ordering::SeqCst);
-        let correction = String::from_utf8(again(&first, "MSG-CORRECTED", "C"))?
-            .replace("||5.4|", "||6.1|")
-            .into_bytes();
-        let code = if is_known { "AA" } else { "AE" };
-        keeping.sent(&correction, code, "takes its place").await?;
-        assert_eq!(State::Dismissed, keeping.entry(CONTROL_ID).await?.state);
-        registered.store(true, Ordering::SeqCst);
-        assert_eq!(!is_known, keeping.look().await?);
-        let committed = keeping.committed().await;
-        assert_eq!(1, committed.len());
-        assert!(committed.iter().all(|body| body.contains("6.1")));
-        assert_eq!(0, keeping.kept().await?);
-        keeping.running.stop().await?;
-    }
-    Ok(())
 }

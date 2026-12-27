@@ -6,12 +6,13 @@
 //! `FERROBRIDGE_E2E=1` admits the harness. No specification governs what a
 //! receiver keeps: our own design.
 
+mod again;
 mod changes;
 mod site;
 
 use std::error::Error;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use ferrobridge_operator_api::failures::{FailureSummary, State};
@@ -35,7 +36,6 @@ const NUMBER: &str = "synthetic-subject-0001";
 const WEEK: Bounds = Bounds {
     retention: Duration::from_hours(168),
     messages: 1_000,
-    bytes: 256 * 1024 * 1024,
 };
 
 /// A face that keeps messages, over a state store of its own.
@@ -81,6 +81,8 @@ impl Keeping {
         let mut lane = face_settings(true);
         lane.failures = Some(Arc::clone(&queue));
         lane.waiting = Some(waiting(&store, bounds)?);
+        // The index of the case is asked for its patients (ITI-78) while this keeps any.
+        lane.listeners.waiting = WEEK;
         change(&mut lane, &store);
         let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
         let routes = lane.routes()?;
@@ -92,7 +94,7 @@ impl Keeping {
             lane.waiting,
         );
         let running = Box::pin(Running::start_set(wiring, lookup, None, set)).await?;
-        patient_is(&running, SAM).await;
+        patient_is(&running, Some(SAM)).await;
         Ok(Some(Self {
             running,
             queue,
@@ -142,7 +144,8 @@ impl Keeping {
         let mut found = page
             .failures
             .into_iter()
-            .filter(|one| one.record == control);
+            // What of a stored message is not in the record has entries of its own.
+            .filter(|one| one.record == control && !one.reason_code.ends_with("-not-in-record"));
         let entry = found.next().ok_or("the message is in the queue")?;
         assert!(found.next().is_none(), "one entry per message");
         Ok(entry)
@@ -201,14 +204,8 @@ async fn a_result_before_its_patient_is_kept_and_stored_once_the_index_knows_the
     assert!(keeping.look().await?);
     assert_eq!(1, keeping.running.contributions().await);
     assert_eq!(0, keeping.kept().await?, "nothing of it is kept any more");
-    let entry = keeping.entry(CONTROL_ID).await?;
-    // A sender would have been warned of the range, which the mapping of the case does not store.
-    assert_eq!(State::NeedsDecision, entry.state);
-    assert!(
-        entry.reason.contains("not all as it was sent"),
-        "{}",
-        entry.reason
-    );
+    // The range, which the mapping of the case does not store, has an entry of its own.
+    assert_eq!(State::Resolved, keeping.entry(CONTROL_ID).await?.state);
     assert!(!keeping.look().await?);
     keeping.sent(&message, "AA", "").await?;
     assert_eq!(1, keeping.running.contributions().await, "stored once");
@@ -347,7 +344,7 @@ async fn one_of_two_replicas_takes_a_message_up() -> Result<(), Box<dyn Error>> 
         "one replica took it, the other found none"
     );
     assert_eq!(1, keeping.running.contributions().await);
-    assert_eq!(State::NeedsDecision, keeping.entry(CONTROL_ID).await?.state);
+    assert_eq!(State::Resolved, keeping.entry(CONTROL_ID).await?.state);
     keeping.running.stop().await
 }
 
@@ -355,32 +352,39 @@ async fn one_of_two_replicas_takes_a_message_up() -> Result<(), Box<dyn Error>> 
 /// given name, the birth date and the sex.
 const SAM: [&str; 4] = ["SYNTHETIC", "Sam", "1980-01-01", "male"];
 
-/// Has the index hold `patient` by every number (ITI-78).
+/// Has the index hold `patient` by every number (ITI-78), or from now on nobody.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn patient_is(running: &Running, [family, given, birth, sex]: [&str; 4]) {
-    let patient = serde_json::json!({
-        "resourceType": "Patient", "id": "p1", "active": true,
-        "identifier": [{"system": PATIENTS, "value": NUMBER}],
-        "name": [{"family": family, "given": [given]}],
-        "birthDate": birth, "gender": sex,
-    });
+async fn patient_is(running: &Running, patient: Option<[&str; 4]>) {
+    let entries: Vec<_> = patient
+        .iter()
+        .map(|[family, given, birth, sex]| {
+            serde_json::json!({
+                "fullUrl": "https://pix.example.org/fhir/Patient/p1",
+                "search": {"mode": "match"},
+                "resource": {
+                    "resourceType": "Patient", "id": "p1", "active": true,
+                    "identifier": [{"system": PATIENTS, "value": NUMBER}],
+                    "name": [{"family": family, "given": [given]}],
+                    "birthDate": birth, "gender": sex,
+                },
+            })
+        })
+        .collect();
     let link = "https://pix.example.org/fhir/Patient/_search";
     let found = serde_json::json!({
-        "resourceType": "Bundle", "type": "searchset", "total": 1,
+        "resourceType": "Bundle", "type": "searchset", "total": entries.len(),
         "link": [{"relation": "self", "url": link}],
-        "entry": [{
-            "fullUrl": "https://pix.example.org/fhir/Patient/p1",
-            "resource": patient, "search": {"mode": "match"},
-        }],
+        "entry": entries,
     });
     Mock::given(matchers::method("POST"))
         .and(matchers::path("/pix/Patient/_search"))
         .respond_with(
             ResponseTemplate::new(200).set_body_raw(found.to_string(), "application/fhir+json"),
         )
+        .with_priority(if patient.is_some() { 5 } else { 1 })
         .mount(&running.cdr)
         .await;
 }
@@ -389,8 +393,18 @@ impl Keeping {
     /// Settles the entry of `control` as an operator does, by `retry` or
     /// `dismiss`.
     async fn settle(&self, how: &str, control: &str) -> Result<(), Box<dyn Error>> {
-        let id = self.entry(control).await?.id;
-        let body = format!(r#"{{"ids":[{id}],"reason":"compared at the laboratory"}}"#);
+        let answered = self.settle_all(how, &[control]).await?;
+        assert!(answered.contains(r#""outcome":"done""#), "{answered}");
+        Ok(())
+    }
+
+    /// Settles the entries of `controls` in one selection, and returns the answer.
+    async fn settle_all(&self, how: &str, controls: &[&str]) -> Result<String, Box<dyn Error>> {
+        let mut ids = Vec::new();
+        for control in controls {
+            ids.push(self.entry(control).await?.id);
+        }
+        let body = format!(r#"{{"ids":{ids:?},"reason":"compared at the laboratory"}}"#);
         let request = http::Request::post(format!("/operator/failures/{how}"))
             .header(http::header::CONTENT_TYPE, "application/json")
             .body(axum::body::Body::from(body))?;
@@ -398,9 +412,22 @@ impl Keeping {
         let response = surface.send(request).await?;
         assert_eq!(http::StatusCode::OK, response.status(), "{how}");
         let answered = crate::operator::bytes(response).await?;
-        let answered = String::from_utf8_lossy(&answered).into_owned();
-        assert!(answered.contains(r#""outcome":"done""#), "{answered}");
-        Ok(())
+        Ok(String::from_utf8_lossy(&answered).into_owned())
+    }
+
+    /// Has the CDR answer the lookup of an EHR with `answer` while the returned
+    /// switch is on.
+    async fn ehr_answers(&self, answer: ResponseTemplate) -> Arc<AtomicBool> {
+        let is_on = Arc::new(AtomicBool::new(true));
+        let asked = Arc::clone(&is_on);
+        Mock::given(matchers::method("GET"))
+            .and(matchers::path("/ehr"))
+            .and(move |_: &Request| asked.load(Ordering::SeqCst))
+            .respond_with(answer)
+            .with_priority(1)
+            .mount(&self.running.cdr)
+            .await;
+        is_on
     }
 
     /// What the history of the entry of `control` says, in order.
@@ -457,7 +484,10 @@ async fn another_person_by_the_number_is_for_a_person_who_retries_or_dismisses()
         assert!(keeping.look().await?);
         assert_eq!(0, keeping.running.contributions().await);
         let entry = keeping.entry(CONTROL_ID).await?;
-        assert_eq!(State::Parked, entry.state);
+        assert_eq!(
+            (State::Parked, "patient-differs"),
+            (entry.state, entry.reason_code.as_str())
+        );
         assert!(entry.reason.contains("PID-7"), "{}", entry.reason);
         assert!(!entry.reason.contains("PID-5") && !entry.reason.contains("PID-8"));
         assert!(!entry.reason.contains("1981") && !entry.reason.contains("Sam"));
@@ -471,7 +501,7 @@ async fn another_person_by_the_number_is_for_a_person_who_retries_or_dismisses()
         assert_eq!(usize::from(is_stored), keeping.committed().await.len());
         assert_eq!(0, keeping.kept().await?);
         let state = keeping.entry(CONTROL_ID).await?.state;
-        assert_eq!(is_stored, state == State::NeedsDecision);
+        assert_eq!(is_stored, state == State::Resolved);
         keeping.running.stop().await?;
     }
     Ok(())
@@ -480,9 +510,9 @@ async fn another_person_by_the_number_is_for_a_person_who_retries_or_dismisses()
 #[tokio::test]
 async fn a_message_that_leaves_out_who_it_is_for_is_for_a_person() -> Result<(), Box<dyn Error>> {
     for (field, stated, place) in [
-        ("Synthetic^Sam^^^^^L", "", "PID-5"),
-        ("19800101", "", "PID-7"),
-        ("|M\r", "|\r", "PID-8"),
+        ("Synthetic^Sam^^^^^L", "", Some("PID-5")),
+        ("19800101", "", Some("PID-7")),
+        ("|M\r", "|\r", None),
     ] {
         let Some(keeping) = Keeping::start(WEEK, |_, _| ()).await? else {
             return Ok(());
@@ -495,9 +525,14 @@ async fn a_message_that_leaves_out_who_it_is_for_is_for_a_person() -> Result<(),
         registered.store(true, Ordering::SeqCst);
         assert!(keeping.look().await?);
         let entry = keeping.entry(CONTROL_ID).await?;
-        assert_eq!(State::Parked, entry.state);
-        assert!(entry.reason.contains(place), "{}", entry.reason);
-        assert_eq!(0, keeping.running.contributions().await);
+        if let Some(place) = place {
+            assert_eq!(State::Parked, entry.state);
+            assert!(entry.reason.contains(place), "{}", entry.reason);
+        } else {
+            assert_eq!(State::Resolved, entry.state, "a sex may be left out");
+        }
+        let stored = keeping.running.contributions().await;
+        assert_eq!(usize::from(place.is_none()), stored);
         keeping.running.stop().await?;
     }
     Ok(())
@@ -525,28 +560,38 @@ async fn a_message_refused_when_it_is_taken_up_stays_with_its_reason() -> Result
 }
 
 #[tokio::test]
-async fn a_cdr_that_is_away_leaves_the_message_waiting() -> Result<(), Box<dyn Error>> {
-    let Some(keeping) = Keeping::start(WEEK, |_, _| ()).await? else {
-        return Ok(());
-    };
-    let registered = keeping.running.unknown_patient().await;
-    keeping
-        .sent(&oru_r01(CONTROL_ID), "AE", "not in the record")
-        .await?;
-    registered.store(true, Ordering::SeqCst);
-    let away = Mock::given(matchers::method("GET"))
-        .and(matchers::path("/ehr"))
-        .respond_with(ResponseTemplate::new(503))
-        .with_priority(1)
-        .mount_as_scoped(&keeping.running.cdr)
-        .await;
-    assert!(keeping.look().await?);
-    let entry = keeping.entry(CONTROL_ID).await?;
-    assert_eq!(State::WaitingToRetry, entry.state);
-    drop(away);
-    assert!(keeping.look().await?);
-    assert_eq!(State::NeedsDecision, keeping.entry(CONTROL_ID).await?.state);
-    keeping.running.stop().await
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_cdr_that_is_away_or_has_no_ehr_yet_leaves_the_message_waiting()
+-> Result<(), Box<dyn Error>> {
+    for (status, code) in [(503, "patient-unknown"), (404, "patient-without-ehr")] {
+        let existing = |lane: &mut Lane, _: &Store| {
+            lane.source()["ehr_policy"] = serde_json::json!("existing");
+        };
+        let Some(keeping) = Keeping::start(WEEK, existing).await? else {
+            return Ok(());
+        };
+        let registered = keeping.running.unknown_patient().await;
+        keeping
+            .sent(&oru_r01(CONTROL_ID), "AE", "not in the record")
+            .await?;
+        registered.store(true, Ordering::SeqCst);
+        let answers = keeping.ehr_answers(ResponseTemplate::new(status)).await;
+        assert!(keeping.look().await?);
+        let entry = keeping.entry(CONTROL_ID).await?;
+        assert_eq!(State::WaitingToRetry, entry.state, "{status}");
+        if status == 404 {
+            assert_eq!(code, entry.reason_code);
+        }
+        answers.store(false, Ordering::SeqCst);
+        assert!(keeping.look().await?);
+        assert_eq!(State::Resolved, keeping.entry(CONTROL_ID).await?.state);
+        assert_eq!(1, keeping.running.contributions().await);
+        keeping.running.stop().await?;
+    }
+    Ok(())
 }
 
 #[tokio::test]

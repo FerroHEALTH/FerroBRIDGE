@@ -15,12 +15,13 @@ use ferrobridge_server::identity::state::StateStore;
 use ferrobridge_server::identity::store::{NumbersOf, Store as _};
 use ferrobridge_server::notify::Notifier;
 use ferrobridge_server::settings::Registers;
+use ferrobridge_server::store::Store;
 use ferrobridge_server::store::seal::{KeyId, SealKeys, SealingKey};
 use ihe_iti::pixm::identifier::SourceIdentifier;
 use wiremock::{Mock, ResponseTemplate, matchers};
 
 use super::{Keeping, NUMBER, WEEK, result};
-use crate::hl7v2::{CONTROL_ID, PATIENTS, oru_r01};
+use crate::hl7v2::{CONTROL_ID, Lane, PATIENTS, oru_r01};
 use crate::operator::registers::Surface;
 
 #[tokio::test]
@@ -112,28 +113,46 @@ async fn the_store_deletes_in_time_without_a_face() -> Result<(), Box<dyn Error>
 }
 
 #[tokio::test]
-async fn one_sender_takes_a_quarter_of_what_is_kept_and_no_message_passes_the_room()
--> Result<(), Box<dyn Error>> {
+async fn one_sender_takes_a_quarter_of_what_is_kept() -> Result<(), Box<dyn Error>> {
     let few = Bounds {
         messages: 4,
         ..WEEK
     };
-    let small = Bounds { bytes: 64, ..WEEK };
-    for (bounds, first) in [(few, "AE"), (small, "AR")] {
-        let Some(keeping) = Keeping::start(bounds, |_, _| ()).await? else {
-            return Ok(());
-        };
-        let _registered = keeping.running.unknown_patient().await;
-        keeping
-            .sent(&result("MSG-1", "01", "4.1"), first, "")
-            .await?;
-        keeping
-            .sent(&result("MSG-2", "02", "7.2"), "AR", "or of this sender")
-            .await?;
-        assert_eq!(i64::from(first == "AE"), keeping.kept().await?);
-        keeping.running.stop().await?;
-    }
-    Ok(())
+    let Some(keeping) = Keeping::start(few, |_, _| ()).await? else {
+        return Ok(());
+    };
+    let _registered = keeping.running.unknown_patient().await;
+    keeping
+        .sent(&result("MSG-1", "01", "4.1"), "AE", "")
+        .await?;
+    let more = result("MSG-2", "02", "7.2");
+    keeping.sent(&more, "AR", "or of this sender").await?;
+    assert_eq!(1, keeping.kept().await?);
+    keeping.running.stop().await
+}
+
+#[tokio::test]
+async fn an_index_that_states_nobody_has_nothing_kept() -> Result<(), Box<dyn Error>> {
+    let without = |lane: &mut Lane, _: &Store| {
+        lane.listeners.waiting.retention = Duration::ZERO;
+    };
+    let Some(keeping) = Keeping::start(WEEK, without).await? else {
+        return Ok(());
+    };
+    let registered = keeping.running.unknown_patient().await;
+    let message = oru_r01(CONTROL_ID);
+    let ack = keeping.running.send(&message).await?;
+    assert!(ack.contains("MSA|AE|") && !ack.contains("keep"), "{ack}");
+    assert_eq!(0, keeping.kept().await?);
+    let entry = keeping.entry(CONTROL_ID).await?;
+    assert_eq!(
+        (State::NeedsMappingChange, "patient-unknown"),
+        (entry.state, entry.reason_code.as_str())
+    );
+    registered.store(true, Ordering::SeqCst);
+    keeping.sent(&message, "AA", "").await?;
+    assert_eq!(1, keeping.running.contributions().await);
+    keeping.running.stop().await
 }
 
 #[tokio::test]

@@ -61,8 +61,6 @@ pub struct Tally {
     pub unfinished: Vec<(String, correction::answer::Aside)>,
     /// What the sender is told of a document or a vaccination that is stored.
     pub notes: Vec<(Location, known::Note)>,
-    /// What the sender is told of the kept messages this one corrects.
-    pub of_kept: Option<&'static str>,
     /// What of the message a person has to look at.
     pub open: Vec<Open>,
     /// What a person has to know of the patient, which stands when the rest of the
@@ -94,6 +92,11 @@ impl Tally {
         self.about.told.extend(told);
         self.beside.retain(|(rxa, _)| !known.unkept().contains(rxa));
         self.notes = known.notes().to_vec();
+        // The value of a result that is taken back is not one that is lost.
+        let taken = results.dropped_results().iter();
+        let taken = taken.map(|sequence| (String::from("OBX"), *sequence));
+        self.about.told.extend(taken);
+        self.open.extend(results.open().iter().cloned());
         self.open.extend(known.open().iter().cloned());
     }
 

@@ -13,7 +13,10 @@
 #       with exit 0. An attempt job that failed fails the gate. A cancelled
 #       attempt that a later attempt followed lost its runner while the run
 #       went on, and was retried; the last attempt cancelled fails the gate.
-#       Names every attempt in $GITHUB_STEP_SUMMARY when it is set.
+#       Names every attempt in $GITHUB_STEP_SUMMARY when it is set, and the
+#       job to re-run when the last attempt could not be judged: that attempt
+#       ended green with its exit code as an output, so "re-run failed jobs"
+#       repeats only this verdict over the same numbers (#3350).
 #   scripts/perf/verdict.sh --self-test
 #       Proves the verdict over every shape of the three attempts, offline.
 #
@@ -77,6 +80,9 @@ verdict() {
     fi
     refuse "attempt $last was cancelled and no retry followed"
   fi
+  if [[ "$code" == 2 ]]; then
+    refuse "attempt $last could not be judged, which says nothing about the code. Re-run the job \"perf / perf (attempt 1)\" to measure again: \"re-run failed jobs\" repeats this verdict alone"
+  fi
   [[ "$code" == 0 ]] || refuse "the last attempt ended with exit ${code:-none}"
   say "The gate passes: attempt $last passed."
 }
@@ -115,6 +121,19 @@ self_test() {
   expect 1 false failure "" success 0 skipped ""
   expect 1 false skipped "" skipped "" skipped ""
   expect 1 false "" "" "" "" "" ""
+  # A run that could not be judged names the job that measures again, and a
+  # breach names none.
+  local said
+  said="$( (unset GITHUB_STEP_SUMMARY; RESULT_1=success CODE_1=2 RESULT_2=success CODE_2=2 RESULT_3=success CODE_3=2 verdict) 2>&1 || true)"
+  if [[ "$said" != *'Re-run the job "perf / perf (attempt 1)"'* ]]; then
+    echo "FAIL: a run that could not be judged names no job to re-run: $said" >&2
+    failures=$((failures + 1))
+  fi
+  said="$( (unset GITHUB_STEP_SUMMARY; RESULT_1=success CODE_1=1 verdict) 2>&1 || true)"
+  if [[ "$said" == *'Re-run'* ]]; then
+    echo "FAIL: a breach names a job to re-run: $said" >&2
+    failures=$((failures + 1))
+  fi
   if ((failures > 0)); then
     echo "verdict self-test: $failures case(s) failed" >&2
     exit 1

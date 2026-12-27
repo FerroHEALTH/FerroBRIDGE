@@ -8,7 +8,8 @@
 //! governs how a receiver finds a result again: our own design.
 
 use super::plan::{self, Said, is_apart, is_sent_again};
-use super::stored::{Sent, Unsettled, Why};
+use super::refusal::{Unsettled, Why};
+use super::sent::Sent;
 use crate::hl7v2::times;
 use crate::identity::placed::Digest;
 use crate::identity::result::{Frame, Report, Stored};

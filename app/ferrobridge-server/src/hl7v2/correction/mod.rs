@@ -7,15 +7,21 @@
 //! replaces a final result" (HL7 table 0085), and a preliminary result is
 //! followed by the final one. Such a result takes the place of the one that
 //! stands, in a new version of its composition, and the other results of the
-//! report stay as they are.
+//! report stay as they are. A result the laboratory takes back (`D`, `W`)
+//! leaves the report ([`withdrawn`]).
 
 pub(super) mod answer;
 pub(super) mod bundle;
 mod changes;
+pub mod fault;
 mod matching;
+mod meant;
 mod patient;
 pub mod plan;
 pub mod read;
 mod recorded;
+pub mod refusal;
+mod sent;
 mod standing;
 pub mod stored;
+pub mod withdrawn;

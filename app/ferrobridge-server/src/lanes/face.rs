@@ -83,6 +83,13 @@ pub(super) async fn start(
             .join(","),
         "a sender that names no profile goes to the shipped mapping sets of these profiles"
     );
+    let identity = facade.settings().subject.identity();
+    if !identity.asks_about_merges() && !lane.waiting.retention.is_zero() {
+        tracing::info!(
+            lane = "hl7v2",
+            "no message is kept for a patient who is not registered yet, since the index states nobody to compare its patient with: turn [identity_source] pdqm on to have them kept"
+        );
+    }
     let maps = ferrobridge_hl7v2::map::maps::Maps::corrected()
         .maps()
         .count();

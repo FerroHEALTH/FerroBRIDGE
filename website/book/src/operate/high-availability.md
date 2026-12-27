@@ -1,4 +1,3 @@
-| The messages that wait for their patient | `[hl7v2.waiting]` | Each HL7 v2 message whose patient the index does not know, sealed under `[state.seal]` ([why, and for how long](hl7v2-face.md#a-message-that-waits-for-its-patient)) |
 <!-- SPDX-FileCopyrightText: Cadasto B.V. -->
 <!-- SPDX-License-Identifier: BUSL-1.1 -->
 
@@ -52,6 +51,7 @@ store pins ([`[state.seal]`](configuration.md#stateseal)).
 | Settings registers | `/operator/registers/{register}` | Runtime settings such as `audit-categories` |
 | Inbound sources | `/operator/sources` | Each source document at every version, with its tenants and HL7 v2 routes |
 | The inbound intake | `[inbound]` | The stored events, one work item per entity, the slots and the recovery cursors |
+| The messages that wait for their patient | `[hl7v2.waiting]` | Each HL7 v2 message whose patient the index does not know, sealed under `[state.seal]` ([why, and for how long](hl7v2-face.md#a-message-that-waits-for-its-patient)) |
 
 ## What runs on every replica and what runs on one
 

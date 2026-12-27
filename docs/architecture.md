@@ -3431,18 +3431,19 @@ callers. No specification governs the split: our own design.
 - `hl7v2::waiting` to the failures queue and the state store: a message whose
   patient the index does not know is kept sealed beside its failure
   (`hl7v2_waiting`, `0025`) and answered `AE`, since `AA` is for a message
-  processed "successfully" (HL7 v2.5.1 §2.9.2.2). Nothing waits behind it: a
-  message for a patient the index knows goes on as if none were kept. One that
-  withdraws or corrects another is held against the kept ones first, by keyed
-  digests of its sender, numbers and results, so none is stored after it was
-  withdrawn. One replica that has the key claims a due message, asks the identity
-  source for the number, and compares the name, the birth date and the sex it
-  holds (ITI-78) with those of the message; unless all three are there and equal,
-  a person decides. The message then goes through the face again. The row is
-  deleted once the message is stored, taken out, dismissed, erased with its
-  patient or out of time, the last by a sweep of the state store that needs no
-  face, and the failure stays (no specification governs what a receiver keeps:
-  our own design, #3075).
+  processed "successfully" (HL7 v2.5.1 §2.9.2.2). An index that is no Patient
+  Demographics Supplier has nothing kept for it. Each delivery looks at its own
+  entry and at the kept messages it is about before anything is committed, by
+  keyed digests of its sender and numbers: one that is kept stores nothing, and
+  one that withdraws or corrects a kept one is refused and leaves both to a
+  person. One replica that has the key claims a due message, asks the identity
+  source for the number, and compares the patient it holds (ITI-78) with the one
+  of the message; unless they are surely the same, a person confirms it, one
+  entry at a time. The message then goes through the face again, the one way a
+  kept message is stored. The row is deleted once the message is stored,
+  dismissed, erased with its patient or out of time, the last by a sweep of the
+  state store that needs no face, and the failure stays (no specification governs
+  what a receiver keeps: our own design, #3075).
 - `hl7v2::correction` to the in-flight claims: a message with results claims the
   digest of each filler order number (OBR-3) until its rows are written. Another
   message about one of these orders waits for the claim, 10 seconds at most, and

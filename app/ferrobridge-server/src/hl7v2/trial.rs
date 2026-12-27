@@ -156,10 +156,8 @@ impl Face {
                 .uncounted()
                 .with_on_behalf(on_behalf.clone())
         };
-        let (results, known) = match self
-            .results(&made, (message, &ready), (&routed, Run::Trial))
-            .await
-        {
+        let run = (&routed, Run::Trial);
+        let (results, known) = match Box::pin(self.results(&made, (message, &ready), run)).await {
             Ok(settled) => settled,
             Err(settled) => return Ok(Some(settled)),
         };
@@ -197,12 +195,14 @@ impl Face {
             let unmapped = routed.mllp().unmapped_entries.into();
             found.arrived = ingest.arrivals(&stated, unmapped, &ready.provenance).await;
         }
+        let dropped = results.dropped_in(&ready.bundle);
+        found.arrived = found.arrived.without(&dropped);
         tally.tried(message, &found);
         let Some(refused) = found.refused else {
             return Ok(None);
         };
-        if (results.whole() || known.whole()) && refused.cause() == Some(Cause::NothingMapped) {
-            tried.repeated = true;
+        if results.is_held(known.whole(), &refused) {
+            tried.repeated = !results.takes_back();
             return Ok(None);
         }
         if let Some(refusal) = known.without_its_time(&refused) {

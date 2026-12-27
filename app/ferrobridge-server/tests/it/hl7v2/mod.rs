@@ -393,7 +393,6 @@ pub(crate) fn listeners() -> Hl7v2Settings {
         waiting: ferrobridge_server::hl7v2::waiting::store::Bounds {
             retention: Duration::ZERO,
             messages: 1,
-            bytes: 1,
         },
         tls: Some(Tls {
             acceptor: ferrobridge_hl7v2::mllp::tls::acceptor(
@@ -749,8 +748,9 @@ impl Running {
         crate::conform::checked(&cdr, &compiled).await;
         let store = Arc::new(MemoryStore::default());
         let mut facade_settings = settings();
-        // What a kept message is held against comes from the index (ITI-78).
-        if wiring.4.is_some() {
+        // What a kept message is held against comes from the index (ITI-78),
+        // unless the case has the bridge ask it for no patient.
+        if wiring.4.is_some() && !wiring.0.waiting.retention.is_zero() {
             facade_settings.subject =
                 crate::support::subject_link_naming_merges(facade_settings.subject.namespace());
         }

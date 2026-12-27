@@ -69,8 +69,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   means the backup of before, so the messages kept since are lost: before you go back, have
   their senders send again what the failures queue lists as `waiting-to-retry`. While replicas of
   both releases run, answer entries of the queue on the new one. Set
-  [`[identity_source] pdqm`](configuration.md#identity_source) if the index supports it, or a person
-  decides about every kept message.
+  [`[identity_source] pdqm`](configuration.md#identity_source) if the index supports it: without
+  it nothing is kept, and the senders are answered as before.
 - [Upgrading to the state store](upgrade-state-store.md): the release that
   moved the bridge's own state into PostgreSQL removed every key that named
   a local file.

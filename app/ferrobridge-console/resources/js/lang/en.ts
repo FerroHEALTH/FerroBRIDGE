@@ -72,7 +72,7 @@ export const en = {
         }),
         'failures-retried-some': (count: number) => ({
             title: `Retry asked for ${count} of the selected failures`,
-            description: 'The others are closed, or only their sender can send them again.',
+            description: 'The others are closed, need a decision one by one, or only their sender can send them again.',
         }),
         'failures-dismissed': (count: number) => ({
             title: count === 1 ? 'Dismissed 1 failure' : `Dismissed ${count} failures`,
@@ -338,7 +338,7 @@ export const en = {
         assignTo: 'Assign to',
         retrying: {
             title: (count: number) => (count === 1 ? 'Retry 1 failure?' : `Retry ${count} failures?`),
-            line: 'Each lane runs its failures again. A FHIR facade or HL7 v2 record comes again only from its sender.',
+            line: 'Each lane runs its failures again. A FHIR facade or HL7 v2 record comes again only from its sender. An HL7 v2 message the bridge keeps is stored for the patient the index holds, so compare them first: one that differs or was changed since is retried alone.',
             confirm: 'Retry',
         },
         dismissing: {

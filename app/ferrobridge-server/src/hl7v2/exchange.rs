@@ -37,7 +37,7 @@ use crate::hl7v2::patient::Admitted;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
-use crate::hl7v2::waiting::{Turn, reason_of};
+use crate::hl7v2::waiting::{COMES_AGAIN, Turn, reason_of, waits_on};
 use crate::hl7v2::{
     Face, Routed, administered, answer, beside, control, correction, document, dry_run, edit,
     failed, groups, intake, known, origin, parties, repeat, route_of, status, untold, vaccination,
@@ -155,11 +155,11 @@ pub(super) struct Answered {
     pub(super) patient: Vec<Open>,
     /// Whether the message is kept until its patient is registered, with an entry of its own.
     is_kept: bool,
-    /// Whether the index does not know the patient.
-    pub(super) waits: bool,
+    /// Why a kept message waits on, a code and its words.
+    pub(super) waits: Option<(&'static str, &'static str)>,
     /// The places the acknowledgment names.
     pub(super) places: Vec<String>,
-    /// Each warning it gives, with its place.
+    /// Each warning it gives that `open` and `patient` do not list, with its place.
     pub(super) told: Vec<String>,
 }
 
@@ -177,7 +177,7 @@ impl Answered {
             open: Vec::new(),
             patient: Vec::new(),
             is_kept: false,
-            waits: false,
+            waits: None,
             places: Vec::new(),
             told: Vec::new(),
         }
@@ -399,6 +399,19 @@ impl Face {
             _ if code == Code::Accept => tally.open.clone(),
             _ => Vec::new(),
         };
+        // A warning in the words of an entry has that entry.
+        let is_listed = |error: &ack::Error| {
+            let mut entries = open.iter().chain(&tally.patient);
+            entries.any(|one| printable(&one.reason).contains(&error.text))
+        };
+        let told = errors
+            .iter()
+            .filter(|error| error.severity == Severity::Warning && !is_listed(error))
+            .map(|error| {
+                let at = dry_run::places(&error.locations).unwrap_or_default();
+                format!("{at}: {}", error.text)
+            })
+            .collect();
         match inbound.answer(code, &errors, stamped.stamp()) {
             Ok(reply) => Some(Answered {
                 code,
@@ -406,20 +419,13 @@ impl Face {
                 open,
                 patient: tally.patient.clone(),
                 reason,
-                is_kept: matches!(settled, Settled::Waits(Waits::Kept(_))),
-                waits: reason_of(settled).is_some(),
+                is_kept: matches!(settled, Settled::Waits(Waits::Kept(_) | Waits::Held)),
+                waits: waits_on(settled),
                 places: errors
                     .iter()
                     .filter_map(|error| dry_run::places(&error.locations))
                     .collect(),
-                told: errors
-                    .iter()
-                    .filter(|error| error.severity == Severity::Warning)
-                    .map(|error| {
-                        let at = dry_run::places(&error.locations).unwrap_or_default();
-                        format!("{at}: {}", error.text)
-                    })
-                    .collect(),
+                told,
             }),
             Err(error) => {
                 tracing::warn!(error = %error, "the acknowledgment cannot be encoded");
@@ -438,7 +444,6 @@ impl Face {
     ///
     /// Returns [`Settled::Processing`] for an MSH-11 other than `P`,
     /// [`Settled::Specimen`] for a specimen that is not a patient's,
-    /// [`Settled::Withdrawn`] for a result that withdraws an earlier one,
     /// [`Settled::Results`] for a status that comes without its result,
     /// [`Settled::Status`] for a result that is still to come and holds a value,
     /// [`Settled::DocumentEvent`] for a document message that brings no new
@@ -467,9 +472,6 @@ impl Face {
         }
         if let Some(changed) = vaccination::changed(message) {
             return Err(Settled::Vaccination(changed));
-        }
-        if let Some(sequence) = origin::with_status(message, &origin::WITHDRAWN) {
-            return Err(Settled::Withdrawn(sequence));
         }
         if let Some(refusal) = correction::stored::status_alone(message) {
             return Err(Settled::Results(refusal));
@@ -570,11 +572,14 @@ impl Face {
             return settled;
         }
         let held = self.held((message, &ready), (routed, peer), turn);
+        if let (Turn::Again(_), Some(held)) = (turn, &held) {
+            return self.kept_for(held, COMES_AGAIN).await;
+        }
         let of_message = (message, visit, peer);
         let settled = Box::pin(self.commit(ready, of_message, (routed, client), tally)).await;
-        match &held {
-            Some(held) => self.kept_or(held, settled).await,
-            None => settled,
+        match (&held, reason_of(&settled)) {
+            (Some(held), Some(reason)) => self.kept_for(held, reason).await,
+            _ => settled,
         }
     }
 
@@ -620,12 +625,24 @@ impl Face {
             Err(settled) => return settled,
         };
         tally.settled(&results, &known, &ready.bundle);
+        let sent = (place, message, peer);
         match outcome {
             Ok(ingested) => {
                 tally.stored(&ingested);
                 tally.compare(message, &arrived);
-                self.kept(ingested, (visit, results, known), (place, message, peer))
-                    .await
+                let settled = (visit, results, known);
+                self.kept((&ingest, ingested), settled, sent).await
+            }
+            Err(refused)
+                if results.whole()
+                    && results.takes_back()
+                    && refused.cause() == Some(Cause::NothingMapped) =>
+            {
+                let settled = self.taken_back(results, &ingest, sent).await;
+                if matches!(settled, Settled::Registered { .. }) {
+                    tally.compare(message, &arrived);
+                }
+                settled
             }
             Err(refused)
                 if (results.whole() || known.whole())
@@ -634,6 +651,7 @@ impl Face {
                 tally.compare(message, &arrived);
                 Settled::Repeated
             }
+            Err(refused) if results.is_gone_since(&refused) => Settled::Repeated,
             Err(refused) if let Some(refusal) = known.without_its_time(&refused) => {
                 Settled::Known(Box::new(refusal))
             }
@@ -641,8 +659,7 @@ impl Face {
                 let settled = match visit.filter(|_| alone(&refused, message)) {
                     Some(visit) => {
                         let stored = (&ingest, &ready.bundle);
-                        self.visited(visit, stored, (place, message, peer), &refused)
-                            .await
+                        self.visited(visit, stored, sent, &refused).await
                     }
                     None => registered(refused, message, ready.event),
                 };
@@ -903,11 +920,6 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
         let untold = tally.untold.iter().cloned();
         errors.extend(untold.map(|(at, why)| answer::left_aside(at, why.text())));
     }
-    let of_kept = tally.of_kept.map(|why| {
-        let at = Location::segment("MSH", 1).with_field(10);
-        answer::left_aside(vec![at], why)
-    });
-    errors.extend(of_kept);
     // What is said of the patient (PID) stands when the rest of the message is refused.
     let notices = tally.notices.iter().cloned();
     let notices = notices.filter(|(at, _)| code == Code::Accept || at.segment == "PID");
