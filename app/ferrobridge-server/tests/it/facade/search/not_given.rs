@@ -152,7 +152,7 @@ async fn mount_paged(cdr: &MockServer, rows: Vec<Value>) {
 }
 
 /// Returns the issues of the outcome entries of `body`.
-fn told(body: &Value) -> Vec<&Value> {
+pub(super) fn told(body: &Value) -> Vec<&Value> {
     body["entry"]
         .as_array()
         .into_iter()

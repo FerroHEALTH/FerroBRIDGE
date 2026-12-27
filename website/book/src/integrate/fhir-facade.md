@@ -382,10 +382,13 @@ and the facade never picks one unseen, so it gives no resource for such an entry
 The words name the resource, the composition version with its day, the path of the entry and the
 path of the values, and never a value: **read that entry in the CDR**.
 
-**One such entry can hide several resources.** An order of three medicines is three
-`MedicationStatement`s. When one of the three holds two values where its resource takes one, none of
-the three is given. The total counts one for the entry, and the warning says so and that no other resource
-of the entry is given. A search with the `_id` of any of the three names the entry too.
+**With a mapping of your own, one such entry can hide several resources.** Say your mapping makes a
+`Condition` of each body site of a problem, and gives the qualifier of the problem to every one of
+them. A problem with two body sites and two qualifiers then gives neither `Condition`. The total
+counts one for the entry, and the warning says so and that no other resource of the entry is given.
+A search with the `_id` of either names the entry too. No mapping that comes with the server does
+this: where one makes several resources of an entry, such as the medicines of an order, the template
+lets each part that stands for the whole resource occur once.
 
 An application that shows a list has to show this warning beside it, since the list lacks something
 the record holds.

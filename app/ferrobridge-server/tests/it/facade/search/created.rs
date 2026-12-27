@@ -24,6 +24,7 @@ use super::super::VERSION_ONE;
 use super::super::harness_built;
 use super::super::harness_translating;
 use super::super::settings;
+use super::super::stub::mount_read;
 use super::OTHER_CONTAINER;
 use super::SUBJECT;
 use super::get;
@@ -31,7 +32,9 @@ use super::link;
 use super::matches;
 use super::mount_count;
 use super::mount_rows;
+use super::not_given::told;
 use super::row;
+use super::rows_mock;
 
 /// The fixture directory whose split context declares a search.
 const CREATED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/created");
@@ -43,7 +46,12 @@ const SPLIT_PROFILE: &str = "http://example.org/fhir/StructureDefinition/ferrobr
 /// Returns a harness over the split context that answers search with
 /// `limits`, its subject bound to the suite's EHR.
 async fn splitting(limits: Limits) -> Harness {
-    let harness = harness_built(CREATED, settings(), Some(limits)).await;
+    splitting_by(CREATED, limits).await
+}
+
+/// Returns the harness of [`splitting`] over the split set under `fixtures`.
+async fn splitting_by(fixtures: &str, limits: Limits) -> Harness {
+    let harness = harness_built(fixtures, settings(), Some(limits)).await;
     let person =
         PersonId::new("http://example.org/fhir", super::PSEUDONYM).expect("a legal person key");
     harness
@@ -221,9 +229,11 @@ async fn an_id_that_names_a_created_resource_answers_it_alone() -> Result<(), Bo
 /// problem name. `example.org` is reserved for examples (RFC 6761 §6.5).
 const CONCEPT_MAP: &str = "http://example.org/fhir/ConceptMap/ferrobridge-created-problems";
 
-/// Writes the split context, its search and its model into a temporary tree,
-/// the model's problem name translated through [`CONCEPT_MAP`].
-fn translating_fixtures() -> Result<tempfile::TempDir, Box<dyn Error>> {
+/// Writes the split context and its search into a temporary tree, with what
+/// `change` makes of its model.
+fn split_fixtures(
+    change: impl FnOnce(&str) -> String,
+) -> Result<tempfile::TempDir, Box<dyn Error>> {
     let root = tempfile::tempdir()?;
     for name in [
         "ferrobridge_created_split.context.yml",
@@ -234,24 +244,24 @@ fn translating_fixtures() -> Result<tempfile::TempDir, Box<dyn Error>> {
             root.path().join(name),
         )?;
     }
-    let model = std::fs::read_to_string(
-        std::path::Path::new(CREATED).join("ferrobridge_created_split.yml"),
-    )?;
-    let problem = "      openehr: \"$archetype/data[at0001]/items[at0002]\"\n      type: \"CODEABLECONCEPT\"\n";
-    assert!(
-        model.contains(problem),
-        "the split model maps the problem name"
-    );
-    let translated = model.replacen(
-        problem,
-        &format!("{problem}    conceptmap: \"{CONCEPT_MAP}\"\n"),
-        1,
-    );
-    std::fs::write(
-        root.path().join("ferrobridge_created_split.yml"),
-        translated,
-    )?;
+    let model = "ferrobridge_created_split.yml";
+    let text = std::fs::read_to_string(std::path::Path::new(CREATED).join(model))?;
+    std::fs::write(root.path().join(model), change(&text))?;
     Ok(root)
+}
+
+/// Writes the split set, the model's problem name translated through
+/// [`CONCEPT_MAP`].
+fn translating_fixtures() -> Result<tempfile::TempDir, Box<dyn Error>> {
+    let problem = "      openehr: \"$archetype/data[at0001]/items[at0002]\"\n      type: \"CODEABLECONCEPT\"\n";
+    split_fixtures(|model| {
+        assert!(
+            model.contains(problem),
+            "the split model maps the problem name"
+        );
+        let translated = format!("{problem}    conceptmap: \"{CONCEPT_MAP}\"\n");
+        model.replacen(problem, &translated, 1)
+    })
 }
 
 #[tokio::test]
@@ -320,5 +330,151 @@ async fn a_code_shared_by_the_entries_of_a_page_and_its_total_is_translated_once
         .ok_or("the terminology stub records requests")?
         .len();
     assert_eq!(2, calls, "nothing is kept past the request");
+    Ok(())
+}
+
+/// A row of our own, which gives each qualifier of the problem to the whole
+/// `Condition`. The template lets the qualifier repeat.
+///
+/// No shipped set has such a row beside a split
+/// (`one_place::no_shipped_set_gives_several_nodes_to_one_resource`), so the case
+/// below runs over a mapping that a site could write.
+const QUALIFIER_ROW: &str = r#"
+  - name: "qualifier"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]"
+    followedBy:
+      mappings:
+        - name: "significance"
+          with:
+            fhir: "category.text"
+            openehr: "items[at0063]"
+"#;
+
+/// Returns `composition` with one qualifier of its problem for each of
+/// `significances`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn qualified(
+    composition: &serde_json::Value,
+    significances: &[&str],
+) -> Result<serde_json::Value, Box<dyn Error>> {
+    let mut composition = composition.clone();
+    let items = composition
+        .pointer_mut("/content/0/data/items")
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or("the problem has items")?;
+    let archetype = "openEHR-EHR-CLUSTER.problem_qualifier.v2";
+    items.extend(significances.iter().map(|significance| {
+        serde_json::json!({
+            "_type": "CLUSTER",
+            "name": {"_type": "DV_TEXT", "value": "Problem qualifier"},
+            "archetype_details": {
+                "_type": "ARCHETYPED",
+                "archetype_id": {"_type": "ARCHETYPE_ID", "value": archetype},
+                "rm_version": "1.1.0"
+            },
+            "archetype_node_id": archetype,
+            "items": [{
+                "_type": "ELEMENT",
+                "name": {"_type": "DV_TEXT", "value": "Problem significance"},
+                "archetype_node_id": "at0063",
+                "value": {
+                    "_type": "DV_CODED_TEXT",
+                    "value": significance,
+                    "defining_code": {
+                        "_type": "CODE_PHRASE",
+                        "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"},
+                        "code_string": "at0064"
+                    }
+                }
+            }]
+        })
+    }));
+    Ok(composition)
+}
+
+#[tokio::test]
+async fn a_split_entry_that_cannot_be_given_is_named_by_the_id_of_each_of_its_resources()
+-> Result<(), Box<dyn Error>> {
+    let fixtures = split_fixtures(|model| format!("{model}{QUALIFIER_ROW}"))?;
+    let path = fixtures.path().to_str().ok_or("a UTF-8 temporary path")?;
+    let harness = splitting_by(path, Limits::default()).await;
+    let sided = two_sites(&harness);
+
+    // With one qualifier the problem gives a Condition for each of its two sites.
+    let one = qualified(&sided, &["Principal"])?;
+    let given = rows_mock(&[row(VERSION_ONE, &one)])
+        .mount_as_scoped(&harness.cdr)
+        .await;
+    let (status, body) = get(&harness, &format!("Condition?patient={SUBJECT}")).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(vec!["Left knee", "Right knee"], sites(&body), "{body}");
+    for entry in matches(&body) {
+        assert_eq!("Principal", entry["resource"]["category"][0]["text"]);
+    }
+    let every = ids(&body);
+    assert_eq!(2, every.len(), "{body}");
+    drop(given);
+
+    // With two, nothing says which one holds, and neither Condition is given.
+    let two = qualified(&sided, &["Principal", "Secondary"])?;
+    mount_rows(&harness.cdr, &[row(VERSION_ONE, &two)]).await;
+    mount_read(&harness.cdr, VERSION_ONE, &two).await;
+    let (status, body) = get(&harness, &format!("Condition?patient={SUBJECT}")).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert!(matches(&body).is_empty(), "neither of the two: {body}");
+    assert_eq!(1, told(&body).len(), "{body}");
+    assert_eq!(1, body["total"], "the entry counts as one: {body}");
+
+    for id in &every {
+        let named = format!("Condition/{id}");
+        let search = format!("Condition?_id={id}");
+        let (status, body) = get(&harness, &search).await?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+        assert!(matches(&body).is_empty(), "{body}");
+        assert_eq!(1, body["total"], "{body}");
+        let issues = told(&body);
+        let [issue] = issues.as_slice() else {
+            return Err(format!("the entry is named: {body}").into());
+        };
+        let words = issue["diagnostics"].as_str().ok_or("words")?;
+        assert!(words.starts_with(&named), "{words}");
+        assert!(words.contains("problem_qualifier.v2"), "{words}");
+        for value in ["Principal", "Secondary", "knee"] {
+            assert!(!body.to_string().contains(value), "{body}");
+        }
+
+        let (status, body) = get(&harness, &format!("{search}&_summary=count")).await?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+        assert_eq!(1, body["total"], "{body}");
+
+        let (status, read) = get(&harness, &named).await?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{read}");
+        let said = words
+            .strip_suffix(". The total of the search counts the entry as one")
+            .ok_or("the warning says how the total counts the entry")?;
+        assert_eq!(said, read["issue"][0]["diagnostics"], "{read}");
+    }
+
+    let (status, body) = get(&harness, &format!("Condition?_id={}", every.join(","))).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(1, body["total"], "{body}");
+    let issues = told(&body);
+    let [issue] = issues.as_slice() else {
+        return Err(format!("the entry is named once: {body}").into());
+    };
+    let words = issue["diagnostics"].as_str().ok_or("words")?;
+    assert!(every.iter().all(|id| words.contains(id)), "{words}");
+
+    // No resource has two ids, so this search asks for none of the entry.
+    let (status, body) = get(&harness, &format!("Condition?_id={}", every.join("&_id="))).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(0, body["total"], "{body}");
+    assert!(told(&body).is_empty(), "{body}");
     Ok(())
 }
