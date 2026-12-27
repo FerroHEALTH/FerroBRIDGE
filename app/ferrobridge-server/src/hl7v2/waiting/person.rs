@@ -100,7 +100,7 @@ fn unlike(sent: &Value, known: &Patient) -> Vec<usize> {
         .birth_date
         .as_ref()
         .and_then(|date| date.value.as_ref());
-    let is_born = born.is_some_and(|born| text("birthDate") == Some(born.to_string().as_str()));
+    let is_born = born.is_some_and(|born| text("birthDate") == Some(born.as_str()));
     let stated = known.gender.as_ref().and_then(|code| code.value.as_ref());
     let stated = stated
         .map(ToString::to_string)
@@ -192,6 +192,9 @@ mod tests {
 
     const DAY: &str = "1980-01-01";
 
+    /// No field differs.
+    const NONE: [usize; 0] = [];
+
     #[test]
     fn a_name_is_equal_without_its_accents_its_hyphens_and_a_further_given_name() {
         let known = patient(["Synth\u{e9}-Tic", "Sam Lee"], DAY, "");
@@ -201,7 +204,7 @@ mod tests {
             ["Synthe-Tic", "Sam Lee Kim"],
         ] {
             let sent = patient(name, DAY, "");
-            assert_eq!(Vec::<usize>::new(), differ(&sent, &known), "{name:?}");
+            assert_eq!(NONE, differ(&sent, &known), "{name:?}");
         }
         for name in [
             ["Synthe", "Sam"],
@@ -223,8 +226,8 @@ mod tests {
         assert_eq!(vec![7], differ(&of("1980-01-10", male), &known));
         assert_eq!(vec![7], differ(&of("1980", male), &known));
         for sex in ["", r#","gender":"unknown""#] {
-            assert!(differ(&of(DAY, sex), &known).is_empty());
-            assert!(differ(&known, &of(DAY, sex)).is_empty());
+            assert_eq!(NONE, differ(&of(DAY, sex), &known));
+            assert_eq!(NONE, differ(&known, &of(DAY, sex)));
         }
         assert_eq!(vec![8], differ(&of(DAY, r#","gender":"female""#), &known));
     }
@@ -240,7 +243,7 @@ mod tests {
         );
         assert_eq!(vec![24], differ(&first, &single));
         assert_eq!(vec![24], differ(&single, &first));
-        assert!(differ(&first, &of(r#","multipleBirthBoolean":true"#)).is_empty());
-        assert!(differ(&first, &of("")).is_empty(), "one does not state it");
+        assert_eq!(NONE, differ(&first, &of(r#","multipleBirthBoolean":true"#)));
+        assert_eq!(NONE, differ(&first, &of("")), "one does not state it");
     }
 }
