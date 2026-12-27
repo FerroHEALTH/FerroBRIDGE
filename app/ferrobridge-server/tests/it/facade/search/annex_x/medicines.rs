@@ -10,6 +10,8 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use axum::body::Body;
+use ferrobridge_testkit::stubs::its_rest::retrieved;
+use ferrobridge_testkit::stubs::its_rest::version_body;
 use http::Request;
 use http::StatusCode;
 use http::header;
@@ -34,6 +36,7 @@ use super::mount_rows;
 use crate::facade::CONTAINER;
 use crate::facade::call;
 use crate::facade::stub::COMMITTED;
+use crate::facade::stub::COMPLETE;
 use crate::facade::stub::mount_history;
 
 /// The three medicines of an H. pylori therapy, with their directions.
@@ -160,7 +163,7 @@ async fn each_medicine_of_an_order_is_found_and_read_with_its_own_dose()
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-struct Now(Arc<Mutex<(Vec<serde_json::Value>, String)>>);
+struct Now(Arc<Mutex<(Vec<serde_json::Value>, serde_json::Value)>>);
 
 impl Now {
     /// Mounts the answers on `cdr`.
@@ -184,7 +187,23 @@ impl Now {
                 "/ehr/{EHR_ID}/composition/{CONTAINER}"
             )))
             .respond_with(move |_: &wiremock::Request| {
-                json(held.answers().1).insert_header("ETag", format!("W/\"{VERSION_ONE}\""))
+                json(held.answers().1.to_string())
+                    .insert_header("ETag", format!("W/\"{VERSION_ONE}\""))
+            })
+            .mount(cdr)
+            .await;
+        let held = self.clone();
+        Mock::given(matchers::method("GET"))
+            .and(matchers::path(format!(
+                "/ehr/{EHR_ID}/versioned_composition/{CONTAINER}/version"
+            )))
+            .respond_with(move |_: &wiremock::Request| {
+                retrieved(&version_body(
+                    VERSION_ONE,
+                    COMPLETE,
+                    COMMITTED,
+                    Some(&held.answers().1),
+                ))
             })
             .mount(cdr)
             .await;
@@ -196,7 +215,7 @@ impl Now {
         clippy::disallowed_types,
         reason = "the test's fixtures and wire assertions are JSON"
     )]
-    fn answers(&self) -> (Vec<serde_json::Value>, String) {
+    fn answers(&self) -> (Vec<serde_json::Value>, serde_json::Value) {
         self.0.lock().expect("the lock holds").clone()
     }
 
@@ -207,7 +226,7 @@ impl Now {
     )]
     fn is(&self, archetype: &str, composition: &serde_json::Value) -> Result<(), Box<dyn Error>> {
         let rows = vec![entry_row(composition, archetype)?];
-        *self.0.lock().expect("the lock holds") = (rows, composition.to_string());
+        *self.0.lock().expect("the lock holds") = (rows, composition.clone());
         Ok(())
     }
 }
