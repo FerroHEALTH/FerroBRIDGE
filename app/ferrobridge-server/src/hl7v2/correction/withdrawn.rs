@@ -389,7 +389,17 @@ impl Settling<'_> {
                 Err(fault) => return Err(fault.of(unit)),
             }
         }
-        for (report, one) in &leaving {
+        self.note_leaving(&known, &leaving);
+        Ok(Withdrawal {
+            row,
+            known,
+            leaving,
+        })
+    }
+
+    /// Notes the results that are `leaving` the reports `known`, by the place of each.
+    fn note_leaving(&mut self, known: &[Report], leaving: &BTreeMap<usize, Leaving<'_>>) {
+        for (report, one) in leaving {
             let Some(report) = known.get(*report) else {
                 continue;
             };
@@ -399,11 +409,6 @@ impl Settling<'_> {
             let of = (report.kind.clone(), report.id.clone());
             self.leaving.entry(of).or_default().extend(results);
         }
-        Ok(Withdrawal {
-            row,
-            known,
-            leaving,
-        })
     }
 
     /// Tells of each of `copies`, the type and the id of a report that holds an earlier copy

@@ -116,11 +116,12 @@ fn unrecorded(recorded: Result<bool, StoreError>) -> Option<Settled> {
     Some(Settled::Unrecorded)
 }
 
-/// Returns `settled` as it is told once a part of the message was withdrawn.
-fn after_a_part(settled: Settled) -> Settled {
+/// Returns `settled` as its sender is told it, where `is_part` of the message was withdrawn
+/// before.
+fn told_after(is_part: bool, settled: Settled) -> Settled {
     match settled {
-        Settled::Refused(refused) => Settled::Refused(refused.after_a_part()),
-        Settled::Visit(stored::Fault::Record(refused)) => {
+        Settled::Refused(refused) if is_part => Settled::Refused(refused.after_a_part()),
+        Settled::Visit(stored::Fault::Record(refused)) if is_part => {
             Settled::Visit(stored::Fault::Record(refused.after_a_part()))
         }
         other => other,
@@ -338,8 +339,7 @@ impl Face {
                 tally.compare(message, &arrived);
                 match Box::pin(self.allergies_alone(&mut known, &ingest)).await {
                     Ok(is_gone) => is_part |= is_gone,
-                    Err(settled) if is_part => return after_a_part(settled),
-                    Err(settled) => return settled,
+                    Err(settled) => return told_after(is_part, settled),
                 }
                 if let Some(settled) = unrecorded(known.number(&self.facade).await) {
                     return settled;
@@ -350,11 +350,7 @@ impl Face {
                     Some(visit) => {
                         let (stored, sent) = ((&ingest, &ready.bundle), (place, message, peer));
                         let settled = self.visited(visit, stored, sent, &refused).await;
-                        if is_part {
-                            after_a_part(settled)
-                        } else {
-                            settled
-                        }
+                        told_after(is_part, settled)
                     }
                     None => settled,
                 }
