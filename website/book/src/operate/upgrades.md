@@ -111,6 +111,9 @@ A patient moves to the new definition with their next update. For another CDR, s
 `ferrobridge mapping templates --directory templates annex-x` and upload them before you
 upgrade. Leave `patient.v1.0.0` in the CDR: the patients under it need it.
 
+A person who was registered in FerroEHR and again through the bridge is two parties, and now shows
+twice in a search: compare the two.
+
 A FerroEHR that still holds an earlier text of `patient.v3.0.0`, without the death, refuses a
 patient who died, and you see its refusal. Upgrade FerroEHR first.
 

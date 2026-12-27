@@ -1174,7 +1174,10 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   reference to the health record; who told of a death; what kind of postal address one is
   (business, mailing, residential, no fixed address); whether a number or an
   e-mail address is for personal or business use; and the relationships to contact persons,
-  payers and care providers with the numbers those gave the patient. Read these in the CDR.
+  payers and care providers with the numbers those gave the patient.
+  Nor does it say that a death is unknown: a record that says so reads as a `Patient` without
+  `deceased[x]`, which most systems take for a living person
+  ([#3501](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3501)). Read these in the CDR.
 - **Template.** A party built against another template than the context's
   answers `404`. The template may be an ADL 1.4 OPT or an ADL 2 operational
   template, the one a CDR serves only on its `adl2` route included. ADL 2.4
