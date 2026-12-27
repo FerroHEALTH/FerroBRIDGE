@@ -5,7 +5,7 @@
 //!
 //! R4 has `Flag.status` 1..1 and the precaution archetype leaves its Status
 //! out where nobody gave one. The mapping gives such an alert as `active`, on
-//! the s.any(|item| is_node(item, |id| id == STATUS) && item.get("value").is_some())e of the patient's safety, since the archetype calls it "vital
+//! the side of the patient's safety, since the archetype calls it "vital
 //! information when making treatment decisions". One whose valid period has
 //! ended is `inactive`: "Date/time after which the 'Condition' is regarded as
 //! inactive" (CKM `precaution.v1`, at0024). The narrative, which every reader
@@ -102,7 +102,7 @@ fn states_a_status(alert: &serde_json::Value) -> bool {
         .and_then(serde_json::Value::as_array)
         .into_iter()
         .flatten()
-        .any(|item| is_node(item, |id| id == STATUS))
+        .any(|item| is_node(item, |id| id == STATUS) && item.get("value").is_some())
 }
 
 /// Whether the `archetype_node_id` of `value` is one `wanted` takes.
