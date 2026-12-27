@@ -152,9 +152,11 @@ impl<'a> Results<'a> {
         let Some(status) = text(panel, "status").filter(|status| WITHDRAWN.contains(status)) else {
             return Ok(());
         };
-        let valid = members(panel).into_iter().find(|&(_, member)| {
-            self.stores(member) && self.named(chain, member).1.and_then(withdrawn).is_none()
-        });
+        let valid = references(panel, "hasMember")
+            .into_iter()
+            .find(|&(_, member)| {
+                self.stores(member) && self.named(chain, member).1.and_then(withdrawn).is_none()
+            });
         let Some((place, _)) = valid else {
             return Ok(());
         };
@@ -194,11 +196,6 @@ fn at_the_time<'a>(
 /// Returns the string `resource` holds under `name`.
 fn text<'a>(resource: &'a Value, name: &str) -> Option<&'a str> {
     resource.get(name).and_then(Value::as_str)
-}
-
-/// Returns each member of `panel`, with its place.
-fn members(panel: &Value) -> Vec<(usize, &str)> {
-    references(panel, "hasMember")
 }
 
 /// Returns each literal reference in the list `element` of `resource`, with its
