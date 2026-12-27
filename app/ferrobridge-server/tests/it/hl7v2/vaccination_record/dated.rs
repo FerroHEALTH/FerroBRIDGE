@@ -274,7 +274,7 @@ async fn a_list_from_before_the_birth_as_a_whole_is_refused() -> Result<(), Box<
     let ack = running.send(born("20250310", "VAX-1")?.as_bytes()).await?;
     assert_eq!(vec!["MSA|AE|VAX-1"], segments(&ack, "MSA"), "{ack}");
     assert!(
-        matches!(segments(&ack, "ERR").as_slice(), [one] if one.starts_with("ERR||RXA^1^3|207|E|")),
+        matches!(segments(&ack, "ERR").as_slice(), [one] if one.starts_with("ERR||RXA^1^3|207^") && one.contains("|E|")),
         "{ack}"
     );
     assert_eq!(0, running.contributions().await, "nothing is stored");

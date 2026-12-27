@@ -191,7 +191,8 @@ pub(super) fn is_lost(
 }
 
 /// Whether the withdrawal `unit`, which is `about` one of `known` or of `gone`, can mean
-/// one of `lost` ([`is_lost`]). One that names a value means no lost result of another.
+/// one of `lost` ([`is_lost`]). One that names a value means no lost result of another,
+/// and means a lost one when no result that stands has that value.
 pub(super) fn means_lost(
     lost: &[Report],
     (known, gone): (&[Report], &[Report]),
@@ -203,6 +204,7 @@ pub(super) fn means_lost(
         Ok(About::Standing(report)) => known.get(*report),
         Ok(About::Done) => taken_before(gone, test, (said, unit)),
         Err(Fault::Unknown) => None,
+        Err(Fault::Unclear) if names_lost((lost, known), test, (said, unit)) => None,
         Err(_) => return false,
     };
     let mut named = lost.to_vec();
@@ -210,6 +212,18 @@ pub(super) fn means_lost(
         report.results.retain(|stored| unit.names(stored));
     }
     is_lost((&named, known), held, (test, said), unit)
+}
+
+/// Whether `unit`, of whose report the message says `said`, names the value of one of
+/// `lost` and of none of `known`.
+fn names_lost(
+    (lost, known): (&[Report], &[Report]),
+    test: &Digest,
+    (said, unit): (&Frame, &Unit),
+) -> bool {
+    let is_lost = of_test(lost, (test, unit))
+        .any(|(_, report, stored)| agrees(report, stored, (said, unit)) && unit.can_name(stored));
+    is_lost && !of_test(known, (test, unit)).any(|(_, _, stored)| unit.names(stored))
 }
 
 /// Refuses the result `one` of the ordered `test`, of whose report the message
@@ -240,7 +254,7 @@ pub(super) fn late(
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use super::{About, about, is_carried_out, is_lost, late};
+    use super::{About, about, is_carried_out, is_lost, late, means_lost};
     use crate::hl7v2::correction::fault::Fault;
     use crate::hl7v2::correction::plan::{Said, Status};
     use crate::hl7v2::correction::read::{Unit, Written};
@@ -362,6 +376,30 @@ mod tests {
         }
         let other = (&Digest::of(b"another panel"), &frame("08", ""));
         assert!(!is_lost((&lost("08"), &[]), None, other, &one.unit));
+    }
+
+    #[test]
+    fn a_withdrawal_that_names_the_value_of_a_lost_result_alone_means_that_one() {
+        let lost = [report(frame("08", ""), "5.4", 10)];
+        let known = [report(frame("12", ""), "6.1", 20)];
+        let test = Digest::of(b"panel");
+        for (value, time, is_meant) in [
+            ("", "", true),
+            ("5.4", "", true),
+            ("5.4", "08", true),
+            ("5.4", "13", false),
+            ("6.1", "", false),
+            ("6.1", "12", false),
+            ("9.8", "", false),
+        ] {
+            let (said, unit) = (frame(time, ""), unit(value, 30, false));
+            let about = found(&known, &[], &said, &unit);
+            assert_eq!(
+                is_meant,
+                means_lost(&lost, (&known, &[]), &about, (&test, &said), &unit),
+                "{value} at {time}: {about:?}"
+            );
+        }
     }
 
     #[test]

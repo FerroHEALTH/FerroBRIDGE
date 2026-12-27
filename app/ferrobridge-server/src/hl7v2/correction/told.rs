@@ -71,7 +71,7 @@ impl Settling<'_> {
     /// it is stored.
     #[must_use]
     pub const fn passed_over(&self) -> &BTreeSet<usize> {
-        &self.passed_over
+        &self.listing.past
     }
 
     /// Returns the name of each thing the message says that the record does not

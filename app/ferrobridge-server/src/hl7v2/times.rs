@@ -239,19 +239,19 @@ pub(super) const FULL_HOUR: &str = "this time names its hour and no minute, and 
 /// What the sender is told of a date without an hour where the record takes a time.
 const NO_HOUR: &str = "this time names no hour, and its place in the record takes a time of the day alone, so it is not stored there: send it with its hour and minutes";
 
-/// The fields whose place in the record is a FHIR `instant`, a time of the day: when a
-/// report was issued and when a document was written.
-const INSTANTS: [(&str, usize); 2] = [("OBR", 22), ("TXA", 6)];
+/// The field whose place in the record is a FHIR `instant`, a time of the day: when a
+/// report was issued. The day a document was written (TXA-6) is stored as a day.
+const INSTANT: (&str, usize) = ("OBR", 22);
 
-/// Returns what the sender is told of each of the [`INSTANTS`] that names no hour, from
-/// the `outcomes` of a run, `None` when each does.
+/// Returns what the sender is told of each [`INSTANT`] that names no hour, from the
+/// `outcomes` of a run, `None` when each does.
 pub(super) fn without_an_hour(outcomes: &[Outcome]) -> Option<Aside> {
     let places = distinct(outcomes.iter().filter_map(|outcome| match outcome {
         Outcome::Unconvertible {
             at,
             error: ConvertError::Precision { .. },
             ..
-        } if INSTANTS.contains(&(&*at.segment, at.field?)) => Some(at),
+        } if (&*at.segment, at.field?) == INSTANT => Some(at),
         _ => None,
     }));
     (!places.is_empty()).then_some((places, NO_HOUR))

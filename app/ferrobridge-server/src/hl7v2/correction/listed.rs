@@ -16,20 +16,23 @@ use super::plan::{Plan, Status, verified_gone};
 use super::stored::Settling;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::pending::Listing;
+use crate::identity::result::{Report, Stored};
 
 /// Notes in `listing` what `planned` means for the texts of pending results the queue
 /// lists.
 ///
 /// A text is settled by a value, or by an `X` that says that there will be none. Until
-/// then nobody knows whether it was the result, whatever else comes.
-fn note(listing: &mut Listing, planned: &[Planned<'_, '_>]) {
+/// then nobody knows whether it was the result, whatever else comes. A result that the
+/// message takes back and brings anew keeps the texts of the one that is `leaving`.
+pub(super) fn note(listing: &mut Listing, leaving: &[Stored], planned: &[Planned<'_, '_>]) {
     for (one, stood, plan) in planned {
         let unit = &one.unit;
         if *plan == Some(Plan::Older) {
             listing.past.extend(&unit.segments);
             continue;
         }
-        let Some(stood) = stood.filter(|stood| !stood.pending.is_empty()) else {
+        let left = || leaving.iter().find(|one| one.what == unit.said.what);
+        let Some(stood) = stood.or_else(left).filter(|one| !one.pending.is_empty()) else {
             continue;
         };
         if unit.said.value.is_some() || unit.said.status == Status::Absent {
@@ -58,7 +61,7 @@ pub(in crate::hl7v2) struct Replaced {
 
 /// Returns those of `planned` that take the place of a verified part and do not say
 /// that they correct it.
-fn replaced(planned: &[Planned<'_, '_>]) -> Vec<Replaced> {
+pub(super) fn replaced(planned: &[Planned<'_, '_>]) -> Vec<Replaced> {
     planned
         .iter()
         .filter(|(_, _, plan)| *plan == Some(Plan::Replace { corrects: false }))
@@ -74,9 +77,10 @@ fn replaced(planned: &[Planned<'_, '_>]) -> Vec<Replaced> {
 }
 
 impl Settling<'_> {
-    /// Notes what `planned` means for the failures queue.
-    pub(super) fn lists(&mut self, planned: &[Planned<'_, '_>]) {
-        note(&mut self.listing, planned);
+    /// Notes what `planned`, held against `report`, means for the failures queue.
+    pub(super) fn lists(&mut self, report: &Report, planned: &[Planned<'_, '_>]) {
+        let leaving = self.leaving_of(report).to_vec();
+        note(&mut self.listing, &leaving, planned);
         self.parts_gone.extend(replaced(planned));
     }
 }

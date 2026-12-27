@@ -150,15 +150,17 @@ impl Settling<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use super::{ended, kept_beside, outranked};
     use crate::hl7v2::correction::answer;
     use crate::hl7v2::correction::changes::{Planned, left_out};
+    use crate::hl7v2::correction::listed::{Replaced, note, replaced};
     use crate::hl7v2::correction::matching::why;
     use crate::hl7v2::correction::plan::{Plan, Said, Status, decide};
     use crate::hl7v2::correction::read::{Unit, Written};
     use crate::hl7v2::correction::sent::Sent;
+    use crate::hl7v2::pending::Listing;
     use crate::identity::placed::Digest;
     use crate::identity::result::{Mark, Stored};
 
@@ -172,6 +174,11 @@ mod tests {
     const SAME: Answer = ("same", "");
     /// The result takes the place of the one that stands.
     const REPLACES: Answer = ("replaces", "");
+    /// The result takes the place of the whole, and a verified part goes with it.
+    const PART_GONE: Answer = (
+        "replaces",
+        "a verified part that is not sent again stands no more",
+    );
     /// The result corrects the one that stands.
     const CORRECTS: Answer = ("corrects", "");
     /// It ends a value that was not final.
@@ -202,14 +209,19 @@ mod tests {
         let mut statuses = lines.iter().map(|(status, _)| Status::of(Some(status)));
         let first = statuses.next().expect("a result has a line");
         let written = || lines.iter().map(|(_, value)| *value);
-        let value = written().find(|value| !["", "\"\""].contains(value));
         let content = written().filter(|value| !value.is_empty()).map(digest);
+        let is_value = |value: &str| !["", "\"\""].contains(&value);
+        let verified = lines
+            .iter()
+            .filter(|(status, value)| Status::of(Some(status)).is_verified() && is_value(value));
+        let value = written().find(|value| is_value(value));
         Sent {
             unit: Unit {
                 segments: (1..=lines.len()).collect(),
                 measured: None,
                 ended: None,
                 code: String::from("K"),
+                pending: None,
                 withdraws: false,
                 timed: false,
                 written: Written::Whole,
@@ -217,6 +229,13 @@ mod tests {
                     status: statuses.fold(first, Status::with),
                     what: digest("potassium"),
                     value: value.map(digest),
+                    values: written()
+                        .filter(|value| is_value(value))
+                        .map(digest)
+                        .collect(),
+                    verified: verified
+                        .map(|(_, value)| (digest(value), String::from("an OBX")))
+                        .collect(),
                     number: value.map(digest),
                     clears: written().any(|value| value == "\"\""),
                     content: content.collect::<BTreeSet<Digest>>(),
@@ -235,6 +254,8 @@ mod tests {
             finality: said.status.finality(),
             what: said.what,
             value: said.value,
+            verified: said.verified,
+            pending: BTreeMap::new(),
             number: said.number,
             content: said.content,
             mark: said.mark,
@@ -254,6 +275,7 @@ mod tests {
         let planned: [Planned<'_, '_>; 1] = [(one, Some(stands), Some(plan))];
         let told = outranked(&planned).into_iter().map(|one| one.told);
         let told = told.chain(ended(&planned)).chain(kept_beside(&planned));
+        let told = told.chain(replaced(&planned).iter().map(Replaced::told));
         let mut told: Vec<String> = told.map(|(_, why)| why.to_owned()).collect();
         told.extend(answer::left_out(&left_out(&planned)));
         let does = match plan {
@@ -288,12 +310,12 @@ mod tests {
         ),
         (
             &[("F", "4.5")],
-            [REPLACES, REPLACES, REPLACES, OTHER, OTHER, REPLACES],
+            [REPLACES, REPLACES, PART_GONE, OTHER, OTHER, REPLACES],
         ),
         (&[("F", "")], [LEFT, REPLACES, LEFT, LEFT, SAME, SAME]),
         (
             &[("F", "\"\"")],
-            [REPLACES, REPLACES, REPLACES, OTHER, REPLACES, REPLACES],
+            [REPLACES, REPLACES, OTHER, OTHER, REPLACES, REPLACES],
         ),
         (&[("C", "4.5")], [CORRECTS; 6]),
         (&[("C", "")], [LEFT, REPLACES, LEFT, LEFT, SAME, SAME]),
@@ -331,7 +353,7 @@ mod tests {
         ),
         (
             &[("F", "\"\""), ("R", "")],
-            [REPLACES, REPLACES, REPLACES, OTHER, KEPT_FINAL, KEPT_NONE],
+            [REPLACES, REPLACES, OTHER, OTHER, KEPT_FINAL, KEPT_NONE],
         ),
         (&[("C", "\"\""), ("R", "")], [CORRECTS; 6]),
     ];
@@ -372,5 +394,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_pending_text_taken_back_and_sent_anew_is_one_item_until_a_value_comes() {
+        let text = || Digest::of(b"positive");
+        let mut stands = stored(&[("I", "")]);
+        stands.pending.insert(text(), String::from("first"));
+        let mut again = sent(&[("I", "")], 20);
+        again.unit.pending = Some((text(), String::from("second")));
+        let mut listing = Listing::default();
+        let leaving = [stands];
+        note(&mut listing, &leaving, &[(&again, None, None)]);
+        assert_eq!(Some("first"), listing.known.get(&1).map(String::as_str));
+        assert!(listing.settled.is_empty() && listing.held.contains_key(&1));
+
+        let value = sent(&[("F", "5.4")], 20);
+        note(&mut listing, &leaving, &[(&value, None, None)]);
+        assert_eq!(vec![String::from("first")], listing.settled);
     }
 }

@@ -135,9 +135,6 @@ pub struct Settling<'f> {
     /// The results the message takes back that stand, by the type and the id of their
     /// report. What else it says is held against what stands without them.
     pub(super) leaving: BTreeMap<(String, String), Vec<Stored>>,
-    /// The place of each OBX of a result that a newer message set, so nothing of it is
-    /// taken in.
-    pub(super) passed_over: BTreeSet<usize>,
     /// The results the message takes back that were taken back before.
     pub(super) taken_again: Vec<TakenAgain>,
     /// Whether the message was stored before, and only what the rows lack of it is written.
@@ -358,7 +355,6 @@ impl<'f> Settling<'f> {
         first.dropped = settled.dropped;
         first.dropped_urls = settled.dropped_urls;
         first.dropped_results = settled.dropped_results;
-        first.passed_over = settled.passed_over;
         // A report that stays corrected is told as one.
         first.kept = settled.kept;
         let carriers = settled.carriers;
@@ -649,8 +645,6 @@ impl<'f> Settling<'f> {
         let planned = planned(report, sent)?;
         self.left_out.extend(left_out(&planned));
         self.outranked.extend(outranked(&planned));
-        let older = planned.iter().filter(|one| one.2 == Some(Plan::Older));
-        (self.passed_over).extend(older.flat_map(|(one, ..)| &one.unit.segments));
         self.keep((place, report), said, &planned);
         let entries = sent.iter().flat_map(Sent::places).collect();
         self.unkept |= takes && adds;
@@ -666,7 +660,7 @@ impl<'f> Settling<'f> {
             Taken::Whole => (None, all()),
             Taken::Part(part, recorded) => (Some(part), (recorded, false)),
         };
-        self.lists(&planned);
+        self.lists(report, &planned);
         self.take_over(&planned, part.is_some());
         self.finish(place, reports, leaves_open(report, &planned));
         if said.time.is_none() {
