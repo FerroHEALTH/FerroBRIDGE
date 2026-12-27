@@ -27,6 +27,7 @@ use crate::facade::handlers::search::Row;
 use crate::facade::handlers::search::drafts;
 use crate::facade::handlers::search::drafts::Known;
 use crate::facade::handlers::search::entry::Read;
+use crate::facade::handlers::search::entry::asked_at;
 use crate::facade::handlers::search::entry::entry_units;
 use crate::facade::handlers::search::entry::is_asked;
 use crate::facade::handlers::search::entry::site_of;
@@ -305,7 +306,8 @@ async fn count_entries(
 
 /// Returns how many resources of the searched type one entry answers that
 /// carry an id every `_id` occurrence names.
-/// An entry that is not given counts as one, since the search names it.
+/// An entry that is not given counts as one where the search names it
+/// ([`asked_at`]), since nothing says how many resources it holds.
 ///
 /// The entry is mapped as a page maps it, under the id the identity map holds
 /// for it or would record, and nothing is recorded: a count only reads
@@ -337,7 +339,8 @@ async fn count_units(
             .filter(|(unit, _)| is_asked(plan, unit))
             .count()),
         Err(refused) if refused.cause() == Some(Cause::SeveralValues) => {
-            Ok(usize::from(is_asked(plan, &id)))
+            let asked = asked_at(facade, plan, (read, entry), &id).await?;
+            Ok(usize::from(!asked.is_empty()))
         }
         Err(refused) => Err(refused.into()),
     }

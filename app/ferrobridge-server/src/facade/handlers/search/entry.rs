@@ -12,10 +12,12 @@ use crate::cdr::CdrClient;
 use crate::facade::Facade;
 use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::not_given::NotGiven;
+use crate::facade::handlers::read::binding;
 use crate::facade::handlers::render;
 use crate::facade::handlers::search::Plan;
 use crate::facade::handlers::search::Row;
 use crate::facade::handlers::search::include;
+use crate::facade::handlers::search::rows::bound_at;
 use crate::facade::ingest::Refused;
 use crate::facade::ingest::binding::EntrySite;
 use crate::facade::orders::Orders;
@@ -30,7 +32,7 @@ use crate::identity::record::CompositionBinding;
 /// kept when it carries an id every `_id` occurrence names.
 ///
 /// An entry that holds several values where its resource takes one is named in
-/// place of its resources, under the same `_id`s.
+/// place of its resources, whenever an `_id` leads to it ([`asked_at`]).
 pub(super) async fn render_entry(
     facade: &Facade,
     client: &CdrClient,
@@ -56,12 +58,14 @@ pub(super) async fn render_entry(
     let units = match units {
         Ok(units) => units,
         Err(refused) => {
-            let named = (plan.declared.resource_type(), &id);
-            let entry = NotGiven::of(refused, named, &read.version, entry)?;
-            return Ok(if is_asked(plan, &id) {
-                Mapped::NotGiven(entry)
-            } else {
+            let asked = asked_at(facade, plan, (read, entry), &id).await?;
+            let named = (plan.declared.resource_type(), asked.as_slice());
+            let of = (&read.version, &read.composition);
+            let entry = NotGiven::of(refused, named, of, entry)?;
+            return Ok(if asked.is_empty() {
                 Mapped::Given(Vec::new())
+            } else {
+                Mapped::NotGiven(entry)
             });
         }
     };
@@ -97,6 +101,46 @@ pub(super) enum Mapped {
 /// Whether every `_id` occurrence of `plan` names `id`.
 pub(super) fn is_asked(plan: &Plan<'_>, id: &FhirResourceId) -> bool {
     plan.named.iter().all(|named| named.contains(id.as_str()))
+}
+
+/// Returns the ids to name `entry` of the row `read` by when it is not given:
+/// each one every `_id` occurrence of `plan` names and the identity map binds
+/// to the entry, or its own, `own`, for a search without `_id`.
+///
+/// The resources of an entry that holds several, as the medicines of one order,
+/// have ids of their own, and which it holds is not known once its run is
+/// refused, so the identity map says whether an id leads here. None is
+/// returned when no `_id` does (no specification governs this: our own design).
+pub(super) async fn asked_at(
+    facade: &Facade,
+    plan: &Plan<'_>,
+    (read, entry): (&Row, &Entry),
+    own: &FhirResourceId,
+) -> Result<Vec<FhirResourceId>, Refusal> {
+    let Some((first, others)) = plan.named.split_first() else {
+        return Ok(vec![own.clone()]);
+    };
+    let mut asked = Vec::new();
+    for id in first {
+        if !others.iter().all(|named| named.contains(id)) {
+            continue;
+        }
+        // NOTE: R4 resource.html: an id outside the `id` grammar names no resource of this server.
+        let Ok(id) = FhirResourceId::new(id) else {
+            continue;
+        };
+        let here = id == *own
+            || match binding(facade, plan.declared.resource_type(), &id).await? {
+                Some(bound) if bound.context == plan.declared.context() => {
+                    bound_at(plan, read, &bound)? == Some(entry.ordinal())
+                }
+                _ => false,
+            };
+        if here {
+            asked.push(id);
+        }
+    }
+    Ok(asked)
 }
 
 /// Returns where `entry` of the row `read` stands, served as the searched

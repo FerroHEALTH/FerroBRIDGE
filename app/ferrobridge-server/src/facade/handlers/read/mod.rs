@@ -211,7 +211,7 @@ pub(crate) async fn assemble(
         &facade.translator().session(),
     )
     .await
-    .or_else(|refused| not_given(refused, (COMPOSITION, id), version, &entry))?;
+    .or_else(|refused| not_given(refused, (COMPOSITION, id), (version, &*composition), &entry))?;
     render::log_outcome(&own);
     if later_draft {
         subset::mark_later_draft(&mut own.body);
@@ -463,7 +463,14 @@ impl Placed {
                 .of_draft(is_draft(read.state)),
         )
         .await
-        .or_else(|refused| not_given(refused, (resource_type, id), version, &entry))?;
+        .or_else(|refused| {
+            not_given(
+                refused,
+                (resource_type, id),
+                (version, &*composition),
+                &entry,
+            )
+        })?;
         if read.later_draft {
             subset::mark_later_draft(&mut rendered.body);
         }
@@ -487,14 +494,15 @@ fn answer(
 }
 
 /// Returns the answer to a read of `named` that was `refused`, in the words a
-/// search has for it when its `entry` of `version` holds several values.
+/// search has for it when its `entry` of the version `read` holds several values.
 fn not_given<T>(
     refused: Refused,
-    named: (&str, &FhirResourceId),
-    version: &ObjectVersionId,
+    (resource_type, id): (&str, &FhirResourceId),
+    read: (&ObjectVersionId, &CanonicalComposition),
     entry: &Entry,
 ) -> Result<T, Refused> {
-    Err(NotGiven::of(refused, named, version, entry)?.refusal())
+    let named = (resource_type, std::slice::from_ref(id));
+    Err(NotGiven::of(refused, named, read, entry)?.refusal())
 }
 
 /// Renders the resource `bound` names in `composition`, narrowed to the entry

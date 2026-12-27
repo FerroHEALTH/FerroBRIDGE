@@ -140,7 +140,7 @@ fn told(body: &Value) -> Vec<&Value> {
         .filter(|issue| {
             issue["diagnostics"]
                 .as_str()
-                .is_some_and(|words| words.contains("is not given: the entry"))
+                .is_some_and(|words| words.contains("is not given, and no other"))
         })
         .collect()
 }
@@ -171,7 +171,16 @@ async fn one_entry_with_several_values_is_named_and_the_others_are_given()
         assert_eq!("warning", issue["severity"], "{path}: {body}");
         assert_eq!("processing", issue["code"], "{path}: {body}");
         let words = issue["diagnostics"].as_str().ok_or("words")?;
-        for part in [VERSION_ONE, path, "/content[", "Read the entry in the CDR"] {
+        let start = whole["context"]["start_time"]["value"].as_str();
+        let day = start.and_then(|start| start.get(..10)).ok_or("a day")?;
+        for part in [
+            VERSION_ONE,
+            &format!(" of {day} holds"),
+            path,
+            "/content[",
+            "no other DiagnosticReport of the same entry is",
+            "Read the whole entry in the CDR",
+        ] {
             assert!(words.contains(part), "{part}: {words}");
         }
         for value in ["7.77", "SYNTH-ORDER"] {
