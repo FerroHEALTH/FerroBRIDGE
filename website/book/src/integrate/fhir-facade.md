@@ -142,12 +142,14 @@ kept: a body weight is `final` for every reader, so `final` is accepted and
 `entered-in-error` is refused.
 
 A statement of none in words is another matter. A `code` with a `text` and no coding,
-such as "NKDA", is stored as the sender wrote it, without a warning. An allergy can be
+such as "NKDA", is stored as the sender wrote it. An allergy can be
 written that way too ("Strawberries"), and FerroBRIDGE holds no list of words. R4 lets
 `AllergyIntolerance.code` be "either a positive or a negated/excluded statement", so a
 reader sees an entry called "NKDA", which reads as what it is, while a true allergy that
-was left out would harm. Send the code of the statement, so that the answer can say what
-became of it.
+was left out would harm. A program that counts allergies counts "NKDA" as one, so the answer
+warns that the allergen is in words alone: on a create and an update with
+`Prefer: return=OperationOutcome`, on `$validate`, and for an entry of a `transaction` in its
+`response.outcome`. Send the code of the statement, so that the answer can say what became of it.
 
 An HL7 v2 message is treated otherwise, on purpose. An allergen in words (`AL1`, `IAM`) with
 neither a severity nor a reaction is not stored, and a person looks at it. A FHIR client
@@ -477,7 +479,9 @@ another one in its own element. The certainty and the status of a diagnosis are 
 `Condition.verificationStatus`, so one that the version you read did not give replaces both. One that you
 send back as you read it keeps both. `Condition.clinicalStatus` stands in the same way for the
 resolution phase, the remission status, the episodicity and whether the problem is current
-or active. Any other line is stored as it is, and a create keeps every line.
+or active. With `Prefer: return=OperationOutcome` the answer names each quoted part that a new status
+took the place of, never its words. The occurrence and the date of resolution are no part of a status
+and stay. Any other line is stored as it is, and a create keeps every line.
 
 ### When a resource would need one of several values
 
@@ -999,25 +1003,29 @@ an entry of a `batch`, whose entries commit one at a time.
 
 A `batch` Bundle runs each entry as the single interaction its `request`
 names, and answers `200` with a `batch-response` Bundle, one entry per request
-entry in the same order (R4 http.html §3.1.0.11). The entries run in the order
-R4 gives for a transaction, every `POST` before every `PUT` and every `GET`
-last, and the answer keeps the Bundle's order.
+entry in the same order (R4 http.html §3.1.0.11). An entry has the scope check, the
+refusals and the audit line of that interaction. The entries run in the order R4 gives
+for a transaction, every `DELETE` first, then every `POST`, every `PUT` and every `GET`,
+and the answer keeps the Bundle's order.
 
 | Entry `request` | Runs as |
 |---|---|
 | `GET [type]/[id]` | read |
 | `GET [type]/[id]/_history/[vid]` | vread |
+| `GET [type]/[id]/_history` | history, of a party resource |
 | `GET [type]?…` | search |
 | `POST [type]` | create, with `ifNoneExist` as its `If-None-Exist` |
 | `PUT [type]/[id]` | update, with `ifMatch` as its `If-Match` |
 | `PUT [type]?…` | conditional update |
+| `DELETE [type]/[id]` | delete, of a party resource, and of `Basic` with [SMART App State](facade-smart.md#smart-app-state) on, there with `ifMatch` as its `If-Match` |
 
 Each entry's `response` carries the status the single interaction answers,
 with its `location` and `etag`. A successful entry carries its resource, or
 none under `Prefer: return=minimal`, which reaches every entry, and a failed
 entry carries its `OperationOutcome` in `response.outcome`. A CDR refusal of
 one entry is that entry's status through the status table, and the other
-entries still run. A `DELETE`, `PATCH` or `HEAD` entry answers `405`, a
+entries still run. A batch may delete a person, as a `DELETE` alone may, and a person a
+health record is about stays in both (`409`). A `PATCH` or `HEAD` entry answers `405`, a
 `request.url` the facade routes no interaction for answers `404`, and an
 absolute `request.url` under another server's base answers `400`. An entry
 whose resource references another entry's `fullUrl` answers `400 invalid`,
@@ -1144,6 +1152,11 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   FHIR form, a party of a template no mapping reads, and one the CDR names and no longer holds.
   A version that deletes the person is a `DELETE`. When the CDR or the terminology server does
   not answer, the search or the history fails as a whole.
+  A search on behalf of a caller (`[cdr.endpoint.credentials.onward]`) can match a person the CDR
+  does not let that caller see. It gives the others and one warning (`suppressed`) that this is
+  not all there is, also when nobody else matches, so that nobody registers the person again. The
+  warning does not say who it is. A `403` on the bridge's own credential says nothing of one
+  person, and fails the search.
   A version in a history that is not given has no `resource`. That deviates from FHIR R4, which
   asks for one beside a `PUT` or a `POST` (`http.html#history`); the version is named, so nobody
   takes the history for whole.
@@ -1156,16 +1169,23 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   - `refer`, `seealso`: the record holds no link between patients. Without it nobody reading
     this patient is sent to the other one.
   - `active` `false`: without it the patient reads as one in use.
-- **An address or a number for a time.** An address held as temporary accommodation has the
-  `use` `temp`, in both directions. An address and a number have the `period` the record gives
+- **An address or a number for a time.** An address held as temporary accommodation, by
+  the code of the archetype or in the words "Temporary accommodation", has the `use` `temp`. One
+  sent with it is stored with the code. An address and a number have the `period` the record gives
   their contact, so one that ended has a `period.end`. A `use` of `old`, and of `temp` on a
   number, is refused.
 - **An address or a number that has ended.** Do not send one: a write of a `Patient` with a
   `period` that is over is a `422`, since the record would show the address or the number as
   the current one. When a patient moves, send the new address and leave the old one out; an
   update then takes it out of the record. You may send back a `period` the server gave you,
-  unchanged. A `period` that ends later, or that only has a start, is not stored, and the answer
-  names it with `Prefer: return=OperationOutcome`. A day with no time ends in UTC.
+  unchanged. When you take out an end that is over, or send a later one, the update is a `422` as
+  well: the record keeps the end, and the address would still read as one that is over. When the
+  address holds again, leave it out in one update and send it in the next. A `period` that ends
+  later, or that only has a start, is not stored, and one you take out stays; the answer names each
+  with `Prefer: return=OperationOutcome`. A day with no time ends in UTC.
+  The same holds for a `Practitioner`, a `PractitionerRole`, an `Organization` and a
+  `RelatedPerson` where a mapping stores their address or number. The shipped mappings store
+  neither, so there it is left out and named, and the write goes on.
   **The price:** a sender whose system always sends old addresses gets nothing of that patient
   stored, a death or a new address included, until it leaves the old ones out. One that has an
   end in the record cannot be changed over FHIR: leave it out, or correct it in the CDR.
