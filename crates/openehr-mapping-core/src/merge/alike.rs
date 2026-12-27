@@ -73,7 +73,8 @@ pub(super) fn paired(
             .iter()
             .enumerate()
             .any(|(other, one)| same(one, shown) && stands(other) != stands(at));
-        if differs && built.iter().filter(alike).count() < base.iter().filter(alike).count() {
+        let left = built.iter().filter(alike).count();
+        if differs && (1..base.iter().filter(alike).count()).contains(&left) {
             return Err(several(shown));
         }
     }

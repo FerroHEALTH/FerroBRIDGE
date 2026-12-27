@@ -14,6 +14,7 @@
 //! mapping stores nothing of but its `period` refuses nothing. No specification governs
 //! this: our own design.
 
+use fhir_types::codec::Object;
 use fhir_types::codec::Value;
 use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::outcome::Location;
@@ -29,7 +30,7 @@ use crate::facade::outcome::IssueType;
 const LISTS: [(&str, &str); 2] = [("address", "address"), ("telecom", "number")];
 
 /// The members of an address or a number that do not say where it is.
-const ABOUT: [&str; 4] = ["period", "use", "id", "extension"];
+const ABOUT: [&str; 3] = ["period", "use", "extension"];
 
 /// Returns an issue for each address and number of the party `document` whose
 /// `period` is over at `now`, but for the ones an update repeats from `shown`, the
@@ -42,17 +43,18 @@ pub(crate) fn issues(
     now: &Timestamp,
 ) -> Vec<Issue> {
     let kind = kind(document);
-    LISTS
-        .iter()
-        .flat_map(|&(list, what)| {
-            let shown = shown.map_or_default(|shown| items(shown, list));
-            unrepeated(items(document, list), shown)
-                .into_iter()
-                .map(move |(place, item)| (format!("{kind}.{list}[{place}]"), item))
-                .filter(move |(path, item)| is_stored(item, path, missing))
-                .filter_map(move |(path, item)| issue(item, &format!("{path}.period"), what, now))
-        })
-        .collect()
+    let mut found = Vec::new();
+    for (list, what) in LISTS {
+        let sent = held(document, list, missing);
+        let shown = shown.map_or_default(|shown| items(shown, list));
+        for (place, item) in unrepeated(&sent, shown) {
+            let path = format!("{kind}.{list}[{place}].period");
+            if says_where(item) {
+                found.extend(issue(item, &path, what, now));
+            }
+        }
+    }
+    found
 }
 
 /// What an update says of each `period` the server gave with an address or a number and
@@ -66,12 +68,19 @@ pub(crate) struct TakenOut {
 }
 
 /// Returns what `document`, an update of `shown`, says otherwise of the `period` of an
-/// address or a number that it repeats, at `now`.
-pub(crate) fn taken_out(document: &Value, shown: &Value, now: &Timestamp) -> TakenOut {
+/// address or a number that it repeats, at `now`, `missing` being what the record has no
+/// place for.
+pub(crate) fn taken_out(
+    document: &Value,
+    shown: &Value,
+    missing: &[Missing],
+    now: &Timestamp,
+) -> TakenOut {
     let kind = kind(document);
     let mut found = TakenOut::default();
     for (list, what) in LISTS {
-        for (place, item, period) in reopened(items(document, list), items(shown, list)) {
+        let sent = held(document, list, missing);
+        for (place, item, period) in reopened(&sent, items(shown, list), now) {
             let path = format!("{kind}.{list}[{place}].period");
             if is_over(item.get("period"), now) != Some(false) {
                 continue;
@@ -109,25 +118,64 @@ fn items<'v>(resource: &'v Value, name: &str) -> &'v [Value] {
         .unwrap_or_default()
 }
 
-/// Whether the record holds something of `item`, at `path`, that says where it is.
-fn is_stored(item: &Value, path: &str, missing: &[Missing]) -> bool {
-    let Value::Object(members) = item else {
-        return false;
+/// Returns each item of the list `name` of `document` with its `period` and what the
+/// record holds of the rest, `missing` naming what it does not.
+///
+/// A program fills in members that the record has no place for, such as the `use` `home`
+/// or a `rank`. The server never gives those, so an item is held against the shown ones
+/// without them.
+fn held(document: &Value, name: &str, missing: &[Missing]) -> Vec<Value> {
+    let kind = kind(document);
+    let kept = |(place, item): (usize, &Value)| {
+        let path = format!("{kind}.{name}[{place}]");
+        let is_missing = missing.iter().any(|missing| missing.path() == path);
+        let members = item.as_object().into_iter().flatten();
+        let kept = members.filter_map(|(member, value)| match member.as_str() {
+            "period" => Some((member.clone(), value.clone())),
+            "id" => None,
+            _ if is_missing => None,
+            _ => Some((
+                member.clone(),
+                stored(value, &format!("{path}.{member}"), missing)?,
+            )),
+        });
+        Value::Object(kept.collect())
     };
-    let is_missing = |at: &str| missing.iter().any(|missing| missing.path() == at);
-    !is_missing(path)
-        && members
-            .iter()
-            .filter(|(name, _)| !ABOUT.contains(&name.as_str()))
-            .any(|(name, value)| {
-                let at = format!("{path}.{name}");
-                match value {
-                    Value::Array(parts) => {
-                        (0..parts.len()).any(|part| !is_missing(&format!("{at}[{part}]")))
-                    }
-                    _ => !is_missing(&at),
-                }
-            })
+    items(document, name).iter().enumerate().map(kept).collect()
+}
+
+/// Returns what the record holds of `value`, at `path`, `None` when it holds nothing.
+fn stored(value: &Value, path: &str, missing: &[Missing]) -> Option<Value> {
+    if missing.iter().any(|missing| missing.path() == path) {
+        return None;
+    }
+    match value {
+        Value::Object(members) => {
+            let kept: Object = members
+                .iter()
+                .filter_map(|(member, value)| {
+                    let value = stored(value, &format!("{path}.{member}"), missing)?;
+                    Some((member.clone(), value))
+                })
+                .collect();
+            (!kept.is_empty()).then_some(Value::Object(kept))
+        }
+        Value::Array(parts) => {
+            let kept: Vec<Value> = parts
+                .iter()
+                .enumerate()
+                .filter_map(|(place, part)| stored(part, &format!("{path}[{place}]"), missing))
+                .collect();
+            (!kept.is_empty()).then_some(Value::Array(kept))
+        }
+        _ => Some(value.clone()),
+    }
+}
+
+/// Whether `item`, as the record holds it, says where it is.
+fn says_where(item: &Value) -> bool {
+    let mut members = item.as_object().into_iter().flatten();
+    members.any(|(member, _)| !ABOUT.contains(&member.as_str()))
 }
 
 /// Returns each of `sent` whose `period` does not come from `shown`, with its place.
@@ -150,16 +198,23 @@ fn unrepeated<'v>(sent: &'v [Value], shown: &[Value]) -> Vec<(usize, &'v Value)>
 
 /// Returns each of `sent` that is one of `shown` but for its `period`, with its place
 /// and the `period` it was shown with.
-fn reopened<'v>(sent: &'v [Value], shown: &'v [Value]) -> Vec<(usize, &'v Value, &'v Value)> {
+///
+/// Where the same one was shown twice, a patient lives at an old address again: the one
+/// that is not over at `now` is meant first.
+fn reopened<'v>(
+    sent: &'v [Value],
+    shown: &'v [Value],
+    now: &Timestamp,
+) -> Vec<(usize, &'v Value, &'v Value)> {
     let (changed, mut left) = changed(sent, shown);
     changed
         .into_iter()
         .filter_map(|(place, item)| {
-            let same = |shown: &Value| {
-                shown.get("period").is_some() && without_period(shown) == without_period(item)
-            };
-            let period = take(&mut left, same)?.get("period")?;
-            Some((place, item, period))
+            let same = |shown: &Value| without_period(shown) == without_period(item);
+            let holds =
+                |shown: &Value| same(shown) && is_over(shown.get("period"), now) == Some(false);
+            let taken = take(&mut left, holds).or_else(|| take(&mut left, same));
+            Some((place, item, taken?.get("period")?))
         })
         .collect()
 }
@@ -337,7 +392,7 @@ mod tests {
             address("Nieuwstede", Some("2999")),
         ]);
         let told = |sent: Vec<Value>| {
-            let said = taken_out(&patient(sent), &shown, &noon());
+            let said = taken_out(&patient(sent), &shown, &[], &noon());
             let refused = said.refused.iter();
             let refused = refused.flat_map(|issue| issue.locations().to_vec());
             let stays = said.stays.iter();
@@ -358,5 +413,16 @@ mod tests {
             told(vec![address("Oudstede", Some("2019")), open()]),
             "the one that ended stays, and the patient lives there again"
         );
+        let twice = patient(vec![address("Oudstede", Some("2019")), open()]);
+        let since =
+            Object::from_iter([(String::from("start"), Value::String(String::from("2020")))]);
+        let mut again = open();
+        if let Value::Object(ref mut members) = again {
+            members.insert(String::from("period"), Value::Object(since));
+        }
+        let said = taken_out(&patient(vec![again]), &twice, &[], &noon());
+        assert!(said.refused.is_empty(), "the one that holds is meant");
+        let said = taken_out(&patient(vec![open(), open()]), &twice, &[], &noon());
+        assert_eq!(1, said.refused.len(), "one of the two lost its end");
     }
 }

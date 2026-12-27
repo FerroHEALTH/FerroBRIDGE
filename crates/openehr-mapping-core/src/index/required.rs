@@ -39,6 +39,10 @@ impl WebTemplateIndex {
     /// Returns whether the template allows one node at `path`, and no more, where the node
     /// above it stands. A path the template does not have allows none.
     ///
+    /// It judges each node of the path by itself: where the template tells two nodes of one
+    /// id apart by their name and allows each once, it says yes though two may stand there. A
+    /// caller that pairs nodes by it compares their names too.
+    ///
     /// An `ELEMENT` may be there as its value node alone, whose `aqlPath` ends in the
     /// attribute `value` (Simplified Formats, §Web Template, `aqlPath`).
     #[must_use]

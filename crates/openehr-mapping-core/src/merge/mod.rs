@@ -78,6 +78,15 @@ pub enum Unclear {
         /// The path of the addresses, by attribute and node id.
         path: String,
     },
+    /// Some of several addresses or numbers that were shown alike were left out, and
+    /// what stands around them differs, such as the end of a period.
+    #[error(
+        "the record holds what was sent for {path} more than once, and not each says the same beside it, such as whether it has ended. What was sent does not tell which one to take out: leave all of them out in one update, and send the one that holds in the next"
+    )]
+    Twice {
+        /// The path of the addresses, by attribute and node id.
+        path: String,
+    },
     /// The place a value was written to holds one its writer was not shown.
     #[error("{path} holds a value that was not shown, and another one was written there")]
     Occupied {
@@ -349,6 +358,15 @@ fn contacts(
     let (stands, sent) = (spread(standing), spread(built));
     let sent_nodes = apart(&sent);
     let (stands_nodes, base_nodes) = (apart(&stands), apart(&spread(base)));
+    let shells: Vec<Value> = stands
+        .iter()
+        .filter_map(|(contact, _)| standing.get(*contact).map(shell))
+        .collect();
+    if let Some(twice) = left_out_of_several((&stands_nodes, &shells), &base_nodes, &sent_nodes) {
+        return Err(Unclear::Twice {
+            path: at_node(&format!("{path}/addresses"), twice),
+        });
+    }
     let (stay, new) = lined_up(
         (&stands_nodes, &base_nodes, &sent_nodes),
         &format!("{path}/addresses"),
@@ -415,6 +433,29 @@ fn contacts(
         contact
     });
     Ok(Some(merged.collect()))
+}
+
+/// Returns the first address of `base` that stands in contacts, `shells` for each of
+/// `standing`, which differ, and of which `sent` holds some and fewer.
+///
+/// Which of them went is not told, since a mapping shows what a contact says and never
+/// writes it. When all of them went, there is nothing to tell apart.
+fn left_out_of_several<'b>(
+    (standing, shells): (&[Value], &[Value]),
+    base: &'b [Value],
+    sent: &[Value],
+) -> Option<&'b Value> {
+    let stands_as = placed(standing, base).ok()?;
+    base.iter().find(|address| {
+        let of = |list: &[Value]| list.iter().filter(|one| same(one, address)).count();
+        let mut around = shells.iter().zip(&stands_as).filter_map(|(shell, shown)| {
+            let shown = shown.and_then(|at| base.get(at))?;
+            same(shown, address).then_some(shell)
+        });
+        let first = around.next();
+        let differ = around.any(|other| first.is_some_and(|first| !same(first, other)));
+        differ && (1..of(base)).contains(&of(sent))
+    })
 }
 
 /// The addresses `contact` holds.
@@ -674,6 +715,49 @@ mod tests {
             Ok(expected),
             merged(&standing, &base, &built),
             "a contact goes with its last address"
+        );
+    }
+
+    /// A patient lives at an old address again: one contact has ended and one holds.
+    #[test]
+    fn one_of_two_equal_addresses_goes_only_when_it_is_told_which() {
+        let of = |ended: &[bool]| {
+            let mut person = person(&[], &[address("A 1", None)]);
+            let contact = person["contacts"][0].clone();
+            let contacts = ended.iter().map(|ended| {
+                let mut contact = contact.clone();
+                if *ended {
+                    contact["time_validity"] = json!({"_type": "DV_INTERVAL",
+                        "upper": {"_type": "DV_DATE", "value": "2019"}});
+                }
+                contact
+            });
+            person["contacts"] = contacts.collect();
+            person
+        };
+        let base = of(&[false, false]);
+        for order in [[true, false], [false, true]] {
+            let standing = of(&order);
+            assert_eq!(Ok(standing.clone()), merged(&standing, &base, &base));
+            assert!(
+                matches!(
+                    merged(&standing, &base, &of(&[false])),
+                    Err(Unclear::Twice { path }) if path == "/contacts/addresses[id12]"
+                ),
+                "{order:?}"
+            );
+            let none = person(&[], &[]);
+            assert_eq!(
+                Ok(none.clone()),
+                merged(&standing, &base, &none),
+                "both went"
+            );
+        }
+        let alike = of(&[true, true]);
+        assert_eq!(
+            Ok(of(&[true])),
+            merged(&alike, &base, &of(&[false])),
+            "either is the same"
         );
     }
 

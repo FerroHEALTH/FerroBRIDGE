@@ -419,3 +419,115 @@ async fn an_ended_number_that_is_not_stored_refuses_nothing() -> Result<(), Box<
     );
     Ok(())
 }
+
+/// A desk program fills in members the record has no place for, and drops the `period` it
+/// does not know. The address is the one that ended all the same (#3515).
+#[tokio::test]
+async fn an_end_that_goes_beside_members_the_record_does_not_keep_is_refused()
+-> Result<(), Box<dyn Error>> {
+    let person = moved().ok_or("the person has contacts")?;
+    for (list, place, filled, path) in [
+        (
+            "address",
+            1,
+            json!({"use": "home"}),
+            "Patient.address[1].period",
+        ),
+        (
+            "telecom",
+            0,
+            json!({"use": "home", "rank": 1}),
+            "Patient.telecom[0].period",
+        ),
+    ] {
+        let (status, answer, sent) = updated(&person, |resource| {
+            let item = resource[list][place].as_object_mut()?;
+            item.remove("period")?;
+            item.extend(filled.as_object()?.clone());
+            Some(())
+        })
+        .await?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{answer}");
+        assert_eq!(vec![path], refused(&answer), "{answer}");
+        assert_eq!(None, sent, "nothing is written");
+    }
+    let (status, answer, sent) = updated(&person, |resource| {
+        resource["address"].as_array_mut()?.remove(1);
+        resource["address"][1]["use"] = json!("home");
+        resource["address"][1]["period"] = json!({"end": "2019-06-30"});
+        Some(())
+    })
+    .await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{answer}");
+    assert_eq!(
+        vec!["Patient.address[1].period"],
+        refused(&answer),
+        "the end of another address is no end the record gave: {answer}"
+    );
+    assert_eq!(None, sent, "nothing is written");
+    Ok(())
+}
+
+/// A patient lives at an old address again, so the record holds it twice: once ended and
+/// once current. Both sent back change nothing. One of them left out would leave the
+/// record to guess which, so it is refused, and both left out go (#3515).
+#[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+async fn an_address_that_stands_twice_is_taken_out_whole_or_not_at_all()
+-> Result<(), Box<dyn Error>> {
+    let residential = coded("at33", "Residential");
+    let contact = |validity: Option<serde_json::Value>| {
+        let mut contact = json!({"addresses": [postal(&residential, "Oudstede")]});
+        if let Some(validity) = validity {
+            contact["time_validity"] = validity;
+        }
+        node("CONTACT", "id11", contact)
+    };
+    for ended_first in [true, false] {
+        let mut twice = [contact(Some(until("2019-07-01", false))), contact(None)];
+        if !ended_first {
+            twice.reverse();
+        }
+        let mut person = standing();
+        let contacts = person["contacts"].as_array_mut().ok_or("contacts")?;
+        contacts.extend(twice);
+        let (ended, current) = if ended_first { (0, 1) } else { (1, 0) };
+
+        let (status, answer, sent) = updated(&person, |resource| {
+            for address in resource["address"].as_array_mut()? {
+                address["use"] = json!("home");
+            }
+            Some(())
+        })
+        .await?;
+        assert_eq!(StatusCode::OK, status, "{answer}");
+        assert_eq!(Some(unversioned(person.clone())), sent, "nothing changed");
+
+        for left_out in [ended, current] {
+            let (status, answer, sent) = updated(&person, |resource| {
+                resource["address"].as_array_mut()?.remove(left_out);
+                Some(())
+            })
+            .await?;
+            assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{answer}");
+            assert!(
+                answer
+                    .to_string()
+                    .contains("leave all of them out in one update"),
+                "{answer}"
+            );
+            assert_eq!(None, sent, "nothing is written");
+        }
+
+        let (status, answer, sent) = updated(&person, |resource| {
+            resource
+                .as_object_mut()?
+                .remove("address")
+                .map(|_addresses| ())
+        })
+        .await?;
+        assert_eq!(StatusCode::OK, status, "{answer}");
+        assert_eq!(Some(unversioned(standing())), sent, "both went");
+    }
+    Ok(())
+}
