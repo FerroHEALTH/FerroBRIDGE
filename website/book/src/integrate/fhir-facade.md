@@ -370,6 +370,34 @@ stand in the extension
 `https://ferrobridge.eu/fhir/StructureDefinition/recorded-value`, and a `note` quotes
 them. No specification governs these forms: our own design.
 
+### When a resource would need one of several values
+
+Some entries hold several values where the whole resource stands for one, such as a report with
+two events, with the numbers of two orders or with two statuses. No mapping says which one holds,
+and the facade never picks one unseen, so it gives no resource for such an entry.
+
+| Interaction | Answer |
+|---|---|
+| search | the other matches, and an `OperationOutcome` entry (`search.mode` `outcome`) with one `warning` for each such entry of the page. `Bundle.total` counts the entry as one, since it matches |
+| read, vread, `$document` | `422` with the issue code `processing`, in the same words, less the total |
+
+The words name the resource, the composition version with its day, the path of the entry and the
+path of the values, and never a value: **read that entry in the CDR**.
+
+**With a mapping of your own, one such entry can hide several resources.** Say your mapping makes a
+`Condition` of each body site of a problem, and gives the qualifier of the problem to every one of
+them. A problem with two body sites and two qualifiers then gives neither `Condition`. The total
+counts one for the entry, and the warning says so and that no other resource of the entry is given.
+A search with the `_id` of either names the entry too. No mapping that comes with the server does
+this: where one makes several resources of an entry, such as the medicines of an order, the template
+lets each part that stands for the whole resource occur once.
+
+An application that shows a list has to show this warning beside it, since the list lacks something
+the record holds.
+
+An entry the facade cannot give for another reason, such as a unit FHIR cannot carry, still answers
+`500`, a search included. No specification governs these answers: our own design.
+
 ## Drafts
 
 A clinician can save a composition before it is finished. openEHR marks such a
