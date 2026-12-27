@@ -289,8 +289,8 @@ fn every_template_of_the_shipped_sets_is_an_upload_the_cdr_takes() -> Result<(),
     }
     assert!(refused.is_empty(), "{refused:#?}");
     assert_eq!(
-        10, compared,
-        "seven templates and three definitions are ADL 2"
+        11, compared,
+        "seven templates and four definitions are ADL 2"
     );
     Ok(())
 }

@@ -257,25 +257,35 @@ async fn the_verified_value_beside_an_empty_line_changes_with_a_correction_alone
     let Some(laboratory) = Laboratory::open().await? else {
         return Ok(());
     };
-    let of = |control, minute, results| Oru {
-        control,
-        minute,
-        results,
-        ..PANEL
-    };
     let first: &Lines = &[(POTASSIUM, "5.4", "F"), (POTASSIUM, "", "R")];
-    laboratory.accepted(of("ORU-1", 10, first)).await?;
+    laboratory
+        .accepted(Oru {
+            results: first,
+            ..PANEL
+        })
+        .await?;
     let before = laboratory.lines().await?;
     for (control, value, why) in [
         ("ORU-2", "4.5", "came again with another value"),
         ("ORU-3", "\"\"", "says that its value is deleted"),
     ] {
-        let changed = [(POTASSIUM, value, "F")];
-        laboratory.refused(of(control, 20, &changed), why).await?;
+        let changed = Oru {
+            control,
+            minute: 20,
+            results: &[(POTASSIUM, value, "F")],
+            ..PANEL
+        };
+        laboratory.refused(changed, why).await?;
         assert_eq!(before, laboratory.lines().await?, "{control}");
     }
-    let corrected: &Lines = &[(POTASSIUM, "4.5", "C")];
-    laboratory.accepted(of("ORU-4", 30, corrected)).await?;
+    laboratory
+        .accepted(Oru {
+            control: "ORU-4",
+            minute: 30,
+            results: &[(POTASSIUM, "4.5", "C")],
+            ..PANEL
+        })
+        .await?;
     assert_eq!(
         vec![line(POTASSIUM, true, "Corrected")],
         laboratory.lines().await?.1
