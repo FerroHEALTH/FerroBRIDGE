@@ -293,6 +293,17 @@ async fn a_body_structure_on_its_own_is_refused_before_the_cdr_is_asked()
             assert!(told.contains(named), "{path}, {named}: {body}");
         }
     }
+    // The dry run says what the create says.
+    let (status, body) = call(
+        harness.app(),
+        Request::post("/fhir/BodyStructure/$validate")
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(resource.to_string()))?,
+    )
+    .await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!("error", body["issue"][0]["severity"], "{body}");
+    assert!(body.to_string().contains("items[at0002]"), "{body}");
     // A specimen stands in its report, whose name it does not state either.
     let specimen = json!({
         "resourceType": "Specimen",

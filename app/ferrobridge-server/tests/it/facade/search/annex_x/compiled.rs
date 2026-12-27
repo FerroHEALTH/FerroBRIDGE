@@ -11,6 +11,7 @@ use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::programs;
 use ferrobridge_server::facade::programs::Programs;
+use ferrobridge_server::mappings::shipped::Library;
 use ferrobridge_testkit::fixtures::CKM_EHDS_ARCHETYPES;
 use ferrobridge_testkit::fixtures::CKM_MEDICATION_ARCHETYPES;
 use ferrobridge_testkit::fixtures::CKM_PATIENT_SUMMARY_ARCHETYPES;
@@ -30,6 +31,7 @@ use ferrobridge_testkit::fixtures::FERROEHR_PROFESSIONAL_PERSON_ADL2;
 use ferrobridge_testkit::fixtures::FERROEHR_PROFESSIONAL_PERSON_ID;
 use ferrobridge_testkit::fixtures::ORGANISATION_OPT;
 use ferrobridge_testkit::fixtures::ORGANISATION_TEMPLATE_ID;
+use fhirconnect::model::load::MappingSet;
 use openehr_adl::adl14::convert::ConvertConfig;
 use openehr_adl::adl14::convert::parse_and_convert;
 use openehr_adl::adl14::log::ConversionLog;
@@ -149,20 +151,32 @@ pub(super) struct Compiled {
 /// serves, compiling it on the first call of the process.
 pub(super) async fn compiled() -> Result<&'static Compiled, Box<dyn Error>> {
     static COMPILED: OnceCell<Compiled> = OnceCell::const_new();
-    COMPILED.get_or_try_init(|| compile(published)).await
+    COMPILED
+        .get_or_try_init(|| async {
+            let set = programs::read_set(Path::new(ANNEX_X))?;
+            over(operational_templates(published)?, &set, None).await
+        })
+        .await
 }
 
-/// Returns the project compiled against the templates over the archetypes as the
-/// reference CDR stores them, for a case about what a template requires.
+/// Returns the project compiled as the server compiles it, against the templates it
+/// ships, for a case about what a template requires. The stub CDR serves the same
+/// templates over the archetypes as the reference CDR stores them.
 pub(super) async fn as_stored() -> Result<&'static Compiled, Box<dyn Error>> {
     static COMPILED: OnceCell<Compiled> = OnceCell::const_new();
-    COMPILED.get_or_try_init(|| compile(stored)).await
+    COMPILED
+        .get_or_try_init(|| async {
+            let set = programs::read_set(Path::new(ANNEX_X))?;
+            let library = Library::of(std::slice::from_ref(&set))?;
+            over(operational_templates(stored)?, &set, Some(&library)).await
+        })
+        .await
 }
 
-/// Builds the operational templates over the archetypes as `read` gives them, and
-/// compiles the Annex X project against them, fetched from a stub CDR.
-async fn compile(read: Read) -> Result<Compiled, Box<dyn Error>> {
-    let templates = vec![
+/// Builds the operational templates of the Annex X project over the archetypes as
+/// `read` gives them, each with its id.
+fn operational_templates(read: Read) -> Result<Vec<(&'static str, String)>, Box<dyn Error>> {
+    Ok(vec![
         (
             FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE_ID,
             operational(
@@ -209,13 +223,21 @@ async fn compile(read: Read) -> Result<Compiled, Box<dyn Error>> {
             FERROBRIDGE_RELATED_PERSON_ID,
             party_template(FERROBRIDGE_RELATED_PERSON_ADL2)?,
         ),
-    ];
+    ])
+}
+
+/// Compiles `set` against `templates`, fetched from a stub CDR, but for those `library`
+/// ships.
+async fn over(
+    templates: Vec<(&'static str, String)>,
+    set: &MappingSet,
+    library: Option<&Library>,
+) -> Result<Compiled, Box<dyn Error>> {
     let cdr = MockServer::start().await;
     mount_templates(&cdr, &templates).await;
-    let set = programs::read_set(Path::new(ANNEX_X))?;
-    let indexes =
-        programs::fetch_templates(std::slice::from_ref(&set), &client_of(&cdr)?, None).await?;
-    let programs = programs::compile_sets(std::slice::from_ref(&set), &indexes)?;
+    let sets = std::slice::from_ref(set);
+    let indexes = programs::fetch_templates(sets, &client_of(&cdr)?, library).await?;
+    let programs = programs::compile_sets(sets, &indexes)?;
     Ok(Compiled {
         templates,
         programs,

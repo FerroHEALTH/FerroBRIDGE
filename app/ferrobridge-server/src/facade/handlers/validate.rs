@@ -38,6 +38,7 @@ use crate::facade::handlers::write;
 use crate::facade::ingest::meaning;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
+use crate::facade::part;
 use crate::facade::party;
 use crate::facade::programs::Loaded;
 use crate::facade::reply;
@@ -71,6 +72,13 @@ pub(crate) async fn validate(
     }
     let inbound = crate::facade::handlers::inbound(facade, resource_type, (headers, uri), body)?;
     let program = &write::select_program(facade, &inbound, headers)?;
+    if let Some(issue) = part::refused(program) {
+        return Ok(reply::issues(
+            StatusCode::OK,
+            &[issue.detailing(VALIDATOR)],
+            &[],
+        ));
+    }
     let link = &facade.settings().subject;
     let subject = match inbound.subject(link) {
         Ok(subject) => subject,
