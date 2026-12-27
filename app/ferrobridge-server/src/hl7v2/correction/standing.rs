@@ -12,7 +12,10 @@
 
 use ferrobridge_hl7v2::parse::Location;
 
-use super::answer::{Aside, KEPT_BESIDE, PRELIMINARY_ENDED, STILL_FINAL, STILL_UNOBTAINABLE};
+use super::answer::{
+    Aside, KEPT_BESIDE, PRELIMINARY_DELETED, PRELIMINARY_ENDED, STILL_FINAL, STILL_NONE,
+    STILL_UNOBTAINABLE,
+};
 use super::changes::Planned;
 use super::plan::{Plan, Status};
 use super::refusal::Why;
@@ -20,25 +23,39 @@ use super::sent::Sent;
 use super::stored::Settling;
 use crate::identity::result::{Finality, Stored};
 
-/// A result of a message that is not final and meets one that is.
+/// A result of a message that is not final and meets one that is, or that has no value and
+/// meets one that cannot be obtained.
 #[derive(Debug, Clone)]
 pub(super) struct Outranked {
     /// Its entries.
     pub(super) places: Vec<usize>,
     /// Whether its message was made before the one that set what stands.
     pub(super) is_older: bool,
-    /// Where it says that it is not final, and what stands.
+    /// Where it says that it is not final or has no value, and what stands.
     pub(super) told: Aside,
 }
 
-/// Whether a result is not final and leaves one that is as it stands.
-pub(super) fn is_outranked((one, stood, plan): &Planned<'_, '_>) -> bool {
+/// Whether a result is not final and leaves one that is as it stands, or has no value and
+/// leaves the one that says why there is none.
+pub(super) fn is_outranked(planned: &Planned<'_, '_>) -> bool {
+    let (one, stood, plan) = planned;
     let status = one.unit.said.status;
-    stood.is_some_and(|stored| match stored.finality {
+    let is_open = stood.is_some_and(|stored| match stored.finality {
         Finality::Open => false,
         Finality::Partly => status == Status::Open,
         Finality::Absent | Finality::Final => status.finality().is_open(),
-    }) && !matches!(plan, Some(Plan::Replace { .. }))
+    }) && !matches!(plan, Some(Plan::Replace { .. }));
+    is_open || leaves_none(planned)
+}
+
+/// Whether a result says that it is final and has no value, and leaves the one that says
+/// that the test gives none (OBX-11 `X`) as it stands.
+pub(super) fn leaves_none((one, stood, plan): &Planned<'_, '_>) -> bool {
+    let said = &one.unit.said;
+    said.value.is_none()
+        && !(said.status == Status::Absent || said.status.finality().is_open())
+        && stood.is_some_and(|stored| stored.finality == Finality::Absent)
+        && matches!(plan, Some(Plan::Same | Plan::Kept))
 }
 
 /// Returns which result of `planned` shows the refusal `why`: the first that is not final
@@ -53,19 +70,21 @@ pub(super) fn shown_at<'p, 'b>(
     open.map_or(other, |(one, _, _)| *one)
 }
 
-/// Returns those of `planned` that are not final and meet one that is.
+/// Returns those of `planned` that leave what stands as it is ([`is_outranked`]).
 pub(super) fn outranked(planned: &[Planned<'_, '_>]) -> Vec<Outranked> {
     planned
         .iter()
         .filter(|one| is_outranked(one))
-        .map(|(one, stood, plan)| {
+        .map(|planned @ (one, stood, plan)| {
             let is_absent = stood.is_some_and(|stored| stored.finality == Finality::Absent);
-            let why = if is_absent {
-                STILL_UNOBTAINABLE
+            let (field, why) = if leaves_none(planned) {
+                (5, STILL_NONE)
+            } else if is_absent {
+                (11, STILL_UNOBTAINABLE)
             } else {
-                STILL_FINAL
+                (11, STILL_FINAL)
             };
-            let at = Location::segment("OBX", one.sequence()).with_field(11);
+            let at = Location::segment("OBX", one.sequence()).with_field(field);
             Outranked {
                 places: one.places().collect(),
                 is_older: *plan == Some(Plan::Older),
@@ -96,22 +115,27 @@ fn giving_none<'p>(planned: &'p [Planned<'p, '_>]) -> impl Iterator<Item = (usiz
         .filter_map(|(one, stood, _)| Some((one.places().next()?, (*stood)?)))
 }
 
-/// Returns what the sender is told of those of `planned` that give no result and take
-/// the place of a value that was not final, `None` for none.
+/// Returns what the sender is told of those of `planned` that take a value that was not
+/// final away: they give no result (OBX-11 `X`), or are not final and delete it.
 // NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result", which protects
 // a final result alone.
-fn ended(planned: &[Planned<'_, '_>]) -> Option<Aside> {
+fn ended(planned: &[Planned<'_, '_>]) -> Vec<Aside> {
     let ends = |(one, stood, plan): &&Planned<'_, '_>| {
-        one.unit.said.status == Status::Absent
+        one.unit.said.value.is_none()
             && matches!(plan, Some(Plan::Replace { .. }))
             && stood.is_some_and(|stood| stood.finality == Finality::Open && stood.value.is_some())
     };
-    let places: Vec<Location> = planned
-        .iter()
-        .filter(ends)
-        .map(|(one, ..)| Location::segment("OBX", one.sequence()).with_field(11))
-        .collect();
-    (!places.is_empty()).then_some((places, PRELIMINARY_ENDED))
+    let of = |status, field, why| {
+        let ending = planned.iter().filter(ends);
+        let places: Vec<Location> = ending
+            .filter(|(one, ..)| one.unit.said.status == status)
+            .map(|(one, ..)| Location::segment("OBX", one.sequence()).with_field(field))
+            .collect();
+        (!places.is_empty()).then_some((places, why))
+    };
+    let absent = of(Status::Absent, 11, PRELIMINARY_ENDED);
+    let deleted = of(Status::Open, 5, PRELIMINARY_DELETED);
+    absent.into_iter().chain(deleted).collect()
 }
 
 /// Returns what the sender is told of those of `planned` that keep what stands
@@ -183,13 +207,23 @@ mod tests {
     const CORRECTS: Answer = ("corrects", "");
     /// It ends a value that was not final.
     const ENDS: Answer = ("replaces", "no longer stand");
+    /// It deletes a value that was not final.
+    const DELETES: Answer = ("replaces", "The test stands without a value until");
+    /// It has no value, and one that cannot be obtained stands.
+    const NO_VALUE: Answer = (
+        "same",
+        "the test gives none (OBX-11 `X`), which still stands",
+    );
+    /// The same, and it says something that is not taken in.
+    const KEPT_NO_VALUE: Answer = (
+        "kept",
+        "the test gives none (OBX-11 `X`), which still stands",
+    );
     /// A final one stands.
     const FINAL: Answer = ("same", "the final result still stands");
     /// One that cannot be obtained stands.
     const NONE: Answer = ("same", "it cannot be obtained, which still stands");
-    /// It says something that is not taken in.
-    const KEPT: Answer = ("kept", "not stored from this one: OBX 1");
-    /// The same, and a final one stands.
+    /// It says something that is not taken in, and a final one stands.
     const KEPT_FINAL: Answer = ("kept", "the final result still stands");
     /// The same, and one that cannot be obtained stands.
     const KEPT_NONE: Answer = ("kept", "it cannot be obtained, which still stands");
@@ -308,9 +342,6 @@ mod tests {
     ];
 
     /// What each result does to each of [`STANDING`].
-    // TODO(#3522): `P` with `""` over a preliminary value is told at its line alone.
-    // TODO(#3523): `X` with a value over a pending result is stored with it.
-    // TODO(#3528): `F` with `""` takes the place of a test that gave no result.
     const ROWS: [(&[Line], [Answer; 7]); 17] = [
         (
             &[("F", "5.4")],
@@ -322,13 +353,27 @@ mod tests {
             &[("F", "4.5")],
             [REPLACES, REPLACES, OTHER, PART_GONE, OTHER, OTHER, REPLACES],
         ),
-        (&[("F", "")], [LEFT, REPLACES, LEFT, LEFT, LEFT, SAME, SAME]),
+        (
+            &[("F", "")],
+            [LEFT, REPLACES, LEFT, LEFT, LEFT, SAME, NO_VALUE],
+        ),
         (
             &[("F", "\"\"")],
-            [REPLACES, REPLACES, TAKEN, TAKEN, TAKEN, REPLACES, REPLACES],
+            [
+                REPLACES,
+                REPLACES,
+                TAKEN,
+                TAKEN,
+                TAKEN,
+                REPLACES,
+                KEPT_NO_VALUE,
+            ],
         ),
         (&[("C", "4.5")], [CORRECTS; 7]),
-        (&[("C", "")], [LEFT, REPLACES, LEFT, LEFT, LEFT, SAME, SAME]),
+        (
+            &[("C", "")],
+            [LEFT, REPLACES, LEFT, LEFT, LEFT, SAME, NO_VALUE],
+        ),
         (&[("C", "\"\"")], [CORRECTS; 7]),
         (
             &[("P", "5.4")],
@@ -342,7 +387,7 @@ mod tests {
         (
             &[("P", "\"\"")],
             [
-                KEPT, REPLACES, KEPT_FINAL, KEPT_FINAL, KEPT_FINAL, KEPT_FINAL, KEPT_NONE,
+                DELETES, REPLACES, KEPT_FINAL, KEPT_FINAL, KEPT_FINAL, KEPT_FINAL, KEPT_NONE,
             ],
         ),
         (
@@ -351,7 +396,7 @@ mod tests {
         ),
         (
             &[("X", "4.5")],
-            [BRINGS, REPLACES, STANDS, STANDS, STANDS, BRINGS, REPLACES],
+            [BRINGS, BRINGS, STANDS, STANDS, STANDS, BRINGS, BRINGS],
         ),
         (
             &[("C", ""), ("R", "")],

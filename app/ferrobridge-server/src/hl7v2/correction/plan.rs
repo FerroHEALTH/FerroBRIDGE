@@ -156,6 +156,8 @@ pub enum Refusal {
     ValueStands,
     /// A test that is said to give no result comes with something in its value.
     AbsentWithValue,
+    /// A final value is dated before the message that says that the test gives no result.
+    OlderThanAbsent,
     /// A test that gave no result is said to give none again, with another comment,
     /// reference range, flag or method.
     AbsentReadsOtherwise,
@@ -186,9 +188,19 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
     if older && (stored.corrected.is_some() || said.status != Status::Final) {
         return Ok(Plan::Older);
     }
-    // A result that is not final and has no value says nothing of the one that stands.
+    // NOTE: no specification governs this: our own design; `X` over the value is for a person to
+    // look at, so the value that comes after a newer `X` is too.
+    if older && stored.finality == Finality::Absent && said.value.is_some() {
+        return Err(Refusal::OlderThanAbsent);
+    }
+    // NOTE: HL7 v2.5.1 §2.5.3: an empty field says nothing of what stands, and `""` deletes it,
+    // which nothing but a correction does to a final value (table 0085, `F`).
     if said.status == Status::Open && said.value.is_none() && stored.value.is_some() {
-        return Ok(if adds { Plan::Kept } else { Plan::Same });
+        return Ok(match stored.finality {
+            Finality::Open if said.clears => Plan::Replace { corrects: false },
+            _ if adds => Plan::Kept,
+            _ => Plan::Same,
+        });
     }
     // NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result"; HL7 v2.5.1 §2.5.3:
     // `""` deletes, which is a change too.
@@ -216,24 +228,24 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
         }
         // NOTE: HL7 table 0085, `X`: "Results cannot be obtained for this observation", which says
         // why a result stands without a value and takes none away.
-        (Finality::Final | Finality::Partly, Status::Absent) if stored.value.is_none() => {
-            if said.value.is_none() {
-                Ok(Plan::Replace { corrects: false })
-            } else {
-                Err(Refusal::AbsentWithValue)
-            }
+        (Finality::Final | Finality::Partly, Status::Absent) if stored.value.is_some() => {
+            Err(Refusal::ValueStands)
+        }
+        (_, Status::Absent) if said.value.is_some() => Err(Refusal::AbsentWithValue),
+        (Finality::Final | Finality::Partly, Status::Absent) => {
+            Ok(Plan::Replace { corrects: false })
         }
         // A part of what stands is verified, so no result without a verified part replaces it.
         (Finality::Partly, Status::Open) if stored.value != said.value => {
             Err(Refusal::AlreadyFinal)
         }
-        (Finality::Final | Finality::Partly, Status::Absent) => Err(Refusal::ValueStands),
         // What such a test once brought in its value goes with a correction, as any value does.
-        (Finality::Absent, Status::Absent) if stored.value.is_some() && said.value.is_none() => {
-            Err(Refusal::ValueStands)
-        }
-        (Finality::Open, Status::Absent) if stored.value.is_some() && said.value.is_some() => {
-            Err(Refusal::AbsentWithValue)
+        (Finality::Absent, Status::Absent) if stored.value.is_some() => Err(Refusal::ValueStands),
+        // `X` says why there is no value, and a result that has none does not.
+        (Finality::Absent, Status::Final | Status::FinalOpen)
+            if stored.value.is_none() && said.value.is_none() =>
+        {
+            Ok(if adds { Plan::Kept } else { Plan::Same })
         }
         (Finality::Partly, Status::Open) => beside_the_value(stored, said, adds, older),
         (Finality::Partly, _) if changes_a_verified_part(stored, said) => Err(unsaid),
@@ -655,6 +667,84 @@ mod tests {
             decide(&stored(&final_one("observer 1")), &open),
             "a preliminary result changes no final one"
         );
+    }
+
+    #[test]
+    fn a_value_that_a_newer_x_overtook_is_shown_to_a_person() {
+        let absent = said("X", "", 10);
+        for status in ["F", "V", "B"] {
+            assert_eq!(
+                Err(Refusal::OlderThanAbsent),
+                decide(&stored(&absent), &said(status, "5.4", 5)),
+                "{status}: the last word of the laboratory is that there is none"
+            );
+            assert_eq!(
+                REPLACES,
+                decide(&stored(&absent), &said(status, "5.4", 20)),
+                "{status}: a test done after all"
+            );
+        }
+        let corrected = Stored {
+            corrected: Some(String::from("corrected")),
+            ..stored(&absent)
+        };
+        assert_eq!(
+            Ok(Plan::Older),
+            decide(&corrected, &said("F", "5.4", 5)),
+            "a correction took this value away"
+        );
+        assert_eq!(
+            Ok(Plan::Older),
+            decide(&stored(&absent), &said("P", "5.4", 5))
+        );
+    }
+
+    #[test]
+    fn a_deleted_preliminary_value_goes_and_a_final_one_stays() {
+        let deleted = |status, minute| Said {
+            clears: true,
+            ..said(status, "", minute)
+        };
+        for after in ["P", "R", "S", "I"] {
+            for before in ["P", "R", "S"] {
+                let stands = stored(&said(before, "5.4", 10));
+                assert_eq!(
+                    REPLACES,
+                    decide(&stands, &deleted(after, 20)),
+                    "{after} after {before}"
+                );
+                assert_eq!(
+                    Ok(Plan::Older),
+                    decide(&stands, &deleted(after, 5)),
+                    "an older {after} after {before}"
+                );
+            }
+            for before in ["F", "C"] {
+                assert_eq!(
+                    Ok(Plan::Same),
+                    decide(&stored(&said(before, "5.4", 10)), &deleted(after, 20)),
+                    "{after} after {before}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_final_result_without_a_value_leaves_a_test_that_gave_none() {
+        let absent = stored(&said("X", "", 10));
+        for comments in [&[][..], &["checked"]] {
+            for clears in [false, true] {
+                let empty = Said {
+                    clears,
+                    ..commented("F", ("", comments), 20)
+                };
+                let plan = decide(&absent, &empty);
+                assert!(
+                    matches!(plan, Ok(Plan::Same | Plan::Kept)),
+                    "{comments:?} {clears}: {plan:?}"
+                );
+            }
+        }
     }
 
     #[test]

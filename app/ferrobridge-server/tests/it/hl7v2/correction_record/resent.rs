@@ -535,6 +535,44 @@ async fn a_correction_that_is_not_found_again_says_so_each_time_it_is_sent()
     Ok(())
 }
 
+#[tokio::test]
+async fn a_result_beside_a_lost_one_is_refused_or_said_to_stand_twice() -> Result<(), Box<dyn Error>>
+{
+    const TWICE: &str = "the test stands twice";
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(POTASSIUM_ALONE).await?;
+    laboratory.first_lost().await?;
+    let before = laboratory.sorted().await?;
+    let of = |control, minute, collected, results| Oru {
+        control,
+        minute,
+        collected,
+        results,
+        ..PANEL
+    };
+    for (control, result) in [
+        ("ORU-2", &[(POTASSIUM, "6.1", "F")]),
+        ("ORU-3", &[(POTASSIUM, "", "X")]),
+    ] {
+        laboratory
+            .refused(of(control, 20, "12", result), LOST)
+            .await?;
+        assert_eq!(before, laboratory.sorted().await?, "{control}");
+    }
+    let value = &[(POTASSIUM, "6.1", "F")];
+    let (code, ack) = laboratory.send(of("ORU-4", 30, "13", value)).await?;
+    assert_eq!("AA", code, "{ack}");
+    assert!(!ack.contains(TWICE), "another time: {ack}");
+    let again = &[(POTASSIUM, "5.4", "F")];
+    let (code, ack) = laboratory.send(of("ORU-5", 40, "12", again)).await?;
+    assert_eq!("AA", code, "{ack}");
+    assert!(ack.contains(TWICE), "{ack}");
+    assert_eq!(3, laboratory.sorted().await?.len());
+    Ok(())
+}
+
 /// A result that was lost and stored again stands twice, and a withdrawal reaches the
 /// later copy alone.
 #[tokio::test]

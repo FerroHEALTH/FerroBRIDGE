@@ -21,7 +21,7 @@ use fhir_types::codec::Value;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
-use super::answer::{Aside, NOT_FOUND_AGAIN, TAKEN_AS_EARLIER};
+use super::answer::{Aside, BESIDE_UNFOUND, NOT_FOUND_AGAIN, TAKEN_AS_EARLIER};
 use super::bundle::{
     Entry, corrected, frame, is_called_final, is_open, listed, of_kind, paired, report_of,
     restated, status_of_correction, unfinished, with_partial, without,
@@ -30,7 +30,7 @@ use super::changes::{Planned, Taken, alters, leaves_open, left_out, planned, res
 use super::fault::Fault;
 use super::listed::Replaced;
 use super::matching::{Again, gives_the_time, holding, of_another_device};
-use super::meant::{is_lost, late};
+use super::meant::{is_lost, late, stands_beside_lost};
 use super::patient::{Patient, of_nobody_else};
 use super::plan::Plan;
 use super::read::{Order, STATUS_ALONE, Unit, orders};
@@ -334,7 +334,7 @@ impl<'f> Settling<'f> {
                 first.taken_since = true;
                 return first;
             }
-            // The correction is stored, and nothing finds its result again.
+            // The message is stored, and nothing finds a result it is about again.
             Err(Unsettled::Refused(Refusal {
                 why: Why::Unfound,
                 at: (segment, sequence, _),
@@ -481,8 +481,14 @@ impl<'f> Settling<'f> {
             let said = frame_of(Some(&one));
             let report = holding(&known, (&order.test, &said), &one)?;
             let stands = report.and_then(|place| known.get(place));
-            if one.corrects() && is_lost((&lost, &known), stands, (&order.test, &said), &one.unit) {
-                return Err(one.refused(Why::Unfound));
+            let of_test = (&order.test, &said);
+            if one.corrects() {
+                if is_lost((&lost, &known), stands, of_test, &one.unit) {
+                    return Err(one.refused(Why::Unfound));
+                }
+            } else if stands_beside_lost((&lost, &known), stands, of_test, &one)? {
+                let at = Location::segment("OBX", one.sequence());
+                self.again.push((vec![at], BESIDE_UNFOUND));
             }
             if !stands.is_some_and(|report| report.frame.takes(&said)) {
                 late(&gone, (&order.test, &said), &one)?;

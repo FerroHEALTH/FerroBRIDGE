@@ -1,0 +1,1 @@
+- A final result without a value (`""` or nothing in OBX-5) no longer takes the place of a test that gave no result (OBX-11 `X`). The result stays Cancelled, so the record still says why there is no value, and the `AA` says so at OBX-5.

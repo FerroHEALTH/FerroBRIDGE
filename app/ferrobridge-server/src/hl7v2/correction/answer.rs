@@ -46,6 +46,18 @@ pub(super) const STILL_FINAL: &str = "this result is not final and the record ho
 /// be obtained.
 pub(super) const STILL_UNOBTAINABLE: &str = "this result is not final and the record says that it cannot be obtained, which still stands: send the result with its value and OBX-11 `F` when there is one";
 
+/// What the sender is told of a final result without a value that meets one that cannot
+/// be obtained.
+pub(super) const STILL_NONE: &str = "this result has no value and the record says that the test gives none (OBX-11 `X`), which still stands: when there is a value, send the result with it";
+
+/// What the sender is told of a result that stands beside one the bridge does not find
+/// again.
+pub(super) const BESIDE_UNFOUND: &str = "an earlier message brought this result, and the mapping of this source put it where the bridge does not find it again, so this one is stored beside it and the test stands twice: correct the record by hand";
+
+/// What the sender is told of a result that is not final and takes a value that was not
+/// final away.
+pub(super) const PRELIMINARY_DELETED: &str = "this result deletes its value (OBX-5 `\"\"`), so the value that was not final and what was said beside it no longer stand: the version before this one still shows them. The test stands without a value until its result comes";
+
 /// What the sender is told of a result that cannot be obtained and keeps what an
 /// earlier message said beside it.
 pub(super) const KEPT_BESIDE: &str = "this test gives no result (OBX-11 `X`) and stands as that. What the record holds of it from an earlier message beside a value, such as a comment (NTE), stays with it: a correction (OBX-11 `C`) can take it away";
@@ -83,8 +95,12 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
             "this change was not made; the old value still stands: the message says that this test gives no result (OBX-11 X), and the record holds a value of it: when the value does not hold, let the laboratory first take it away with `\"\"` in OBX-5 of a correction (OBX-11 C), and then send OBX-11 X",
         ),
         Why::AbsentWithValue => (
+            "result-absent-with-value",
+            "nothing of this message is stored; what the record holds of this test still stands: the message says that the test gives no result (OBX-11 X) and has something in OBX-5: let the laboratory send OBX-11 X with an empty OBX-5, and what it says of the test as a comment (NTE). When the record holds a final value that does not hold, let it first take it away with `\"\"` in OBX-5 of a correction (OBX-11 C)",
+        ),
+        Why::OlderThanAbsent => (
             "result-already-final",
-            "this change was not made; what the record holds of this test still stands: the message says that the test gives no result (OBX-11 X) and has something in OBX-5: let the laboratory send OBX-11 X with an empty OBX-5, and what it says of the test as a comment (NTE)",
+            "this result was not stored: a message dated after this one (MSH-7) says that the test gives no result (OBX-11 X), which still stands: ask the laboratory whether this value holds, and let it send the value with a correction (OBX-11 C) when it does",
         ),
         Why::AbsentReadsOtherwise => (
             "result-already-final",
@@ -128,11 +144,11 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
         ),
         Why::StillFinal => (
             "result-still-final",
-            "this change was not made and nothing of the message was stored: this result is not final and the record holds a final one (or says that it cannot be obtained): send it as `F`, or as `C` with the value that holds, with the rest of the report",
+            "this change was not made and nothing of the message was stored: this result is not final and the record holds a final one (or says that it cannot be obtained, which a result without a value does not change): send it as `F`, or as `C` with the value that holds, with the rest of the report",
         ),
         Why::Unfound => (
             "correction-original-unfound",
-            "this correction was not made; the old value still stands: the bridge stored the result, and the mapping of this source puts it where the bridge does not find it again: correct the record by hand",
+            "this change was not made; the old value still stands: the bridge stored the result, and the mapping of this source puts it where the bridge does not find it again: correct the record by hand",
         ),
         Why::InPart => (
             "correction-in-part",
