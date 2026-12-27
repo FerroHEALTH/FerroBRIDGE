@@ -8,3 +8,6 @@
   the visit takes it as its start, its end or the time of a move: it is stored as the full hour.
 - Closing a `visit-place-differs` of an admission sent again no longer hides one of a cancelled
   transfer of the same visit.
+- A new admission (ADT^A01) that says when it took place and names the first ward again, after an
+  update (A08) had named another: the record shows the patient at that ward. They stayed at the ward
+  of the update, and nobody was told.

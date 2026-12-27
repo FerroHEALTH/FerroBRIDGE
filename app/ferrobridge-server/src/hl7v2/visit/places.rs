@@ -64,8 +64,19 @@ impl Places {
             .iter()
             .filter(|one| one.by != Arrival::Named && self.rank(one) < self.rank(stands))
             .max_by_key(|one| self.rank(one));
+        // One who was somewhere else in between came back, and did not stay since then.
+        let left_since = |one: &Move| {
+            let between = |other: &&Move| {
+                self.rank(one) < self.rank(other) && self.rank(other) < self.rank(stands)
+            };
+            let mut between = self.moves.iter().filter(between);
+            between.any(|other| !other.same_ward(stands))
+        };
         let arrived = before.filter(|one| {
-            one.by == Arrival::Admitted && stands.by == Arrival::Admitted && one.same_ward(stands)
+            one.by == Arrival::Admitted
+                && stands.by == Arrival::Admitted
+                && one.same_ward(stands)
+                && !left_since(one)
         });
         Some(arrived.unwrap_or(stands))
     }
