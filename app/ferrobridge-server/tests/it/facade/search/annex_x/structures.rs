@@ -292,6 +292,24 @@ async fn a_body_structure_on_its_own_is_refused_before_the_cdr_is_asked()
             assert!(told.contains(named), "{path}, {named}: {body}");
         }
     }
+    // A specimen stands in its report, whose name it does not state either.
+    let specimen = json!({
+        "resourceType": "Specimen",
+        "meta": { "profile": ["http://hl7.eu/fhir/laboratory/StructureDefinition/Specimen-eu-lab"] },
+        "type": { "text": "Synthetic specimen" }
+    });
+    let (status, body) = call(
+        harness.app(),
+        Request::post("/fhir/Specimen")
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(specimen.to_string()))?,
+    )
+    .await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{body}");
+    assert!(
+        body.to_string().contains("not created on its own"),
+        "{body}"
+    );
     for (method, path) in [("GET", "/ehr"), ("POST", "/ehr"), ("POST", "/query")] {
         assert_eq!(0, harness.received(method, path).await, "{method} {path}");
     }

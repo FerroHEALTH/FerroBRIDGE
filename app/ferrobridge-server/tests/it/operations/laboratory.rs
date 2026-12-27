@@ -23,7 +23,7 @@ use fhir_types::r4::bundle::Bundle;
 use fhir_types::r4::reference::Reference;
 use fhirconnect::engine::context::CallContext;
 use fhirconnect::engine::library::Library;
-use fhirconnect::engine::outcome::{Location, Warning};
+use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::traverse::defaults::Defaults;
 use fhirconnect::operations::contract::ToOpenehrRequest;
@@ -62,13 +62,11 @@ fn example(name: &str) -> Result<Value, Box<dyn Error>> {
 /// The time every run is stamped with.
 const NOW: &str = "2026-10-01T09:00:00Z";
 
-/// A report mapped into a composition: the losses the run declared and the
-/// input elements it read.
+/// A report mapped into a composition, and the losses the run declared.
 #[derive(Debug)]
 pub(crate) struct Mapped {
     pub(crate) composition: Value,
     warnings: Vec<Warning>,
-    reads: Vec<Location>,
 }
 
 /// Maps the first resource of the type `focus` in `bundle` through the project in
@@ -111,12 +109,10 @@ pub(super) fn map_in(
         Err(error) => return Ok(Err(error)),
     };
     let warnings = transformed.warnings().to_vec();
-    let reads = transformed.reads().to_vec();
     let composition: Value = serde_json::from_str(transformed.into_response().composition())?;
     Ok(Ok(Mapped {
         composition,
         warnings,
-        reads,
     }))
 }
 
@@ -442,76 +438,172 @@ fn a_report_of_one_event_maps_back_and_one_with_panel_events_is_refused()
 }
 
 #[test]
-fn each_panel_is_an_event_and_its_members_own_members_stay_unread() -> Result<(), Box<dyn Error>> {
+fn a_culture_whose_members_have_members_is_refused_by_name() -> Result<(), Box<dyn Error>> {
     // The culture and susceptibility report: two panels, whose isolates carry
-    // a value and members of their own, one of them a susceptibility panel.
-    // Its panel and member names are text alone, which the template's coded
-    // test and analyte names cannot carry, so the test codes them first.
+    // a value and members of their own, one of them a susceptibility panel. The
+    // template has no place for a member's member, and an organism stored without
+    // its antibiotics would look whole. Its panel and member names are text alone,
+    // which the template cannot carry either, so the test codes them first.
     let mut bundle = example("Bundle-BundleLabResultMicroCultureSusc.json")?;
     assert!(
         code_every_text_only_name(&mut bundle)? > 0,
         "the example names some by text"
     );
-    let Mapped {
-        composition, reads, ..
-    } = map_report(&bundle)??;
-    let analytes: Vec<usize> = events_of(&composition)
-        .iter()
-        .map(|event| event.1)
-        .collect();
-    assert_eq!(
-        vec![1, 3, 2],
-        analytes,
-        "the report's valued result, then each panel's valued members"
-    );
-    // A member's own members bind to its panel's event, which the template
-    // gives no place for, so the run reads none of them.
-    let nested: Vec<String> = members_of_members(&bundle);
-    assert!(!nested.is_empty(), "the example nests panels");
-    for member in &nested {
+    let document = listing_its_report(bundle.clone())?;
+    for refused in [
+        map_report(&bundle)?,
+        annex_x_report(&bundle)?,
+        map_in(PROJECT, PROJECT, (&document, "Composition"))?,
+    ] {
+        let error = refused.err().ok_or("the culture is refused")?;
+        let told = ferrohealth_server::run::chain(&error);
         assert!(
-            reads
-                .iter()
-                .all(|read| read.resource() != Some(member.as_str())),
-            "{member} is not read"
+            told.contains("Observation.hasMember[0] of Observation/"),
+            "the element is named: {told}"
         );
     }
     Ok(())
 }
 
-/// Returns `Observation/<id>` of every member of a member of a panel in
-/// `bundle`.
-fn members_of_members(bundle: &Value) -> Vec<String> {
-    let entries = bundle["entry"].as_array().cloned().unwrap_or_default();
-    let find = |reference: &str| {
-        entries
-            .iter()
-            .find(|entry| entry["fullUrl"] == reference)
-            .map(|entry| entry["resource"].clone())
-    };
-    let members = |observation: &Value| -> Vec<Value> {
-        observation["hasMember"]
-            .as_array()
-            .map_or_default(|listed| {
-                listed
-                    .iter()
-                    .filter_map(|member| member["reference"].as_str().and_then(find))
-                    .collect()
-            })
-    };
-    let mut nested = Vec::new();
-    for entry in &entries {
-        for member in members(&entry["resource"]) {
-            for inner in members(&member) {
-                if let Some(id) = inner["id"].as_str() {
-                    nested.push(format!("Observation/{id}"));
-                }
+/// The organism `value` with the one antibiotic result `interpretation`, as two
+/// entries of a Bundle under `id` and `<id>-s`.
+fn organism(id: &str, value: &str, interpretation: &str) -> [Value; 2] {
+    let observation = |id: String, code: &str| {
+        serde_json::json!({
+            "fullUrl": format!("https://example.org/fhir/Observation/{id}"),
+            "resource": {
+                "resourceType": "Observation",
+                "id": id,
+                "status": "final",
+                "code": { "coding": [{
+                    "system": "http://example.org/fhir/CodeSystem/synthetic-tests",
+                    "code": code,
+                    "display": code
+                }] },
+                "effectiveDateTime": "2026-03-01T08:00:00+01:00"
             }
+        })
+    };
+    let coded = |code: &str| {
+        serde_json::json!({ "coding": [{
+            "system": "http://example.org/fhir/CodeSystem/synthetic-values",
+            "code": code,
+            "display": code
+        }] })
+    };
+    let member = format!("{id}-s");
+    let mut culture = observation(id.to_owned(), "organism");
+    culture["resource"]["valueCodeableConcept"] = coded(value);
+    culture["resource"]["hasMember"] = serde_json::json!([{ "reference": format!("https://example.org/fhir/Observation/{member}") }]);
+    let mut antibiotic = observation(member, "levofloxacin");
+    antibiotic["resource"]["valueCodeableConcept"] = coded(interpretation);
+    [culture, antibiotic]
+}
+
+/// The codes of the values each event of `composition` holds, sorted per event.
+fn values_of_events(composition: &Value) -> Vec<Vec<String>> {
+    fn collect(value: &Value, found: &mut Vec<String>) {
+        match value {
+            Value::Object(members) => {
+                if let Some(code) = members
+                    .get("defining_code")
+                    .filter(|code| {
+                        code["terminology_id"]["value"]
+                            .as_str()
+                            .is_some_and(|system| system.ends_with("synthetic-values"))
+                    })
+                    .and_then(|code| code["code_string"].as_str())
+                {
+                    found.push(code.to_owned());
+                }
+                members.values().for_each(|member| collect(member, found));
+            }
+            Value::Array(items) => items.iter().for_each(|item| collect(item, found)),
+            _ => {}
         }
     }
-    nested.sort();
-    nested.dedup();
-    nested
+    composition
+        .pointer("/content/0/data/events")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|event| {
+            let mut found = Vec::new();
+            collect(event, &mut found);
+            found.sort();
+            found
+        })
+        .collect()
+}
+
+#[test]
+fn two_organisms_each_keep_their_own_antibiotic_result_in_one_event() -> Result<(), Box<dyn Error>>
+{
+    // Both organisms are told under one test code, so an antibiotic result in an
+    // event without its organism could be either's.
+    let mut bundle = example("Bundle-BundleHepatitisPanel.json")?;
+    let entries = bundle["entry"].as_array_mut().ok_or("the entries")?;
+    entries.extend(organism("culture-a", "organism-a", "resistant"));
+    entries.extend(organism("culture-b", "organism-b", "susceptible"));
+    entries
+        .iter_mut()
+        .find(|entry| entry["resource"]["resourceType"] == "DiagnosticReport")
+        .ok_or("the document carries its report")?["resource"]["result"] = serde_json::json!([
+        { "reference": "https://example.org/fhir/Observation/culture-a" },
+        { "reference": "https://example.org/fhir/Observation/culture-b" }
+    ]);
+    let document = listing_its_report(bundle.clone())?;
+    for mapped in [
+        map_report(&bundle)??,
+        annex_x_report(&bundle)??,
+        map_in(PROJECT, PROJECT, (&document, "Composition"))??,
+    ] {
+        let held: Vec<Vec<String>> = values_of_events(&mapped.composition)
+            .into_iter()
+            .filter(|values| !values.is_empty())
+            .collect();
+        assert_eq!(
+            vec![
+                vec![String::from("organism-a"), String::from("resistant")],
+                vec![String::from("organism-b"), String::from("susceptible")],
+            ],
+            held,
+            "each event holds an organism with its own result"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn what_a_panel_without_a_value_says_of_itself_is_told() -> Result<(), Box<dyn Error>> {
+    let mut bundle = example("Bundle-BundleHepatitisPanel.json")?;
+    let panel = bundle["entry"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .find(|entry| entry["resource"]["hasMember"].is_array())
+        .ok_or("the example holds a panel")?;
+    panel["resource"]["note"] = serde_json::json!([{ "text": "Synthetic note" }]);
+    panel["resource"]["interpretation"] = serde_json::json!([{ "text": "Synthetic judgement" }]);
+    let told: Vec<String> = map_report(&bundle)??
+        .warnings
+        .iter()
+        .filter(|warning| {
+            matches!(
+                warning.loss(),
+                fhirconnect::engine::outcome::Loss::NotStored
+            )
+        })
+        .filter_map(|warning| warning.location().fhir().map(str::to_owned))
+        .collect();
+    for path in [
+        "Observation.status",
+        "Observation.interpretation[0]",
+        "Observation.note[0]",
+    ] {
+        assert!(told.iter().any(|one| one == path), "{path}: {told:?}");
+    }
+    Ok(())
 }
 
 #[test]

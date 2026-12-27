@@ -145,6 +145,13 @@ template holds one flag code.
 Of several `identifier`s the first one that is not `old` or `temp` is stored,
 and the answer names the others.
 
+A panel is an event of its own, named by its code, with its members as analytes. An organism
+with its antibiotic results listed under it is one event, which holds the organism and its
+results, so each result stays with its organism. A member that has members of its own, such as
+a susceptibility panel under an organism, has no place in the template: the report is refused,
+and the refusal names the `Observation.hasMember`. A panel with no value of its own has no place
+for its status, its interpretation and its notes, and the answer names each.
+
 The order a report answers maps by its identifier into the template's test
 request details (`protocol[at0004]/items[at0094]/items[at0063]`), which
 `KDS_Laborbericht` annotates with `DiagnosticReport.basedOn`, and comes

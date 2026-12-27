@@ -139,6 +139,8 @@ fn the_library_registers_each_function_with_its_ports() {
             "givenNames",
             "joinedConcepts",
             "joinedTexts",
+            "leftOut",
+            "notAdmitted",
             "oneIncludedStructure",
             "orderDirections",
             "quotedClinicalStatus",

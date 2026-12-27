@@ -162,6 +162,18 @@ const FUNCTIONS: &[Function] = &[
         standing: None,
     },
     Function {
+        code: choice::NOT_ADMITTED,
+        ports: &[],
+        repeating: &[],
+        to_fhir: |_ports| Ok(None),
+        to_openehr: choice::not_admitted,
+        subject: None,
+        join: None,
+        whole_list: false,
+        reads: &[],
+        standing: None,
+    },
+    Function {
         code: directions::DIRECTIONS,
         ports: directions::PORTS,
         repeating: directions::REPEATING_PORTS,

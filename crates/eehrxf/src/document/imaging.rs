@@ -156,8 +156,18 @@ const WORDED: [&str; 6] = [
 /// The section of [`WORDED`] that holds the conclusion of the report.
 const IMPRESSION: &str = "impression";
 
-/// What a section the profile requires says when the report has no words for it.
-const NOT_RECORDED: &str = "The record holds nothing for this section.";
+/// The section and the text of each kind of note the value set has no code for.
+/// Its text stands before the words, so a possible diagnosis is not read as the
+/// conclusion.
+const NAMED: [(&str, &str); 3] = [
+    ("history", "Clinical indication"),
+    ("procedure", "Procedure summary"),
+    (IMPRESSION, "Imaging differential diagnosis"),
+];
+
+/// What a section the profile requires says when no note of the report is of its
+/// kind.
+const NOT_RECORDED: &str = "The report has no text marked for this section.";
 
 /// Returns the sections that hold the words of `report` in `form`, in its order.
 ///
@@ -180,7 +190,7 @@ pub(super) fn worded(form: &Form, report: &DiagnosticReport) -> Vec<Section> {
         .iter()
         .filter(|slot| WORDED.contains(&slot.slice))
         .filter_map(|slot| {
-            let mut words = notes_of(report, slot.code);
+            let mut words = notes_of(report, |kind| is_coded(kind, slot.code));
             if slot.slice == IMPRESSION {
                 words.extend(
                     report
@@ -189,6 +199,10 @@ pub(super) fn worded(form: &Form, report: &DiagnosticReport) -> Vec<Section> {
                         .and_then(|text| text.value.clone()),
                 );
                 words.extend(report.conclusion_code.iter().filter_map(words_of));
+            }
+            for (_, name) in NAMED.iter().filter(|(slice, _)| *slice == slot.slice) {
+                let named = notes_of(report, |kind| is_named(kind, name));
+                words.extend(named.iter().map(|text| format!("{name}: {text}")));
             }
             if words.is_empty() {
                 return required(slot.slice).then(|| {
@@ -205,9 +219,9 @@ pub(super) fn worded(form: &Form, report: &DiagnosticReport) -> Vec<Section> {
         .collect()
 }
 
-/// Returns the words of each note of `report` that is of the kind the LOINC code
-/// `code` names, in its order.
-fn notes_of(report: &DiagnosticReport, code: &str) -> Vec<String> {
+/// Returns the words of each note of `report` whose kind `is_kind` takes, in its
+/// order.
+fn notes_of(report: &DiagnosticReport, is_kind: impl Fn(&CodeableConcept) -> bool) -> Vec<String> {
     report
         .extension
         .iter()
@@ -216,23 +230,32 @@ fn notes_of(report: &DiagnosticReport, code: &str) -> Vec<String> {
             Some(ExtensionValue::Annotation(note)) => Some(note),
             _ => None,
         })
-        .filter(|note| note.extension.iter().any(|kind| is_kind(kind, code)))
+        .filter(|note| note.extension.iter().filter_map(kind_of).any(&is_kind))
         .filter_map(|note| note.text.value.clone())
         .collect()
 }
 
-/// Whether `extension` says that its note is of the kind the LOINC code `code`
-/// names.
-fn is_kind(extension: &Extension, code: &str) -> bool {
-    let Some(ExtensionValue::CodeableConcept(kind)) = extension.value.as_ref() else {
-        return false;
-    };
-    extension.url == NOTE_TYPE
-        && kind.coding.iter().any(|coding| {
-            let system = coding.system.as_ref().and_then(|uri| uri.value.as_deref());
-            let held = coding.code.as_ref().and_then(|code| code.value.as_deref());
-            system == Some(LOINC) && held == Some(code)
-        })
+/// Returns the kind `extension` says its note is of.
+fn kind_of(extension: &Extension) -> Option<&CodeableConcept> {
+    match extension.value.as_ref() {
+        Some(ExtensionValue::CodeableConcept(kind)) if extension.url == NOTE_TYPE => Some(kind),
+        _ => None,
+    }
+}
+
+/// Whether `kind` is the one the LOINC code `code` names.
+fn is_coded(kind: &CodeableConcept, code: &str) -> bool {
+    kind.coding.iter().any(|coding| {
+        let system = coding.system.as_ref().and_then(|uri| uri.value.as_deref());
+        let held = coding.code.as_ref().and_then(|code| code.value.as_deref());
+        system == Some(LOINC) && held == Some(code)
+    })
+}
+
+/// Whether `kind` has no code and is named `name`.
+fn is_named(kind: &CodeableConcept, name: &str) -> bool {
+    kind.coding.is_empty()
+        && kind.text.as_ref().and_then(|text| text.value.as_deref()) == Some(name)
 }
 
 /// Returns the words of `concept`: its text, or the display of its first coding
@@ -248,4 +271,65 @@ fn words_of(concept: &CodeableConcept) -> Option<String> {
                 .iter()
                 .find_map(|coding| coding.display.as_ref()?.value.clone())
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use fhir_types::codec::{Json as _, Path, Value};
+    use fhir_types::r4::diagnostic_report::DiagnosticReport;
+
+    use super::{IMAGING_REPORT_FORM, worded};
+
+    /// A synthetic report that marks its notes by text alone, as the record's
+    /// clinical indication and procedure summary come out, and concludes in a code.
+    fn report() -> Result<DiagnosticReport, Box<dyn core::error::Error>> {
+        let note = |kind: &str, words: &str| {
+            serde_json::json!({
+                "url": super::REPORT_NOTE,
+                "valueAnnotation": {
+                    "extension": [{
+                        "url": super::NOTE_TYPE,
+                        "valueCodeableConcept": { "text": kind }
+                    }],
+                    "text": words
+                }
+            })
+        };
+        let Value::Object(object) = Value::from_serde_json(serde_json::json!({
+            "resourceType": "DiagnosticReport",
+            "status": "final",
+            "code": { "text": "Synthetic imaging report" },
+            "conclusionCode": [{ "text": "Synthetic diagnosis" }],
+            "extension": [
+                note("Clinical indication", "synthetic reason"),
+                note("Procedure summary", "synthetic procedure"),
+                note("Imaging differential diagnosis", "synthetic possibility")
+            ]
+        })) else {
+            return Err("the report is an object".into());
+        };
+        Ok(DiagnosticReport::from_json(
+            &object,
+            &mut Path::root("DiagnosticReport"),
+        )?)
+    }
+
+    #[test]
+    fn words_marked_by_text_alone_and_the_words_of_a_code_stand_in_their_sections()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let sections = format!("{:?}", worded(&IMAGING_REPORT_FORM, &report()?));
+        for words in [
+            "Clinical indication: synthetic reason",
+            "Procedure summary: synthetic procedure",
+            "Synthetic diagnosis",
+            "Imaging differential diagnosis: synthetic possibility",
+        ] {
+            assert!(sections.contains(words), "{words}: {sections}");
+        }
+        assert!(
+            !sections.contains("no text marked"),
+            "no section says it has no words: {sections}"
+        );
+        Ok(())
+    }
 }

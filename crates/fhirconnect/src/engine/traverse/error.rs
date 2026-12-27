@@ -303,12 +303,15 @@ pub enum EngineError {
         limit: usize,
     },
     /// A registered function did not produce a value.
-    #[error("{mapping} could not run the function {code}")]
+    #[error("{mapping} could not run the function {code}{}", over(element.as_deref()))]
     MappingCode {
         /// The mapping being run.
         mapping: String,
         /// The function the mapping names.
         code: String,
+        /// The element of the FHIR input it ran over and the resource that
+        /// holds it, where one element is meant.
+        element: Option<String>,
         /// The refusal the registry returned.
         #[source]
         source: Box<MappingCodeError>,
@@ -650,4 +653,9 @@ impl fmt::Display for SplitRefusal {
             Self::NoWith => f.write_str("the hierarchy names no path to iterate"),
         }
     }
+}
+
+/// Returns the part of a message that names the element a function ran over.
+fn over(element: Option<&str>) -> String {
+    element.map_or_else(String::new, |element| format!(" over {element}"))
 }

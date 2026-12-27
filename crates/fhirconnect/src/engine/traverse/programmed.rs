@@ -17,6 +17,7 @@ use fhir_types::codec::Value;
 use openehr_mapping_core::composition::PositionError;
 use openehr_mapping_core::composition::RmPosition;
 
+use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
 use crate::engine::outcome::SkipReason;
 use crate::engine::outcome::Warning;
@@ -105,7 +106,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 self.arrives(mapping.name(), Some(target), (input, &binding.elements));
                 self.arrivals.narrow(member);
             }
-            let wrote = self.programmed_in(mapping, code, ports, &element, binding)?;
+            let wrote = self
+                .programmed_in(mapping, code, ports, &element, binding)
+                .map_err(|refused| refused_over(refused, &self.locate(mapping, input)))?;
             if wrote && (members.is_empty() || !held.is_empty()) {
                 self.takes(mapping, input, &held);
             }
@@ -647,6 +650,22 @@ fn refusal(mapping: &Mapping, code: &str, source: MappingCodeError) -> EngineErr
     EngineError::MappingCode {
         mapping: String::from(mapping.name()),
         code: String::from(code),
+        element: None,
         source: Box::new(source),
     }
+}
+
+/// Returns `refused` with the element at `location` named in it.
+fn refused_over(mut refused: EngineError, location: &Location) -> EngineError {
+    if let EngineError::MappingCode {
+        ref mut element, ..
+    } = refused
+    {
+        *element = location.fhir().map(|path| {
+            location
+                .resource()
+                .map_or_else(|| path.to_owned(), |held| format!("{path} of {held}"))
+        });
+    }
+    refused
 }

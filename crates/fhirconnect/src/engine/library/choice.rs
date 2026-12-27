@@ -11,6 +11,10 @@
 
 use fhir_types::codec::Value;
 
+use crate::engine::library::refused;
+use crate::engine::traverse::functions::MappingCodeError;
+use crate::engine::traverse::functions::Ports;
+
 /// The function that takes the first identifier in use.
 pub const CURRENT_IDENTIFIER: &str = "currentIdentifier";
 
@@ -21,6 +25,14 @@ pub const STUDY_INSTANCE_UID: &str = "studyInstanceUid";
 /// says several.
 pub const SINGLE_VALUE: &str = "singleValue";
 
+/// The function that takes no entry, so each is told: the row of an element the
+/// record has no place for.
+pub const LEFT_OUT: &str = "leftOut";
+
+/// The function that refuses each entry: the row of an element without which the
+/// record would say something else.
+pub const NOT_ADMITTED: &str = "notAdmitted";
+
 /// Returns the places in the list of the entries a function takes.
 pub type Choice = fn(&[Value]) -> Vec<usize>;
 
@@ -29,6 +41,7 @@ pub const CHOICES: &[(&str, Choice)] = &[
     (CURRENT_IDENTIFIER, current),
     (STUDY_INSTANCE_UID, study_instance_uid),
     (SINGLE_VALUE, single_value),
+    (LEFT_OUT, |_entries| Vec::new()),
 ];
 
 /// The uses of an identifier that is not the current one (R4 `Identifier.use`).
@@ -84,6 +97,18 @@ fn study_instance_uid(entries: &[Value]) -> Vec<usize> {
         .filter(|(_, entry)| text(entry, "system") == Some(DICOM_UID) || typed(entry))
         .map(|(place, _)| place)
         .collect()
+}
+
+/// Refuses the element, whatever it says.
+///
+/// # Errors
+///
+/// Returns [`MappingCodeError::Refused`], always.
+pub fn not_admitted(_element: &Value) -> Result<Ports, MappingCodeError> {
+    Err(refused(
+        NOT_ADMITTED,
+        "the record has no place for this element, and without it the rest would say something else",
+    ))
 }
 
 /// Returns every place when the entries say one value, and none when they differ:
