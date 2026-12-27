@@ -317,7 +317,7 @@ impl Face {
             let (settled, mut tally) = Box::pin(self.ingest(inbound, stamped, peer, routed)).await;
             let control = inbound.parsed().message().control_id().unwrap_or_default();
             let about = (control, tally.composition.as_deref());
-            let listed = untold::listed(&tally.untold, sender_of(routed), about);
+            let listed = untold::queue::listed(&tally.untold, sender_of(routed), about);
             tally.open.extend(listed);
             (settled, tally)
         } else {

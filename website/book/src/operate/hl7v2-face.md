@@ -936,7 +936,10 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | A whole segment, such as an allergy (`AL1`), a diagnosis (`DG1`), a note (`NTE`) or a `Z` segment | No mapping stores anything of it |
 | A result line (`OBX`) | It is not stored, as for a line that states no result: OBX-11 `N` (not asked) or `O` (order detail), with an empty OBX-5 |
 | A reference range (OBX-7) | Its result is stored without it |
-| Fields that change how a result is read: the danger code, the clinical information, the reason and the comment of the collector (OBR-12, OBR-13, OBR-31, OBR-39), and the description, the risk, the availability, the reject reason and the condition of the specimen (SPM-14, SPM-16, SPM-20, SPM-21, SPM-24) | The record does not hold the field, also when the rest of the segment is stored |
+| Fields of an order that change how its result is read: the volume (OBR-9), the danger code (OBR-12), the clinical information (OBR-13), the reason (OBR-31), the comment of the collector (OBR-39), the modifier of the procedure (OBR-45), and what the placer and the filler add to the test, such as its side or the position of the patient (OBR-46, OBR-47) | The record does not hold the field, also when the rest of the segment is stored |
+| The additives, the modifier of the body site, such as the side, and the modifier of the collection method in the specimen source of an order (OBR-15.2, OBR-15.5, OBR-15.6) | As above. The warning names the component |
+| Fields of a result that change how it is read: its probability (OBX-9), the site that was observed (OBX-20) and its mood, such as a goal (OBX-22) | As above |
+| Fields of a specimen that change how its results are read: the modifier of its type (SPM-5), the additives (SPM-6), the modifier of the source site, such as the side (SPM-9), the collection site (SPM-10), the amount (SPM-12), the description (SPM-14), the risk (SPM-16), the availability (SPM-20), the reject reason (SPM-21), the quality (SPM-22), the appropriateness (SPM-23), the condition (SPM-24), and the type and the condition of the container (SPM-27, SPM-28) | As above |
 | Each other field of PV1 and PV2 | The message writes the visit, and the visit has no place for the field. The composition keeps both segments as they were sent, in `FEEDER_AUDIT.original_content` |
 | The discharge disposition (PV1-36) | As above. Without PID-29 and PID-30 the warning adds that a death may be stated there alone, so have a person look |
 | The fields of PV1, PV2, PD1, NK1 and IN1 about care or privacy, such as a living will, an advance directive, precautions or the diet | In any message |
@@ -955,6 +958,7 @@ These are not named, so that a sender does not get a warning for each message:
 | Beds, accounts and bills in a visit: PV1-20 to PV1-35, PV1-40, PV1-41, PV1-46 to PV1-49, PV1-51, PV2-1, PV2-16, PV2-18, PV2-19, PV2-30 and PV2-32 | They say nothing of the patient's care |
 | PD1-12 and PV2-22 with the value `N` | HL7 table 0136 reads it there as normal access |
 | SPM-20 with the value `Y` | The specimen is there |
+| SPM-6 `NONE`, SPM-22 `E` or `G`, SPM-23 `A` or `P`, and OBX-22 `EVN`, alone or as a code of their HL7 table | There is no additive, the specimen is of excellent or good quality and is appropriate or preferred, and the observation was made. The same code of another coding system is named |
 | The set id of a segment, its first field, such as OBX-1 | It numbers the segment. A first field that is no set id, such as PD1-1, is compared as any other |
 | The other fields of `ORC` | Its numbers are in the `FEEDER_AUDIT` |
 | An `OBR` with result lines | Its numbers are in the `FEEDER_AUDIT`, and each line is named by itself |

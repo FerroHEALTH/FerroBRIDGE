@@ -9,81 +9,22 @@
 //! is not named, and why, is in the lists here and in the book. No specification
 //! governs this: our own design.
 
-use std::borrow::Cow;
+mod fields;
+pub mod queue;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::map::carried::Carried;
-use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
+use ferrobridge_hl7v2::parse::{Component, Field, Location, Message, Segment};
 use fhirconnect::engine::origin::OriginalContent;
 
 use crate::facade::ingest::arrived::Arrived;
 use crate::hl7v2::beside::{FORMALISM, written};
-use crate::hl7v2::known::open::Open;
 use crate::hl7v2::labels;
-
-/// The segments that are of the message and say nothing of the patient's care.
-const ENVELOPE: [&str; 9] = [
-    "MSH", "SFT", "UAC", "EVN", "MSA", "ERR", "DSC", "ADD", "MRG",
-];
-
-/// The segments that say who the patient, the relatives and the payers are.
-/// The patient index keeps the patient, and of the others only the fields in
-/// [`CARE`] are named.
-const ADMINISTRATIVE: [&str; 10] = [
-    "PID", "PD1", "NK1", "GT1", "IN1", "IN2", "IN3", "UB1", "UB2", "BLG",
-];
-
-/// The segments of the visit.
-const VISIT: [&str; 2] = ["PV1", "PV2"];
-
-/// The segments of an order and its specimen, of which the record holds the
-/// numbers and the times in more places than one resource.
-const ORDER: [&str; 2] = ["OBR", "SPM"];
-
-/// The fields that touch the care or the privacy of the patient, by the
-/// definitions of HL7 v2.5.1 chapters 3 and 6. They are named wherever they
-/// stand, also in a message that only repeats its visit.
-const CARE: [(&str, &[usize]); 5] = [
-    ("PV1", &[15, 16, 36, 38]),
-    (
-        "PV2",
-        &[
-            3, 4, 12, 14, 15, 21, 27, 29, 33, 37, 39, 40, 41, 42, 43, 44, 45, 49, 50,
-        ],
-    ),
-    ("PD1", &[1, 2, 6, 7, 8, 11, 13, 15, 18, 22]),
-    ("NK1", &[17]),
-    ("IN1", &[27]),
-];
-
-/// The fields of an order and its specimen that change how a result is read, by
-/// HL7 v2.5.1 §7.4.1 and §7.4.3: the danger code, the clinical information, the
-/// reason and the collector's comment, and of a specimen its description, its
-/// risk, whether it is there, why it was rejected and its condition. They are asked
-/// for one by one, since the rest of the segment can stand without them.
-const OF_A_RESULT: [(&str, &[usize]); 2] =
-    [("OBR", &[12, 13, 31, 39]), ("SPM", &[14, 16, 20, 21, 24])];
-
-/// The value that says nothing out of the ordinary (HL7 table 0136): a specimen
-/// that is there.
-const ORDINARY: [(&str, usize, &str); 1] = [("SPM", 20, "Y")];
-
-/// The fields of a visit the composition of the visit is made from
-/// ([`super::visit`]): the class, the place, the admission type, the doctors, the
-/// number, the servicing facility, the times and the reason.
-const READ: [(&str, &[usize]); 2] = [("PV1", &[2, 3, 4, 7, 8, 9, 19, 39, 44, 45]), ("PV2", &[3])];
-
-/// The fields of a visit that number a segment or are about beds and bills.
-const BILLING: [(&str, &[usize]); 2] = [
-    (
-        "PV1",
-        &[
-            1, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 40, 41, 46, 47, 48,
-            49, 51,
-        ],
-    ),
-    ("PV2", &[1, 16, 18, 19, 30, 32]),
-];
+use crate::hl7v2::untold::fields::{
+    ADMINISTRATIVE, BILLING, CARE, ENVELOPE, OF_A_RESULT, OF_A_SOURCE, ORDER, READ, SOURCE, VISIT,
+    is_ordinary, lists,
+};
 
 /// Why a place of the message is not in the record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -183,12 +124,6 @@ pub struct About {
 /// Places of the message that are not in the record, and why.
 pub type Aside = (Vec<Location>, Why);
 
-/// Whether `list` has `field` of `segment`.
-fn lists(list: &[(&str, &[usize])], segment: &str, field: usize) -> bool {
-    list.iter()
-        .any(|(id, fields)| *id == segment && fields.contains(&field))
-}
-
 /// Returns PV1 and PV2 of `message` as they were sent, when one has a field the
 /// composition of a visit has no place for.
 #[must_use]
@@ -286,19 +221,43 @@ impl<'a> Asked<'a> {
             .any(|one| one.field == field && self.arrived.holds_element(&one.full_url, &one.path))
     }
 
-    /// Whether `field` says nothing out of the ordinary.
-    fn is_ordinary(&self, field: usize) -> bool {
-        let value = self.segment.field(field).map(Field::written);
-        ORDINARY.iter().any(|(id, position, ordinary)| {
-            *id == self.segment.id() && *position == field && value == Some(*ordinary)
-        })
+    /// Returns the parts of the specimen source of an order that the record does not
+    /// hold.
+    fn of_the_source(&self) -> Vec<(Why, Location)> {
+        let source = (self.segment.field(SOURCE)).filter(|_| self.segment.id() == "OBR");
+        let repetitions = source.map_or_default(Field::repetitions);
+        let mut told = Vec::new();
+        for (repetition, value) in (1_usize..).zip(repetitions) {
+            for (component, element) in OF_A_SOURCE {
+                let is_valued = value.component(component).is_some_and(Component::is_valued);
+                let is_held = element.is_some_and(|path| {
+                    (self.written().filter(|one| one.field == SOURCE))
+                        .any(|one| self.arrived.holds_element(&one.full_url, path))
+                });
+                if is_valued && !is_held {
+                    let mut at = self.at(SOURCE);
+                    at.repetition = Some(repetition);
+                    at.component = Some(component);
+                    told.push((Why::Field, at));
+                }
+            }
+        }
+        told
+    }
+
+    /// Returns what of an order, its result or its specimen changes how the result is
+    /// read and is not in the record.
+    fn of_a_result(&self) -> Vec<(Why, Location)> {
+        let mut told = self.missing(&OF_A_RESULT);
+        told.extend(self.of_the_source());
+        told
     }
 
     /// Returns the fields of `list` that the record does not hold.
     fn missing(&self, list: &[(&str, &[usize])]) -> Vec<(Why, Location)> {
         valued(self.segment)
             .filter(|field| lists(list, self.segment.id(), *field))
-            .filter(|field| !self.is_ordinary(*field) && !self.holds(*field))
+            .filter(|field| !is_ordinary(self.segment, *field) && !self.holds(*field))
             .map(|field| (Why::Field, self.at(field)))
             .collect()
     }
@@ -335,7 +294,7 @@ impl<'a> Asked<'a> {
                     lists(&CARE, id, *field)
                 }
             })
-            .filter(|field| !self.is_ordinary(*field) && !self.holds(*field))
+            .filter(|field| !is_ordinary(self.segment, *field) && !self.holds(*field))
             .map(|field| {
                 let why = match (id, field) {
                     ("PV1", 36) if !self.is_dead => Why::Disposition,
@@ -373,7 +332,7 @@ impl<'a> Asked<'a> {
             told.push((why, self.whole()));
             return told;
         }
-        told.extend(self.missing(&OF_A_RESULT));
+        told.extend(self.of_a_result());
         if id == "OBX" && self.segment.field(7).is_some_and(Field::is_valued) {
             // The run says a range that every answer shares once, on the result itself.
             let is_stored = self.written().filter(|one| one.field == 7).any(|one| {
@@ -420,7 +379,7 @@ pub fn untold(message: &Message, about: &About, arrived: &Arrived) -> Vec<Aside>
         {
             Vec::new()
         } else if is_told || (id == "OBR" && has_results(message, index)) {
-            asked.missing(&OF_A_RESULT)
+            asked.of_a_result()
         } else if id == "PID" {
             asked.of_the_patient()
         } else if VISIT.contains(&id) || ADMINISTRATIVE.contains(&id) {
@@ -435,85 +394,6 @@ pub fn untold(message: &Message, about: &About, arrived: &Arrived) -> Vec<Aside>
     asides.into_iter().map(|(why, at)| (at, why)).collect()
 }
 
-/// What the queue says beside the one composition an entry can name.
-const EVERY_COMPOSITION: &str = "Every composition of this message is meant, not only the one named: find the others by the message number in their `feeder_audit`";
-
-/// Returns what the failures queue lists of `asides`, which a message of `sender`
-/// (MSH-3 and MSH-4) says and the record does not hold.
-///
-/// There is one item for each segment and kind of reason, the same for every message
-/// of the sender, so the queue counts them. It names fields and no value. What the
-/// record keeps as it was sent is left out.
-///
-/// The kind is of the key, since closing one must not hide another: a site that
-/// needs no reference ranges still sees that a result is pending. For the same reason
-/// each field without a place is an item of its own, so closing a specimen's
-/// description leaves its condition open, and each death is one of its own by
-/// `control`, the message's MSH-10, so none is hidden behind the death of another.
-/// So is what restricts who may see the message, one item with every field that says
-/// it, naming `composition`, the one the message is stored in.
-#[must_use]
-pub fn listed(
-    asides: &[Aside],
-    (application, facility): (&str, &str),
-    (control, composition): (&str, Option<&str>),
-) -> Vec<Open> {
-    let mut open = BTreeMap::new();
-    for (places, why) in asides {
-        let Some(code) = why.code() else {
-            continue;
-        };
-        if *why == Why::Restriction {
-            let named: BTreeSet<String> = (places.iter())
-                .filter_map(|at| Some(format!("{}-{}", at.segment, at.field?)))
-                .collect();
-            let named: Vec<String> = named.into_iter().collect();
-            let key = format!("not-in-record/{application}^{facility}/{code}/{control}");
-            let reason = format!("{}: {}. {EVERY_COMPOSITION}", named.join(", "), why.text());
-            open.insert(key, (code, reason, composition));
-            continue;
-        }
-        let mut fields: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
-        for place in places {
-            let of_segment = fields.entry(place.segment.as_ref()).or_default();
-            of_segment.extend(place.field);
-        }
-        for (segment, fields) in fields {
-            let named: Vec<String> = if fields.is_empty() {
-                vec![segment.to_owned()]
-            } else {
-                fields
-                    .iter()
-                    .map(|field| format!("{segment}-{field}"))
-                    .collect()
-            };
-            let key = format!("not-in-record/{application}^{facility}/{segment}/{code}");
-            let keyed: Vec<(String, String)> = match why {
-                Why::Field => named
-                    .into_iter()
-                    .map(|field| (format!("{key}/{field}"), field))
-                    .collect(),
-                Why::Death | Why::DeathUnread | Why::DeathOfAccident => {
-                    vec![(format!("{key}/{control}"), named.join(", "))]
-                }
-                _ => vec![(key, named.join(", "))],
-            };
-            for (key, named) in keyed {
-                let reason = format!("{named}: {}", why.text());
-                open.entry(key).or_insert((code, reason, None));
-            }
-        }
-    }
-    open.into_iter()
-        .map(|(key, (code, reason, composition))| Open {
-            key,
-            code,
-            reason: Cow::Owned(reason),
-            composition: composition.map(str::to_owned),
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -521,7 +401,7 @@ mod tests {
     use ferrobridge_hl7v2::inbound::{Received, receive};
     use ferrobridge_hl7v2::parse::structure::structure_for;
 
-    use super::{About, Arrived, Visit, Why, listed, untold};
+    use super::{About, Arrived, Visit, Why, untold};
     use crate::hl7v2::stamped::Stamped;
 
     /// Returns the places of `segments` in a message of `event` that are told, with
@@ -668,86 +548,113 @@ mod tests {
         );
     }
 
-    /// Returns what the queue lists of `segments` in the message `control` of `event`,
-    /// when the record holds nothing of them.
-    fn queued(event: &str, control: &str, segments: &str) -> Vec<crate::hl7v2::known::open::Open> {
-        let text = format!(
-            "MSH|^~\\&|APP|NORTHLAB|EHR|SOUTHCLINIC|20260925090000||{event}|{control}|P|2.5.1\r{segments}\r"
-        );
-        let stamped = Stamped::now();
-        let charset = ferrobridge_hl7v2::decode::Charset::Ascii;
-        let received = receive(text.as_bytes(), charset, structure_for, stamped.stamp());
-        let Received::Parsed(inbound) = received else {
-            panic!("a message the parser takes");
-        };
-        let message = inbound.parsed().message();
-        let asides = untold(message, &About::default(), &Arrived::default());
-        listed(
-            &asides,
-            ("APP", "NORTHLAB"),
-            (control, Some("composition-1")),
-        )
-    }
-
-    #[test]
-    fn the_queue_names_each_segment_once_and_no_value() {
-        let segments = format!("{PATIENT}\rPV1|1|I\rAL1|1||^Synthetic one\rAL1|2||^Synthetic two");
-        let open = queued("ADT^A01^ADT_A01", "M-1", &segments);
-        let [one] = open.as_slice() else {
-            panic!("one item for both allergies: {open:?}");
-        };
-        assert_eq!(
-            (
-                "not-in-record/APP^NORTHLAB/AL1/segment-not-in-record",
-                "segment-not-in-record"
-            ),
-            (one.key.as_str(), one.code)
-        );
-        assert!(one.reason.starts_with("AL1: "), "{}", one.reason);
-        assert!(!one.reason.contains("Synthetic"), "{}", one.reason);
-    }
-
-    #[test]
-    fn each_death_the_record_lacks_is_an_item_of_its_own() {
-        let dead = format!("{PATIENT}{}Y\rPV1|1|I", "|".repeat(25));
-        let keys: BTreeSet<String> = ["M-1", "M-2", "M-1"]
-            .into_iter()
-            .flat_map(|control| queued("ADT^A08^ADT_A01", control, &dead))
-            .map(|open| open.key)
-            .collect();
-        assert_eq!(
-            2,
-            keys.len(),
-            "one item for each message, and a repeat is the same: {keys:?}"
-        );
-    }
-
-    #[test]
-    fn what_restricts_a_message_is_one_item_that_names_its_composition() {
-        let segments = format!("{PATIENT}\rPD1{0}Y\rPV1|1|I\rARV|1|A|DEM", "|".repeat(12));
-        let open = queued("ADT^A01^ADT_A01", "M-1", &segments);
-        let [one] = open.as_slice() else {
-            panic!("one item for both fields: {open:?}");
-        };
-        assert_eq!("restriction-not-kept", one.code);
-        assert_eq!(Some("composition-1"), one.composition.as_deref());
-        assert!(one.reason.starts_with("ARV-3, PD1-12: "), "{}", one.reason);
-    }
-
-    #[test]
-    fn closing_one_field_leaves_another_open() {
+    /// Returns the fields told of `segment` beside a result and its order.
+    fn read_with(segment: &str) -> Vec<String> {
         let segments =
-            format!("{PATIENT}\rPD1|SYNTHETIC-DEPENDENCY|SYNTHETIC-ARRANGEMENT\rPV1|1|I");
-        let keys: Vec<String> = queued("ADT^A01^ADT_A01", "M-1", &segments)
-            .into_iter()
-            .map(|open| open.key)
-            .collect();
-        assert_eq!(
-            vec![
-                "not-in-record/APP^NORTHLAB/PD1/field-not-in-record/PD1-1",
-                "not-in-record/APP^NORTHLAB/PD1/field-not-in-record/PD1-2",
-            ],
-            keys
+            format!("PID|1||1^^^NORTHLAB^MR||Synthetic^Sam\rOBR|1||F-1|P^Panel^L\r{segment}");
+        told(
+            "ORU^R01^ORU_R01",
+            &segments,
+            &About {
+                told: BTreeSet::from([(String::from("SPM"), 1), (String::from("OBX"), 1)]),
+                ..About::default()
+            },
+        )
+        .into_iter()
+        .filter(|(_, why)| *why == Why::Field)
+        .flat_map(|(places, _)| places)
+        .collect()
+    }
+
+    /// Returns a segment `id` with `value` in `field` alone.
+    fn with(id: &str, field: usize, value: &str) -> String {
+        format!("{id}{}{value}", "|".repeat(field))
+    }
+
+    #[test]
+    fn each_field_that_changes_how_a_result_is_read_is_told_with_a_value_alone() {
+        let fields: [(&str, &[usize]); 2] = [
+            (
+                "SPM",
+                &[5, 6, 9, 10, 12, 14, 16, 20, 21, 22, 23, 24, 27, 28],
+            ),
+            ("OBX", &[9, 20, 22]),
+        ];
+        for (id, positions) in fields {
+            for field in positions {
+                let place = format!("{id}^1^{field}");
+                let found = read_with(&with(id, *field, "SYNTHETIC"));
+                assert_eq!(vec![place], found, "{id}-{field} with a value");
+                for empty in ["", "\"\"", "^^"] {
+                    let found = read_with(&with(id, *field, empty));
+                    assert_eq!(0, found.len(), "{id}-{field} with {empty:?}: {found:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn each_field_of_an_order_that_changes_how_its_result_is_read_is_told() {
+        for field in [9, 12, 13, 31, 39, 45, 46, 47] {
+            let order = with("OBR", field, "SYNTHETIC");
+            let found = told(
+                "ORU^R01^ORU_R01",
+                &format!(
+                    "PID|1||1^^^NORTHLAB^MR||Synthetic^Sam\r{order}\rOBX|1|NM|T^Test^L||5.4||||||F"
+                ),
+                &About::default(),
+            );
+            let place = format!("OBR^1^{field}");
+            assert!(
+                found.contains(&(vec![place], Why::Field)),
+                "OBR-{field}: {found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_value_that_repeats_is_told_once() {
+        assert_eq!(at(&["SPM^1^9"]), read_with(&with("SPM", 9, "LEFT~UPPER")));
+    }
+
+    #[test]
+    fn an_ordinary_code_is_not_told() {
+        for (id, field, value) in [
+            ("SPM", 6, "NONE"),
+            ("SPM", 20, "Y"),
+            ("SPM", 22, "G^Good^HL70491"),
+            ("SPM", 22, "E"),
+            ("SPM", 23, "A~P^Preferred^HL70492"),
+            ("OBX", 22, "EVN"),
+        ] {
+            let found = read_with(&with(id, field, value));
+            assert_eq!(0, found.len(), "{id}-{field} with {value}: {found:?}");
+        }
+        // The same letter of a list of the laboratory's own can say anything.
+        for (field, value) in [
+            (22, "G^Synthetic grade^L"),
+            (22, "P"),
+            (23, "A~I"),
+            (6, "NONE~EDTK"),
+        ] {
+            let found = read_with(&with("SPM", field, value));
+            assert_eq!(vec![format!("SPM^1^{field}")], found, "{value}");
+        }
+    }
+
+    #[test]
+    fn the_modifiers_of_the_specimen_source_of_an_order_are_told() {
+        // OBR-15.1 is the specimen, .4 its body site and .5 the modifier of that site.
+        let order = with("OBR", 15, "SYNTHETIC&&L^ADDITIVE^^FOOT^LEFT^TOURNIQUET^P");
+        let segments = format!(
+            "PID|1||1^^^NORTHLAB^MR||Synthetic^Sam\r{order}\rOBX|1|NM|T^Test^L||5.4||||||F"
         );
+        let found = told("ORU^R01^ORU_R01", &segments, &About::default());
+        let places = at(&["OBR^1^15^1^2", "OBR^1^15^1^5", "OBR^1^15^1^6"]);
+        assert!(found.contains(&(places, Why::Field)), "{found:?}");
+
+        let plain = segments.replace("^ADDITIVE^^FOOT^LEFT^TOURNIQUET^P", "^^^FOOT^^^P");
+        let found = told("ORU^R01^ORU_R01", &plain, &About::default());
+        assert!(found.iter().all(|(_, why)| *why != Why::Field), "{found:?}");
     }
 }

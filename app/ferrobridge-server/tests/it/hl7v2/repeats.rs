@@ -294,3 +294,52 @@ async fn a_restricted_message_of_two_orders_says_that_both_compositions_are_mean
     );
     running.stop().await
 }
+
+/// A field that has no place in the record is one entry of the queue, which counts the
+/// messages that bring it.
+#[tokio::test]
+async fn a_lost_side_is_listed_once_and_counted() -> Result<(), Box<dyn Error>> {
+    use ferrobridge_server::failures::queue::{Filter, Queue};
+    use std::sync::Arc;
+
+    if !ferrobridge_testkit::containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = ferrobridge_testkit::containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let mut lane = face_settings(true);
+    lane.failures = Some(Arc::clone(&queue));
+    let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
+    let running = Running::start_with(lane, lookup).await?;
+    // OBR-46 is what the placer adds to the ordered test, such as its side.
+    let doctor = "DR-1^Doctor^Dana^^^^^^NORTHLAB";
+    let message = edited(doctor, &format!("{doctor}{}SYNTHETIC-SIDE", "|".repeat(30)))?;
+    for delivery in ["first", "again"] {
+        let ack = running.send(&message).await?;
+        assert!(ack.contains(&format!("MSA|AA|{CONTROL_ID}")), "{ack}");
+        let told = segments(&ack, "ERR")
+            .into_iter()
+            .filter(|error| error.contains("OBR^1^46"))
+            .count();
+        assert_eq!(1, told, "{delivery}: the sender is told once: {ack}");
+    }
+    let page = queue
+        .page(&Filter {
+            limit: 50,
+            ..Filter::default()
+        })
+        .await?;
+    let lost: Vec<_> = (page.failures.iter())
+        .filter(|failure| failure.reason.starts_with("OBR-46: "))
+        .collect();
+    let [one] = lost.as_slice() else {
+        return Err(format!("{} entries, not one", lost.len()).into());
+    };
+    assert_eq!(
+        ("field-not-in-record", 2),
+        (one.reason_code.as_str(), one.tries)
+    );
+    assert!(!one.reason.contains("SYNTHETIC-SIDE"), "{}", one.reason);
+    running.stop().await
+}
