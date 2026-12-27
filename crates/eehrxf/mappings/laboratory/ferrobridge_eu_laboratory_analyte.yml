@@ -54,6 +54,38 @@ mappings:
       fhir: "$resource.effective.as(DateTime)"
       openehr: "$archetype/../../time"
 
+  # NOTE: R4 diagnostic-report-status: `entered-in-error` is a report "withdrawn following a previous
+  # final release" and `cancelled` one that is "unavailable", so no result of it is read as valid.
+  # This row stands after `status` and writes over it; a result that is itself in error stays so.
+  - name: "statusOfReport"
+    extension: "add"
+    unidirectional: "openEHR->fhir"
+    with:
+      fhir: "$resource"
+    openehrCondition:
+      targetRoot: "$archetype/items[at0005]"
+      targetAttribute: "defining_code/code_string"
+      operator: "not of"
+      criteria: "at0022"
+    manual:
+      - name: "cancelledReport"
+        fhir:
+          - path: "status"
+            value: "cancelled"
+        openehrCondition:
+          targetRoot: "$composition/context/other_context[at0001]/items[at0005]"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "cancelled"
+      - name: "reportInError"
+        fhir:
+          - path: "status"
+            value: "entered-in-error"
+        openehrCondition:
+          targetRoot: "$composition/context/other_context[at0001]/items[at0005]"
+          targetAttribute: "defining_code/code_string"
+          operator: "one of"
+          criteria: "entered-in-error"
 
   # NOTE: FHIR R4 extension-data-absent-reason.html: KDS_Laborbericht holds no party for the
   # performing laboratory, so the performer Observation-resultslab-eu-lab requires is written absent.

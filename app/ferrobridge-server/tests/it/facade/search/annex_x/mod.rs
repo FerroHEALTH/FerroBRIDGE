@@ -186,6 +186,7 @@ mod told;
 mod two_entries;
 mod unshown;
 mod versions;
+mod withdrawn;
 mod written;
 
 use endpoint::serve_endpoint;
