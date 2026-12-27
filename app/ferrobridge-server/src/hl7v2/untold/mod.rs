@@ -21,6 +21,7 @@ use fhirconnect::engine::origin::OriginalContent;
 use crate::facade::ingest::arrived::Arrived;
 use crate::hl7v2::beside::{FORMALISM, written};
 use crate::hl7v2::labels;
+use crate::hl7v2::status::{self, Absence};
 use crate::hl7v2::untold::fields::{
     ADMINISTRATIVE, BILLING, CARE, ENVELOPE, OF_A_RESULT, OF_A_SOURCE, ORDER, READ, SOURCE, VISIT,
     is_ordinary, lists,
@@ -37,6 +38,10 @@ pub enum Why {
     Result,
     /// The reference range of a result that is stored.
     Range,
+    /// The value of a result that is final and stored, which the sender leaves out.
+    NoValue,
+    /// The value of such a result, which the sender deletes.
+    ValueDeleted,
     /// A field without a place.
     Field,
     /// A field of a visit that is stored.
@@ -62,6 +67,12 @@ impl Why {
                 "this test is not in the record: it has no value, or a status that is not stored, so nothing shows that it was asked for"
             }
             Self::Range => "the reference range of this result is not in the record",
+            Self::NoValue => {
+                "this result says that it is final and has no value (OBX-5 is empty). It is stored without one, and a unit alone is not stored: send it again as a correction (OBX-11 `C`) with its value"
+            }
+            Self::ValueDeleted => {
+                "this result says that it is final and deletes its value (OBX-5 `\"\"`). It is stored without one, and a unit alone is not stored: when there is a value, send the result as a correction (OBX-11 `C`)"
+            }
             Self::Field => "these fields are not in the record as data",
             Self::AsSent => {
                 "these fields are not in the record as data: the visit keeps its PV1 and PV2 as they were sent, where no query finds them"
@@ -87,6 +98,8 @@ impl Why {
             Self::Segment => Some("segment-not-in-record"),
             Self::Result => Some("result-not-in-record"),
             Self::Range => Some("range-not-in-record"),
+            Self::NoValue => Some("result-without-value"),
+            Self::ValueDeleted => Some("result-value-deleted"),
             Self::Field => Some("field-not-in-record"),
             Self::Disposition => Some("disposition-not-in-record"),
             Self::Death | Self::DeathUnread | Self::DeathOfAccident => Some("death-not-in-record"),
@@ -196,6 +209,8 @@ struct Asked<'a> {
     arrived: &'a Arrived,
     /// Whether the message tells the death of the patient.
     is_dead: bool,
+    /// Why the segment, a result that is final, has no value.
+    absence: Option<Absence>,
 }
 
 impl<'a> Asked<'a> {
@@ -333,6 +348,13 @@ impl<'a> Asked<'a> {
             return told;
         }
         told.extend(self.of_a_result());
+        if let Some(absence) = self.absence {
+            let why = match absence {
+                Absence::LeftOut => Why::NoValue,
+                Absence::Deleted => Why::ValueDeleted,
+            };
+            told.push((why, self.at(5)));
+        }
         if id == "OBX" && self.segment.field(7).is_some_and(Field::is_valued) {
             // The run says a range that every answer shares once, on the result itself.
             let is_stored = self.written().filter(|one| one.field == 7).any(|one| {
@@ -356,6 +378,7 @@ pub fn untold(message: &Message, about: &About, arrived: &Arrived) -> Vec<Aside>
     let mut sequences: BTreeMap<&str, usize> = BTreeMap::new();
     let is_document = message.message_type(1) == Some("MDM");
     let is_dead = message.segments().iter().any(says_death);
+    let valueless = status::valueless(message);
     for (index, segment) in message.segments().iter().enumerate() {
         let id = segment.id();
         let sequence = sequences.entry(id).or_default();
@@ -366,6 +389,7 @@ pub fn untold(message: &Message, about: &About, arrived: &Arrived) -> Vec<Aside>
             about,
             arrived,
             is_dead,
+            absence: valueless.get(sequence).copied().filter(|_| id == "OBX"),
         };
         if let Some(field) = labels::restricting(segment) {
             let restricted = asides.entry(Why::Restriction).or_default();

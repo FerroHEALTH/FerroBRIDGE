@@ -452,3 +452,76 @@ async fn a_status_that_cannot_be_kept_refuses_the_message() -> Result<(), Box<dy
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn a_settled_result_without_a_value_stands_without_one_and_is_told()
+-> Result<(), Box<dyn Error>> {
+    for (status, name) in [
+        ("F", "Final"),
+        ("V", "Final"),
+        ("C", "Corrected"),
+        ("A", "Amended"),
+        ("B", "Amended"),
+    ] {
+        for (value, why) in [("", "OBX-5 is empty"), ("\"\"", "deletes its value")] {
+            let Some(laboratory) = Laboratory::open().await? else {
+                return Ok(());
+            };
+            let sent = Oru {
+                results: &[(POTASSIUM, value, status), (SODIUM, "140", "F")],
+                ..PANEL
+            };
+            for delivery in ["first", "again"] {
+                let (code, ack) = laboratory.send(sent).await?;
+                assert_eq!("AA", code, "{status}, {delivery}: {ack}");
+                let warned = told(&ack, why)?;
+                assert!(warned.contains("OBX^1^5"), "{status}: {warned}");
+                assert!(!warned.contains("OBX^2"), "{status}: {warned}");
+            }
+            assert_eq!(
+                vec![line(POTASSIUM, false, name), line(SODIUM, true, "Final")],
+                laboratory.lines().await?.1,
+                "{status}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_value_that_a_correction_leaves_out_still_stands_and_a_deleted_one_goes()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(PANEL).await?;
+    let before = laboratory.lines().await?;
+    for (control, status) in [("ORU-2", "F"), ("ORU-3", "C"), ("ORU-4", "A")] {
+        let left_out = Oru {
+            control,
+            minute: 20,
+            results: &[(POTASSIUM, "", status)],
+            ..PANEL
+        };
+        laboratory
+            .refused(left_out, "the old value still stands")
+            .await?;
+        assert_eq!(before, laboratory.lines().await?, "{status}");
+    }
+    let (code, ack) = laboratory
+        .send(Oru {
+            control: "ORU-5",
+            minute: 30,
+            results: &[(POTASSIUM, "\"\"", "C")],
+            ..PANEL
+        })
+        .await?;
+    assert_eq!("AA", code, "{ack}");
+    assert!(told(&ack, "deletes its value")?.contains("OBX^1^5"));
+    let lines = laboratory.lines().await?.1;
+    assert!(
+        lines.contains(&line(POTASSIUM, false, "Corrected")),
+        "{lines:?}"
+    );
+    Ok(())
+}

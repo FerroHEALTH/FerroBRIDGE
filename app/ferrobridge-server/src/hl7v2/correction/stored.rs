@@ -72,6 +72,8 @@ pub enum Why {
     ReadsOtherwise,
     /// Another device gives another value for a final result.
     OtherDevice,
+    /// A final result or a correction leaves out the value that stands.
+    ValueLeftOut,
     /// A correction is dated before the message that set the result, and says
     /// something else.
     OlderCorrection,

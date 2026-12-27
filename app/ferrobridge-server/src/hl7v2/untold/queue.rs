@@ -25,6 +25,8 @@ const EVERY_COMPOSITION: &str = "Every composition of this message is meant, not
 /// each field without a place is an item of its own, so closing a specimen's
 /// description leaves its condition open, and each death is one of its own by
 /// `control`, the message's MSH-10, so none is hidden behind the death of another.
+/// Each final result without a value is one of its own too, since a person asks the
+/// laboratory for that value.
 /// So is what restricts who may see the message, one item with every field that says
 /// it, naming `composition`, the one the message is stored in.
 #[must_use]
@@ -71,14 +73,20 @@ pub fn listed(
                     .into_iter()
                     .map(|field| (format!("{key}/{field}"), field))
                     .collect(),
-                Why::Death | Why::DeathUnread | Why::DeathOfAccident => {
+                Why::Death
+                | Why::DeathUnread
+                | Why::DeathOfAccident
+                | Why::NoValue
+                | Why::ValueDeleted => {
                     vec![(format!("{key}/{control}"), named.join(", "))]
                 }
                 _ => vec![(key, named.join(", "))],
             };
             for (key, named) in keyed {
                 let reason = format!("{named}: {}", why.text());
-                open.entry(key).or_insert((code, reason, None));
+                let composition =
+                    composition.filter(|_| matches!(why, Why::NoValue | Why::ValueDeleted));
+                open.entry(key).or_insert((code, reason, composition));
             }
         }
     }
@@ -99,7 +107,9 @@ mod tests {
     use ferrobridge_hl7v2::inbound::{Received, receive};
     use ferrobridge_hl7v2::parse::structure::structure_for;
 
-    use super::listed;
+    use ferrobridge_hl7v2::parse::Location;
+
+    use super::{Why, listed};
     use crate::facade::ingest::arrived::Arrived;
     use crate::hl7v2::known::open::Open;
     use crate::hl7v2::stamped::Stamped;
@@ -159,6 +169,27 @@ mod tests {
             keys.len(),
             "one item for each message, and a repeat is the same: {keys:?}"
         );
+    }
+
+    #[test]
+    fn each_final_result_without_a_value_is_an_item_of_its_own_message() {
+        let aside = |why| (vec![Location::segment("OBX", 2).with_field(5)], why);
+        let listed_for = |control| {
+            let asides = [aside(Why::NoValue), aside(Why::ValueDeleted)];
+            listed(
+                &asides,
+                ("APP", "NORTHLAB"),
+                (control, Some("synthetic-version")),
+            )
+        };
+        let (first, second) = (listed_for("M-1"), listed_for("M-2"));
+        let codes: Vec<&str> = first.iter().map(|open| open.code).collect();
+        assert_eq!(vec!["result-value-deleted", "result-without-value"], codes);
+        for (one, other) in first.iter().zip(&second) {
+            assert_ne!(one.key, other.key, "closing one leaves the other open");
+            assert!(one.reason.starts_with("OBX-5: "), "{}", one.reason);
+            assert_eq!(Some("synthetic-version"), one.composition.as_deref());
+        }
     }
 
     #[test]

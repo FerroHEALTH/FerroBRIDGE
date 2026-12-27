@@ -63,6 +63,8 @@ pub struct Said {
     pub what: Digest,
     /// The value with its unit, `None` without a value.
     pub value: Option<Digest>,
+    /// Whether it takes the value away (OBX-5 `""`) and does not only leave it out.
+    pub clears: bool,
     /// Each thing it says but the status.
     pub content: BTreeSet<Digest>,
     /// The device that measured it, and what a reader judges it by.
@@ -100,6 +102,8 @@ pub enum Refusal {
     ReadsOtherwise,
     /// Another device gives another value for a final result.
     OtherDevice,
+    /// A final result or a correction leaves out the value that stands.
+    ValueLeftOut,
     /// A correction is dated before the message that set the result, and says
     /// something else.
     OlderCorrection,
@@ -128,6 +132,12 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
         return Ok(Plan::Older);
     }
     match (stored.finality, said.status) {
+        // NOTE: HL7 v2.5.1 §2.5.3: an empty field says nothing of what stands, and `""` deletes it.
+        (_, Status::Final | Status::Corrects)
+            if said.value.is_none() && !said.clears && stored.value.is_some() =>
+        {
+            Err(Refusal::ValueLeftOut)
+        }
         _ if corrects && stored.content != said.content => Ok(Plan::Replace { corrects }),
         // An open result without a value says nothing of the value that stands.
         (_, Status::Open) if said.value.is_none() && stored.value.is_some() => {
@@ -239,6 +249,7 @@ mod tests {
                 .chain(value.clone())
                 .collect(),
             value,
+            clears: false,
             at: format!("2026-12-04T09:{minute:02}:00Z").parse().ok(),
         }
     }
@@ -359,6 +370,28 @@ mod tests {
             REPLACES,
             decide(&stored(&said("I", "", 10)), &said("P", "5.4", 20))
         );
+    }
+
+    #[test]
+    fn a_value_that_is_left_out_takes_none_away_and_one_that_is_deleted_does() {
+        for before in ["P", "F", "C"] {
+            for after in ["F", "V", "B", "C", "A"] {
+                assert_eq!(
+                    Err(Refusal::ValueLeftOut),
+                    decide(&stored(&said(before, "5.4", 10)), &said(after, "", 20)),
+                    "{after} after {before}"
+                );
+            }
+            let deleted = Said {
+                clears: true,
+                ..said("C", "", 20)
+            };
+            assert_eq!(
+                CORRECTS,
+                decide(&stored(&said(before, "5.4", 10)), &deleted),
+                "C after {before}"
+            );
+        }
     }
 
     #[test]

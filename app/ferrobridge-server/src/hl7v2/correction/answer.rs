@@ -46,6 +46,10 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
             "result-already-final",
             "this result was not stored; the old value still stands: a second device gives another value for this result: send it as a correction (OBX-11 C), or under a number of its own",
         ),
+        Why::ValueLeftOut => (
+            "result-value-left-out",
+            "this change was not made; the old value still stands: a final or a corrected result came again without a value (OBX-5 is empty), which does not say that the value is wrong: ask the laboratory, and let it send the value that holds, or `\"\"` in OBX-5 of a correction (OBX-11 C) to take the value away",
+        ),
         Why::OlderCorrection => (
             "correction-older",
             "this correction was not made; the value it differs from still stands: the message is dated (MSH-7) before the one that set the result: ask the laboratory which value holds, and look at the clock and the time zone of the sender",

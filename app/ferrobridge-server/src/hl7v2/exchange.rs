@@ -493,6 +493,9 @@ impl Face {
         if !checked.lost.is_empty() {
             return Err(Settled::Lost(std::mem::take(&mut checked.lost)));
         }
+        if !status::valueless(parsed.message()).is_empty() {
+            status::leave_out_units(&mut checked.bundle);
+        }
         let bundle = &mut checked.bundle;
         if mllp.profiles.is_empty() {
             let shipped = messages::profiles(&self.facade.programs());

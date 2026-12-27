@@ -20,6 +20,7 @@ use super::plan::{Said, Status};
 use crate::hl7v2::layout::Layout;
 use crate::hl7v2::measured::{Stated, stated};
 use crate::hl7v2::said::{component, digest, named, number};
+use crate::hl7v2::status::NULL;
 use crate::hl7v2::times;
 use crate::identity::placed::{Digest, Issuer};
 use crate::identity::result::{Mark, Measured};
@@ -176,6 +177,7 @@ fn add<'a>(
             OF_THE_VALUE.map(|field| written(segment, field)),
         )
     });
+    let clears = written(segment, 5) == NULL;
     let comments: Vec<String> = comments
         .flat_map(|comment| named(comment).filter(|(position, _)| *position != 1))
         .map(|(_, text)| text)
@@ -206,6 +208,7 @@ fn add<'a>(
                 status,
                 what,
                 value,
+                clears,
                 content: content(0),
                 mark: Mark {
                     device: device(),
@@ -223,6 +226,7 @@ fn add<'a>(
     mark.read.extend(read(part));
     mark.device = mark.device.take().or_else(device);
     unit.said.value = both(store, unit.said.value.take(), value);
+    unit.said.clears |= clears;
     // One part that corrects makes the unit a correction, and one that is open keeps it open.
     unit.said.status = match (unit.said.status, status) {
         (Status::Corrects, _) | (_, Status::Corrects) => Status::Corrects,

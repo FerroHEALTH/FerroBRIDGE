@@ -935,6 +935,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 |---|---|
 | A whole segment, such as an allergy (`AL1`), a diagnosis (`DG1`), a note (`NTE`) or a `Z` segment | No mapping stores anything of it |
 | A result line (`OBX`) | It is not stored, as for a line that states no result: OBX-11 `N` (not asked) or `O` (order detail), with an empty OBX-5 |
+| The value of a result that says it is final (OBX-11 `F`, `C`, `A`, `B` or `V`), at its OBX-5 | OBX-5 is empty, or `""`, which deletes the value. The result is stored without a value, with the status it has, and a unit alone (OBX-6) is not stored. The warning says which of the two it is. An empty line of a text whose other lines hold something is not named |
 | A reference range (OBX-7) | Its result is stored without it |
 | Fields of an order that change how its result is read: the volume (OBR-9), the danger code (OBR-12), the clinical information (OBR-13), the reason (OBR-31), the comment of the collector (OBR-39), the modifier of the procedure (OBR-45), and what the placer and the filler add to the test, such as its side or the position of the patient (OBR-46, OBR-47) | The record does not hold the field, also when the rest of the segment is stored |
 | The additives, the modifier of the body site, such as the side, and the modifier of the collection method in the specimen source of an order (OBR-15.2, OBR-15.5, OBR-15.6) | As above. The warning names the component |
@@ -973,14 +974,17 @@ The failures queue lists what is named too, so that a person at your site sees i
 one entry for each sender, segment and reason code, and one for each field under
 `field-not-in-record`, with the number of messages that brought
 it and the control id of the newest. An entry names the fields and never a value. The codes
-are `segment-not-in-record`, `result-not-in-record`, `range-not-in-record`,
+are `segment-not-in-record`, `result-not-in-record`, `result-without-value`,
+`result-value-deleted`, `range-not-in-record`,
 `field-not-in-record`, `disposition-not-in-record`, `death-not-in-record` and
 `restriction-not-kept`. The fields
 that a visit keeps as they were sent are not listed. **An entry you dismiss stays
 dismissed**, and later messages only count in it, for every later patient of that sender, so
 dismiss one only when your site gets
-the data another way. Two codes are the exception: under `death-not-in-record` and
-`restriction-not-kept` each message has an entry of its own. Without a `[state]` database there is no queue, and only the sender
+the data another way. Four codes are the exception: under `death-not-in-record`,
+`restriction-not-kept`, `result-without-value` and `result-value-deleted` each message has an
+entry of its own. For the last two, ask the laboratory for the value and let it send a
+correction (OBX-11 `C`). Without a `[state]` database there is no queue, and only the sender
 is told.
 
 ### Production messages alone
@@ -1298,6 +1302,8 @@ specification says how a receiver finds a result again: this is our own design.
 | A new result of an order the record holds a report of | It joins that report, in a new version. On another specimen (SPM-2), at another time (OBX-14, OBR-7) or with another conclusion it becomes a report of its own |
 | A result on another specimen or at another time than a preliminary one (`P`, `R`, `S`, `I`) | A report of its own. The preliminary one stays as it is, at its own time, until its final result comes |
 | `F` after a final result, with another value | `AE`: the message does not say that it corrects the first |
+| `F`, `V`, `B`, `C` or `A` without a value (OBX-5 empty), after a result with one | `AE`: an empty field does not say that the value is wrong, so it still stands |
+| `C` or `A` that deletes the value (OBX-5 `""`) | The result stands without a value, in a new version, and the `AA` names it |
 | `F` after a correction, with something new beside the same value | The new is taken in, and the result, its report and its status stay corrected |
 | A message older (MSH-7) than the one that set the result | Nothing is stored for that result: the newer one holds, and the `AA` names the result. An older correction that says something else is refused with `AE`, and so is an older final result with another value when nobody corrected the one that stands |
 | `C` that names another time than the result, and the same specimen or none | It corrects the time as well, when the message holds the whole report |
@@ -1361,6 +1367,7 @@ it. The old value then still stands in the record, so act on each of these:
 | Reason | What to do |
 |---|---|
 | `result-already-final` | Ask the laboratory which result holds, and let it send a correction (OBX-11 `C`), or a second measurement under a number of its own |
+| `result-value-left-out` | The laboratory left the value out of a final or a corrected result. Ask it which value holds, and let it send that, or `""` in OBX-5 of a correction (OBX-11 `C`) to take the value away |
 | `correction-older` | The correction is dated before the message that set the result. Ask the laboratory which value holds, and look at the clock and the time zone of the sender |
 | `result-status-alone` | Let the laboratory send the result itself, with its final status |
 | `correction-unnumbered` | The order has no filler number. Correct the record by hand, and ask the laboratory to fill OBR-3 |

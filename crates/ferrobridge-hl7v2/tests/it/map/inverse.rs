@@ -77,7 +77,13 @@ async fn the_status_of_a_result_writes_back_as_the_guide_s_code() {
     let (_server, terminology) = support::terminology().await;
     let structure = hl7v2_types::legacy::find("ORU_R01", "2.5").expect("the 2.5 ORU_R01");
     let definition = segment_of(structure, "OBX").expect("ORU_R01 places an OBX");
-    for (status, code) in [("final", "F"), ("preliminary", "P"), ("amended", "A")] {
+    for (status, code) in [
+        ("final", "F"),
+        ("preliminary", "P"),
+        ("amended", "A"),
+        // No code of the guide's map gives `registered`, and `I` of the extending one does.
+        ("registered", "I"),
+    ] {
         let result = json(&format!(
             r#"{{"resourceType": "Observation", "status": "{status}"}}"#
         ));

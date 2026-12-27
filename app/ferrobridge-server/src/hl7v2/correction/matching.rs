@@ -130,6 +130,7 @@ pub(super) const fn why(refusal: plan::Refusal) -> Why {
         plan::Refusal::AlreadyFinal => Why::AlreadyFinal,
         plan::Refusal::ReadsOtherwise => Why::ReadsOtherwise,
         plan::Refusal::OtherDevice => Why::OtherDevice,
+        plan::Refusal::ValueLeftOut => Why::ValueLeftOut,
         plan::Refusal::OlderCorrection => Why::OlderCorrection,
     }
 }
