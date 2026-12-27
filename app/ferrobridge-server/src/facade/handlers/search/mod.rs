@@ -51,6 +51,7 @@ use crate::cdr::query::QueryPageError;
 use crate::facade::Facade;
 use crate::facade::context::Context;
 use crate::facade::handlers::Body;
+use crate::facade::handlers::not_given::NotGiven;
 use crate::facade::handlers::read;
 use crate::facade::handlers::search::drafts::Met;
 use crate::facade::handlers::search::page::Answered;
@@ -243,6 +244,7 @@ fn page_reply(
         matches,
         next,
         left_out,
+        not_given,
         ..
     } = page;
     let mut outcome = issues::ignored_issues(&criteria.ignored);
@@ -267,6 +269,7 @@ fn page_reply(
             "matching entries at another step of their activity were left out of a search"
         );
     }
+    outcome.extend(not_given.iter().map(NotGiven::issue));
     let subsetted = matches
         .iter()
         .filter(|found| subset::is_marked(&found.resource))
@@ -300,6 +303,7 @@ fn page_reply(
         matches = matches.len(),
         paged = next.is_some(),
         left_out = left_out.somebody_else,
+        not_given = not_given.len(),
         "the search answered"
     );
     searchset_reply(&envelope, &matches)
@@ -347,7 +351,7 @@ async fn answer(
         &plans,
         criteria,
         (start, page.next),
-        page.matches.len(),
+        page.matches.len().saturating_add(page.not_given.len()),
         lead_count,
     )
     .await?;
