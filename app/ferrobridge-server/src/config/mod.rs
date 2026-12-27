@@ -415,6 +415,7 @@ impl Config {
             shipped: resolve::mappings::sets(self)?,
             store_templates: self.mappings.store_templates,
             omocl_directory: self.mappings.omocl.clone(),
+            shipped_omocl: resolve::mappings::omocl_sets(self)?,
             fhir_omop_directory: self.mappings.fhir_omop.clone(),
             mappings: resolve::mappings::resolve(self)?,
             facade: resolve::facade::resolve(self, identity_source)?,
@@ -558,6 +559,8 @@ pub struct Settings {
     /// The directory the OMOCL mapping files are read from, when one is
     /// configured.
     pub omocl_directory: Option<PathBuf>,
+    /// The OMOCL sets of the server itself the load maps with.
+    pub shipped_omocl: Vec<crate::mappings::shipped::omop::OmoclSet>,
     /// The directory of the HL7 FHIR to OMOP guide `etl fhir` maps with, when
     /// one is configured.
     pub fhir_omop_directory: Option<PathBuf>,

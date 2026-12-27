@@ -43,6 +43,8 @@ use crate::mappings::tree::fhirconnect_set;
 
 pub mod holds;
 pub mod messages;
+pub mod omop;
+mod omop_sources;
 pub mod provision;
 mod sources;
 

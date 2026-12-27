@@ -60,6 +60,8 @@ pub struct Job {
     cdr: CdrClient,
     /// The provisioned OMOCL directory.
     omocl: Option<std::path::PathBuf>,
+    /// The shipped OMOCL sets below it.
+    shipped: Vec<crate::mappings::shipped::omop::OmoclSet>,
     /// The store the console's OMOCL files are read from, when they join
     /// the set.
     console: Option<Store>,
@@ -87,6 +89,7 @@ impl Job {
             cdm: settings.cdm.clone()?,
             cdr: cdr.clone(),
             omocl: settings.omocl_directory.clone(),
+            shipped: settings.shipped_omocl.clone(),
             console,
             failures: store.cloned(),
         })
@@ -96,7 +99,12 @@ impl Job {
 #[async_trait::async_trait]
 impl Execute for Job {
     async fn execute(&self, options: &RunOptions, start: Start) -> Result<RunReport, JobError> {
-        let set = crate::etl::job::omocl_read(self.omocl.as_deref(), self.console.as_ref()).await?;
+        let set = crate::etl::job::omocl_read(
+            self.omocl.as_deref(),
+            &self.shipped,
+            self.console.as_ref(),
+        )
+        .await?;
         let report =
             crate::etl::job::execute((&self.etl, &self.cdm, &self.cdr), set, options, start)
                 .await?;

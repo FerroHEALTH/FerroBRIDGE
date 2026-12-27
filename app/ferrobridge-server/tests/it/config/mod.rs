@@ -24,6 +24,7 @@ mod inbound;
 mod launch_task;
 mod mhd;
 mod oauth;
+mod omocl;
 mod omop_incremental;
 mod onward;
 mod operator;

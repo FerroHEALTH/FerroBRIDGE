@@ -91,8 +91,8 @@ and its FLAT composition (`LABORATORY_REPORT_FLAT`), with a map-backed
 the laboratory files end to end are two committed snapshots. Fixtures are
 synthetic content invented for the test.
 
-`tests/fixtures/projects/ferrobridge/` holds FerroBRIDGE's own OMOCL files,
+`mappings/` holds FerroBRIDGE's own OMOCL files, which the server ships,
 each a modified copy of a corpus file with its change recorded in its header
-(`kds_person/kds_person_data.yml`: the `Person` mapping over `KDS_Person`,
+(`kds-person/person_data/person_data_v0.yml`: the `Person` mapping over `KDS_Person`,
 reading the administrative gender the corpus file misses). The corpus under
 `docs/specs/omocl/` is never edited.
