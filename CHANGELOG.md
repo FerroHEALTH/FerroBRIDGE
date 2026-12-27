@@ -77,6 +77,7 @@ This release repairs faults that could put a wrong fact before a doctor: about r
 - The id of a result or a specimen could come to name another test after a report changed. It no longer does.
 - A result of a report that was entered in error went out as `final` with `annex-x` and `laboratory`. It goes out as `entered-in-error`.
 - A result with several values went out with the reference range of another one. It goes out with its own.
+- In a `batch`, creating a `Patient`, a `Practitioner`, a `PractitionerRole`, a `RelatedPerson` or an `Organization` answered `404`, and so did an access directive (`Consent`), a `DocumentReference`, a `List` and an `Endpoint` that the server itself keeps. Each is now taken as the same request on its own. With `[facade.consent]` and `annex-x`, a search for `Consent` in a `batch` gave the advance directives alone, without a word about the access directives. It gives both.
 - A search for the consents of a merged person answered one of the two records. It answers both.
 
 #### Before you upgrade
@@ -595,6 +596,13 @@ The list stands below, and [in the book](https://ferrobridge.eu/docs/changelog.h
   `429`: the message is answered `AR` and the sender sends it again (#3534).
 - A message that takes back several things, of which somebody else changes one meanwhile: the reason in
   the failures queue says that a part may be withdrawn already (#3535).
+- An entry of a `batch` Bundle that creates a `Patient`, a `Practitioner`, a
+  `PractitionerRole`, a `RelatedPerson` or an `Organization` is processed as the same
+  request on its own. It answered `404`, while its read, its search and its update worked. The
+  same holds for creating, reading and searching an access directive (`Consent`), and for
+  reading and searching a `DocumentReference`, a `List` and an `Endpoint` of the server itself.
+  With `[facade.consent]` and `annex-x`, a search for `Consent` in a `batch` gave the advance
+  directives alone and did not say that the access directives were left out (#3252).
 
 ## [0.0.44] - 2026-12-27
 
