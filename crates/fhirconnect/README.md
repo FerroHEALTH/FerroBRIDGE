@@ -33,10 +33,10 @@ uses it:
 
 ```toml
 [dependencies]
-fhirconnect = "0.31"
+fhirconnect = "0.32"
 ```
 
-Name a patch (`"0.31.N"`) when you need the first release that carries what
+Name a patch (`"0.32.N"`) when you need the first release that carries what
 you use; the range is the same caret range.
 
 ## The model module
