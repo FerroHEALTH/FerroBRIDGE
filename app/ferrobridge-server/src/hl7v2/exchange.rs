@@ -581,7 +581,7 @@ impl Face {
                     && refused.cause() == Some(Cause::NothingMapped) =>
             {
                 tally.compare(message, &arrived);
-                if let Err(settled) = self.allergies_alone(&mut known, &ingest).await {
+                if let Err(settled) = Box::pin(self.allergies_alone(&mut known, &ingest)).await {
                     return (settled, tally);
                 }
                 // What the message does to its visit is still to be done.

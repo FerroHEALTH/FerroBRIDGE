@@ -220,7 +220,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
     let mut settling = Settling::default();
     settling.document(facade, ingest, about, run).await?;
     settling.vaccinations(facade, ingest, about, run).await?;
-    settling.allergies(facade, ingest, about, run).await?;
+    Box::pin(settling.allergies(facade, ingest, about, run)).await?;
     Ok(settling)
 }
 
