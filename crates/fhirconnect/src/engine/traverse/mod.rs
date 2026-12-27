@@ -35,6 +35,7 @@ pub mod error;
 pub mod event;
 mod frame;
 pub mod functions;
+mod identified;
 pub mod links;
 pub mod manual;
 pub mod occurrence;
@@ -460,9 +461,9 @@ pub enum Each {
         /// The 1-based instance of each repeating axis down to the start
         /// archetype.
         occurrence: Vec<u32>,
-        /// The path that names the occurrence in the composition
-        /// ([`openehr_mapping_core::index::WebTemplateIndex::entry_path`]),
-        /// the entry path its deterministic id derives from
+        /// What names the occurrence in the composition
+        /// ([`occurrence::StartOccurrence::name`]), the entry path its
+        /// deterministic id derives from
         /// ([`crate::engine::identity::deterministic_id`]).
         path: String,
         /// The resource and what its run declared.
@@ -517,16 +518,19 @@ pub fn to_fhir_each<T: Table + ?Sized>(
     context: &CallContext,
 ) -> Result<Vec<Each>, EngineError> {
     composition_program(program)?;
+    let names = occurrence::names(program, index, composition)?;
     let mut each = Vec::new();
     for (_, root, instance) in occurrence::root_instances(program, index, composition)? {
         let occurrence: Vec<u32> = instance.iter().map(|position| position.get()).collect();
         // NOTE: an instance of the axes that holds no start archetype root is
         // no occurrence of it, a legitimate absence; no specification governs
         // this, our own design.
-        let Some((path, _)) = occurrence::entry_path(program, root, index, composition, &instance)?
+        let Some((path, pointer)) =
+            occurrence::entry_path(program, root, index, composition, &instance)?
         else {
             continue;
         };
+        let path = names.at(&pointer).map_or(path, identified::Name::as_path);
         match read_out(
             program,
             root,
@@ -606,6 +610,7 @@ fn read_out<T: Table + ?Sized>(
             });
         }
     }
+    run.stand_at_start(instance)?;
     run.whole_program()?;
     if let Some(composition) = composition {
         if let Some(node) = root.node() {
@@ -725,6 +730,9 @@ struct Run<'a, T: Table + ?Sized> {
     /// The part of an entry the run makes a resource of now, when the entry has
     /// several.
     part: Option<parts::Part>,
+    /// The names of the analytes and specimens the occurrence of the start
+    /// archetype holds, read the first time a resource is made of one.
+    identified: core::cell::OnceCell<identified::Names>,
     /// The FHIR element a split out of FHIR fixes, as its repeating axes and
     /// its occurrence.
     fhir_pin: Option<(Vec<String>, Occurrence)>,
@@ -825,6 +833,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             others: Others::default(),
             fhir_pin: None,
             part: None,
+            identified: core::cell::OnceCell::new(),
             translations: BTreeMap::new(),
             subject: Vec::new(),
             intervals: Vec::new(),

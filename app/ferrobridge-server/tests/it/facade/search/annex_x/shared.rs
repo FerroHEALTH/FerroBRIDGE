@@ -683,6 +683,45 @@ async fn an_analyte_with_another_time_than_its_result_is_refused_and_named()
     Ok(())
 }
 
+#[tokio::test]
+async fn an_update_that_makes_a_result_or_a_specimen_another_one_is_refused()
+-> Result<(), Box<dyn Error>> {
+    // Its id names what it is about, so a client that kept the id would read another test (#3449).
+    for (group, id, element, code) in [
+        (
+            group_laboratory_observation(),
+            "cholesterol",
+            "code",
+            "2085-9",
+        ),
+        (group_specimen(), "serum", "type", "119361006"),
+    ] {
+        let harness = annex_x().await?;
+        let stood = stored(&harness, &diagnostic_report(), Holds::Alone)?;
+        let group = Group {
+            resource: contained(id)?,
+            ..group
+        };
+        let answered = sent_over(Caller::Open, harness, stood, group, |sent| {
+            sent[element]["coding"][0]["code"] = serde_json::json!(code);
+        })
+        .await?;
+        let body = &answered.body;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, answered.status, "{body}");
+        assert!(
+            body.to_string()
+                .contains("changes what the id of the resource is made of"),
+            "{id}: {body}"
+        );
+        assert_eq!(
+            0,
+            answered.harness.received("PUT", "/ehr").await,
+            "{id}: nothing is written"
+        );
+    }
+    Ok(())
+}
+
 /// The laboratory report with the status `preliminary`.
 fn preliminary() -> Group {
     let mut group = diagnostic_report();
