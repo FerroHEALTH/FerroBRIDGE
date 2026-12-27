@@ -14,6 +14,7 @@ import {
     useLocale,
 } from '@ferrohealth/ui';
 
+import { Names } from '@/lib/names';
 import { useConsoleMessages } from '@/lang';
 import { share } from '@/lib/omop';
 import { named } from '@/lib/phone';
@@ -61,13 +62,13 @@ export default function OmopTables({ tables }: Readonly<{ tables: Tables | null 
                                                     under={[
                                                         named(t.lastRun, lastRun),
                                                         table.concept_column
-                                                            ? { label: t.conceptColumn, value: column }
+                                                            ? { label: t.conceptColumn, value: <Names text={column} /> }
                                                             : named(t.conceptColumn, column),
                                                         named(t.conceptZero, zero),
                                                     ]}
                                                 >
                                                     <span className="font-mono [overflow-wrap:anywhere]">
-                                                        {table.name}
+                                                        <Names text={table.name} />
                                                     </span>
                                                 </TableCell>
                                                 <TableCell oneLine className="text-right tabular-nums">
@@ -77,7 +78,7 @@ export default function OmopTables({ tables }: Readonly<{ tables: Tables | null 
                                                     {lastRun}
                                                 </TableCell>
                                                 <TableCell phone="under" className="font-mono">
-                                                    {column}
+                                                    <Names text={column} />
                                                 </TableCell>
                                                 <TableCell oneLine phone="under" className="text-right tabular-nums">
                                                     {zero}
