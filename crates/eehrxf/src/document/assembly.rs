@@ -16,7 +16,7 @@ use fhir_types::r4::reference::Reference;
 use fhir_types::r4::resource::Resource;
 
 use crate::document::form::{Authorship, Companion, Kind, ReasonSystem, SectionRule};
-use crate::document::section::Emptied;
+use crate::document::section::{Emptied, NOTED_RULE};
 use crate::document::{
     Document, DocumentError, REPORT_ID, URN_SYSTEM, codec, coding, reference, text,
 };
@@ -104,6 +104,7 @@ impl Document {
                         slices.contains(&section.slot.slice)
                             && section.entries.is_empty()
                             && section.empty.is_none()
+                            && !(rule == NOTED_RULE && section.is_noted())
                     }) {
                         return Err(DocumentError::Unreasoned {
                             slice: section.slot.slice,

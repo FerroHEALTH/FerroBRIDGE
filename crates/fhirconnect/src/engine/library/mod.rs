@@ -164,6 +164,18 @@ const FUNCTIONS: &[Function] = &[
         standing: None,
     },
     Function {
+        code: choice::NO_NESTED_RESULTS,
+        ports: &[],
+        repeating: &[],
+        to_fhir: |_ports| Ok(None),
+        to_openehr: choice::no_nested_results,
+        subject: None,
+        join: None,
+        whole_list: false,
+        reads: &[],
+        standing: None,
+    },
+    Function {
         code: directions::DIRECTIONS,
         ports: directions::PORTS,
         repeating: directions::REPEATING_PORTS,

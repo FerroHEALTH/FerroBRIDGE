@@ -31,6 +31,8 @@ use crate::engine::traverse::Binding;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::empty_resource;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::results::RESULT;
+use crate::engine::traverse::times::REPORT;
 use crate::engine::traverse::walk::Ran;
 
 /// Returns the resource `document` contains that `literal`, a `#id`, names;
@@ -204,8 +206,13 @@ impl<T: Table + ?Sized> Run<'_, T> {
         if enters_context && !literal.starts_with('#') && !self.consumed.contains(&literal) {
             self.consumed.push(literal.clone());
         }
+        let of_a_report = [REPORT, RESULT].contains(&resource.as_str());
+        let held = of_a_report.then(|| fetched.clone());
         let level = self.enter_frame(fetched, binding);
         self.references.push(literal);
+        if let Some(held) = held {
+            self.resolved.insert(self.references.clone(), held);
+        }
         let inner = binding.entering(Occurrence::default(), Vec::new(), level);
         let ran = self.takes_place(mappings, &inner);
         self.references.pop();

@@ -41,6 +41,7 @@ pub mod mhd;
 pub(crate) mod orders;
 pub mod outcome;
 pub mod owned;
+mod part;
 pub mod party;
 pub mod patients;
 pub mod programs;

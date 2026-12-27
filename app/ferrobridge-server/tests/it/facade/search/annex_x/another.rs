@@ -410,7 +410,7 @@ async fn found_in(
 #[tokio::test]
 async fn the_mothers_entry_is_left_out_under_every_template() -> Result<(), Box<dyn Error>> {
     let mut failed = Vec::new();
-    // TODO(#3163): a body structure is not stored on its own yet; it comes in here when it is. An
+    // A body structure is no entry: it stands in a diagnosis, which is the entry about somebody. An
     // encounter is the context of its composition, which holds no entry about anybody.
     for group in groups()
         .into_iter()
@@ -469,8 +469,8 @@ async fn no_way_out_gives_the_mothers_entry_as_the_patients() -> Result<(), Box<
     let base = cdr.base_url().trim_end_matches('/');
     let mut failed = Vec::new();
     let mut entries = 0;
-    // TODO(#3163): a body structure on its own is not stored yet, so none is beside the mother's.
-    // An encounter is the context of its composition, which holds no entry about anybody.
+    // A body structure is not created on its own, so none is beside the mother's. An encounter is
+    // the context of its composition, which holds no entry about anybody.
     for group in groups()
         .into_iter()
         .chain([diagnostic_report()])

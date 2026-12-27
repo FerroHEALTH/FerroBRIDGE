@@ -28,7 +28,7 @@ const NOTE: &str = "http://hl7.org/fhir/5.0/StructureDefinition/extension-Diagno
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn element(at: &str, name: &str, text: &str) -> Value {
+pub(super) fn element(at: &str, name: &str, text: &str) -> Value {
     serde_json::json!({
         "_type": "ELEMENT",
         "name": {"_type": "DV_TEXT", "value": name},
@@ -43,7 +43,7 @@ fn element(at: &str, name: &str, text: &str) -> Value {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn with_only(items: &[Value]) -> Result<Value, Box<dyn Error>> {
+pub(super) fn with_only(items: &[Value]) -> Result<Value, Box<dyn Error>> {
     let mut bare = report();
     let members = bare.as_object_mut().ok_or("the report")?;
     members.remove("conclusion");

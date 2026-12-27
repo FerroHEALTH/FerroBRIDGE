@@ -70,7 +70,7 @@ async fn told_by(
 async fn an_ordinary_medicine_and_an_ordinary_report_are_answered_with_no_warning()
 -> Result<(), Box<dyn Error>> {
     let mut report = diagnostic_report();
-    // TODO(#3164): the system of the identifier comes back.
+    // The record has no place for the system, and the answer names it (`written`).
     report.resource["identifier"][0]
         .as_object_mut()
         .ok_or("the identifier")?

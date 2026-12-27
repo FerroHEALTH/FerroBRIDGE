@@ -23,7 +23,7 @@ use fhir_types::r4::bundle::Bundle;
 use fhir_types::r4::reference::Reference;
 use fhirconnect::engine::context::CallContext;
 use fhirconnect::engine::library::Library;
-use fhirconnect::engine::outcome::{Location, Warning};
+use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::traverse::defaults::Defaults;
 use fhirconnect::operations::contract::ToOpenehrRequest;
@@ -44,7 +44,7 @@ pub(crate) const PROJECT: &str = concat!(
 );
 
 /// Returns the example Bundle `name` of the vendored package.
-fn example(name: &str) -> Result<Value, Box<dyn Error>> {
+pub(super) fn example(name: &str) -> Result<Value, Box<dyn Error>> {
     let wanted = format!("package/examples/{name}");
     let mut archive =
         tar::Archive::new(flate2::read::GzDecoder::new(std::fs::File::open(PACKAGE)?));
@@ -62,13 +62,11 @@ fn example(name: &str) -> Result<Value, Box<dyn Error>> {
 /// The time every run is stamped with.
 const NOW: &str = "2026-10-01T09:00:00Z";
 
-/// A report mapped into a composition: the losses the run declared and the
-/// input elements it read.
+/// A report mapped into a composition, and the losses the run declared.
 #[derive(Debug)]
 pub(crate) struct Mapped {
     pub(crate) composition: Value,
-    warnings: Vec<Warning>,
-    reads: Vec<Location>,
+    pub(crate) warnings: Vec<Warning>,
 }
 
 /// Maps the first resource of the type `focus` in `bundle` through the project in
@@ -111,12 +109,10 @@ pub(super) fn map_in(
         Err(error) => return Ok(Err(error)),
     };
     let warnings = transformed.warnings().to_vec();
-    let reads = transformed.reads().to_vec();
     let composition: Value = serde_json::from_str(transformed.into_response().composition())?;
     Ok(Ok(Mapped {
         composition,
         warnings,
-        reads,
     }))
 }
 
@@ -141,6 +137,23 @@ pub(crate) fn map_report(bundle: &Value) -> Result<Result<Mapped, OperationError
 /// project against the templates the crate ships.
 fn annex_x_report(bundle: &Value) -> Result<Result<Mapped, OperationError>, Box<dyn Error>> {
     map_in(ANNEX_X, EEHRXF_TEMPLATES, (bundle, "DiagnosticReport"))
+}
+
+/// One run each way a report is received, by its name.
+pub(super) type Runs = [(&'static str, Result<Mapped, OperationError>); 3];
+
+/// Maps the report of the document `bundle` by itself with the sets `laboratory`
+/// and `annex-x`, and the document that lists it, each with its name.
+pub(super) fn each_way(bundle: &Value) -> Result<Runs, Box<dyn Error>> {
+    let document = listing_its_report(bundle.clone())?;
+    Ok([
+        ("laboratory", map_report(bundle)?),
+        ("annex-x", annex_x_report(bundle)?),
+        (
+            "document",
+            map_in(PROJECT, PROJECT, (&document, "Composition"))?,
+        ),
+    ])
 }
 
 /// Returns the time of the laboratory result's event in `composition`.
@@ -256,7 +269,7 @@ const SYNTHETIC_CODES: &str = "http://example.org/fhir/CodeSystem/ferrobridge-sy
 
 /// Gives every Observation of `bundle` whose code is text alone a synthetic
 /// coding of that text.
-fn code_every_text_only_name(bundle: &mut Value) -> Result<usize, Box<dyn Error>> {
+pub(super) fn code_every_text_only_name(bundle: &mut Value) -> Result<usize, Box<dyn Error>> {
     let mut coded = 0;
     for entry in bundle["entry"]
         .as_array_mut()
@@ -285,7 +298,7 @@ fn entry_is_text_only(code: &Value) -> bool {
 
 /// Returns, per event of the laboratory result in `composition`, its test
 /// name's code and its analytes' count.
-fn events_of(composition: &Value) -> Vec<(String, usize)> {
+pub(super) fn events_of(composition: &Value) -> Vec<(String, usize)> {
     let events = composition
         .get("content")
         .and_then(Value::as_array)
@@ -428,7 +441,7 @@ fn a_report_of_one_event_maps_back_and_one_with_panel_events_is_refused()
     let error = to_fhir(&paneled)?
         .err()
         .ok_or("the paneled report is refused")?;
-    let OperationError::Mapping { ref source } = error else {
+    let OperationError::Mapping { ref source, .. } = error else {
         return Err(format!("a mapping refusal: {error:?}").into());
     };
     assert!(
@@ -439,79 +452,6 @@ fn a_report_of_one_event_maps_back_and_one_with_panel_events_is_refused()
         "{source:?}"
     );
     Ok(())
-}
-
-#[test]
-fn each_panel_is_an_event_and_its_members_own_members_stay_unread() -> Result<(), Box<dyn Error>> {
-    // The culture and susceptibility report: two panels, whose isolates carry
-    // a value and members of their own, one of them a susceptibility panel.
-    // Its panel and member names are text alone, which the template's coded
-    // test and analyte names cannot carry, so the test codes them first.
-    let mut bundle = example("Bundle-BundleLabResultMicroCultureSusc.json")?;
-    assert!(
-        code_every_text_only_name(&mut bundle)? > 0,
-        "the example names some by text"
-    );
-    let Mapped {
-        composition, reads, ..
-    } = map_report(&bundle)??;
-    let analytes: Vec<usize> = events_of(&composition)
-        .iter()
-        .map(|event| event.1)
-        .collect();
-    assert_eq!(
-        vec![1, 3, 2],
-        analytes,
-        "the report's valued result, then each panel's valued members"
-    );
-    // A member's own members bind to its panel's event, which the template
-    // gives no place for, so the run reads none of them.
-    let nested: Vec<String> = members_of_members(&bundle);
-    assert!(!nested.is_empty(), "the example nests panels");
-    for member in &nested {
-        assert!(
-            reads
-                .iter()
-                .all(|read| read.resource() != Some(member.as_str())),
-            "{member} is not read"
-        );
-    }
-    Ok(())
-}
-
-/// Returns `Observation/<id>` of every member of a member of a panel in
-/// `bundle`.
-fn members_of_members(bundle: &Value) -> Vec<String> {
-    let entries = bundle["entry"].as_array().cloned().unwrap_or_default();
-    let find = |reference: &str| {
-        entries
-            .iter()
-            .find(|entry| entry["fullUrl"] == reference)
-            .map(|entry| entry["resource"].clone())
-    };
-    let members = |observation: &Value| -> Vec<Value> {
-        observation["hasMember"]
-            .as_array()
-            .map_or_default(|listed| {
-                listed
-                    .iter()
-                    .filter_map(|member| member["reference"].as_str().and_then(find))
-                    .collect()
-            })
-    };
-    let mut nested = Vec::new();
-    for entry in &entries {
-        for member in members(&entry["resource"]) {
-            for inner in members(&member) {
-                if let Some(id) = inner["id"].as_str() {
-                    nested.push(format!("Observation/{id}"));
-                }
-            }
-        }
-    }
-    nested.sort();
-    nested.dedup();
-    nested
 }
 
 #[test]
@@ -681,38 +621,106 @@ fn the_annex_x_report_takes_its_results_time_and_groups_a_panel() -> Result<(), 
     Ok(())
 }
 
-#[test]
-fn several_panels_of_one_report_each_keep_their_members() -> Result<(), Box<dyn Error>> {
-    // The panels are entries of one list, `DiagnosticReport.result`, and each is
-    // an event of its own: a member of one beside a member of the other is no
-    // mixture.
-    let mut bundle = example("Bundle-BundleHepatitisPanel.json")?;
+/// The document `bundle` with one section that lists its report, as the set
+/// `laboratory` writes a document.
+fn listing_its_report(mut bundle: Value) -> Result<Value, Box<dyn Error>> {
     let entries = bundle["entry"].as_array_mut().ok_or("the entries")?;
-    let mut panel = entries
+    let report = entries
         .iter()
-        .find(|entry| entry["resource"]["hasMember"].is_array())
-        .cloned()
-        .ok_or("the example holds a panel")?;
-    let second = "urn:uuid:5b0c3f7e-0000-4000-8000-0000000033b2";
-    panel["fullUrl"] = Value::from(second);
-    panel["resource"]["id"] = Value::from("5b0c3f7e-0000-4000-8000-0000000033b2");
-    entries.push(panel);
-    entries
-        .iter_mut()
         .find(|entry| entry["resource"]["resourceType"] == "DiagnosticReport")
-        .and_then(|report| report["resource"]["result"].as_array_mut())
-        .ok_or("the report names its results")?
-        .push(serde_json::json!({ "reference": second }));
-    for mapped in [map_report(&bundle)??, annex_x_report(&bundle)??] {
-        let analytes: Vec<usize> = events_of(&mapped.composition)
-            .iter()
-            .map(|event| event.1)
-            .collect();
+        .ok_or("the document carries its report")?["fullUrl"]
+        .clone();
+    let composition = &mut entries
+        .iter_mut()
+        .find(|entry| entry["resource"]["resourceType"] == "Composition")
+        .ok_or("the document carries its composition")?["resource"];
+    composition["identifier"] = serde_json::json!({ "value": "synthetic-report-3402" });
+    composition["author"] = serde_json::json!([{ "display": "Synthetic Laboratory" }]);
+    // A day of its own, so no time of a result can come from it.
+    composition["date"] = serde_json::json!("2026-03-02T09:30:00+01:00");
+    composition["section"] = serde_json::json!([{ "entry": [{ "reference": report }] }]);
+    Ok(bundle)
+}
+
+// The document's context and the report's hold the same rows for the time, the results and the
+// panels (#3402), so a document stores what its report alone does.
+#[test]
+fn a_document_stores_the_panels_and_the_time_its_report_alone_does() -> Result<(), Box<dyn Error>> {
+    for (name, analytes) in [
+        ("Bundle-BundleHepatitisPanel.json", vec![0, 5]),
+        // The report states no time of its own, and its one result does.
+        (
+            "Bundle-IT-CDA2FHIR-17e2cad1-c3e3-4901-adb1-c35a0b82b883.json",
+            vec![1],
+        ),
+    ] {
+        let bundle = listing_its_report(example(name)?)?;
+        let alone = map_report(&bundle)??.composition;
+        let document = map_in(PROJECT, PROJECT, (&bundle, "Composition"))??.composition;
+        let events = events_of(&document);
         assert_eq!(
-            vec![0, 5, 5],
             analytes,
-            "the report's event, then each panel's"
+            events.iter().map(|event| event.1).collect::<Vec<_>>(),
+            "{name}: {events:?}"
         );
+        assert_eq!(events_of(&alone), events, "{name}");
+        assert!(event_time(&document).is_some(), "{name}");
+        assert_eq!(event_time(&alone), event_time(&document), "{name}");
     }
+    Ok(())
+}
+
+#[test]
+fn a_document_refused_for_a_report_it_does_not_hold_names_the_reference()
+-> Result<(), Box<dyn Error>> {
+    let mut bundle = listing_its_report(example("Bundle-SimpleChemistryResultReport.json")?)?;
+    // The Bundle still carries the report, under another name than the section gives it.
+    bundle["entry"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .find(|entry| entry["resource"]["resourceType"] == "Composition")
+        .ok_or("the composition")?["resource"]["section"][0]["entry"][0]["reference"] =
+        Value::from("DiagnosticReport/r1");
+    let refused = map_in(PROJECT, PROJECT, (&bundle, "Composition"))?
+        .err()
+        .ok_or("a report without its results is not stored as one")?;
+    let outcome = refused.outcome();
+    let told: Vec<(Option<&str>, Option<&str>, &str)> = outcome
+        .issue
+        .iter()
+        .map(|issue| {
+            (
+                issue.severity.value.as_deref(),
+                issue
+                    .expression
+                    .first()
+                    .and_then(|path| path.value.as_deref()),
+                issue
+                    .details
+                    .as_ref()
+                    .and_then(|details| details.text.as_ref()?.value.as_deref())
+                    .unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert!(
+        told.first()
+            .is_some_and(|(severity, _, _)| *severity == Some("error")),
+        "the refusal comes first: {told:?}"
+    );
+    assert!(
+        told.iter().any(|(severity, path, text)| {
+            *severity == Some("warning")
+                && *path == Some("Composition.section[0].entry[0]")
+                && text.contains("DiagnosticReport/r1 resolves to no resource")
+        }),
+        "the reference that was not found is named: {told:?}"
+    );
+    assert_eq!(
+        refused.warnings().len() + 1,
+        told.len(),
+        "every loss noted before the refusal is told: {told:?}"
+    );
     Ok(())
 }

@@ -56,6 +56,7 @@ use super::support::{annex_iii, emit, imaging};
 mod accounted;
 mod declared;
 mod narrated;
+mod worded;
 
 /// The base the test documents name their entries under, in the
 /// `example.org` domain RFC 6761 §6.5 reserves.
@@ -679,10 +680,19 @@ fn the_report_mapped_back_out_is_a_document_the_profiles_constrain() -> Result<(
         "the imaging study section lists it"
     );
     // NOTE: HL7 Europe Imaging Report 1.0.0-ballot, CompositionEuImaging eu-imaging-composition-1:
-    // a section with no entry carries an emptyReason.
-    for section in composition["section"].as_array().ok_or("sections")? {
+    // a section with no entry carries an emptyReason, or a note with the words it holds.
+    let sections = composition["section"].as_array().ok_or("sections")?;
+    assert!(
+        sections
+            .iter()
+            .any(|section| section["code"]["coding"][0]["code"] == "19005-8"),
+        "the impression has its section: {composition}"
+    );
+    for section in sections {
         if section["entry"].as_array().is_none_or(Vec::is_empty) {
-            assert!(section["emptyReason"].is_object(), "{section}");
+            let noted = section["code"]["coding"][0]["code"] == "19005-8"
+                && section["extension"][0]["valueAnnotation"]["text"] == "A synthetic impression.";
+            assert_ne!(noted, section["emptyReason"].is_object(), "{section}");
         }
     }
     assert_eq!(

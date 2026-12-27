@@ -79,10 +79,12 @@ map, with `create`, `read`, `vread` and `update` per type, `transaction` and
 `batch` at system level, the `$validate` operation, `$document` on
 `Composition`, `$summary` on `Patient` with `[facade.summary]` on,
 `updateCreate: false`,
-`conditionalCreate` true, `conditionalUpdate` true (`PUT [type]?[search]`;
+`conditionalCreate` and `conditionalUpdate` true (`PUT [type]?[search]`;
 `If-Match` on an update is the version-aware update),
 `versioning: versioned-update` and `readHistory: true` per type, and
-`fhirVersion: 4.0.1`. A type a search
+`fhirVersion: 4.0.1`. A type whose resource only stands inside an entry of the
+record, such as a `BodyStructure`, is listed without `create` and
+`conditionalCreate`, and one a mapping only reads without any write. A type a search
 declaration answers also names `search-type` and, in `searchParam`, exactly
 `_id` and the parameters the declaration states; every other type names no
 search parameter. A type no program maps and a `reference` mapping of a

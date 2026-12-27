@@ -138,12 +138,74 @@ with two groups, or several ranges that say nothing of whom they are for. A
 range in words alone is a comment of the analyte.
 
 A report whose results have different times needs an `effective[x]` of its own.
-The event has one time, so a report without one, and with two different ones in
-its results, is refused. So are several flags of one result, because the
+The event has one time, so a report without one is refused when two of its results state
+different times, or when one states a time and another states none: the record would show a
+result at the time of another. The refusal names the result. The same holds for the members of
+a panel in such a report, whose event has the time of the panel. A report alone and a document
+that holds it are refused alike. So are several flags of one result, because the
 template holds one flag code.
 
 Of several `identifier`s the first one that is not `old` or `temp` is stored,
 and the answer names the others.
+
+A panel is an event of its own, named by its code, with its members as analytes. An organism
+with its antibiotic results listed under it is one event, which holds the organism and its
+results. A panel with no value of its own has no place for its status, its interpretation and
+its notes, and the answer names each.
+
+A panel that is `entered-in-error` or `cancelled` is refused unless each of its members is one
+of the two as well, with a value of its own or without. A member that is `final` would read as a
+valid result, since the record holds its status beside it and not that of the panel. To withdraw
+a panel, send the status of each of its results too.
+
+### A culture with a susceptibility panel
+
+A result listed under another one may not list results of its own. A report with a deeper
+culture is refused, and nothing of it is stored. The refusal names the `Observation.hasMember`.
+The culture example of the HL7 Europe Laboratory Report 2.1.0 guide
+(`BundleLabResultMicroCultureSusc`) has that deeper shape: the culture lists organisms, and an
+organism lists its susceptibility panel. Expect most cultures written after it to be refused.
+
+What is stored is this shape:
+
+- each organism is an entry of `DiagnosticReport.result`, with the organism as its value;
+- each antibiotic result stands directly in the `hasMember` of its organism.
+
+Keep a report of the deeper shape available to its readers another way until the record can hold
+it ([#3490](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3490)).
+
+### Finding an antibiotic result with its organism
+
+An organism and its results belong together inside one event only. Ask for both in one `EVENT`:
+
+```sql
+SELECT organism/items[at0001]/value/value AS organism,
+       antibiotic/items[at0024]/value/value AS antibiotic,
+       antibiotic/items[at0001]/value AS result,
+       antibiotic/items[at0004]/value/value AS interpretation,
+       antibiotic/items[at0005]/value AS status
+FROM EHR e CONTAINS COMPOSITION c
+  CONTAINS OBSERVATION o[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]
+  CONTAINS EVENT v[at0002]
+  CONTAINS (CLUSTER organism[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]
+    AND CLUSTER antibiotic[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1])
+WHERE e/ehr_id/value = $ehr_id
+  AND organism/items[at0024]/value/defining_code/code_string = $organism_test
+  AND antibiotic/items[at0024]/value/defining_code/code_string = $antibiotic
+```
+
+`$organism_test` is the code the sender names the organism's own result by. It is the code of the
+event's test name (`at0005`) too. A query that asks for the two clusters under the
+`OBSERVATION`, without the `EVENT`, pairs one organism with the result of another.
+
+The result is asked for whole, since it is a quantity, an ordinal or a text. Read it with its status:
+a withdrawn result keeps its value.
+
+A FHIR search for one antibiotic with the set `annex-x`, such as `Observation?code=`, gives each
+result by itself, and the answer does not name its organism. Two organisms with opposite results
+are then two `Observation`s that differ in nothing but the result
+([#3489](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3489)). Read an antibiotic result from
+the event that holds its organism.
 
 The order a report answers maps by its identifier into the template's test
 request details (`protocol[at0004]/items[at0094]/items[at0063]`), which

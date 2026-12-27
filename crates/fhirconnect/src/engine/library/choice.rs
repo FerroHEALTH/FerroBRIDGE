@@ -11,6 +11,9 @@
 
 use fhir_types::codec::Value;
 
+use crate::engine::traverse::functions::MappingCodeError;
+use crate::engine::traverse::functions::Ports;
+
 /// The function that takes the first identifier in use.
 pub const CURRENT_IDENTIFIER: &str = "currentIdentifier";
 
@@ -27,6 +30,14 @@ pub const DEVICE_NAME: &str = "deviceName";
 /// The function that takes the one person among the authors of a document.
 pub const PERSON_AUTHOR: &str = "personAuthor";
 
+/// The function that takes no entry, so each is told: the row of an element the
+/// record has no place for.
+pub const LEFT_OUT: &str = "leftOut";
+
+/// The function that refuses the results a listed result lists itself, without
+/// which an organism would look like one with no antibiotic result.
+pub const NO_NESTED_RESULTS: &str = "noNestedResults";
+
 /// Returns the places in the list of the entries a function takes.
 pub type Choice = fn(&[Value]) -> Vec<usize>;
 
@@ -37,6 +48,7 @@ pub const CHOICES: &[(&str, Choice)] = &[
     (SINGLE_VALUE, single_value),
     (DEVICE_NAME, device_name),
     (PERSON_AUTHOR, person_author),
+    (LEFT_OUT, |_entries| Vec::new()),
 ];
 
 /// The types of a device's name, in the order R4 lists them
@@ -114,6 +126,20 @@ fn study_instance_uid(entries: &[Value]) -> Vec<usize> {
         .filter(|(_, entry)| text(entry, "system") == Some(DICOM_UID) || typed(entry))
         .map(|(place, _)| place)
         .collect()
+}
+
+/// Refuses the element, whatever it says.
+///
+/// # Errors
+///
+/// Returns [`MappingCodeError::NotAdmitted`], always.
+pub fn no_nested_results(_element: &Value) -> Result<Ports, MappingCodeError> {
+    Err(MappingCodeError::NotAdmitted {
+        reason: "a result listed under another one may not list results of its own, because the \
+                 record has no place for them, so nothing of the report is stored. What is stored \
+                 is each organism or panel in DiagnosticReport.result, with its results directly \
+                 in its Observation.hasMember",
+    })
 }
 
 /// Returns every place when the entries say one value, and none when they differ:

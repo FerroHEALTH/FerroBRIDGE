@@ -180,7 +180,7 @@ fn a_composition_about_the_mother_alone_is_refused() -> Result<(), Box<dyn Error
         "{run:?}"
     );
     let answer = tofhir_of(eu_condition_program()?, &composition, &Seams::default())?;
-    let Err(OperationError::Mapping { ref source }) = answer else {
+    let Err(OperationError::Mapping { ref source, .. }) = answer else {
         return Err(format!("$tofhir answered {answer:?}").into());
     };
     assert!(

@@ -230,6 +230,8 @@ fn a_section_held_only_as_text_writes_as_text() -> Result<(), Box<dyn Error>> {
     );
     assert_eq!(allergies["emptyReason"]["coding"][0]["code"], "as-text");
     assert_eq!(allergies["emptyReason"]["coding"][0]["display"], "As Text");
+    // What it holds stands in its narrative alone (#3442).
+    assert_eq!(allergies["text"]["status"], "additional");
     assert!(
         allergies["text"]["div"]
             .as_str()

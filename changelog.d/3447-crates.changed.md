@@ -1,0 +1,1 @@
+- In `fhirconnect` 0.32.0 `OperationError::Mapping` and `OperationError::Turned` carry the `warnings` the run noted before it was refused, and `traverse::inward::to_openehr_noting` answers them to a caller of the engine. `eehrxf` 0.77.0 adds `Section::with_additional` and `Section::with_note` (#3447).

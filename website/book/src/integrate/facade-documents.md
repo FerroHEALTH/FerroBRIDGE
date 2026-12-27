@@ -317,15 +317,22 @@ site and the aspect each a `qualifier`, and the anatomical line a
 one would stand beside the name of another.
 
 A create of these resources through the set is checked value by value against
-the reference CDR. These are not kept yet:
+the reference CDR. Two of them differ:
 
-- **A `BodyStructure`** is refused with `422`, since the template asks for a
-  diagnosis beside it
-  ([#3163](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3163)).
-- **The system of a `DiagnosticReport`'s identifier**, and the identifier of who
-  collected the specimen of a `ServiceRequest`, are left out and named
-  in the answer
-  ([#3164](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3164)).
+- **A `BodyStructure`** is read, searched and updated, and not created on its
+  own: a create is refused with `422` before the CDR is asked, and the
+  CapabilityStatement offers none. openEHR records a body site inside an entry,
+  and the entry that holds it here is a diagnosis, whose name a `BodyStructure`
+  does not state. Send the `Condition`. The same holds for a `Specimen`, which
+  stands in a laboratory report.
+- **The system of a `DiagnosticReport`'s identifier** is left out, and the answer
+  names it: `KDS_Laborbericht` holds the number of a report as text, with no
+  place for who issued it. If two laboratories number their reports alike, tell
+  their reports apart by the laboratory and not by the number.
+
+A result of a report with the status `entered-in-error` is answered and sent as
+`entered-in-error`, and one of a `cancelled` report as `cancelled` unless it is in
+error itself, whatever its own status in the record is.
 
 | Annex X group | Resource | Profile | Search (IHE QEDm 3.0.0 PCC-44) |
 |---|---|---|---|

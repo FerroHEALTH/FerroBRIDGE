@@ -236,6 +236,7 @@ fn refused(reason: String) -> EngineError {
     EngineError::MappingCode {
         mapping: String::from("name"),
         code: code.clone(),
+        element: None,
         source: Box::new(MappingCodeError::Refused { code, reason }),
     }
 }

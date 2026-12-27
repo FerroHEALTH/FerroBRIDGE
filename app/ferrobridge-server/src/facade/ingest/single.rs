@@ -17,6 +17,7 @@ use crate::facade::commit;
 use crate::facade::engine;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
+use crate::facade::part;
 use crate::facade::patients::Named;
 use crate::facade::programs::Loaded;
 use crate::facade::request::Inbound;
@@ -266,8 +267,8 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns a [`Refused`] for a resource that names no usable subject, an
-    /// EHR that cannot be resolved, a resource the program cannot map, a
+    /// Returns a [`Refused`] for a resource that is a part of an entry the template
+    /// requires more of, one that names no usable subject, an EHR that cannot be resolved, a resource the program cannot map, a
     /// composition the strict reader refuses, every CDR refusal through the
     /// status table, a `500` naming the recorded contribution when it cannot
     /// be read back or none of its versions matches the resource, a `500`
@@ -283,6 +284,9 @@ impl Ingest<'_> {
         provenance: &Provenance,
         linking: Linking,
     ) -> Result<Written, Refused> {
+        if let Some(issue) = part::refused(program) {
+            return Err(Refused::new(StatusCode::UNPROCESSABLE_ENTITY, issue));
+        }
         if let Some(source) = resource_source(inbound)
             && !claim.holds(&source.storage_key())
         {

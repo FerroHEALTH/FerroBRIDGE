@@ -64,6 +64,38 @@ pub enum EngineError {
         /// The reference to the result, as its FHIRPath in the report.
         result: String,
     },
+    /// Two results of a report state different times, and the event they would stand
+    /// in has one.
+    #[error(
+        "{result} names a result at another time (effectiveDateTime) than {other}, and the report states none; the record has one time for both, so one of them would be shown at the time of the other. A report with results of different times states its own effective[x]"
+    )]
+    TimesDiffer {
+        /// The reference to the result, as its FHIRPath in the report.
+        result: String,
+        /// The reference to the result whose time the event has.
+        other: String,
+    },
+    /// A panel was withdrawn, and a result it lists does not say so.
+    #[error(
+        "Observation.status of {panel} is {status}, and the result it lists at {member} is neither cancelled nor entered-in-error; the record would show that result as a valid one. A panel is withdrawn together with each of its results"
+    )]
+    WithdrawnPanel {
+        /// The panel, by its type and id, or by the reference that names it.
+        panel: String,
+        /// Its status.
+        status: String,
+        /// The reference to the result, as its FHIRPath in the panel.
+        member: String,
+    },
+    /// The record has no place for an element, and without it the rest would say
+    /// something else.
+    #[error("{element}: {reason}")]
+    NotAdmitted {
+        /// The element and the resource that holds it.
+        element: String,
+        /// Why it is refused, and what is stored instead.
+        reason: &'static str,
+    },
     /// The resource states no time where the profile it is mapped as requires one.
     #[error(
         "{element} is missing: {profile} requires it, and no time is filled in for it. When it is not known, say why with the extension http://hl7.org/fhir/StructureDefinition/data-absent-reason on the element"
@@ -305,12 +337,15 @@ pub enum EngineError {
         limit: usize,
     },
     /// A registered function did not produce a value.
-    #[error("{mapping} could not run the function {code}")]
+    #[error("{mapping} could not run the function {code}{}", over(element.as_deref()))]
     MappingCode {
         /// The mapping being run.
         mapping: String,
         /// The function the mapping names.
         code: String,
+        /// The element of the FHIR input it ran over and the resource that
+        /// holds it, where one element is meant.
+        element: Option<String>,
         /// The refusal the registry returned.
         #[source]
         source: Box<MappingCodeError>,
@@ -652,4 +687,9 @@ impl fmt::Display for SplitRefusal {
             Self::NoWith => f.write_str("the hierarchy names no path to iterate"),
         }
     }
+}
+
+/// Returns the part of a message that names the element a function ran over.
+fn over(element: Option<&str>) -> String {
+    element.map_or_else(String::new, |element| format!(" over {element}"))
 }

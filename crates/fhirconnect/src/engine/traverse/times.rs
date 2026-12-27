@@ -5,14 +5,7 @@
 //!
 //! One that nobody stated is filled, named as filled and read back as none. The
 //! composer is too, so what a reader requires of an author is told here as well.
-//! A report that states none takes the one of its results.
-//!
-//! The results of a `DiagnosticReport` stand in one event of an openEHR
-//! `OBSERVATION`, and that event has one time. A report without `effective[x]`
-//! takes it from its results, and each of them then reads back with it. R4
-//! has `Observation.effective[x]` 0..1, so a result may state none; the event
-//! would give it the time of the result beside it, so the run refuses. No
-//! specification governs the refusal: our own design.
+//! A report that states none takes the one of its results ([`super::results`]).
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
@@ -24,7 +17,6 @@ use openehr_mapping_core::index::paths::FlatId;
 
 use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::absent::TIME_NOT_STATED;
-use crate::engine::arrival::Arrival;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
 use crate::engine::outcome::Outcome;
@@ -40,80 +32,7 @@ use crate::tree::element::Move;
 use crate::tree::element::Table;
 
 /// The resource whose results share one event.
-const REPORT: &str = "DiagnosticReport";
-
-/// The element of a result that states its time.
-const TIME: &str = "Observation.effective";
-
-/// The elements of a result, a member of a panel included.
-const MEMBER: &str = "Observation.";
-
-/// Checks that no result of the report `document` is given the time of
-/// another: `arrived` was stored, and so was `displaced` until another value
-/// took its place.
-///
-/// # Errors
-///
-/// Returns [`EngineError::TimeOfAnother`] for the first result that states no
-/// time the record can hold while another one gave the event its time.
-pub(super) fn own(
-    document: &Value,
-    arrived: &[Arrival],
-    displaced: &[Arrival],
-) -> Result<(), EngineError> {
-    let Value::Object(report) = document else {
-        return Ok(());
-    };
-    if report.get("resourceType").and_then(Value::as_str) != Some(REPORT)
-        || report.keys().any(|name| name.starts_with("effective"))
-    {
-        return Ok(());
-    }
-    let results: Vec<(usize, &str)> = report
-        .get("result")
-        .and_then(Value::as_array)
-        .unwrap_or_default()
-        .iter()
-        .enumerate()
-        .filter_map(|(index, result)| Some((index, result.get("reference")?.as_str()?)))
-        .collect();
-    let arrivals = || arrived.iter().chain(displaced);
-    let states_time = |arrival: &Arrival| {
-        arrival
-            .location()
-            .fhir()
-            .is_some_and(|path| path.starts_with(TIME))
-    };
-    if !arrivals().any(states_time) {
-        return Ok(());
-    }
-    let stored = |literal: &str| arrivals().any(|arrival| arrival.reference() == Some(literal));
-    let timed = |literal: &str| {
-        arrivals().any(|arrival| arrival.reference() == Some(literal) && states_time(arrival))
-    };
-    // A result that left nothing in the record is given no time either.
-    let refuse = |result: String| Err(EngineError::TimeOfAnother { result });
-    if let Some((index, _)) = results
-        .iter()
-        .find(|(_, literal)| stored(literal) && !timed(literal))
-    {
-        return refuse(format!("{REPORT}.result[{index}]"));
-    }
-    // A member of a panel stands in the same event, and the report does not name it itself.
-    let member = arrivals().any(|arrival| {
-        arrival
-            .location()
-            .fhir()
-            .is_some_and(|path| path.starts_with(MEMBER))
-            && arrival.reference().is_some_and(|literal| {
-                !timed(literal) && !results.iter().any(|(_, result)| *result == literal)
-            })
-    });
-    if member {
-        return refuse(format!("{REPORT}.result.resolve().hasMember"));
-    }
-    Ok(())
-}
+pub(super) const REPORT: &str = "DiagnosticReport";
 
 /// What a resource lacks when nobody stated it.
 #[derive(Clone, Copy, PartialEq, Eq)]

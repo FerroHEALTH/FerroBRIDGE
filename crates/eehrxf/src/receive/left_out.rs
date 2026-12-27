@@ -162,7 +162,7 @@ impl Standing {
     /// Returns `refused` when it is about anything else, about the resource the
     /// composition is made of, or about one that is in no entry of its own.
     pub(super) fn leave_out(&mut self, refused: OperationError) -> Result<(), OperationError> {
-        let OperationError::Turned { ref turned } = refused else {
+        let OperationError::Turned { ref turned, .. } = refused else {
             return Err(refused);
         };
         // The run counts the entries that hold a resource.

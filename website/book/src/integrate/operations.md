@@ -172,7 +172,9 @@ parameter the operation does not declare or one given twice, `value` for the
 wrong value type, `not-found` for a template or profile nothing answers,
 `multiple-matches` when several mappings answer and nothing pins the choice,
 `business-rule` for a Bundle with more than one subject, and `processing` for a
-mapping that did not run to completion. A body in any other media type answers
+mapping that did not run to completion. Behind it stands every loss the
+run noted before it was refused, such as a reference that names no entry of the
+Bundle, which often says what to correct. A body in any other media type answers
 `415`.
 
 ## Provenance on every run

@@ -1,0 +1,1 @@
+- The identifier of who collected a specimen (`Specimen.collection.collector.identifier`) is stored and comes back, with the sets `annex-x` and `laboratory`. The template of a laboratory report has no place for the issuer of the report's number, and the answer to a write names it as left out (#3164).

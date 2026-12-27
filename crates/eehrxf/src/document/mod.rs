@@ -22,8 +22,8 @@
 //! Europe Hospital Discharge Report 1.0.0 (`discharge`), the imaging report
 //! to HL7 Europe Imaging Report 1.0.0-ballot (`imaging`) and the vaccination
 //! history to MyHealth@EU Vaccination 10.0.0-preview (`vaccination`). What
-//! feeds each section is the caller's: this module decides no clinical
-//! content.
+//! feeds each section is the caller's, save the words of a mapped imaging report,
+//! which the report itself places: this module decides no clinical content.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -32,7 +32,7 @@ use fhir_types::codec::{Json, Object, Path, Value};
 use fhir_types::r4::bundle::{Bundle, BundleEntry};
 use fhir_types::r4::codeable_concept::CodeableConcept;
 use fhir_types::r4::coding::Coding;
-use fhir_types::r4::composition::{Composition, CompositionSection};
+use fhir_types::r4::composition::Composition;
 use fhir_types::r4::diagnostic_report::DiagnosticReport;
 use fhir_types::r4::encounter::Encounter;
 use fhir_types::r4::extension::{Extension, ExtensionValue};
@@ -72,7 +72,7 @@ pub mod vaccination;
 use form::PATIENT_SUMMARY_FORM;
 use form::{Code, Form};
 use language::{DocumentLanguage, HeldLanguage};
-use section::{Emptied, Section};
+use section::Section;
 
 /// The `id` a report that carries none is written under.
 const REPORT_ID: &str = "report";
@@ -368,6 +368,8 @@ pub struct Document {
     authors: Vec<String>,
     entries: Vec<(String, Resource)>,
     sections: Vec<Section>,
+    /// The sections a mapped report has the words of, for those the caller leaves out.
+    worded: Vec<Section>,
     report: Option<DiagnosticReport>,
     encounter: Option<String>,
     language: Option<String>,
@@ -407,6 +409,7 @@ impl Document {
             authors: Vec::new(),
             entries: Vec::new(),
             sections: Vec::new(),
+            worded: Vec::new(),
             report: None,
             encounter: None,
             language: None,
@@ -730,6 +733,7 @@ impl Document {
     /// [`DocumentError::UnnamedCategory`] for one it does not name. For a narrative-only document ([`Document::narrative_only`]),
     /// [`DocumentError::NarrativeOnly`] for a section with an entry.
     pub fn into_bundle(mut self) -> Result<Bundle, DocumentError> {
+        self.take_worded();
         self.hold_representation()?;
         self.hold_entry_rules()?;
         self.fill_data_groups()?;
@@ -746,7 +750,7 @@ impl Document {
                     slice: section.slot.slice,
                 });
             }
-            sections.push(composition_section(section));
+            sections.push(section.written());
         }
         let subject = self
             .patient
@@ -827,47 +831,6 @@ impl Document {
             entry,
             ..Bundle::default()
         })
-    }
-}
-
-/// The composition section `section` writes.
-fn composition_section(section: &Section) -> CompositionSection {
-    CompositionSection {
-        title: Some(section.slot.title.into()),
-        code: Some(CodeableConcept {
-            coding: std::iter::once(section.slot.code)
-                .chain(section.slot.ehdsi)
-                .map(loinc)
-                .collect(),
-            ..CodeableConcept::default()
-        }),
-        extension: section.extensions.clone(),
-        author: section.authors.iter().map(|url| reference(url)).collect(),
-        text: Some(narrative(section.slot.title, &section.paragraphs)),
-        entry: section.entries.iter().map(|url| reference(url)).collect(),
-        // NOTE: FHIR R4 Composition cmp-2: an empty reason stands only beside no entry.
-        empty_reason: section
-            .empty
-            .as_ref()
-            .filter(|_| section.entries.is_empty())
-            .map(|empty| match empty {
-                Emptied::Coded(reason) => CodeableConcept {
-                    coding: vec![coding(Code {
-                        system: EMPTY_REASON,
-                        code: reason.code(),
-                    })],
-                    ..CodeableConcept::default()
-                },
-                Emptied::Absent(reason) => CodeableConcept {
-                    coding: vec![coding(Code {
-                        system: DATA_ABSENT_REASON,
-                        code: reason.code(),
-                    })],
-                    ..CodeableConcept::default()
-                },
-                Emptied::Mapped(reason) => reason.clone(),
-            }),
-        ..CompositionSection::default()
     }
 }
 

@@ -18,6 +18,7 @@ use fhir_types::codec::Value;
 use openehr_mapping_core::composition::PositionError;
 use openehr_mapping_core::composition::RmPosition;
 
+use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
 use crate::engine::outcome::SkipReason;
 use crate::engine::outcome::Warning;
@@ -110,7 +111,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 self.arrivals.narrow(member);
             }
             let taken = self.among(mapping, target, input, (code, &element))?;
-            let wrote = self.programmed_in(mapping, code, ports, &taken, binding)?;
+            let wrote = self
+                .programmed_in(mapping, code, ports, &taken, binding)
+                .map_err(|refused| refused_over(refused, &self.locate(mapping, input)))?;
             if wrote && (members.is_empty() || !held.is_empty()) {
                 self.takes(mapping, input, &held);
             }
@@ -131,19 +134,27 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let above = |indices: &[usize]| indices.split_last().map(|(_, above)| above.to_vec());
         let list = above(input.indices());
         let matches = self.matches_of(mapping.name(), target)?;
-        let others: Vec<&Value> = matches
+        let others: Vec<(&Occurrence, &Value)> = matches
             .iter()
             .filter(|other| {
                 let at = other.occurrence();
                 at != input && list.is_some() && above(at.indices()) == list
             })
-            .filter_map(Match::value)
+            .filter_map(|other| Some((other.occurrence(), other.value()?)))
             .collect();
-        let taken = self
-            .seams
-            .functions()
-            .among(code, element, &others)
-            .map_err(|source| refusal(mapping, code, source))?;
+        let functions = self.seams.functions();
+        let beside: Vec<&Value> = others.iter().map(|&(_, other)| other).collect();
+        let taken = functions
+            .among(code, element, &beside)
+            .map_err(|source| {
+                let refused = refusal(mapping, code, source);
+                // The entry that is refused on its own is the one to name.
+                core::iter::once((input, element))
+                    .chain(others.iter().copied())
+                    .find(|&(_, entry)| functions.among(code, entry, &[]).is_err())
+                    .map(|(at, _)| self.locate(mapping, at))
+                    .map_or(refused, |at| refused_over(refused, &at))
+            })?;
         Ok(taken.map_or(Cow::Borrowed(element), Cow::Owned))
     }
 
@@ -730,6 +741,34 @@ fn refusal(mapping: &Mapping, code: &str, source: MappingCodeError) -> EngineErr
     EngineError::MappingCode {
         mapping: String::from(mapping.name()),
         code: String::from(code),
+        element: None,
         source: Box::new(source),
     }
+}
+
+/// Returns `refused` with the element at `location` named in it. An element that
+/// is not admitted is what is wrong, so its refusal names no mapping and no function.
+fn refused_over(mut refused: EngineError, location: &Location) -> EngineError {
+    if let EngineError::MappingCode {
+        element: ref mut over,
+        ref source,
+        ..
+    } = refused
+    {
+        let named = location.fhir().map(|path| {
+            location
+                .resource()
+                .map_or_else(|| path.to_owned(), |held| format!("{path} of {held}"))
+        });
+        if let (&MappingCodeError::NotAdmitted { reason }, Some(element)) =
+            (&**source, named.as_ref())
+        {
+            return EngineError::NotAdmitted {
+                element: element.clone(),
+                reason,
+            };
+        }
+        *over = named;
+    }
+    refused
 }
