@@ -423,25 +423,31 @@ impl<'f> Settling<'f> {
                 self.notes.push((at, Note::Awaited));
                 continue;
             }
-            if let Known::Unsure(doubt) = known {
-                let rxa = Location::segment("RXA", one.sequence);
-                self.notes.push(match doubt {
-                    Doubt::Day => (rxa.with_field(15), Note::Unsure),
-                    Doubt::Told => (rxa.with_field(9), Note::Told),
-                    Doubt::Number => (shown(one, Sign::Number), Note::Unsure),
-                    Doubt::Undated => (rxa.with_field(3), Note::UnsureDay),
-                });
-            }
-            if resource.get("_occurrenceDateTime").is_some() {
-                let at = Location::segment("RXA", one.sequence).with_field(3);
-                self.notes.push((at, Note::Undated));
-            }
+            self.note_open(one, known, resource);
             self.doses.push(New {
                 url: (*url).to_owned(),
                 record: one.dose.clone(),
             });
         }
         Ok(())
+    }
+
+    /// Notes what the message leaves open of `one`, which is stored: whether it is
+    /// one the record holds, by `known`, and when it was given, by `resource`.
+    fn note_open(&mut self, one: &Said, known: Known, resource: &Value) {
+        if let Known::Unsure(doubt) = known {
+            let rxa = Location::segment("RXA", one.sequence);
+            self.notes.push(match doubt {
+                Doubt::Day => (rxa.with_field(15), Note::Unsure),
+                Doubt::Told => (rxa.with_field(9), Note::Told),
+                Doubt::Number => (shown(one, Sign::Number), Note::Unsure),
+                Doubt::Undated => (rxa.with_field(3), Note::UnsureDay),
+            });
+        }
+        if resource.get("_occurrenceDateTime").is_some() {
+            let at = Location::segment("RXA", one.sequence).with_field(3);
+            self.notes.push((at, Note::Undated));
+        }
     }
 
     /// Whether the record holds every document and vaccination of the message

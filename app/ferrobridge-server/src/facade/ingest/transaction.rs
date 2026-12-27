@@ -647,43 +647,11 @@ impl Ingest<'_> {
         (mapped, preceding, withdrawn): (&[Mapped], &[Option<ObjectVersionId>], &[ObjectVersionId]),
         provenance: &Provenance,
     ) -> Result<(ContributionUid, Returned<Contribution>), Refused> {
-        let system_id = &self.settings.system_id;
-        let versions: Vec<UpdateVersion<Versionable>> = mapped
-            .iter()
-            .zip(preceding)
-            .map(|(entry, prior)| UpdateVersion {
-                preceding_version_uid: prior.clone(),
-                signature: None,
-                lifecycle_state: commit::lifecycle_state(VersionLifecycleState::Complete),
-                attestations: None,
-                data: Some(Versionable::Composition(entry.composition.as_ref().clone())),
-                commit_audit: commit::audit(
-                    change_of(entry, prior.as_ref()),
-                    system_id,
-                    &self.committer,
-                ),
-                additional_properties: BTreeMap::new(),
-            })
-            .chain(withdrawn.iter().map(|version| self.deletion(version)))
-            .collect();
-        let changes: Vec<commit::Change> = mapped
-            .iter()
-            .zip(preceding)
-            .map(|(entry, prior)| change_of(entry, prior.as_ref()))
-            .chain(withdrawn.iter().map(|_| commit::Change::Deleted))
-            .collect();
-        let change = aggregate(&changes);
         let named = match provenance {
             Provenance::Message { key, .. } => Some(key.contribution(self.store)),
             Provenance::EachResource => None,
         };
-        let uid = named.as_deref().map(HierObjectId::new).transpose();
-        let contribution = NewContribution {
-            uid: uid.map_err(|error| stored_identifier(&error))?,
-            versions,
-            audit: commit::audit(change, system_id, &self.committer),
-            additional_properties: BTreeMap::new(),
-        };
+        let contribution = self.change_set((mapped, preceding, withdrawn), named.as_deref())?;
         let answered = match self
             .client
             .create_contribution(ehr_id, &contribution, Prefer::Representation)
@@ -747,6 +715,49 @@ impl Ingest<'_> {
                 ))
             }
         }
+    }
+
+    /// Returns the contribution that commits `mapped`, each after its version in
+    /// `preceding`, and deletes `withdrawn`, under the uid `named` when there is
+    /// one.
+    fn change_set(
+        &self,
+        (mapped, preceding, withdrawn): (&[Mapped], &[Option<ObjectVersionId>], &[ObjectVersionId]),
+        named: Option<&str>,
+    ) -> Result<NewContribution, Refused> {
+        let system_id = &self.settings.system_id;
+        let versions: Vec<UpdateVersion<Versionable>> = mapped
+            .iter()
+            .zip(preceding)
+            .map(|(entry, prior)| UpdateVersion {
+                preceding_version_uid: prior.clone(),
+                signature: None,
+                lifecycle_state: commit::lifecycle_state(VersionLifecycleState::Complete),
+                attestations: None,
+                data: Some(Versionable::Composition(entry.composition.as_ref().clone())),
+                commit_audit: commit::audit(
+                    change_of(entry, prior.as_ref()),
+                    system_id,
+                    &self.committer,
+                ),
+                additional_properties: BTreeMap::new(),
+            })
+            .chain(withdrawn.iter().map(|version| self.deletion(version)))
+            .collect();
+        let changes: Vec<commit::Change> = mapped
+            .iter()
+            .zip(preceding)
+            .map(|(entry, prior)| change_of(entry, prior.as_ref()))
+            .chain(withdrawn.iter().map(|_| commit::Change::Deleted))
+            .collect();
+        let change = aggregate(&changes);
+        let uid = named.map(HierObjectId::new).transpose();
+        Ok(NewContribution {
+            uid: uid.map_err(|error| stored_identifier(&error))?,
+            versions,
+            audit: commit::audit(change, system_id, &self.committer),
+            additional_properties: BTreeMap::new(),
+        })
     }
 
     /// Returns the uid `named` when the CDR holds a contribution under it in the
