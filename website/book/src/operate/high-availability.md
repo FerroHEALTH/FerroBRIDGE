@@ -1,3 +1,4 @@
+| The messages that wait for their patient | `[hl7v2.waiting]` | Each HL7 v2 message whose patient the index does not know, sealed under `[state.seal]` ([why, and for how long](hl7v2-face.md#a-message-that-waits-for-its-patient)) |
 <!-- SPDX-FileCopyrightText: Cadasto B.V. -->
 <!-- SPDX-License-Identifier: BUSL-1.1 -->
 

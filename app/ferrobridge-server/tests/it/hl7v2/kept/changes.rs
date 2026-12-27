@@ -166,8 +166,6 @@ async fn a_result_that_is_withdrawn_in_part_is_for_a_person() -> Result<(), Box<
     assert!(!keeping.look().await?, "it is not stored by itself");
     assert_eq!(1, keeping.kept().await?);
     assert_eq!(State::Parked, keeping.entry(CONTROL_ID).await?.state);
-    keeping.sent(&both, "AA", "").await?;
-    assert_eq!(0, keeping.kept().await?, "its sender sent it after all");
     keeping.running.stop().await
 }
 

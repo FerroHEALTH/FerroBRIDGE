@@ -1,4 +1,10 @@
 <!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+
+An HL7 v2 message that [waits for its patient](hl7v2-face.md#a-message-that-waits-for-its-patient)
+holds a name, a birth date and clinical content as well, sealed. It is found by the same digest
+of the number: the erasure of an EHR that holds something under the number, and the deletion of the
+patient in the index, delete it too. Without either it is gone once its time is over, seven
+days unless set, or when you dismiss its entry in the failures queue.
 <!-- SPDX-License-Identifier: BUSL-1.1 -->
 
 # The patient numbers FerroBRIDGE keeps

@@ -1110,8 +1110,9 @@ The HL7 v2 messages kept, sealed under `[state.seal]`, until their patient is re
 
 | Key | Type | Default | Environment variable | Description |
 |---|---|---|---|---|
-| `messages` | integer | `1000` | `FERROBRIDGE__HL7V2__WAITING__MESSAGES` | How many messages are kept at most; one past it is answered `AR`, so its sender sends it again. |
-| `retention` | string | `"7d"` | `FERROBRIDGE__HL7V2__WAITING__RETENTION` | How long a message is kept; after that it is deleted, and the failures queue says so. `0` keeps none, and deletes the ones that are kept. |
+| `messages` | integer | `1000` | `FERROBRIDGE__HL7V2__WAITING__MESSAGES` | How many messages are kept at most; one past it is answered `AR`, so its sender sends it again. One sender takes at most a quarter of them. |
+| `retention` | string | `"7d"` | `FERROBRIDGE__HL7V2__WAITING__RETENTION` | How long a message is kept; after that it is deleted, and the failures queue says so. `0` keeps no more; the ones that are kept stay for the time they came with. |
+| `size` | string | `"256MiB"` | `FERROBRIDGE__HL7V2__WAITING__SIZE` | How much room the kept messages take at most, and one sender a quarter of it, as `messages` says. |
 
 ## `[identity_source]`
 

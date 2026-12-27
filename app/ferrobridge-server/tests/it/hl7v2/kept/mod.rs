@@ -201,7 +201,10 @@ async fn a_result_before_its_patient_is_kept_and_stored_once_the_index_knows_the
     assert!(keeping.look().await?);
     assert_eq!(1, keeping.running.contributions().await);
     assert_eq!(0, keeping.kept().await?, "nothing of it is kept any more");
-    assert_eq!(State::Resolved, keeping.entry(CONTROL_ID).await?.state);
+    let entry = keeping.entry(CONTROL_ID).await?;
+    // A sender would have been warned of the range, which the mapping of the case does not store.
+    assert_eq!(State::NeedsDecision, entry.state);
+    assert!(entry.reason.contains("not all as it was sent"), "{}", entry.reason);
     assert!(!keeping.look().await?);
     keeping.sent(&message, "AA", "").await?;
     assert_eq!(1, keeping.running.contributions().await, "stored once");
@@ -340,7 +343,7 @@ async fn one_of_two_replicas_takes_a_message_up() -> Result<(), Box<dyn Error>> 
         "one replica took it, the other found none"
     );
     assert_eq!(1, keeping.running.contributions().await);
-    assert_eq!(State::Resolved, keeping.entry(CONTROL_ID).await?.state);
+    assert_eq!(State::NeedsDecision, keeping.entry(CONTROL_ID).await?.state);
     keeping.running.stop().await
 }
 
@@ -464,7 +467,7 @@ async fn another_person_by_the_number_is_for_a_person_who_retries_or_dismisses()
         assert_eq!(usize::from(is_stored), keeping.committed().await.len());
         assert_eq!(0, keeping.kept().await?);
         let state = keeping.entry(CONTROL_ID).await?.state;
-        assert_eq!(is_stored, state == State::Resolved);
+        assert_eq!(is_stored, state == State::NeedsDecision);
         keeping.running.stop().await?;
     }
     Ok(())
@@ -538,7 +541,7 @@ async fn a_cdr_that_is_away_leaves_the_message_waiting() -> Result<(), Box<dyn E
     assert_eq!(State::WaitingToRetry, entry.state);
     drop(away);
     assert!(keeping.look().await?);
-    assert_eq!(State::Resolved, keeping.entry(CONTROL_ID).await?.state);
+    assert_eq!(State::NeedsDecision, keeping.entry(CONTROL_ID).await?.state);
     keeping.running.stop().await
 }
 
