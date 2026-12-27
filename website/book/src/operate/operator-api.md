@@ -250,7 +250,8 @@ database does not answer, or holds no run table yet, answers `503`
 One run whole: the facts of the listing, the `rows` it wrote by CDM table,
 its `concept_zero` assignments, every refused record in `refusals` (its
 `composition`, or the FHIR `resource` of an `etl fhir` run, its `mapping`, `table`,
-`column`, openEHR `element` and `reason`), and its `deletions` (`checked`, `extant`, the `removed`, `kept`
+`column`, openEHR `element` and `reason`), how many records it left out for each reason in `left_out` (what they say did not
+happen to the patient, or no map reads them; absent when none), and its `deletions` (`checked`, `extant`, the `removed`, `kept`
 and `unknown` compositions by versioned object id, and the `rows` removed by
 table). A run the history does not hold answers `404`. A run names
 compositions by their versioned object id and never carries a clinical
