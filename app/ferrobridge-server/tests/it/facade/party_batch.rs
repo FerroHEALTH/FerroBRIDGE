@@ -7,11 +7,6 @@
 //! demographic store as its single interaction does. A transaction is one
 //! contribution to a health record and takes none of them.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the tests' fixtures and wire assertions are JSON"
-)]
-
 use std::error::Error;
 
 use http::Method;

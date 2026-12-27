@@ -641,10 +641,6 @@ async fn the_responder_is_an_endpoint_with_a_coded_payload_in_both_formats()
 /// An entry of a batch is answered as the single interaction is
 /// (<https://hl7.org/fhir/R4/http.html#transaction>, §3.1.0.11).
 #[tokio::test]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
 async fn a_batch_finds_and_reads_a_document_reference() -> Result<(), Box<dyn Error>> {
     let harness = responder().await?;
     let search = format!("DocumentReference?patient={SUBJECT}&status=current");
