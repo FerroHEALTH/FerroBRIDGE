@@ -318,22 +318,7 @@ impl Ingest<'_> {
             })
             .await;
         if let Some(traffic) = self.traffic {
-            let outcome = if built.is_ok() {
-                crate::traffic::Outcome::Mapped
-            } else {
-                crate::traffic::Outcome::Refused
-            };
-            traffic.record(
-                ferrobridge_operator_api::overview::TrafficLane::Fhir,
-                outcome,
-                1,
-                &jiff::Timestamp::now(),
-            );
-            traffic.record_context(
-                program.program().context().as_str(),
-                outcome,
-                &jiff::Timestamp::now(),
-            );
+            traffic.record_run(program.program().context().as_str(), built.is_ok());
         }
         if let (Err(error), Some(queue)) = (&built, self.failures) {
             super::refusal::queued(queue, program, inbound, error).await;

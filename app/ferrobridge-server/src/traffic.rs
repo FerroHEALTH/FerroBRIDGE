@@ -262,6 +262,19 @@ impl Traffic {
             .add(outcome, 1);
     }
 
+    /// Counts one run of the FHIR facade through the FHIRconnect context `context`, which
+    /// mapped its record or refused it, now.
+    pub fn record_run(&self, context: &str, is_mapped: bool) {
+        let outcome = if is_mapped {
+            Outcome::Mapped
+        } else {
+            Outcome::Refused
+        };
+        let now = Timestamp::now();
+        self.record(TrafficLane::Fhir, outcome, 1, &now);
+        self.record_context(context, outcome, &now);
+    }
+
     /// Returns the records each FHIRconnect context counted on the day `at`
     /// falls in, by its name.
     #[must_use]

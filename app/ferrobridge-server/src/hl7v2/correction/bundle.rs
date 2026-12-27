@@ -262,59 +262,58 @@ pub(super) fn status_of_correction(resource: &Value) -> String {
     corrected(resource).unwrap_or_else(|| String::from("corrected"))
 }
 
+/// Returns `bundle` with its entries as `edit` leaves them.
+fn edited(bundle: &Value, edit: impl FnOnce(&mut Vec<Value>)) -> Value {
+    let mut bundle = bundle.clone();
+    if let Value::Object(document) = &mut bundle
+        && let Some(Value::Array(entries)) = document.get_mut("entry")
+    {
+        edit(entries);
+    }
+    bundle
+}
+
 /// Returns `bundle` with the status of the resource of each entry `statuses`
 /// names replaced by the one it holds there.
 pub(super) fn restated(bundle: &Value, statuses: &BTreeMap<usize, String>) -> Value {
-    let mut bundle = bundle.clone();
-    let Value::Object(document) = &mut bundle else {
-        return bundle;
-    };
-    let Some(Value::Array(entries)) = document.get_mut("entry") else {
-        return bundle;
-    };
-    for (place, status) in statuses {
-        if let Some(Value::Object(entry)) = entries.get_mut(*place)
-            && let Some(Value::Object(resource)) = entry.get_mut("resource")
-        {
-            resource.insert(String::from("status"), Value::String(status.clone()));
+    edited(bundle, |entries| {
+        for (place, status) in statuses {
+            if let Some(Value::Object(entry)) = entries.get_mut(*place)
+                && let Some(Value::Object(resource)) = entry.get_mut("resource")
+            {
+                resource.insert(String::from("status"), Value::String(status.clone()));
+            }
         }
-    }
-    bundle
+    })
 }
 
 /// Returns `bundle` whose reports list none of the results at `dropped`, by their
 /// `fullUrl`. One that lists nothing else names no result.
 pub(super) fn without(bundle: &Value, dropped: &BTreeSet<String>) -> Value {
-    let mut bundle = bundle.clone();
-    let Value::Object(document) = &mut bundle else {
-        return bundle;
-    };
-    let Some(Value::Array(entries)) = document.get_mut("entry") else {
-        return bundle;
-    };
-    for entry in entries {
-        let Value::Object(entry) = entry else {
-            continue;
-        };
-        let resource = entry.get_mut("resource");
-        let Some(resource) = resource.filter(|resource| {
-            resource.get("resourceType").and_then(Value::as_str) == Some("DiagnosticReport")
-        }) else {
-            continue;
-        };
-        if let Value::Object(report) = resource
-            && let Some(Value::Array(results)) = report.get_mut("result")
-        {
-            results.retain(|result| {
-                let url = result.get("reference").and_then(Value::as_str);
-                url.is_none_or(|url| !dropped.contains(url))
-            });
-            if results.is_empty() {
-                report.remove("result");
+    edited(bundle, |entries| {
+        for entry in entries {
+            let Value::Object(entry) = entry else {
+                continue;
+            };
+            let resource = entry.get_mut("resource");
+            let Some(resource) = resource.filter(|resource| {
+                resource.get("resourceType").and_then(Value::as_str) == Some("DiagnosticReport")
+            }) else {
+                continue;
+            };
+            if let Value::Object(report) = resource
+                && let Some(Value::Array(results)) = report.get_mut("result")
+            {
+                results.retain(|result| {
+                    let url = result.get("reference").and_then(Value::as_str);
+                    url.is_none_or(|url| !dropped.contains(url))
+                });
+                if results.is_empty() {
+                    report.remove("result");
+                }
             }
         }
-    }
-    bundle
+    })
 }
 
 /// The members of a specimen that say which it is and whose, and nothing of the
