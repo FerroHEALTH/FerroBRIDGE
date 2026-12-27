@@ -676,6 +676,8 @@ jobs:
       cargo: ${{ steps.check.outputs.cargo }}
       all: ${{ steps.affected.outputs.all }}
       packages: ${{ steps.affected.outputs.packages }}
+      built: ${{ steps.affected.outputs.built }}
+      published: ${{ steps.affected.outputs.published }}
       rust: ${{ steps.affected.outputs.rust }}
       fhir-types: ${{ steps.affected.outputs.fhir_types }}
       codegen: ${{ steps.affected.outputs.codegen }}
@@ -688,6 +690,8 @@ jobs:
       lint-matrix: ${{ steps.affected.outputs.lint_matrix }}
       console: ${{ steps.affected.outputs.console }}
       perf: ${{ steps.affected.outputs.perf }}
+      perf-reason: ${{ steps.affected.outputs.perf_reason }}
+      instructions: ${{ steps.affected.outputs.instructions }}
       family: ${{ steps.affected.outputs.family }}
     steps:
       # Two commits: a pull request runs on GitHub's merge commit, whose first
@@ -1676,7 +1680,7 @@ jobs:
   instructions:
     name: hot path instructions (callgrind)
     needs: detect
-    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.perf == 'true'
+    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.instructions == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -1693,10 +1697,11 @@ jobs:
         run: bash scripts/ci/apt-install.sh valgrind
       - run: bash scripts/perf/instructions.sh
 
+  # A change of tests alone alters no documented item (#3350).
   doc:
     name: rustdoc
     needs: detect
-    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.rust == 'true'
+    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.built != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -1718,11 +1723,12 @@ jobs:
   # are the crates its rustdoc JSON API names, so the SemVer guards count
   # their line moves (.claude/rules/crates-publishing.md, #1851). The rustdoc
   # JSON of every crate with every feature takes six minutes from cold on an
-  # eight-core host, so the lane documents the reached crates alone.
+  # eight-core host, so the lane documents the published crates the change
+  # builds anew alone.
   public-surface:
     name: public dependencies
     needs: detect
-    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.rust == 'true'
+    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.published != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -1736,7 +1742,7 @@ jobs:
           cache-shared-key: check
           cache-save-if: "false"
       - env:
-          PACKAGES: ${{ needs.detect.outputs.packages }}
+          PACKAGES: ${{ needs.detect.outputs.published }}
         run: |
           set -euo pipefail
           crates=()
@@ -2146,10 +2152,12 @@ jobs:
   # Every publishable crate packages and verifies as crates.io would build it,
   # so a release's crates leg finds no surprise. No cache: the dry run checks
   # the bytes a publish would upload (.claude/rules/ci-cd.md).
+  # A crate's package holds its sources and no test, so a change that builds
+  # no published crate anew alters none (#3350).
   publish-dry-run:
     name: publish-dry-run
     needs: detect
-    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.rust == 'true'
+    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.published != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -2223,7 +2231,9 @@ jobs:
   # conclusion is the one status check the branch ruleset requires. It `needs`
   # every other job and runs on always(), so it reports even when every gated
   # Rust lane is skipped. It fails when a needed job failed or was cancelled
-  # and passes when every result is success or skipped. The results arrive
+  # and passes when every result is success or skipped. A skipped lane is a
+  # decision of the detect job, so detect itself has to have succeeded, and a
+  # skipped performance gate has to be its answer (#3350). The results arrive
   # through env:, never spliced into run: (.claude/rules/ci-cd.md).
   conclusion:
     name: conclusion
@@ -2281,6 +2291,12 @@ jobs:
       - name: Every required job passed or was skipped
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          EVENT: ${{ github.event_name }}
+          CARGO: ${{ needs.detect.outputs.cargo }}
+          DETECT: ${{ needs.detect.result }}
+          PERF_RESULT: ${{ needs.perf.result }}
+          PERF: ${{ needs.detect.outputs.perf }}
+          PERF_REASON: ${{ needs.detect.outputs.perf-reason }}
         run: |
           set -euo pipefail
           echo "needed job results: ${RESULTS}"
@@ -2290,4 +2306,19 @@ jobs:
               exit 1
               ;;
           esac
+          if [ "$DETECT" != success ]; then
+            echo "the detect job did not succeed, so no skipped job was decided"
+            exit 1
+          fi
+          if [ "$PERF_RESULT" = skipped ] && [ "$CARGO" = true ]; then
+            if [ "$EVENT" = merge_group ]; then
+              why="a merge group measures nothing: its pull requests decided, and the push to main measures"
+            elif [ "$PERF" = false ]; then
+              why="$PERF_REASON"
+            else
+              echo "the performance gate was skipped without a decision"
+              exit 1
+            fi
+            echo "The performance gate was skipped: ${why}." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           echo "all required jobs passed or were skipped"
