@@ -3421,7 +3421,12 @@ callers. No specification governs the split: our own design.
   #3088).
   A message about a document or vaccinations that another one is storing waits
   for it as one about an order does, and is answered `AR`, reason
-  `sent-at-the-same-time`, when that one still holds them.
+  `sent-at-the-same-time`, when that one still holds them. The claim stands in `placed`, so it
+  holds in every replica, names the message and the CONTRIBUTION it is stored in, and is taken
+  under the EHR too right before the commit. A new allergy is claimed the same way by its sender
+  and allergen, and one that cannot be claimed is listed while the rest of its message is stored.
+  A person lets go of a claim by dismissing the entry of its message (our own design, #3511,
+  #3512, #3536).
 - `hl7v2::wait` to the inbound intake: a message whose patient the identity
   source does not know asks the intake for a registration of the same
   identifier (`inbound_work`, by `inbound_work_entity`, `0019`), waits for it no

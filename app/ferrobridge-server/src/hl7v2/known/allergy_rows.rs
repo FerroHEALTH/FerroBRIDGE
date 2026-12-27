@@ -20,6 +20,7 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 
 use super::allergies::{ALLERGY, Act, Found, Place, Said, deleted, find, said};
 use super::allergy_apart;
+use super::allergy_held::{Against, Patient};
 use super::allergy_words::Word;
 use super::open::{Changed, Open};
 use super::{About, Note, Settling, Stands, Unsettled, digest, ehrs_of, first, row, stands};
@@ -30,7 +31,7 @@ use crate::facade::status::is_no_answer;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::times;
 use crate::identity::allergy::{Allergies, Allergy};
-use crate::identity::placed::{self, Key};
+use crate::identity::placed::{self, Digest, Key};
 use crate::identity::store::StoreError;
 
 /// What the digest of a patient's numbers is taken for, by which a message claims
@@ -38,7 +39,12 @@ use crate::identity::store::StoreError;
 const PATIENT: &str = "placed.allergies.patient";
 
 /// The words that tell of an allergy kept out of the record for a reason that passes.
-const UNSTORED: [Word; 3] = [Word::NoTemplate, Word::Refused, Word::Awaits];
+const UNSTORED: [Word; 4] = [
+    Word::NoTemplate,
+    Word::Refused,
+    Word::Awaits,
+    Word::Unfinished,
+];
 
 /// The words that tell of a change that was not made to one that stands, each until the
 /// record says what the message says.
@@ -82,6 +88,39 @@ pub(super) struct Step {
 }
 
 impl Step {
+    /// Returns the allergy that `one` states at `place`, of the `patient` of `sender`, with
+    /// the one of the row that it is and the composition of that one.
+    fn of(
+        (place, one): (&Place, &Said),
+        (sender, patient): ((&str, &str), &Digest),
+        (known, composition): (Option<(Allergy, (usize, usize))>, Option<String>),
+    ) -> Self {
+        let Allergy {
+            allergen, number, ..
+        } = &one.allergy;
+        let fields = (one.fields.iter()).map(|field| format!("{}-{field}", place.segment));
+        let fields = fields.collect::<Vec<_>>().join(", ");
+        let allergen = allergen.as_ref().or(number.as_ref());
+        let allergen = allergen.map_or_default(ToString::to_string);
+        let unstored = format!("allergy/{}/{patient}/{allergen}", one.allergy.sender);
+        let resource = known.as_ref();
+        let resource = resource.and_then(|(known, _)| known.resource.as_deref());
+        Self {
+            segment: (place.segment, place.sequence),
+            position: place.position,
+            url: place.url.clone(),
+            fields: format!("{}^{}: {fields}", sender.0, sender.1),
+            key: resource.map_or_else(
+                || unstored.clone(),
+                |resource| format!("allergy/{resource}/{}", one.allergy.content),
+            ),
+            unstored,
+            allergy: one.allergy.clone(),
+            known,
+            composition,
+        }
+    }
+
     /// Returns what the row remembers once the record says what the message says,
     /// at `version`, `None` for one that is deleted.
     fn next(&self, version: Option<String>) -> Allergy {
@@ -227,6 +266,9 @@ impl Rows {
         }
         if let Some(ingested) = ingested.filter(|_| !fresh.is_empty()) {
             let key = Key::of_ehr::<Allergies>(facade.store(), ingested.ehr_id());
+            // What the message adds is claimed, so another message changed nothing of it in
+            // the row, which is read again unless the message changes it too.
+            self.ehrs.retain(|row| row.changed || row.key != key);
             let known = self.ehrs.iter().position(|row| row.key == key);
             let place = if let Some(place) = known {
                 place
@@ -549,7 +591,7 @@ impl<'f> Settling<'f> {
             allergies: places,
             unmapped,
             provenance,
-            ..
+            underway,
         } = about;
         let store = facade.store();
         let at = times::recorded(message, zones);
@@ -573,22 +615,36 @@ impl<'f> Settling<'f> {
         let keys: Vec<Key> = (ehrs.iter())
             .map(|ehr| Key::of_ehr::<Allergies>(store, ehr))
             .collect();
-        let claimed: BTreeSet<String> = [format!("{PATIENT}/{patient}")]
+        let name = format!("{PATIENT}/{patient}");
+        let claimed: BTreeSet<String> = [name.clone()]
             .into_iter()
             .chain(keys.iter().map(Key::claim))
             .collect();
         let shown = Location::segment(first_place.segment, first_place.sequence);
         self.claim_here(facade, claimed, run, &shown).await?;
-        let (held, at_row) = self.standing_allergies(facade, keys).await?;
         let named: Vec<&Said> = told.iter().map(|(_, one)| one).collect();
-        let found = find(&held, &named);
+        let of_patient = Patient {
+            name: &name,
+            ehrs: &ehrs,
+            keys: &keys,
+        };
+        let against = self.against((facade, underway), of_patient, &named, run);
+        let Against {
+            held,
+            at_row,
+            found,
+            waiting,
+        } = Box::pin(against).await?;
         let left = if found.contains(&Found::New) {
             allergy_apart::left_away(facade, ingest, (bundle, run), &ehrs).await?
         } else {
             Vec::new()
         };
         let away = find(&left, &named);
-        for (((place, one), found), away) in told.iter().zip(&found).zip(&away) {
+        for (index, (((place, one), found), away)) in
+            (told.iter().zip(&found).zip(&away)).enumerate()
+        {
+            let is_waiting = waiting.contains(&index);
             let index = match *found {
                 Found::Held(index) | Found::Other(index) => Some(index),
                 Found::New => deleted(&held, &one.allergy),
@@ -599,32 +655,17 @@ impl<'f> Settling<'f> {
                 Some((known, _)) => Some(latest(facade, ingest, known, &ehrs).await?),
                 None => None,
             };
-            let Allergy {
-                allergen, number, ..
-            } = &one.allergy;
-            let fields = (one.fields.iter()).map(|field| format!("{}-{field}", place.segment));
-            let fields = fields.collect::<Vec<_>>().join(", ");
-            let allergen = allergen.as_ref().or(number.as_ref());
-            let allergen = allergen.map_or_default(ToString::to_string);
-            let unstored = format!("allergy/{}/{patient}/{allergen}", one.allergy.sender);
-            let resource = known.and_then(|(known, _)| known.resource.as_deref());
-            let step = Step {
-                segment: (place.segment, place.sequence),
-                position: place.position,
-                url: place.url.clone(),
-                fields: format!("{}^{}: {fields}", sender.0, sender.1),
-                key: resource.map_or_else(
-                    || unstored.clone(),
-                    |resource| format!("allergy/{resource}/{}", one.allergy.content),
-                ),
-                unstored,
-                allergy: one.allergy.clone(),
-                known: known.map(|(known, place)| (known.clone(), *place)),
-                composition: latest.as_ref().and_then(Latest::composition),
-            };
+            let known = known.map(|(known, place)| (known.clone(), *place));
+            let composition = latest.as_ref().and_then(Latest::composition);
+            let said_of = (sender, &patient);
+            let step = Step::of((place, one), said_of, (known, composition));
             let fate = decide(&step, (one.act, *found), latest)?;
             let is_away = *found == Found::New && *away != Found::New;
             let fate = allergy_apart::unless_undecided(ingest, &step, (fate, is_away)).await?;
+            let fate = match fate {
+                Fate::Stored(None) if is_waiting => Fate::Told(Word::Unfinished),
+                fate => fate,
+            };
             self.end(step, fate);
         }
         self.left_out(facade, (&told, &ehrs), sender, &held, &found)
@@ -632,22 +673,23 @@ impl<'f> Settling<'f> {
         self.kept_out(ingest, (bundle, unmapped, provenance)).await
     }
 
-    /// Reads the allergies of the rows `keys` name, and returns them with the row and
-    /// the place each has.
-    async fn standing_allergies(
+    /// Reads the allergies of the rows `keys` name, in place of what was read before, and
+    /// returns them with the row and the place each has.
+    pub(super) async fn standing_allergies(
         &mut self,
         facade: &Facade,
-        keys: Vec<Key>,
+        keys: &[Key],
     ) -> Result<(Vec<Allergy>, Vec<(usize, usize)>), StoreError> {
         let (mut held, mut places) = (Vec::new(), Vec::new());
+        self.allergies.ehrs.clear();
         for key in keys {
-            let (after, record) = row::<Allergies>(facade, &key).await?;
+            let (after, record) = row::<Allergies>(facade, key).await?;
             for (index, one) in record.allergies.iter().enumerate() {
                 held.push(one.clone());
                 places.push((self.allergies.ehrs.len(), index));
             }
             self.allergies.ehrs.push(Kept {
-                key,
+                key: key.clone(),
                 after,
                 held: record,
                 changed: false,

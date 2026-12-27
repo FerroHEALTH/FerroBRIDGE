@@ -90,15 +90,14 @@ pub(super) struct Attempt<'f, 'i> {
     pub(super) arrived: Arrived,
 }
 
-/// Whether `tried` was refused because the identity source does not know the
-/// patient.
-pub(super) fn waits(tried: &Result<Attempt<'_, '_>, Settled>) -> bool {
+/// Returns the cause for which `tried` was refused.
+fn cause_of(tried: &Result<Attempt<'_, '_>, Settled>) -> Option<Cause> {
     let refused = match tried {
         Ok(attempt) => attempt.outcome.as_ref().err(),
         Err(Settled::Refused(refused)) => Some(refused),
         Err(_) => None,
     };
-    refused.and_then(Refused::cause) == Some(Cause::PatientUnknown)
+    refused.and_then(Refused::cause)
 }
 
 /// Returns how a message settles whose rows were not `recorded`, `None` when they
@@ -286,11 +285,14 @@ impl Face {
         let made = || ready.ingest((&self.facade, client.clone()), &references, of_message);
         let of_ready = (message, ready);
         let mut tried = self.attempt(&made, of_ready, routed).await;
-        let unknown = waits(&tried);
-        if unknown && let Ok(attempt) = &mut tried {
-            attempt.results.release();
-            attempt.known.release();
-            ready.underway.release(&self.facade, Ended::Nothing).await;
+        if cause_of(&tried) == Some(Cause::TakenOver) {
+            // Another message made the record of the patient meanwhile, so it is settled again.
+            self.let_go(&mut tried, ready).await;
+            tried = self.attempt(&made, of_ready, routed).await;
+        }
+        let unknown = cause_of(&tried) == Some(Cause::PatientUnknown);
+        if unknown {
+            self.let_go(&mut tried, ready).await;
         }
         match self
             .since_registered(&ready.bundle, unknown, self.registration_wait)
@@ -345,7 +347,7 @@ impl Face {
                     return settled;
                 }
                 // The record holds what the message brings, whatever becomes of its visit.
-                ready.underway.release(&self.facade, Ended::Kept).await;
+                self.finished(ready, Ended::Kept).await;
                 match visit {
                     Some(visit) => {
                         let (stored, sent) = ((&ingest, &ready.bundle), (place, message, peer));
@@ -373,6 +375,16 @@ impl Face {
                 }
                 settled
             }
+        }
+    }
+
+    /// Lets go of all that `tried`, which committed nothing of the message that is
+    /// `ready`, claims: it is settled again.
+    async fn let_go(&self, tried: &mut Result<Attempt<'_, '_>, Settled>, ready: &Ready) {
+        if let Ok(attempt) = tried {
+            attempt.results.release();
+            attempt.known.release();
+            ready.underway.release(&self.facade, Ended::Nothing).await;
         }
     }
 
@@ -438,6 +450,15 @@ impl Face {
         })
     }
 
+    /// Lets go of what the message that is `ready` holds, which `ended`, and closes the
+    /// entry others waited under for an earlier delivery of it.
+    pub(super) async fn finished(&self, ready: &Ready, ended: Ended) {
+        if let Some(entry) = ready.underway.release(&self.facade, ended).await {
+            let how = "its sender sent it again, and it was taken";
+            self.close(&[entry], how).await;
+        }
+    }
+
     /// Tells a message that comes again after a part of it was stored from another one
     /// under its number, which `refused` takes both for.
     ///
@@ -458,11 +479,9 @@ impl Face {
         {
             return Ok(());
         }
-        Err(Settled::Known(Box::new(known::Refusal {
-            why: known::Why::InPart,
-            at: Location::segment("MSH", 1).with_field(10),
-            open: Vec::new(),
-        })))
+        let at = Location::segment("MSH", 1).with_field(10);
+        let refusal = known::Refusal::new(known::Why::InPart, at);
+        Err(Settled::Known(Box::new(refusal)))
     }
 
     /// Whether an earlier delivery of the message `key` names, whose maps wrote

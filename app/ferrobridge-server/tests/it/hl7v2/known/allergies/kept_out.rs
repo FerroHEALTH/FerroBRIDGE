@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use eehrxf::record::gather;
 use ferrobridge_operator_api::failures::{FailureSummary, State};
+use ferrobridge_server::facade::programs::Programs;
 use ferrobridge_server::facade::{Facade, programs};
 use ferrobridge_server::failures::queue::Queue;
 use ferrobridge_server::hl7v2::visit::stored::PROFILE;
@@ -35,17 +36,17 @@ use crate::hl7v2::{
 const SUMMARY: &str = "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0";
 
 /// The archetype of an allergy.
-const ALLERGY: &str = "adverse_reaction_risk";
+pub(super) const ALLERGY: &str = "adverse_reaction_risk";
 
 /// An allergy.
-const PENICILLIN: &str = "AL1|1|DA|7980^Penicillin^RXNORM|SV|Rash";
+pub(super) const PENICILLIN: &str = "AL1|1|DA|7980^Penicillin^RXNORM|SV|Rash";
 
 /// Another one.
-const PEANUT: &str = "AL1|1|FA|91935009^Allergy to peanut^SCT|MO|Hives";
+pub(super) const PEANUT: &str = "AL1|1|FA|91935009^Allergy to peanut^SCT|MO|Hives";
 
 /// Starts the face over both sets, the template `missing` not in the CDR, and
 /// returns it with its terminology server.
-async fn start(missing: Option<&str>) -> Result<(Running, MockServer), Box<dyn Error>> {
+pub(super) async fn start(missing: Option<&str>) -> Result<(Running, MockServer), Box<dyn Error>> {
     start_listing(held(missing), None).await
 }
 
@@ -56,6 +57,39 @@ fn held(missing: Option<&str>) -> Arc<Holds> {
         holds.hold(template, Fault::Missing, String::from("not in the CDR"));
     }
     holds
+}
+
+/// Starts another replica of `running`: a face over the same CDR and state store, with
+/// claims of its own.
+pub(super) async fn replica(running: &Running) -> Result<(Serving, MockServer), Box<dyn Error>> {
+    let cdr = &running.cdr;
+    let compiled = compiled(cdr, held(None)).await?;
+    let (names, term) = terminology_stub().await;
+    let of_one = &running.facade;
+    let facade = Facade::new(
+        compiled,
+        of_one.store_handle(),
+        client(cdr),
+        of_one.settings().clone(),
+    );
+    let facade = Arc::new(facade.with_translator(Translator::new(Some(term))));
+    let mut lane = lane();
+    lane.source()["profiles"]["Encounter"] = json!(PROFILE);
+    let routes = lane.routes()?;
+    let wiring = (lane.listeners, routes, lane.inbox, lane.failures);
+    Ok((Serving::start_routed(facade, wiring, None).await?, names))
+}
+
+/// Compiles both sets against the templates of `cdr`, without those `holds` holds.
+async fn compiled(cdr: &MockServer, holds: Arc<Holds>) -> Result<Programs, Box<dyn Error>> {
+    let shipped = ["hl7v2-allergy", "hl7v2-visit"]
+        .map(|name| Shipped::named(name).ok_or("the set is shipped"))
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
+    let sets = programs::read_sets(&shipped, None)?;
+    let library = Library::of(&sets)?;
+    let templates = programs::fetch_templates(&sets, &client(cdr), Some(&library)).await?;
+    Ok(programs::compile_sets(&sets, &templates)?.with_holds(holds))
 }
 
 /// Starts the same without the templates that `holds` holds, and with the failures
@@ -71,14 +105,7 @@ async fn start_listing(
         .mount(&cdr)
         .await;
     mount_echo(&cdr, CONTAINERS, Echo::Sent).await;
-    let shipped = ["hl7v2-allergy", "hl7v2-visit"]
-        .map(|name| Shipped::named(name).ok_or("the set is shipped"))
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()?;
-    let sets = programs::read_sets(&shipped, None)?;
-    let library = Library::of(&sets)?;
-    let templates = programs::fetch_templates(&sets, &client(&cdr), Some(&library)).await?;
-    let compiled = programs::compile_sets(&sets, &templates)?.with_holds(holds);
+    let compiled = compiled(&cdr, holds).await?;
     let (names, term) = terminology_stub().await;
     let store = Arc::new(MemoryStore::default());
     let identity = crate::support::served_identity(&cdr, settings()).await;
@@ -99,7 +126,7 @@ async fn start_listing(
 }
 
 /// Has the CDR of `running` answer `status` to each contribution that holds `what`.
-async fn refuse(running: &Running, status: u16, what: &'static str) {
+pub(super) async fn refuse(running: &Running, status: u16, what: &'static str) {
     Mock::given(matchers::method("POST"))
         .and(matchers::path(format!("/ehr/{EHR_ID}/contribution")))
         .and(move |request: &Request| String::from_utf8_lossy(&request.body).contains(what))
@@ -110,7 +137,7 @@ async fn refuse(running: &Running, status: u16, what: &'static str) {
 }
 
 /// Returns an admission with `allergies`.
-fn admission(control: &str, allergies: &[&str]) -> String {
+pub(super) fn admission(control: &str, allergies: &[&str]) -> String {
     let visit = format!(
         "PV1|1|I|WARD-1^ROOM-1^BED-1{}VISIT-1{}202612040845+0100",
         "|".repeat(16),
@@ -122,7 +149,7 @@ fn admission(control: &str, allergies: &[&str]) -> String {
 }
 
 /// Returns the last contribution of `running` as it was sent.
-async fn last(running: &Running) -> Result<Value, Box<dyn Error>> {
+pub(super) async fn last(running: &Running) -> Result<Value, Box<dyn Error>> {
     let path = format!("/ehr/{EHR_ID}/contribution");
     let sent = running.requests("POST", &path).await;
     Ok(serde_json::from_slice(

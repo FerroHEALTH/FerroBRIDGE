@@ -532,7 +532,7 @@ impl Face {
         let taken = Box::pin(self.taken(delivery, (&ready, visit), &client, &mut tally));
         let settled = taken.await;
         let ended = Ended::of(&settled);
-        ready.underway.release(&self.facade, ended).await;
+        self.finished(&ready, ended).await;
         (settled, tally)
     }
 
@@ -659,6 +659,11 @@ impl Face {
         let carried = &tally.about.carried;
         let allergies = known::allergies::brought(message, carried, &mut bundle, translator);
         let allergies = Box::pin(allergies).await?;
+        let (application, facility) = sender_of(routed);
+        let sent = known::Sent {
+            sender: format!("{application}^{facility}"),
+            control: control.as_str().to_owned(),
+        };
         let sending = origin::sending_system(message);
         let control_item =
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
@@ -670,8 +675,9 @@ impl Face {
         let ready = Ready {
             bundle,
             underway: Held::new(
-                key.contribution(self.facade.store()),
+                (key.contribution(self.facade.store()), sent),
                 self.facade.store_handle(),
+                self.failures.clone(),
             ),
             provenance: Provenance::Message {
                 item: SourceItem::message(control, message_type),

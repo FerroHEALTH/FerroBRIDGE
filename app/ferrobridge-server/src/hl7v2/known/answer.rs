@@ -8,7 +8,7 @@ use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 
 use super::allergy_words::Word;
-use super::{Note, Refusal, Why};
+use super::{Note, Refusal, Sent, Why};
 use crate::hl7v2::answer::left_aside;
 
 /// Why a document stored under a number that names one of another patient too
@@ -58,6 +58,19 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
     }
 }
 
+/// Returns how a person finds the message `earlier`, by its number and its sender.
+fn found_by(earlier: Option<&Sent>) -> String {
+    earlier.map_or_default(|one| format!(" (MSH-10 {} of {})", one.control, one.sender))
+}
+
+/// Returns what the failures queue says of the message `earlier`, for which others wait.
+pub(super) fn waited_for(earlier: Option<&Sent>) -> String {
+    format!(
+        "a message{} is in the record and was not acknowledged, and later messages about the same document, or the vaccinations or an allergy of the same patient, wait for it: have its sender send it again. If it never comes again, close this entry: the later ones are stored then as they are sent again, so look in the record whether something stands twice",
+        found_by(earlier)
+    )
+}
+
 /// Returns the answer to a message refused by `refusal`: `AR` for one that can
 /// be sent again as it is, `AE` for any other.
 pub(in crate::hl7v2) fn of_refusal(refusal: &Refusal) -> (Code, Vec<Error>) {
@@ -69,12 +82,18 @@ pub(in crate::hl7v2) fn of_refusal(refusal: &Refusal) -> (Code, Vec<Error>) {
         Why::Vaccination | Why::Allergy => (Code::Error, ErrorCode::Application),
         Why::DocumentTime => (Code::Error, ErrorCode::RequiredFieldMissing),
     };
-    let (_, text) = of_known(refusal.why);
+    let text = match refusal.why {
+        Why::Unfinished => format!(
+            "an earlier message{} about the same document or the vaccinations of the same patient is in the record and was not acknowledged: send that message again first, then this one",
+            found_by(refusal.earlier.as_ref())
+        ),
+        why => String::from(of_known(why).1),
+    };
     let error = Error {
         severity: Severity::Error,
         locations: vec![refusal.at.clone()],
         code: error,
-        text: String::from(text),
+        text,
     };
     (code, vec![error])
 }

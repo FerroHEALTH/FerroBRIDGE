@@ -610,6 +610,7 @@ time, and `IAM` a change of one (§2.10.4, §3.4.7):
 | One that was changed or removed in the CDR since | The record stays as it is. The sender is told, and the failures queue lists it until the record says the same |
 | A change or an IAM-6 `D` of one that stands in the other record of a merged patient, in a message that also brings something for the current one, such as the visit | That allergy stays as it is, and the rest is stored. The sender is told, and the failures queue lists it as `allergy-in-other-record`: correct it by hand. A message of allergies alone makes the change where the allergy stands |
 | One that stands in a composition a person still has to decide about after an [undone merge](undone-merge.md) | Nothing is stored, changed or deleted, and the rest is stored. The sender is told, and the failures queue lists it as `allergy-awaits-decision` |
+| A new one whose allergen, or number, an earlier message without an answer brought too | It is not stored, since the record may hold it already, and the rest is stored. The sender is told, and the failures queue lists it as `allergy-awaits-earlier-message` until a later message finds or stores it |
 | A change or an IAM-6 `D` that is refused, for example since somebody else wrote the allergy meanwhile | That allergy stays as it is, and the rest is stored. The sender is told, and the failures queue lists it as `allergy-not-changed` |
 
 These are not stored, and the sender is told which segment and why:
@@ -1353,6 +1354,15 @@ at the same moment are taken one after the other, also when two replicas take th
 second waits ten seconds at most. After that it is answered `AR` and listed as
 `sent-at-the-same-time`, and its sender sends it again.
 
+The patient is known by the number (PID-3) as it is written and, once there is one, by the
+record in the CDR. So two senders that write the number of one new patient in two ways do not
+store one vaccination twice.
+
+A new [allergy](#allergies) is stored once too when two replicas take it at the same moment. It
+is held by its sender and its allergen or number alone, so other allergies wait for nothing. A
+visit is never refused for it: when the earlier message is still not finished after ten seconds,
+the visit is stored, the allergy is not, and the sender is told and the queue lists it.
+
 **When the answer of the CDR is lost,** or a replica stops between the commit and its own
 rows, the message is not acknowledged. Its sender sends it again:
 
@@ -1363,10 +1373,19 @@ rows, the message is not acknowledged. Its sender sends it again:
   is `sent-at-the-same-time`, since the commit may still arrive. After that the bridge asks
   the CDR in the record the first message was written to, whatever patient the new one is
   about. When the first message is there, the answer is
-  `an-earlier-message-is-not-finished`: send the first one again, and then this one. When
+  `an-earlier-message-is-not-finished`, which names the first one by its sender and its
+  MSH-10: send the first one again, and then this one. When
   it is not there, the new message is stored. When the CDR does not answer, it is `AR` again.
   One call to the CDR may take two minutes at most
   ([`[cdr.endpoint] timeout`](configuration.md)), so the first commit is over by then.
+
+**When the first message never comes again,** the ones that wait for it are answered `AR` each
+time. The failures queue lists the first one once, as `an-earlier-message-is-not-finished`, with
+its sender and MSH-10. The entry closes by itself when that message comes again. Dismiss it to let
+the message go: the next ones are stored then when they are sent again, and the history says who
+dismissed it and why. The first message is in the CDR and the bridge does not know what it
+stored, so look in the record of the patient whether a document, a vaccination or an allergy
+stands twice, and delete the second one by hand.
 
 **After an upgrade** from a version before 0.0.44 the bridge does not know the documents
 and vaccinations a mapping of your own stored before. One that is sent again after the

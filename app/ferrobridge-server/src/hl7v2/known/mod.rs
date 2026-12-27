@@ -15,6 +15,7 @@
 
 pub(in crate::hl7v2) mod allergies;
 mod allergy_apart;
+mod allergy_held;
 mod allergy_rows;
 mod allergy_terms;
 pub(super) mod allergy_words;
@@ -31,6 +32,7 @@ use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Location, Message, Segment};
 use fhir_types::codec::Value;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use serde::{Deserialize, Serialize};
 
 use self::allergies::Place;
 use self::allergy_rows::Rows;
@@ -38,6 +40,7 @@ use self::allergy_words::Word;
 use self::doses::{Doubt, Known, Said, Sign, judge};
 use self::numbers::Numbers;
 use self::open::{Changed, Open};
+use self::underway::Of;
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::Correction;
@@ -92,6 +95,16 @@ pub enum Why {
     Unfinished,
 }
 
+/// A message, as its sender and the number it has there name it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sent {
+    /// The sending application and facility of its route (MSH-3, MSH-4).
+    pub sender: String,
+    /// Its number (MSH-10).
+    pub control: String,
+}
+
 /// A refusal of a message, at the field that shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
@@ -99,15 +112,21 @@ pub struct Refusal {
     pub why: Why,
     /// The field.
     pub at: Location,
+    /// The earlier message it waits for, when that one is known.
+    pub earlier: Option<Sent>,
     /// What the failures queue lists in place of the message.
     pub open: Vec<Open>,
 }
 
 impl Refusal {
     /// Returns the refusal for `why`, shown by the field `at`.
-    const fn new(why: Why, at: Location) -> Self {
-        let open = Vec::new();
-        Self { why, at, open }
+    pub(in crate::hl7v2) const fn new(why: Why, at: Location) -> Self {
+        Self {
+            why,
+            at,
+            earlier: None,
+            open: Vec::new(),
+        }
     }
 }
 
@@ -347,9 +366,14 @@ impl<'f> Settling<'f> {
             return Ok(());
         }
         self.claim_here(facade, names.clone(), run, at).await?;
+        let latest = underway::latest();
         for name in &names {
-            if let Some(why) = underway.take(facade, name).await? {
-                return Err(Unsettled::Refused(Box::new(Refusal::new(why, at.clone()))));
+            if let Some(stopped) = underway.take(facade, name, latest).await? {
+                return Err(Unsettled::Refused(Box::new(Refusal {
+                    earlier: stopped.earlier,
+                    open: stopped.open.into_iter().collect(),
+                    ..Refusal::new(stopped.why, at.clone())
+                })));
             }
         }
         Ok(())
@@ -416,6 +440,8 @@ impl<'f> Settling<'f> {
         let claimed = BTreeSet::from([format!("{PATIENT}/{patient}")]);
         self.claim((facade, underway), claimed, run, &first_one)
             .await?;
+        // Another sender can write the number otherwise, so the record is claimed too.
+        underway.follow(Of::Vaccinations);
         // The message it waited for may have made the record of the patient.
         let ehrs = ehrs_of(ingest, bundle, run).await?;
         let keys: Vec<Key> = ehrs
