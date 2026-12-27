@@ -1,1 +1,0 @@
-- `annex-x` and the patient summary keep the `verificationStatus` and the `clinicalStatus` of a `Condition`, and the `status` of a `MedicationStatement`, in both directions.

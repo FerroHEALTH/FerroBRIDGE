@@ -1,1 +1,0 @@
-- A FHIR `Coding` without a display that goes into a `DV_TEXT` gets its text from the terminology server, as a `CodeableConcept` does. Before, the resource was refused (#3086).

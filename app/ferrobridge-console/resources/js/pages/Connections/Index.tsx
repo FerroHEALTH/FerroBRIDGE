@@ -22,6 +22,7 @@ import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { ChevronRightIcon, NetworkIcon, RefreshCwIcon } from 'lucide-react';
 import { useState } from 'react';
 
+import { Names } from '@/lib/names';
 import { useConsoleMessages } from '@/lang';
 import { checkTones, connectionPage } from '@/lib/connections';
 import { named } from '@/lib/phone';
@@ -100,7 +101,7 @@ export default function ConnectionsIndex({ connections }: Readonly<{ connections
                                                     <span className="font-medium">{name}</span>
                                                     {row.address ? (
                                                         <span className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                                                            {row.address}
+                                                            <Names text={row.address} />
                                                         </span>
                                                     ) : null}
                                                 </AppLink>

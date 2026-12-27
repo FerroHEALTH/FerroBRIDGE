@@ -1,1 +1,0 @@
-- The console is built on `@ferrohealth/ui` 0.35.5: a dialog and its buttons stay on a small screen, also with the keyboard open, and a day without a time is that day in every time zone.

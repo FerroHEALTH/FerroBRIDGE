@@ -211,8 +211,8 @@ impl Face {
             let applied = settling
                 .apply_to(made().uncounted())
                 .with_references(&references);
-            settling
-                .compare(&applied, (&ready.bundle, unmapped, &ready.provenance))
+            let message = (&ready.bundle, unmapped, &ready.provenance);
+            Box::pin(settling.compare(&applied, message))
                 .await
                 .map_err(Settled::Refused)?;
         }
@@ -247,6 +247,10 @@ impl Face {
         let arrived = match &outcome {
             Ok(ingested) if !ingested.arrived().has_settled() => ingested.arrived().clone(),
             Err(_) if !(results.whole() || known.whole()) => Arrived::default(),
+            // The comparison of the results mapped the same Bundle, when nothing else stood.
+            Ok(_) | Err(_) if let Some(arrived) = results.arrived().filter(|_| !known.meets()) => {
+                arrived.clone()
+            }
             Ok(_) | Err(_) => {
                 let ingest = applied().uncounted().with_references(&references);
                 ingest.arrivals(&stated, unmapped, &ready.provenance).await

@@ -1,1 +1,0 @@
-- A run resolves a failure only when it committed the composition or found it committed. A full run closed every failure it did not refuse, also one whose composition the query no longer returned. Such a failure now stays open and says that the last run did not read it, until an operator dismisses it (#3037).

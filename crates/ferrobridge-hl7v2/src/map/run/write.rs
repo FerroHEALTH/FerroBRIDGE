@@ -4,7 +4,8 @@
 //! The recorded writes: each leaf resolved against its resource and each
 //! step given its instance key.
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::tree::element::{Move, Resolved, resolve};
@@ -86,11 +87,11 @@ impl Run<'_> {
         leaf: &Base,
         at: &Location,
         reference: &RowRef,
-    ) -> Option<Resolved> {
+    ) -> Option<Arc<Place>> {
         let resource_type = self.resources.get(leaf.resource)?.type_name.clone();
         let names: Vec<&str> = leaf.slots.iter().map(|slot| &*slot.name).collect();
         match resolve_path(&resource_type, &names) {
-            Ok(resolved) => Some(resolved),
+            Ok(place) => Some(place),
             Err(error) => {
                 self.outcomes.push(Outcome::UnknownElement {
                     at: at.clone(),
@@ -227,8 +228,25 @@ impl Run<'_> {
     }
 }
 
+/// Where the element names of a map lead in a resource type.
+#[derive(Debug)]
+pub(super) struct Place {
+    /// The path `$resource.<names>`.
+    pub(super) path: FhirPath,
+    /// What the path resolves to.
+    pub(super) resolved: Resolved,
+    /// Whether each name enters a repeating element ([`repeats`]).
+    pub(super) repeats: Vec<bool>,
+}
+
+/// Every place the maps have led to, by its resource type and names.
+///
+/// The names are the maps' own and this module's, never a value of a message,
+/// so the places are as many as the maps have rows.
+static PLACES: LazyLock<RwLock<BTreeMap<String, Arc<Place>>>> = LazyLock::new(RwLock::default);
+
 /// Returns the path `$resource.<names>`.
-pub(super) fn path_of(names: &[&str]) -> Result<FhirPath, ElementError> {
+fn path_of(names: &[&str]) -> Result<FhirPath, ElementError> {
     let text = if names.is_empty() {
         String::from("$resource")
     } else {
@@ -237,9 +255,37 @@ pub(super) fn path_of(names: &[&str]) -> Result<FhirPath, ElementError> {
     Ok(text.parse::<FhirPath>()?)
 }
 
-/// Resolves `$resource.<names>` against `resource_type`.
-pub(super) fn resolve_path(resource_type: &str, names: &[&str]) -> Result<Resolved, ElementError> {
-    Ok(resolve(&SCHEMAS, resource_type, &path_of(names)?)?)
+/// Resolves `$resource.<names>` against `resource_type`, once in the life of
+/// the process.
+pub(super) fn resolve_path(
+    resource_type: &str,
+    names: &[&str],
+) -> Result<Arc<Place>, ElementError> {
+    let mut key = String::from(resource_type);
+    for name in names {
+        key.push('.');
+        key.push_str(name);
+    }
+    let known = PLACES
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+        .cloned();
+    if let Some(place) = known {
+        return Ok(place);
+    }
+    let path = path_of(names)?;
+    let resolved = resolve(&SCHEMAS, resource_type, &path)?;
+    let place = Arc::new(Place {
+        repeats: repeats(&resolved, names.len()),
+        path,
+        resolved,
+    });
+    PLACES
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(key, Arc::clone(&place));
+    Ok(place)
 }
 
 /// Whether each step of `names` enters a repeating element.
@@ -247,7 +293,7 @@ pub(super) fn repeating(resource_type: &str, names: &[&str]) -> Result<Vec<bool>
     if names.is_empty() {
         return Ok(Vec::new());
     }
-    Ok(repeats(&resolve_path(resource_type, names)?, names.len()))
+    Ok(resolve_path(resource_type, names)?.repeats.clone())
 }
 
 /// Whether each of the `count` element names `resolved` was resolved from enters
@@ -255,7 +301,7 @@ pub(super) fn repeating(resource_type: &str, names: &[&str]) -> Result<Vec<bool>
 ///
 /// Each name adds one move, but the `value` of a primitive, which is the last
 /// name, stays on the primitive and adds none.
-pub(super) fn repeats(resolved: &Resolved, count: usize) -> Vec<bool> {
+fn repeats(resolved: &Resolved, count: usize) -> Vec<bool> {
     let mut moves = resolved.moves().iter();
     (0..count)
         .map(|_name| match moves.next() {
@@ -280,6 +326,8 @@ pub(super) fn under(prefix: &[Slot], flags: &[bool], slots: &[Slot]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::resolve_path;
     use crate::map::Outcome;
     use crate::map::run::Run;
@@ -300,12 +348,13 @@ mod tests {
         };
         let chosen = resolve_path("Observation", &["valueString"]).expect("valueString resolves");
         assert_eq!(
-            run.target_type(&chosen, &at, &reference).as_deref(),
+            run.target_type(&chosen.resolved, &at, &reference)
+                .as_deref(),
             Some("string")
         );
         assert_eq!(run.outcomes.len(), before, "{:?}", run.outcomes);
         let open = resolve_path("Observation", &["value"]).expect("value[x] resolves");
-        assert_eq!(run.target_type(&open, &at, &reference), None);
+        assert_eq!(run.target_type(&open.resolved, &at, &reference), None);
         assert_eq!(
             run.outcomes.get(before..).unwrap_or_default(),
             [Outcome::UntypedTarget {
@@ -314,5 +363,25 @@ mod tests {
                 element: String::from("Observation.value[x]"),
             }]
         );
+    }
+
+    #[test]
+    fn a_path_is_resolved_once_and_never_taken_for_another() {
+        let place = |resource: &str, names: &[&str]| resolve_path(resource, names).expect("a path");
+        let code = place("Observation", &["component", "code"]);
+        assert_eq!(vec![true, false], code.repeats);
+        assert!(Arc::ptr_eq(
+            &code,
+            &place("Observation", &["component", "code"])
+        ));
+        assert_eq!(
+            "Condition.code",
+            place("Condition", &["code"]).resolved.leaf()
+        );
+        assert_eq!(
+            "Observation.code",
+            place("Observation", &["code"]).resolved.leaf()
+        );
+        assert!(resolve_path("Condition", &["component", "code"]).is_err());
     }
 }

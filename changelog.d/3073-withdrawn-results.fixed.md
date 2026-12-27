@@ -1,1 +1,0 @@
-- An HL7 v2 result that withdraws an earlier one (OBX-11 `D` or `W`, such as a result sent for the wrong patient) is no longer stored as a result. The message is answered `AE`, nothing of it is stored, and the failures queue lists it as `result-withdrawn`, so a person corrects the record.

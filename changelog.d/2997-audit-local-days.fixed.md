@@ -1,1 +1,0 @@
-- A day of the audit trail's Date filter is a day in the time zone the page shows times in, for the list and the export, and no longer a UTC day.
