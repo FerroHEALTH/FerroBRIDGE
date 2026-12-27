@@ -339,7 +339,7 @@ pub fn admits_again(record: &VisitRecord, said: &Said) -> bool {
         && !is_first(record, said)
         && !is_admitted_since
         && !occurred.is_some_and(|told| is_after(&told.text))
-        && moved.happened <= said.happened()
+        && (moved.at <= said.at || moved.happened <= said.happened())
 }
 
 /// Whether `said` is the first admission of the patient of `record`, who only arrived
