@@ -150,6 +150,7 @@ Tell the people who run your sending systems before you upgrade.
 - A report that is taken back as a whole leaves no word for somebody who opens the record. The sender and the failures queue have it (#3464).
 - With two or more instances, one new allergy in two messages at the same moment can be stored twice, and nobody is told. A later deletion then reaches one of the two (#3536). Two messages about one patient can leave a wrong death in the patient index (#3427). Send all messages of one sender to one instance to rule out both.
 - A final value that is dated before "no result" (`X`) and arrives after it takes its place, and nobody is told (#3524).
+- When two devices send one test in one message, with the same time and specimen, a correction or a cancellation of one takes the value of the other out as well, and nobody is told (#3545). Look at the record after such a correction.
 - A time in OBR-22 that does not exist is left out, and nobody is told (#3483).
 - A visit without a clinician is refused by a CDR that asks for one, such as FerroEHR. The answer names EVN-5 and PV1-7 (#3258). An A06, which makes an admission of an emergency visit, is refused (#3247).
 
