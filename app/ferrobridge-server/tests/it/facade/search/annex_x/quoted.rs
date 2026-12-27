@@ -27,7 +27,9 @@ use super::mount_read;
 use super::mount_rows;
 use super::shared::Holds;
 use super::shared::sent_over;
+use super::shared::sent_preferring;
 use super::shared::stored;
+use super::unshown::end_in_words;
 use super::unshown::hold;
 use super::unshown::word;
 use crate::facade::CONTAINER;
@@ -279,12 +281,6 @@ async fn a_problem_that_is_sent_back_as_it_was_read_keeps_its_certainty_and_its_
 #[tokio::test]
 async fn the_stage_of_a_problem_in_words_stays_until_another_clinical_status_is_stated()
 -> Result<(), Box<dyn Error>> {
-    let clinical = |code: &str| {
-        json!({ "coding": [{
-            "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
-            "code": code
-        }] })
-    };
     for (sent, phase, active) in [
         (None, vec!["Settling"], false),
         (Some("inactive"), vec![], true),
@@ -507,5 +503,122 @@ async fn an_onset_held_as_a_duration_stays_one_until_another_onset_is_stated()
             );
         }
     }
+    Ok(())
+}
+
+/// Returns `clinicalStatus` with `code`.
+fn clinical(code: &str) -> Value {
+    json!({ "coding": [{
+        "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+        "code": code
+    }] })
+}
+
+/// A problem stands as Resolved, with a first episode and an occurrence in words and the
+/// day it ended. Another status takes the first two out, and the answer names both. The day
+/// and the occurrence are no part of a status, so they stay and are not named (#3520).
+#[tokio::test]
+async fn the_answer_names_each_quoted_part_that_a_new_status_replaces() -> Result<(), Box<dyn Error>>
+{
+    let occurrence = json!({
+        "_type": "ELEMENT",
+        "name": { "_type": "DV_TEXT", "value": "A synthetic name" },
+        "archetype_node_id": "at0071",
+        "value": text("Twice before")
+    });
+    let quotes = [
+        "resolution phase in the record: Resolved",
+        "episodicity in the record: First episode",
+        "occurrence in the record: Twice before",
+        "date of resolution in the record: 2004-05-10",
+    ];
+    for (sent, replaced) in [
+        (Some("inactive"), vec!["resolution phase", "episodicity"]),
+        (None, Vec::new()),
+    ] {
+        let harness = annex_x().await?;
+        let group = group_named("EHDSCondition")?;
+        let mut stood = stored(&harness, &group, Holds::Alone)?;
+        end_in_words(&mut stood, std::slice::from_ref(&occurrence))?;
+        let over = (Caller::Open, harness, stood, group);
+        let answered = sent_preferring("return=OperationOutcome", over, |resource| {
+            if let Some(code) = sent {
+                resource["clinicalStatus"] = clinical(code);
+            }
+            resource["note"] = json!([{ "text": quotes.join("\n") }]);
+        })
+        .await?;
+        let content = &answered.committed().await?["content"];
+        let told: Vec<&Value> = answered.body()["issue"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|issue| issue.to_string().contains("this new value takes its place"))
+            .collect();
+        assert_eq!(replaced.len(), told.len(), "{sent:?}: {}", answered.body());
+        for (about, issue) in replaced.iter().zip(&told) {
+            assert!(
+                told.iter().any(|issue| issue.to_string().contains(about)),
+                "{about}: {told:?}"
+            );
+            assert_eq!("warning", issue["severity"], "{issue}");
+            assert_eq!(
+                "Condition.clinicalStatus", issue["expression"][0],
+                "{issue}"
+            );
+            let said = issue.to_string();
+            assert!(!said.contains("First episode"), "no value is told: {said}");
+        }
+        let episodes = if sent.is_some() {
+            Vec::new()
+        } else {
+            vec!["First episode"]
+        };
+        assert_eq!(episodes, words_of(content, "at0001"), "{sent:?}: {content}");
+        assert_eq!(
+            vec!["Twice before"],
+            words_of(content, "at0071"),
+            "{content}"
+        );
+        assert_eq!(vec!["2004-05-10"], words_of(content, "at0030"), "{content}");
+    }
+    Ok(())
+}
+
+/// The status a problem was read with says nothing new, so the words beside it stay.
+#[tokio::test]
+async fn a_status_sent_back_as_it_was_read_keeps_the_words_beside_it() -> Result<(), Box<dyn Error>>
+{
+    let harness = annex_x().await?;
+    let mut group = group_named("EHDSCondition")?;
+    group.resource["clinicalStatus"] = clinical("active");
+    let mut stood = stored(&harness, &group, Holds::Alone)?;
+    let qualifier = stood
+        .pointer_mut("/content/0/items/0/data/items")
+        .and_then(Value::as_array_mut)
+        .and_then(|items| items.iter_mut().find(|item| item["_type"] == "CLUSTER"))
+        .and_then(|qualifier| qualifier["items"].as_array_mut())
+        .ok_or("the status stands in the qualifier")?;
+    qualifier.push(json!({
+        "_type": "ELEMENT",
+        "name": { "_type": "DV_TEXT", "value": "A synthetic name" },
+        "archetype_node_id": "at0001",
+        "value": text("First episode")
+    }));
+    let group = group_named("EHDSCondition")?;
+    let over = (Caller::Open, harness, stood, group);
+    let answered = sent_preferring("return=OperationOutcome", over, |resource| {
+        resource["clinicalStatus"] = clinical("active");
+        resource["note"] = json!([{ "text": "episodicity in the record: First episode" }]);
+    })
+    .await?;
+    let content = &answered.committed().await?["content"];
+    assert_eq!(
+        vec!["First episode"],
+        words_of(content, "at0001"),
+        "{content}"
+    );
+    let said = answered.body().to_string();
+    assert!(!said.contains("takes its place"), "{said}");
     Ok(())
 }

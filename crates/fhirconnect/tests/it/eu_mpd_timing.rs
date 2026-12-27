@@ -681,6 +681,29 @@ fn a_maximum_that_is_not_of_every_dosage_stays_with_its_own() -> Result<(), Box<
     Ok(())
 }
 
+/// A maximum with no period is a limit nobody can keep, so it refuses the order. The
+/// refusal names the dosage that holds it, whichever one that is.
+#[test]
+fn a_faulty_maximum_is_refused_by_the_place_of_its_own_dosage() -> Result<(), Box<dyn Error>> {
+    let way = Way::new()?;
+    let whole = json!({ "sequence": 1, "text": "First week" });
+    let faulty = json!({
+        "sequence": 2, "text": "After that",
+        "maxDosePerPeriod": { "numerator": quantity(4, "g") }
+    });
+    for (dosages, place) in [
+        (json!([dosed(whole.clone())?, dosed(faulty.clone())?]), 1),
+        (json!([dosed(faulty)?, dosed(whole)?]), 0),
+    ] {
+        let refused = way.stored(prescription(dosages)?);
+        let said = format!("{refused:?}");
+        assert!(refused.is_err(), "{said}");
+        let named = format!("dosageInstruction[{place}]");
+        assert!(said.contains(&named), "{named}: {said}");
+    }
+    Ok(())
+}
+
 /// A record another application wrote may name several routes.
 #[test]
 fn several_routes_of_an_order_are_named_and_none_is_picked() -> Result<(), Box<dyn Error>> {
