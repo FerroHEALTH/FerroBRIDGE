@@ -12,7 +12,7 @@
 //! entry afterwards. The certainty and the status of a problem are one element of a
 //! `Condition`, and so are the parts that say how it stands ([`STANDS_FOR`]), so a
 //! `verificationStatus` or a `clinicalStatus` that the standing version does not
-//! give replaces all of its own, and the answer names each that was sent back. A line
+//! give replaces all of its own, and the answer names each, sent back or not. A line
 //! that is no quote of the standing version is what a person wrote, and stays. The onset
 //! of an allergy that is held as a duration is quoted by its own element ([`ONSET`]), and
 //! comes back the same way. No specification governs it: our own design.
@@ -168,9 +168,12 @@ pub(in crate::facade::ingest) fn without(
 
 impl Ingest<'_> {
     /// Returns the composition of `sent` with each value of the entry `target` of
-    /// `standing` whose quote was taken out of the resource, where the resource states
-    /// no other one, with what is said of each that another one took the place of; `None`
-    /// when no quote was.
+    /// `standing` that the standing resource quotes, where the resource states no other
+    /// one, with what is said of each that another one took the place of; `None` when
+    /// there is none to put back or to name.
+    ///
+    /// A quote counts when it was sent back. One that a program shows to nobody and does
+    /// not send counts too, where the resource states the element that stands for it.
     ///
     /// # Errors
     ///
@@ -183,18 +186,37 @@ impl Ingest<'_> {
         (standing, target): (&CanonicalComposition, &Entry),
         sent: Sent<'_>,
     ) -> Result<Option<(CanonicalComposition, Vec<Warning>)>, Refused> {
-        let taken = |quote: &Quote| sent.quoted.contains(&quote.line);
-        let Some(stood) = target.item(standing).filter(|_| !sent.quoted.is_empty()) else {
+        let Some(stood) = target.item(standing) else {
             return Ok(None);
         };
         let quotes = quotes(program.program(), stood);
-        let mut said = BTreeMap::new();
+        let states = |quote: &Quote| {
+            let element = quote.stated_by();
+            element.is_some_and(|element| sent.document.get(element).is_some())
+        };
+        let read = if quotes.iter().any(states) {
+            self.readable(program, &target.isolate(standing)).await?
+        } else {
+            None
+        };
+        let notes = read.as_ref().and_then(|read| read.get("note")?.as_array());
+        let shown: BTreeSet<&str> = notes
+            .into_iter()
+            .flatten()
+            .filter_map(text_of)
+            .flat_map(str::lines)
+            .collect();
+        let taken = |quote: &Quote| sent.quoted.contains(&quote.line);
+        let counts =
+            |quote: &Quote| taken(quote) || states(quote) && shown.contains(quote.line.as_str());
+        if !quotes.iter().any(counts) {
+            return Ok(None);
+        }
+        let mut stated = BTreeMap::new();
         for (element, _) in STANDS_FOR {
-            let is_quoted = |quote: &Quote| quote.stated_by() == Some(element) && taken(quote);
+            let is_quoted = |quote: &Quote| quote.stated_by() == Some(element) && counts(quote);
             if quotes.iter().any(is_quoted) {
-                let alone = target.isolate(standing);
-                let stated = self.said(program, &alone, (sent.document, element)).await?;
-                said.insert(element, stated);
+                stated.insert(element, said(read.as_ref(), (sent.document, element)));
             }
         }
         let entry = engine::entry::entry_of(program.program(), program.index(), sent.built)?;
@@ -207,42 +229,35 @@ impl Ingest<'_> {
         let mut replaced = Vec::new();
         for quote in &quotes {
             let element = quote.stated_by();
-            let stated = element.and_then(|element| said.get(element));
-            let stays = match stated {
+            let stays = match element.and_then(|element| stated.get(element)) {
                 Some(Said::AsRead) => true,
                 Some(Said::Another) => false,
                 Some(Said::Unstated) | None => taken(quote),
             };
             if stays {
                 restore(&mut item, stood, quote)?;
-            } else if let Some(element) = element.filter(|_| taken(quote)) {
+            } else if let Some(element) = element.filter(|_| counts(quote)) {
                 replaced.push(quote.replaced_by(program.program().resource().as_str(), element));
             }
         }
         let built = entry.replaced(sent.built, item);
         Ok(built.map(|built| (built, replaced)))
     }
+}
 
-    /// Returns what the `document` of an update says in `element`, against what its
-    /// entry in `standing`, which holds no other one, reads as.
-    async fn said(
-        &self,
-        program: &Loaded,
-        standing: &CanonicalComposition,
-        (document, element): (&Value, &str),
-    ) -> Result<Said, Refused> {
-        let Some(stated) = document.get(element) else {
-            return Ok(Said::Unstated);
-        };
-        let read = self.readable(program, standing).await?;
-        let given = read.as_ref().and_then(|read| read.get(element));
-        let (stated, given) = (codings(stated), given.map_or_default(codings));
-        let is_as_read = !given.is_empty() && given.iter().all(|one| stated.contains(one));
-        Ok(if is_as_read {
-            Said::AsRead
-        } else {
-            Said::Another
-        })
+/// Returns what the `document` of an update says in `element`, against `read`, what its
+/// standing entry alone reads as.
+fn said(read: Option<&Value>, (document, element): (&Value, &str)) -> Said {
+    let Some(stated) = document.get(element) else {
+        return Said::Unstated;
+    };
+    let given = read.and_then(|read| read.get(element));
+    let (stated, given) = (codings(stated), given.map_or_default(codings));
+    let is_as_read = !given.is_empty() && given.iter().all(|one| stated.contains(one));
+    if is_as_read {
+        Said::AsRead
+    } else {
+        Said::Another
     }
 }
 

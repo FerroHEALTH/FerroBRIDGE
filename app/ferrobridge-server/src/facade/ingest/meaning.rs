@@ -205,20 +205,20 @@ pub(crate) fn losses<Built>(
 }
 
 /// Returns what is said of an allergen that `document`, an `AllergyIntolerance`, states in
-/// words with no code.
+/// words, a text or the display of a coding, with no code.
 ///
 /// It is stored, since a true allergy that was left out would harm. No specification
 /// governs the warning: our own design.
 fn in_words(document: &Value) -> Option<Warning> {
     let kind = document.get("resourceType").and_then(Value::as_str)?;
     let allergen = document.get("code").filter(|_| kind == ALLERGY)?;
-    let words = allergen.get("text").and_then(Value::as_str)?;
     let codings = allergen.get("coding").and_then(Value::as_array);
-    let is_coded = codings
-        .into_iter()
-        .flatten()
-        .any(|coding| coding.get("code").is_some());
-    (!is_coded && !words.trim().is_empty()).then(|| {
+    let codings = codings.unwrap_or_default();
+    let is_coded = codings.iter().any(|coding| coding.get("code").is_some());
+    let mut words = std::iter::once(allergen.get("text"))
+        .chain(codings.iter().map(|coding| coding.get("display")))
+        .filter_map(|words| words.and_then(Value::as_str));
+    (!is_coded && words.any(|words| !words.trim().is_empty())).then(|| {
         let at = Location::default().with_fhir(format!("{ALLERGY}.code"));
         Warning::new(Loss::InWords, at)
     })
@@ -331,4 +331,43 @@ fn issue(missing: &Missing, part: bool) -> Issue {
             "the record would not give back {what}: it has no place for it, or a later entry of the record says otherwise. It would then say something else than the resource does, so nothing is stored{advice}"
         ))
         .at(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use fhir_types::codec::Object;
+    use fhir_types::codec::Value;
+
+    use super::in_words;
+
+    /// An object of `members`.
+    fn object(members: &[(&str, Value)]) -> Value {
+        let members = members.iter().cloned();
+        let members = members.map(|(name, value)| (String::from(name), value));
+        Value::Object(members.collect::<Object>())
+    }
+
+    #[test]
+    fn words_are_a_text_or_the_display_of_a_coding_that_has_no_code() {
+        let words = || Value::String(String::from("Penicillin"));
+        let coding = |members: &[(&str, Value)]| ("coding", Value::Array(vec![object(members)]));
+        for (code, told) in [
+            (vec![("text", words())], true),
+            (vec![coding(&[("display", words())])], true),
+            (
+                vec![coding(&[("display", words()), ("code", words())])],
+                false,
+            ),
+            (vec![coding(&[("system", words())])], false),
+        ] {
+            let document = object(&[
+                (
+                    "resourceType",
+                    Value::String(String::from("AllergyIntolerance")),
+                ),
+                ("code", object(&code)),
+            ]);
+            assert_eq!(told, in_words(&document).is_some(), "{code:?}");
+        }
+    }
 }

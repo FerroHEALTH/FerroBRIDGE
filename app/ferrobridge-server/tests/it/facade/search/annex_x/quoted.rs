@@ -532,9 +532,12 @@ async fn the_answer_names_each_quoted_part_that_a_new_status_replaces() -> Resul
         "occurrence in the record: Twice before",
         "date of resolution in the record: 2004-05-10",
     ];
-    for (sent, replaced) in [
-        (Some("inactive"), vec!["resolution phase", "episodicity"]),
-        (None, Vec::new()),
+    let both = || vec!["resolution phase", "episodicity"];
+    for (sent, notes, replaced) in [
+        (Some("inactive"), true, both()),
+        // A program that shows no notes sends none back.
+        (Some("inactive"), false, both()),
+        (None, true, Vec::new()),
     ] {
         let harness = annex_x().await?;
         let group = group_named("EHDSCondition")?;
@@ -545,7 +548,9 @@ async fn the_answer_names_each_quoted_part_that_a_new_status_replaces() -> Resul
             if let Some(code) = sent {
                 resource["clinicalStatus"] = clinical(code);
             }
-            resource["note"] = json!([{ "text": quotes.join("\n") }]);
+            if notes {
+                resource["note"] = json!([{ "text": quotes.join("\n") }]);
+            }
         })
         .await?;
         let content = &answered.committed().await?["content"];
@@ -555,7 +560,12 @@ async fn the_answer_names_each_quoted_part_that_a_new_status_replaces() -> Resul
             .flatten()
             .filter(|issue| issue.to_string().contains("this new value takes its place"))
             .collect();
-        assert_eq!(replaced.len(), told.len(), "{sent:?}: {}", answered.body());
+        assert_eq!(
+            replaced.len(),
+            told.len(),
+            "{sent:?}, {notes}: {}",
+            answered.body()
+        );
         for (about, issue) in replaced.iter().zip(&told) {
             assert!(
                 told.iter().any(|issue| issue.to_string().contains(about)),
@@ -575,6 +585,9 @@ async fn the_answer_names_each_quoted_part_that_a_new_status_replaces() -> Resul
             vec!["First episode"]
         };
         assert_eq!(episodes, words_of(content, "at0001"), "{sent:?}: {content}");
+        if !notes {
+            continue;
+        }
         assert_eq!(
             vec!["Twice before"],
             words_of(content, "at0071"),

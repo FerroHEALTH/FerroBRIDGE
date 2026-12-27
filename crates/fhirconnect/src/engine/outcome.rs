@@ -615,7 +615,7 @@ impl fmt::Display for Loss {
                 parts.join(", ")
             ),
             Self::InWords => f.write_str(
-                "the allergen is stored in words alone: a program that counts allergies cannot tell an allergy from the statement that there is none, so send its code",
+                "the allergen is stored in words alone: a program that counts allergies cannot tell an allergy from the statement that there is none, and a check of a prescription against allergies does not recognise it, so send its code",
             ),
             Self::Replaced { ref about } => write!(
                 f,
