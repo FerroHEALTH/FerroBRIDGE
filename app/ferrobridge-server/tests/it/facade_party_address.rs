@@ -197,24 +197,25 @@ async fn an_update_that_ends_the_current_address_or_number_is_refused() -> Resul
     Ok(())
 }
 
-/// The city of an address that ended is corrected, and its end stays.
+/// The city of an address that ended is corrected. The new version would hold an
+/// address of which nobody knows whether it ended, so nothing is written.
 #[tokio::test]
-async fn an_ended_address_is_corrected_and_stays_ended() -> Result<(), Box<dyn Error>> {
+async fn an_ended_address_that_is_corrected_is_refused() -> Result<(), Box<dyn Error>> {
     let person = moved().ok_or("the person has contacts")?;
     let (status, answer, sent) = updated(&person, |resource| {
         resource["address"][1]["city"] = json!("Oudestede");
         Some(())
     })
     .await?;
-    assert_eq!(StatusCode::OK, status, "{answer}");
-    let sent = sent.ok_or("the CDR was sent a version")?;
-    let corrected = sent["contacts"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|contact| contact.to_string().contains("Oudestede"))
-        .ok_or("the address is in the record")?;
-    assert_eq!(until("2019-07-01", false), corrected["time_validity"]);
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{answer}");
+    let said = answer.to_string();
+    for words in [
+        "cannot be changed over FHIR",
+        "leave it out, or correct it in the CDR",
+    ] {
+        assert!(said.contains(words), "{words}: {answer}");
+    }
+    assert_eq!(None, sent, "nothing is written");
     Ok(())
 }
 

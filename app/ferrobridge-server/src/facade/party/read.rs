@@ -150,9 +150,11 @@ async fn history(
 /// response (<https://hl7.org/fhir/R4/bundle.html#history>).
 ///
 /// A version that deletes the resource is a `DELETE` with none
-/// (<https://hl7.org/fhir/R4/http.html#history>). One that is not given has the `OperationOutcome` that says why in its
-/// response: an entry has "a resource unless there's a request or response" (R4
-/// `bdl-5`).
+/// (<https://hl7.org/fhir/R4/http.html#history>). One that is not given has the
+/// `OperationOutcome` that says why in its response. That deviates from the same
+/// section: "If the entry.request.method is a PUT or a POST, the entry SHALL contain a
+/// resource." No specification says what a server does with a version it cannot give:
+/// our own design, since leaving it out would hide that it exists.
 fn entry(
     facade: &Facade,
     resource_type: &str,

@@ -32,6 +32,7 @@ use serde_json::Value;
 
 use self::alike::at_node;
 use self::alike::class;
+use self::alike::ends;
 use self::alike::holds;
 use self::alike::is_structure;
 use self::alike::node_id;
@@ -58,6 +59,15 @@ pub enum Unclear {
     )]
     Several {
         /// The path of the nodes, by attribute and node id.
+        path: String,
+    },
+    /// An address or a number that was sent may be one that stands with an end to
+    /// its period, corrected: a new one has not the end of the old one.
+    #[error(
+        "what was sent for {path} may be an address or a number that stands there with an end to its period, and such a one cannot be changed over FHIR; leave it out, or correct it in the CDR; a new one goes in the next update"
+    )]
+    Ended {
+        /// The path of the addresses, by attribute and node id.
         path: String,
     },
     /// The place a value was written to holds one its writer was not shown.
@@ -315,10 +325,23 @@ fn contacts(
     };
     let (stands, sent) = (spread(standing), spread(built));
     let sent_nodes = apart(&sent);
+    let (stands_nodes, base_nodes) = (apart(&stands), apart(&spread(base)));
     let (stay, new) = lined_up(
-        (&apart(&stands), &apart(&spread(base)), &sent_nodes),
+        (&stands_nodes, &base_nodes, &sent_nodes),
         &format!("{path}/addresses"),
-    )?;
+    )
+    .map_err(|unclear| {
+        let shown = placed(&stands_nodes, &base_nodes).unwrap_or_default();
+        let ended = stands.iter().zip(shown).any(|((contact, _), shown)| {
+            let shown = shown.and_then(|at| base_nodes.get(at));
+            standing.get(*contact).is_some_and(ends)
+                && shown.is_some_and(|shown| !sent_nodes.iter().any(|sent| same(shown, sent)))
+        });
+        match unclear {
+            Unclear::Several { path } if ended => Unclear::Ended { path },
+            unclear => unclear,
+        }
+    })?;
     let mut merged: Vec<(Value, Vec<Value>)> = standing
         .iter()
         .map(|contact| (contact.clone(), Vec::new()))
@@ -332,8 +355,11 @@ fn contacts(
                 .is_some_and(|shown| !holds(shown, &shell(contact), false))
         });
         if changed && hides {
-            return Err(Unclear::Several {
-                path: at_node(&format!("{path}/addresses"), stood),
+            let path = at_node(&format!("{path}/addresses"), stood);
+            return Err(if standing.get(*contact).is_some_and(ends) {
+                Unclear::Ended { path }
+            } else {
+                Unclear::Several { path }
             });
         }
         if let Some((_, addresses)) = merged.get_mut(*contact) {
@@ -570,6 +596,18 @@ mod tests {
                 Err(Unclear::Several { path }) if path == "/contacts/addresses[id12]"
             ),
             "a new address has not the period of the old one"
+        );
+        let mut ended = standing.clone();
+        ended["contacts"][1]["time_validity"]["upper"] =
+            json!({"_type": "DV_DATE", "value": "2019"});
+        assert!(matches!(
+            merged(&ended, &base, &built),
+            Err(Unclear::Ended { path }) if path == "/contacts/addresses[id12]"
+        ));
+        let built_first = person(&[], &[address("C 3", None), address("B 2", None)]);
+        assert!(
+            merged(&ended, &base, &built_first).is_ok(),
+            "the one that ended was sent as it was shown"
         );
         let built = person(&[], &[address("B 2", None)]);
         let mut expected = standing.clone();

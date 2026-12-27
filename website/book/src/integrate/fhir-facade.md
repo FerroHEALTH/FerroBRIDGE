@@ -1026,6 +1026,9 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   FHIR form, a party of a template no mapping reads, and one the CDR names and no longer holds.
   A version that deletes the person is a `DELETE`. When the CDR or the terminology server does
   not answer, the search or the history fails as a whole.
+  A version in a history that is not given has no `resource`. That deviates from FHIR R4, which
+  asks for one beside a `PUT` or a `POST` (`http.html#history`); the version is named, so nobody
+  takes the history for whole.
 - **What a `Patient` refuses.** `active` `false` and every `link` have no place in the
   record, so a write with one is a `422` that names it and says what to do:
   - `replaced-by`: the patient was merged into another one. Do not send them again without the
@@ -1045,6 +1048,9 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   update then takes it out of the record. You may send back a `period` the server gave you,
   unchanged. A `period` that ends later, or that only has a start, is not stored, and the answer
   names it with `Prefer: return=OperationOutcome`. A day with no time ends in UTC.
+  **The price:** a sender whose system always sends old addresses gets nothing of that patient
+  stored, a death or a new address included, until it leaves the old ones out. One that has an
+  end in the record cannot be changed over FHIR: leave it out, or correct it in the CDR.
 - **What a `Patient` does not show.** FerroEHR's `openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0`
   holds more than the mapping gives, and no answer says so. An update keeps it. It is: the
   reference to the health record; who told of a death; what kind of postal address one is

@@ -233,3 +233,11 @@ pub(super) fn is_structure(value: &Value) -> bool {
 pub(super) fn at_node(path: &str, node: &Value) -> String {
     format!("{path}[{}]", node_id(node).unwrap_or_default())
 }
+
+/// Whether the time a contact is valid has an end.
+pub(super) fn ends(contact: &Value) -> bool {
+    contact
+        .get("time_validity")
+        .and_then(|validity| validity.get("upper"))
+        .is_some_and(|end| !end.is_null())
+}
