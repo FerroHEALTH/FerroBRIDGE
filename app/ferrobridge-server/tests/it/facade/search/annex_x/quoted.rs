@@ -28,6 +28,7 @@ use super::mount_rows;
 use super::shared::Holds;
 use super::shared::sent_over;
 use super::shared::stored;
+use super::unshown::hold;
 use super::unshown::word;
 use crate::facade::CONTAINER;
 use crate::facade::EHR_ID;
@@ -428,6 +429,78 @@ async fn a_create_keeps_every_line_of_its_notes() -> Result<(), Box<dyn Error>> 
         .ok_or("the contribution was sent")?;
     for kept in [line, TYPED] {
         assert!(sent.to_string().contains(kept), "{kept}: {sent}");
+    }
+    Ok(())
+}
+
+/// The onset the record holds as `P5Y`, as a reader is given it (#3519).
+const FIVE_YEARS: &str = "5 years in the record, which does not say whether this is the age at \
+                          the onset or the time since the onset";
+
+/// Returns the first element `code` below `value`.
+fn held<'v>(value: &'v Value, code: &str) -> Option<&'v Value> {
+    if value["archetype_node_id"] == code {
+        return Some(value);
+    }
+    match value {
+        Value::Object(members) => members.values().find_map(|member| held(member, code)),
+        Value::Array(items) => items.iter().find_map(|item| held(item, code)),
+        _ => None,
+    }
+}
+
+/// Gives `resource` the onset `value` in `element`, and no other one.
+fn with_onset(resource: &mut Value, element: &str, value: &str) {
+    if let Some(members) = resource.as_object_mut() {
+        members.retain(|name, _| !name.starts_with("onset"));
+        members.insert(element.to_owned(), json!(value));
+    }
+}
+
+#[tokio::test]
+async fn an_onset_held_as_a_duration_stays_one_until_another_onset_is_stated()
+-> Result<(), Box<dyn Error>> {
+    for (element, sent, class, begins) in [
+        ("onsetString", FIVE_YEARS, "DV_DURATION", "P5Y"),
+        ("onsetString", "As a child", "DV_TEXT", "As a child"),
+        (
+            "onsetDateTime",
+            "2019-03-01T08:00:00Z",
+            "DV_DATE_TIME",
+            "2019-03-01",
+        ),
+    ] {
+        for is_transaction in [false, true] {
+            let harness = annex_x().await?;
+            let group = group_named("EHDSAllergyIntolerance")?;
+            let mut stood = stored(&harness, &group, Holds::Alone)?;
+            hold(
+                &mut stood,
+                "at0133",
+                &json!({ "_type": "DV_DURATION", "value": "P5Y" }),
+            )?;
+            let change = |resource: &mut Value| {
+                with_onset(resource, element, sent);
+                resource["note"] = json!([{ "text": "A synthetic remark" }]);
+            };
+            let committed = if is_transaction {
+                in_a_transaction(harness, &stood, group, change).await?
+            } else {
+                let answered = sent_over(Caller::Open, harness, stood, group, change).await?;
+                answered.committed().await?
+            };
+            let content = &committed["content"];
+            let onset = &held(content, "at0133").ok_or("the onset")?["value"];
+            assert_eq!(class, onset["_type"], "{sent}, {is_transaction}: {onset}");
+            assert!(
+                (onset["value"].as_str()).is_some_and(|held| held.starts_with(begins)),
+                "{sent}, {is_transaction}: {onset}"
+            );
+            assert!(
+                content.to_string().contains("A synthetic remark"),
+                "the update is made: {content}"
+            );
+        }
     }
     Ok(())
 }

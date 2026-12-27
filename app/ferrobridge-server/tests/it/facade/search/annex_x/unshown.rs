@@ -36,7 +36,11 @@ pub(super) fn word(composition: &mut Value, code: &str, words: &str) -> Result<(
 }
 
 /// Gives the entry of `composition` the element `code` with `value`.
-fn hold(composition: &mut Value, code: &str, value: &Value) -> Result<(), Box<dyn Error>> {
+pub(super) fn hold(
+    composition: &mut Value,
+    code: &str,
+    value: &Value,
+) -> Result<(), Box<dyn Error>> {
     let items = composition
         .pointer_mut("/content/0/items/0/data/items")
         .and_then(Value::as_array_mut)
