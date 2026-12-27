@@ -156,25 +156,35 @@ pub(crate) fn pseudonym_answer(domain: &str, pseudonym: &str) -> wiremock::Respo
 /// Returns the identity source's answer after a merge: the person has the
 /// pseudonym `current` in `domain`, and had `before` (`PIXm` 3.1.0
 /// §2:3.83.4.2.2.1).
-#[expect(
-    clippy::disallowed_types,
-    reason = "the tests' fixtures and wire assertions are JSON"
-)]
 pub(crate) fn merged_answer(
     domain: &str,
     (current, before): (&str, &str),
 ) -> wiremock::ResponseTemplate {
-    let identifier = |value: &str| serde_json::json!({"system": domain, "value": value});
-    let mut old = identifier(before);
-    old["use"] = serde_json::json!("old");
+    targets(domain, &[(before, true), (current, false)])
+}
+
+/// Returns the identity source's answer that names each pseudonym of `found` in
+/// `domain`, with whether it is an old one.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the tests' fixtures and wire assertions are JSON"
+)]
+fn targets(domain: &str, found: &[(&str, bool)]) -> wiremock::ResponseTemplate {
+    let parameters: Vec<serde_json::Value> = found
+        .iter()
+        .map(|(value, is_old)| {
+            let mut identifier = serde_json::json!({"system": domain, "value": value});
+            if *is_old {
+                identifier["use"] = serde_json::json!("old");
+            }
+            serde_json::json!({"name": "targetIdentifier", "valueIdentifier": identifier})
+        })
+        .collect();
     wiremock::ResponseTemplate::new(200)
         .insert_header("Content-Type", "application/fhir+json")
         .set_body_json(serde_json::json!({
             "resourceType": "Parameters",
-            "parameter": [
-                {"name": "targetIdentifier", "valueIdentifier": old},
-                {"name": "targetIdentifier", "valueIdentifier": identifier(current)}
-            ]
+            "parameter": parameters
         }))
 }
 
@@ -348,23 +358,36 @@ pub(crate) async fn merged(server: &MockServer, (now, old): (&str, &str)) -> Mer
     let stands = Arc::new(AtomicBool::new(true));
     let merge = Merge(Arc::clone(&stands));
     let pseudonym = |number: &str| pseudonym_of(SOURCE_DOMAIN, number);
-    // The index is asked by a number, and by the pseudonym of either person.
-    let numbers = [now, old].map(|number| format!("|{number}"));
-    let pseudonyms = [now, old].map(|number| format!("|{}", pseudonym(number)));
-    let either = [numbers, pseudonyms].concat();
-    wiremock::Mock::given(wiremock::matchers::method("POST"))
-        .and(wiremock::matchers::path(PIX_PATH))
-        .and(move |request: &wiremock::Request| {
-            let body = String::from_utf8_lossy(&request.body);
-            stands.load(Ordering::SeqCst) && either.iter().any(|number| body.contains(number))
-        })
-        .respond_with(merged_answer(
-            PSEUDONYM_DOMAIN,
-            (&pseudonym(now), &pseudonym(old)),
-        ))
-        .with_priority(1)
-        .mount(server)
-        .await;
+    let (now, old) = ((now, pseudonym(now)), (old, pseudonym(old)));
+    let both = merged_answer(PSEUDONYM_DOMAIN, (now.1.as_str(), old.1.as_str()));
+    // The index is asked by a number, and by the pseudonym of either person, which it then
+    // leaves out: the source identifier "shall not be included in the returned Response"
+    // (PIXm 3.1.0 §2:3.83.4.2.2.1).
+    let answers = [
+        (
+            format!("|{}", now.1),
+            targets(PSEUDONYM_DOMAIN, &[(old.1.as_str(), true)]),
+        ),
+        (
+            format!("|{}", old.1),
+            targets(PSEUDONYM_DOMAIN, &[(now.1.as_str(), false)]),
+        ),
+        (format!("|{}", now.0), both.clone()),
+        (format!("|{}", old.0), both),
+    ];
+    for (asked, answer) in answers {
+        let stands = Arc::clone(&stands);
+        wiremock::Mock::given(wiremock::matchers::method("POST"))
+            .and(wiremock::matchers::path(PIX_PATH))
+            .and(move |request: &wiremock::Request| {
+                let body = String::from_utf8_lossy(&request.body);
+                stands.load(Ordering::SeqCst) && body.contains(&asked)
+            })
+            .respond_with(answer)
+            .with_priority(1)
+            .mount(server)
+            .await;
+    }
     merge
 }
 

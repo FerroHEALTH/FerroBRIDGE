@@ -162,7 +162,15 @@ async fn a_death_that_contradicts_itself_is_refused() -> Result<(), Box<dyn Erro
     let (facade, cdr) = holding(&person).await?;
     let at = format!("/fhir/Patient/{PARTY}");
     let read = http::Request::get(at.as_str()).body(axum::body::Body::empty())?;
-    let body = json!({"resourceType": "Patient", "id": PARTY, "deceasedBoolean": false});
+    // A `PERSON` has a name (RM Demographic IM, `PARTY.identities` 1..*), and the index is asked
+    // for the patient by a number.
+    let body = json!({
+        "resourceType": "Patient",
+        "id": PARTY,
+        "identifier": [{"system": crate::support::PATIENT_SYSTEM, "value": "SYN-0001"}],
+        "name": [{"family": "Wolderink", "given": ["Sanne"]}],
+        "deceasedBoolean": false
+    });
     for request in [read, with_body(http::Method::PUT, &at, &body, None)?] {
         let (status, answer) = call(app(&facade), request).await?;
         assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{answer}");

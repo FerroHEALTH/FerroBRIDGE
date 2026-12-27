@@ -336,9 +336,9 @@ fn an_upload_names_the_parent_its_source_names_and_none_when_it_names_none()
 #[tokio::test]
 async fn the_shipped_sets_compile_together_beside_the_files_of_the_site()
 -> Result<(), Box<dyn Error>> {
-    // `laboratory` answers the profile `annex-x` does, so a site runs one of the two.
+    // `laboratory` and `hl7v2-allergy` answer profiles `annex-x` does, so a site runs it or them.
     let sets: Vec<Shipped> = Shipped::all()
-        .filter(|set| set.name() != "laboratory")
+        .filter(|set| !["laboratory", "hl7v2-allergy"].contains(&set.name()))
         .collect();
     let templates = tempfile::tempdir()?;
     std::fs::write(

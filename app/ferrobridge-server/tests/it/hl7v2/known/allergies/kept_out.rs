@@ -432,7 +432,17 @@ async fn a_change_the_cdr_refuses_leaves_the_rest_stored() -> Result<(), Box<dyn
     let (running, _names) = start(None).await?;
     let (code, errors) = send(&running, &admission("M-1", &[PENICILLIN])).await?;
     assert_eq!("AA", code, "{errors:?}");
-    refuse(&running, 409, "Hives").await;
+    // The other allergy has hives too, so the changed one is known by its code.
+    refuse(&running, 409, "7980").await;
+    // A CDR that refused a contribution does not hold it.
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path_regex(format!(
+            "^/ehr/{EHR_ID}/contribution/[^/]+$"
+        )))
+        .respond_with(its_rest::not_found("no such contribution"))
+        .with_priority(1)
+        .mount(&running.cdr)
+        .await;
     let hives = PENICILLIN.replace("Rash", "Hives");
     let (code, errors) = send(&running, &admission("M-2", &[&hives, PEANUT])).await?;
     assert_eq!("AA", code, "{errors:?}");

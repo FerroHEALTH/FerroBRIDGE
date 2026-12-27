@@ -19,6 +19,7 @@ use crate::facade_demographic_e2e::with_body;
 use crate::facade_e2e::app;
 use crate::facade_e2e::call;
 use crate::facade_party_meaning::facade;
+use crate::facade_party_meaning::identifiers;
 use crate::facade_party_update::coded;
 use crate::facade_party_update::node;
 use crate::facade_party_update::standing;
@@ -136,7 +137,7 @@ async fn a_temporary_address_is_stored_as_one_and_its_period_is_named() -> Resul
     let (facade, _cdr) = facade().await?;
     let body = json!({
         "resourceType": "Patient",
-        "identifier": [{"system": "urn:oid:2.999.1.1", "value": "SYN-0001"}],
+        "identifier": identifiers(),
         "address": address
     });
     let judged = with_body(Method::POST, "/fhir/Patient/$validate", &body, None)?;
@@ -228,7 +229,7 @@ async fn a_new_patient_with_an_ended_address_is_refused_on_every_way_in()
     let (facade, cdr) = facade().await?;
     let body = json!({
         "resourceType": "Patient",
-        "identifier": [{"system": "urn:oid:2.999.1.1", "value": "SYN-0001"}],
+        "identifier": identifiers(),
         "address": [
             {"city": "Oudstede", "period": {"end": "2019"}},
             {"city": "Nieuwstede", "period": {"start": "2019"}}

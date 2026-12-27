@@ -812,10 +812,10 @@ async fn a_person_that_names_its_record_is_not_deleted() -> Result<(), Box<dyn E
     body["details"] = serde_json::json!({
         "_type": "ITEM_TREE",
         "name": {"_type": "DV_TEXT", "value": "Details"},
-        "archetype_node_id": "id2",
+        "archetype_node_id": "at0001",
         "items": [{
             "_type": "ELEMENT",
-            "archetype_node_id": "id36",
+            "archetype_node_id": "at0002",
             "name": {
                 "_type": "DV_CODED_TEXT",
                 "value": "record_subject",

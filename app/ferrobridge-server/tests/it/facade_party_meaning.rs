@@ -72,12 +72,26 @@ pub(crate) async fn facade_over(
     Ok(Arc::new(Facade::new(compiled, store, client, settings)))
 }
 
+/// The identifiers of a new person, with the type draft EEHRxF Annex X asks of
+/// `EHDSPatient.identifier` (1..1).
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+pub(crate) fn identifiers() -> serde_json::Value {
+    json!([{
+        "type": {"coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+            "code": "NI"
+        }]},
+        "system": "urn:oid:2.999.1.1",
+        "value": "SYN-0001"
+    }])
+}
+
 /// The body of a `resource_type` with a name, and `more` beside it.
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
 fn party(resource_type: &str, more: &serde_json::Value) -> serde_json::Value {
     let mut body = json!({
         "resourceType": resource_type,
-        "identifier": [{"system": "urn:oid:2.999.1.1", "value": "SYN-0001"}],
+        "identifier": identifiers(),
     });
     body["name"] = match resource_type {
         "Organization" => json!("Synthetic Hospital"),

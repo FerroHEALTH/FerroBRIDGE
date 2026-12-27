@@ -71,6 +71,11 @@ async fn held(record: &Record) -> Result<Vec<(String, String)>, Box<dyn Error>> 
     Ok(held)
 }
 
+/// The pseudonym the index gives the patient, by which their record is searched.
+fn pseudonym() -> String {
+    crate::support::pseudonym_of(crate::support::SOURCE_DOMAIN, PATIENT)
+}
+
 /// Whether each of `versions` is the first of its composition.
 fn are_first(held: &[(String, String)]) -> bool {
     held.iter().all(|(version, _)| version.ends_with("::1"))
@@ -116,7 +121,8 @@ async fn an_allergy_goes_out_over_fhir() -> Result<(), Box<dyn Error>> {
     sent(&record, &[&[PENICILLIN]]).await?;
     let found = record
         .read(&format!(
-            "AllergyIntolerance?patient.identifier=urn:oid:2.999.1|{PATIENT}"
+            "AllergyIntolerance?patient=Patient/{}",
+            pseudonym()
         ))
         .await?;
     let allergy = &found["entry"][0]["resource"];
@@ -311,7 +317,8 @@ async fn a_list_never_makes_a_doubted_allergy_active() -> Result<(), Box<dyn Err
         assert_eq!(stated, held(&record).await?, "nor one that differs");
         let found = record
             .read(&format!(
-                "AllergyIntolerance?patient.identifier=urn:oid:2.999.1|{PATIENT}"
+                "AllergyIntolerance?patient=Patient/{}",
+                pseudonym()
             ))
             .await?;
         let allergy = &found["entry"][0]["resource"];
