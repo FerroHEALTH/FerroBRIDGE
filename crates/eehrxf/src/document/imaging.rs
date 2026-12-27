@@ -322,18 +322,30 @@ mod tests {
     )]
     fn words_marked_by_text_alone_and_the_words_of_a_code_stand_in_their_sections()
     -> Result<(), Box<dyn core::error::Error>> {
-        let sections = format!("{:?}", worded(&IMAGING_REPORT_FORM, &report()?));
-        for words in [
-            "Clinical indication: synthetic reason",
-            "Procedure summary: synthetic procedure",
-            "Synthetic diagnosis",
-            "Imaging differential diagnosis: synthetic possibility",
-        ] {
-            assert!(sections.contains(words), "{words}: {sections}");
-        }
-        assert!(
-            !sections.contains("no text marked"),
-            "no section says it has no words: {sections}"
+        let sections = worded(&IMAGING_REPORT_FORM, &report()?);
+        let held: Vec<(&str, Vec<&str>)> = sections
+            .iter()
+            .map(|section| {
+                (
+                    section.slot().slice,
+                    section.paragraphs.iter().map(String::as_str).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            held,
+            [
+                ("history", vec!["Clinical indication: synthetic reason"]),
+                ("procedure", vec!["Procedure summary: synthetic procedure"]),
+                (
+                    "impression",
+                    vec![
+                        "Synthetic diagnosis",
+                        "Imaging differential diagnosis: synthetic possibility",
+                    ]
+                ),
+            ],
+            "each section holds its own words, and no other is there"
         );
         Ok(())
     }
