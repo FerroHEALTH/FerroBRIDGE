@@ -65,7 +65,9 @@ pub enum EngineError {
         result: String,
     },
     /// The resource states no time where the profile it is mapped as requires one.
-    #[error("{element} is missing: {profile} requires it, and no time is filled in for it")]
+    #[error(
+        "{element} is missing: {profile} requires it, and no time is filled in for it. When it is not known, say why with the extension http://hl7.org/fhir/StructureDefinition/data-absent-reason on the element"
+    )]
     NoTime {
         /// The element, as the profile names it.
         element: String,

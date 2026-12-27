@@ -178,6 +178,7 @@ impl Ingest<'_> {
             built: &built,
             arrived: &arrived,
             place_filled: false,
+            quoted: inbound.quoted(),
         };
         let Some(committed) = self.resent(program, (&whole, &entry), sent).await? else {
             return Ok(Recognised::Revised(known));
@@ -433,6 +434,8 @@ impl Ingest<'_> {
         provenance: &Provenance,
     ) -> Result<Written, Refused> {
         let (program, part) = writing_under(program, revision)?;
+        let unquoted = super::replace::quoted::without(inbound, &program, revision)?;
+        let inbound = unquoted.as_ref().unwrap_or(inbound);
         let order = self.order_under(&program, revision).await?;
         let linked = self
             .build_linked(
@@ -475,6 +478,7 @@ impl Ingest<'_> {
             built,
             arrived: &linked.arrived,
             place_filled: false,
+            quoted: inbound.quoted(),
         };
         let composition = Box::pin(self.replaced(program, revision, sent)).await?;
         let rm = strict_read(&composition)?;

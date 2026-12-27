@@ -6,6 +6,7 @@
 
 use super::binding::canonical_of;
 use super::entries::nothing_mapped;
+use super::several::Several;
 use super::standing::Compared;
 use super::{Consumed, Delivery, Refused, Skipped, Written};
 use crate::cdr::ids::EhrId;
@@ -70,6 +71,11 @@ pub(super) struct Mapped {
     /// The elements of the resource that do not come back from the
     /// composition ([`super::meaning`]).
     pub(super) missing: Vec<Missing>,
+    /// What the composition leaves out of each resource a `slotContext` of the
+    /// entry consumed, by the literal reference to it.
+    pub(super) through: Vec<(String, Vec<Missing>)>,
+    /// Whether the entry updates a resource that is only a part of an entry.
+    pub(super) part: bool,
 }
 
 /// Which versions of a committed contribution the entries being bound
@@ -175,6 +181,8 @@ pub(super) struct Placed {
     /// The change this delivery committed for the entry, when it committed
     /// one.
     pub(super) change: Option<commit::Change>,
+    /// What gives the resources of the entry, when it gives several.
+    pub(super) several: Option<Box<Several>>,
 }
 
 /// What the identity map records of one Bundle entry's source.

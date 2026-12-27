@@ -128,17 +128,17 @@ pub(crate) async fn validate(
         }
         Err(error) => return Ok(invalid(&ferrohealth_server::run::chain(&error))),
     };
-    let missing = meaning::not_kept(
+    let (missing, _) = meaning::not_kept(
         (facade.translator(), facade.demographics()),
         program,
-        inbound.document(),
+        (inbound.document(), &[]),
         &built,
         built.value(),
         &crate::facade::ingest::order::just_written(),
     )
     .await
     .map_err(|error| crate::facade::ingest::refusal::engine_refusal(&error))?;
-    let changed: Vec<Issue> = meaning::changed(&missing).collect();
+    let changed: Vec<Issue> = meaning::changed(&missing, false).collect();
     if !changed.is_empty() {
         return Ok(reply::issues(StatusCode::OK, &changed, &[]));
     }

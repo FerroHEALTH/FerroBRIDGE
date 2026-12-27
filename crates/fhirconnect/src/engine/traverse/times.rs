@@ -314,11 +314,15 @@ const REQUIRED: [(&str, &str); 7] = [
 /// The definition of a vaccination.
 const IMMUNIZATION: &str = "http://hl7.org/fhir/StructureDefinition/Immunization";
 
-/// The profile of a stay that is sent as a resource of its own.
+/// The profiles of a stay that is sent as a resource of its own: that of a
+/// stay, and that of the visit HL7 v2 messages tell of.
 ///
 /// A stay a discharge report holds is mapped as part of that report, which is
 /// stored without the start, since a refusal would lose the letter.
-const STAY: &str = "http://hl7.eu/fhir/hdr/StructureDefinition/encounter-eu-hdr";
+const STAYS: [&str; 2] = [
+    "http://hl7.eu/fhir/hdr/StructureDefinition/encounter-eu-hdr",
+    "https://ferrobridge.eu/fhir/StructureDefinition/hl7v2-visit",
+];
 
 /// Checks that `document` states the time the `profile` it is mapped as
 /// requires, and that a stay with an end has a start.
@@ -330,13 +334,13 @@ const STAY: &str = "http://hl7.eu/fhir/hdr/StructureDefinition/encounter-eu-hdr"
 /// # Errors
 ///
 /// Returns [`EngineError::NoTime`] naming the element that is missing, and
-/// [`EngineError::EndWithoutStart`] for a stay ([`STAY`]) whose start would be
+/// [`EngineError::EndWithoutStart`] for a stay ([`STAYS`]) whose start would be
 /// filled with a time after its end.
 pub(super) fn required(profile: &str, document: &Value) -> Result<(), EngineError> {
     let Value::Object(members) = document else {
         return Ok(());
     };
-    if profile == STAY
+    if STAYS.contains(&profile)
         && members
             .get("period")
             .is_some_and(|period| period.get("end").is_some() && period.get("start").is_none())
@@ -616,6 +620,7 @@ mod tests {
 
     use super::FOUND_BY_TIME;
     use super::REQUIRED;
+    use super::STAYS;
     use super::TIME_NOT_STATED;
     use super::latest;
     use super::required;
@@ -720,5 +725,22 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn a_stay_with_an_end_and_no_start_is_refused_under_each_of_its_profiles() {
+        let end = r#","period":{"end":"2026-03-05T10:00:00+01:00"}"#;
+        let why = r#","period":{"end":"2026-03-05T10:00:00+01:00","_start":{"extension":[{
+            "url":"http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+            "valueCode":"unknown"}]}}"#;
+        for profile in STAYS {
+            for period in [end, why] {
+                let refused = check(profile, period).expect_err("the start is missing");
+                assert!(
+                    refused.to_string().contains("Encounter.period.start"),
+                    "{profile}"
+                );
+            }
+        }
     }
 }

@@ -53,6 +53,7 @@ use super::refusal::not_admitted;
 
 mod merge;
 mod outside;
+pub(super) mod quoted;
 
 use merge::ENTRIES;
 use merge::Mapped;
@@ -78,6 +79,8 @@ pub(super) struct Sent<'a> {
     pub(super) arrived: &'a [Arrival],
     /// Whether its place of care only fills in one the record does not state.
     pub(super) place_filled: bool,
+    /// The lines that quoted the standing version and were taken out of its notes.
+    pub(super) quoted: &'a BTreeSet<String>,
 }
 
 /// An entry that is only a part of an entry of a standing composition, such as
@@ -275,9 +278,13 @@ impl Ingest<'_> {
             return Err(not_admitted("the resource to update"));
         }
         super::several::refuse(program, &target, &standing)?;
-        let named = identified(program, sent.built, target.item(&standing))?;
+        let kept = self
+            .with_quoted(program, (&standing, &target), sent)
+            .await?;
+        let built = kept.as_ref().unwrap_or(sent.built);
+        let named = identified(program, built, target.item(&standing))?;
         let sent = Sent {
-            built: named.as_ref().unwrap_or(sent.built),
+            built: named.as_ref().unwrap_or(built),
             ..sent
         };
         let mapped = Mapped::of(program.program());

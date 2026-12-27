@@ -420,6 +420,9 @@ equal is left out, for example, and `$tofhir` names that in its `outcome`. Two m
   allergy and diagnosis holds it, and it says nothing about the patient, so the tag
   would stand on nearly every resource and warn of nothing. The `protocol` of an
   order says how to carry it out, so that one counts.
+  That of an observation counts as well: a laboratory report that leaves out the test method, or that the
+  test was done at the bedside, has the tag. A single result of it (`Observation`) does not have it for
+  that, since it is read from its own part of the report.
 - **What the bridge sends.** A resource the [outbound lane](fhir-outbound.md) sends
   has no tag. FHIR has the tag keep an incomplete resource from being written over a
   complete one, so a strict endpoint would refuse the update and keep the old value.
@@ -446,6 +449,12 @@ as one of the two is in words. A problem whose stage is in words has no
 stand in the extension
 `https://ferrobridge.eu/fhir/StructureDefinition/recorded-value`, and a `note` quotes
 them. No specification governs these forms: our own design.
+
+An update that sends such a quote back stores no comment. The line is taken out when it equals what the
+version you update holds, and the value it quotes stays in the record, unless the resource states
+another one in its own element. The certainty and the status of a diagnosis are both
+`Condition.verificationStatus`, so one that the version you read did not give replaces both. One that you
+send back as you read it keeps both. Any other line is stored as it is, and a create keeps every line.
 
 ### When a resource would need one of several values
 
@@ -715,12 +724,14 @@ with, so it is answered. A new version that states the date names nothing as fil
 A resource whose profile requires the date is refused without it, with the element's name:
 `MedicationRequest.authoredOn`, `Procedure.performed[x]`, and `effective[x]` of a laboratory
 result, a body weight, a pregnancy status and an administration. An extension on the element that
-says why the date is missing is accepted. The answer says `unknown` for every such reason, `masked`
+says why the date is missing is accepted, and the refusal names it:
+`http://hl7.org/fhir/StructureDefinition/data-absent-reason`. The answer says `unknown` for every such reason, `masked`
 included (#3357).
 
 Three more are refused:
 
-- a stay (`Encounter`) sent on its own with `period.end` and no `period.start`. The record would hold
+- a stay (`Encounter`) sent on its own with `period.end` and no `period.start`, under the profile of
+  a stay or that of an HL7 v2 visit. A start with only the reason why it is missing is refused as well. The record would hold
   a stay that starts when FerroBRIDGE received it, after it ended;
 - a time stated in a type the mapping does not read, such as an `effectivePeriod` where it reads a
   `dateTime`. Somebody stated that time, so none is filled in for it;
@@ -900,8 +911,8 @@ of a larger entry of the record. An update of it replaces that part alone, and
 the rest of the entry stays, such as the name and the conclusion of a laboratory
 result. The time of an analyte is the time of its result, so an update of the
 analyte that changes `effectiveDateTime` is refused with `422`. A specimen or an
-analyte cannot be created on its own, since it does not name the test, and
-updating one in a transaction is refused for the same reason.
+analyte cannot be created on its own, since it does not name the test. An
+update of one in a transaction is applied as the same update alone.
 
 A conditional update, `PUT /fhir/{type}?[search parameters]`, finds the
 resource by the `_id` or `identifier` search the conditional create takes and
@@ -948,7 +959,12 @@ one entry per request entry in the same order. A created entry's `response`
 carries `201 Created`, an updated one `200 OK`, each with the `location`
 `[base]/[type]/[id]/_history/[vid]` and the `etag` `W/"[vid]"` a single write
 answers, and an `outcome` naming each loss the entry's mapping declared, as a
-single write answers it under `return=OperationOutcome`. Sending the same
+single write answers it under `return=OperationOutcome`. An entry that gives
+several resources, such as an order with several medicines, answers the
+location of the first. An entry another one's mapping stores with itself is
+held to the same rule: what would change its meaning, or a security label,
+refuses the Bundle, and what is only left out is named with the other entry.
+Sending the same
 Bundle again creates again; give its `POST` entries `ifNoneExist` to make the
 re-send commit nothing.
 

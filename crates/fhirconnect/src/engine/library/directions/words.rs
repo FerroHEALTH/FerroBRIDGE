@@ -192,12 +192,32 @@ pub(super) fn repeat(repeat: &TimingRepeat) -> Vec<String> {
 
 /// Says how often `repeat` occurs: `once a week`, `3 times per 1 d`,
 /// `every 6 h`.
+///
+/// Of a number that is only said to be unknown it says that, beside what is known.
 pub(super) fn often(repeat: &TimingRepeat) -> String {
+    let is_unknown = |held: Option<&PositiveInt>| held.is_some_and(|held| held.value.is_none());
+    if is_unknown(repeat.frequency_max.as_ref()) {
+        let least = often(&TimingRepeat {
+            frequency_max: None,
+            ..repeat.clone()
+        });
+        return format!("{least}, how often at most is not stated");
+    }
     let times = count(repeat.frequency.as_ref());
     let most = count(repeat.frequency_max.as_ref());
     let unit = code_of(repeat.period_unit.as_ref()).unwrap_or_default();
     let period = amount(repeat.period.as_ref())
         .map(|period| range(period, amount(repeat.period_max.as_ref())));
+    if is_unknown(repeat.frequency.as_ref()) {
+        let most = most.map(|most| format!("at most {most} times"));
+        let per = period.map(|period| format!("per {period} {unit}"));
+        let known: Vec<String> = most.into_iter().chain(per).collect();
+        return if known.is_empty() {
+            String::from("how often is not stated")
+        } else {
+            format!("{}, how many times is not stated", known.join(" "))
+        };
+    }
     let once = times.as_deref().is_none_or(|times| times == "1") && most.is_none();
     match period {
         Some(period) if once && period != "1" => format!("every {period} {unit}"),

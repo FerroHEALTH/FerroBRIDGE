@@ -32,7 +32,7 @@ mod reconcile;
 pub(crate) mod refusal;
 mod replace;
 mod results;
-mod several;
+pub mod several;
 pub(crate) mod single;
 pub mod standing;
 mod transaction;
@@ -440,6 +440,9 @@ pub struct Committed {
     /// The `fullUrl` of each result of a message that has a node of its own in
     /// the composition, with the `uid` of that node.
     pub nodes: Vec<(String, String)>,
+    /// What gives the resources of the entry, when it gives several and
+    /// [`Self::id`] names none of them.
+    pub several: Option<Box<several::Several>>,
 }
 
 /// How the committed entries of a Bundle reached the CDR.

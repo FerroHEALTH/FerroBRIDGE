@@ -328,45 +328,87 @@ async fn answer(
     headers: &HeaderMap,
     status: StatusCode,
 ) -> Result<axum::response::Response, Refusal> {
-    let source = render::composition_url(
-        facade.client().base_url(),
-        &written.ehr_id,
-        &written.version,
-    )?;
     let prefer = media::Prefer::of(headers);
-    let one = match written.entry.as_ref() {
-        Some(entry) => entry.view(&written.composition),
-        None => std::borrow::Cow::Borrowed(&written.composition),
-    };
+    let one = alone(&written);
     // The id of an entry that gives several resources names none of them, so the location is then
     // that of the resource the answer holds.
     let several = render::gives_several(program.program(), program.index(), &one)?;
     let shown = if several || prefer == media::Prefer::Representation {
-        Some(represented(facade, program, &written, &one, &source).await?)
+        shown(facade, program, &written).await?
     } else {
         None
     };
-    let id = shown.as_ref().map_or(&written.id, |(id, _)| id);
-    let location = format!(
-        "{}/{}/{id}/_history/{}",
-        facade.settings().base_url.trim_end_matches('/'),
-        program.program().resource().as_str(),
-        written.version.version_tree_id().value()
-    );
-    let response_headers = [
-        reply::Header::entity_tag(written.version.version_tree_id().value()),
-        reply::Header::location(&location),
-    ];
+    let id = match shown.as_ref() {
+        Some((id, _)) => Some(id),
+        None => (!several).then_some(&written.id),
+    };
+    let mut response_headers = vec![reply::Header::entity_tag(
+        written.version.version_tree_id().value(),
+    )];
+    response_headers.extend(id.map(|id| {
+        reply::Header::location(&format!(
+            "{}/{}/{id}/_history/{}",
+            facade.settings().base_url.trim_end_matches('/'),
+            program.program().resource().as_str(),
+            written.version.version_tree_id().value()
+        ))
+    }));
     match (prefer, shown) {
         (media::Prefer::Representation, Some((_, rendered))) => {
             render::log_outcome(&rendered);
             Ok(reply::resource(status, &rendered.body, &response_headers))
+        }
+        (media::Prefer::Representation, None) => {
+            let mut reported = committed(&written.version, &written.losses);
+            let unshown = Issue::warning(IssueType::Incomplete).diagnosing(
+                "the resource is stored, and it could not be shown in this answer: do not send it again, read it",
+            );
+            reported.issue.push(unshown.build());
+            Ok(reply::built(status, &reported, &response_headers))
         }
         (media::Prefer::Outcome, _) => {
             let reported = committed(&written.version, &written.losses);
             Ok(reply::built(status, &reported, &response_headers))
         }
         _ => Ok(reply::minimal(status, &response_headers)),
+    }
+}
+
+/// Returns the composition of `written` with the entry it names alone.
+fn alone(written: &Written) -> std::borrow::Cow<'_, CanonicalComposition> {
+    match written.entry.as_ref() {
+        Some(entry) => entry.view(&written.composition),
+        None => std::borrow::Cow::Borrowed(&written.composition),
+    }
+}
+
+/// Returns the resource a committed write answers with and the id it is read
+/// by, `None` when it cannot be rendered: the record holds it all the same, and
+/// an error would have its sender store it again.
+///
+/// # Errors
+///
+/// The refusal of a CDR address no composition can be named under.
+pub(super) async fn shown(
+    facade: &Facade,
+    program: &Loaded,
+    written: &Written,
+) -> Result<Option<(FhirResourceId, Rendered)>, Refusal> {
+    let source = render::composition_url(
+        facade.client().base_url(),
+        &written.ehr_id,
+        &written.version,
+    )?;
+    match represented(facade, program, written, &alone(written), &source).await {
+        Ok(shown) => Ok(Some(shown)),
+        Err(refusal) => {
+            tracing::warn!(
+                status = refusal.into_response().status().as_u16(),
+                context = program.program().context().as_str(),
+                "a stored resource could not be rendered for its answer"
+            );
+            Ok(None)
+        }
     }
 }
 

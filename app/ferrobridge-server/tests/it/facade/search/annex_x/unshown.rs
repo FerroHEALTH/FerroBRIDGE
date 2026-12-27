@@ -27,7 +27,7 @@ use super::entry_row;
 use super::group_named;
 
 /// Gives the entry of `composition` the text `words` as its element `code`.
-fn word(composition: &mut Value, code: &str, words: &str) -> Result<(), Box<dyn Error>> {
+pub(super) fn word(composition: &mut Value, code: &str, words: &str) -> Result<(), Box<dyn Error>> {
     hold(
         composition,
         code,

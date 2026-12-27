@@ -120,11 +120,32 @@ pub fn settled(
             let returned = match steps.split_first() {
                 Some((&("contained", Some(index)), rest)) => contained(document)
                     .get(index)
-                    .and_then(|sent| Some((sent, partner(sent, document, back, created)?)))
+                    .and_then(|sent| Some((sent, partner(&local(sent)?, document, back, created)?)))
                     .is_some_and(|(sent, other)| comes_back(sent, other, rest)),
                 _ => comes_back(document, back, &steps),
             };
             !returned
+        })
+        .collect()
+}
+
+/// Returns those of `missing` of `resource` that do not come back, as [`settled`]
+/// does, where `document` names the resource by the `literal` reference.
+#[must_use]
+pub fn settled_through(
+    missing: Vec<Missing>,
+    (document, literal, resource): (&Value, &str, &Value),
+    (back, created): (&Value, &[Value]),
+) -> Vec<Missing> {
+    let Some(other) = partner(literal, document, back, created) else {
+        return missing;
+    };
+    missing
+        .into_iter()
+        .filter(|missing| {
+            let steps: Vec<(&str, Option<usize>)> =
+                missing.path.split('.').skip(1).map(step).collect();
+            !comes_back(resource, other, &steps)
         })
         .collect()
 }
@@ -162,14 +183,14 @@ pub fn member<'a>(resource: &'a Value, name: &str) -> Option<(&'a str, &'a Value
 }
 
 /// Returns the resource of `created` that stands in `back` where `document`
-/// references the contained resource `sent`.
+/// holds the reference `literal`.
 fn partner<'a>(
-    sent: &Value,
+    literal: &str,
     document: &Value,
     back: &Value,
     created: &'a [Value],
 ) -> Option<&'a Value> {
-    let named = reference_beside(document, back, &local(sent)?)?;
+    let named = reference_beside(document, back, literal)?;
     created.iter().find(|resource| {
         let part = |name: &str| resource.get(name).and_then(Value::as_str);
         part("resourceType")
