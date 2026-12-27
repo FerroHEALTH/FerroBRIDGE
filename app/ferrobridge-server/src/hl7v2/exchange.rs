@@ -404,7 +404,6 @@ impl Face {
     ///
     /// Returns [`Settled::Processing`] for an MSH-11 other than `P`,
     /// [`Settled::Specimen`] for a specimen that is not a patient's,
-    /// [`Settled::Withdrawn`] for a result that withdraws an earlier one,
     /// [`Settled::Results`] for a status that comes without its result,
     /// [`Settled::Status`] for a result that is still to come and holds a value,
     /// [`Settled::DocumentEvent`] for a document message that brings no new
@@ -433,9 +432,6 @@ impl Face {
         }
         if let Some(changed) = vaccination::changed(message) {
             return Err(Settled::Vaccination(changed));
-        }
-        if let Some(sequence) = origin::with_status(message, &origin::WITHDRAWN) {
-            return Err(Settled::Withdrawn(sequence));
         }
         if let Some(refusal) = correction::stored::status_alone(message) {
             return Err(Settled::Results(refusal));
@@ -564,13 +560,24 @@ impl Face {
             Err(settled) => return (settled, tally),
         };
         tally.settled(&results, &known, &ready.bundle);
+        let sent = (place, message, peer);
         match outcome {
             Ok(ingested) => {
                 tally.stored(&ingested);
                 tally.compare(message, &arrived);
-                let settled = self
-                    .kept(ingested, (visit, results, known), (place, message, peer))
-                    .await;
+                let settled = (visit, results, known);
+                let settled = self.kept((&ingest, ingested), settled, sent).await;
+                (settled, tally)
+            }
+            Err(refused)
+                if results.whole()
+                    && results.takes_back()
+                    && refused.cause() == Some(Cause::NothingMapped) =>
+            {
+                let settled = self.taken_back(results, &ingest, sent).await;
+                if matches!(settled, Settled::Registered { .. }) {
+                    tally.compare(message, &arrived);
+                }
                 (settled, tally)
             }
             Err(refused)
@@ -580,6 +587,7 @@ impl Face {
                 tally.compare(message, &arrived);
                 (Settled::Repeated, tally)
             }
+            Err(refused) if results.is_gone_since(&refused) => (Settled::Repeated, tally),
             Err(refused) if let Some(refusal) = known.without_its_time(&refused) => {
                 (Settled::Known(Box::new(refusal)), tally)
             }
@@ -587,8 +595,7 @@ impl Face {
                 let settled = match visit.filter(|_| alone(&refused, message)) {
                     Some(visit) => {
                         let stored = (&ingest, &ready.bundle);
-                        self.visited(visit, stored, (place, message, peer), &refused)
-                            .await
+                        self.visited(visit, stored, sent, &refused).await
                     }
                     None => registered(refused, message, ready.event),
                 };

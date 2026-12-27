@@ -8,7 +8,7 @@
 /// translation has no display, and a `$lookup` of the code has it. A result needs OBX-11 and
 /// OBR-25, each `F`, `P` or `C`, OBX-11 also `R`, `S`, `I`, `V` and `B`, the visit PV1-2 `I` and
 /// PV1-4 `R`, a vaccination RXA-20 `CP` or, refused, `RE`, and a death PID-30 `Y` or `N`.
-pub(super) const TRANSLATED: [(&str, &str, [&str; 3]); 17] = [
+pub(super) const TRANSLATED: [(&str, &str, [&str; 3]); 19] = [
     (
         "/table-hl70136-to-special-values",
         "Y",
@@ -43,6 +43,24 @@ pub(super) const TRANSLATED: [(&str, &str, [&str; 3]); 17] = [
             "http://hl7.org/fhir/observation-status",
             "preliminary",
             "Preliminary",
+        ],
+    ),
+    (
+        "/table-hl70085-result-to-observation-status",
+        "D",
+        [
+            "http://hl7.org/fhir/observation-status",
+            "entered-in-error",
+            "Entered in Error",
+        ],
+    ),
+    (
+        "/table-hl70085-result-to-observation-status",
+        "W",
+        [
+            "http://hl7.org/fhir/observation-status",
+            "entered-in-error",
+            "Entered in Error",
         ],
     ),
     (
