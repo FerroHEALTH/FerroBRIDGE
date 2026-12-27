@@ -222,6 +222,12 @@ fn canonical(index: &WebTemplateIndex, laboratory: &Laboratory) -> Result<Value,
             json!(event.magnitude),
         );
         flat.insert(format!("{analyte}/result_value|unit"), json!(event.units));
+        flat.insert(format!("{analyte}/result_status|code"), json!("at0018"));
+        flat.insert(format!("{analyte}/result_status|value"), json!("Final"));
+        flat.insert(
+            format!("{analyte}/result_status|terminology"),
+            json!("local"),
+        );
     }
     let mut value = index
         .build_from_flat(&flat, "2026-10-04T00:00:00Z")?

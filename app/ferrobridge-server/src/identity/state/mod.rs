@@ -254,6 +254,13 @@ impl Store for StateStore {
         numbers::forget(&self.pool, &self.numbers, of).await
     }
 
+    async fn came_under(
+        &self,
+        numbers: &[SourceIdentifier],
+    ) -> Result<Vec<(String, String)>, StoreError> {
+        self.not_left_under(numbers).await
+    }
+
     async fn awaits_decision(&self, versioned_object_uid: &str) -> Result<bool, StoreError> {
         self.undecided(versioned_object_uid).await
     }

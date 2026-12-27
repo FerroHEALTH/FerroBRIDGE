@@ -20,6 +20,10 @@ fn settings(cdr: &Cdr) -> Result<crate::cdr::config::CdrConfig, Error> {
     };
     super::url_of("cdr.endpoint.url", endpoint.url.expose())?;
     let base_url = endpoint.validate().map_err(refused)?;
+    let limit = crate::cdr::config::LONGEST_CALL;
+    if endpoint.timeout.get() > limit {
+        return Err(Error::CdrTimeout { limit });
+    }
     let tls = ferrohealth_smart::config::TlsBuilder::build(
         &ferrohealth_smart::config::ServerTls,
         "cdr.endpoint.tls",

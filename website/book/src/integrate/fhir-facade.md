@@ -128,7 +128,7 @@ against it, whatever the reason one did not come back:
 | Element | When it does not come back |
 |---|---|
 | one FHIR R4 marks as a modifier (`status`, `verificationStatus`, `doNotPerform`), and any `modifierExtension` | the write is refused with `422` and nothing is stored |
-| a code that says there is none, or that nothing is known: "no known allergy" (SNOMED CT 716186003), a narrower one such as "no known drug allergy" (409137002), or a code of the IPS system `absent-unknown-uv-ips`, on an `AllergyIntolerance`; the same on a `Condition`, a `Procedure`, a `MedicationStatement` and an `Immunization` | the write is refused with `422` and nothing is stored: the record would hold an allergy, a problem or a medicine that the patient does not have. The openEHR archetypes for these statements (`exclusion_global`, `absence`) have no place in the shipped templates yet. The answer says so: send the rest without this resource, or in a `batch`, which stores each resource on its own. A `transaction` is stored whole or not at all |
+| a code that says there is none, or that nothing is known: "no known allergy" (SNOMED CT 716186003), a narrower one such as "no known drug allergy" (409137002), or a code of the IPS system `absent-unknown-uv-ips`, on an `AllergyIntolerance` or a `Condition`; the same for a problem on a `Condition`, and on a `Procedure`, a `MedicationStatement`, an `Immunization` and the `Device` of a `DeviceUseStatement`, also when that one is another entry of the `Bundle` or is fetched | the write is refused with `422` and nothing is stored: the record would hold an allergy, a problem or a medicine that the patient does not have. The openEHR archetypes for these statements (`exclusion_global`, `absence`) have no place in the shipped templates yet. The answer says so: send the rest without this resource, or in a `batch`, which stores each resource on its own. A `transaction` is stored whole or not at all |
 | a `substitution.allowed[x]` of a `MedicationRequest` that forbids or limits another medicine | the same |
 | what the resource is about, when it was measured, done or given, and the value of an `Observation` | the same |
 | a security label (`meta.security`) of the resource, of one it contains or of the `Bundle` it comes in, except a level up to "normal" (`U`, `L`, `M` and `N` of `v3-Confidentiality`) | the same: openEHR has no place in a composition for who may read it, so the record would show a restricted resource as an ordinary one |
@@ -140,6 +140,20 @@ values outside those they support" (`conformance-rules.html` §2.1.0.4), and no
 setting turns this off. A value the mapping gives every resource back counts as
 kept: a body weight is `final` for every reader, so `final` is accepted and
 `entered-in-error` is refused.
+
+A statement of none in words is another matter. A `code` with a `text` and no coding,
+such as "NKDA", is stored as the sender wrote it, without a warning. An allergy can be
+written that way too ("Strawberries"), and FerroBRIDGE holds no list of words. R4 lets
+`AllergyIntolerance.code` be "either a positive or a negated/excluded statement", so a
+reader sees an entry called "NKDA", which reads as what it is, while a true allergy that
+was left out would harm. Send the code of the statement, so that the answer can say what
+became of it.
+
+An HL7 v2 message is treated otherwise, on purpose. An allergen in words (`AL1`, `IAM`) with
+neither a severity nor a reaction is not stored, and a person looks at it. A FHIR client
+chose to send an allergy, while an `AL1` is often a field of a form that somebody filled
+with "none", and its message has a queue where a person can decide. No specification
+governs either: both are FerroBRIDGE's own design.
 
 A lost value that says what a missing one says is only named: `active` of a
 `Patient` that is `true`, and a `use` that marks the current name, number or

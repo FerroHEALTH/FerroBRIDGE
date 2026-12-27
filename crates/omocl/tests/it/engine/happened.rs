@@ -114,29 +114,34 @@ async fn a_value_that_summarises_an_interval_writes_no_row() -> Result<(), Box<d
     Ok(())
 }
 
-/// The status `code` of an analyte.
-fn status(code: &str) -> Value {
-    let value = json!({"_type": "DV_CODED_TEXT", "value": "Synthetic status", "defining_code": {
+/// The status `code` of `terminology`.
+fn coded(terminology: &str, code: &str) -> Value {
+    json!({"_type": "DV_CODED_TEXT", "value": "Synthetic status", "defining_code": {
         "_type": "CODE_PHRASE", "code_string": code,
-        "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"}}});
+        "terminology_id": {"_type": "TERMINOLOGY_ID", "value": terminology}}})
+}
+
+/// The status of an analyte with `value`.
+fn status(value: &Value) -> Value {
     json!({"_type": "ELEMENT", "archetype_node_id": "at0005", "value": value,
            "name": {"_type": "DV_TEXT", "value": "Result status"}})
 }
 
-/// Gives the first laboratory result below `node` the status `code`, and says
-/// whether there is one.
-fn restate(node: &mut Value, code: &str) -> bool {
+/// Gives the first laboratory result below `node` the statuses `values` alone, and says whether there is such a result.
+fn restate<'v>(node: &mut Value, values: impl IntoIterator<Item = &'v Value> + Clone) -> bool {
     let is_analyte = node["archetype_node_id"]
         .as_str()
         .is_some_and(|id| id.starts_with("openEHR-EHR-CLUSTER.laboratory_test_analyte.v1"));
     if is_analyte && let Some(items) = node["items"].as_array_mut() {
         items.retain(|item| item["archetype_node_id"] != "at0005");
-        items.push(status(code));
+        items.extend(values.into_iter().map(status));
         return true;
     }
     match node {
-        Value::Array(items) => items.iter_mut().any(|item| restate(item, code)),
-        Value::Object(members) => members.values_mut().any(|member| restate(member, code)),
+        Value::Array(items) => items.iter_mut().any(|item| restate(item, values.clone())),
+        Value::Object(members) => members
+            .values_mut()
+            .any(|member| restate(member, values.clone())),
         _ => false,
     }
 }
@@ -146,7 +151,8 @@ async fn a_result_that_is_not_final_writes_no_row_and_leaves_the_others()
 -> Result<(), Box<dyn Error>> {
     let rows_with = |code: &'static str| {
         laboratory_rows(move |composition: &mut Value| {
-            assert!(restate(composition, code), "a result to restate");
+            let value = coded("local", code);
+            assert!(restate(composition, Some(&value)), "a result to restate");
         })
     };
     let all = laboratory_rows(|_composition| {}).await?;
@@ -155,6 +161,69 @@ async fn a_result_that_is_not_final_writes_no_row_and_leaves_the_others()
     }
     for open in ["at0015", "at0016", "at0017", "at0022", "at0023"] {
         assert_eq!(all - 1, rows_with(open).await?, "{open}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_result_without_a_status_is_as_final_as_its_test() -> Result<(), Box<dyn Error>> {
+    let all = laboratory_rows(|_composition| {}).await?;
+    let rows_of = |code: &'static str| {
+        laboratory_rows(move |composition: &mut Value| {
+            assert!(restate(composition, None), "a result to restate");
+            let event = &mut composition["content"][0]["data"]["events"][0];
+            let items = event["data"]["items"].as_array_mut().expect("the items");
+            items.push(json!({"_type": "ELEMENT", "archetype_node_id": "at0073",
+                "name": {"_type": "DV_TEXT", "value": "Overall test status"},
+                "value": coded("local", code)}));
+        })
+    };
+    for last in ["at0038", "at0040", "at0115", "at0119"] {
+        assert_eq!(all, rows_of(last).await?, "{last}");
+    }
+    for open in ["at0107", "at0037", "at0120", "at0074"] {
+        assert_eq!(all - 1, rows_of(open).await?, "{open}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn words_beside_a_final_status_decide_nothing() -> Result<(), Box<dyn Error>> {
+    let all = laboratory_rows(|_composition| {}).await?;
+    let words = json!([coded("local", "at0018"), {"_type": "DV_TEXT", "value": "Authorised"}]);
+    let both = laboratory_rows(move |composition: &mut Value| {
+        assert!(restate(composition, words.as_array().into_iter().flatten()));
+    });
+    assert_eq!(all, both.await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_result_that_does_not_say_it_is_final_writes_no_row_and_is_counted()
+-> Result<(), Box<dyn Error>> {
+    let index = template()?;
+    let built = composition(&index, &flat(&[], &[])?)?;
+    let stub = StubSource::laboratory()?;
+    let own = json!({"_type": "DV_TEXT", "value": "Authorised"});
+    let unknown = "the status of the laboratory result is not known";
+    for (value, reason) in [
+        (None, "the laboratory result states no status"),
+        (Some(own), unknown),
+        (Some(coded("synthetic", "at0018")), unknown),
+    ] {
+        let restated = edited(&built, |composition| {
+            assert!(restate(composition, value.as_ref()), "a result to restate");
+        });
+        let (graph, refusals) = outcome(&[], &index, &restated, &stub).await?;
+        assert!(refusals.is_empty(), "left out is no refusal: {refusals:?}");
+        assert_eq!(1, rows(&graph, "measurement").len(), "{reason}");
+        let reasons: BTreeSet<&str> = graph
+            .report()
+            .left_out()
+            .keys()
+            .map(|(_mapping, reason)| reason.as_str())
+            .collect();
+        assert_eq!(BTreeSet::from([reason]), reasons, "{value:?}");
     }
     Ok(())
 }

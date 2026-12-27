@@ -131,7 +131,7 @@ pub(crate) async fn validate(
     let (missing, _) = meaning::not_kept(
         (facade.translator(), facade.demographics()),
         program,
-        (inbound.document(), &[]),
+        (inbound.document(), &resolved, &[]),
         &built,
         built.value(),
         &crate::facade::ingest::order::just_written(),

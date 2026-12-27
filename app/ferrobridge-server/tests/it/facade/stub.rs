@@ -348,6 +348,10 @@ pub(crate) enum Echo {
     /// its `content` items a `LOCATABLE.uid` the sender did not send, so the
     /// stored composition differs from the built one in an identity input.
     MinimalAssigningUids,
+    /// The commit is taken, its answer is lost (`504`) and the CONTRIBUTION
+    /// cannot be read until the message comes again, which is refused (`409`)
+    /// for a uid that is taken (ITS-REST 1.1.0, `contribution_create`).
+    Lost,
 }
 
 /// The `LOCATABLE.uid` [`Echo::MinimalAssigningUids`] gives the first
@@ -367,6 +371,10 @@ pub(super) struct Committed {
     created: usize,
     /// The versions the latest contribution committed, in commit order.
     latest: Vec<String>,
+    /// The uid the contribution that lost its answer named.
+    lost: Option<serde_json::Value>,
+    /// Whether that contribution can be read.
+    readable: bool,
 }
 
 impl Committed {
@@ -425,6 +433,13 @@ impl TakeContribution {
         let Ok(mut committed) = self.committed.lock() else {
             return ResponseTemplate::new(500);
         };
+        if self.echo == Echo::Lost {
+            if body["uid"].is_object() && committed.lost.as_ref() == Some(&body["uid"]) {
+                committed.readable = true;
+                return ResponseTemplate::new(409);
+            }
+            committed.lost = Some(body["uid"].clone());
+        }
         let mut named = Vec::new();
         for data in body["versions"].as_array().into_iter().flatten() {
             // A version that names its `preceding_version_uid` is the next
@@ -463,6 +478,9 @@ impl TakeContribution {
         if self.echo == Echo::Reversed {
             named.reverse();
         }
+        if self.echo == Echo::Lost {
+            return ResponseTemplate::new(504);
+        }
         if matches!(self.echo, Echo::Minimal | Echo::MinimalAssigningUids) {
             return ferrobridge_testkit::stubs::its_rest::contribution_created_minimal(
                 CONTRIBUTION,
@@ -486,6 +504,9 @@ impl wiremock::Respond for ReadContribution {
             return ResponseTemplate::new(500);
         };
         let named: Vec<&str> = committed.latest.iter().map(String::as_str).collect();
+        if committed.lost.is_some() && !committed.readable {
+            return ResponseTemplate::new(503);
+        }
         if named.is_empty() {
             return ferrobridge_testkit::stubs::its_rest::not_found(
                 "no contribution was committed",
@@ -564,8 +585,8 @@ pub(super) async fn mount_echo_tracked(
         .mount(cdr)
         .await;
     Mock::given(matchers::method("GET"))
-        .and(matchers::path(format!(
-            "/ehr/{EHR_ID}/contribution/{CONTRIBUTION}"
+        .and(matchers::path_regex(format!(
+            "^/ehr/{EHR_ID}/contribution/[^/]+$"
         )))
         .respond_with(ReadContribution {
             committed: Arc::clone(&committed),

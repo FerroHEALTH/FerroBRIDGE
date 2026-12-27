@@ -877,6 +877,7 @@ ERR-8.
 | The number of a document (TXA-12) again, with other content and [no status that makes it a new version](#a-letter-that-is-signed-later) | `AE` | `205` at TXA-12, and nothing is committed |
 | A list with a [corrected vaccination](#a-vaccination-that-was-corrected) beside others | `AA` | `207` as a warning (`W`) at its ORC-3 or RXA-5. The others are stored |
 | A new version of a letter that leaves out the time the one that stands states | `AE` | `101` at TXA-4, and nothing is committed |
+| Nothing but vaccinations that differ from one that [awaits its move](undone-merge.md#a-list-of-vaccinations) to this patient | `AR` | `207` at ORC-3, or at RXA-5 without a number, listed as `vaccination-awaits-move`. Beside others it is a warning (`W`) and the answer `AA` |
 | Nothing but corrected vaccinations | `AE` | `205` at ORC-3, or `207` at RXA-5 without a number, and nothing is committed |
 | A document that names a parent (TXA-13), has no number or has the number of another patient's, names several writers (TXA-9), or a vaccination that may correct one that stands or cannot be told from it | `AA` | `207` as a warning (`W`) at the field, and it is stored |
 | A document message (MDM) of another event than T02, a new document with its content ([documents](../evaluate/hl7v2-document-mapping.md#which-messages-it-takes)) | `AR` | `201` at MSH^1^9, and nothing is committed |
@@ -1064,6 +1065,14 @@ time (RXA-3):
 - The same three with other content are a vaccination that was corrected, listed as
   `vaccination-differs`.
 - Another vaccine or another day is another vaccination.
+- Two of one message that say the same, day included, are stored once, and the sender gets
+  a warning at the one without a number. Send the order number of each when they are two.
+  The first number that comes for the one that stands becomes its number, and the second
+  number is a second vaccination, whether they come in one message or in two. `9999` is not
+  such a number.
+
+A vaccination that stands is never the one corrected when the message says it again, so a
+second dose of the same lot beside it is stored.
 
 A vaccination without a whole day in RXA-3, so with none, a year or a month, is never taken
 for another one unless both have the same order number. `9999` is no order number here:
@@ -1139,8 +1148,24 @@ A document without a number cannot be compared. It is stored each time it is sen
 the sender gets a warning at TXA-12.
 
 Two messages about one document, or about the vaccinations of one patient, that arrive
-at the same moment are not taken together: the second is answered `AR` and listed as
+at the same moment are taken one after the other, also when two replicas take them. The
+second waits ten seconds at most. After that it is answered `AR` and listed as
 `sent-at-the-same-time`, and its sender sends it again.
+
+**When the answer of the CDR is lost,** or a replica stops between the commit and its own
+rows, the message is not acknowledged. Its sender sends it again:
+
+- The same message is recognised. Each message names the CONTRIBUTION it is stored in, so
+  the CDR refuses it a second time, and the bridge finishes what it began. This needs a
+  CDR that keeps the uid it is given, as ITS-REST describes it.
+- Another message about the same document or patient is answered `AR`. For five minutes it
+  is `sent-at-the-same-time`, since the commit may still arrive. After that the bridge asks
+  the CDR in the record the first message was written to, whatever patient the new one is
+  about. When the first message is there, the answer is
+  `an-earlier-message-is-not-finished`: send the first one again, and then this one. When
+  it is not there, the new message is stored. When the CDR does not answer, it is `AR` again.
+  One call to the CDR may take two minutes at most
+  ([`[cdr.endpoint] timeout`](configuration.md)), so the first commit is over by then.
 
 **After an upgrade** from a version before 0.0.44 the bridge does not know the documents
 and vaccinations a mapping of your own stored before. One that is sent again after the

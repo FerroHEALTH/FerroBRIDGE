@@ -205,10 +205,20 @@ mappings:
                       - path: "profile"
                         value: "http://hl7.eu/fhir/eps/StructureDefinition/device-eu-eps"
 
+              # NOTE: the IPS code system absent-unknown and SNOMED CT 787483001 say that there is no
+              # device, or that nothing is known of one, which is no device in use (#3416).
               - name: "deviceType"
                 with:
-                  fhir: "type"
+                  fhir: "$fhirRoot.type"
                   openehr: "../items[at0020]"
+                fhirCondition:
+                  targetRoot: "$fhirRoot.type"
+                  targetAttribute: "coding.code"
+                  operator: "not of"
+                  criteria:
+                    - "787483001"
+                    - "no-device-info"
+                    - "no-known-devices"
 
               # The archetype holds one name, "Identification of the specific device, by name", and no type
               # of it, so of several one is stored and the others are named in the answer (#3365).

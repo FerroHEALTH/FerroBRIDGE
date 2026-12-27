@@ -23,15 +23,15 @@ use fhirconnect::engine::origin::{ItemId, MessageControlId, MessageType, SourceI
 use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
 use tracing::Instrument;
 
-use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::beside::Beside;
 use crate::hl7v2::checked::{Checked, checked};
-use crate::hl7v2::kept::{Attempt, attributed, sender_of, waits};
+use crate::hl7v2::kept::{attributed, sender_of};
 use crate::hl7v2::known::open::Open;
+use crate::hl7v2::known::underway::{Ended, Held};
 use crate::hl7v2::patient::Admitted;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::{self, SenderZone};
@@ -102,6 +102,8 @@ pub(super) struct Ready {
     pub(super) beside: Beside,
     /// The identifier of the message in the bridge.
     control: ItemId,
+    /// What the message holds in every replica while it is stored.
+    pub(super) underway: Held,
 }
 
 impl Ready {
@@ -126,6 +128,7 @@ impl Ready {
         let ingest = facade
             .ingest_under(client, &self.settings)
             .with_references(references)
+            .with_hold(&self.underway)
             .with_original_contents(contents);
         let responsible = self.responsible.clone();
         attributed(ingest, message, responsible, (self.control.clone(), visit))
@@ -478,6 +481,7 @@ impl Face {
     /// # Errors
     ///
     /// Returns [`Settled::Status`] for a result with a value and no status,
+    /// [`Settled::Empty`] for a document without content,
     /// [`Settled::Lost`] for one whose value the run lost, and the refusal of
     /// [`parties::responsible`].
     pub(super) fn edited(
@@ -489,6 +493,9 @@ impl Face {
         let beside = beside::keep(parsed.message(), &mut checked.bundle, &mut checked.lost);
         if let Some(fault) = status::unstated(parsed.message(), &checked.lost) {
             return Err(Settled::Status(fault));
+        }
+        if let Some(at) = document::without_content(parsed.message(), &checked.lost) {
+            return Err(Settled::Empty(at));
         }
         if !checked.lost.is_empty() {
             return Err(Settled::Lost(std::mem::take(&mut checked.lost)));
@@ -530,75 +537,12 @@ impl Face {
             Ok(ready) => ready,
             Err(settled) => return (settled, tally),
         };
-        let place = match self.place().await {
-            Ok(place) => place,
-            Err(settled) => return (settled, tally),
-        };
-        let references = references_of(&ready.bundle);
-        let of_message = (message, visit.as_ref());
-        let made = || ready.ingest((&self.facade, client.clone()), &references, of_message);
-        let of_ready = (message, &ready);
-        let mut tried = self.attempt(&made, of_ready, routed).await;
-        let unknown = waits(&tried);
-        if unknown && let Ok(attempt) = &mut tried {
-            attempt.results.release();
-            attempt.known.release();
-        }
-        match self
-            .since_registered(&ready.bundle, unknown, self.registration_wait)
-            .await
-        {
-            // Another message about the order may have come meanwhile, so it is settled again.
-            Ok(true) => tried = self.attempt(&made, of_ready, routed).await,
-            Ok(false) => {}
-            Err(settled) => return (settled, tally),
-        }
-        let Attempt {
-            results,
-            known,
-            ingest,
-            outcome,
-            arrived,
-        } = match tried {
-            Ok(attempt) => attempt,
-            Err(settled) => return (settled, tally),
-        };
-        tally.settled(&results, &known, &ready.bundle);
-        match outcome {
-            Ok(ingested) => {
-                tally.stored(&ingested);
-                tally.compare(message, &arrived);
-                let settled = self
-                    .kept(ingested, (visit, results, known), (place, message, peer))
-                    .await;
-                (settled, tally)
-            }
-            Err(refused)
-                if (results.whole() || known.whole())
-                    && refused.cause() == Some(Cause::NothingMapped) =>
-            {
-                tally.compare(message, &arrived);
-                (Settled::Repeated, tally)
-            }
-            Err(refused) if let Some(refusal) = known.without_its_time(&refused) => {
-                (Settled::Known(Box::new(refusal)), tally)
-            }
-            Err(refused) => {
-                let settled = match visit.filter(|_| alone(&refused, message)) {
-                    Some(visit) => {
-                        let stored = (&ingest, &ready.bundle);
-                        self.visited(visit, stored, (place, message, peer), &refused)
-                            .await
-                    }
-                    None => registered(refused, message, ready.event),
-                };
-                if let Settled::Registered { untaken } = settled {
-                    tally.skipped = untaken;
-                    tally.compare(message, &Arrived::default());
-                }
-                (settled, tally)
-            }
-        }
+        let delivery = (message, peer, routed);
+        let taken = Box::pin(self.taken(delivery, (&ready, visit), &client, &mut tally));
+        let settled = taken.await;
+        let ended = Ended::of(&settled);
+        ready.underway.release(&self.facade, ended).await;
+        (settled, tally)
     }
 
     /// Returns the CDR client whose requests name the acknowledgment `stamped`.
@@ -726,6 +670,10 @@ impl Face {
         settings.subject = settings.subject.accepting(mllp.domains());
         let ready = Ready {
             bundle,
+            underway: Held::new(
+                key.contribution(self.facade.store()),
+                self.facade.store_handle(),
+            ),
             provenance: Provenance::Message {
                 item: SourceItem::message(control, message_type),
                 key,

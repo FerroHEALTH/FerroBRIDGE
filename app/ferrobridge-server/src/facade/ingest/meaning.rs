@@ -25,6 +25,7 @@ use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::outcome::Warning;
+use fhirconnect::engine::seam::ReferenceSource;
 use fhirconnect::engine::seam::identity::DerivedIdentity;
 use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
@@ -47,7 +48,8 @@ use crate::terminology::Translator;
 /// An element no value came from may come back all the same, so the
 /// composition is mapped back out when the program writes one of them. A
 /// resource that is stored whole, or that lost only what no mapping knows,
-/// costs no second run. `order` is what became of the order it writes
+/// costs no second run. `references` is what the run read a resource through that
+/// `document` does not hold, and `order` what became of the order it writes
 /// ([`super::order`]).
 ///
 /// # Errors
@@ -57,17 +59,18 @@ use crate::terminology::Translator;
 pub(crate) async fn not_kept(
     (translator, demographics): (&Translator, &dyn Demographics),
     program: &Loaded,
-    (document, consumed): (&Value, &[(String, Value)]),
+    (document, references, consumed): (&Value, &dyn ReferenceSource, &[(String, Value)]),
     built: &Outcome<CanonicalComposition>,
     held: &CanonicalComposition,
     order: &Standing,
 ) -> Result<(Vec<Missing>, Vec<(String, Vec<Missing>)>), EngineError> {
     let took = (built.arrived(), built.displaced());
-    let missing = missing(program.program(), document, took);
+    let missing = missing(program.program(), (document, references), took);
     let through: Vec<(String, Vec<Missing>)> = consumed
         .iter()
         .map(|(literal, resource)| {
-            let missing = missing_through(program.program(), (literal, resource), took);
+            let sent = (literal.as_str(), resource, references);
+            let missing = missing_through(program.program(), sent, took);
             (literal.clone(), missing)
         })
         .collect();

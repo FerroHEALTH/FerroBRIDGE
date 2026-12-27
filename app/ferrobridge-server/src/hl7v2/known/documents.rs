@@ -11,6 +11,7 @@
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
@@ -167,6 +168,7 @@ impl<'f> Settling<'f> {
             bundle,
             zones,
             sender,
+            underway,
         }: About<'_>,
         run: Run,
     ) -> Result<(), Unsettled> {
@@ -195,7 +197,8 @@ impl<'f> Settling<'f> {
             return Ok(());
         };
         let key = Key::of::<Documents>(facade.store(), issuer, number);
-        self.claim(facade, ([key.claim()], run), &at).await?;
+        let claimed = BTreeSet::from([key.claim()]);
+        self.claim((facade, underway), claimed, run, &at).await?;
         let mut record = said(facade.store(), message, zones);
         let (_, held) = row::<Documents>(facade, &key).await?;
         let mut elsewhere = false;

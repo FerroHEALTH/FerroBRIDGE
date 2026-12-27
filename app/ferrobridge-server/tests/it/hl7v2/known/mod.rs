@@ -15,6 +15,9 @@
 )]
 
 mod record;
+mod twice;
+mod underway;
+mod undone;
 
 use std::error::Error;
 use std::path::Path;
@@ -272,7 +275,7 @@ async fn a_signed_letter_without_a_text_is_refused_and_the_dictated_one_stays()
         refused(
             DOCUMENTS,
             (&first, &signed),
-            ("OBX^1^5", "cannot be stored", "DOC-0087"),
+            ("OBX^1^5", "has no text and no file", "DOC-0087"),
         )
         .await?;
     }

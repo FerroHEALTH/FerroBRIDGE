@@ -11,12 +11,14 @@ use std::error::Error;
 use std::sync::Arc;
 
 use ferrobridge_server::cdr::ids::EhrId;
-use ferrobridge_server::identity::placed::{self, Issuer, Key};
+use ferrobridge_server::identity::placed::{self, Digest, Issuer, Key};
 use ferrobridge_server::identity::record::{
     CompositionBinding, Identifier, IdentifierQuery, SourceVersion, SystemMatch,
 };
 use ferrobridge_server::identity::state::StateStore;
+use ferrobridge_server::identity::state::misfiled::Underway;
 use ferrobridge_server::identity::store::{EntryWrite, NumbersOf, Store as _, StoreError};
+use ferrobridge_server::identity::vaccination::{Dose, Vaccinations};
 use ferrobridge_server::identity::visit::{
     Holds, Mark, Places, Standing, TimeSource, Times, VisitField, VisitRecord, Written,
 };
@@ -24,6 +26,7 @@ use ferrobridge_server::identity::{ExternalResourceId, FhirResourceId, PersonId}
 use ferrobridge_server::store::listen::SESSION_NAME;
 use ferrobridge_testkit::containers;
 use ihe_iti::pixm::identifier::SourceIdentifier;
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use secrecy::ExposeSecret as _;
 
 /// A person identifier shaped like a BSN, synthetic.
@@ -526,5 +529,64 @@ async fn a_map_without_the_keys_of_the_numbers_refuses_start() -> Result<(), Box
         StateStore::open(&store).await,
         Err(StoreError::Unnumbered)
     ));
+    Ok(())
+}
+
+/// A vaccination that is served as `immunization`.
+fn dose(immunization: &str) -> Dose {
+    Dose {
+        immunization: String::from(immunization),
+        number: None,
+        given: true,
+        told: false,
+        vaccine: Digest::of(b"vaccine"),
+        when: Vec::new(),
+        time: None,
+        lot: None,
+        content: Digest::of(immunization.as_bytes()),
+    }
+}
+
+/// A registry sends the whole list again, so what a vaccination is compared with
+/// stands with the record the vaccination stands in.
+#[tokio::test]
+async fn a_moved_vaccination_is_compared_in_the_record_it_went_to() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let map = StateStore::open(&super::open_sealed(postgres.url(), super::KEY_B).await?).await?;
+    let bound = CompositionBinding {
+        resource_type: String::from("Immunization"),
+        ..binding("0b1e5a1c-0000-4000-8000-000000000001")
+    };
+    let (from, to) = (
+        EhrId::new(&bound.ehr_id)?,
+        EhrId::new("bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f12")?,
+    );
+    map.record_binding("Immunization", &FhirResourceId::new("moved")?, &bound)
+        .await?;
+    let row = |ehr: &EhrId| Key::of_ehr::<Vaccinations>(&map, ehr);
+    let both = Vaccinations {
+        doses: vec![dose("stays"), dose("moved")],
+    };
+    assert!(placed::write(&map, &row(&from), &both, None).await?);
+    let underway = Underway {
+        container: bound.versioned_object_uid.clone(),
+        from: bound.ehr_id.clone(),
+        to: to.as_str().to_owned(),
+        contribution: String::from("0b1e5a1c-0000-4000-8000-000000000002"),
+        copied: format!("{}::ferrobridge.test::1", bound.versioned_object_uid),
+        moved: None,
+    };
+    assert!(map.plan_move(&underway).await?);
+    let copy = HierObjectId::new("0b1e5a1c-0000-4000-8000-000000000003")?;
+    let version = format!("{}::ferrobridge.test::1", copy.value());
+    map.rebind(&underway, (&copy, &version)).await?;
+    for (ehr, expected) in [(&from, "stays"), (&to, "moved")] {
+        let held = placed::read::<Vaccinations>(&map, &row(ehr)).await?;
+        let held = held.ok_or("a row")?.record.doses;
+        assert_eq!(vec![dose(expected)], held);
+    }
     Ok(())
 }

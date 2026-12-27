@@ -16,13 +16,16 @@ use crate::cdr::ids::EhrId;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::{Cause, Ingest, Ingested, Provenance, Refused};
 use crate::hl7v2::answer::Settled;
+use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::correction;
 use crate::hl7v2::death::Outcome;
-use crate::hl7v2::exchange::{Ready, Run, local, references_of};
+use crate::hl7v2::exchange::{Ready, Run, alone, local, references_of, registered};
 use crate::hl7v2::known;
+use crate::hl7v2::known::underway::Ended;
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::{Face, Routed, origin, parties, sending_facility};
 use crate::identity::message::MessageKey;
+use crate::identity::store::StoreError;
 
 /// The place of one import record in the audit outbox, when it has one.
 pub(super) type Place = Option<Box<dyn ihe_atna::balp::Reserved>>;
@@ -95,6 +98,21 @@ pub(super) fn waits(tried: &Result<Attempt<'_, '_>, Settled>) -> bool {
     refused.and_then(Refused::cause) == Some(Cause::PatientUnknown)
 }
 
+/// Returns how a message settles whose rows were not `recorded`, `None` when they
+/// were: its sender sends it again.
+fn unrecorded(recorded: Result<bool, StoreError>) -> Option<Settled> {
+    match recorded {
+        Ok(true) => return None,
+        Ok(false) => tracing::warn!(
+            "a message is not acknowledged: another replica stored something of the same order, document or patient meanwhile"
+        ),
+        Err(error) => {
+            tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a message is not acknowledged: where its content stands could not be stored");
+        }
+    }
+    Some(Settled::Unrecorded)
+}
+
 /// Returns MSH-3 and MSH-4 of the sender, as its route names them.
 pub(super) fn sender_of(routed: &Routed) -> (&str, &str) {
     let route = &routed.route;
@@ -159,6 +177,7 @@ impl Face {
                 bundle: &ready.bundle,
                 zones: &zones,
                 sender: sender_of(routed),
+                underway: &ready.underway,
             },
             run,
         )
@@ -217,6 +236,85 @@ impl Face {
                 .map_err(Settled::Refused)?;
         }
         Ok((settling, known))
+    }
+
+    /// Stores the message that is `ready`, which came from `peer` on its route,
+    /// and what it does to its `visit`, calling the CDR through `client`.
+    pub(super) async fn taken(
+        &self,
+        (message, peer, routed): (&Message, Option<SocketAddr>, &Routed),
+        (ready, visit): (&Ready, Option<stored::Due>),
+        client: &CdrClient,
+        tally: &mut Tally,
+    ) -> Settled {
+        let place = match self.place().await {
+            Ok(place) => place,
+            Err(settled) => return settled,
+        };
+        let references = references_of(&ready.bundle);
+        let of_message = (message, visit.as_ref());
+        let made = || ready.ingest((&self.facade, client.clone()), &references, of_message);
+        let of_ready = (message, ready);
+        let mut tried = self.attempt(&made, of_ready, routed).await;
+        let unknown = waits(&tried);
+        if unknown && let Ok(attempt) = &mut tried {
+            attempt.results.release();
+            attempt.known.release();
+            ready.underway.release(&self.facade, Ended::Nothing).await;
+        }
+        match self
+            .since_registered(&ready.bundle, unknown, self.registration_wait)
+            .await
+        {
+            // Another message about the order may have come meanwhile, so it is settled again.
+            Ok(true) => tried = self.attempt(&made, of_ready, routed).await,
+            Ok(false) => {}
+            Err(settled) => return settled,
+        }
+        let Attempt {
+            results,
+            known,
+            ingest,
+            outcome,
+            arrived,
+        } = match tried {
+            Ok(attempt) => attempt,
+            Err(settled) => return settled,
+        };
+        tally.settled(&results, &known, &ready.bundle);
+        match outcome {
+            Ok(ingested) => {
+                tally.stored(&ingested);
+                tally.compare(message, &arrived);
+                self.kept(ingested, (visit, results, known), (place, message, peer))
+                    .await
+            }
+            Err(refused)
+                if (results.whole() || known.whole())
+                    && refused.cause() == Some(Cause::NothingMapped) =>
+            {
+                tally.compare(message, &arrived);
+                unrecorded(known.number(&self.facade).await).unwrap_or(Settled::Repeated)
+            }
+            Err(refused) if let Some(refusal) = known.without_its_time(&refused) => {
+                Settled::Known(Box::new(refusal))
+            }
+            Err(refused) => {
+                let settled = match visit.filter(|_| alone(&refused, message)) {
+                    Some(visit) => {
+                        let stored = (&ingest, &ready.bundle);
+                        self.visited(visit, stored, (place, message, peer), &refused)
+                            .await
+                    }
+                    None => registered(refused, message, ready.event),
+                };
+                if let Settled::Registered { untaken } = settled {
+                    tally.skipped = untaken;
+                    tally.compare(message, &Arrived::default());
+                }
+                settled
+            }
+        }
     }
 
     /// Settles what the results of a message do and commits it, through an
@@ -335,18 +433,8 @@ impl Face {
             Ok(true) => known.record(&self.facade, &ingested).await,
             other => other,
         };
-        match recorded {
-            Ok(true) => {}
-            Ok(false) => {
-                tracing::warn!(
-                    "a committed message is not acknowledged: another replica stored something of the same order, document or patient meanwhile"
-                );
-                return Settled::Unrecorded;
-            }
-            Err(error) => {
-                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a committed message is not acknowledged: where its content stands could not be stored");
-                return Settled::Unrecorded;
-            }
+        if let Some(settled) = unrecorded(recorded) {
+            return settled;
         }
         if let Some(visit) = visit
             && let Err(fault) = visit.remember(&self.facade, Some(&ingested)).await

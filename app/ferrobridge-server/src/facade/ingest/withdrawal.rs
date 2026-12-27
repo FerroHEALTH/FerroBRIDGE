@@ -29,6 +29,7 @@ use crate::identity::store::NumbersOf;
 
 use super::Cause;
 use super::Ingest;
+use super::Provenance;
 use super::Refused;
 use super::refusal::store_refusal;
 
@@ -97,7 +98,9 @@ impl Ingest<'_> {
                 versions,
             });
         }
-        let (contribution, _returned) = self.commit_all(ehr_id, &[], &[], &versions).await?;
+        let (contribution, _returned) = self
+            .commit_all(ehr_id, (&[], &[], &versions), &Provenance::EachResource)
+            .await?;
         self.forget_withdrawn(&versions).await?;
         Ok(Withdrawn {
             contribution: Some(contribution),

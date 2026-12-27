@@ -144,17 +144,15 @@ impl<T: Table + ?Sized> Run<'_, T> {
             .collect();
         let functions = self.seams.functions();
         let beside: Vec<&Value> = others.iter().map(|&(_, other)| other).collect();
-        let taken = functions
-            .among(code, element, &beside)
-            .map_err(|source| {
-                let refused = refusal(mapping, code, source);
-                // The entry that is refused on its own is the one to name.
-                core::iter::once((input, element))
-                    .chain(others.iter().copied())
-                    .find(|&(_, entry)| functions.among(code, entry, &[]).is_err())
-                    .map(|(at, _)| self.locate(mapping, at))
-                    .map_or(refused, |at| refused_over(refused, &at))
-            })?;
+        let taken = functions.among(code, element, &beside).map_err(|source| {
+            let refused = refusal(mapping, code, source);
+            // The entry that is refused on its own is the one to name.
+            core::iter::once((input, element))
+                .chain(others.iter().copied())
+                .find(|&(_, entry)| functions.among(code, entry, &[]).is_err())
+                .map(|(at, _)| self.locate(mapping, at))
+                .map_or(refused, |at| refused_over(refused, &at))
+        })?;
         Ok(taken.map_or(Cow::Borrowed(element), Cow::Owned))
     }
 

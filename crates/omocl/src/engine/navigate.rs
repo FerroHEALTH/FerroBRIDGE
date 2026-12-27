@@ -131,9 +131,10 @@ fn render(steps: &[Step]) -> String {
 }
 
 /// Returns the instance path of every field of the composition a mapping may
-/// leave unwritten, in document order: each `ELEMENT` with a value, the
-/// `expiry_time` of an `INSTRUCTION`, and the `math_function` of an interval
-/// whose value has no known time.
+/// leave unwritten, in document order: each `ELEMENT` with a value, but
+/// the status that says a laboratory result is final, the `expiry_time` of an
+/// `INSTRUCTION`, and the `math_function` of an interval whose value has no known
+/// time.
 pub(crate) fn fields(composition: &Value) -> Vec<String> {
     let mut found = Vec::new();
     collect(composition, &mut Vec::new(), &mut found);
@@ -147,7 +148,11 @@ fn collect(node: &Value, steps: &mut Vec<Step>, found: &mut Vec<String>) {
     };
     let class = object.get("_type").and_then(Value::as_str);
     if class.is_some_and(|class| openehr_rm::v1_2::model::is_a(class, "ELEMENT")) {
-        if object.contains_key("value") {
+        let parent = steps
+            .iter()
+            .nth_back(1)
+            .and_then(|step| step.node_id.as_deref());
+        if object.contains_key("value") && !happened::is_final(parent, node) {
             found.push(render(steps));
         }
         return;
