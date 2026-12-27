@@ -235,7 +235,7 @@ impl<'a> Run<'a> {
             && row.source_type.as_deref() == Some("HD")
             && self.corpus.find("datatype", "HD", "url").is_err()
             && resolve_path(resource_type, &names)
-                .is_ok_and(|resolved| resolved.type_code() == Some("url"))
+                .is_ok_and(|place| place.resolved.type_code() == Some("url"))
     }
 
     /// Counts each valued component of `datum` that no row of the data type

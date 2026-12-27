@@ -104,7 +104,7 @@ impl<'a> Run<'a> {
         let names: Vec<&str> = parents.iter().map(|slot| &*slot.name).collect();
         resolve_path(&resource.type_name, &names).is_ok_and(|parent| {
             matches!(
-                parent.location(),
+                parent.resolved.location(),
                 fhirconnect::tree::element::Location::Complex(schema)
                     if matches!(schema.name, "Coding" | "Quantity")
             )
