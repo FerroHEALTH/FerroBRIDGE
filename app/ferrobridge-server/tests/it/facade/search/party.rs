@@ -515,6 +515,10 @@ async fn the_statement_declares_search_on_the_configured_types_only() -> Result<
             .any(|interaction| interaction["code"] == "search-type");
         let wanted = matches!(resource_type, "Patient" | "Organization");
         assert_eq!(searched, wanted, "{resource_type}: {entry}");
+        assert_eq!(
+            entry["conditionalCreate"], wanted,
+            "{resource_type}: {entry}"
+        );
         if wanted {
             let mut declared = vec![
                 serde_json::json!({
@@ -878,5 +882,99 @@ async fn a_batch_searches_for_a_party() -> Result<(), Box<dyn Error>> {
         "{body}"
     );
     assert_eq!(UID, alone["entry"][0]["resource"]["id"], "{alone}");
+    Ok(())
+}
+
+/// Creates a `resource_type` unless a search for `query` finds one, and returns the status,
+/// the `Location`, the body and whether the CDR was asked to store a person.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn created_unless(
+    (cdr, facade): (&MockServer, &Arc<Facade>),
+    resource_type: &str,
+    query: &str,
+) -> Result<(StatusCode, Option<String>, serde_json::Value, bool), Box<dyn Error>> {
+    let mut body = super::super::demographic::patient();
+    body["resourceType"] = serde_json::json!(resource_type);
+    let request = Request::post(format!("/fhir/{resource_type}"))
+        .header(http::header::CONTENT_TYPE, "application/fhir+json")
+        .header("If-None-Exist", query)
+        .body(Body::from(body.to_string()))?;
+    let answer = super::super::raw(app_over(facade), request).await?;
+    let status = answer.status();
+    let location = answer.headers().get(http::header::LOCATION);
+    let location = location
+        .map(|at| at.to_str().map(str::to_owned))
+        .transpose()?;
+    let bytes = axum::body::to_bytes(answer.into_body(), 1024 * 1024).await?;
+    let asked = cdr.received_requests().await.unwrap_or_default();
+    let stored = asked.iter().any(|request| {
+        request.method == http::Method::POST && request.url.path().starts_with("/demographic/")
+    });
+    Ok((status, location, serde_json::from_slice(&bytes)?, stored))
+}
+
+/// R4 http.html, conditional create: no match creates, one match answers `200` and creates
+/// nothing, and several answer `412` (#3546).
+#[tokio::test]
+async fn a_party_is_created_only_when_if_none_exist_finds_none() -> Result<(), Box<dyn Error>> {
+    for (rows, expected) in [
+        (Vec::new(), StatusCode::CREATED),
+        (vec![UID], StatusCode::OK),
+        (vec![UID, OTHER], StatusCode::PRECONDITION_FAILED),
+    ] {
+        let (cdr, facade) = harness(Some(searching(&["Practitioner"]))).await?;
+        mount_rows(&cdr, &rows).await;
+        for uid in &rows {
+            mount_party(&cdr, "person", &person(uid), uid).await;
+        }
+        Mock::given(matchers::method("POST"))
+            .and(matchers::path("/demographic/person"))
+            .respond_with(
+                ResponseTemplate::new(204)
+                    .insert_header("ETag", format!("\"{UID}::synthetic.example::1\"")),
+            )
+            .mount(&cdr)
+            .await;
+        let search = "identifier=SYN-0001";
+        let (status, location, body, stored) =
+            created_unless((&cdr, &facade), "Practitioner", search).await?;
+        assert_eq!(expected, status, "{rows:?}: {body}");
+        assert_eq!(expected == StatusCode::CREATED, stored, "{rows:?}: {body}");
+        if expected == StatusCode::PRECONDITION_FAILED {
+            assert_eq!("duplicate", first_issue(&body)["code"], "{body}");
+            continue;
+        }
+        assert_eq!(UID, body["id"], "{body}");
+        let address = format!("/Practitioner/{UID}/_history/1");
+        assert!(
+            location.is_some_and(|location| location.ends_with(&address)),
+            "{body}"
+        );
+    }
+    Ok(())
+}
+
+/// A header the server cannot judge is refused by name, and nobody is stored (#3546).
+#[tokio::test]
+async fn an_if_none_exist_that_runs_no_search_is_refused() -> Result<(), Box<dyn Error>> {
+    let searched = harness(Some(searching(&["Patient"]))).await?;
+    let unsearched = harness(None).await?;
+    for ((cdr, facade), query) in [
+        (&searched, "birthdate=1990-01-01"),
+        (&searched, "identifier=SYN-0001&_count=0"),
+        (&searched, ""),
+        (&unsearched, "identifier=SYN-0001"),
+    ] {
+        let (status, _, body, stored) = created_unless((cdr, facade), "Patient", query).await?;
+        assert_eq!(StatusCode::BAD_REQUEST, status, "{query}: {body}");
+        assert_eq!("not-supported", first_issue(&body)["code"], "{body}");
+        assert!(!stored, "{query}: nobody is stored");
+    }
+    let (_, _, body, _) =
+        created_unless((&unsearched.0, &unsearched.1), "Patient", "_id=1").await?;
+    assert!(body.to_string().contains("If-None-Exist"), "{body}");
     Ok(())
 }

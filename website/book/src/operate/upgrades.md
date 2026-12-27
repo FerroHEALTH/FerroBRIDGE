@@ -80,6 +80,30 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   before answers `404`.
 - [The patient definition](#the-patient-definition-0045): 0.0.45 writes patients under the
   definition FerroEHR uses.
+- [Your own ADL 1.4 files](#your-own-adl-14-files-0046): 0.0.46 does not start the operations with
+  a file that does not convert to ADL 2.
+- [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
+  refuses it.
+
+### Your own ADL 1.4 files (0.0.46)
+
+This concerns you when `[mappings] templates` names a directory with `.adl` files.
+
+From 0.0.46 the bridge also reads each of them in its ADL 2 form, to know which elements are
+mandatory. A file that parses and does not convert ends the start of the operations, also when no
+mapping uses it. A site that ran on 0.0.45 can stop for that reason. Run `ferrobridge mapping check`
+of the new release against your configuration before you upgrade: it names each such file. Repair
+the file or take it out of the directory.
+
+### `If-None-Exist` on a person (0.0.46)
+
+This concerns a client that sends `If-None-Exist` with the create of a `Patient`, a
+`Practitioner`, a `PractitionerRole`, an `Organization` or a `RelatedPerson`.
+
+Earlier releases ignored the header and stored the person. From 0.0.46 the bridge
+[looks for the person first](../integrate/fhir-facade.md#party-resources). Without
+`[facade.party_search]` for the type it answers `400` and stores nothing, so configure the search
+before you upgrade.
 
 ### New ids of laboratory results and specimens (0.0.45)
 

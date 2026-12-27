@@ -3,6 +3,7 @@
 
 //! Create, update and delete of a party resource.
 //!
+//! A create with `If-None-Exist` first looks for the party ([`if_none_exist`]).
 //! A create maps the resource to a party and commits its first version, and
 //! for a party holding relationships a second version that sources them at
 //! the uid the CDR assigned, deleting the party again when that second write
@@ -42,6 +43,7 @@ use crate::facade::Facade;
 use crate::facade::commit::Change;
 use crate::facade::handlers::Body;
 use crate::facade::handlers::read::parse;
+use crate::facade::handlers::search::party::conditional::if_none_exist;
 use crate::facade::handlers::write::committed;
 use crate::facade::handlers::write::same_id;
 use crate::facade::ingest::Cause;
@@ -77,6 +79,9 @@ pub(crate) async fn create(
         .facade
         .client_for(call.cx.headers, call.cx.access)
         .await?;
+    if let Some(answer) = if_none_exist(call, &client, resource_type).await? {
+        return Ok(answer);
+    }
     let Prepared {
         party: built,
         losses,
@@ -244,7 +249,7 @@ async fn kept(
     let party::ended::TakenOut {
         refused: held,
         stays,
-    } = party::ended::taken_out(document, shown.value(), now);
+    } = party::ended::taken_out(document, shown.value(), missing, now);
     ended.extend(held);
     if !ended.is_empty() {
         return Err(Refused::of(StatusCode::UNPROCESSABLE_ENTITY, ended).into());
@@ -307,7 +312,8 @@ fn of_this_write(mut party: serde_json::Value, built: &serde_json::Value) -> ser
 
 /// `DELETE [base]/{type}/{id}` of a party type: the latest version is
 /// deleted, and the answer is `204`. A person a health record is about is not
-/// deleted ([`unrecorded`]).
+/// deleted ([`unrecorded`]), and with an `If-Match` that names another version nobody is,
+/// so a correction made since is not lost (`412`).
 pub(crate) async fn delete(
     call: Call<'_>,
     (resource_type, id): (&str, &str),
@@ -316,6 +322,15 @@ pub(crate) async fn delete(
         .open(Permission::Delete, (resource_type, id), Body::Absent)
         .await?;
     let latest = accepted(call, (resource_type, id), &opened).await?;
+    let named = preceding(call.cx.headers, &latest.version)?;
+    if named != latest.version {
+        return Err(reply::refusal(
+            StatusCode::PRECONDITION_FAILED,
+            Issue::error(IssueType::Conflict).diagnosing(format!(
+                "If-Match does not name the latest version of {resource_type}/{id}, so it is not deleted: read it again, since somebody changed it"
+            )),
+        ));
+    }
     unrecorded(call, (resource_type, id), &opened, &latest).await?;
     let (demographic, class) = opened.party()?;
     let commit = commit(call.cx.facade, call.loaded, Change::Deleted)?;
@@ -695,7 +710,7 @@ fn commit(facade: &Facade, loaded: &Loaded, change: Change) -> Result<CommitCont
         })
 }
 
-/// Returns the version an update follows: the one `If-Match` names, under the
+/// Returns the version a write follows: the one `If-Match` names, under the
 /// latest version's object id and creating system, or the latest.
 fn preceding(headers: &HeaderMap, latest: &ObjectVersionId) -> Result<ObjectVersionId, Refusal> {
     let Some(value) = headers.get(header::IF_MATCH) else {

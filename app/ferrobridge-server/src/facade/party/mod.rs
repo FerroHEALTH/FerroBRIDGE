@@ -82,7 +82,7 @@ use openehr_its::rest::client::ClientError;
 pub const LABEL: &str = "ITS-REST 1.1.0 Demographic API, DEVELOPMENT";
 
 /// The `RESOURCE` of the `CapabilityStatement` documentation of a party type.
-pub const DOCUMENTATION: &str = "Served from a demographic PARTY over the ITS-REST 1.1.0 Demographic API, DEVELOPMENT. The id is the party's versioned_object_uid and meta.versionId its version tree id. The Demographic API has no search or list operation, so this type offers no search.";
+pub const DOCUMENTATION: &str = "Served from a demographic PARTY over the ITS-REST 1.1.0 Demographic API, DEVELOPMENT. The id is the party's versioned_object_uid and meta.versionId its version tree id. The Demographic API has no search or list operation, so this type offers no search, and a create with If-None-Exist is refused.";
 
 /// The `RESOURCE` of the `CapabilityStatement` documentation of a party type
 /// `[facade.party_search]` searches.

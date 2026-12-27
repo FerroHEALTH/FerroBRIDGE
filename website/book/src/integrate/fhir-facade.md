@@ -84,7 +84,8 @@ map, with `create`, `read`, `vread` and `update` per type, `transaction` and
 `versioning: versioned-update` and `readHistory: true` per type, and
 `fhirVersion: 4.0.1`. A type whose resource only stands inside an entry of the
 record, such as a `BodyStructure`, is listed without `create` and
-`conditionalCreate`, and one a mapping only reads without any write. A type a search
+`conditionalCreate`, and one a mapping only reads without any write. A person, a professional or
+an organisation has `conditionalCreate` when the type is searched. A type a search
 declaration answers also names `search-type` and, in `searchParam`, exactly
 `_id` and the parameters the declaration states; every other type names no
 search parameter. A type no program maps and a `reference` mapping of a
@@ -146,8 +147,9 @@ such as "NKDA", is stored as the sender wrote it. An allergy can be
 written that way too ("Strawberries"), and FerroBRIDGE holds no list of words. R4 lets
 `AllergyIntolerance.code` be "either a positive or a negated/excluded statement", so a
 reader sees an entry called "NKDA", which reads as what it is, while a true allergy that
-was left out would harm. A program that counts allergies counts "NKDA" as one, so the answer
-warns that the allergen is in words alone: on a create and an update with
+was left out would harm. A program that counts allergies counts "NKDA" as one, and a check of a
+prescription against allergies does not recognise "Penicillin" in words. So the answer
+warns that the allergen is in words alone, in a `text` or in a `coding` with a `display` and no code: on a create and an update with
 `Prefer: return=OperationOutcome`, on `$validate`, and for an entry of a `transaction` in its
 `response.outcome`. Send the code of the statement, so that the answer can say what became of it.
 
@@ -480,7 +482,7 @@ another one in its own element. The certainty and the status of a diagnosis are 
 send back as you read it keeps both. `Condition.clinicalStatus` stands in the same way for the
 resolution phase, the remission status, the episodicity and whether the problem is current
 or active. With `Prefer: return=OperationOutcome` the answer names each quoted part that a new status
-took the place of, never its words. The occurrence and the date of resolution are no part of a status
+took the place of, never its words, also when the update did not send the note back. The occurrence and the date of resolution are no part of a status
 and stay. Any other line is stored as it is, and a create keeps every line.
 
 ### When a resource would need one of several values
@@ -868,7 +870,8 @@ The search it runs is over the identity map, so the parameters it answers are
 matches the `Resource.identifier` of every resource the facade committed, in
 the token forms `[code]`, `|[code]` and `[system]|[code]`; the `[system]|`
 form is refused. Any other parameter is refused, because a silently narrowed
-search would turn a duplicate into a second composition.
+search would turn a duplicate into a second composition. A person, a professional and an
+organisation are looked for [in the CDR](#party-resources).
 
 A create answers `201` with `Location` naming the FHIR resource under the
 configured base URL and `ETag` carrying the version.
@@ -1017,7 +1020,7 @@ and the answer keeps the Bundle's order.
 | `POST [type]` | create, with `ifNoneExist` as its `If-None-Exist` |
 | `PUT [type]/[id]` | update, with `ifMatch` as its `If-Match` |
 | `PUT [type]?…` | conditional update |
-| `DELETE [type]/[id]` | delete, of a party resource, and of `Basic` with [SMART App State](facade-smart.md#smart-app-state) on, there with `ifMatch` as its `If-Match` |
+| `DELETE [type]/[id]` | delete, of a party resource, and of `Basic` with [SMART App State](facade-smart.md#smart-app-state) on, with `ifMatch` as its `If-Match` |
 
 Each entry's `response` carries the status the single interaction answers,
 with its `location` and `etag`. A successful entry carries its resource, or
@@ -1025,7 +1028,9 @@ none under `Prefer: return=minimal`, which reaches every entry, and a failed
 entry carries its `OperationOutcome` in `response.outcome`. A CDR refusal of
 one entry is that entry's status through the status table, and the other
 entries still run. A batch may delete a person, as a `DELETE` alone may, and a person a
-health record is about stays in both (`409`). A `PATCH` or `HEAD` entry answers `405`, a
+health record is about stays in both (`409`). A batch is not all or nothing: a deletion runs
+first and stands when the create beside it is refused, and then the person is gone. So correct a
+person with a `PUT`, never with a `DELETE` and a `POST`. A `PATCH` or `HEAD` entry answers `405`, a
 `request.url` the facade routes no interaction for answers `404`, and an
 absolute `request.url` under another server's base answers `400`. An entry
 whose resource references another entry's `fullUrl` answers `400 invalid`,
@@ -1119,7 +1124,7 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   id, because FHIR scopes an id to its type.
 - **Interactions.** `read`, `vread`, `history-instance`, `create`, `update`
   (over the version `If-Match` names, or the latest) and `delete` (the latest
-  version). The Demographic API has no search or list operation, so a party
+  version; with an `If-Match` that names another one, a `412` and nobody is deleted). The Demographic API has no search or list operation, so a party
   type offers no search, and the `CapabilityStatement` documents that on the
   type. With [`[facade.party_search]`](../operate/configuration.md#facadeparty_search)
   a configured type is searched by `identifier` or `name` through the Cadasto
@@ -1154,12 +1159,31 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   not answer, the search or the history fails as a whole.
   A search on behalf of a caller (`[cdr.endpoint.credentials.onward]`) can match a person the CDR
   does not let that caller see. It gives the others and one warning (`suppressed`) that this is
-  not all there is, also when nobody else matches, so that nobody registers the person again. The
-  warning does not say who it is. A `403` on the bridge's own credential says nothing of one
-  person, and fails the search.
+  not all there is, so that nobody registers the person again. When it has nobody to give, the
+  search is a `403` with the same words, also by `_id` and with `_count=0`: a program that counts
+  the matches would read a `200` as "not known here". Neither says who it is, but both confirm that
+  somebody who fits the search is known. A CDR that leaves the person out of the result of the query,
+  and does not answer `403`, gives no sign of it, so the answer cannot warn. A `403` on the
+  bridge's own credential says nothing of one person, and fails the search.
   A version in a history that is not given has no `resource`. That deviates from FHIR R4, which
   asks for one beside a `PUT` or a `POST` (`http.html#history`); the version is named, so nobody
   takes the history for whole.
+- **A person is not registered twice.** Send a create
+  with `If-None-Exist: identifier=<system>|<value>`, or `request.ifNoneExist` in a batch. The
+  bridge runs the search that a `GET` of the type runs, for the same caller, so it needs
+  `[facade.party_search]` and the scope to search. It takes `_id`, `identifier` or `name`, one at a time.
+
+  | The search finds | Answer |
+  |---|---|
+  | nobody | the create runs |
+  | one | `200` with the one that exists, its `Location` and `ETag`; nothing is stored |
+  | several, or one that cannot be given | `412`; nothing is stored |
+  | only persons the CDR does not let the caller see | the `403` of the search; nothing is stored |
+
+  Without a search for the type, or with another parameter, the create is a `400` that names the
+  header, and nothing is stored. `conditionalCreate` in the `CapabilityStatement` says which types
+  take it. The search and the create are two steps, so two creates at the same moment can both
+  find nobody.
 - **What a `Patient` refuses.** `active` `false` and every `link` have no place in the
   record, so a write with one is a `422` that names it and says what to do:
   - `replaced-by`: the patient was merged into another one. Do not send them again without the
@@ -1179,15 +1203,21 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   the current one. When a patient moves, send the new address and leave the old one out; an
   update then takes it out of the record. You may send back a `period` the server gave you,
   unchanged. When you take out an end that is over, or send a later one, the update is a `422` as
-  well: the record keeps the end, and the address would still read as one that is over. When the
-  address holds again, leave it out in one update and send it in the next. A `period` that ends
+  well: the record keeps the end, and the address would still read as one that is over. That holds too
+  when your program fills in a member the record has no place for, such as the `use` `home`. When the
+  address holds again, leave it out in one update and send it in the next, or send it beside the
+  ended one. The record then holds the same address twice. To take one of the two out, leave both
+  out in one update and send the one that holds in the next: an update that leaves out one alone is
+  a `422`, since the record cannot tell which one you mean. A `period` that ends
   later, or that only has a start, is not stored, and one you take out stays; the answer names each
   with `Prefer: return=OperationOutcome`. A day with no time ends in UTC.
   The same holds for a `Practitioner`, a `PractitionerRole`, an `Organization` and a
   `RelatedPerson` where a mapping stores their address or number. The shipped mappings store
   neither, so there it is left out and named, and the write goes on.
   **The price:** a sender whose system always sends old addresses gets nothing of that patient
-  stored, a death or a new address included, until it leaves the old ones out. One that has an
+  stored, a death or a new address included, until it leaves the old ones out. The same goes for a
+  program that does not know `period` and drops it from what it read: every update of a patient with
+  an ended address or number is a `422`, until the update leaves that one out. One that has an
   end in the record cannot be changed over FHIR: leave it out, or correct it in the CDR.
 - **What a `Patient` does not show.** FerroEHR's `openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0`
   holds more than the mapping gives, and no answer says so. An update keeps it. It is: the

@@ -457,6 +457,57 @@ async fn a_patient_updates_over_the_version_if_match_names() -> Result<(), Box<d
     Ok(())
 }
 
+/// R4 http.html, `concurrency`: a colleague corrected the person since, so the version the
+/// sender names is not the latest and the correction is not deleted. A batch entry names it
+/// in `request.ifMatch` (`Bundle.entry.request.ifMatch`).
+#[tokio::test]
+async fn a_person_is_deleted_only_in_the_version_if_match_names() -> Result<(), Box<dyn Error>> {
+    for (tag, deleted) in [("W/\"2\"", false), ("W/\"3\"", true)] {
+        for is_batch in [false, true] {
+            let (cdr, facade) = harness().await?;
+            mount_person(&cdr, UID, &person(3), 3).await;
+            Mock::given(matchers::method("DELETE"))
+                .respond_with(ResponseTemplate::new(204))
+                .mount(&cdr)
+                .await;
+            let request = if is_batch {
+                let mut entry = super::batch::entry("DELETE", &format!("Patient/{UID}"), None);
+                entry["request"]["ifMatch"] = serde_json::json!(tag);
+                let batch = super::batch::batch_of(&[entry]);
+                with_body(http::Method::POST, "/fhir", &batch)?
+            } else {
+                Request::delete(format!("/fhir/Patient/{UID}"))
+                    .header(header::IF_MATCH, tag)
+                    .body(Body::empty())?
+            };
+            let (status, body) = call(app_over(&facade), request).await?;
+            let expected = if deleted {
+                StatusCode::NO_CONTENT
+            } else {
+                StatusCode::PRECONDITION_FAILED
+            };
+            if is_batch {
+                assert_eq!(
+                    vec![expected.to_string()],
+                    super::batch::statuses(&body),
+                    "{tag}: {body}"
+                );
+            } else {
+                assert_eq!(expected, status, "{tag}: {body}");
+            }
+            let asked = cdr.received_requests().await.unwrap_or_default();
+            assert_eq!(
+                deleted,
+                asked
+                    .iter()
+                    .any(|request| request.method == http::Method::DELETE),
+                "{tag}, {is_batch}"
+            );
+        }
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_patient_deletes_its_latest_version() -> Result<(), Box<dyn Error>> {
     let (cdr, facade) = harness().await?;

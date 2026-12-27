@@ -1,0 +1,163 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! `If-None-Exist` on the create of a party, the conditional create of FHIR R4.
+//!
+//! "If it finds one match, the server ignores the post and returns 200 OK" and "If it
+//! finds more than one match, the server returns a 412 Precondition Failed error"
+//! (<https://hl7.org/fhir/R4/http.html#ccreate>). The search is the one a `GET` of the type
+//! runs, for the same caller. The CDR may refuse that caller a match, and a create would
+//! then store a person a second time, so it is refused with the `403` the search answers.
+//! No specification governs that case: our own design.
+
+use axum::response::Response;
+use ferrohealth_smart::scope::Permission;
+use http::StatusCode;
+
+use super::Found;
+use super::bad_request;
+use super::find;
+use super::request;
+use super::withheld;
+use crate::cdr::CdrClient;
+use crate::facade::media;
+use crate::facade::outcome::Issue;
+use crate::facade::outcome::IssueType;
+use crate::facade::party;
+use crate::facade::party::Call;
+use crate::facade::reply;
+use crate::facade::reply::Header;
+use crate::facade::reply::Refusal;
+use crate::facade::search::bundle::Match;
+use crate::facade::search::criteria::Handling;
+
+/// The header that makes a create conditional.
+const IF_NONE_EXIST: &str = "If-None-Exist";
+
+/// The most matches the search reads: two tell that there are several, and a party that
+/// cannot be given stands among them.
+const READ: u32 = 10;
+
+/// Evaluates `If-None-Exist` on the create of a `resource_type`, searching through
+/// `client`; `None` when the create proceeds.
+///
+/// # Errors
+///
+/// Returns a `400` when the header names no search this server runs on the type, a `403`
+/// when the caller may not search it or the CDR withholds every match, a `412` when several
+/// match or the one that does cannot be given, and the refusal of a search that failed.
+pub(crate) async fn if_none_exist(
+    call: Call<'_>,
+    client: &CdrClient,
+    resource_type: &str,
+) -> Result<Option<Response>, Refusal> {
+    let Some(value) = call.cx.headers.get(IF_NONE_EXIST) else {
+        return Ok(None);
+    };
+    party::admit(call.cx.access, Permission::Search, resource_type, None)?;
+    let query = value.to_str().map_err(|_unreadable| {
+        reply::refusal(
+            StatusCode::BAD_REQUEST,
+            Issue::error(IssueType::Invalid)
+                .diagnosing(format!("the {IF_NONE_EXIST} header is not text")),
+        )
+    })?;
+    let facade = call.cx.facade;
+    let queries = facade
+        .party_search()
+        .and_then(|search| search.of_type(resource_type))
+        .ok_or_else(|| {
+            bad_request(&format!(
+                "{IF_NONE_EXIST} is not supported on a {resource_type}, since this server is configured with no search for one: nothing is stored"
+            ))
+        })?;
+    let pairs = media::query_pairs(query.trim_start_matches('?').as_bytes());
+    let taken = queries.parameters();
+    if let Some((name, _)) = pairs
+        .iter()
+        .find(|(name, _)| !taken.contains(&name.as_str()))
+    {
+        return Err(bad_request(&format!(
+            "{IF_NONE_EXIST} names {name}, and a {resource_type} is searched by one of {}",
+            taken.join(", ")
+        )));
+    }
+    let mut request = request::read(facade, resource_type, queries, &pairs, Handling::Strict)?;
+    request.count = READ;
+    let every = |_uid: &str| true;
+    let party = (call.loaded, resource_type);
+    let found = find(facade, client, party, queries, &request, &every).await?;
+    tracing::info!(
+        resource_type,
+        matches = found.matches.len(),
+        left_out = found.left_out.len(),
+        withheld = found.withheld,
+        "a conditional create searched for the party"
+    );
+    judged(call, resource_type, found)
+}
+
+/// Returns what a create answers whose search `found` a party, `None` when it found none.
+fn judged(call: Call<'_>, resource_type: &str, found: Found) -> Result<Option<Response>, Refusal> {
+    let is_all = !found.more && !found.withheld && found.left_out.is_empty();
+    match found.matches.as_slice() {
+        [] if is_all => Ok(None),
+        [] if found.withheld => Err(withheld(found.left_out)),
+        [only] if is_all => Ok(Some(existing(call, resource_type, only))),
+        [] => {
+            let mut issues = vec![precondition(format!(
+                "{IF_NONE_EXIST} matches a {resource_type} that this server cannot give, so nothing is stored"
+            ))];
+            issues.extend(found.left_out);
+            Err(reply::refusals(
+                StatusCode::PRECONDITION_FAILED,
+                &issues,
+                &[],
+            ))
+        }
+        _ => Err(reply::refusal(
+            StatusCode::PRECONDITION_FAILED,
+            precondition(format!(
+                "{IF_NONE_EXIST} matches more than one {resource_type}, so this server cannot decide which one the create would duplicate, and nothing is stored"
+            )),
+        )),
+    }
+}
+
+/// Returns the issue of a create that is refused, saying `why`.
+fn precondition(why: String) -> Issue {
+    Issue::error(IssueType::Duplicate).diagnosing(why)
+}
+
+/// Returns the `200` of the party that exists, with where it stands, as `Prefer` asks.
+fn existing(call: Call<'_>, resource_type: &str, only: &Match) -> Response {
+    let base = call.cx.facade.settings().base_url.trim_end_matches('/');
+    let address = format!("{base}/{resource_type}/{}", only.id.as_str());
+    let version = only
+        .resource
+        .get("meta")
+        .and_then(|meta| meta.get("versionId")?.as_str());
+    let headers = version.map_or_else(
+        || vec![Header::location(&address)],
+        |version| {
+            vec![
+                Header::location(&format!("{address}/_history/{version}")),
+                Header::entity_tag(version),
+            ]
+        },
+    );
+    match media::Prefer::of(call.cx.headers) {
+        media::Prefer::Minimal => reply::minimal(StatusCode::OK, &headers),
+        media::Prefer::Outcome => reply::issues(
+            StatusCode::OK,
+            &[
+                Issue::information(IssueType::Informational).diagnosing(format!(
+                    "{resource_type}/{} matches {IF_NONE_EXIST}, so nothing is stored",
+                    only.id.as_str()
+                )),
+            ],
+            &headers,
+        ),
+        media::Prefer::Representation => reply::resource(StatusCode::OK, &only.resource, &headers),
+    }
+}
