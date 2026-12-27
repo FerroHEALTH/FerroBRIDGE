@@ -23,6 +23,7 @@ import {
     type Stat,
 } from '@ferrohealth/ui';
 
+import { Names } from '@/lib/names';
 import { useConsoleMessages } from '@/lang';
 import { ConfigFacts } from '@/lib/connections';
 import { share } from '@/lib/omop';
@@ -130,7 +131,7 @@ export default function OmopOverview({
                                                         under={[named(t.conceptZero, zero), named(t.lastRun, lastRun)]}
                                                     >
                                                         <span className="font-mono [overflow-wrap:anywhere]">
-                                                            {table.name}
+                                                            <Names text={table.name} />
                                                         </span>
                                                     </TableCell>
                                                     <TableCell oneLine className="text-right tabular-nums">

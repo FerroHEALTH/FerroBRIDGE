@@ -74,7 +74,7 @@ const OPEN: [Fixture; 7] = [
         3102,
         failures::Lane::FhirFacade,
         "Observation/lab-result-77",
-        Some("lab_result"),
+        Some("ferrobridge_eu_laboratory_result.context"),
         "reference-unfetched",
         "a resource the mapping reads could not be fetched",
         "2026-12-18T03:10:00Z",
