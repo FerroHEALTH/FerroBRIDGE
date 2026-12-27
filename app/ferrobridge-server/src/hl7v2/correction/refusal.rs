@@ -21,6 +21,10 @@ pub enum Why {
     ReadsOtherwise,
     /// Another device gives another value for a final result.
     OtherDevice,
+    /// A device is said to give no result while the value of another one stands.
+    ValueOfOtherDevice,
+    /// Several devices have a result of the test, and the message is about none of them.
+    WhichDevice,
     /// A final result or a correction leaves out the value that stands.
     ValueLeftOut,
     /// A test is said to give no result while a final value of it stands.
@@ -71,10 +75,12 @@ pub enum Why {
 }
 
 /// A refusal of the results of a message, at the field that shows it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
     /// Why.
     pub why: Why,
+    /// Where each device is named that has a value, for [`Why::WhichDevice`].
+    pub devices: Vec<String>,
     /// The segment, its place among the segments of its id, and the field.
     pub at: (&'static str, usize, usize),
 }

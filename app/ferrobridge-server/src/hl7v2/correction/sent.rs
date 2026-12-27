@@ -34,6 +34,7 @@ impl Sent<'_> {
         let sequence = self.sequence();
         Unsettled::Refused(Refusal {
             why,
+            devices: Vec::new(),
             at: ("OBX", sequence, 11),
         })
     }

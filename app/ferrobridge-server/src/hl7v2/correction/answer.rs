@@ -50,6 +50,10 @@ pub(super) const STILL_UNOBTAINABLE: &str = "this result is not final and the re
 /// be obtained.
 pub(super) const STILL_NONE: &str = "this result has no value and the record says that the test gives none (OBX-11 `X`), which still stands: when there is a value, send the result with it";
 
+/// What the sender is told of a final result without a value and with a comment that meets
+/// one that cannot be obtained.
+pub(super) const STILL_NONE_NOTED: &str = "this result has no value and the record says that the test gives none (OBX-11 `X`), which still stands, now with the comment of this message: when there is a value, send the result with it";
+
 /// What the sender is told of a result that stands beside one the bridge does not find
 /// again.
 pub(super) const BESIDE_UNFOUND: &str = "an earlier message brought this result, and the mapping of this source put it where the bridge does not find it again, so this one is stored beside it and the test stands twice: correct the record by hand";
@@ -86,17 +90,25 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
             "result-already-final",
             "this result was not stored; the old value still stands: a second device gives another value for this result: send it as a correction (OBX-11 C), or under a number of its own",
         ),
+        Why::ValueOfOtherDevice => (
+            "result-already-final",
+            "nothing of this message is stored; the value of the other device still stands: the message says that this device (OBX-18) gives no result of the test (OBX-11 X), and the record holds the value of another device: when that value holds, let the laboratory send the message without this result",
+        ),
+        Why::WhichDevice => (
+            "correction-ambiguous",
+            "this change was not made and what stands was not changed: several devices (OBX-18) have a result of this test, and nothing says which of them this one is about: let the laboratory send it with the device in OBX-18",
+        ),
         Why::ValueLeftOut => (
             "result-value-left-out",
             "this change was not made; the old value still stands: a final or a corrected result came again without a value (OBX-5 is empty), which does not say that the value is wrong: ask the laboratory, and let it send the value that holds, or `\"\"` in OBX-5 of a correction (OBX-11 C) to take the value away",
         ),
         Why::ValueStands => (
             "result-already-final",
-            "this change was not made; the old value still stands: the message says that this test gives no result (OBX-11 X), and the record holds a value of it: when the value does not hold, let the laboratory first take it away with `\"\"` in OBX-5 of a correction (OBX-11 C), and then send OBX-11 X",
+            "this change was not made; the old value still stands: the message says that this test gives no result (OBX-11 X), and the record holds a value of it: when the value does not hold, let the laboratory first take it away with `\"\"` in OBX-5 of a correction (OBX-11 C), with the device in OBX-18 when several measured it, and then send OBX-11 X",
         ),
         Why::AbsentWithValue => (
             "result-absent-with-value",
-            "nothing of this message is stored; what the record holds of this test still stands: the message says that the test gives no result (OBX-11 X) and has something in OBX-5: let the laboratory send OBX-11 X with an empty OBX-5, and what it says of the test as a comment (NTE). When the record holds a final value that does not hold, let it first take it away with `\"\"` in OBX-5 of a correction (OBX-11 C)",
+            "nothing of this message is stored; what the record holds of this test still stands: the message says that the test gives no result (OBX-11 X) and has something in OBX-5 that can be one: ask the laboratory which of the two holds, and let it send the value with its own status, or OBX-11 X with an empty OBX-5. When the record holds a final value that does not hold, let it first take it away with `\"\"` in OBX-5 of a correction (OBX-11 C)",
         ),
         Why::OlderThanAbsent => (
             "result-already-final",
@@ -179,11 +191,17 @@ pub(in crate::hl7v2) fn of_results(refusal: &Refusal) -> (Code, Vec<Error>) {
         ErrorCode::Application
     };
     let (_, text) = of_result(refusal.why);
+    let named = if refusal.devices.is_empty() {
+        String::new()
+    } else {
+        let devices = refusal.devices.join(" and ");
+        format!(". The devices that have a value are named in {devices}")
+    };
     let error = Error {
         severity: Severity::Error,
         locations: vec![Location::segment(segment, sequence).with_field(field)],
         code: error,
-        text: String::from(text),
+        text: format!("{text}{named}"),
     };
     (code, vec![error])
 }
@@ -211,6 +229,7 @@ mod tests {
     fn an_order_that_stays_busy_is_ar_and_asks_for_the_message_again() {
         let (code, errors) = of_results(&Refusal {
             why: Why::Busy,
+            devices: Vec::new(),
             at: ("OBR", 1, 3),
         });
         assert_eq!(Code::Reject, code);

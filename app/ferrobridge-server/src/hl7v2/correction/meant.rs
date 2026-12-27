@@ -10,8 +10,9 @@
 
 use std::collections::BTreeSet;
 
+use super::devices::is_apart;
 use super::fault::Fault;
-use super::plan::{decide, is_apart};
+use super::plan::decide;
 use super::read::Unit;
 use super::refusal::{Unsettled, Why};
 use super::sent::Sent;
@@ -354,6 +355,7 @@ mod tests {
             withdrawn_by: BTreeSet::new(),
             results: vec![Stored {
                 what: Digest::of(b"potassium"),
+                apart: None,
                 value: digest(value),
                 number: digest(value),
                 verified: BTreeMap::new(),
@@ -385,10 +387,12 @@ mod tests {
             pending: None,
             withdraws: true,
             timed,
+            noted: false,
             written: Written::Whole,
             said: Said {
                 status: Status::Final,
                 what: Digest::of(b"potassium"),
+                apart: None,
                 value: digest(value),
                 values: digest(value).into_iter().collect(),
                 verified: BTreeMap::new(),

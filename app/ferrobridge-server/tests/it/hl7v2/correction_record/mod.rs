@@ -17,6 +17,7 @@ mod again;
 mod another;
 mod apart;
 mod beside;
+mod devices;
 mod doctors;
 mod ids;
 mod kept;

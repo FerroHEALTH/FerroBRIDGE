@@ -62,13 +62,27 @@ impl Mark {
     }
 }
 
+/// What tells a result from that of another device in one message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Apart {
+    /// The test and its sub-ID, which both have.
+    pub test: Digest,
+    /// The field that names the device (OBX-18) and the message it came in.
+    pub named: String,
+}
+
 /// One result of a report: the OBX segments of one observation identifier and
 /// sub-ID, which HL7 v2.5.1 §7.4.2.11 replaces "as a unit".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stored {
-    /// The test and its sub-ID.
+    /// The test and its sub-ID, with the device when another one measured it as well.
     pub what: Digest,
+    /// The test and its sub-ID alone, and where the device is named, when its message
+    /// brings the result of another device beside it.
+    #[serde(default)]
+    pub apart: Option<Apart>,
     /// The value with its unit, `None` without a value.
     pub value: Option<Digest>,
     /// The number without its unit, `None` for another value and in a row of an
@@ -102,6 +116,14 @@ pub struct Stored {
     /// The `uid` of each node of the composition that holds it; empty for a
     /// result that has a composition to itself.
     pub nodes: Vec<String>,
+}
+
+impl Stored {
+    /// Returns the test and its sub-ID, whichever device measured it.
+    #[must_use]
+    pub fn test(&self) -> &Digest {
+        (self.apart.as_ref()).map_or(&self.what, |apart| &apart.test)
+    }
 }
 
 /// When results were measured: a digest of the moment at each precision the
@@ -672,6 +694,7 @@ mod tests {
     fn record(tests: &[&str]) -> ResultRecord {
         let result = |test: &&str| Stored {
             what: Digest::of(test.as_bytes()),
+            apart: None,
             value: None,
             verified: BTreeMap::new(),
             pending: BTreeMap::new(),

@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::Timestamp;
 
 use crate::identity::placed::Digest;
-use crate::identity::result::{Finality, Mark, Stored};
+use crate::identity::result::{Apart, Finality, Mark, Stored};
 
 /// What OBX-11 says of a result (HL7 table 0085).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,8 +98,10 @@ impl Status {
 pub struct Said {
     /// Its status.
     pub status: Status,
-    /// The test and its sub-ID.
+    /// The test and its sub-ID, with the device when another one measured it as well.
     pub what: Digest,
+    /// What tells it from the result of another device in the message.
+    pub apart: Option<Apart>,
     /// The value with its unit, `None` without a value.
     pub value: Option<Digest>,
     /// The value of each of its parts.
@@ -116,6 +118,14 @@ pub struct Said {
     pub mark: Mark,
     /// When the message was made (MSH-7), when it says.
     pub at: Option<Timestamp>,
+}
+
+impl Said {
+    /// Returns the test and its sub-ID, whichever device measured it.
+    #[must_use]
+    pub fn test(&self) -> &Digest {
+        (self.apart.as_ref()).map_or(&self.what, |apart| &apart.test)
+    }
 }
 
 /// What a result does to the one that stands.
@@ -150,6 +160,8 @@ pub enum Refusal {
     ReadsOtherwise,
     /// Another device gives another value for a final result.
     OtherDevice,
+    /// A device is said to give no result while the value of another one stands.
+    ValueOfOtherDevice,
     /// A final result or a correction leaves out the value that stands.
     ValueLeftOut,
     /// A test is said to give no result while a final value of it stands.
@@ -186,6 +198,10 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
     }
     // A final result that nobody corrected and that arrives late is judged as any other.
     if older && (stored.corrected.is_some() || said.status != Status::Final) {
+        return Ok(Plan::Older);
+    }
+    // `""` takes a value away, and an older message takes none that a newer one set.
+    if older && stored.finality == Finality::Open && said.value.is_none() && said.clears {
         return Ok(Plan::Older);
     }
     // NOTE: no specification governs this: our own design; `X` over the value is for a person to
@@ -239,8 +255,10 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
         (Finality::Partly, Status::Open) if stored.value != said.value => {
             Err(Refusal::AlreadyFinal)
         }
-        // What such a test once brought in its value goes with a correction, as any value does.
-        (Finality::Absent, Status::Absent) if stored.value.is_some() => Err(Refusal::ValueStands),
+        // What such a test once brought in its value is none.
+        (Finality::Absent, Status::Absent) if stored.value.is_some() => {
+            Ok(Plan::Replace { corrects: false })
+        }
         // `X` says why there is no value, and a result that has none does not.
         (Finality::Absent, Status::Final | Status::FinalOpen)
             if stored.value.is_none() && said.value.is_none() =>
@@ -315,35 +333,12 @@ pub fn is_sent_again(stored: &Stored, said: &Said) -> bool {
     value && last && !stored.mark.is_of_another_device(&said.mark)
 }
 
-/// Whether `said`, which is of the time or the specimen of `stored`, is a
-/// result of its own because another device measured it: two devices that agree
-/// are two findings.
-///
-/// # Errors
-///
-/// Returns [`Refusal::OtherDevice`] for another value, which is a rerun nobody
-/// marked as a correction.
-// NOTE: no specification governs this: our own design; HL7 table 0085 lets a correction alone
-// change a final result.
-pub fn is_apart(stored: &Stored, said: &Said) -> Result<bool, Refusal> {
-    if stored.finality != Finality::Final
-        || said.status != Status::Final
-        || !stored.mark.is_of_another_device(&said.mark)
-    {
-        return Ok(false);
-    }
-    if stored.value == said.value {
-        Ok(true)
-    } else {
-        Err(Refusal::OtherDevice)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{Plan, Refusal, Said, Status, decide, is_apart, verified_gone};
+    use super::super::devices::is_apart;
+    use super::{Plan, Refusal, Said, Status, decide, verified_gone};
     use crate::identity::placed::Digest;
     use crate::identity::result::{Finality, Mark, Stored};
 
@@ -367,6 +362,7 @@ mod tests {
             },
             status: Status::of(Some(status)),
             what: Digest::of(b"potassium"),
+            apart: None,
             values: value.iter().cloned().collect(),
             verified: BTreeMap::new(),
             content: comments
@@ -385,6 +381,7 @@ mod tests {
     fn stored(said: &Said) -> Stored {
         Stored {
             what: said.what.clone(),
+            apart: said.apart.clone(),
             value: said.value.clone(),
             number: said.number.clone(),
             content: said.content.clone(),
@@ -614,9 +611,9 @@ mod tests {
             "the same line once more is no value that stands"
         );
         assert_eq!(
-            Err(Refusal::ValueStands),
+            REPLACES,
             decide(&same, &said("X", "", 20)),
-            "the words stand in the value until a correction takes them away"
+            "the words an earlier release stored as the value were none"
         );
     }
 
@@ -713,11 +710,13 @@ mod tests {
                     decide(&stands, &deleted(after, 20)),
                     "{after} after {before}"
                 );
-                assert_eq!(
-                    Ok(Plan::Older),
-                    decide(&stands, &deleted(after, 5)),
-                    "an older {after} after {before}"
-                );
+                for older in [after, "F", "V"] {
+                    assert_eq!(
+                        Ok(Plan::Older),
+                        decide(&stands, &deleted(older, 5)),
+                        "an older {older} after {before}"
+                    );
+                }
             }
             for before in ["F", "C"] {
                 assert_eq!(
@@ -947,6 +946,12 @@ mod tests {
         let first = stored(&measured(said("F", "5.4", 10), "A"));
         let by = |device| measured(said("F", "9.1", 20), device);
         assert_eq!(Err(Refusal::OtherDevice), is_apart(&first, &by("B")));
+        let none = |device| measured(said("X", "", 20), device);
+        assert_eq!(
+            Err(Refusal::ValueOfOtherDevice),
+            is_apart(&first, &none("B"))
+        );
+        assert_eq!(Ok(false), is_apart(&first, &none("A")));
         assert_eq!(Ok(false), is_apart(&first, &by("A")));
     }
 

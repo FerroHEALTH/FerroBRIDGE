@@ -14,14 +14,34 @@ use ferrobridge_hl7v2::parse::Location;
 
 use super::answer::{
     Aside, KEPT_BESIDE, PRELIMINARY_DELETED, PRELIMINARY_ENDED, STILL_FINAL, STILL_NONE,
-    STILL_UNOBTAINABLE,
+    STILL_NONE_NOTED, STILL_UNOBTAINABLE,
 };
 use super::changes::Planned;
 use super::plan::{Plan, Status};
 use super::refusal::Why;
 use super::sent::Sent;
 use super::stored::Settling;
-use crate::identity::result::{Finality, Stored};
+use crate::identity::result::{Finality, Report, Stored};
+
+/// The FHIR status of a test that gives no result.
+// NOTE: HL7 v2-to-FHIR, ConceptMap table-hl70085-to-observation-status: `X` is `cancelled`.
+pub(super) const CANCELLED: &str = "cancelled";
+
+/// Whether `one` has no value and a comment, and `stored` says that the test gives none and
+/// not why. The comment is the reason then, and the status stays.
+// NOTE: no specification governs this: our own design; an older message changes nothing, and
+// one comment for another is for a person.
+fn says_why(stored: &Stored, one: &Sent<'_>) -> bool {
+    let said = &one.unit.said;
+    let is_older = matches!((stored.at, said.at), (Some(set), Some(at)) if at < set);
+    one.unit.noted
+        && said.status == Status::Final
+        && said.value.is_none()
+        && stored.finality == Finality::Absent
+        && stored.value.is_none()
+        && !is_older
+        && stored.mark.read.is_subset(&said.mark.read)
+}
 
 /// A result of a message that is not final and meets one that is, or that has no value and
 /// meets one that cannot be obtained.
@@ -153,6 +173,26 @@ fn kept_beside(planned: &[Planned<'_, '_>]) -> Option<Aside> {
 }
 
 impl Settling<'_> {
+    /// Has `one`, final without a value and with a comment, say once more that the test
+    /// gives none when that is what `report` holds of it ([`says_why`]).
+    pub(super) fn keep_none(&mut self, report: Option<&Report>, one: &mut Sent<'_>) {
+        let mut results = report.into_iter().flat_map(|report| &report.results);
+        let stands = results.find(|stored| stored.what == one.unit.said.what);
+        if !stands.is_some_and(|stored| says_why(stored, one)) {
+            return;
+        }
+        one.unit.said.status = Status::Absent;
+        self.absent.extend(one.places());
+        // It is not told as a result that is stored without a value.
+        self.listing.past.extend(&one.unit.segments);
+        let at = Location::segment("OBX", one.sequence()).with_field(5);
+        self.outranked.push(Outranked {
+            places: Vec::new(),
+            is_older: false,
+            told: (vec![at], STILL_NONE_NOTED),
+        });
+    }
+
     /// Notes what each of `planned` that gives no result takes over from the final one
     /// it replaces: what is said beside the value when the message changes a part of
     /// the report, `is_part`, and whether it was corrected.
@@ -262,10 +302,12 @@ mod tests {
                 pending: None,
                 withdraws: false,
                 timed: false,
+                noted: false,
                 written: Written::Whole,
                 said: Said {
                     status: statuses.fold(first, Status::with),
                     what: digest("potassium"),
+                    apart: None,
                     value: value.map(digest),
                     values: written()
                         .filter(|value| is_value(value))
@@ -291,6 +333,7 @@ mod tests {
         Stored {
             finality: said.status.finality(),
             what: said.what,
+            apart: said.apart,
             value: said.value,
             verified: said.verified,
             pending: BTreeMap::new(),

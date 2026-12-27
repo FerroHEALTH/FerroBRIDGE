@@ -416,7 +416,7 @@ impl Face {
         let zone = mllp.zone();
         let zones = Zones::of(message, local(zone.as_ref()));
         if let Some(fault) = status::pending_with_value(message, &zones)
-            .or_else(|| status::absent_with_value(message))
+            .or_else(|| status::absent_with_value(message, &zones))
         {
             return Err(Settled::Status(fault));
         }

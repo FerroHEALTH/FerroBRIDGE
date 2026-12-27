@@ -37,7 +37,7 @@ use super::read::{Order, STATUS_ALONE, Unit, orders};
 use super::recorded::{Row, Set};
 use super::refusal::{Refusal, Unsettled, Why};
 use super::sent::Sent;
-use super::standing::{Outranked, gives_none, outranked, shown_at};
+use super::standing::{CANCELLED, Outranked, gives_none, outranked, shown_at};
 use super::withdrawn::{Emptied, TakenAgain, TakenBack, all_ordered, changed_before, message_of};
 use crate::facade::Facade;
 use crate::facade::ingest::arrived::Arrived;
@@ -91,6 +91,8 @@ pub struct Settling<'f> {
     /// The status each entry keeps, since what it is about was corrected and
     /// the message does not correct it.
     pub(super) kept: BTreeMap<usize, String>,
+    /// The entries of the results without a value whose test still gives none.
+    pub(super) absent: BTreeSet<usize>,
     /// What each result that gives none takes over from the final one it replaces, by
     /// the place of its entry.
     pub(super) replaced: BTreeMap<usize, Stored>,
@@ -175,6 +177,7 @@ pub(in crate::hl7v2) fn status_alone(message: &Message) -> Option<Refusal> {
     let sequence = origin::with_status(message, &[STATUS_ALONE])?;
     Some(Refusal {
         why: Why::StatusAlone,
+        devices: Vec::new(),
         at: ("OBX", sequence, 11),
     })
 }
@@ -222,6 +225,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
         settling.claim = Some(claim.map_err(|_held| {
             Unsettled::Refused(Refusal {
                 why: Why::Busy,
+                devices: Vec::new(),
                 at: ("OBR", first, 3),
             })
         })?);
@@ -229,7 +233,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
     let results = of_kind(bundle, RESULT);
     let pairs = paired(message, &results);
     let mut patient = Patient::Unasked(run);
-    for (order, key) in found.into_iter().zip(keys) {
+    for (mut order, key) in found.into_iter().zip(keys) {
         settling.drop_entries(&order, pairs.as_deref())?;
         let told = readable(&order, key.clone(), pairs.as_deref())?;
         let withdrawal = if order.withdrawn.is_empty() {
@@ -237,16 +241,20 @@ pub(in crate::hl7v2) async fn settle<'f>(
         } else {
             let key = key.ok_or(Unsettled::Refused(Refusal {
                 why: Why::Withdrawal(Fault::Unnumbered),
+                devices: Vec::new(),
                 at: ("OBR", order.sequence, 3),
             }))?;
             let row = settling.row(facade, key).await?;
+            settling.find_devices(row, &order.test, order.withdrawn.iter_mut().collect())?;
             let asked = (ingest, bundle, &mut patient);
             let entries = pairs.as_deref().unwrap_or_default();
             Some(Box::pin(settling.meant(facade, asked, (row, &order), entries)).await?)
         };
-        if let Some((sent, key)) = told {
+        if let Some((mut sent, key)) = told {
             settling.restate(&sent);
             let row = settling.row(facade, key).await?;
+            let units = sent.iter_mut().map(|one| &mut one.unit).collect();
+            settling.find_devices(row, &order.test, units)?;
             Box::pin(settling.apply(facade, (ingest, bundle, &mut patient), (row, &order), sent))
                 .await?;
         }
@@ -275,6 +283,7 @@ fn readable<'b>(
         return correction.map_or(Ok(None), |_| {
             Err(Unsettled::Refused(Refusal {
                 why: Why::Unnumbered,
+                devices: Vec::new(),
                 at: ("OBR", order.sequence, 3),
             }))
         });
@@ -282,6 +291,7 @@ fn readable<'b>(
     let unclear = |unit: &Unit| {
         Unsettled::Refused(Refusal {
             why: Why::Unpaired,
+            devices: Vec::new(),
             at: ("OBX", unit.segments.first().copied().unwrap_or(1), 3),
         })
     };
@@ -328,6 +338,7 @@ impl<'f> Settling<'f> {
             Err(Unsettled::Refused(Refusal {
                 why: Why::Withdrawal(Fault::Before),
                 at: (segment, sequence, field),
+                ..
             })) => {
                 let at = Location::segment(segment, sequence).with_field(field);
                 first.told.push((vec![at], TAKEN_SINCE));
@@ -338,6 +349,7 @@ impl<'f> Settling<'f> {
             Err(Unsettled::Refused(Refusal {
                 why: Why::Unfound,
                 at: (segment, sequence, _),
+                ..
             })) => {
                 let at = Location::segment(segment, sequence);
                 first.told.push((vec![at], NOT_FOUND_AGAIN));
@@ -477,10 +489,11 @@ impl<'f> Settling<'f> {
         patient.others(facade, (ingest, bundle), &mut gone).await?;
         lost.retain(|report| !of_another(report));
         others.extend(patient.others(facade, (ingest, bundle), &mut lost).await?);
-        for one in sent {
+        for mut one in sent {
             let said = frame_of(Some(&one));
             let report = holding(&known, (&order.test, &said), &one)?;
             let stands = report.and_then(|place| known.get(place));
+            self.keep_none(stands.filter(|report| report.frame.takes(&said)), &mut one);
             self.beside_lost((&lost, &known), stands, (&order.test, &said), &one)?;
             if !stands.is_some_and(|report| report.frame.takes(&said)) {
                 late(&gone, (&order.test, &said), &one)?;
@@ -763,7 +776,9 @@ impl<'f> Settling<'f> {
     /// not final is partial, and one whose time is known keeps it.
     #[must_use]
     pub fn stated<'b>(&self, bundle: &'b Value) -> Cow<'b, Value> {
-        let kept = with_partial(bundle, &self.kept, &self.unfinished);
+        let mut kept = with_partial(bundle, &self.kept, &self.unfinished);
+        let absent = self.absent.iter();
+        kept.extend(absent.map(|place| (*place, String::from(CANCELLED))));
         if kept.is_empty() && self.stands_in.is_empty() && self.dropped_urls.is_empty() {
             return Cow::Borrowed(bundle);
         }

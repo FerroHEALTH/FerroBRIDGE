@@ -20,6 +20,7 @@ use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{ErrorCode, Field, Location, Message, Segment};
 use fhir_types::codec::Value;
 
+use crate::hl7v2::absent;
 use crate::hl7v2::correction::answer::of_result;
 use crate::hl7v2::correction::read::{Line, lines};
 use crate::hl7v2::correction::refusal::Why;
@@ -40,7 +41,7 @@ const PENDING: &str = "I";
 
 /// The status of a test that gives no result.
 // NOTE: HL7 table 0085, `X`: "Results cannot be obtained for this observation".
-const ABSENT: &str = "X";
+pub(super) const ABSENT: &str = "X";
 
 /// The field of an NTE that holds the comment.
 const COMMENT: usize = 3;
@@ -63,6 +64,8 @@ pub enum Absence {
     Commented,
     /// OBX-5 is the explicit null: the sender takes the value away.
     Deleted,
+    /// Another device (OBX-18) has a value for the test, and this one has none.
+    OfAnotherDevice,
 }
 
 /// What the sender is told of a report it calls final while a result of it is
@@ -78,7 +81,7 @@ pub const CORRECTED_UNFINISHED: &str = "the report is corrected, now or by an ea
 pub enum Fault {
     /// They say that the result is still to come, and hold a value.
     PendingWithValue(Vec<usize>),
-    /// They say that the test gives no result, and hold a value.
+    /// They say that the test gives no result, and hold what can be one.
     AbsentWithValue(Vec<usize>),
     /// They hold a value and no status.
     Unstated(Vec<usize>),
@@ -104,20 +107,22 @@ pub(super) fn pending_with_value(message: &Message, zones: &Zones<'_>) -> Option
     (!pending.is_empty()).then_some(Fault::PendingWithValue(pending))
 }
 
-/// Returns the results of `message` that say that their test gives none and hold a
-/// value, as a [`Fault`] when there is one.
+/// Returns the results of `message` that say that their test gives none and hold what
+/// can be one, as a [`Fault`] when there is one. Words are none ([`absent::words`]).
 ///
 /// The message contradicts itself, so it is answered the same whatever the record holds.
-/// The OBX of a document hold its content and are no results.
+/// The OBX of a document hold its content and are no results. The times are read in `zones`.
 #[must_use]
-pub(super) fn absent_with_value(message: &Message) -> Option<Fault> {
+pub(super) fn absent_with_value(message: &Message, zones: &Zones<'_>) -> Option<Fault> {
     let is_document = message.segments().iter().any(|one| one.id() == "TXA");
     if !origin::carries_results(message) || is_document {
         return None;
     }
-    let absent = places(message, |result| {
+    let mut absent = places(message, |result| {
         result.text(STATUS) == Some(ABSENT) && result.field(VALUE).is_some_and(Field::is_valued)
     });
+    let words = absent::words(message, zones);
+    absent.retain(|place| !words.contains_key(place));
     (!absent.is_empty()).then_some(Fault::AbsentWithValue(absent))
 }
 
@@ -150,7 +155,11 @@ pub(super) fn valueless(message: &Message, zones: &Zones<'_>) -> BTreeMap<usize,
     };
     let absence = |line: &Line<'_>| {
         let value = line.segment.field(VALUE);
-        if value.is_some_and(|value| value.written() == NULL) {
+        let has_result = |one: &&Line<'_>| one.segment.text(STATUS) != Some(ABSENT);
+        let mut results = valued.iter().filter(has_result);
+        if results.any(|one| line.is_of_another_device(one)) {
+            Absence::OfAnotherDevice
+        } else if value.is_some_and(|value| value.written() == NULL) {
             Absence::Deleted
         } else if is_commented(message, line.index) {
             Absence::Commented
@@ -329,14 +338,23 @@ mod tests {
         let message = report(&[("5.4", "F"), ("5.4", "X"), ("", "X"), ("\"\"", "X")]);
         assert_eq!(
             Some(Fault::AbsentWithValue(vec![2])),
-            absent_with_value(&message)
+            absent_with_value(&message, &Zones::of(&message, None))
         );
-        assert_eq!(None, absent_with_value(&report(&[("5.4", "F"), ("", "X")])));
+        let message = report(&[("5.4", "F"), ("", "X")]);
+        assert_eq!(
+            None,
+            absent_with_value(&message, &Zones::of(&message, None))
+        );
     }
 
     /// The places of the settled results without a value among `lines`, each the test
     /// (OBX-3), the value and the device (OBX-18) of a final one.
     fn empty_of(lines: &[(&str, &str, &str)]) -> Vec<usize> {
+        why_empty(lines).into_keys().collect()
+    }
+
+    /// Those of [`empty_of`], each with why it has no value.
+    fn why_empty(lines: &[(&str, &str, &str)]) -> std::collections::BTreeMap<usize, Absence> {
         let results: Vec<String> = lines
             .iter()
             .map(|(test, value, device)| {
@@ -347,7 +365,24 @@ mod tests {
         let message = lex(&text, Charset::Ascii)
             .expect("the message lexes")
             .message;
-        valueless(&message).into_keys().collect()
+        valueless(&message)
+    }
+
+    #[test]
+    fn a_line_without_a_value_says_that_another_device_has_one() {
+        let test = "2823-3^Potassium^LN";
+        for empty in ["", "\"\""] {
+            for (device, why) in [
+                ("B", Some(Absence::OfAnotherDevice)),
+                ("A", None),
+                ("", None),
+            ] {
+                let found = why_empty(&[(test, "5.4", "A"), (test, empty, device)]);
+                assert_eq!(why.as_ref(), found.get(&2), "{device} {empty}");
+            }
+        }
+        let other = why_empty(&[("2951-2^Sodium^LN", "140", "A"), (test, "", "B")]);
+        assert_eq!(Some(&Absence::LeftOut), other.get(&2), "another test");
     }
 
     #[test]

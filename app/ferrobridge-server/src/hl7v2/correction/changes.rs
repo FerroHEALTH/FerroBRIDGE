@@ -240,10 +240,12 @@ mod tests {
                 pending: None,
                 withdraws: false,
                 timed: false,
+                noted: false,
                 written: Written::Whole,
                 said: Said {
                     status: Status::of(Some(status)),
                     what: Digest::of(test.as_bytes()),
+                    apart: None,
                     value: Some(value.clone()),
                     values: BTreeSet::from([value.clone()]),
                     verified: BTreeMap::new(),
@@ -262,6 +264,7 @@ mod tests {
     fn a_report_without_places_says_which_result_is_final_already() {
         let stored = |one: Sent<'_>| Stored {
             what: one.unit.said.what,
+            apart: one.unit.said.apart,
             value: one.unit.said.value,
             verified: one.unit.said.verified,
             pending: BTreeMap::new(),

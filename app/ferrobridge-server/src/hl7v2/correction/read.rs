@@ -17,6 +17,7 @@ use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 use jiff::Timestamp;
 
 use super::plan::{Said, Status};
+use crate::hl7v2::absent;
 use crate::hl7v2::layout::Layout;
 use crate::hl7v2::measured::{Stated, stated};
 use crate::hl7v2::origin;
@@ -25,7 +26,7 @@ use crate::hl7v2::said::{component, digest, named, number};
 use crate::hl7v2::status::NULL;
 use crate::hl7v2::times;
 use crate::identity::placed::{Digest, Issuer};
-use crate::identity::result::{Mark, Measured, Stored};
+use crate::identity::result::{Apart, Mark, Measured, Stored};
 use crate::identity::store::Store;
 
 /// What the digest of an ordered test is taken for.
@@ -42,6 +43,9 @@ const NUMBER: &str = "placed.result.number";
 
 /// What the digest of the device that measured a result is taken for.
 const DEVICE: &str = "placed.result.device";
+
+/// What the digest of a test and its device is taken for, when two devices measured it.
+const APART: &str = "placed.result.apart";
 
 /// What the digest of all a message says of a result is taken for.
 const CONTENT: &str = "placed.result.content";
@@ -60,6 +64,9 @@ const BESIDE: [usize; 3] = [1, 11, 14];
 /// The fields of an OBX a reader judges the value by: the reference range
 /// (OBX-7), the flags (OBX-8) and the method (OBX-17).
 const READ: [usize; 3] = [7, 8, 17];
+
+/// Those of them that say nothing without a value.
+const OF_A_VALUE: [usize; 2] = [7, 8];
 
 /// One result of an order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +87,8 @@ pub struct Unit {
     pub withdraws: bool,
     /// Whether it names its own time (OBX-14).
     pub timed: bool,
+    /// Whether a comment (NTE) or the words of a test that gives none stand beside it.
+    pub noted: bool,
     /// How its value is written.
     pub written: Written,
     /// What it says.
@@ -166,6 +175,11 @@ pub fn orders<'a>(
     let mut orders: Vec<Order<'a>> = Vec::new();
     let mut control: Option<&'a Segment> = None;
     let measured = stated(message, zones);
+    let devices: Vec<String> = lines(message, zones)
+        .into_iter()
+        .map(|line| line.device)
+        .collect();
+    let words = absent::words(message, zones);
     let layout = Layout::of(message);
     let (mut requests, mut results) = (0_usize, 0_usize);
     let mut open = false;
@@ -210,13 +224,14 @@ pub fn orders<'a>(
                 let time = results
                     .checked_sub(1)
                     .and_then(|place| measured.get(place)?.as_ref());
+                let device = results.checked_sub(1).and_then(|place| devices.get(place));
+                let line = Read {
+                    segment,
+                    device: device.map_or("", String::as_str),
+                    has_words: words.contains_key(&results),
+                };
                 let of_message = (at, control_id);
-                add(
-                    order,
-                    store,
-                    (segment, comments),
-                    (results, time, of_message),
-                );
+                add(order, store, (&line, comments), (results, time, of_message));
             }
             _ => {}
         }
@@ -232,6 +247,7 @@ pub fn orders<'a>(
     }
     for order in &mut orders {
         apart(order);
+        by_device(order, store, control_id);
     }
     orders.retain(|order| {
         !(order.units.is_empty() && order.withdrawn.is_empty() && order.replaced.is_empty())
@@ -239,17 +255,28 @@ pub fn orders<'a>(
     orders
 }
 
-/// Adds the result `segment` with its `comments` to `order`: a unit of its own,
-/// or a further part of the unit of the same test, sub-ID and time.
+/// An OBX as [`add`] takes it.
+struct Read<'m> {
+    /// The segment.
+    segment: &'m Segment,
+    /// The device that measured it ([`Line::device`]).
+    device: &'m str,
+    /// Whether its value is the words of a test that gives none ([`absent::words`]).
+    has_words: bool,
+}
+
+/// Adds the result `line` with its `comments` to `order`: a unit of its own, or a further
+/// part of the unit of the same test, sub-ID, time and device.
 fn add<'a>(
     order: &mut Order<'_>,
     store: &dyn Store,
-    (segment, comments): (&'a Segment, impl Iterator<Item = &'a Segment>),
+    (line, comments): (&Read<'a>, impl Iterator<Item = &'a Segment>),
     (sequence, time, (at, control_id)): (usize, Option<&Stated>, (Option<Timestamp>, &str)),
 ) {
+    let segment = line.segment;
     let measured = time.map(|time| measured_at(store, time));
     let what = digest(store, WHAT, test_of(segment));
-    let valued = segment.field(5).is_some_and(Field::is_valued);
+    let valued = segment.field(5).is_some_and(Field::is_valued) && !line.has_words;
     let value = valued.then(|| {
         digest(
             store,
@@ -258,6 +285,7 @@ fn add<'a>(
         )
     });
     let (number, how) = number_of(store, segment);
+    let number = number.filter(|_| valued);
     let clears = written(segment, 5) == NULL;
     let comments: Vec<String> = comments
         .flat_map(|comment| named(comment).filter(|(position, _)| *position != 1))
@@ -271,16 +299,28 @@ fn add<'a>(
             .map(|text| digest(store, CONTENT, [part.to_string(), text]))
             .collect()
     };
-    let content = |part| taken(part, &|position| !BESIDE.contains(&position));
-    let read = |part| taken(part, &|position| READ.contains(&position));
-    let device = || {
-        let text = written(segment, 18);
-        (!text.is_empty()).then(|| digest(store, DEVICE, [text]))
+    let is_bare = absent::is_bare(segment);
+    let is_kept = |position: usize| !(is_bare && OF_A_VALUE.contains(&position));
+    let content = |part| {
+        taken(part, &|position| {
+            !BESIDE.contains(&position) && is_kept(position)
+        })
     };
+    // The words of a test that gives none are a comment of it.
+    let read = |part| {
+        taken(part, &|position| {
+            (READ.contains(&position) && is_kept(position)) || (line.has_words && position == 5)
+        })
+    };
+    let noted = line.has_words || !comments.is_empty();
+    let device = (!line.device.is_empty()).then(|| digest(store, DEVICE, [line.device]));
     let status = Status::of(segment.text(11));
     let withdraws = withdraws(segment);
     let same = |unit: &&mut Unit| {
-        unit.said.what == what && unit.measured == measured && unit.withdraws == withdraws
+        unit.said.what == what
+            && unit.measured == measured
+            && unit.withdraws == withdraws
+            && unit.said.mark.device == device
     };
     let came = || {
         let at = Location::segment("OBX", sequence).with_field(5);
@@ -300,10 +340,12 @@ fn add<'a>(
             pending: None,
             withdraws,
             timed: segment.field(14).is_some_and(Field::is_valued),
+            noted,
             written: how,
             said: Said {
                 status,
                 what,
+                apart: None,
                 values: value.iter().cloned().collect(),
                 verified,
                 value,
@@ -311,7 +353,7 @@ fn add<'a>(
                 clears,
                 content: content(0),
                 mark: Mark {
-                    device: device(),
+                    device,
                     read: read(0),
                 },
                 at,
@@ -322,9 +364,8 @@ fn add<'a>(
     let part = unit.segments.len();
     unit.segments.push(sequence);
     unit.said.content.extend(content(part));
-    let mark = &mut unit.said.mark;
-    mark.read.extend(read(part));
-    mark.device = mark.device.take().or_else(device);
+    unit.said.mark.read.extend(read(part));
+    unit.noted |= noted;
     unit.said.values.extend(value.clone());
     unit.said.verified.extend(verified);
     unit.said.value = both(store, unit.said.value.take(), value);
@@ -354,6 +395,12 @@ pub(in crate::hl7v2) struct Line<'m> {
     pub(in crate::hl7v2) segment: &'m Segment,
     /// The result it is a line of, the same for each line of one.
     pub(in crate::hl7v2) of: Of,
+    /// The device that measured it (OBX-18), empty when no line of the result names one.
+    /// A line that names none is of the device of the line of its result before it, or
+    /// after it when none is before.
+    // NOTE: no specification governs this: our own design; a laboratory can name the device
+    // on the first line of a result alone.
+    pub(in crate::hl7v2) device: String,
 }
 
 /// What tells one result of a message from its others.
@@ -363,12 +410,41 @@ pub(in crate::hl7v2) struct Line<'m> {
 pub(in crate::hl7v2) type Of = (usize, [String; 2], Option<[Vec<String>; 2]>, bool);
 
 impl Line<'_> {
+    /// Gives a line that names no device the last one of its result among `known`, and notes
+    /// there the one it has.
+    fn measure(&mut self, known: &mut BTreeMap<Of, String>) {
+        if !self.device.is_empty() {
+            known.insert(self.of.clone(), self.device.clone());
+        } else if let Some(device) = known.get(&self.of) {
+            self.device.clone_from(device);
+        }
+    }
+
+    /// Whether `other` is a line of the same result: the device tells two results of one
+    /// test apart.
+    pub(in crate::hl7v2) fn is_of_one_result(&self, other: &Self) -> bool {
+        self.of == other.of && self.device == other.device
+    }
+
     /// Whether `other` tells of the same result, for a line without a value: no other device
     /// measured it, and when one of the two has only the name of the test, the other has it
     /// beside its code.
+    pub(in crate::hl7v2) fn is_beside(&self, other: &Self) -> bool {
+        self.is_of_one_test(other)
+            && (self.device.is_empty() || other.device.is_empty() || self.device == other.device)
+    }
+
+    /// Whether `other` tells of the same test, at the same time, by another device.
+    pub(in crate::hl7v2) fn is_of_another_device(&self, other: &Self) -> bool {
+        self.is_of_one_test(other) && !self.is_beside(other)
+    }
+
+    /// Whether `other` tells of the same test at the same time, whichever device measured
+    /// it. When one of the two has only the name of the test, the other has it beside its
+    /// code.
     // NOTE: no specification governs this: our own design; a name is no identity of a test, so
     // nothing but what the sender is told of an empty line hangs on it.
-    pub(in crate::hl7v2) fn is_beside(&self, other: &Self) -> bool {
+    fn is_of_one_test(&self, other: &Self) -> bool {
         let (order, [test, sub], time, withdraws) = &self.of;
         let (its_order, [its_test, its_sub], its_time, its_withdraws) = &other.of;
         let is_named = |test: &str, segment: &Segment| {
@@ -378,12 +454,10 @@ impl Line<'_> {
                     .iter()
                     .any(|part| component(segment, 3, *part) == name)
         };
-        let [device, its_device] = [self, other].map(|line| written(line.segment, 18));
         (order, sub, time, withdraws) == (its_order, its_sub, its_time, its_withdraws)
             && (test == its_test
                 || is_named(test, other.segment)
                 || is_named(its_test, self.segment))
-            && (device.is_empty() || its_device.is_empty() || device == its_device)
     }
 }
 
@@ -411,8 +485,16 @@ pub(in crate::hl7v2) fn lines<'m>(message: &'m Message, zones: &Zones<'_>) -> Ve
             sequence,
             segment,
             of: (order, test_of(segment), time, withdraws(segment)),
+            device: written(segment, 18).to_owned(),
         });
     }
+    let mut before = BTreeMap::new();
+    lines.iter_mut().for_each(|line| line.measure(&mut before));
+    let mut after = BTreeMap::new();
+    lines
+        .iter_mut()
+        .rev()
+        .for_each(|line| line.measure(&mut after));
     lines
 }
 
@@ -474,8 +556,9 @@ fn apart(order: &mut Order<'_>) {
         .into_iter()
         .partition(|unit| unit.withdraws);
     for unit in withdrawn {
-        let anew = units.iter_mut().find(|one| {
+        let mut fitting = units.iter_mut().filter(|one| {
             one.said.what == unit.said.what
+                && !unit.said.mark.is_of_another_device(&one.said.mark)
                 && one.measured == unit.measured
                 && one.said.value.is_some()
                 && matches!(
@@ -483,7 +566,8 @@ fn apart(order: &mut Order<'_>) {
                     Status::Final | Status::FinalOpen | Status::Corrects | Status::CorrectsOpen
                 )
         });
-        if let Some(anew) = anew {
+        // Of two that fit, nothing says which one it was.
+        if let (Some(anew), None) = (fitting.next(), fitting.next()) {
             anew.said.status = anew.said.status.with(Status::Corrects);
             order.replaced.extend(unit.segments);
         } else {
@@ -491,6 +575,35 @@ fn apart(order: &mut Order<'_>) {
         }
     }
     order.units = units;
+}
+
+/// Sets the results of `order` apart that two devices measured of one test at one time, in
+/// the message `control` (MSH-10).
+// NOTE: HL7 v2.5.1 §7.4.2.18: OBX-18 is the equipment instance that produced the observation; no
+// text says what two of them for one test are: our own design.
+fn by_device(order: &mut Order<'_>, store: &dyn Store, control: &str) {
+    let tests: Vec<(Digest, Option<Measured>)> = (order.units.iter())
+        .map(|unit| (unit.said.what.clone(), unit.measured.clone()))
+        .collect();
+    for unit in &mut order.units {
+        let is_one = |(what, time): &&(Digest, Option<Measured>)| {
+            *what == unit.said.what && *time == unit.measured
+        };
+        if tests.iter().filter(is_one).nth(1).is_none() {
+            continue;
+        }
+        let Some(device) = unit.said.mark.device.as_ref() else {
+            continue;
+        };
+        let test = unit.said.what.clone();
+        let sequence = unit.segments.first().copied().unwrap_or(1);
+        let at = Location::segment("OBX", sequence).with_field(18);
+        unit.said.what = digest(store, APART, [test.to_string(), device.to_string()]);
+        unit.said.apart = Some(Apart {
+            test,
+            named: format!("{at} of the message {control}"),
+        });
+    }
 }
 
 /// Returns the digests of `time`.
