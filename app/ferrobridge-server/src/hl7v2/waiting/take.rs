@@ -93,12 +93,11 @@ impl Face {
     async fn taken(&self, waiting: &Waiting, claimed: &Claimed) -> Result<Taken, WaitingError> {
         let number = waiting.number(claimed)?;
         let identity = self.facade.settings().subject.identity();
-        match identity.recorded(&number, &OnBehalfOf::System).await {
-            Err(PseudonymError::NotFound { .. } | PseudonymError::Upstream(_)) => {
-                return Ok(Taken::Later(None));
-            }
-            // Any other answer is judged as for a delivery.
-            Ok(_) | Err(_) => {}
+        // Any other answer is judged as for a delivery.
+        if let Err(PseudonymError::NotFound { .. } | PseudonymError::Upstream(_)) =
+            identity.recorded(&number, &OnBehalfOf::System).await
+        {
+            return Ok(Taken::Later(None));
         }
         let message = waiting.message(claimed).await?;
         let routed = self.route(&message).await;

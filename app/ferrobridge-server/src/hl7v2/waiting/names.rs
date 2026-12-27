@@ -110,7 +110,7 @@ impl Names {
         for segment in message.segments() {
             match segment.id() {
                 "PID" => {
-                    let written = segment.field(3).map(Field::repetitions).unwrap_or_default();
+                    let written = segment.field(3).map_or_default(Field::repetitions);
                     names.persons.extend(
                         written
                             .iter()
@@ -143,7 +143,7 @@ impl Names {
         }
         // A result outside every order has no number, and neither has a message of nothing.
         let of_results = origin::carries_results(message) && message.message_type(1) != Some("MDM");
-        names.is_numbered &= !names.things.is_empty() && !(of_results && read != results);
+        names.is_numbered &= !names.things.is_empty() && (!of_results || read == results);
         names
     }
 
