@@ -26,7 +26,7 @@ crates on crates.io.
 
 ## [Unreleased]
 
-## [0.0.45] - 2026-12-27
+## [0.0.45] - 2026-12-28
 
 **A result that a laboratory takes back now leaves the record.** So does a report of which every result is taken back. Until now FerroBRIDGE refused such a message, and the wrong value stood in the record until somebody corrected it by hand.
 
@@ -176,7 +176,7 @@ Tell the people who run your sending systems before you upgrade.
 
 #### Every change
 
-The list stands below, and [in the book](https://ferrobridge.eu/docs/changelog.html#0045---2026-12-27) and [the changelog of this release](https://github.com/FerroHEALTH/FerroBRIDGE/blob/v0.0.45/CHANGELOG.md).
+The list stands below, and [in the book](https://ferrobridge.eu/docs/changelog.html#0045---2026-12-28) and [the changelog of this release](https://github.com/FerroHEALTH/FerroBRIDGE/blob/v0.0.45/CHANGELOG.md).
 
 ### Added
 
