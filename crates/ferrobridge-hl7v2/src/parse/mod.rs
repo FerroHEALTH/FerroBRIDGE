@@ -277,6 +277,21 @@ impl Message {
         &self.segments
     }
 
+    /// Empties the field at `at`, as if the message left it out.
+    fn clear(&mut self, at: &Location) {
+        let mut of_id = (self.segments.iter_mut()).filter(|one| *one.id == *at.segment);
+        let segment = at
+            .sequence
+            .checked_sub(1)
+            .and_then(|place| of_id.nth(place));
+        let position = at.field.and_then(|field| field.checked_sub(1));
+        if let Some((segment, position)) = segment.zip(position)
+            && let Some(field) = segment.fields.get_mut(position)
+        {
+            *field = Field::default();
+        }
+    }
+
     /// Returns the MSH segment.
     #[must_use]
     pub fn header(&self) -> Option<&Segment> {
@@ -674,6 +689,18 @@ impl Parsed {
     #[must_use]
     pub const fn message(&self) -> &Message {
         &self.message
+    }
+
+    /// Returns this message with each field `places` names left empty, for a
+    /// receiver that reads the rest of a message without them.
+    ///
+    /// The segments keep their places, and nothing is parsed or refused anew.
+    #[must_use]
+    pub fn without(mut self, places: &[Location]) -> Self {
+        for at in places {
+            self.message.clear(at);
+        }
+        self
     }
 
     /// Returns the structure the message was grouped by.

@@ -6,7 +6,7 @@
 
 use std::error::Error;
 
-use super::{answered, given, refused, segments, started};
+use super::{answered, given, refused, segments, started, taken};
 
 /// The time [`given`] has in RXA-3.
 const GIVEN: &str = "20261204080000+0100";
@@ -175,4 +175,74 @@ async fn a_list_is_held_to_each_of_its_dates() -> Result<(), Box<dyn Error>> {
     );
     assert_eq!(0, contributions, "nothing of the list is stored");
     Ok(())
+}
+
+/// The date of a dose told from history was often copied from paper. One that cannot be does not hold
+/// up the list: its dose is stored as one whose date nobody states, and the sender is told at it.
+#[tokio::test]
+async fn a_historical_dose_with_a_date_that_cannot_be_is_stored_without_it()
+-> Result<(), Box<dyn Error>> {
+    let told = given("01^Historical information - source unspecified^NIP001");
+    let seen = given("00^New immunization record^NIP001");
+    for wrong in ["20261304", "20271204", "19000101"] {
+        let first = told.replace(GIVEN, "20190310");
+        let second = told.replace(GIVEN, wrong);
+        let list = [
+            "ORC|RE||V-1",
+            &first,
+            "ORC|RE||V-2",
+            &second,
+            "ORC|RE||V-3",
+            &seen,
+        ];
+        let (compositions, ack) = taken(&list).await?;
+        assert_eq!(3, compositions.len(), "every dose is stored: {ack}");
+        let warned: Vec<&str> = (segments(&ack, "ERR").into_iter())
+            .filter(|error| error.contains("RXA^2^3") && error.contains("cannot be"))
+            .collect();
+        assert!(
+            matches!(warned.as_slice(), [one] if one.contains("|W|") && !one.contains(wrong)),
+            "{wrong}: one warning without the date: {ack}"
+        );
+        assert!(
+            !ack.contains("RXA^1^3") && !ack.contains("RXA^3^3"),
+            "{ack}"
+        );
+        let undated: Vec<bool> = (compositions.iter())
+            .map(|one| one.to_string().contains("names no time"))
+            .collect();
+        assert_eq!(vec![false, true, false], undated, "{wrong}");
+    }
+
+    // A dose that was given now keeps the whole message out.
+    let new = seen.replace(GIVEN, "20271204");
+    let first = told.replace(GIVEN, "19000101");
+    refused(
+        &["ORC|RE||V-1", &first, "ORC|RE||V-2", &new],
+        "RXA^2^3",
+        "207",
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_list_with_such_a_date_stores_nothing_twice() -> Result<(), Box<dyn Error>> {
+    let told = given("01^Historical information - source unspecified^NIP001");
+    let wrong = told.replace(GIVEN, "20271204");
+    let (running, message) = started(&["ORC|RE||V-1", &wrong]).await?;
+    let again = String::from_utf8(message.clone())?.replacen("|VAX-1|", "|VAX-2|", 1);
+    for (message, control) in [
+        (message.as_slice(), "VAX-1"),
+        (message.as_slice(), "VAX-1"),
+        (again.as_bytes(), "VAX-2"),
+    ] {
+        let ack = running.send(message).await?;
+        assert_eq!(
+            vec![format!("MSA|AA|{control}")],
+            segments(&ack, "MSA"),
+            "{ack}"
+        );
+    }
+    assert_eq!(1, running.contributions().await);
+    running.stop().await
 }
