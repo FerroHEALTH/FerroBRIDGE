@@ -1,1 +1,0 @@
-- An HL7 v2 update that names no place of care keeps the one the record states. The sending facility (MSH-4) replaced it before.

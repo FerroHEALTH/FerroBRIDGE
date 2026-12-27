@@ -242,3 +242,55 @@ proptest! {
         prop_assert!(!matched.is_empty());
     }
 }
+
+#[test]
+fn a_write_into_one_item_of_a_list_leaves_the_others_as_they_were() -> Result<(), Box<dyn Error>> {
+    let mut document = document("Observation");
+    let value = "$resource.component.value.ofType(string)";
+    for (index, text) in ["first", "second", "third"].into_iter().enumerate() {
+        let text = Value::String(String::from(text));
+        set(&mut document, value, &[index], text)?;
+    }
+    let status = Value::String(String::from("final"));
+    set(&mut document, "$resource.status", &[], status)?;
+    set(
+        &mut document,
+        value,
+        &[1],
+        Value::String(String::from("changed")),
+    )?;
+    let expected: Value = serde_json::from_str(
+        r#"{"resourceType":"Observation","status":"final","component":[
+            {"valueString":"first"},{"valueString":"changed"},{"valueString":"third"}]}"#,
+    )?;
+    assert_eq!(expected, document);
+    Ok(())
+}
+
+#[test]
+fn a_refused_write_leaves_the_list_it_entered_as_it_was() -> Result<(), Box<dyn Error>> {
+    let mut document = document("Observation");
+    let text = |text: &str| Value::String(String::from(text));
+    let code = "$resource.component.code.coding.code";
+    set(&mut document, code, &[0, 0], text("one"))?;
+    let before = document.clone();
+    // The second component is new, and its first coding would leave a gap.
+    let refused = set(&mut document, code, &[1, 1], text("two"));
+    assert!(refused.is_err(), "a gap is refused");
+    assert_eq!(before, document, "nothing half-built stays");
+    Ok(())
+}
+
+#[test]
+fn a_write_of_one_choice_takes_the_place_of_the_other() -> Result<(), Box<dyn Error>> {
+    let mut document = document("Condition");
+    let text = |text: &str| Value::String(String::from(text));
+    let string = "$resource.onset.ofType(string)";
+    let date = "$resource.onset.ofType(dateTime)";
+    set(&mut document, string, &[], text("in spring"))?;
+    set(&mut document, date, &[], text("2026-04-01"))?;
+    let expected: Value =
+        serde_json::from_str(r#"{"resourceType":"Condition","onsetDateTime":"2026-04-01"}"#)?;
+    assert_eq!(expected, document);
+    Ok(())
+}
