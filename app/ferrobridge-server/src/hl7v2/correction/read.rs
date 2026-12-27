@@ -19,6 +19,7 @@ use jiff::Timestamp;
 use super::plan::{Said, Status};
 use crate::hl7v2::layout::Layout;
 use crate::hl7v2::measured::{Stated, stated};
+use crate::hl7v2::origin;
 use crate::hl7v2::said::{component, digest, named, number};
 use crate::hl7v2::times;
 use crate::identity::placed::{Digest, Issuer};
@@ -67,6 +68,10 @@ pub struct Unit {
     pub ended: Option<Timestamp>,
     /// The code of the test (OBX-3.1), or its name without one.
     pub code: String,
+    /// Whether the message takes it back (OBX-11 `D`, `W`).
+    pub withdraws: bool,
+    /// Whether it names its own time (OBX-14).
+    pub timed: bool,
     /// What it says.
     pub said: Said,
 }
@@ -82,6 +87,11 @@ pub struct Order<'a> {
     pub test: Digest,
     /// Its results, in message order.
     pub units: Vec<Unit>,
+    /// The results the message takes back (OBX-11 `D`, `W`).
+    pub withdrawn: Vec<Unit>,
+    /// The place of each OBX that takes back a result the same message brings anew,
+    /// which corrects it then.
+    pub replaced: Vec<usize>,
 }
 
 /// Returns each OBR of `message` that has a result, in message order.
@@ -128,6 +138,8 @@ pub fn orders<'a>(
                     number,
                     test: digest(store, TEST, [identifier(segment, 4)]),
                     units: Vec::new(),
+                    withdrawn: Vec::new(),
+                    replaced: Vec::new(),
                 });
             }
             // NOTE: HL7 v2.5.1 §9.5.2 has the parts of a document after its header, and they are no
@@ -150,7 +162,12 @@ pub fn orders<'a>(
             _ => {}
         }
     }
-    orders.retain(|order| !order.units.is_empty());
+    for order in &mut orders {
+        apart(order);
+    }
+    orders.retain(|order| {
+        !(order.units.is_empty() && order.withdrawn.is_empty() && order.replaced.is_empty())
+    });
     orders
 }
 
@@ -195,13 +212,20 @@ fn add<'a>(
         (!text.is_empty()).then(|| digest(store, DEVICE, [text]))
     };
     let status = Status::of(segment.text(11));
-    let same = |unit: &&mut Unit| unit.said.what == what && unit.measured == measured;
+    let withdraws = segment
+        .text(11)
+        .is_some_and(|status| origin::WITHDRAWN.contains(&status));
+    let same = |unit: &&mut Unit| {
+        unit.said.what == what && unit.measured == measured && unit.withdraws == withdraws
+    };
     let Some(unit) = order.units.iter_mut().find(same) else {
         order.units.push(Unit {
             segments: vec![sequence],
             measured,
             ended: time.and_then(|time| time.ended),
             code: code(segment).to_owned(),
+            withdraws,
+            timed: segment.field(14).is_some_and(Field::is_valued),
             said: Said {
                 status,
                 what,
@@ -230,6 +254,32 @@ fn add<'a>(
         (Status::Absent, Status::Absent) => Status::Absent,
         (Status::Final | Status::Absent, Status::Final | Status::Absent) => Status::Final,
     };
+}
+
+/// Sets the results `order` takes back apart from those it brings.
+///
+/// One that comes with its replacement, final and with a value, is corrected by it.
+// NOTE: HL7 v2.5.1 §7.4.2.11: "a replacement (corrected) result may be transmitted later", and no
+// text says what one in the same message is: our own design.
+fn apart(order: &mut Order<'_>) {
+    let (withdrawn, mut units): (Vec<Unit>, Vec<Unit>) = std::mem::take(&mut order.units)
+        .into_iter()
+        .partition(|unit| unit.withdraws);
+    for unit in withdrawn {
+        let anew = units.iter_mut().find(|one| {
+            one.said.what == unit.said.what
+                && one.measured == unit.measured
+                && one.said.value.is_some()
+                && matches!(one.said.status, Status::Final | Status::Corrects)
+        });
+        if let Some(anew) = anew {
+            anew.said.status = Status::Corrects;
+            order.replaced.extend(unit.segments);
+        } else {
+            order.withdrawn.push(unit);
+        }
+    }
+    order.units = units;
 }
 
 /// Returns the digests of `time`.
@@ -277,12 +327,25 @@ fn identifier(segment: &Segment, field: usize) -> String {
 pub(super) const STATUS_ALONE: &str = "U";
 
 /// Returns the code of the test of each OBX of `message`, in message order.
-pub(in crate::hl7v2) fn codes(message: &Message) -> Vec<&str> {
+pub(super) fn codes(message: &Message) -> Vec<&str> {
     message
         .segments()
         .iter()
         .filter(|segment| segment.id() == "OBX")
         .map(code)
+        .collect()
+}
+
+/// Returns of each OBX of `message`, in message order, whether it takes a result
+/// back and does not say its value.
+pub(super) fn withdrawn_without_value(message: &Message) -> Vec<bool> {
+    let results = message.segments().iter();
+    results
+        .filter(|segment| segment.id() == "OBX")
+        .map(|result| {
+            let status = result.text(11).unwrap_or_default();
+            origin::WITHDRAWN.contains(&status) && !result.field(5).is_some_and(Field::is_valued)
+        })
         .collect()
 }
 

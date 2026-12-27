@@ -52,6 +52,18 @@ pub(super) fn aggregate(changes: &[commit::Change]) -> commit::Change {
     }
 }
 
+/// The refusal of a change to a composition another writer changed since it was
+/// checked.
+pub(super) fn written_since() -> Refused {
+    Refused::new(
+        StatusCode::CONFLICT,
+        Issue::error(IssueType::Conflict).diagnosing(
+            "another writer stored a version of the composition, so it is not withdrawn",
+        ),
+    )
+    .with_cause(Cause::WrittenSince)
+}
+
 impl Ingest<'_> {
     /// Returns this ingest withdrawing the compositions `containers` name, which
     /// stand in `ehr_id`, in the CONTRIBUTION [`Ingest::ingest_bundle`] commits.
@@ -65,11 +77,11 @@ impl Ingest<'_> {
         self
     }
 
-    /// Returns this ingest withdrawing a composition only while its latest version
-    /// is `version`, so nothing another writer stored since goes with it.
+    /// Returns this ingest withdrawing the composition each of `versions` is of only
+    /// while that is its latest version, so nothing another writer stored since goes with it.
     #[must_use]
-    pub fn withdrawn_at(mut self, version: Option<String>) -> Self {
-        self.withdrawn_at = version;
+    pub fn withdrawn_at(mut self, versions: impl IntoIterator<Item = String>) -> Self {
+        self.withdrawn_at = versions.into_iter().collect();
         self
     }
 
@@ -131,6 +143,22 @@ impl Ingest<'_> {
         Ok(())
     }
 
+    /// Returns the latest version of the composition `container` in `ehr_id`, `None`
+    /// for a deleted one.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a draft, whose author is still writing, and the CDR's
+    /// of the read.
+    pub async fn finished_version(
+        &self,
+        ehr_id: &EhrId,
+        container: &HierObjectId,
+    ) -> Result<Option<ObjectVersionId>, Refused> {
+        let latest = self.finished(ehr_id, container).await?;
+        Ok(latest.map(|latest| latest.uid))
+    }
+
     /// Forgets under which patient number each withdrawn composition came in:
     /// nobody has to find it again.
     pub(super) async fn forget_withdrawn(
@@ -168,15 +196,12 @@ impl Ingest<'_> {
                 continue;
             };
             let version = standing.uid;
-            if let Some(at) = &self.withdrawn_at
-                && at != version.value()
-            {
-                return Err(Refused::new(
-                    StatusCode::CONFLICT,
-                    Issue::error(IssueType::Conflict).diagnosing(
-                        "another writer stored a version of the composition, so it is not withdrawn",
-                    ),
-                ));
+            let checked = self.withdrawn_at.iter().find(|at| {
+                let object = at.split_once("::").map(|(object, _)| object);
+                object == Some(container.value())
+            });
+            if checked.is_some_and(|at| at != version.value()) {
+                return Err(written_since());
             }
             versions.push(version);
         }

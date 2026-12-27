@@ -871,7 +871,7 @@ ERR-8.
 | The ingest committed the message | `AA` | none |
 | The same message was committed before ([a repeated message](#a-repeated-message)) | `AA` | none, and nothing is committed again |
 | The sender used the MSH-10 of a committed message for another one | `AE` | `205` at MSH^1^10, and nothing is committed |
-| A result that withdraws an earlier one: OBX-11 `D` (deleted) or `W` (posted as wrong) | `AE` | `207` at the first such OBX-11, and nothing is committed |
+| A result that takes an earlier one back (OBX-11 `D` or `W`) and cannot be carried out ([Corrected and withdrawn results](#corrected-and-withdrawn-results)) | `AE` | `207` at that OBX-11, or `101` when the order has no number, and nothing is committed |
 | A correction that cannot be made, or a final result sent again with another value and without `C` | `AE` | `207` at OBX-11, or `101` at OBR-3 when the order has no number, and nothing is committed |
 | A document or a vaccination that [came before](#a-document-or-a-vaccination-that-comes-again) in another message, unchanged | `AA` | none, and it is not stored again |
 | The number of a document (TXA-12) again, with other content and [no status that makes it a new version](#a-letter-that-is-signed-later) | `AE` | `205` at TXA-12, and nothing is committed |
@@ -1379,10 +1379,48 @@ its correction stands beside it: find the earlier one in the record and correct 
 in the CDR (#3073).
 
 **A withdrawn result (`D` or `W`)** says that a result sent before is to be deleted
-or is wrong, for example because it was sent for the wrong patient. It is answered
-`AE`, nothing of the message is stored, and the failures queue lists it as
-`result-withdrawn`. The record still holds the earlier result, so correct it by hand.
-A new result in the same message is not stored either: the sender sends it on its own.
+or is wrong, for example because it was sent for the wrong patient. The bridge takes
+it out of the record:
+
+| What arrives | What the bridge does |
+|---|---|
+| `D` or `W` for one result of a report | A new version of the report without that result. The others stay, and the report has the status corrected |
+| `D` or `W` for the last result of a report | The composition is deleted |
+| `D` or `W` beside corrections or new results | All of it in one change |
+| `D` or `W` with the same result as `F` or `C` in one message | The result is corrected |
+| The same withdrawal again | Nothing changes, and the answer is the same |
+| The withdrawn result in a message that is not dated (MSH-7) after the withdrawal | `AE`, as it may be the old one that comes late. A newer message stores it as a new result |
+
+The versions before stay readable in the CDR. FHIR reads and searches no longer show the
+result, and the next OMOP run takes its rows out, unless `[etl] deletions` is `report`: a
+run then keeps the rows of a deleted composition. The `AA` says at the OBX that the result
+is taken back, and the failures queue lists it once as `result-taken-back`, so that a
+person can tell whoever acted on it.
+
+The bridge takes back the result of the patient, the order, the test, the time and the
+specimen the message names, and the device when it names one. A value in the message has to
+be the one that stands. When results of one test stand at several times, such as a glucose
+curve, the message has to name the time of the result itself (OBX-14) or its value: the
+time of the order (OBR-7) is that of the first. A result for the wrong patient leaves the
+record of the patient the message names, and the result of the right one stays, whether it
+came before or after.
+
+A withdrawal that is not made is refused with `AE`, nothing of the message is stored, and
+**the result still stands**:
+
+| Reason | What to do |
+|---|---|
+| `withdrawal-without-original` | The bridge knows no such result, for example because it was stored before the bridge kept its place. Look whether the record holds it, and correct it by hand. When the result still comes, it is stored, so let the laboratory take it back again |
+| `withdrawal-unclear` | The time, the specimen, the device or the value is another than what stands, or several results fit. Let the laboratory send the withdrawal as it sent the result |
+| `withdrawal-changed-since` | Somebody else changed the composition in the CDR. Look at what they wrote, and correct the record by hand |
+| `draft-open` | Somebody is still writing in the composition. Send the message again when they are done |
+| `withdrawal-older` | The message is dated before the one that set the result. Ask the laboratory whether it holds |
+| `withdrawal-other-patient` | The result is in the record of another patient. Ask the laboratory whose it is |
+| `withdrawal-unnumbered` | The order has no filler number. Correct the record by hand |
+| `withdrawal-in-part` | A mapping of your own gives the results no node of their own. Correct the record by hand |
+
+A report that an earlier release corrected or completed counts as changed by somebody else,
+since that release did not keep the version it wrote.
 
 Check the failures queue for these reasons every day, since the sender's own screen
 may not show the refusal.

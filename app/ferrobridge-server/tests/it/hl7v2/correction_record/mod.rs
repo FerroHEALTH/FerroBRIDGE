@@ -24,6 +24,7 @@ mod statuses;
 mod times;
 mod tried;
 mod untold;
+mod withdrawn;
 
 use std::error::Error;
 use std::sync::Arc;

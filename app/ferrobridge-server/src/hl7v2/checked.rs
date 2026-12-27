@@ -16,7 +16,7 @@ use fhirconnect::engine::origin::MessageType;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::answer::{Settled, lost, unsettled};
 use crate::hl7v2::exchange::local;
-use crate::hl7v2::{author, collection, message_type_of, number, times};
+use crate::hl7v2::{author, collection, message_type_of, number, origin, times};
 use crate::sources::document::Mllp;
 
 /// A mapped message whose patient identifiers each name their system.
@@ -70,7 +70,9 @@ pub(super) fn checked(
         return Err(Settled::Time(times::Fault::BeforeBirth(at)));
     }
     let message_type = message_type_of(inbound).ok_or(Settled::Unkeyed)?;
-    let lost = lost(mapped.outcomes());
+    let mut lost = lost(mapped.outcomes());
+    // The value of a result that is taken back is never stored.
+    lost.retain(|at| !origin::is_withdrawn(inbound.parsed().message(), at));
     let origins = author::by_entry(mapped.bundle(), mapped.origins());
     let mut bundle = mapped.into_bundle();
     let message = inbound.parsed().message();

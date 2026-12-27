@@ -1,0 +1,78 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Why a result a laboratory takes back still stands, and what a person has to
+//! do about it.
+
+use super::read::Unit;
+use super::refusal::{Refusal, Unsettled, Why};
+
+/// Why a result is not taken back, or not stored since it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    /// The bridge stored no such result of this patient.
+    Unknown,
+    /// Results of the test stand, and the message does not say for certain which
+    /// one it takes back.
+    Unclear,
+    /// Its order has no filler number (OBR-3), or it stands under no order.
+    Unnumbered,
+    /// The message is dated before the one that set the result.
+    Older,
+    /// The result stands in the record of another patient alone.
+    OtherPatient,
+    /// Somebody else wrote the latest version of the composition.
+    Shared,
+    /// The mapping gives the results of a report no place of their own.
+    InPart,
+    /// The result was taken back, and this message is not dated after that.
+    Before,
+}
+
+impl Fault {
+    /// Returns its reason code and what a person has to do.
+    pub(in crate::hl7v2) const fn reason(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Unknown => (
+                "withdrawal-without-original",
+                "nothing was taken back: the bridge knows no such result of this patient under this order number: look whether the record holds it and correct the record by hand. When the result still comes, it is stored as one that stands, so let the laboratory take it back again then",
+            ),
+            Self::Unclear => (
+                "withdrawal-unclear",
+                "the result was not taken back and still stands: the message does not say for certain which one it means: let the laboratory send it with the value, the time (OBX-14), the specimen and the device the result was sent with, or correct the record by hand",
+            ),
+            Self::Unnumbered => (
+                "withdrawal-unnumbered",
+                "the result was not taken back and still stands: its order has no filler number (OBR-3), so nothing says which result it is: correct the record by hand",
+            ),
+            Self::Older => (
+                "withdrawal-older",
+                "the result was not taken back and still stands: the message is dated (MSH-7) before the one that set the result: ask the laboratory whether the result holds",
+            ),
+            Self::OtherPatient => (
+                "withdrawal-other-patient",
+                "the result was not taken back and still stands: it is in the record of another patient than the message names, and nothing is changed in either: ask the laboratory whose result it is",
+            ),
+            Self::Shared => (
+                "withdrawal-changed-since",
+                "the result was not taken back and still stands: somebody else changed its composition in the CDR since the bridge stored it: look at what they wrote, and correct the record by hand",
+            ),
+            Self::InPart => (
+                "withdrawal-in-part",
+                "the result was not taken back and still stands: the mapping of this source gives the results of a report no place of their own, so one of them cannot be taken out: correct the record by hand",
+            ),
+            Self::Before => (
+                "result-withdrawn-before",
+                "this result was not stored: the laboratory took it back, and this message is not dated (MSH-7) after that, so it may be the old one that comes late: when it is a new result, let the laboratory send it again with the time of now",
+            ),
+        }
+    }
+
+    /// Returns the refusal of the result `unit` for this.
+    pub(super) fn of(self, unit: &Unit) -> Unsettled {
+        Unsettled::Refused(Refusal {
+            why: Why::Withdrawal(self),
+            at: ("OBX", unit.segments.first().copied().unwrap_or(1), 11),
+        })
+    }
+}

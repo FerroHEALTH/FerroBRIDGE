@@ -92,6 +92,11 @@ impl Tally {
         self.about.told.extend(told);
         self.beside.retain(|(rxa, _)| !known.unkept().contains(rxa));
         self.notes = known.notes().to_vec();
+        // The value of a result that is taken back is not one that is lost.
+        let taken = results.taken_places();
+        let taken = taken.map(|at| (at.segment.to_string(), at.sequence));
+        self.about.told.extend(taken);
+        self.open.extend(results.open().iter().cloned());
         self.open.extend(known.open().iter().cloned());
     }
 
