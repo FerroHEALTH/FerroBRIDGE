@@ -9,7 +9,7 @@ members = ["crates/*", "app/*", "tools/*"]
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.0.43"
+version = "0.0.44"
 edition = "2024"
 rust-version = "1.99"
 license = "BUSL-1.1"

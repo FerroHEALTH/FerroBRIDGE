@@ -1,2 +1,0 @@
-- What an accepted HL7 v2 message says that is not in the record is listed in the failures queue, once for each sender, segment and reason with a count, and never with a value. A message sent again gets its warnings again.
-- An `AA` also names the condition and the reject reason of a specimen (SPM-24, SPM-21), the clinical information of an order (OBR-13), a PID-30 that is neither `Y` nor `N`, and a death in an accident (ACC-6).

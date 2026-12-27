@@ -1,1 +1,0 @@
-- An `AA` to an HL7 v2 message names what of it is not in the record: a segment no mapping stores such as an allergy, a line that states no result, a reference range, and the fields of a visit without a place, which the composition keeps as they were sent.

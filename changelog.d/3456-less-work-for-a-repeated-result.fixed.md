@@ -1,1 +1,0 @@
-- A repeated HL7 v2 result costs the bridge about a quarter less work. An element path of a map is resolved once, a value written into a resource copies only what it changes, and a result the record holds already is mapped once where it was mapped twice. What is checked and told is the same (#3456).
