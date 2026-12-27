@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The original-mode application acknowledgment.
+//! The acknowledgment of a message, in original and in enhanced mode.
 //!
 //! The receiver answers `AA` when it processed the message, `AE` when it
 //! sends "an error response, providing error information", and `AR` when it
@@ -19,6 +19,10 @@
 //! acknowledgment names the message type `ACK` with the trigger event of the
 //! message. The values echoed are taken as written, escapes included, so
 //! they travel unchanged. Every segment is written by [`crate::write`].
+//!
+//! A message that values MSH-15 or MSH-16 asks for the enhanced mode instead
+//! ([`Header::reply_to`]). The accept acknowledgment it asks for says `CA`, `CE`
+//! or `CR` (HL7 v2.4 §2.13.1.2.2).
 
 use crate::decode::{Charset, DecodeError};
 use crate::parse::{Delimiters, ErrorCode, Location, Refusal};
@@ -46,6 +50,55 @@ impl Code {
             Self::Error => "AE",
             Self::Reject => "AR",
         }
+    }
+}
+
+/// The answer a message asks for (HL7 v2.4 §2.13.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Reply {
+    /// The application acknowledgment, `AA`, `AE` or `AR`.
+    Application,
+    /// The accept acknowledgment of the enhanced mode, `CA`, `CE` or `CR`.
+    Accept,
+    /// None: the sender asked for no answer to this outcome.
+    Nothing,
+}
+
+/// Returns whether `condition`, a code of HL7 table 0155, asks for an answer to
+/// a message answered `code`.
+///
+/// A code the table does not hold asks for one, since a sender that waits for an
+/// answer would wait for ever: our own design.
+fn asked(condition: &str, code: Code) -> bool {
+    match condition {
+        "NE" => false,
+        "ER" => code != Code::Accept,
+        "SU" => code == Code::Accept,
+        _ => true,
+    }
+}
+
+/// Returns the code of the accept acknowledgment of a message answered `code`
+/// with `errors`.
+// NOTE: HL7 v2.4 §2.13.1.2.2: a commit reject is for a message type, a version or a processing
+// id that is not acceptable, and a commit error for any other reason.
+fn accept_code(code: Code, errors: &[Error]) -> &'static str {
+    let of_the_header = |error: &Error| {
+        matches!(
+            error.code,
+            ErrorCode::UnsupportedMessageType
+                | ErrorCode::UnsupportedEventCode
+                | ErrorCode::UnsupportedProcessingId
+                | ErrorCode::UnsupportedVersion
+        ) || error
+            .locations
+            .iter()
+            .any(|at| at.segment == "MSH" && matches!(at.field, Some(9 | 11 | 12)))
+    };
+    match code {
+        Code::Accept => "CA",
+        Code::Reject if errors.iter().any(of_the_header) => "CR",
+        Code::Error | Code::Reject => "CE",
     }
 }
 
@@ -125,6 +178,32 @@ impl Header {
         self.field(10).filter(|value| !value.is_empty())
     }
 
+    /// Returns the answer the message asks for when it is answered `code`.
+    ///
+    /// Without MSH-15 and MSH-16 the original mode applies, which always
+    /// answers. Otherwise each field says when it wants its acknowledgment (HL7
+    /// table 0155), and one that is empty asks for none. A message has one
+    /// answer: where both ask for one it is the accept acknowledgment.
+    #[must_use]
+    pub fn reply_to(&self, code: Code) -> Reply {
+        let condition = |position| {
+            self.field(position)
+                .map(str::trim)
+                .filter(|value| crate::parse::valued(value))
+        };
+        let (accept, application) = (condition(15), condition(16));
+        let asks = |condition: Option<&str>| condition.is_some_and(|one| asked(one, code));
+        if accept.is_none() && application.is_none() {
+            Reply::Application
+        } else if asks(accept) {
+            Reply::Accept
+        } else if asks(application) {
+            Reply::Application
+        } else {
+            Reply::Nothing
+        }
+    }
+
     /// Returns the message code and trigger event of MSH-9 as written, joined
     /// by `^` (`ORU^R01`); `None` when MSH-9.1 is empty.
     #[must_use]
@@ -172,10 +251,15 @@ impl Header {
     /// MSA-1 and MSH-10 of the message, as written, in MSA-2 (§2.14.8.2).
     #[must_use]
     pub fn msa(&self, code: Code) -> Segment {
+        self.msa_of(code.as_str())
+    }
+
+    /// Returns the `MSA` segment with `code` in MSA-1.
+    fn msa_of(&self, code: &str) -> Segment {
         Segment::new(
             "MSA",
             [
-                Field::from(code.as_str()),
+                Field::from(code),
                 Field::written(self.control_id().unwrap_or_default()),
             ],
         )
@@ -283,7 +367,9 @@ impl From<&Error> for Segment {
     }
 }
 
-/// Renders the acknowledgment of the message `header` names.
+/// Renders the acknowledgment of the message `header` names: the accept
+/// acknowledgment where it asks for one ([`Header::reply_to`]), and else the
+/// application acknowledgment.
 ///
 /// # Examples
 ///
@@ -309,10 +395,11 @@ pub fn render(header: &Header, code: Code, errors: &[Error], stamp: Stamp<'_>) -
     let event = Component::written(header.message_type(2).unwrap_or_default());
     let message_type =
         Repetition::from_iter([Component::from("ACK"), event, Component::from("ACK")]);
-    let mut segments = vec![
-        header.reply(Field::from(message_type), stamp),
-        header.msa(code),
-    ];
+    let msa = match header.reply_to(code) {
+        Reply::Accept => header.msa_of(accept_code(code, errors)),
+        Reply::Application | Reply::Nothing => header.msa(code),
+    };
+    let mut segments = vec![header.reply(Field::from(message_type), stamp), msa];
     segments.extend(errors.iter().map(Segment::from));
     header.writer().message(&segments)
 }
@@ -385,6 +472,85 @@ mod tests {
             ack.ends_with("MSA|AE|MSG-1\rERR||PID^1^3|101^Required field missing^HL70357|E||||PID.3 is required\r"),
             "{ack}"
         );
+    }
+
+    /// The header of a message with `accept` in MSH-15 and `application` in MSH-16.
+    fn asking(accept: &str, application: &str) -> Header {
+        let text = format!(
+            "MSH|^~\\&|LAB|NORTH|EHR|SOUTH|||ORU^R01|MSG-1|P|2.5.1|||{accept}|{application}\r"
+        );
+        Header::from_text(&text).expect("a header")
+    }
+
+    #[test]
+    fn msh_15_and_msh_16_say_which_answer_is_wanted() {
+        use super::Reply::{Accept, Application, Nothing};
+        for (accept, application, taken, refused) in [
+            ("", "", Application, Application),
+            ("\"\"", "\"\"", Application, Application),
+            ("AL", "NE", Accept, Accept),
+            ("AL", "", Accept, Accept),
+            ("AL", "AL", Accept, Accept),
+            ("NE", "AL", Application, Application),
+            ("", "AL", Application, Application),
+            ("ER", "NE", Nothing, Accept),
+            ("SU", "NE", Accept, Nothing),
+            ("ER", "AL", Application, Accept),
+            ("NE", "NE", Nothing, Nothing),
+            ("NE", "ER", Nothing, Application),
+        ] {
+            let header = asking(accept, application);
+            assert_eq!(
+                (taken, refused, refused),
+                (
+                    header.reply_to(Code::Accept),
+                    header.reply_to(Code::Error),
+                    header.reply_to(Code::Reject)
+                ),
+                "MSH-15 {accept}, MSH-16 {application}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_accept_acknowledgment_says_ca_ce_or_cr() {
+        let error = |code| Error {
+            severity: Severity::Error,
+            locations: Vec::new(),
+            code,
+            text: String::from("why"),
+        };
+        let no_processing_id = Error {
+            locations: vec![Location::segment("MSH", 1).with_field(11)],
+            ..error(ErrorCode::RequiredFieldMissing)
+        };
+        for (code, errors, expected) in [
+            (Code::Accept, Vec::new(), "MSA|CA|MSG-1\r"),
+            (
+                Code::Error,
+                vec![error(ErrorCode::Application)],
+                "MSA|CE|MSG-1\r",
+            ),
+            (
+                Code::Reject,
+                vec![error(ErrorCode::Application)],
+                "MSA|CE|MSG-1\r",
+            ),
+            (
+                Code::Reject,
+                vec![error(ErrorCode::UnsupportedVersion)],
+                "MSA|CR|MSG-1\r",
+            ),
+            (
+                Code::Reject,
+                vec![error(ErrorCode::UnsupportedMessageType)],
+                "MSA|CR|MSG-1\r",
+            ),
+            (Code::Reject, vec![no_processing_id], "MSA|CR|MSG-1\r"),
+        ] {
+            let ack = render(&asking("AL", "NE"), code, &errors, stamp());
+            assert!(ack.contains(expected), "{expected}: {ack}");
+        }
     }
 
     #[test]
