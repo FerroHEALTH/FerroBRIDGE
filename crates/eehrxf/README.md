@@ -159,10 +159,10 @@ uses it:
 
 ```toml
 [dependencies]
-eehrxf = "0.76"
+eehrxf = "0.77"
 ```
 
-Name a patch (`"0.76.N"`) when you need the first release that carries what
+Name a patch (`"0.77.N"`) when you need the first release that carries what
 you use; the range is the same caret range.
 
 ## Licence
