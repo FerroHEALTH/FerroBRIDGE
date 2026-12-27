@@ -219,6 +219,7 @@ pub fn missing(
         }
     }
     found.extend(labels::of(document).into_iter().map(|label| Missing {
+        excluded: false,
         weight: if label.restricts() {
             Weight::Meaning
         } else {
