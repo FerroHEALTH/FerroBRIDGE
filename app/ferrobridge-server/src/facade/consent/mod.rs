@@ -469,7 +469,64 @@ pub async fn subject(
     permission: Permission,
     reference: Option<&str>,
 ) -> Result<Subject, Refusal> {
-    let subject = reference
+    let patients = facade.patients(client, access);
+    // NOTE: no specification governs this: our own design; a consent is about a record that exists, so
+    // asking for it gives nobody a pseudonym.
+    let person = patients.look_up_current(named(reference)?).await?;
+    let person = admitted(&patients, access, permission, person).await?;
+    let ehr = ehr::resolve(client, facade.store(), &person, ehr::Policy::Existing)
+        .await
+        .map_err(|error| Refusal::from(crate::facade::ingest::refusal::ehr_refusal(&error)))?
+        .id;
+    Ok(Subject {
+        person: person.into_current(),
+        ehr,
+    })
+}
+
+/// Every record of the patient a search names.
+#[derive(Debug)]
+pub struct Records {
+    /// The EHR of the current pseudonym first, then those of the persons merged
+    /// into them.
+    pub ehrs: Vec<EhrId>,
+    /// What a reader has to know when another record cannot be ruled out.
+    pub caveat: Option<&'static str>,
+}
+
+/// Resolves the patient `reference` names to each EHR of theirs, admitting a
+/// search on `Consent` for `access`.
+///
+/// Two persons who were merged keep an EHR each, and a refusal may stand in
+/// either. FHIR R4 has a reader of a `Patient` that `replaces` another one
+/// consult that one too (`valueset-link-type.html`).
+///
+/// # Errors
+/// Returns the refusals of [`subject`], and those of an identity source that
+/// does not say which records the patient has.
+pub async fn records(
+    facade: &Facade,
+    client: &CdrClient,
+    access: &Access,
+    reference: &str,
+) -> Result<Records, Refusal> {
+    let patients = facade.patients(client, access);
+    let person = patients.look_up(named(Some(reference))?).await?;
+    let person = admitted(&patients, access, Permission::Search, person).await?;
+    let ehrs = patients.ehrs(&person).await?;
+    if ehrs.is_empty() {
+        let error = ehr::none_under(client, facade.store(), &person).await;
+        return Err(crate::facade::ingest::refusal::ehr_refusal(&error).into());
+    }
+    Ok(Records {
+        ehrs,
+        caveat: patients.caveat(),
+    })
+}
+
+/// Reads `reference` as the patient a `Consent` is about.
+fn named(reference: Option<&str>) -> Result<crate::identity::subject::Subject, Refusal> {
+    reference
         .ok_or_else(|| {
             reply::refusal(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -485,11 +542,17 @@ pub async fn subject(
                         .diagnosing(ferrohealth_server::run::chain(&error)),
                 )
             })
-        })?;
-    let patients = facade.patients(client, access);
-    // NOTE: no specification governs this: our own design; a consent is about a record that exists, so
-    // asking for it gives nobody a pseudonym.
-    let person = patients.look_up_current(subject).await?.ok_or_else(|| {
+        })
+}
+
+/// Returns `person` once `access` lets `permission` on `Consent` reach them.
+async fn admitted(
+    patients: &crate::facade::patients::Patients<'_>,
+    access: &Access,
+    permission: Permission,
+    person: Option<crate::identity::person::Person>,
+) -> Result<crate::identity::person::Person, Refusal> {
+    let person = person.ok_or_else(|| {
         reply::refusal(
             StatusCode::UNPROCESSABLE_ENTITY,
             Issue::error(IssueType::NotFound)
@@ -497,21 +560,14 @@ pub async fn subject(
         )
     })?;
     compartment::admit_person(
-        &patients,
+        patients,
         access,
         permission,
         CONSENT,
         Some(person.current()),
     )
     .await?;
-    let ehr = ehr::resolve(client, facade.store(), &person, ehr::Policy::Existing)
-        .await
-        .map_err(|error| Refusal::from(crate::facade::ingest::refusal::ehr_refusal(&error)))?
-        .id;
-    Ok(Subject {
-        person: person.into_current(),
-        ehr,
-    })
+    Ok(person)
 }
 
 /// Returns the logical id of the directive keyed `key` of `ehr`, `None` for
