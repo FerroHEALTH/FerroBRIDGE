@@ -19,7 +19,7 @@ use wiremock::ResponseTemplate;
 use wiremock::matchers;
 
 use super::super::AQL;
-use super::super::result_set;
+use super::super::rows_answered;
 use super::EHR_ID;
 use super::Harness;
 use super::VERSION_ONE;
@@ -156,7 +156,11 @@ async fn each_medicine_of_an_order_is_found_and_read_with_its_own_dose()
 /// The answers of a CDR whose one composition changes during a case: its rows
 /// to a query and itself to a read.
 #[derive(Clone, Default)]
-struct Now(Arc<Mutex<(String, String)>>);
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+struct Now(Arc<Mutex<(Vec<serde_json::Value>, String)>>);
 
 impl Now {
     /// Mounts the answers on `cdr`.
@@ -169,7 +173,9 @@ impl Now {
         let held = self.clone();
         Mock::given(matchers::method("POST"))
             .and(matchers::path(AQL))
-            .respond_with(move |_: &wiremock::Request| json(held.answers().0))
+            .respond_with(move |request: &wiremock::Request| {
+                rows_answered(&held.answers().0, request)
+            })
             .mount(cdr)
             .await;
         let held = self.clone();
@@ -185,8 +191,12 @@ impl Now {
         mount_history(cdr, &[VERSION_ONE], COMMITTED).await;
     }
 
-    /// Returns the result set and the composition served now.
-    fn answers(&self) -> (String, String) {
+    /// Returns the rows and the composition served now.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
+    fn answers(&self) -> (Vec<serde_json::Value>, String) {
         self.0.lock().expect("the lock holds").clone()
     }
 
@@ -196,7 +206,7 @@ impl Now {
         reason = "the test's fixtures and wire assertions are JSON"
     )]
     fn is(&self, archetype: &str, composition: &serde_json::Value) -> Result<(), Box<dyn Error>> {
-        let rows = result_set(&[entry_row(composition, archetype)?]).to_string();
+        let rows = vec![entry_row(composition, archetype)?];
         *self.0.lock().expect("the lock holds") = (rows, composition.to_string());
         Ok(())
     }

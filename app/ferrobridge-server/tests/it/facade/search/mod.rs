@@ -185,28 +185,35 @@ fn rows_mock(rows: &[serde_json::Value]) -> Mock {
     Mock::given(matchers::method("POST"))
         .and(matchers::path(AQL))
         .and(|request: &wiremock::Request| !is_count(request))
-        .respond_with(move |request: &wiremock::Request| {
-            let asked = archetypes_asked(request);
-            let stated = String::from_utf8_lossy(&request.body).contains(" AS version_state");
-            let answered: Vec<serde_json::Value> = rows
-                .iter()
-                .filter(|row| {
-                    asked.iter().all(|archetype| {
-                        row[2]["_type"] != "COMPOSITION"
-                            || !contained(&row[2], archetype).is_empty()
-                    })
-                })
-                .map(|row| {
-                    if stated {
-                        let state = row[3].as_str().unwrap_or(super::stub::COMPLETE);
-                        serde_json::json!([row[0], row[1], row[2], state])
-                    } else {
-                        row.clone()
-                    }
-                })
-                .collect();
-            ResponseTemplate::new(200).set_body_json(result_set(&answered))
+        .respond_with(move |request: &wiremock::Request| rows_answered(&rows, request))
+}
+
+/// Returns the answer a CDR that holds `rows` gives to the row query `request`, as
+/// [`rows_mock`] says.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn rows_answered(rows: &[serde_json::Value], request: &wiremock::Request) -> ResponseTemplate {
+    let asked = archetypes_asked(request);
+    let stated = String::from_utf8_lossy(&request.body).contains(" AS version_state");
+    let answered: Vec<serde_json::Value> = rows
+        .iter()
+        .filter(|row| {
+            asked.iter().all(|archetype| {
+                row[2]["_type"] != "COMPOSITION" || !contained(&row[2], archetype).is_empty()
+            })
         })
+        .map(|row| {
+            if stated {
+                let state = row[3].as_str().unwrap_or(super::stub::COMPLETE);
+                serde_json::json!([row[0], row[1], row[2], state])
+            } else {
+                row.clone()
+            }
+        })
+        .collect();
+    ResponseTemplate::new(200).set_body_json(result_set(&answered))
 }
 
 /// Returns the archetypes the `FROM` of the query of `request` names.
