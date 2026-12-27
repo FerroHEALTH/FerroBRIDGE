@@ -22,6 +22,7 @@ use crate::hl7v2::measured::{Stated, stated};
 use crate::hl7v2::origin;
 use crate::hl7v2::pending;
 use crate::hl7v2::said::{component, digest, named, number};
+use crate::hl7v2::status::NULL;
 use crate::hl7v2::times;
 use crate::identity::placed::{Digest, Issuer};
 use crate::identity::result::{Mark, Measured, Stored};
@@ -245,6 +246,7 @@ fn add<'a>(
         )
     });
     let (number, how) = number_of(store, segment);
+    let clears = written(segment, 5) == NULL;
     let comments: Vec<String> = comments
         .flat_map(|comment| named(comment).filter(|(position, _)| *position != 1))
         .map(|(_, text)| text)
@@ -264,9 +266,7 @@ fn add<'a>(
         (!text.is_empty()).then(|| digest(store, DEVICE, [text]))
     };
     let status = Status::of(segment.text(11));
-    let withdraws = segment
-        .text(11)
-        .is_some_and(|status| origin::WITHDRAWN.contains(&status));
+    let withdraws = withdraws(segment);
     let same = |unit: &&mut Unit| {
         unit.said.what == what && unit.measured == measured && unit.withdraws == withdraws
     };
@@ -284,6 +284,7 @@ fn add<'a>(
                 what,
                 value,
                 number,
+                clears,
                 content: content(0),
                 mark: Mark {
                     device: device(),
@@ -306,14 +307,68 @@ fn add<'a>(
     if unit.written != how {
         unit.written = Written::Whole;
     }
+    unit.said.clears |= clears;
     // One part that corrects makes the unit a correction, and one that is open keeps it open.
     unit.said.status = unit.said.status.with(status);
 }
 
 /// Returns what names the test of `result` in its order: the test (OBX-3) and the
 /// sub-ID (OBX-4).
-pub(in crate::hl7v2) fn test_of(result: &Segment) -> [String; 2] {
+fn test_of(result: &Segment) -> [String; 2] {
     [identifier(result, 3), written(result, 4).to_owned()]
+}
+
+/// One OBX of a message.
+pub(in crate::hl7v2) struct Line<'m> {
+    /// Its place among the segments of the message, from zero.
+    pub(in crate::hl7v2) index: usize,
+    /// Its place among the OBX segments, from one.
+    pub(in crate::hl7v2) sequence: usize,
+    /// The segment.
+    pub(in crate::hl7v2) segment: &'m Segment,
+    /// The result it is a line of, the same for each line of one.
+    pub(in crate::hl7v2) of: Of,
+}
+
+/// What tells one result of a message from its others.
+///
+/// It is its order, its test and sub-ID, when it was measured, and whether it is taken
+/// back.
+pub(in crate::hl7v2) type Of = (usize, [String; 2], Option<[Vec<String>; 2]>, bool);
+
+/// Returns each OBX of `message` with the result it is a line of, its times read in
+/// `zones`.
+///
+/// The OBX of one order with one test, sub-ID and time are one result (HL7 v2.5.1
+/// §7.4.2.11), as [`orders`] finds them, and one that takes a value back is apart.
+pub(in crate::hl7v2) fn lines<'m>(message: &'m Message, zones: &Zones<'_>) -> Vec<Line<'m>> {
+    let layout = Layout::of(message);
+    let mut measured = stated(message, zones).into_iter();
+    let (mut order, mut sequence) = (0_usize, 0_usize);
+    let mut lines = Vec::new();
+    for (index, segment) in message.segments().iter().enumerate() {
+        if layout.opens(segment) {
+            order = order.saturating_add(1);
+        }
+        if segment.id() != "OBX" {
+            continue;
+        }
+        sequence = sequence.saturating_add(1);
+        let time = measured.next().flatten().map(|time| [time.from, time.to]);
+        lines.push(Line {
+            index,
+            sequence,
+            segment,
+            of: (order, test_of(segment), time, withdraws(segment)),
+        });
+    }
+    lines
+}
+
+/// Whether `result` takes back one sent before (OBX-11 `D`, `W`).
+fn withdraws(result: &Segment) -> bool {
+    let status = result.text(11);
+    status.is_some_and(|status| origin::WITHDRAWN.contains(&status))
 }
 
 /// Returns the digest of the number `result` holds without its unit, `None` for
@@ -414,7 +469,7 @@ fn written(segment: &Segment, position: usize) -> &str {
 
 /// Returns what tells the test in the `field` of `segment` (OBR-4, OBX-3) from
 /// another: its code with the code's system, or its name without a code.
-fn identifier(segment: &Segment, field: usize) -> String {
+pub(in crate::hl7v2) fn identifier(segment: &Segment, field: usize) -> String {
     let part = |position| component(segment, field, position).unwrap_or_default();
     match part(1) {
         "" => format!("name:{}", part(2)),

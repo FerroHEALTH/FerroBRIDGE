@@ -182,6 +182,7 @@ fn taken_out(leaves: &[&Stored]) -> Result<Vec<Change>, Fault> {
         (!standing.is_empty()).then_some(Change {
             standing,
             sent: Vec::new(),
+            keeps_beside: false,
         })
     };
     let changes: Option<Vec<Change>> = leaves.iter().map(change).collect();
@@ -553,6 +554,7 @@ mod tests {
                 what: Digest::of(b"potassium"),
                 value: None,
                 number: None,
+                clears: false,
                 content: BTreeSet::new(),
                 mark: Mark::default(),
                 at: None,

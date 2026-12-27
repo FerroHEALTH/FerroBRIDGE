@@ -18,6 +18,15 @@ pub enum Why {
     ReadsOtherwise,
     /// Another device gives another value for a final result.
     OtherDevice,
+    /// A final result or a correction leaves out the value that stands.
+    ValueLeftOut,
+    /// A test is said to give no result while a final value of it stands.
+    ValueStands,
+    /// A test that is said to give no result comes with something in its value.
+    AbsentWithValue,
+    /// A test that gave no result is said to give none again, with another comment,
+    /// reference range, flag or method.
+    AbsentReadsOtherwise,
     /// A correction is dated before the message that set the result, and says
     /// something else.
     OlderCorrection,

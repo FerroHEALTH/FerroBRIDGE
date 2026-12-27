@@ -22,6 +22,7 @@ use crate::facade::ingest::arrived::Arrived;
 use crate::hl7v2::beside::{FORMALISM, written};
 use crate::hl7v2::disposition::Disposition;
 use crate::hl7v2::labels;
+use crate::hl7v2::status::Absence;
 use crate::hl7v2::times;
 use crate::hl7v2::untold::fields::{
     ADMINISTRATIVE, BILLING, CARE, ENVELOPE, OF_A_RESULT, OF_A_SOURCE, ORDER, READ, SOURCE, VISIT,
@@ -39,6 +40,12 @@ pub enum Why {
     Result,
     /// The reference range of a result that is stored.
     Range,
+    /// The value of a result that is final and stored, which the sender leaves out.
+    NoValue,
+    /// The value of such a result, which has a comment.
+    NoValueCommented,
+    /// The value of such a result, which the sender deletes.
+    ValueDeleted,
     /// A field without a place.
     Field,
     /// A field of a visit that is stored.
@@ -66,6 +73,15 @@ impl Why {
                 "this test is not in the record: it has no value, or a status that is not stored, so nothing shows that it was asked for"
             }
             Self::Range => "the reference range of this result is not in the record",
+            Self::NoValue => {
+                "this result says that it is final and has no value (OBX-5 is empty). It is stored without one, and a unit alone is not stored: send it again as a correction (OBX-11 `C`) with its value, or with OBX-11 `X` when there is none"
+            }
+            Self::NoValueCommented => {
+                "this result says that it is final, has no value (OBX-5 is empty) and has a comment (NTE). It is stored without a value and with its comment, and a unit alone is not stored: when it has a value, send it again as a correction (OBX-11 `C`) with it, and send a test that gave none with OBX-11 `X`"
+            }
+            Self::ValueDeleted => {
+                "this result says that it is final and deletes its value (OBX-5 `\"\"`). It is stored without one, and a unit alone is not stored: when there is a value, send the result as a correction (OBX-11 `C`), or with OBX-11 `X` when there is none"
+            }
             Self::Field => "these fields are not in the record as data",
             Self::AsSent => {
                 "these fields are not in the record as data: the visit keeps its PV1 and PV2 as they were sent, where no query finds them"
@@ -94,6 +110,8 @@ impl Why {
             Self::Segment => Some("segment-not-in-record"),
             Self::Result => Some("result-not-in-record"),
             Self::Range => Some("range-not-in-record"),
+            Self::NoValue | Self::NoValueCommented => Some("result-without-value"),
+            Self::ValueDeleted => Some("result-value-deleted"),
             Self::Field => Some("field-not-in-record"),
             Self::Disposition | Self::DispositionOfDeath => Some("disposition-not-in-record"),
             Self::Death | Self::DeathUnread | Self::DeathOfAccident => Some("death-not-in-record"),
@@ -128,6 +146,8 @@ pub struct About {
     /// The segments the answer names already, each with its place among those of
     /// its id.
     pub told: BTreeSet<(String, usize)>,
+    /// Each result that is final and holds no value, by its OBX from one, with why.
+    pub valueless: BTreeMap<usize, Absence>,
 }
 
 impl About {
@@ -225,6 +245,8 @@ struct Asked<'a> {
     arrived: &'a Arrived,
     /// Whether the message tells the death of the patient.
     is_dead: bool,
+    /// Why the segment, a result that is final, has no value.
+    absence: Option<Absence>,
 }
 
 impl<'a> Asked<'a> {
@@ -364,6 +386,14 @@ impl<'a> Asked<'a> {
             return told;
         }
         told.extend(self.of_a_result());
+        if let Some(absence) = self.absence {
+            let why = match absence {
+                Absence::LeftOut => Why::NoValue,
+                Absence::Commented => Why::NoValueCommented,
+                Absence::Deleted => Why::ValueDeleted,
+            };
+            told.push((why, self.at(5)));
+        }
         if id == "OBX" && self.segment.field(7).is_some_and(Field::is_valued) {
             // The run says a range that every answer shares once, on the result itself.
             let is_stored = self.written().filter(|one| one.field == 7).any(|one| {
@@ -397,6 +427,10 @@ pub fn untold(message: &Message, about: &About, arrived: &Arrived) -> Vec<Aside>
             about,
             arrived,
             is_dead,
+            absence: (about.valueless)
+                .get(sequence)
+                .copied()
+                .filter(|_| id == "OBX"),
         };
         if let Some(field) = labels::restricting(segment) {
             let restricted = asides.entry(Why::Restriction).or_default();

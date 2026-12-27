@@ -246,9 +246,7 @@ impl<'c> Inverse<'c> {
                     else {
                         return Ok(());
                     };
-                    // An extending map has several codes for one status, and the guide's has one.
-                    let map = self.corpus.extended(&map.url).unwrap_or(map);
-                    let translated = self.translate(&text, map, path).await?;
+                    let translated = self.translate_back(&text, map, path).await?;
                     self.consumed.insert(String::from(path));
                     match translated {
                         Some(code) => code,
@@ -335,6 +333,34 @@ impl<'c> Inverse<'c> {
             grid = built;
         }
         Ok(grid)
+    }
+
+    /// Translates `code` back to its v2 code through `map`, or through the guide's
+    /// map it extends when that has one.
+    ///
+    /// An extending map has several codes for one status and the guide's has one,
+    /// so the guide's is asked first. A status it gives no code, such as that of a
+    /// pending result, is in the extending map alone.
+    async fn translate_back(
+        &mut self,
+        code: &str,
+        map: &Map,
+        path: &str,
+    ) -> Result<Option<String>, InverseError> {
+        let Some(guide) = self.corpus.extended(&map.url) else {
+            return self.translate(code, map, path).await;
+        };
+        let before = self.outcomes.len();
+        let translated = self.translate(code, guide, path).await?;
+        let unknown = matches!(
+            self.outcomes.get(before),
+            Some(Outcome::Untranslated { .. })
+        );
+        if translated.is_some() || !unknown {
+            return Ok(translated);
+        }
+        self.outcomes.truncate(before);
+        self.translate(code, map, path).await
     }
 
     /// Translates `code`, a value of a target system of the guide's table map

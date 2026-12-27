@@ -194,3 +194,42 @@ async fn a_culture_whose_groups_would_be_lost_is_refused_by_name() -> Result<(),
     assert_eq!(0, running.contributions().await);
     running.stop().await
 }
+
+// A result without a value is stored as one whether its unit stands beside it or not, and its
+// sender is told, since a reader of the record cannot tell whether the laboratory left it out.
+// It is another test than the first line, which would else be the same result with a value.
+#[tokio::test]
+async fn a_final_result_without_a_value_is_stored_and_its_sender_is_told()
+-> Result<(), Box<dyn Error>> {
+    for (value, why, other) in [
+        ("", "has no value (OBX-5 is empty)", "deletes its value"),
+        ("\"\"", "deletes its value", "OBX-5 is empty"),
+    ] {
+        for (kind, unit) in [("NM", "mmol/L"), ("NM", ""), ("ST", "")] {
+            let running = Running::start(true, Duration::ZERO).await?;
+            let result = format!(
+                "OBX|2|{kind}|2951-2^Sodium^LN^^^^^^Synthetic sodium||{value}|{unit}|||||F|||20260925130000+0200"
+            );
+            let ack = running.send(&with_result(&result)).await?;
+            let case = format!("{value}, {kind}, {unit}: {ack}");
+            assert_eq!(
+                vec![format!("MSA|AA|{CONTROL_ID}")],
+                segments(&ack, "MSA"),
+                "{case}"
+            );
+            let errors = segments(&ack, "ERR");
+            let told: Vec<_> = errors
+                .iter()
+                .filter(|error| error.contains("|OBX^2^5|"))
+                .collect();
+            assert!(
+                matches!(told.as_slice(), [one] if one.contains("|W|") && one.contains(why)),
+                "{case}"
+            );
+            assert!(!ack.contains(other), "{case}");
+            assert_eq!(1, running.contributions().await, "{case}");
+            running.stop().await?;
+        }
+    }
+    Ok(())
+}

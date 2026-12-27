@@ -36,7 +36,7 @@ use super::read::{Order, STATUS_ALONE, Unit, orders};
 use super::recorded::{Row, Set};
 use super::refusal::{Refusal, Unsettled, Why};
 use super::sent::Sent;
-use super::standing::{Outranked, outranked};
+use super::standing::{Outranked, gives_none, outranked};
 use super::withdrawn::{Emptied, TakenBack, all_ordered, changed_before, message_of};
 use crate::facade::Facade;
 use crate::facade::ingest::arrived::Arrived;
@@ -51,7 +51,7 @@ use crate::identity::FhirResourceId;
 use crate::identity::claims::Claim;
 use crate::identity::message::MessageKey;
 use crate::identity::placed::{self, Digest, Key};
-use crate::identity::result::{Frame, Measured, Report, ResultRecord};
+use crate::identity::result::{Finality, Frame, Measured, Report, ResultRecord, Stored};
 use crate::identity::store::StoreError;
 
 /// The R4 type a result is mapped as.
@@ -90,6 +90,9 @@ pub struct Settling<'f> {
     /// The status each entry keeps, since what it is about was corrected and
     /// the message does not correct it.
     pub(super) kept: BTreeMap<usize, String>,
+    /// What each result that gives none takes over from the final one it replaces, by
+    /// the place of its entry.
+    pub(super) replaced: BTreeMap<usize, Stored>,
     /// The entries of the reports that are final or corrected while a result of theirs
     /// is not final, in the message or in the record.
     pub(super) unfinished: BTreeSet<usize>,
@@ -108,7 +111,7 @@ pub struct Settling<'f> {
     unkept: bool,
     /// What became of the results that stood without a time and come again with one,
     /// with the places of them.
-    again: Vec<Aside>,
+    pub(super) again: Vec<Aside>,
     /// The results that are not final and meet one that is.
     outranked: Vec<Outranked>,
     /// The entries of the results the message takes back, and of the reports that hold
@@ -514,8 +517,9 @@ impl<'f> Settling<'f> {
         (frame, whole): (Frame, bool),
         sent: Vec<Sent<'_>>,
     ) {
-        for one in sent {
+        for mut one in sent {
             let first = one.entries.first();
+            let replaced = first.and_then(|(place, _, _)| self.replaced.remove(place));
             let corrected = if one.corrects() {
                 first.map(|(_, _, result)| status_of_correction(result))
             } else {
@@ -524,6 +528,13 @@ impl<'f> Settling<'f> {
                     kept.or_else(|| corrected(result))
                 })
             };
+            // An older message still finds that the result was corrected.
+            let was_corrected = replaced.as_ref().and_then(|stood| stood.corrected.clone());
+            let corrected = corrected.or(was_corrected);
+            if let Some(stood) = replaced {
+                one.unit.said.content.extend(stood.content);
+                one.unit.said.mark.read.extend(stood.mark.read);
+            }
             self.set.push(Set {
                 row,
                 test: test.clone(),
@@ -614,6 +625,7 @@ impl<'f> Settling<'f> {
             Taken::Whole => (None, all()),
             Taken::Part(part, recorded) => (Some(part), (recorded, false)),
         };
+        self.take_over(&planned, part.is_some());
         self.finish(place, reports, leaves_open(report, &planned));
         if said.time.is_none() {
             self.untimed.insert(place);
@@ -674,7 +686,8 @@ impl<'f> Settling<'f> {
 
     /// Keeps the status of each corrected result that `planned` does not
     /// correct, and of `report`, the entry at `place`, when it was corrected and
-    /// the message `said` nothing of a correction.
+    /// the message `said` nothing of a correction. One that gives no result says that
+    /// itself, and is no corrected value.
     // NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result."
     fn keep(
         &mut self,
@@ -685,7 +698,9 @@ impl<'f> Settling<'f> {
         if let (Some(status), None) = (&report.frame.corrected, &said.corrected) {
             self.kept.insert(place, status.clone());
         }
-        for (one, stood, _) in planned.iter().filter(|(one, ..)| !one.corrects()) {
+        let stays = |one: &&Planned<'_, '_>| !one.0.corrects() && !gives_none(one);
+        for (one, stood, _) in planned.iter().filter(stays) {
+            let stood = stood.filter(|stored| stored.finality != Finality::Absent);
             if let Some(status) = stood.and_then(|stored| stored.corrected.as_ref()) {
                 let places = one.entries.iter().map(|(place, _, _)| *place);
                 self.kept

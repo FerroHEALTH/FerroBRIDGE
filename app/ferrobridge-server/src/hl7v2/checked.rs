@@ -16,7 +16,8 @@ use fhirconnect::engine::origin::MessageType;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::answer::{Settled, lost, unsettled};
 use crate::hl7v2::exchange::local;
-use crate::hl7v2::{author, collection, message_type_of, number, origin, pending, times};
+use crate::hl7v2::status::Absence;
+use crate::hl7v2::{author, collection, message_type_of, number, origin, pending, status, times};
 use crate::sources::document::Mllp;
 
 /// A mapped message whose patient identifiers each name their system.
@@ -28,6 +29,8 @@ pub(super) struct Checked {
     /// Where the first value of each entry the maps wrote came from, by its
     /// `fullUrl`: an entry can be taken out later.
     pub(super) origins: BTreeMap<String, Location>,
+    /// Each result that is settled and holds no value, by its OBX from one, with why.
+    pub(super) valueless: BTreeMap<usize, Absence>,
     /// Where each result is whose value the run lost.
     pub(super) lost: Vec<Location>,
 }
@@ -76,6 +79,8 @@ pub(super) fn checked(
     let origins = author::by_entry(mapped.bundle(), mapped.origins());
     let message = inbound.parsed().message();
     let texts = pending::texts(message, &zones);
+    let valueless = status::valueless(message, &zones);
+    tally.about.valueless.clone_from(&valueless);
     let pending = pending::resources(&texts, mapped.carried());
     tally.asides = times::unread_precisions(inbound.parsed());
     tally
@@ -99,6 +104,7 @@ pub(super) fn checked(
         message_type,
         bundle,
         origins,
+        valueless,
         lost,
     })
 }

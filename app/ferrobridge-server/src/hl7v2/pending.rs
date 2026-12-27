@@ -22,11 +22,9 @@ use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 use fhir_types::codec::Value;
 
 use crate::hl7v2::correction::answer::Aside;
-use crate::hl7v2::correction::read::test_of;
+use crate::hl7v2::correction::read::lines;
 use crate::hl7v2::edit::{entries_of, resource_of};
 use crate::hl7v2::known::open::Open;
-use crate::hl7v2::layout::Layout;
-use crate::hl7v2::measured::stated;
 use crate::hl7v2::origin;
 
 /// The field of the value.
@@ -44,10 +42,8 @@ const ASK: &str = "Ask the laboratory when the text can be the result";
 /// Returns the place of each OBX of `message`, from one, that says that its result is
 /// still to come and holds a text without a digit.
 ///
-/// The OBX of one order with one test, sub-ID and time, as `zones` reads it, are one
-/// result (HL7 v2.5.1 §7.4.2.11), as a later message finds them again
-/// ([`crate::hl7v2::correction::read`]). So one with a further line that holds something
-/// else is left out, unless that line takes its value back (OBX-11 `D`, `W`). The OBX of a document hold its content and are no results.
+/// One with a further line of the same result ([`lines`]) that holds something else is
+/// left out. The OBX of a document hold its content and are no results.
 #[must_use]
 pub(super) fn texts(message: &Message, zones: &Zones<'_>) -> BTreeSet<usize> {
     let is_document = message.segments().iter().any(|one| one.id() == "TXA");
@@ -56,27 +52,11 @@ pub(super) fn texts(message: &Message, zones: &Zones<'_>) -> BTreeSet<usize> {
     }
     let mut found = Vec::new();
     let mut others = BTreeSet::new();
-    let layout = Layout::of(message);
-    let mut measured = stated(message, zones).into_iter();
-    let (mut order, mut sequence) = (0_usize, 0_usize);
-    for segment in message.segments() {
-        if layout.opens(segment) {
-            order = order.saturating_add(1);
-        }
-        if segment.id() != "OBX" {
-            continue;
-        }
-        sequence = sequence.saturating_add(1);
-        let time = measured.next().flatten().map(|time| (time.from, time.to));
-        let of = (order, test_of(segment), time);
-        if is_pending_text(segment) {
-            found.push((sequence, of));
-        } else if segment.field(VALUE).is_some_and(Field::is_valued)
-            && !segment
-                .text(11)
-                .is_some_and(|status| origin::WITHDRAWN.contains(&status))
-        {
-            others.insert(of);
+    for line in lines(message, zones) {
+        if is_pending_text(line.segment) {
+            found.push((line.sequence, line.of));
+        } else if line.segment.field(VALUE).is_some_and(Field::is_valued) {
+            others.insert(line.of);
         }
     }
     found
