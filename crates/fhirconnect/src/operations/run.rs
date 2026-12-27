@@ -28,6 +28,7 @@ use crate::engine::context::CallContext;
 use crate::engine::identity;
 use crate::engine::kept::labels;
 use crate::engine::kept::told;
+use crate::engine::kept::turned::turned;
 use crate::engine::origin::Origin;
 use crate::engine::origin::SourceItem;
 use crate::engine::outcome::Location;
@@ -334,7 +335,8 @@ fn refuse_duplicates(targets: &[String]) -> Result<(), OperationError> {
 ///
 /// Returns [`OperationError`] when the Bundle references more than one
 /// subject, when no single program answers it, when it carries no single
-/// resource of the mapped type, and for any element the mapping cannot carry.
+/// resource of the mapped type, for any element the mapping cannot carry, and
+/// for a resource the composition would hold under another meaning.
 pub fn to_openehr<T: Table + ?Sized>(
     programs: &ProgramSet,
     table: &T,
@@ -433,6 +435,14 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
     .map_err(|source| OperationError::Mapping {
         source: Box::new(source),
     })?;
+    let turned = turned(
+        &document,
+        &|literal| references.entry(literal),
+        (outcome.arrived(), outcome.displaced()),
+    );
+    if !turned.is_empty() {
+        return Err(OperationError::Turned { turned });
+    }
     let serialized = serialize(index, outcome.value(), request.format())?;
     let answer = ToOpenehrResponse::new(serialized);
     let mut warnings = told::beside(outcome.warnings(), &document, outcome.arrived());

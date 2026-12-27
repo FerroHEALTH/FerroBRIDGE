@@ -526,6 +526,15 @@ pub enum EngineError {
         #[source]
         breach: Breach,
     },
+    /// A part of an entry a resource is made from reads as nothing, so no id can
+    /// be made of what it holds, and two such parts would share one unseen.
+    #[error("{mapping} cannot name the part at {node}, which reads as nothing")]
+    UnreadPart {
+        /// The mapping that creates the resource.
+        mapping: String,
+        /// The `aqlPath` of the part.
+        node: String,
+    },
     /// An occurrence names a root the program does not hold, so it was named
     /// by another program.
     #[error("the context {context} holds no root at place {place}")]

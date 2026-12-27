@@ -763,3 +763,25 @@ fn both_contexts_round_trip_on_a_default_stack_thread() -> Result<(), Box<dyn Er
     assert!(mapped > 0, "both round trips mapped");
     Ok(())
 }
+
+#[test]
+fn a_prescription_that_is_not_to_be_carried_out_is_refused() {
+    for (name, value) in [
+        ("doNotPerform", serde_json::json!(true)),
+        ("status", serde_json::json!("cancelled")),
+        ("status", serde_json::json!("entered-in-error")),
+    ] {
+        let mut turned = request();
+        turned[name] = value;
+        let refused = round_trip(REQUEST, &turned)
+            .expect_err("a record without the element would hold an order");
+        let named = format!("MedicationRequest.{name}");
+        let mut told = refused.to_string();
+        let mut cause = refused.source();
+        while let Some(one) = cause {
+            told = format!("{told}: {one}");
+            cause = one.source();
+        }
+        assert!(told.contains(&named), "{told}");
+    }
+}

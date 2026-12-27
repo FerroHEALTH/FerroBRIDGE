@@ -46,9 +46,11 @@ use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::operations::contract::ToOpenehrRequest;
+use fhirconnect::operations::contract::ToOpenehrResponse;
 use fhirconnect::operations::error::OperationError;
 use fhirconnect::operations::run;
 use fhirconnect::operations::run::Settings;
+use fhirconnect::operations::run::Transformed;
 use openehr_base::containers::NonEmptyVec;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_mapping_core::composition::audit::FILLED_VALUE;
@@ -72,6 +74,9 @@ use crate::mappings::Note;
 use crate::receive::ReceivedDocument;
 use crate::receive::ReceivedResources;
 use crate::receive::accounted;
+use crate::receive::left_out::LeftOut;
+use crate::receive::left_out::Standing;
+use crate::receive::reference;
 
 /// The media type of FHIR JSON (<https://hl7.org/fhir/R4/json.html>), the
 /// `DV_PARSABLE.formalism` the original document is kept under.
@@ -80,7 +85,7 @@ pub const FHIR_JSON: &str = "application/fhir+json";
 /// The name of the declaration of the elements a composition does not carry.
 pub const DECLARATION: &str = "Elements of the received document this composition does not carry";
 
-/// The opening of the composition-level comment that names, to the record's
+/// The opening of the part of the composition-level comment that names, to the record's
 /// reader, the elements the composition does not carry; the FHIRPath of each
 /// follows it, separated by `"; "`.
 pub const COMMENT_LEAD: &str = "This composition does not carry these elements of the received \
@@ -176,7 +181,9 @@ impl Mapping {
     /// When the shipped project declares a composition-level comment
     /// ([`crate::mappings::Project::note`]), one comment opening with
     /// [`COMMENT_LEAD`] names the same paths in the composition's
-    /// `other_context`, where the record's reader sees it.
+    /// `other_context`, where the record's reader sees it. A resource left out
+    /// because the composition would say its opposite stands before it in a
+    /// line of its own, with its name and why it is not there.
     ///
     /// # Errors
     ///
@@ -223,7 +230,8 @@ impl Mapping {
         self.compose(resources.bundle(), resources.original(), settings)
     }
 
-    /// Maps `bundle` into one composition, `original` kept as its original
+    /// Maps `bundle` into one composition, a resource it would hold under
+    /// another meaning left out and named ([`Standing`]), `original` kept as its original
     /// content.
     fn compose(
         &self,
@@ -231,20 +239,7 @@ impl Mapping {
         original: &str,
         settings: &Settings,
     ) -> Result<ReceivedComposition, ReceiveMappingError> {
-        let request =
-            ToOpenehrRequest::new(bundle.clone()).with_template_id(self.template().clone());
-        let transformed = run::to_openehr_with_warnings(
-            self.programs(),
-            &SCHEMAS,
-            &Seams::default()
-                .with_references(&NoReferences)
-                .with_functions(&Library),
-            settings,
-            &request,
-        )
-        .map_err(|source| ReceiveMappingError::Run {
-            source: Box::new(source),
-        })?;
+        let (transformed, left_out) = self.run_standing(bundle, settings)?;
         whole(transformed.displaced())?;
         let received: Value = serde_json::from_str(original)
             .map_err(|source| ReceiveMappingError::Original { source })?;
@@ -254,7 +249,12 @@ impl Mapping {
             self.followed(),
             transformed.reads(),
         );
-        let mut lost = left_out(transformed.warnings());
+        let not_carried: Vec<OperationOutcomeIssue> = left_out
+            .iter()
+            .map(|one| one.issue(self.note().is_some()))
+            .chain(not_carried)
+            .collect();
+        let mut lost = self::left_out(transformed.warnings());
         lost.extend(lost_paths(&not_carried));
         let response = transformed.into_response();
         let mut outcome = response.outcome().cloned();
@@ -276,7 +276,8 @@ impl Mapping {
         if let Some(note) = self.note()
             && !lost.is_empty()
         {
-            comment(&mut composition, &note, &lost)?;
+            let text = commented(&left_out, &lost, &received);
+            comment(&mut composition, &note, &text)?;
         }
         let canonical = serde_json::to_string(&composition)
             .map_err(|source| ReceiveMappingError::Encode { source })?;
@@ -287,6 +288,36 @@ impl Mapping {
             outcome,
             not_carried: lost,
         })
+    }
+
+    /// Runs `$toopenehr` over `bundle`, leaving out each resource the
+    /// composition would hold under another meaning.
+    fn run_standing(
+        &self,
+        bundle: &Bundle,
+        settings: &Settings,
+    ) -> Result<(Transformed<ToOpenehrResponse>, Vec<LeftOut>), ReceiveMappingError> {
+        let refuse = |source| ReceiveMappingError::Run {
+            source: Box::new(source),
+        };
+        let mut standing = Standing::new(bundle);
+        loop {
+            let request = ToOpenehrRequest::new(standing.bundle().clone())
+                .with_template_id(self.template().clone());
+            let ran = run::to_openehr_with_warnings(
+                self.programs(),
+                &SCHEMAS,
+                &Seams::default()
+                    .with_references(&NoReferences)
+                    .with_functions(&Library),
+                settings,
+                &request,
+            );
+            match ran {
+                Ok(transformed) => return Ok((transformed, standing.into_left_out())),
+                Err(refused) => standing.leave_out(refused).map_err(refuse)?,
+            }
+        }
     }
 }
 
@@ -456,18 +487,37 @@ fn declaration(lost: &[String], filled: Vec<Item>) -> Result<ItemStructure, Rece
     Ok(ItemStructure::from(tree))
 }
 
+/// Returns the comment of a composition: what a clinician reads of each
+/// resource of `received` that was left out, and each element of `lost` by its
+/// FHIRPath.
+fn commented(left_out: &[LeftOut], lost: &[String], received: &Value) -> String {
+    let entries = received.as_object().map_or_default(reference::entries);
+    let mut lines: Vec<String> = left_out.iter().map(|one| one.told(&entries)).collect();
+    let paths: Vec<String> = lost
+        .iter()
+        .map(|path| {
+            left_out
+                .iter()
+                .find(|one| one.at() == *path)
+                .map_or_else(|| path.clone(), LeftOut::words)
+        })
+        .collect();
+    lines.push(format!("{COMMENT_LEAD}{}", paths.join("; ")));
+    lines.join("\n")
+}
+
 /// Writes the comment `note` declares into `composition`'s
-/// `context/other_context`, naming each element of `lost` by its FHIRPath.
+/// `context/other_context`, saying `text`.
 fn comment(
     composition: &mut Composition,
     note: &Note,
-    lost: &[String],
+    text: &str,
 ) -> Result<(), ReceiveMappingError> {
     let element: Item = serde_json::from_value(serde_json::json!({
         "_type": "ELEMENT",
         "name": {"_type": "DV_TEXT", "value": note.element_name},
         "archetype_node_id": note.element,
-        "value": {"_type": "DV_TEXT", "value": format!("{COMMENT_LEAD}{}", lost.join("; "))},
+        "value": {"_type": "DV_TEXT", "value": text},
     }))
     .map_err(|source| ReceiveMappingError::Encode { source })?;
     let context = composition

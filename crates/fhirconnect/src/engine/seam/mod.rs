@@ -130,6 +130,17 @@ impl<'source> BundleReferences<'source> {
         self.referrer = Some(full_url.into());
         self
     }
+
+    /// Returns the one entry `reference` names and its place in the Bundle,
+    /// `None` when it names none or several.
+    #[must_use]
+    pub fn entry(&self, reference: &str) -> Option<(usize, &Value)> {
+        let found = resolve(&self.entries, self.referrer.as_deref(), reference);
+        let [only] = *found.as_slice() else {
+            return None;
+        };
+        self.entries.get(only).map(|(_, resource)| (only, resource))
+    }
 }
 
 impl ReferenceSource for BundleReferences<'_> {

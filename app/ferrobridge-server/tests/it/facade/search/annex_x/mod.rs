@@ -168,6 +168,7 @@ mod filled;
 mod groups;
 mod labelled;
 mod measured;
+mod medicines;
 mod names;
 mod occurrences;
 mod once;

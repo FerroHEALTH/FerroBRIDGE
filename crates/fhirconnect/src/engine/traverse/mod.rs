@@ -39,6 +39,7 @@ pub mod links;
 pub mod manual;
 pub mod occurrence;
 mod others;
+mod parts;
 pub mod party;
 pub mod place;
 pub mod programmed;
@@ -610,7 +611,10 @@ fn read_out<T: Table + ?Sized>(
         if let Some(node) = root.node() {
             run.warnings.extend(run.others.losses(node));
         }
-        let read = run.carried.take();
+        let read = unread::Read {
+            nodes: run.carried.take(),
+            whole: run.whole.take(),
+        };
         let unread = unread::unread(
             (program, root),
             index,
@@ -718,6 +722,9 @@ struct Run<'a, T: Table + ?Sized> {
     pins: Vec<(FlatId, RmPosition)>,
     /// The entries about somebody else, which no mapping reads.
     others: Others,
+    /// The part of an entry the run makes a resource of now, when the entry has
+    /// several.
+    part: Option<parts::Part>,
     /// The FHIR element a split out of FHIR fixes, as its repeating axes and
     /// its occurrence.
     fhir_pin: Option<(Vec<String>, Occurrence)>,
@@ -737,6 +744,11 @@ struct Run<'a, T: Table + ?Sized> {
     /// The template node instances whose value the run read going out of
     /// openEHR.
     carried: core::cell::RefCell<std::collections::BTreeSet<unread::Instance>>,
+    /// The cluster instances a `mappingCode` function read with all they hold.
+    whole: core::cell::RefCell<Vec<unread::Instance>>,
+    /// What the elements of the resource stated so far for each node a
+    /// function writes above the node its mapping names.
+    shared: Vec<programmed::Shared>,
 }
 
 impl<T: Table + ?Sized> Run<'_, T> {
@@ -812,6 +824,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             pins: Vec::new(),
             others: Others::default(),
             fhir_pin: None,
+            part: None,
             translations: BTreeMap::new(),
             subject: Vec::new(),
             intervals: Vec::new(),
@@ -819,6 +832,8 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             arrivals: Arrivals::default(),
             entered: Vec::new(),
             carried: core::cell::RefCell::default(),
+            whole: core::cell::RefCell::default(),
+            shared: Vec::new(),
         }
     }
 

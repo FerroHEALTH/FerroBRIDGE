@@ -24,6 +24,7 @@ use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::target::FhirTarget;
 use crate::resolve::program::target::OpenehrTarget;
 use crate::tree::Occurrence;
+use crate::tree::element::Move;
 use crate::tree::element::Table;
 use crate::tree::locate::locate;
 use crate::tree::read::Match;
@@ -88,6 +89,26 @@ pub(super) fn shared_instances<'held>(
         .take_while(|&(held, wanted)| held == wanted)
         .count();
     indices.get(..shared).unwrap_or(indices)
+}
+
+/// Returns the repeating elements `read` steps through and leaves open, up to
+/// the first it names an entry of by its position.
+fn open_axes(read: &FhirTarget) -> Vec<String> {
+    let mut axes = fhir_axes(read);
+    let moves = read.resolved().moves();
+    if moves.iter().any(|step| matches!(step, Move::Index(_))) {
+        let before = moves
+            .iter()
+            .take_while(|step| !matches!(step, Move::Index(_)))
+            .filter(|step| match step {
+                Move::Member(field) => field.repeats(),
+                Move::Extension { .. } => true,
+                _ => false,
+            })
+            .count();
+        axes.truncate(before.saturating_sub(1));
+    }
+    axes
 }
 
 impl<T: Table + ?Sized> Run<'_, T> {
@@ -431,6 +452,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
     /// Returns the instance of each repeating element of `read` that `binding`
     /// or a split fixes, as far as the two share them.
+    ///
+    /// A path that names an entry by its position (`dosageInstruction[1]`)
+    /// fixes that list itself, so no instance held of it applies.
     pub(super) fn held_occurrence(&self, read: &FhirTarget, binding: &Binding) -> Occurrence {
         let nowhere = Occurrence::default();
         let (held, held_axes) = if read.level() == binding.level {
@@ -444,7 +468,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         if held_axes.is_empty() && pinned.is_none() {
             return Occurrence::default();
         }
-        let axes = fhir_axes(read);
+        let axes = open_axes(read);
         let shared = shared_instances(held, held_axes, &axes);
         match pinned {
             Some((pinned, pin)) if pinned.len() > shared.len() && axes.starts_with(pinned) => {

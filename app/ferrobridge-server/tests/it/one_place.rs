@@ -20,6 +20,7 @@ use ferrobridge_server::mappings::tree::Tree;
 use fhirconnect::engine::library::Library;
 use fhirconnect::engine::traverse::functions::MappingFunctions as _;
 use fhirconnect::model::ast::keyword::DataType;
+use fhirconnect::model::ast::keyword::Direction;
 use fhirconnect::model::semantic::MappingCodeRegistry as _;
 use fhirconnect::operations::programs::ProgramSet;
 use fhirconnect::resolve::program::mapping::Derived;
@@ -96,7 +97,7 @@ fn narrows(context: &str, mappings: &[Mapping], bound: &Bound, found: &mut BTree
     for mapping in mappings {
         let inward = mapping
             .direction()
-            .is_none_or(|only| only == fhirconnect::model::ast::keyword::Direction::FhirToOpenehr);
+            .is_none_or(|only| only == Direction::FhirToOpenehr);
         if !inward {
             continue;
         }
@@ -143,6 +144,64 @@ fn narrows(context: &str, mappings: &[Mapping], bound: &Bound, found: &mut BTree
         }
         narrows(context, mapping.followed_by(), &next, found);
     }
+}
+
+/// Collects each place where `mappings`, `axes` repeating nodes bound above
+/// them, give several openEHR nodes to one resource.
+fn crowds(context: &str, mappings: &[Mapping], axes: usize, found: &mut BTreeSet<String>) {
+    for mapping in mappings {
+        if mapping.direction() == Some(Direction::FhirToOpenehr) {
+            continue;
+        }
+        let mut below = axes;
+        if let Some(target) = mapping.openehr() {
+            let own = target.occurrences().len();
+            let whole = mapping
+                .fhir()
+                .is_some_and(|fhir| fhir.resolved().moves().is_empty());
+            if whole && own > axes {
+                found.insert(format!(
+                    "{context}: {} gives several {} to one resource",
+                    mapping.name(),
+                    target.node().aql_path().as_str()
+                ));
+            }
+            below = own.max(axes);
+        }
+        crowds(context, mapping.followed_by(), below, found);
+        if let Method::Slot { mappings, .. }
+        | Method::SlotContext { mappings, .. }
+        | Method::Reference { mappings, .. } = mapping.method()
+        {
+            crowds(context, mappings, below, found);
+        }
+    }
+}
+
+#[tokio::test]
+async fn no_shipped_set_gives_several_nodes_to_one_resource() -> Result<(), Box<dyn Error>> {
+    let mut found = BTreeSet::new();
+    for apart in ["annex-x", "laboratory"] {
+        for program in shipped_but(apart).await?.programs() {
+            for root in program.roots() {
+                // A split at the start gives each instance of its node a resource.
+                let split = root
+                    .hierarchy(program.start())
+                    .filter(|hierarchy| hierarchy.split_fhir().is_some())
+                    .and_then(|hierarchy| hierarchy.openehr())
+                    .map_or(0, |target| target.occurrences().len());
+                crowds(
+                    program.context().as_str(),
+                    root.mappings(),
+                    root.axes().len().max(split),
+                    &mut found,
+                );
+            }
+        }
+    }
+    let known: BTreeSet<String> = CROWDED.iter().map(ToString::to_string).collect();
+    assert_eq!(known, found);
+    Ok(())
 }
 
 /// Loads every shipped set but `apart`, each program with its template.
@@ -193,9 +252,39 @@ async fn no_new_list_of_a_shipped_set_ends_in_one_value() -> Result<(), Box<dyn 
     Ok(())
 }
 
+/// Each place a shipped set gives several openEHR nodes to one resource, which
+/// a composition that holds several cannot be read by: the engine refuses it
+/// (`EngineError::SeveralForResource`) and never puts two into one.
+///
+/// No medicine is among them: each activity of an order is a resource of its
+/// own (#3210).
+const CROWDED: &[&str] = &[
+    // A report or a measurement of several events, and nothing says which one the resource is.
+    "ferrobridge_ecg_report.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.ecg_result.v1]/data[at0001]/events[at0002] to one resource",
+    "ferrobridge_ehds_diagnostic_report.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] to one resource",
+    "ferrobridge_eu_imaging.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.imaging_exam_result.v1]/data[at0001]/events[at0002] to one resource",
+    "ferrobridge_eu_lab_composition.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] to one resource",
+    "ferrobridge_eu_laboratory.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1,'Laborbefund']/data[at0001]/events[at0002] to one resource",
+    "ferrobridge_hl7v2_laboratory.context: event gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/data[at0001]/events[at0002] to one resource",
+    "ferrobridge_spirometry_report.context: eventParent gives several /content[openEHR-EHR-OBSERVATION.spirometry_result.v2]/data[at0001]/events[at0002] to one resource",
+    // A node its template lets repeat and a sender gives once: a status, the numbers of an order,
+    // the place of a vaccination.
+    "ferrobridge_eu_imaging.context: eventParent.status gives several /content[openEHR-EHR-OBSERVATION.imaging_exam_result.v1]/data[at0001]/events[at0002]/data[at0003]/items[at0072]/value to one resource",
+    "ferrobridge_hl7v2_document.context: notSigned gives several /context/other_context[at0001]/items[at0005]/value to one resource",
+    "ferrobridge_hl7v2_document.context: signed gives several /context/other_context[at0001]/items[at0005]/value to one resource",
+    "ferrobridge_hl7v2_laboratory.context: event.status gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/data[at0001]/events[at0002]/data[at0003]/items[at0073]/value to one resource",
+    "ferrobridge_hl7v2_laboratory.context: orderNumbers gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/protocol[at0004]/items[at0094] to one resource",
+    "ferrobridge_hl7v2_laboratory.context: status gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0005]/value to one resource",
+    "ferrobridge_hl7v2_laboratory_result.context: status gives several /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0005]/value to one resource",
+    "ferrobridge_hl7v2_vaccination.context: place.organisation gives several /content[openEHR-EHR-ACTION.medication.v1]/protocol[at0030]/items[openEHR-EHR-CLUSTER.organisation.v1] to one resource",
+];
+
 /// Each place a shipped set lets a list end in one value, and what becomes of a
 /// second one there.
 const KNOWN: &[&str] = &[
+    // An extension of one url: a condition takes that one, and any other is named as left out.
+    "ferrobridge_eu_mpd_request.context: order.overallDirections takes MedicationRequest.extension into /content[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]/items[at0009]/value (one is chosen by a condition)",
+    "ferrobridge_eu_mpd_request.context: order.overallDirections.overallDirectionsValue takes MedicationRequest.extension into /content[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]/items[at0009]/value",
     // A code of one named system: a condition takes that coding, and one of another system writes
     // nothing.
     "ferrobridge_ehds_allergy_intolerance.context: activeInactive.activeInactiveAllergies takes AllergyIntolerance.clinicalStatus.coding into /content[openEHR-EHR-SECTION.adhoc.v1,'Allergies and intolerances']/items[openEHR-EHR-EVALUATION.adverse_reaction_risk.v2]/data[at0001]/items[at0130]/value",
@@ -221,6 +310,7 @@ const KNOWN: &[&str] = &[
     // The codings of the one reason why a value is missing, of which a null flavour holds one.
     "ferrobridge_hl7v2_laboratory.context: absent.code takes Observation.dataAbsentReason.coding into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0001,'Analyte result']/null_flavour",
     "ferrobridge_hl7v2_laboratory.context: furtherValue.furtherAbsent.code takes Observation.component.dataAbsentReason.coding into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0001,'Analyte result (one of several)']/null_flavour",
+    "ferrobridge_eu_hdr.context: diagnosticStatus takes Condition.verificationStatus.coding into /content[openEHR-EHR-SECTION.adhoc.v1,'Diagnostic summary']/items[openEHR-EHR-EVALUATION.problem_diagnosis.v1]/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/value",
     // An extension its url picks, which the definition allows once.
     "ferrobridge_ehds_condition.context: assertedDate takes Condition.extension into /content[openEHR-EHR-SECTION.adhoc.v1,'Problem list']/items[openEHR-EHR-EVALUATION.problem_diagnosis.v1]/data[at0001]/items[at0003]/value (one is chosen by a condition)",
     "ferrobridge_ehds_condition.context: assertedDate.assertedDateValue takes Condition.extension into /content[openEHR-EHR-SECTION.adhoc.v1,'Problem list']/items[openEHR-EHR-EVALUATION.problem_diagnosis.v1]/data[at0001]/items[at0003]/value",
@@ -251,11 +341,15 @@ const KNOWN: &[&str] = &[
     "ferrobridge_hl7v2_laboratory.context: furtherValue.furtherRange.range.high takes Observation.referenceRange into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0001,'Analyte result (one of several)']/value/normal_range/upper",
     "ferrobridge_hl7v2_laboratory.context: furtherValue.furtherRange.range.low takes Observation.referenceRange into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0001,'Analyte result (one of several)']/value/normal_range/lower",
     "ferrobridge_hl7v2_laboratory.context: rangeText takes Observation.referenceRange into /content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/data[at0001]/events[at0002]/data[at0003]/items[openEHR-EHR-CLUSTER.laboratory_test_analyte.v1]/items[at0003,'Reference range']/value",
-    // Two steps of a dosage: refused until the template holds each (#3287).
-    "ferrobridge_eu_hdr.context: order.dosage.start takes MedicationRequest.dosageInstruction into /content[openEHR-EHR-SECTION.adhoc.v1,'Discharge medications']/items[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]/items[at0113]/items[at0012]/value",
-    "ferrobridge_eu_mpd_request.context: doseQuantity takes MedicationRequest.dosageInstruction.doseAndRate into /content[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]/items[openEHR-EHR-CLUSTER.therapeutic_direction.v1]/items[openEHR-EHR-CLUSTER.dosage.v2]/items[at0144]",
-    "ferrobridge_eu_mpd_request.context: sequence takes MedicationRequest.dosageInstruction into /content[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]/items[openEHR-EHR-CLUSTER.therapeutic_direction.v1]/items[openEHR-EHR-CLUSTER.dosage.v2]/items[at0164]/value",
-    "ferrobridge_eu_mpd_request.context: text takes MedicationRequest.dosageInstruction into /content[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]/items[openEHR-EHR-CLUSTER.therapeutic_direction.v1]/items[openEHR-EHR-CLUSTER.dosage.v2]/items[at0178]/value",
+    // Two doses in one dosage: refused when they differ. "orderDirections" writes nothing, and the
+    // start of an order is taken from its one dosage alone.
+    "ferrobridge_ehds_medication_use.context: order.dosage.orderDirections takes MedicationStatement.dosage into /content[openEHR-EHR-SECTION.adhoc.v1,'Medication summary']/items[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]",
+    "ferrobridge_eu_hdr.context: order.dosage.orderDirections takes MedicationRequest.dosageInstruction into /content[openEHR-EHR-SECTION.adhoc.v1,'Discharge medications']/items[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]",
+    "ferrobridge_eu_hdr.context: order.dosage.start takes MedicationRequest.dosageInstruction into /content[openEHR-EHR-SECTION.adhoc.v1,'Discharge medications']/items[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]/items[at0113]/items[at0012]/value (one is chosen by a condition)",
+    "ferrobridge_eu_mpd_request.context: doseAndRate.doseQuantity takes MedicationRequest.dosageInstruction.doseAndRate into /content[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]/items[openEHR-EHR-CLUSTER.therapeutic_direction.v1]/items[openEHR-EHR-CLUSTER.dosage.v2]/items[at0144]",
+    "ferrobridge_eu_mpd_request.context: doseAndRate.doseRange takes MedicationRequest.dosageInstruction.doseAndRate into /content[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]/items[openEHR-EHR-CLUSTER.therapeutic_direction.v1]/items[openEHR-EHR-CLUSTER.dosage.v2]/items[at0144]",
+    "ferrobridge_eu_mpd_request.context: doseAndRate.rateQuantity takes MedicationRequest.dosageInstruction.doseAndRate into /content[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]/items[openEHR-EHR-CLUSTER.therapeutic_direction.v1]/items[openEHR-EHR-CLUSTER.dosage.v2]/items[at0134]",
+    "ferrobridge_eu_mpd_request.context: doseAndRate.rateRatio takes MedicationRequest.dosageInstruction.doseAndRate into /content[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]/description[at0002]/items[openEHR-EHR-CLUSTER.therapeutic_direction.v1]/items[openEHR-EHR-CLUSTER.dosage.v2]",
     // Two kinds of an advance directive: refused, by the element of the second (#3275).
     "ferrobridge_ehds_advance_directive.context: type takes Consent.category into /content[openEHR-EHR-EVALUATION.advance_care_directive.v2]/data[at0001]/items[at0005]/value (one is chosen by a condition)",
     // Two structures: refused, since one body site never passes for two.

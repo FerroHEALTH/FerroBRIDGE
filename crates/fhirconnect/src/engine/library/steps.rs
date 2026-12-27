@@ -11,12 +11,16 @@
 //! the sequence number is different, then the Dosages are intended to be
 //! sequential" (<https://hl7.org/fhir/R4/dosage-definitions.html>). The steps stand in that
 //! order, a line each; steps that name no number at all stand as they were sent.
-//! A text cannot say that two steps run at once, so those are refused, and so
-//! are steps of which some name a number and some do not, and a step with no
-//! words beside others. No specification defines the function: our own design.
+//! Each line of several numbered steps names its step, since "30 mg; once a day"
+//! above "20 mg; once a day" reads as both a day. The order holds one
+//! route for all its steps, so steps by different routes name theirs in their
+//! line, and the record holds no route in structure. What a step says in structure
+//! stands after its text. No specification defines the function: our own design.
 
 use fhir_types::codec::Value;
 
+use crate::engine::library::directions::overall;
+use crate::engine::library::directions::overall::Route;
 use crate::engine::library::joined;
 use crate::engine::library::refused;
 use crate::engine::traverse::functions::MappingCodeError;
@@ -25,69 +29,129 @@ use crate::engine::traverse::functions::Ports;
 /// The name of the function.
 pub const DOSAGE_TEXTS: &str = "dosageTexts";
 
-/// The members of a `Dosage` the function reads.
-pub const READS: &[&str] = &[TEXT, SEQUENCE];
+/// The routes of the order, beside its narrative.
+const ROUTES: &str = "../items[at0091]";
+
+/// The ports of the function: the narrative the mapping names, and the routes.
+pub const PORTS: &[&str] = &["", ROUTES];
+
+/// The ports the function writes one value per instance at.
+pub const REPEATING_PORTS: &[&str] = &[ROUTES];
+
+/// The members of a `Dosage` the function keeps. A modifier extension and any
+/// other extension are none of them.
+pub const READS: &[&str] = &[
+    TEXT,
+    SEQUENCE,
+    "additionalInstruction",
+    "patientInstruction",
+    "timing.code",
+    "timing.event",
+    "timing.repeat",
+    "asNeeded",
+    "site",
+    ROUTE,
+    "method",
+    "doseAndRate",
+    "maxDosePerPeriod",
+    "maxDosePerAdministration",
+    "maxDosePerLifetime",
+];
 
 /// The words of a step.
 const TEXT: &str = "text";
 
+/// The route of a step.
+const ROUTE: &str = "route";
+
 /// The number of a step.
 const SEQUENCE: &str = "sequence";
 
-/// Writes the words of the steps `element` lists as one `DV_TEXT`.
+/// One step of the directions.
+struct Step {
+    /// Its number, `None` when it names none.
+    number: Option<i64>,
+    /// Its words, `None` when it says nothing beside its route.
+    words: Option<String>,
+    /// Its route.
+    route: Option<Route>,
+}
+
+/// Writes the words of the steps `element` lists as one `DV_TEXT`, and the one
+/// route of them all.
 ///
 /// # Errors
 ///
-/// Returns [`MappingCodeError::Refused`] when the order of several steps cannot
-/// be kept, or one of several has no words.
+/// Returns [`MappingCodeError`] when an entry is no `Dosage`.
 pub fn to_openehr(element: &Value) -> Result<Ports, MappingCodeError> {
-    let steps = element.as_array().unwrap_or_default();
-    if let [only] = steps {
-        return only
-            .get(TEXT)
-            .map_or_else(|| Ok(Ports::new()), joined::to_openehr);
-    }
-    let mut numbered: Vec<(Option<u64>, Value)> = Vec::with_capacity(steps.len());
-    for step in steps {
-        let text = step.get(TEXT).cloned().ok_or_else(|| {
-            refused(
-                DOSAGE_TEXTS,
-                "a dose step without a text stands beside others, and the one text of the order \
-                 would not name it",
-            )
-        })?;
-        numbered.push((number(step)?, text));
-    }
-    let named = numbered.iter().filter(|(at, _)| at.is_some()).count();
-    if named > 0 && named < numbered.len() {
-        return Err(refused(
-            DOSAGE_TEXTS,
-            "some dose steps have a sequence number and some have none, so their order is not known",
-        ));
-    }
-    numbered.sort_by_key(|&(at, _)| at);
+    let sent = element.as_array().unwrap_or_default();
+    let mut steps = sent.iter().map(step).collect::<Result<Vec<_>, _>>()?;
+    let alike = sent
+        .iter()
+        .all(|step| step.get(ROUTE) == sent.first().and_then(|first| first.get(ROUTE)));
+    let route = steps.first().and_then(|first| first.route.as_ref());
+    // A route its cell has no place for stands in the words as well.
+    let apart = !alike || route.is_some_and(|route| route.held.is_none());
+    let held = route
+        .and_then(|route| route.held.clone())
+        .filter(|_| !apart);
+    let texts = if !apart && steps.iter().all(|step| step.words.is_none()) {
+        Vec::new()
+    } else {
+        lines(&mut steps, apart)
+    };
+    let ports = joined::to_openehr(&Value::Array(
+        texts.into_iter().map(Value::String).collect(),
+    ))?;
+    Ok(match held {
+        Some(route) => ports.with(ROUTES, route),
+        None => ports,
+    })
+}
+
+/// Reads one step.
+fn step(sent: &Value) -> Result<Step, MappingCodeError> {
+    Ok(Step {
+        number: number(sent)?,
+        words: overall::in_words(DOSAGE_TEXTS, sent)?,
+        route: overall::route(DOSAGE_TEXTS, sent)?,
+    })
+}
+
+/// Says each of `steps` in a line, in the order they are taken, with its route
+/// when the steps are `apart` in it.
+fn lines(steps: &mut [Step], apart: bool) -> Vec<String> {
+    steps.sort_by_key(|step| (step.number.is_none(), step.number));
+    let named = steps.len() > 1 && steps.iter().any(|step| step.number.is_some());
     let mut before = None;
-    for &(at, _) in &numbered {
-        if at.is_some() && at == before {
-            return Err(refused(
-                DOSAGE_TEXTS,
-                "two dose steps have the same sequence number, so they are taken at the same time, \
-                 which the one text of the order cannot say",
-            ));
-        }
-        before = at;
+    let mut said = Vec::with_capacity(steps.len());
+    for step in steps.iter() {
+        let place = match step.number {
+            _ if !named => String::new(),
+            Some(number) if before == Some(number) => format!("step {number}, also: "),
+            Some(number) => format!("step {number}: "),
+            None => String::from("a step whose place is not stated: "),
+        };
+        let words = step.words.as_deref().unwrap_or("no directions stated");
+        let route = match step.route {
+            _ if !apart => String::new(),
+            Some(ref route) => format!(", route: {}", route.words),
+            None => String::from(", route not stated"),
+        };
+        said.push(format!("{place}{words}{route}"));
+        before = step.number;
     }
-    let texts = numbered.into_iter().map(|(_, text)| text).collect();
-    joined::to_openehr(&Value::Array(texts))
+    said
 }
 
 /// Returns the sequence number of `step`, `None` when it names none.
-fn number(step: &Value) -> Result<Option<u64>, MappingCodeError> {
+fn number(step: &Value) -> Result<Option<i64>, MappingCodeError> {
     step.get(SEQUENCE)
         .map(|number| match *number {
-            Value::Number(ref number) => number.as_str().parse().map_err(|_refused| {
-                refused(DOSAGE_TEXTS, "a sequence number is no whole number from 0")
-            }),
+            Value::Number(ref number) => number
+                .as_str()
+                .parse()
+                .map_err(|_refused| refused(DOSAGE_TEXTS, "a sequence number is no integer")),
             _ => Err(refused(DOSAGE_TEXTS, "a sequence is no number")),
         })
         .transpose()

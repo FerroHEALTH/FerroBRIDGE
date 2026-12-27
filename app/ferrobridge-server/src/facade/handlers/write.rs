@@ -36,7 +36,9 @@ use http::StatusCode;
 use http::header;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_rm::v1_2::composition::composition::Composition;
+use url::Url;
 
 use crate::facade::Facade;
 use crate::facade::compartment;
@@ -46,6 +48,7 @@ use crate::facade::handlers::conditional;
 use crate::facade::handlers::entry_plan;
 use crate::facade::handlers::read;
 use crate::facade::handlers::render;
+use crate::facade::handlers::render::Rendered;
 use crate::facade::ingest;
 use crate::facade::ingest::Ingest;
 use crate::facade::ingest::Provenance;
@@ -330,69 +333,91 @@ async fn answer(
         &written.ehr_id,
         &written.version,
     )?;
+    let prefer = media::Prefer::of(headers);
+    let one = match written.entry.as_ref() {
+        Some(entry) => entry.view(&written.composition),
+        None => std::borrow::Cow::Borrowed(&written.composition),
+    };
+    // The id of an entry that gives several resources names none of them, so the location is then
+    // that of the resource the answer holds.
+    let several = render::gives_several(program.program(), program.index(), &one)?;
+    let shown = if several || prefer == media::Prefer::Representation {
+        Some(represented(facade, program, &written, &one, &source).await?)
+    } else {
+        None
+    };
+    let id = shown.as_ref().map_or(&written.id, |(id, _)| id);
     let location = format!(
-        "{}/{}/{}/_history/{}",
+        "{}/{}/{id}/_history/{}",
         facade.settings().base_url.trim_end_matches('/'),
         program.program().resource().as_str(),
-        written.id,
         written.version.version_tree_id().value()
     );
     let response_headers = [
         reply::Header::entity_tag(written.version.version_tree_id().value()),
         reply::Header::location(&location),
     ];
-    match media::Prefer::of(headers) {
-        media::Prefer::Minimal => Ok(reply::minimal(status, &response_headers)),
-        media::Prefer::Outcome => {
-            let reported = committed(&written.version, &written.losses);
-            Ok(reply::built(status, &reported, &response_headers))
-        }
-        media::Prefer::Representation => {
-            let subject = render::subject_of(facade, &written.ehr_id).await?;
-            let first = if written.entry.is_none() && request::reads_standing(program.program()) {
-                entry_of(program.program(), program.index(), &written.composition)
-                    .map_err(|error| Refusal::from(Refused::from(error)))?
-            } else {
-                None
-            };
-            let order = match written.entry.as_ref().or(first.as_ref()) {
-                Some(entry) => {
-                    orders::standing_of(
-                        facade,
-                        facade.client(),
-                        program.program(),
-                        (&written.ehr_id, &written.version),
-                        &written.composition,
-                        entry,
-                    )
-                    .await
-                }
-                None => Standing::default(),
-            };
-            let one = match written.entry.as_ref() {
-                Some(entry) => entry.view(&written.composition),
-                None => std::borrow::Cow::Borrowed(&written.composition),
-            };
-            let rendered = render::render(
-                program.program(),
-                program.index(),
-                &one,
-                render::Origin::new(
-                    facade,
-                    &written.id,
-                    &written.version,
-                    &source,
-                    subject.as_ref(),
-                )
-                .ordered(&order)
-                .answering_write(),
-                &facade.translator().session(),
-            )
-            .await?;
+    match (prefer, shown) {
+        (media::Prefer::Representation, Some((_, rendered))) => {
             render::log_outcome(&rendered);
             Ok(reply::resource(status, &rendered.body, &response_headers))
         }
+        (media::Prefer::Outcome, _) => {
+            let reported = committed(&written.version, &written.losses);
+            Ok(reply::built(status, &reported, &response_headers))
+        }
+        _ => Ok(reply::minimal(status, &response_headers)),
     }
+}
+
+/// Returns the resource a committed write answers with, of the entry `one`
+/// holds alone, and the id it is read by.
+async fn represented(
+    facade: &Facade,
+    program: &Loaded,
+    written: &Written,
+    one: &CanonicalComposition,
+    source: &Url,
+) -> Result<(FhirResourceId, Rendered), Refusal> {
+    let subject = render::subject_of(facade, &written.ehr_id).await?;
+    let first = if written.entry.is_none() && request::reads_standing(program.program()) {
+        entry_of(program.program(), program.index(), &written.composition)
+            .map_err(|error| Refusal::from(Refused::from(error)))?
+    } else {
+        None
+    };
+    let order = match written.entry.as_ref().or(first.as_ref()) {
+        Some(entry) => {
+            orders::standing_of(
+                facade,
+                facade.client(),
+                program.program(),
+                (&written.ehr_id, &written.version),
+                &written.composition,
+                entry,
+            )
+            .await
+        }
+        None => Standing::default(),
+    };
+    let origin = render::Origin::new(
+        facade,
+        &written.id,
+        &written.version,
+        source,
+        subject.as_ref(),
+    )
+    .ordered(&order)
+    .answering_write();
+    let (own, _created) = render::produce_own(
+        program.program(),
+        program.index(),
+        one,
+        &origin,
+        &facade.translator().session(),
+    )
+    .await?;
+    Ok(own)
 }
 
 /// Returns the version a write must follow, from `If-Match` or from the CDR,

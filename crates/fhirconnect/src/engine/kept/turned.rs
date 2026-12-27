@@ -1,0 +1,446 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The resources of a Bundle that the composition would hold under another
+//! meaning.
+//!
+//! "Do not give this", a cancelled prescription, a refuted diagnosis, one that
+//! is only considered and a vaccination that was not done each name a medicine,
+//! a diagnosis or a vaccine, and a mapping with no place for the element that
+//! says so stores the positive. R4 lets no receiver ignore such an element, nor a modifier
+//! extension (`conformance-rules.html` §2.1.0.4, `isModifier`;
+//! `extensibility.html` §2.4.1.2). [`turned`] names each one, whether the run
+//! mapped the resource itself or reached it through a reference. No
+//! specification says which codes a reader takes a resource to have when the
+//! record states none: our own design.
+
+use std::collections::BTreeSet;
+
+use fhir_types::codec::Value;
+
+use super::Walk;
+use super::Weight;
+use super::contained;
+use super::excluded::Excluded;
+use super::local;
+use super::paths_of;
+use crate::engine::arrival::Arrival;
+
+/// The codes a reader takes a medicine to have when the record states none; any
+/// other one turns it.
+///
+/// `unknown` is one only where openEHR stores an order or a statement: an
+/// administration and a dispense are stored as a step that was carried out.
+const ASSUMED: [(&str, &[&str]); 5] = [
+    ("MedicationAdministration.status", &["completed"]),
+    ("MedicationDispense.status", &["completed"]),
+    ("MedicationRequest.intent", &["order", "original-order"]),
+    ("MedicationRequest.status", &["active", "unknown"]),
+    ("MedicationStatement.status", &["active", "unknown"]),
+];
+
+/// The codes that turn a resource of another kind. Its other codes say less or
+/// more of the same, which the loss of the element names.
+///
+/// A diagnosis with no status reads as an established one, so each code of
+/// `condition-ver-status` but `confirmed` turns it.
+const NEGATED: [(&str, &[&str]); 5] = [
+    (
+        "AllergyIntolerance.verificationStatus",
+        &["refuted", "entered-in-error"],
+    ),
+    (
+        "Condition.verificationStatus",
+        &[
+            "unconfirmed",
+            "provisional",
+            "differential",
+            "refuted",
+            "entered-in-error",
+        ],
+    ),
+    ("Immunization.status", &["not-done", "entered-in-error"]),
+    (
+        "Procedure.status",
+        &["preparation", "not-done", "entered-in-error"],
+    ),
+    ("ServiceRequest.status", &["revoked", "entered-in-error"]),
+];
+
+/// The element of a request that says "do not give this" or "do not do this".
+const NOT_TO_BE_DONE: &str = "doNotPerform";
+
+/// The member that holds extensions no reader may ignore.
+const MODIFIER_EXTENSION: &str = "modifierExtension";
+
+/// One element that says a resource is not what the composition would make of
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Turned {
+    entry: Option<usize>,
+    path: String,
+}
+
+impl Turned {
+    /// Returns the place in the Bundle of the resource the element is of,
+    /// `None` for the resource the run mapped and for one that it or an entry
+    /// contains.
+    #[must_use]
+    pub const fn entry(&self) -> Option<usize> {
+        self.entry
+    }
+
+    /// Returns the element, its path starting at the type of its resource.
+    #[must_use]
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+}
+
+/// Returns each element of a resource the composition would hold under
+/// another meaning.
+///
+/// It asks of `document`, the resource the run mapped, of what that contains,
+/// and of each entry of the Bundle the run reached: `entry` answers it, with
+/// its place, for a literal reference.
+#[must_use]
+pub fn turned<'a>(
+    document: &Value,
+    entry: &dyn Fn(&str) -> Option<(usize, &'a Value)>,
+    (arrived, displaced): (&[Arrival], &[Arrival]),
+) -> Vec<Turned> {
+    let mut found = Vec::new();
+    let mut hold = |resource: &Value, reference: Option<&str>, place: Option<usize>| {
+        found.extend(
+            of_resource(resource, reference, (arrived, displaced))
+                .into_iter()
+                .map(|path| Turned { entry: place, path }),
+        );
+    };
+    hold(document, None, None);
+    let reached: BTreeSet<&str> = arrived.iter().filter_map(Arrival::reference).collect();
+    for resource in contained(document) {
+        let reference = local(resource);
+        if let Some(literal) = reference.as_deref().filter(|one| reached.contains(one)) {
+            hold(resource, Some(literal), None);
+        }
+    }
+    for literal in reached.iter().filter(|literal| !literal.starts_with('#')) {
+        if let Some((place, resource)) = entry(literal) {
+            hold(resource, Some(literal), Some(place));
+        }
+    }
+    found
+}
+
+/// Returns the path of each such element of `resource`, which the run reached
+/// through `reference`.
+fn of_resource(
+    resource: &Value,
+    reference: Option<&str>,
+    (arrived, displaced): (&[Arrival], &[Arrival]),
+) -> Vec<String> {
+    let Value::Object(members) = resource else {
+        return Vec::new();
+    };
+    let kind = members
+        .get("resourceType")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let known = ASSUMED
+        .iter()
+        .chain(&NEGATED)
+        .any(|(path, _)| path.split('.').next() == Some(kind));
+    if !known {
+        return Vec::new();
+    }
+    let mut missing = Vec::new();
+    // What is asked is which way an element turns, and a code for "none known" turns none.
+    let excluded = Excluded::default();
+    Walk {
+        held: paths_of(arrived, reference),
+        displaced: paths_of(displaced, reference),
+        reached: &[],
+        excluded: &excluded,
+    }
+    .resource(members, None, &mut missing);
+    missing
+        .into_iter()
+        .filter(|missing| missing.weight() == Weight::Meaning)
+        .filter(|missing| {
+            let name = missing
+                .path()
+                .strip_prefix(kind)
+                .and_then(|rest| rest.strip_prefix('.'))
+                .unwrap_or_default();
+            // An element that is `false` is not missing, so what is left says "do not", or says
+            // in an extension what no reader here understands.
+            name == NOT_TO_BE_DONE
+                || name
+                    .split(['.', '['])
+                    .any(|step| step == MODIFIER_EXTENSION)
+                || members
+                    .get(name)
+                    .is_some_and(|value| turns(missing.path(), value))
+        })
+        .map(|missing| missing.path().to_owned())
+        .collect()
+}
+
+/// Whether the codes `value` holds, the element at `path`, turn its resource.
+///
+/// A sender that says why it knows no status says no more than `unknown`, so
+/// only a stated code counts. Of several codings, one that turns is enough.
+fn turns(path: &str, value: &Value) -> bool {
+    let codes = value.as_str().into_iter().chain(
+        value
+            .get("coding")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|coding| coding.get("code")?.as_str()),
+    );
+    let of = |table: &[(&str, &'static [&'static str])]| {
+        table
+            .iter()
+            .find(|(held, _)| *held == path)
+            .map(|(_, codes)| *codes)
+    };
+    match (of(&ASSUMED), of(&NEGATED)) {
+        (Some(assumed), _) => codes.into_iter().any(|code| !assumed.contains(&code)),
+        (None, Some(negated)) => codes.into_iter().any(|code| negated.contains(&code)),
+        (None, None) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use fhir_types::codec::Object;
+    use fhir_types::codec::Value;
+
+    use super::turned;
+    use crate::engine::arrival::Arrival;
+
+    /// A resource of the type `kind` that names a medicine and holds `members`.
+    fn medicine(kind: &str, members: &[(&str, Value)]) -> Value {
+        let mut resource = Object::new();
+        resource.insert(String::from("resourceType"), Value::String(kind.to_owned()));
+        for (name, value) in members {
+            resource.insert((*name).to_owned(), value.clone());
+        }
+        let mut concept = Object::new();
+        concept.insert(
+            String::from("text"),
+            Value::String(String::from("invented")),
+        );
+        resource.insert(
+            String::from("medicationCodeableConcept"),
+            Value::Object(concept),
+        );
+        Value::Object(resource)
+    }
+
+    /// The elements of `resource` a run turns that stored `stored` of it.
+    fn turns(resource: &Value, stored: &[&str]) -> Vec<String> {
+        let arrived: Vec<Arrival> = stored.iter().map(|path| Arrival::of_own(path)).collect();
+        turned(resource, &|_| None, (&arrived, &[]))
+            .iter()
+            .map(|one| one.path().to_owned())
+            .collect()
+    }
+
+    /// A code.
+    fn code(code: &str) -> Value {
+        Value::String(code.to_owned())
+    }
+
+    #[test]
+    fn a_medicine_not_to_be_given_is_named() {
+        let members = [
+            ("status", code("active")),
+            ("intent", code("order")),
+            ("doNotPerform", Value::Bool(true)),
+        ];
+        let resource = medicine("MedicationRequest", &members);
+        assert_eq!(
+            turns(&resource, &["MedicationRequest.medication"]),
+            ["MedicationRequest.doNotPerform"]
+        );
+    }
+
+    /// The elements of the resource `text` holds in JSON that turn it when
+    /// `stored` of it arrived.
+    fn turns_of(text: &str, stored: &[&str]) -> Vec<String> {
+        turns(
+            &serde_json::from_str(text).expect("the resource should be JSON"),
+            stored,
+        )
+    }
+
+    #[test]
+    fn a_medicine_with_an_extension_that_cannot_be_ignored_is_named() {
+        let extension = r#"[{"url":"https://example.org/unless","valueString":"synthetic"}]"#;
+        for (member, named) in [
+            (
+                format!(r#""modifierExtension":{extension}"#),
+                "MedicationRequest.modifierExtension[0]",
+            ),
+            (
+                format!(r#""_doNotPerform":{{"extension":{extension}}}"#),
+                "MedicationRequest.doNotPerform",
+            ),
+            (
+                format!(r#""dosageInstruction":[{{"text":"a","modifierExtension":{extension}}}]"#),
+                "MedicationRequest.dosageInstruction[0].modifierExtension[0]",
+            ),
+        ] {
+            let text = format!(
+                r#"{{"resourceType":"MedicationRequest","status":"active","intent":"order",
+                    "medicationCodeableConcept":{{"text":"invented"}},{member}}}"#
+            );
+            let stored = [
+                "MedicationRequest.medication",
+                "MedicationRequest.dosageInstruction[0].text",
+            ];
+            assert_eq!(turns_of(&text, &stored), [named], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_resource_that_denies_what_it_names_is_named() {
+        let verified = |kind: &str, code: &str| {
+            format!(
+                r#"{{"resourceType":"{kind}","code":{{"text":"invented"}},
+                    "verificationStatus":{{"coding":[{{"system":"urn:local","code":"x"}},
+                                                     {{"code":"{code}"}}]}}}}"#
+            )
+        };
+        for (text, stored, named) in [
+            (
+                verified("Condition", "refuted"),
+                "Condition.code",
+                "Condition.verificationStatus",
+            ),
+            (
+                verified("AllergyIntolerance", "entered-in-error"),
+                "AllergyIntolerance.code",
+                "AllergyIntolerance.verificationStatus",
+            ),
+            (
+                String::from(
+                    r#"{"resourceType":"Immunization","status":"not-done",
+                        "vaccineCode":{"text":"invented"}}"#,
+                ),
+                "Immunization.vaccineCode",
+                "Immunization.status",
+            ),
+            (
+                String::from(
+                    r#"{"resourceType":"ServiceRequest","status":"active","intent":"order",
+                        "doNotPerform":true,"code":{"text":"invented"}}"#,
+                ),
+                "ServiceRequest.code",
+                "ServiceRequest.doNotPerform",
+            ),
+        ] {
+            assert_eq!(turns_of(&text, &[stored]), [named], "{text}");
+            assert!(
+                turns_of(&text, &[stored, named]).is_empty(),
+                "the record holds the element: {text}"
+            );
+        }
+        assert!(
+            turns_of(&verified("Condition", "confirmed"), &["Condition.code"]).is_empty(),
+            "a diagnosis with no status says as much"
+        );
+    }
+
+    #[test]
+    fn a_diagnosis_that_is_not_established_is_named() {
+        for code in ["unconfirmed", "provisional", "differential"] {
+            let text = format!(
+                r#"{{"resourceType":"Condition","code":{{"text":"invented"}},
+                    "verificationStatus":{{"coding":[{{"code":"{code}"}}]}}}}"#
+            );
+            assert_eq!(
+                turns_of(&text, &["Condition.code"]),
+                ["Condition.verificationStatus"],
+                "{code}"
+            );
+            assert!(
+                turns_of(
+                    &text,
+                    &["Condition.code", "Condition.verificationStatus.coding"]
+                )
+                .is_empty(),
+                "the record holds the element: {code}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_plain_order_turns_nothing() {
+        let members = [
+            ("status", code("active")),
+            ("intent", code("order")),
+            ("doNotPerform", Value::Bool(false)),
+        ];
+        let resource = medicine("MedicationRequest", &members);
+        assert!(
+            turns(&resource, &["MedicationRequest.medication"]).is_empty(),
+            "an active order says what an order with no status says"
+        );
+    }
+
+    #[test]
+    fn an_order_that_does_not_stand_is_named() {
+        for status in [
+            "cancelled",
+            "entered-in-error",
+            "stopped",
+            "on-hold",
+            "draft",
+        ] {
+            let resource = medicine("MedicationRequest", &[("status", code(status))]);
+            assert_eq!(
+                turns(&resource, &["MedicationRequest.medication"]),
+                ["MedicationRequest.status"],
+                "{status}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_proposal_is_no_order() {
+        let resource = medicine("MedicationRequest", &[("intent", code("proposal"))]);
+        assert_eq!(
+            turns(&resource, &["MedicationRequest.medication"]),
+            ["MedicationRequest.intent"]
+        );
+    }
+
+    #[test]
+    fn a_medicine_not_taken_is_named() {
+        for status in ["not-taken", "entered-in-error", "stopped", "intended"] {
+            let resource = medicine("MedicationStatement", &[("status", code(status))]);
+            assert_eq!(
+                turns(&resource, &["MedicationStatement.medication"]),
+                ["MedicationStatement.status"],
+                "{status}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_status_the_composition_holds_is_not_named() {
+        let resource = medicine("MedicationStatement", &[("status", code("stopped"))]);
+        let stored = [
+            "MedicationStatement.medication",
+            "MedicationStatement.status",
+        ];
+        assert!(
+            turns(&resource, &stored).is_empty(),
+            "the record holds the status"
+        );
+    }
+}

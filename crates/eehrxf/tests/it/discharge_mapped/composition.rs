@@ -225,7 +225,64 @@ fn a_diagnosis_of_the_mother_alone_makes_no_diagnostic_summary() -> Result<(), B
     Ok(())
 }
 
-/// A `Bundle` of `resources`, each FHIR JSON.
+#[test]
+fn a_request_keeps_its_id_when_the_medicine_before_it_is_removed() -> Result<(), Box<dyn Error>> {
+    let ids = |order: String| -> Result<Vec<String>, Box<dyn Error>> {
+        let run = mapping()?.to_fhir_with(
+            &composition_of(&[("Discharge medications", &[order])]),
+            &settings(),
+            CallContext::new()
+                .with_patient(reference("Patient/synthetic-patient"))
+                .with_who(reference("Device/gateway")),
+        )?;
+        of_type(run.bundle(), "MedicationRequest")?
+            .iter()
+            .map(|request| Ok(request["id"].as_str().ok_or("an id")?.to_owned()))
+            .collect()
+    };
+    let three = crate::triple_order::triple(&super::order())?;
+    let before = ids(three.clone())?;
+    let after = ids(crate::triple_order::without_first(&three)?)?;
+    assert_eq!(crate::triple_order::TRIPLE.len(), before.len());
+    assert_eq!(before.get(1..), Some(after.as_slice()));
+    let removed = before.first().ok_or("the first medicine")?;
+    assert!(
+        !after.contains(removed),
+        "{removed} names another: {after:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn each_medicine_of_an_order_is_a_request_with_its_own_dose() -> Result<(), Box<dyn Error>> {
+    let order = crate::triple_order::triple(&super::order())?;
+    let run = mapping()?.to_fhir_with(
+        &composition_of(&[("Discharge medications", &[order])]),
+        &settings(),
+        CallContext::new()
+            .with_patient(reference("Patient/synthetic-patient"))
+            .with_who(reference("Device/gateway")),
+    )?;
+    let mut found = Vec::new();
+    for request in of_type(run.bundle(), "MedicationRequest")? {
+        let dosage = request["dosageInstruction"].as_array().ok_or("a dosage")?;
+        assert_eq!(1, dosage.len(), "no dose of another medicine: {request}");
+        found.push((
+            request["medicationCodeableConcept"]["coding"][0]["code"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+            dosage[0]["text"].as_str().unwrap_or_default().to_owned(),
+        ));
+    }
+    let expected: Vec<(String, String)> = crate::triple_order::TRIPLE
+        .iter()
+        .map(|(code, directions)| ((*code).to_owned(), (*directions).to_owned()))
+        .collect();
+    assert_eq!(expected, found);
+    Ok(())
+}
+
 #[test]
 #[expect(
     clippy::disallowed_types,

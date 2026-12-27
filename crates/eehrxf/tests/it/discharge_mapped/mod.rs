@@ -627,6 +627,7 @@ mod accounted;
 mod composition;
 mod declared;
 mod document;
+mod medicines;
 mod not_carried;
 mod received;
 mod status;

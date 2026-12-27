@@ -370,3 +370,37 @@ fn what_a_report_only_tells_of_is_still_named_as_left_out() -> Result<(), Box<dy
     );
     Ok(())
 }
+
+#[test]
+fn a_device_interpretation_keeps_its_id_when_the_one_before_it_is_removed()
+-> Result<(), Box<dyn Error>> {
+    let ids = |said: &[&str]| -> Result<Vec<String>, Box<dyn Error>> {
+        let items: Vec<String> = said
+            .iter()
+            .map(|said| text("at0009", "Device interpretation", said))
+            .collect();
+        let bundle = document_of(
+            ECG_CONTEXT,
+            &electrocardiogram_of(&items),
+            "urn:uuid:5b0c3f7e-0000-4000-8000-00000000f014",
+        )?;
+        bundle["entry"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|entry| &entry["resource"])
+            .filter(|resource| resource["resourceType"] == "Observation")
+            .map(|said| Ok(said["id"].as_str().ok_or("an id")?.to_owned()))
+            .collect()
+    };
+    let before = ids(&["Synthetic one.", "Synthetic two.", "Synthetic three."])?;
+    let after = ids(&["Synthetic two.", "Synthetic three."])?;
+    assert_eq!(3, before.len(), "{before:?}");
+    assert_eq!(before.get(1..), Some(after.as_slice()));
+    let removed = before.first().ok_or("the first")?;
+    assert!(
+        !after.contains(removed),
+        "{removed} names another: {after:?}"
+    );
+    Ok(())
+}

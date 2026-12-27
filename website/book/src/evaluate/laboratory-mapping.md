@@ -30,6 +30,10 @@ published crate runs the files those tests prove.
 `LABORATORY` compiles the report context. The composition context maps the
 same template, so a mapping compiles it on its own.
 
+The code of the document's section goes out as the test's code. Going in, the report states its
+own code, so the section's is named as not stored. A record with several events is refused, since
+one report cannot say which of them it is.
+
 The status of a report has more codes than that of a document (R4 `composition-status`), so a
 `Composition` that goes out has the wider code: `corrected` and `appended` are `amended`, and
 `partial` is `preliminary`. The `DiagnosticReport` beside it keeps the code of the report. A

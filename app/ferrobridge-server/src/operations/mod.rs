@@ -574,6 +574,7 @@ const fn status_of(error: &OperationError) -> StatusCode {
         | OperationError::SeveralSubjects { .. }
         | OperationError::SeveralSubjectResources { .. }
         | OperationError::ReadOnly { .. }
+        | OperationError::Turned { .. }
         | OperationError::NoSubjectResource { .. } => StatusCode::UNPROCESSABLE_ENTITY,
         OperationError::Identity { .. } | OperationError::InvalidId { .. } => {
             StatusCode::INTERNAL_SERVER_ERROR
