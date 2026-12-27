@@ -143,7 +143,7 @@ impl Ingest<'_> {
     /// # Errors
     ///
     /// Returns the refusal of a terminology server that did not answer.
-    async fn readable(
+    pub(super) async fn readable(
         &self,
         program: &Loaded,
         composition: &CanonicalComposition,

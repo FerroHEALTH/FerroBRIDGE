@@ -521,11 +521,13 @@ pub(super) fn beside_items(
     for item in listed(stood.get("items")) {
         let id = node_id(&item);
         let at = format!("{path}/items[{id}]");
-        if !said.contains(id) && !writes(&at) {
+        if !said.iter().any(|sent| node_id_matches(sent, id)) && !writes(&at) {
             items.push(item);
             continue;
         }
-        let place = own.iter().position(|sent| node_id(sent) == id);
+        let place = own
+            .iter()
+            .position(|sent| node_id_matches(node_id(sent), id));
         let sent = place.map(|place| own.remove(place));
         items.extend(beside_items(writes, &at, &item, sent));
     }

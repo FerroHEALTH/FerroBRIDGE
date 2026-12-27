@@ -15,15 +15,23 @@ use http::StatusCode;
 use serde_json::Value;
 use serde_json::json;
 
+use super::Group;
+use super::VERSION_ONE;
 use super::annex_x;
 use super::caller::Caller;
+use super::entry_row;
+use super::get;
 use super::group_named;
+use super::matches;
+use super::mount_read;
+use super::mount_rows;
 use super::shared::Holds;
 use super::shared::sent_over;
 use super::shared::stored;
 use super::unshown::word;
 use crate::facade::CONTAINER;
 use crate::facade::EHR_ID;
+use crate::facade::Harness;
 use crate::facade::post_transaction;
 use crate::facade::stub::Echo;
 use crate::facade::stub::mount_echo;
@@ -97,6 +105,248 @@ async fn an_update_that_brings_a_quote_back_keeps_what_it_quotes_and_stores_no_c
         assert!(text.contains("A synthetic remark"), "{name}: {text}");
         assert!(text.contains(TYPED), "{name}: {text}");
     }
+    Ok(())
+}
+
+/// Returns `verificationStatus` with `code`.
+fn verification(code: &str) -> Value {
+    json!({ "coding": [{
+        "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+        "code": code
+    }] })
+}
+
+/// Gives the element `code` below `value` the value `held`, and returns whether there
+/// is one.
+fn holding(value: &mut Value, code: &str, held: &Value) -> bool {
+    if value["archetype_node_id"] == code {
+        value["value"] = held.clone();
+        return true;
+    }
+    match value {
+        Value::Object(members) => members
+            .values_mut()
+            .any(|member| holding(member, code, held)),
+        Value::Array(items) => items.iter_mut().any(|item| holding(item, code, held)),
+        _ => false,
+    }
+}
+
+/// A value of the record in words.
+fn text(words: &str) -> Value {
+    json!({ "_type": "DV_TEXT", "value": words })
+}
+
+/// Returns the composition of a problem with the diagnostic certainty `certainty`
+/// (`at0073`) and the diagnostic status `status` (`at0004` of its qualifier).
+fn problem(
+    harness: &Harness,
+    certainty: Option<&Value>,
+    status: Option<&Value>,
+) -> Result<Value, Box<dyn Error>> {
+    let mut group = group_named("EHDSCondition")?;
+    if status.is_some() {
+        group.resource["verificationStatus"] = verification("refuted");
+    }
+    let mut stood = stored(harness, &group, Holds::Alone)?;
+    if let Some(status) = status {
+        assert!(holding(&mut stood, "at0004", status), "a status: {stood}");
+    }
+    if let Some(certainty) = certainty {
+        word(&mut stood, "at0073", "Certain")?;
+        assert!(holding(&mut stood, "at0073", certainty), "{stood}");
+    }
+    Ok(stood)
+}
+
+/// Returns the words of each element `code` below `value`.
+fn words_of(value: &Value, code: &str) -> Vec<String> {
+    let own = (value["archetype_node_id"] == code)
+        .then(|| value["value"]["value"].as_str().map(str::to_owned));
+    let below: Vec<String> = match value {
+        Value::Object(members) => members
+            .values()
+            .flat_map(|member| words_of(member, code))
+            .collect(),
+        Value::Array(items) => items.iter().flat_map(|item| words_of(item, code)).collect(),
+        _ => Vec::new(),
+    };
+    own.flatten().into_iter().chain(below).collect()
+}
+
+/// The two quotes of a problem in the notes of a resource.
+fn notes(certainty: Option<&str>, status: Option<&str>) -> Value {
+    let quote = |name: &str, words: Option<&str>| {
+        words.map(|words| json!({ "text": format!("{name} in the record: {words}") }))
+    };
+    let certainty = quote("diagnostic certainty", certainty);
+    let quotes = certainty
+        .into_iter()
+        .chain(quote("diagnostic status", status));
+    Value::Array(quotes.collect())
+}
+
+#[tokio::test]
+async fn another_verification_status_replaces_the_certainty_and_the_status_of_a_problem()
+-> Result<(), Box<dyn Error>> {
+    for ((certainty, status), sent, (now_certain, now_status)) in [
+        (
+            (None, Some("Ruled out")),
+            "confirmed",
+            (vec!["Confirmed"], vec![]),
+        ),
+        (
+            (Some("Certain"), None),
+            "refuted",
+            (vec![], vec!["Refuted"]),
+        ),
+        (
+            (Some("Certain"), Some("Ruled out")),
+            "refuted",
+            (vec![], vec!["Refuted"]),
+        ),
+    ] {
+        let harness = annex_x().await?;
+        let (held, stands) = (certainty.map(text), status.map(text));
+        let stood = problem(&harness, held.as_ref(), stands.as_ref())?;
+        let group = group_named("EHDSCondition")?;
+        let answered = sent_over(Caller::Open, harness, stood, group, |resource| {
+            resource["verificationStatus"] = verification(sent);
+            resource["note"] = notes(certainty, status);
+        })
+        .await?;
+        let content = &answered.committed().await?["content"];
+        assert_eq!(
+            now_certain,
+            words_of(content, "at0073"),
+            "{sent}: {content}"
+        );
+        assert_eq!(now_status, words_of(content, "at0004"), "{sent}: {content}");
+        assert!(!content.to_string().contains("in the record"), "{content}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_problem_that_is_sent_back_as_it_was_read_keeps_its_certainty_and_its_status()
+-> Result<(), Box<dyn Error>> {
+    let coded = |code: &str, words: &str| {
+        json!({
+            "_type": "DV_CODED_TEXT",
+            "value": words,
+            "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "local" },
+                "code_string": code
+            }
+        })
+    };
+    for (certainty, status, given) in [
+        (text("Certain"), coded("at0088", "Refuted"), "refuted"),
+        (
+            coded("at0074", "Suspected"),
+            text("Under review"),
+            "provisional",
+        ),
+    ] {
+        let harness = annex_x().await?;
+        let stood = problem(&harness, Some(&certainty), Some(&status))?;
+        let words = |held: &Value| held["value"].as_str().map(str::to_owned);
+        let (certain, stands) = (words(&certainty), words(&status));
+        let group = group_named("EHDSCondition")?;
+        let answered = sent_over(Caller::Open, harness, stood, group, |resource| {
+            resource["verificationStatus"] = verification(given);
+            resource["note"] = notes(certain.as_deref(), stands.as_deref());
+        })
+        .await?;
+        let content = &answered.committed().await?["content"];
+        assert_eq!(
+            Vec::from_iter(certain),
+            words_of(content, "at0073"),
+            "{given}"
+        );
+        assert_eq!(
+            Vec::from_iter(stands),
+            words_of(content, "at0004"),
+            "{given}"
+        );
+        assert!(!content.to_string().contains("in the record"), "{content}");
+    }
+    Ok(())
+}
+
+/// Sends the resource of `group` after `change` over `stood` in a transaction, and
+/// returns the composition it commits.
+async fn in_a_transaction(
+    harness: Harness,
+    stood: &Value,
+    group: Group,
+    change: impl FnOnce(&mut Value),
+) -> Result<Value, Box<dyn Error>> {
+    mount_ehr(&harness.cdr).await;
+    mount_echo(&harness.cdr, &[CONTAINER], Echo::Sent).await;
+    mount_rows(&harness.cdr, &[entry_row(stood, group.archetype)?]).await;
+    mount_read(&harness.cdr, VERSION_ONE, stood).await;
+    let kind = group.resource_type;
+    let search = group.searches.first().ok_or("a search")?;
+    let (_, found) = get(&harness, &format!("{kind}?{search}")).await?;
+    let first = matches(&found)
+        .first()
+        .and_then(|entry| entry["resource"]["id"].as_str().map(str::to_owned));
+    let id = first.ok_or("the search gives the resource")?;
+    let mut resource = group.resource;
+    change(&mut resource);
+    resource["id"] = json!(id);
+    let url = format!("{kind}/{id}");
+    let bundle = json!({
+        "resourceType": "Bundle",
+        "type": "transaction",
+        "entry": [{
+            "fullUrl": format!("https://example.org/fhir/{url}"),
+            "resource": resource,
+            "request": { "method": "PUT", "url": url }
+        }]
+    });
+    let (status, body) = post_transaction(&harness, &bundle).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    let sent = harness
+        .sent("POST", &format!("/ehr/{EHR_ID}/contribution"))
+        .await
+        .ok_or("the contribution was sent")?;
+    Ok(sent["versions"][0]["data"].clone())
+}
+
+#[tokio::test]
+async fn an_update_in_a_transaction_that_brings_a_quote_back_is_as_one_alone()
+-> Result<(), Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let group = group_named("EHDSAllergyIntolerance")?;
+    let mut stood = stored(&harness, &group, Holds::Alone)?;
+    word(&mut stood, "at0063", "Refuted")?;
+    let quote = "verificationStatus in the record: Refuted";
+    let committed = in_a_transaction(harness, &stood, group, |resource| {
+        if let Some(members) = resource.as_object_mut() {
+            members.remove("verificationStatus");
+        }
+        resource["note"] = json!([{ "text": format!("A synthetic remark\n{quote}") }]);
+    })
+    .await?;
+    let held = committed.to_string();
+    assert_eq!(1, standing(&committed, "at0063", "Refuted"), "{held}");
+    assert!(!held.contains(quote), "it is no comment: {held}");
+    assert!(held.contains("A synthetic remark"), "{held}");
+
+    let harness = annex_x().await?;
+    let stood = problem(&harness, Some(&text("Certain")), None)?;
+    let group = group_named("EHDSCondition")?;
+    let committed = in_a_transaction(harness, &stood, group, |resource| {
+        resource["verificationStatus"] = verification("refuted");
+        resource["note"] = notes(Some("Certain"), None);
+    })
+    .await?;
+    let content = &committed["content"];
+    assert!(words_of(content, "at0073").is_empty(), "{content}");
+    assert_eq!(vec!["Refuted"], words_of(content, "at0004"), "{content}");
     Ok(())
 }
 

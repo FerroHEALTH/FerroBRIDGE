@@ -373,7 +373,9 @@ them. No specification governs these forms: our own design.
 
 An update that sends such a quote back stores no comment. The line is taken out when it equals what the
 version you update holds, and the value it quotes stays in the record, unless the resource states
-another one in its own element. Any other line is stored as it is, and a create keeps every line.
+another one in its own element. The certainty and the status of a diagnosis are both
+`Condition.verificationStatus`, so one that the version you read did not give replaces both. One that you
+send back as you read it keeps both. Any other line is stored as it is, and a create keeps every line.
 
 ### When a resource would need one of several values
 

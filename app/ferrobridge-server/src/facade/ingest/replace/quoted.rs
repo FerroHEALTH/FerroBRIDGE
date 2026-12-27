@@ -9,7 +9,9 @@
 //! back says nothing new: the line is no comment of anybody, and the value
 //! stands where it stood unless the resource states another one. So the line is
 //! taken out before the resource is mapped, and the value is put back into the
-//! entry afterwards. A line that is no quote of the standing version is what a
+//! entry afterwards. The certainty and the status of a problem are one element of a
+//! `Condition`, so a `verificationStatus` that the standing version does not give
+//! replaces both of them. A line that is no quote of the standing version is what a
 //! person wrote, and stays. No specification governs it: our own design.
 
 #![expect(
@@ -30,7 +32,9 @@ use fhirconnect::resolve::program::mapping::Mapping;
 use fhirconnect::resolve::program::mapping::Method;
 use http::StatusCode;
 use openehr_mapping_core::composition::CanonicalComposition;
+use openehr_mapping_core::index::matching::node_id_matches;
 
+use super::Sent;
 use super::merge::beside_items;
 use super::merge::node_id;
 use super::merge::unnamed;
@@ -38,6 +42,7 @@ use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::subset::QUOTED;
 use crate::facade::handlers::subset::RECORDED;
+use crate::facade::ingest::Ingest;
 use crate::facade::ingest::Refused;
 use crate::facade::ingest::Revision;
 use crate::facade::ingest::binding::canonical_as;
@@ -45,6 +50,26 @@ use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
 use crate::facade::request::Inbound;
+
+/// What a quote calls the certainty of a problem.
+const CERTAINTY: &str = "diagnostic certainty";
+
+/// What a quote calls the status of a problem.
+const STATUS: &str = "diagnostic status";
+
+/// The element of a `Condition` that says both.
+const VERIFICATION: &str = "verificationStatus";
+
+/// What an update says of how certain a problem is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verification {
+    /// Nothing.
+    Unstated,
+    /// What the standing version gives.
+    AsRead,
+    /// Something else.
+    Another,
+}
 
 /// A value of an entry that its resource quotes in a note.
 struct Quote {
@@ -54,6 +79,13 @@ struct Quote {
     line: String,
     /// The path of its node, from the entry.
     path: String,
+}
+
+impl Quote {
+    /// Whether it is one of the two values that a `verificationStatus` stands for.
+    fn is_verification(&self) -> bool {
+        [CERTAINTY, STATUS].contains(&self.name.as_str())
+    }
 }
 
 /// Returns `inbound`, which updates the entry `revision` names, without the lines
@@ -88,46 +120,147 @@ pub(in crate::facade::ingest) fn without(
     Ok((!taken.is_empty()).then(|| inbound.clone().unquoted(Value::Object(body), taken)))
 }
 
-/// Returns `built` with each value of the entry `target` of `standing` whose quote
-/// was `taken` out of the resource, where `built` states no other one; `None` when
-/// none was.
+impl Ingest<'_> {
+    /// Returns the composition of `sent` with each value of the entry `target` of
+    /// `standing` whose quote was taken out of the resource, where the resource states
+    /// no other one; `None` when no quote was.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `422` that names a value which cannot be put back, so none is lost
+    /// without a word, a `500` when the entries of the composition cannot be named, and
+    /// the refusal of a terminology server that did not answer.
+    pub(super) async fn with_quoted(
+        &self,
+        program: &Loaded,
+        (standing, target): (&CanonicalComposition, &Entry),
+        sent: Sent<'_>,
+    ) -> Result<Option<CanonicalComposition>, Refused> {
+        let taken = |quote: &Quote| sent.quoted.contains(&quote.line);
+        let Some(stood) = target.item(standing).filter(|_| !sent.quoted.is_empty()) else {
+            return Ok(None);
+        };
+        let quotes = quotes(program.program(), stood);
+        let said = if quotes
+            .iter()
+            .any(|quote| quote.is_verification() && taken(quote))
+        {
+            self.verification(program, &target.isolate(standing), sent.document)
+                .await?
+        } else {
+            Verification::Unstated
+        };
+        let entry = engine::entry::entry_of(program.program(), program.index(), sent.built)?;
+        let Some((entry, mut item)) = entry.and_then(|entry| {
+            let item = entry.item(sent.built)?.clone();
+            Some((entry, item))
+        }) else {
+            return Ok(None);
+        };
+        for quote in &quotes {
+            let stays = match said {
+                Verification::AsRead if quote.is_verification() => true,
+                Verification::Another if quote.is_verification() => false,
+                _ => taken(quote),
+            };
+            if stays {
+                restore(&mut item, stood, quote)?;
+            }
+        }
+        Ok(entry.replaced(sent.built, item))
+    }
+
+    /// Returns what the `document` of an update says of how certain a problem is,
+    /// against what its entry in `standing`, which holds no other one, reads as.
+    async fn verification(
+        &self,
+        program: &Loaded,
+        standing: &CanonicalComposition,
+        document: &Value,
+    ) -> Result<Verification, Refused> {
+        let Some(stated) = document.get(VERIFICATION) else {
+            return Ok(Verification::Unstated);
+        };
+        let read = self.readable(program, standing).await?;
+        let given = read.as_ref().and_then(|read| read.get(VERIFICATION));
+        let (stated, given) = (codings(stated), given.map_or_default(codings));
+        let is_as_read = !given.is_empty() && given.iter().all(|one| stated.contains(one));
+        Ok(if is_as_read {
+            Verification::AsRead
+        } else {
+            Verification::Another
+        })
+    }
+}
+
+/// Returns the system and the code of each coding of `concept`.
+fn codings(concept: &Value) -> Vec<(Option<&str>, Option<&str>)> {
+    let codings = concept.get("coding").and_then(Value::as_array);
+    codings
+        .into_iter()
+        .flatten()
+        .map(|coding| {
+            let system = coding.get("system").and_then(Value::as_str);
+            (system, coding.get("code").and_then(Value::as_str))
+        })
+        .collect()
+}
+
+/// Puts the value `quote` names back into `item` as it stands in `stood`.
+///
+/// A `verificationStatus` that says what the standing version gives is written into
+/// one of the two values it was read from, so that one is taken out first.
 ///
 /// # Errors
 ///
-/// Returns a `422` that names a value which cannot be put back, so none is lost
-/// without a word, and a `500` when the entries of `built` cannot be named.
-pub(super) fn kept(
-    program: &Loaded,
-    (standing, target): (&CanonicalComposition, &Entry),
-    built: &CanonicalComposition,
-    taken: &BTreeSet<String>,
-) -> Result<Option<CanonicalComposition>, Refused> {
-    let Some(stood) = target.item(standing).filter(|_| !taken.is_empty()) else {
-        return Ok(None);
+/// Returns a `422` that names a value which has no place in `item`.
+fn restore(
+    item: &mut serde_json::Value,
+    stood: &serde_json::Value,
+    quote: &Quote,
+) -> Result<(), Refused> {
+    if quote.is_verification() {
+        take_away(item, &quote.path);
+    }
+    put_back(item, stood, &quote.path);
+    if nodes(item, &quote.path).is_empty() {
+        return Err(Refused::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Issue::error(IssueType::NotSupported).diagnosing(format!(
+                "a note quotes the {} of the record, which this update would take out, so nothing is changed: state it in its own element",
+                quote.name
+            )),
+        ));
+    }
+    Ok(())
+}
+
+/// Takes the nodes at `path` out of `node`.
+fn take_away(node: &mut serde_json::Value, path: &str) {
+    let Some((step, below)) = path.strip_prefix('/').and_then(|path| path.split_once(']')) else {
+        return;
     };
-    let entry = engine::entry::entry_of(program.program(), program.index(), built)?;
-    let Some((entry, mut item)) = entry.and_then(|entry| {
-        let item = entry.item(built)?.clone();
-        Some((entry, item))
-    }) else {
-        return Ok(None);
+    let Some((attribute, id)) = step.split_once('[') else {
+        return;
     };
-    for quote in quotes(program.program(), stood) {
-        if !taken.contains(&quote.line) {
-            continue;
+    let Some(held) = node.get_mut(attribute) else {
+        return;
+    };
+    if below.is_empty() {
+        if let Some(items) = held.as_array_mut() {
+            items.retain(|item| !node_id_matches(id, node_id(item)));
         }
-        put_back(&mut item, stood, &quote.path);
-        if nodes(&item, &quote.path).is_empty() {
-            return Err(Refused::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Issue::error(IssueType::NotSupported).diagnosing(format!(
-                    "a note quotes the {} of the record, which this update would take out, so nothing is changed: state it in its own element",
-                    quote.name
-                )),
-            ));
+        return;
+    }
+    let held = match held {
+        serde_json::Value::Array(items) => items.iter_mut().collect(),
+        one => vec![one],
+    };
+    for item in held {
+        if node_id_matches(id, node_id(item)) {
+            take_away(item, below);
         }
     }
-    Ok(entry.replaced(built, item))
 }
 
 /// Puts the node of `stood` at `path` into `item` when that has none there.
@@ -141,11 +274,45 @@ fn put_back(item: &mut serde_json::Value, stood: &serde_json::Value, path: &str)
     let Some(before) = stood.get(attribute) else {
         return;
     };
-    let is_written = |at: &str| at != path;
+    let is_written = |at: &str| !is_one_path(at, path);
     let merged = beside_items(&is_written, &head, before, item.get(attribute).cloned());
     if let Some((members, merged)) = item.as_object_mut().zip(merged) {
         members.insert(attribute.to_owned(), merged);
     }
+}
+
+/// Whether two paths name one node: an archetype can stand with its release in one
+/// and without it in the other.
+fn is_one_path(one: &str, other: &str) -> bool {
+    let (one, other): (Vec<&str>, Vec<&str>) =
+        (one.split('/').collect(), other.split('/').collect());
+    one.len() == other.len()
+        && one.iter().zip(&other).all(|(one, other)| {
+            let step = |step: &str| {
+                let (attribute, id) = step.trim_end_matches(']').split_once('[')?;
+                Some((attribute.to_owned(), id.to_owned()))
+            };
+            match (step(one), step(other)) {
+                (Some((attribute, id)), Some((same, wanted))) => {
+                    attribute == same && node_id_matches(&wanted, &id)
+                }
+                _ => one == other,
+            }
+        })
+}
+
+/// Returns the part of `path` below its step to the archetype `own`, the whole of it
+/// when it has none.
+fn below<'p>(path: &'p str, own: &str) -> &'p str {
+    let mut end = 0_usize;
+    for step in path.split_inclusive(']') {
+        end = end.saturating_add(step.len());
+        let id = step.trim_end_matches(']').rsplit_once('[');
+        if id.is_some_and(|(_, id)| node_id_matches(id, own)) {
+            return path.get(end..).unwrap_or_default();
+        }
+    }
+    path
 }
 
 /// Returns each value of the entry `item` that a resource of `program` quotes when
@@ -155,10 +322,9 @@ fn quotes(program: &Program, item: &serde_json::Value) -> Vec<Quote> {
     for root in program.roots() {
         quoting(root.mappings(), &mut rows);
     }
-    let own = format!("[{}]", node_id(item));
     let mut found = Vec::new();
     for (name, path) in rows {
-        let path = path.split_once(&own).map_or(path.as_str(), |(_, at)| at);
+        let path = below(&path, node_id(item));
         for node in nodes(item, path) {
             if let Some(words) = node
                 .pointer("/value/value")
@@ -190,8 +356,8 @@ fn quoting(mappings: &[Mapping], rows: &mut BTreeSet<(String, String)>) {
             Method::Programmed { code, .. } => match code.as_str() {
                 CLINICAL_STATUS => Some(String::from("clinicalStatus")),
                 VERIFICATION_STATUS => Some(String::from("verificationStatus")),
-                DIAGNOSTIC_CERTAINTY => Some(String::from("diagnostic certainty")),
-                DIAGNOSTIC_STATUS => Some(String::from("diagnostic status")),
+                DIAGNOSTIC_CERTAINTY => Some(String::from(CERTAINTY)),
+                DIAGNOSTIC_STATUS => Some(String::from(STATUS)),
                 _ => None,
             },
             _ => None,
@@ -226,7 +392,7 @@ fn nodes<'v>(node: &'v serde_json::Value, path: &str) -> Vec<&'v serde_json::Val
                 held.as_array()
                     .map_or_else(|| vec![held], |all| all.iter().collect())
             })
-            .filter(|node| node_id(node) == id)
+            .filter(|node| node_id_matches(id, node_id(node)))
             .collect();
     }
     found
@@ -277,7 +443,11 @@ mod tests {
     use fhir_types::codec::Object;
     use fhir_types::codec::Value;
 
+    use super::Quote;
+    use super::below;
     use super::put_back;
+    use super::restore;
+    use super::take_away;
     use super::take_out;
 
     /// A `note` for each of `texts`.
@@ -342,5 +512,61 @@ mod tests {
         let mut item = stated.clone();
         put_back(&mut item, &stood, path);
         assert_eq!(stated, item);
+    }
+
+    #[test]
+    fn a_value_below_an_archetype_with_its_release_is_found_taken_out_and_put_back() {
+        let status = |words: &str| {
+            serde_json::json!({
+                "archetype_node_id": "at0004", "value": { "_type": "DV_TEXT", "value": words }
+            })
+        };
+        let entry = |items: &[serde_json::Value]| {
+            serde_json::json!({ "data": { "archetype_node_id": "at0001", "items": [{
+                "archetype_node_id": "openEHR-EHR-CLUSTER.problem_qualifier.v2.0.3",
+                "items": items
+            }] } })
+        };
+        let path = below(
+            "/content[openEHR-EHR-EVALUATION.problem_diagnosis.v1]/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]",
+            "openEHR-EHR-EVALUATION.problem_diagnosis.v1.4.1",
+        );
+        let stood = entry(&[status("Ruled out")]);
+        let mut item = entry(&[status("Refuted")]);
+        take_away(&mut item, path);
+        assert_eq!(entry(&[]), item);
+        put_back(&mut item, &stood, path);
+        assert_eq!(stood, item);
+    }
+
+    // No row of a shipped mapping quotes a value below the events of an entry.
+    #[test]
+    fn a_quoted_value_with_no_place_in_the_update_refuses_it_by_name() {
+        let stood = serde_json::json!({ "data": {
+            "archetype_node_id": "at0001",
+            "events": [{ "archetype_node_id": "at0002", "data": {
+                "archetype_node_id": "at0003",
+                "items": [{
+                    "archetype_node_id": "at0004",
+                    "value": { "_type": "DV_TEXT", "value": "Synthetic words" }
+                }]
+            } }]
+        } });
+        let quote = Quote {
+            name: String::from("verificationStatus"),
+            line: String::from("verificationStatus in the record: Synthetic words"),
+            path: String::from("/data[at0001]/events[at0002]/data[at0003]/items[at0004]"),
+        };
+        let mut item = serde_json::json!({ "data": { "archetype_node_id": "at0001" } });
+        let refused = restore(&mut item, &stood, &quote).expect_err("it has no place");
+        let said = format!("{refused:?}");
+        assert!(
+            said.contains("a note quotes the verificationStatus of the record"),
+            "{said}"
+        );
+        assert!(
+            !said.contains("Synthetic words"),
+            "no value is told: {said}"
+        );
     }
 }

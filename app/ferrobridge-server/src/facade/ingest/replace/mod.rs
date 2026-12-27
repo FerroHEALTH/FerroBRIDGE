@@ -278,7 +278,9 @@ impl Ingest<'_> {
             return Err(not_admitted("the resource to update"));
         }
         super::several::refuse(program, &target, &standing)?;
-        let kept = quoted::kept(program, (&standing, &target), sent.built, sent.quoted)?;
+        let kept = self
+            .with_quoted(program, (&standing, &target), sent)
+            .await?;
         let built = kept.as_ref().unwrap_or(sent.built);
         let named = identified(program, built, target.item(&standing))?;
         let sent = Sent {
