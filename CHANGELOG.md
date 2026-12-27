@@ -823,6 +823,7 @@ What works from the release as it is, and how each lane was tested, is on [What 
 - A list of undated vaccinations that comes again gives one warning that names each RXA-3, and no
   longer one for each (#3385)
 - An `AA` also names the side of a specimen (SPM-9, or OBR-15.5 in an order without an SPM), the modifier of its type (SPM-5), its collection site (SPM-10) and the observation site of a result (OBX-20) when the record does not hold them. The same goes for the additives, amount, quality, appropriateness and container of a specimen (SPM-6, SPM-12, SPM-22, SPM-23, SPM-27, SPM-28), for OBR-9, OBR-45, OBR-46 and OBR-47, and for the probability and mood of a result (OBX-9, OBX-22). A code that says nothing out of the ordinary, such as a good quality, is not named (#3450).
+- A repeated HL7 v2 result costs the bridge about a quarter less work. An element path of a map is resolved once, a value written into a resource copies only what it changes, and a result the record holds already is mapped once where it was mapped twice. What is checked and told is the same (#3456).
 
 ## [0.0.43] - 2026-12-23
 
