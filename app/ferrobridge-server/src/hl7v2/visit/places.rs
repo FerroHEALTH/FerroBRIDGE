@@ -52,8 +52,8 @@ impl Places {
     ///
     /// When a later message only names the same place again, it is the admission or
     /// the transfer that brought the patient there. An admission at the place the
-    /// patient arrived at leaves them there since the arrival, unless a transfer
-    /// lies between the two.
+    /// patient arrived at leaves them there since the arrival, unless a transfer or
+    /// another place lies between the two.
     #[must_use]
     pub fn standing(&self) -> Option<&Move> {
         let last = self.last()?;
