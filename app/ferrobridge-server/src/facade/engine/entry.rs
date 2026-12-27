@@ -106,6 +106,13 @@ impl Entry {
         &self.rendered
     }
 
+    /// Returns the path of the entry in the composition, for a person who looks it
+    /// up in the CDR.
+    #[must_use]
+    pub fn path(&self) -> &str {
+        &self.rendered
+    }
+
     /// Returns `composition` with every other entry of the program removed,
     /// wherever it sits, so the program maps this entry alone.
     #[must_use]
