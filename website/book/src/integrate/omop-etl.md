@@ -331,7 +331,11 @@ something else writes no row, and the run report counts it under `left_out` by r
 - A laboratory result that is not final: Registered, Partial, Preliminary, Cancelled or
   Entered in error (`CLUSTER.laboratory_test_analyte.v1`, Result status). So is each
   result of a report that was entered in error (`OBSERVATION.laboratory_test_result.v1`,
-  Overall test status). A result without a status, or with a code of your own, is written.
+  Overall test status).
+- A laboratory result that does not say it is final: it states no Result status, or one
+  in words or with a code of your own. A row reads as final, and no CDM column says
+  otherwise. If your system leaves the status out or writes its own, have it write the
+  code of the archetype (Final, Corrected, Amended or Appended), and run the ETL again.
 
 An action in the state active counts as performed. That is a limit of what the state can
 say: a step such as a review also leaves an action active, and each archetype gives its

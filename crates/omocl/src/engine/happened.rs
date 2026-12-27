@@ -10,8 +10,8 @@
 //! column says whose entry a row is, that a value summarises a period, or that
 //! an action was not performed, so such a value writes no row and is counted by
 //! its reason. A laboratory result that is not verified, still to come or taken
-//! back is no finding either, and no column says so. OMOCL is silent on all four:
-//! our own design.
+//! back is no finding either, nor is one that does not say which it is, and no
+//! column says so. OMOCL is silent on all four: our own design.
 
 #![expect(
     clippy::disallowed_types,
@@ -40,6 +40,9 @@ const REPORT: &str = "openEHR-EHR-OBSERVATION.laboratory_test_result.v1";
 
 /// The archetype of one laboratory result.
 const ANALYTE: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1";
+
+/// The code of a laboratory result that is final.
+const FINAL: &str = "at0018";
 
 /// Returns why a value below `nodes`, itself among them, writes no row; `None`
 /// when it says something that happened to the person.
@@ -109,28 +112,47 @@ fn taken_back(observation: &Value) -> Option<&'static str> {
         .then_some("the laboratory report was entered in error")
 }
 
-/// Returns the reason a laboratory result in its status writes no row.
+/// Returns the reason a laboratory result writes no row: each of its statuses has
+/// to say that it is finished, since the row reads as final.
 ///
-/// The FHIR route takes the same statuses (`final`, `amended`, `corrected`). A
-/// result that states none, or one of a site's own codes, is taken as it stands.
+/// The FHIR route takes the same statuses (`final`, `amended`, `corrected`).
 // NOTE: openEHR CKM, laboratory_test_analyte.v1 at0005: Partial "may be incomplete or unverified",
 // and Final, Corrected and Amended are "complete and verified by an authorised person".
 fn unfinished(cluster: &Value) -> Option<&'static str> {
     if !is_of(cluster, ANALYTE) {
         return None;
     }
-    let status = cluster
-        .get("items")?
-        .as_array()?
-        .iter()
-        .find(|item| item.get("archetype_node_id").and_then(Value::as_str) == Some("at0005"))?;
-    match code_of(LOCAL, status.get("value"))? {
-        "at0015" => Some("the laboratory result is still to come"),
-        "at0016" | "at0017" => Some("the laboratory result is not final"),
-        "at0022" => Some("the laboratory result was entered in error"),
-        "at0023" => Some("the laboratory test was cancelled"),
-        _ => None,
+    let mut statuses = cluster
+        .get("items")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|item| is_status(item))
+        .peekable();
+    if statuses.peek().is_none() {
+        return Some("the laboratory result states no status");
     }
+    statuses.find_map(|status| match code_of(LOCAL, status.get("value")) {
+        Some(FINAL | "at0019" | "at0020" | "at0021") => None,
+        Some("at0015") => Some("the laboratory result is still to come"),
+        Some("at0016" | "at0017") => Some("the laboratory result is not final"),
+        Some("at0022") => Some("the laboratory result was entered in error"),
+        Some("at0023") => Some("the laboratory test was cancelled"),
+        _ => Some("the status of the laboratory result is not known"),
+    })
+}
+
+/// Whether `element`, in a node of the archetype `parent`, says that a laboratory
+/// result is final, which the row of the result says by being there.
+pub(crate) fn is_final(parent: Option<&str>, element: &Value) -> bool {
+    parent.is_some_and(|parent| parent.starts_with(ANALYTE))
+        && is_status(element)
+        && code_of(LOCAL, element.get("value")) == Some(FINAL)
+}
+
+/// Whether `item` of a laboratory result is its status.
+fn is_status(item: &Value) -> bool {
+    item.get("archetype_node_id").and_then(Value::as_str) == Some("at0005")
 }
 
 /// Whether `node` is of `archetype`, or of one that specialises it by name.
@@ -244,8 +266,28 @@ mod tests {
             assert_eq!(None, why(&result(term("local", last))), "{last}");
         }
         let own = json!({"_type": "DV_TEXT", "value": "Authorised"});
-        assert_eq!(None, why(&result(own)), "a site's own status");
-        assert_eq!(None, why(&result(term("synthetic", "at0016"))));
+        for unknown in [own, term("synthetic", "at0018"), term("local", "at0099")] {
+            assert!(why(&result(unknown.clone())).is_some(), "{unknown}");
+        }
+    }
+
+    #[test]
+    fn every_status_of_a_result_has_to_say_that_it_is_finished() {
+        let result = |codes: &[&str]| {
+            let statuses: Vec<Value> = codes
+                .iter()
+                .map(|code| {
+                    json!({"_type": "ELEMENT", "archetype_node_id": "at0005",
+                           "value": term("local", code)})
+                })
+                .collect();
+            json!({"_type": "CLUSTER",
+                   "archetype_node_id": "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1",
+                   "items": statuses})
+        };
+        assert!(why(&result(&[])).is_some(), "none is stated");
+        assert_eq!(None, why(&result(&["at0018", "at0019"])));
+        assert!(why(&result(&["at0018", "at0022"])).is_some());
     }
 
     #[test]

@@ -213,6 +213,9 @@ fn flat(laboratory: &Laboratory) -> Result<Map<String, Value>, Box<dyn Error>> {
             json!(analyte.magnitude),
         );
         flat.insert(format!("{at}/result_value|unit"), json!(analyte.units));
+        flat.insert(format!("{at}/result_status|code"), json!("at0018"));
+        flat.insert(format!("{at}/result_status|value"), json!("Final"));
+        flat.insert(format!("{at}/result_status|terminology"), json!("local"));
         if let Some(time) = analyte.time {
             flat.insert(format!("{at}/result_time"), json!(time));
         }
