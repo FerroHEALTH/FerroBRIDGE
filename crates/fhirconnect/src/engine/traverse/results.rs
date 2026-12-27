@@ -134,7 +134,9 @@ impl<'a> Results<'a> {
             let (chain, result) = self.named(chain, literal);
             let time = at_the_time(&path, result, first.as_ref())?;
             let held = (path, time);
-            for (place, member) in result.map_or_else(Vec::new, members) {
+            for (place, member) in
+                result.map_or_else(Vec::new, |panel| references(panel, "hasMember"))
+            {
                 if self.stores(member) {
                     let path = format!("{}.resolve().hasMember[{place}]", held.0);
                     at_the_time(&path, self.named(&chain, member).1, Some(&held))?;
