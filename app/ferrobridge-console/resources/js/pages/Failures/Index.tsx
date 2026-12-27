@@ -17,6 +17,7 @@ import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { CircleCheckIcon, CircleOffIcon, RotateCcwIcon, UserPlusIcon, XIcon } from 'lucide-react';
 import { useState } from 'react';
 
+import { Names } from '@/lib/names';
 import { useConsoleMessages } from '@/lang';
 import { AssignDialog, SettleDialog, assigneeName, failureLabel, stateTones } from '@/lib/failures';
 import { runState } from '@/lib/runs';
@@ -200,7 +201,7 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
                         {row.original.reason}
                     </AppLink>
                     <span className="font-mono text-xs text-muted-foreground">
-                        {failureLabel(row.original.id)} · {row.original.record}
+                        {failureLabel(row.original.id)} · <Names text={row.original.record} />
                     </span>
                     {row.original.not_seen ? <span className="text-xs text-muted-foreground">{t.notSeen}</span> : null}
                 </div>
@@ -219,7 +220,13 @@ export default function FailuresIndex({ queue }: Readonly<{ queue: FailuresPage 
             enableSorting: false,
             meta: { phone: 'under' },
             cell: ({ row }) =>
-                row.original.mapping ? <span className="font-mono text-xs">{row.original.mapping}</span> : '',
+                row.original.mapping ? (
+                    <span className="font-mono text-xs">
+                        <Names text={row.original.mapping} />
+                    </span>
+                ) : (
+                    ''
+                ),
         },
         ...(tab === 'open' ? openColumns : settledColumns),
     ];
