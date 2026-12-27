@@ -348,7 +348,10 @@ pub(crate) async fn merged(server: &MockServer, (now, old): (&str, &str)) -> Mer
     let stands = Arc::new(AtomicBool::new(true));
     let merge = Merge(Arc::clone(&stands));
     let pseudonym = |number: &str| pseudonym_of(SOURCE_DOMAIN, number);
-    let either = [now, old].map(|number| format!("|{number}"));
+    // The index is asked by a number, and by the pseudonym of either person.
+    let numbers = [now, old].map(|number| format!("|{number}"));
+    let pseudonyms = [now, old].map(|number| format!("|{}", pseudonym(number)));
+    let either = [numbers, pseudonyms].concat();
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path(PIX_PATH))
         .and(move |request: &wiremock::Request| {

@@ -73,6 +73,8 @@ const EMPTY_ACCESS: &str = r#"{
 struct Exchange {
     /// The stub CDR.
     cdr: MockServer,
+    /// The patient index, held so it keeps answering: a search asks it for merges.
+    _index: MockServer,
     /// The application under test.
     app: Router,
     /// The catalogue the stub's `ACCESS_POLICY` holds.
@@ -126,13 +128,13 @@ fn policy(catalogue: &[AccessDirective]) -> Result<Value, Box<dyn Error>> {
 impl Exchange {
     /// Returns a case whose `ACCESS_POLICY` holds `catalogue`.
     async fn new(catalogue: Vec<AccessDirective>) -> Result<Self, Box<dyn Error>> {
-        let cdr = MockServer::start().await;
+        let (cdr, index) = (MockServer::start().await, MockServer::start().await);
         let store = Arc::new(MemoryStore::default());
         let facade = Facade::new(
             Programs::default(),
             handle(&store),
             client(&cdr),
-            settings(),
+            crate::support::served_identity(&index, settings()).await,
         )
         .with_consent(Some(ExchangeSettings {
             extensions_root: url::Url::parse(&format!("{}{EXTENSIONS}", cdr.uri()))?,
@@ -141,6 +143,7 @@ impl Exchange {
         let exchange = Self {
             app: app_over(&Arc::new(facade)),
             cdr,
+            _index: index,
             catalogue,
         };
         exchange
