@@ -651,7 +651,7 @@ async fn a_moved_allergy_is_known_in_the_record_it_went_to() -> Result<(), Box<d
             moved: None,
         };
         assert!(map.plan_move(&underway).await?);
-        let copy = HierObjectId::new(&format!("0b1e5a1c-0000-4000-8000-00000000003{index}"))?;
+        let copy = HierObjectId::new(format!("0b1e5a1c-0000-4000-8000-00000000003{index}"))?;
         let version = format!("{}::ferrobridge.test::1", copy.value());
         map.rebind(&underway, (&copy, &version)).await?;
         let left = placed::read::<Allergies>(&map, &row(&from)).await?;
