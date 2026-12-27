@@ -572,6 +572,25 @@ mod tests {
     }
 
     #[test]
+    fn the_role_of_a_contact_is_told_unless_it_is_unknown() {
+        // NK1-7 is the contact role: C is the emergency contact and U is unknown (table 0131).
+        let contact = |role: &str| {
+            format!("{PATIENT}\rNK1|1|Synthetic^Kim|SPO^Spouse^HL70063||||{role}\rPV1|1|I")
+        };
+        for (role, expected) in [
+            (
+                "C^Emergency Contact^HL70131",
+                vec![(at(&["NK1^1^7"]), Why::Field)],
+            ),
+            ("U^Unknown^HL70131", Vec::new()),
+            ("", Vec::new()),
+        ] {
+            let found = told("ADT^A08^ADT_A01", &contact(role), &About::default());
+            assert_eq!(expected, found, "{role}");
+        }
+    }
+
+    #[test]
     fn a_death_in_an_accident_is_told() {
         let segments = format!("{PATIENT}\rPV1|1|I\rACC|20260925080000|||||Y");
         assert_eq!(

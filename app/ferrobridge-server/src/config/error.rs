@@ -464,15 +464,6 @@ pub enum Error {
         /// The value named twice.
         value: String,
     },
-    /// A TLS file of the HL7 v2 face could not be read.
-    #[error("{key} could not be read")]
-    TlsFile {
-        /// The key that names it.
-        key: String,
-        /// What the file system reported.
-        #[source]
-        source: std::io::Error,
-    },
     /// The events lane's TLS configuration could not be built.
     #[error("[events] does not make a TLS configuration for the broker")]
     EventsTls {
@@ -485,7 +476,7 @@ pub enum Error {
     Hl7v2Tls {
         /// What the acceptor reported.
         #[source]
-        source: Box<crate::hl7v2::authorities::MaterialError>,
+        source: Box<ferrohealth_server::tls::TlsError>,
     },
     /// The plain listener would bind the TLS listener's address.
     #[error(

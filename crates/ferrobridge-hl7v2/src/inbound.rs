@@ -39,6 +39,14 @@ impl Inbound {
         &self.parsed
     }
 
+    /// Returns this message read without the fields at `places`
+    /// ([`Parsed::without`]). Its answer stays the same.
+    #[must_use]
+    pub fn without(mut self, places: &[Location]) -> Self {
+        self.parsed = self.parsed.without(places);
+        self
+    }
+
     /// Returns the header the answer echoes.
     #[must_use]
     pub const fn header(&self) -> &Header {

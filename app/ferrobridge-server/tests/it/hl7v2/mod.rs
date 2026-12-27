@@ -36,9 +36,11 @@ use ferrobridge_server::sources::{Fixed, Routes, Source};
 use ferrobridge_testkit::mllp_tls::{ClientIdentity, Keys, Pki};
 use ferrobridge_testkit::post_quantum::Peer;
 use ferrobridge_testkit::stubs::terminology;
+use ferrohealth_server::section::{ClientAuth, TlsSection};
 use ferrohealth_usage_report::window::{Counts, Window};
 use std::error::Error;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -379,6 +381,34 @@ pub(crate) fn route(
     })
 }
 
+/// The TLS files of the test PKI.
+static TLS: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
+    let directory = tempfile::tempdir().expect("a directory");
+    write_tls(directory.path(), &PKI, &PKI).expect("the files are written");
+    directory
+});
+
+/// Writes the certificate and the key of `server`, and the authority of
+/// `clients`, to `directory`.
+fn write_tls(directory: &Path, server: &Pki, clients: &Pki) -> std::io::Result<()> {
+    std::fs::write(directory.join("chain.pem"), server.server_certificate())?;
+    std::fs::write(directory.join("key.pem"), server.server_key())?;
+    std::fs::write(directory.join("authorities.pem"), clients.ca())
+}
+
+/// Returns the listener's TLS over the files [`write_tls`] wrote to `directory`.
+fn tls_of(directory: &Path) -> Result<Tls, ferrohealth_server::tls::TlsError> {
+    Tls::open(&TlsSection {
+        certificate_file: directory.join("chain.pem"),
+        key_file: directory.join("key.pem"),
+        client_auth: ClientAuth::Required,
+        client_ca_file: Some(directory.join("authorities.pem")),
+        reload_interval: None,
+        healthcheck_identity_file: None,
+        min_version: ferrohealth_config::tls::TlsVersion::Tls13,
+    })
+}
+
 /// Returns the TLS listener's settings over the test PKI.
 pub(crate) fn listeners() -> Hl7v2Settings {
     Hl7v2Settings {
@@ -388,18 +418,7 @@ pub(crate) fn listeners() -> Hl7v2Settings {
         max_connections: core::num::NonZeroUsize::new(16).expect("a positive limit"),
         authority_max_age: Duration::from_secs(600),
         registration_wait: Duration::from_secs(5),
-        tls: Some(Tls {
-            acceptor: ferrobridge_hl7v2::mllp::tls::acceptor(
-                PKI.server_certificate().as_bytes(),
-                PKI.server_key().as_bytes(),
-                PKI.ca().as_bytes(),
-                ferrohealth_server::tls::provider(),
-                ferrohealth_server::tls::protocol_versions(
-                    ferrohealth_config::tls::TlsVersion::Tls13,
-                ),
-            )
-            .expect("the acceptor builds"),
-        }),
+        tls: Some(tls_of(TLS.path()).expect("the TLS files read")),
         plain: None,
     }
 }
@@ -685,11 +704,7 @@ impl Running {
         log: Option<Arc<AccessLog>>,
         opt: &str,
     ) -> Result<Self, Box<dyn Error>> {
-        let set = (
-            std::path::Path::new(FIXTURES),
-            "ferrobridge.diagnose.v1",
-            opt,
-        );
+        let set = (Path::new(FIXTURES), "ferrobridge.diagnose.v1", opt);
         Box::pin(Self::start_set(wiring, lookup, log, set)).await
     }
 
@@ -700,7 +715,7 @@ impl Running {
         wiring: Wiring,
         lookup: ResponseTemplate,
         log: Option<Arc<AccessLog>>,
-        (directory, template, opt): (&std::path::Path, &str, &str),
+        (directory, template, opt): (&Path, &str, &str),
     ) -> Result<Self, Box<dyn Error>> {
         let cdr = MockServer::start().await;
         Mock::given(matchers::method("GET"))
@@ -744,7 +759,7 @@ impl Running {
     /// Has the CDR hold every template of the fixtures in another form than
     /// the server ships it, so each mapping waits for its own.
     pub(crate) async fn hold_templates(&self) -> Result<(), Box<dyn Error>> {
-        let set = programs::read_set(std::path::Path::new(FIXTURES))?;
+        let set = programs::read_set(Path::new(FIXTURES))?;
         let sets = std::slice::from_ref(&set);
         let templates = programs::fetch_templates(sets, &client(&self.cdr), None).await?;
         let holds = Arc::new(Holds::default());
@@ -867,6 +882,7 @@ mod repeats;
 mod reports;
 mod routes;
 mod same_order;
+mod senders;
 mod tables;
 mod times;
 mod translated;

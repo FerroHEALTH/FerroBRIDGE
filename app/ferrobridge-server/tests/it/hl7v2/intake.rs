@@ -366,8 +366,9 @@ fn unreachable_inbox()
     )
 }
 
+// NOTE: HL7 v2.5.1 §2.9.2.2: a reason unrelated to the content of the message is an AR (#3166).
 #[tokio::test]
-async fn a_patient_trigger_the_intake_cannot_store_is_answered_ae_and_commits_nothing()
+async fn a_patient_trigger_the_intake_cannot_store_is_answered_ar_and_commits_nothing()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut lane = super::face_settings(true);
     lane.inbox = Some(unreachable_inbox()?);
@@ -375,7 +376,7 @@ async fn a_patient_trigger_the_intake_cannot_store_is_answered_ae_and_commits_no
     let running = super::Running::start_with(lane, lookup).await?;
     let ack = running.send(&super::adt_a01("MSG-ADT-STORE")).await?;
     assert_eq!(
-        vec!["MSA|AE|MSG-ADT-STORE"],
+        vec!["MSA|AR|MSG-ADT-STORE"],
         super::segments(&ack, "MSA"),
         "{ack}"
     );

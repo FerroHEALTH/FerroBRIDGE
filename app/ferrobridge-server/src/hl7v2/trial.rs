@@ -31,13 +31,12 @@ use crate::facade::ingest::{Cause, Refused, SkipReason, Skipped, trial};
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::answer::{self, Settled};
 use crate::hl7v2::dry_run::{DryRunError, places, refused};
-use crate::hl7v2::exchange::{
-    Run, alone, answered, charset_of, references_of, registered, routed_by,
-};
+use crate::hl7v2::exchange::{Run, alone, answered, charset_of, references_of, registered};
 use crate::hl7v2::known;
+use crate::hl7v2::routing::routed_by;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::visit::stored;
-use crate::hl7v2::{Face, Routed, failed, results, route_of};
+use crate::hl7v2::{Face, Routed, failed, results, route_of, undated};
 use crate::sources::Source;
 
 impl Face {
@@ -73,8 +72,11 @@ impl Face {
                     tried.version = parsed.message().version().map(str::to_owned);
                     let routed = routed.ok().flatten();
                     let mut tally = Tally::default();
+                    let read = (routed.as_ref())
+                        .map(|routed| undated::read(&inbound, routed.mllp(), &mut tally));
+                    let inbound = read.as_deref().unwrap_or(&inbound);
                     let found = (&mut tried, &mut tally);
-                    let settled = self.tried(&inbound, routed, on_behalf, found).await?;
+                    let settled = self.tried(inbound, routed, on_behalf, found).await?;
                     tried.losses.extend(unkept(&tally));
                     match settled {
                         None => (Code::Accept, Vec::new(), None),
@@ -232,6 +234,7 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     let again = tally.again.iter();
     let untold = tally.untold.iter();
     let unread = several(&tally.unread_analyses, answer::UNREAD_ANALYSIS);
+    let undated = tally.undated.iter();
     [
         ("PV1[1]-19", tally.visit_unkept),
         ("OBR[1]-7", untimed),
@@ -245,6 +248,7 @@ fn unkept(tally: &Tally) -> Vec<Loss> {
     .chain(again.filter_map(|(at, why)| several(at, why)))
     .chain(unread)
     .chain((tally.asides.iter()).filter_map(|(at, why)| several(at, why)))
+    .chain(undated.filter_map(|at| several(std::slice::from_ref(at), undated::NO_DATE)))
     .chain((tally.notices.iter()).filter_map(|(at, why)| several(std::slice::from_ref(at), why)))
     .chain(untold.filter_map(|(at, why)| several(at, why.text())))
     .chain((notes.iter()).filter_map(|(at, note)| several(at, known::answer::text(*note))))

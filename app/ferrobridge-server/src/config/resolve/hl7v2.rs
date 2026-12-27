@@ -12,6 +12,8 @@ use core::num::NonZeroUsize;
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use ferrohealth_server::section::{ClientAuth, TlsSection};
+
 use crate::config::Config;
 use crate::config::Hl7v2Settings;
 use crate::config::error::Error;
@@ -28,14 +30,11 @@ fn shared(one: SocketAddr, other: SocketAddr) -> bool {
         && (one.ip() == other.ip() || one.ip().is_unspecified() || other.ip().is_unspecified())
 }
 
-/// Returns the TLS `tls` describes, `None` when it names no file: its chain
-/// and key read once and the acceptor built over the client authorities
-/// file, which the acceptor reads again when it changes.
+/// Returns the TLS `tls` describes, `None` when it names no file.
 ///
 /// # Errors
-/// Returns [`Error::Needs`] for a table naming some files and not others,
-/// [`Error::TlsFile`] for a file that cannot be read, and
-/// [`Error::Hl7v2Tls`] for material the acceptor refuses.
+/// Returns [`Error::Needs`] for a table naming some files and not others, and
+/// [`Error::Hl7v2Tls`] for files that make no listener.
 fn tls_of(tls: &Hl7v2Tls) -> Result<Option<hl7v2::Tls>, Error> {
     if *tls == Hl7v2Tls::default() {
         return Ok(None);
@@ -44,25 +43,22 @@ fn tls_of(tls: &Hl7v2Tls) -> Result<Option<hl7v2::Tls>, Error> {
         path.cloned()
             .ok_or_else(|| super::needed_by("hl7v2.tls", key))
     };
-    let read = |key: &str, path: &std::path::Path| {
-        std::fs::read(path).map_err(|source| Error::TlsFile {
-            key: key.to_owned(),
-            source,
-        })
+    let section = TlsSection {
+        certificate_file: named("hl7v2.tls.certificate_file", tls.certificate_file.as_ref())?,
+        key_file: named("hl7v2.tls.key_file", tls.key_file.as_ref())?,
+        client_auth: ClientAuth::Required,
+        client_ca_file: Some(named(
+            "hl7v2.tls.client_ca_file",
+            tls.client_ca_file.as_ref(),
+        )?),
+        reload_interval: None,
+        healthcheck_identity_file: None,
+        min_version: tls.min_version,
     };
-    let chain = named("hl7v2.tls.certificate_file", tls.certificate_file.as_ref())?;
-    let key = named("hl7v2.tls.key_file", tls.key_file.as_ref())?;
-    let authorities = named("hl7v2.tls.client_ca_file", tls.client_ca_file.as_ref())?;
-    let acceptor = crate::hl7v2::authorities::acceptor(
-        &read("hl7v2.tls.certificate_file", &chain)?,
-        &read("hl7v2.tls.key_file", &key)?,
-        &authorities,
-        tls.min_version,
-    )
-    .map_err(|source| Error::Hl7v2Tls {
+    let opened = hl7v2::Tls::open(&section).map_err(|source| Error::Hl7v2Tls {
         source: Box::new(source),
     })?;
-    Ok(Some(hl7v2::Tls { acceptor }))
+    Ok(Some(opened))
 }
 
 /// Returns the timeout `span` states, `None` for `"0s"`.

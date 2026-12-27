@@ -17,6 +17,9 @@ use crate::sources::document::Route;
 /// digest under the same key.
 const CONTENT: &str = "hl7v2-message";
 
+/// What the digest of a message as it arrived is taken for.
+const ARRIVED: &str = "hl7v2-arrived";
+
 /// The MSH fields a sender may write anew when it sends one message again:
 /// its date and time (MSH-7) and its sequence number (MSH-13).
 const RESTAMPED: [usize; 2] = [7, 13];
@@ -78,12 +81,43 @@ fn content(message: &Message) -> String {
     text
 }
 
+/// Returns the digest of the message `bytes` as it arrived, without the fields
+/// [`RESTAMPED`] names, in hexadecimal: also for a message that does not parse.
+pub(super) fn digest_of(store: &dyn Store, bytes: &[u8]) -> String {
+    let digest = store.digest(ARRIVED, &unstamped(&String::from_utf8_lossy(bytes)));
+    digest
+        .iter()
+        .flat_map(|byte| [byte >> 4, byte & 0x0f])
+        .filter_map(|nibble| char::from_digit(u32::from(nibble), 16))
+        .collect()
+}
+
+/// Returns `text` without the fields [`RESTAMPED`] names of its header.
+fn unstamped(text: &str) -> String {
+    let (header, rest) = text.split_once('\r').unwrap_or((text, ""));
+    let Some(separator) = header.strip_prefix("MSH").and_then(|it| it.chars().next()) else {
+        return text.to_owned();
+    };
+    // The separator is MSH-1 itself, so the piece at 1 is MSH-2.
+    let fields: Vec<&str> = (1_usize..)
+        .zip(header.split(separator))
+        .map(|(position, field)| {
+            if RESTAMPED.contains(&position) {
+                ""
+            } else {
+                field
+            }
+        })
+        .collect();
+    format!("{}\r{rest}", fields.join(&separator.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use ferrobridge_hl7v2::decode::Charset;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use super::content;
+    use super::{content, unstamped};
 
     /// Returns the content of a message with `time` in MSH-7 and `value` in
     /// OBX-5.
@@ -100,6 +134,23 @@ mod tests {
     #[test]
     fn a_message_stamped_anew_has_the_same_content() {
         assert_eq!(of("20260925143000", "5.4"), of("20260925150000", "5.4"));
+    }
+
+    #[test]
+    fn a_message_as_it_arrived_differs_by_its_content_and_not_by_its_stamp() {
+        let text = |time: &str, sequence: &str, value: &str| {
+            format!(
+                "MSH|^~\\&|LAB|NORTHLAB|||{time}||ORU^R01|1|P|2.4|{sequence}\rOBX|1|ST|Chol||{value}\r"
+            )
+        };
+        let first = unstamped(&text("20260925143000", "7", "5.4"));
+        assert_eq!(first, unstamped(&text("20260925150000", "8", "5.4")));
+        assert_ne!(first, unstamped(&text("20260925143000", "7", "5.5")));
+        assert!(
+            first.contains("|ORU^R01|1|P|2.4|"),
+            "the rest stays: {first}"
+        );
+        assert_eq!("PID|1", unstamped("PID|1"));
     }
 
     #[test]

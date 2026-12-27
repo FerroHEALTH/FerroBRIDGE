@@ -5,10 +5,9 @@
 //! through the ingest service, recorded and acknowledged.
 
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ferrobridge_hl7v2::ack::{self, Code, Header, Severity};
+use ferrobridge_hl7v2::ack::{self, Code, Header, Reply, Severity};
 use ferrobridge_hl7v2::decode::Charset;
 use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
 use ferrobridge_hl7v2::map::Mapped;
@@ -27,6 +26,7 @@ use tracing::Instrument;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
+use crate::failures::queue::Queue;
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::beside::Beside;
@@ -40,12 +40,13 @@ use crate::hl7v2::visit::{encounter, stored};
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
     Face, Routed, administered, answer, beside, control, correction, disposition, document, edit,
-    failed, groups, intake, known, origin, parties, pending, repeat, route_of, status, untold,
+    failed, groups, intake, known, origin, parties, pending, repeat, status, undated, untold,
     vaccination, wait,
 };
 use crate::identity::message::MessageKey;
+use crate::identity::store::Store;
 use crate::mappings::shipped::messages;
-use crate::sources::document::{Document, Mllp};
+use crate::sources::document::Mllp;
 
 /// The processing id (HL7 table 0103) of a production message.
 const PRODUCTION: &str = "P";
@@ -193,7 +194,8 @@ impl Face {
     }
 
     /// Answers one message's bytes: the acknowledgment's bytes, or `None`
-    /// when no header can be read to address one.
+    /// when no header can be read to address one, or when the sender asks for
+    /// none (MSH-15 and MSH-16).
     pub(super) async fn answer_message(
         &self,
         message: &[u8],
@@ -220,52 +222,14 @@ impl Face {
                     let reason = failed::before_mapping(&errors);
                     Some(Answered::alone(code, reply, reason))
                 }
-                Received::Parsed(inbound) => {
-                    if let Some(switches) = self.switches.as_ref()
-                        && !switches.is_on(crate::settings::general::Lane::Hl7v2).await
-                    {
-                        return Self::acknowledge(
-                            &inbound,
-                            &Settled::SwitchedOff,
-                            &Tally::default(),
-                            &stamped,
-                            false,
-                        );
+                Received::Parsed(inbound) => match self.let_in(routed, connection).await {
+                    Ok(routed) => {
+                        Box::pin(self.settle(&inbound, &stamped, connection.peer(), &routed)).await
                     }
-                    let routed = match routed {
-                        Ok(Some(routed)) => routed,
-                        Ok(None) => {
-                            connection.refuse();
-                            return Self::acknowledge(
-                                &inbound,
-                                &Settled::Sender,
-                                &Tally::default(),
-                                &stamped,
-                                false,
-                            );
-                        }
-                        Err(()) => {
-                            return Self::acknowledge(
-                                &inbound,
-                                &Settled::Routes,
-                                &Tally::default(),
-                                &stamped,
-                                false,
-                            );
-                        }
-                    };
-                    if let Some(settled) = self.unbound(&routed.route, connection) {
-                        connection.refuse();
-                        return Self::acknowledge(
-                            &inbound,
-                            &settled,
-                            &Tally::default(),
-                            &stamped,
-                            false,
-                        );
+                    Err(settled) => {
+                        Self::acknowledge(&inbound, &settled, &Tally::default(), &stamped, false)
                     }
-                    Box::pin(self.settle(&inbound, &stamped, connection.peer(), &routed)).await
-                }
+                },
             }
         }
         .instrument(span)
@@ -281,28 +245,15 @@ impl Face {
             );
         }
         if let (Some(answered), Some(queue)) = (answered.as_ref(), self.failures.as_deref()) {
+            let queue = (queue, self.facade.store());
             noted(queue, message, header.as_ref(), answered).await;
         }
-        answered.map(|answered| answered.reply)
-    }
-
-    /// Returns the enabled MLLP source the sender of the message `bytes` is
-    /// routed to, with its route; `None` when no enabled route takes it, and
-    /// `Err` when the routes cannot be read.
-    pub(super) async fn route(&self, bytes: &[u8]) -> Result<Option<Routed>, ()> {
-        let Some((application, facility)) = route_of(bytes) else {
-            return Ok(None);
-        };
-        let source = match self.routes.routed(&application, &facility).await {
-            Ok(source) => source,
-            Err(error) => {
-                tracing::error!(error = %error, "the MLLP routes could not be read");
-                return Err(());
-            }
-        };
-        Ok(source
-            .filter(|source| source.enabled)
-            .and_then(|source| routed_by(&source, &application, &facility)))
+        let answered = answered?;
+        if header.is_some_and(|header| header.reply_to(answered.code) == Reply::Nothing) {
+            connection.leave_unanswered();
+            return None;
+        }
+        Some(answered.reply)
     }
 
     /// Maps and ingests one parsed message and returns its acknowledgment.
@@ -323,6 +274,8 @@ impl Face {
             tally.open.extend(listed);
             let texts = pending::listed(&tally.pending, sender_of(routed), control);
             tally.open.extend(texts);
+            let undated = undated::listed(&tally.undated, sender_of(routed), control);
+            tally.open.extend(undated);
             (settled, tally)
         } else {
             (Settled::TableMaps, Tally::default())
@@ -536,6 +489,7 @@ impl Face {
     ) -> (Settled, Tally) {
         let mllp = routed.mllp();
         let mut tally = Tally::default();
+        let inbound = &*undated::read(inbound, mllp, &mut tally);
         let message = inbound.parsed().message();
         let guided = match self.guided(inbound, mllp).await {
             Ok(guided) => guided,
@@ -833,15 +787,19 @@ impl Handler for Face {
 /// Lists in `queue` what a person has to look at of the `message` that is `answered`:
 /// the message itself when it is refused, and what stands of its patient.
 async fn noted(
-    queue: &crate::failures::queue::Queue,
+    (queue, store): (&Queue, &dyn Store),
     message: &[u8],
     header: Option<&Header>,
     answered: &Answered,
 ) {
     if !answered.open.is_empty() {
         failed::listed(queue, header, &answered.open).await;
-    } else if answered.code != Code::Accept {
-        failed::queued(queue, message, header, answered.code, answered.reason).await;
+    }
+    if answered.code == Code::Accept {
+        failed::taken(queue, store, message, header).await;
+    } else if answered.open.is_empty() {
+        let refusal = (answered.code, answered.reason);
+        failed::queued((queue, store), message, header, refusal).await;
     }
     if !answered.patient.is_empty() {
         failed::listed(queue, header, &answered.patient).await;
@@ -861,25 +819,6 @@ pub(super) fn charset_of(routed: &Result<Option<Routed>, ()>) -> Charset {
 pub(super) fn local(zone: Option<&SenderZone>) -> Option<&dyn LocalZone> {
     let zone: &dyn LocalZone = zone?;
     Some(zone)
-}
-
-/// Returns the route of `source` that takes the sender `application` at
-/// `facility`, `None` when it routes no such sender.
-pub(super) fn routed_by(
-    source: &Arc<crate::sources::Source>,
-    application: &str,
-    facility: &str,
-) -> Option<Routed> {
-    let Document::Mllp(mllp) = &source.parsed else {
-        return None;
-    };
-    let route = mllp.routes.iter().find(|route| {
-        route.sending_application == application && route.sending_facility == facility
-    })?;
-    Some(Routed {
-        source: Arc::clone(source),
-        route: route.clone(),
-    })
 }
 
 /// Returns `text` with every character outside printable ASCII replaced by
@@ -914,6 +853,8 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
         errors
             .extend(places.map(|at| answer::left_aside(vec![at.clone()], administered::NOT_KEPT)));
         errors.extend(known::answer::told(&tally.notes));
+        let undated = tally.undated.iter().cloned();
+        errors.extend(undated.map(|at| answer::left_aside(vec![at], undated::NO_DATE)));
         let untold = tally.untold.iter().cloned();
         errors.extend(untold.map(|(at, why)| answer::left_aside(at, why.text())));
     }
