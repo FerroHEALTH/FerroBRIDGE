@@ -1812,8 +1812,13 @@ one machine. These messages are stored with no mapping of your own. Their shippe
    hl7v2-vaccination hl7v2-visit`
    writes.
 3. Load the [value maps](#loading-the-value-maps).
-4. Add the [sender](#the-senders) and leave its `profiles` empty.
-5. Send a message through the dry run (`POST /operator/hl7v2/transform`) and read
+4. Add the [sender](#the-senders) and leave its `profiles` empty. For an analyser, set
+   its `origin` to `device` and name its `device_identifier_issuer`: its results name no
+   clinician, so the device itself is the composer. Without the two, each of them is
+   answered `AE`.
+5. Run [`ferrobridge check`](configuration.md#checking-the-whole-set-up). It names
+   what is still missing in any of these servers.
+6. Send a message through the dry run (`POST /operator/hl7v2/transform`) and read
    the Bundle.
 
 While the CDR lacks a template, a message that needs it is answered `AR` and nothing of it is
