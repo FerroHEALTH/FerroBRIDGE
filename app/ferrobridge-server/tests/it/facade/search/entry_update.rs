@@ -28,10 +28,12 @@ use super::super::condition;
 use super::super::named;
 use super::super::raw;
 use super::super::stub::COMMITTED;
+use super::super::stub::COMPLETE;
 use super::super::stub::history_mock;
 use super::super::stub::mount_create;
 use super::super::stub::mount_ehr;
 use super::super::stub::mount_read;
+use super::super::stub::version_mock;
 use super::AQL;
 use super::DIAGNOSIS;
 use super::diagnosis;
@@ -223,6 +225,14 @@ pub(super) async fn mount_version_two_read(harness: &Harness, composition: &serd
         .with_priority(1)
         .mount(&harness.cdr)
         .await;
+    version_mock(
+        "version",
+        (VERSION_TWO, COMPLETE, COMMITTED),
+        Some(composition),
+    )
+    .with_priority(1)
+    .mount(&harness.cdr)
+    .await;
     history_mock(&[VERSION_ONE, VERSION_TWO], COMMITTED)
         .with_priority(1)
         .mount(&harness.cdr)

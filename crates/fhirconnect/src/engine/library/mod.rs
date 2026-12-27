@@ -26,6 +26,7 @@ pub mod flags;
 pub mod joined;
 pub mod location;
 pub mod names;
+pub mod quoted;
 pub mod range;
 pub mod ratio;
 pub mod request;
@@ -290,7 +291,38 @@ const FUNCTIONS: &[Function] = &[
         reads: names::READS,
         standing: None,
     },
+    quoting(quoted::CLINICAL_STATUS, |ports| {
+        quoted::to_fhir(quoted::CLINICAL_STATUS, "clinicalStatus", ports)
+    }),
+    quoting(quoted::VERIFICATION_STATUS, |ports| {
+        quoted::to_fhir(quoted::VERIFICATION_STATUS, "verificationStatus", ports)
+    }),
+    quoting(quoted::DIAGNOSTIC_CERTAINTY, |ports| {
+        quoted::to_fhir(quoted::DIAGNOSTIC_CERTAINTY, "diagnostic certainty", ports)
+    }),
+    quoting(quoted::DIAGNOSTIC_STATUS, |ports| {
+        quoted::to_fhir(quoted::DIAGNOSTIC_STATUS, "diagnostic status", ports)
+    }),
 ];
+
+/// A function of [`quoted`], which writes nothing into openEHR.
+const fn quoting(
+    code: &'static str,
+    to_fhir: fn(&Ports) -> Result<Option<Value>, MappingCodeError>,
+) -> Function {
+    Function {
+        code,
+        ports: quoted::PORTS,
+        repeating: &[],
+        to_fhir,
+        to_openehr: |_element| Ok(Ports::new()),
+        subject: None,
+        join: None,
+        whole_list: true,
+        reads: &[],
+        standing: None,
+    }
+}
 
 /// The registry of the functions this crate ships.
 ///

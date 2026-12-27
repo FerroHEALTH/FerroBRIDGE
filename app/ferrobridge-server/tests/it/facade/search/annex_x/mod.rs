@@ -32,6 +32,7 @@ use super::super::Harness;
 use super::super::VERSION_ONE;
 use super::super::handle;
 use super::super::settings;
+use super::super::stub::mount_drafts;
 use super::super::stub::mount_read;
 use super::SUBJECT;
 use super::get;
@@ -69,6 +70,8 @@ async fn annex_x_over(
     consent: Option<AccessDefault>,
 ) -> Result<Harness, Box<dyn Error>> {
     let cdr = MockServer::start().await;
+    // No case holds a draft unless it says so, at a higher priority.
+    mount_drafts(&cdr, &[], 2).await;
     let consent = match consent {
         Some(default_access) => Some(ExchangeSettings {
             extensions_root: url::Url::parse(&format!("{}{EXTENSIONS}", cdr.uri()))?,
@@ -159,6 +162,7 @@ mod consent;
 mod devices;
 mod directive;
 mod dose;
+mod drafts;
 mod endpoint;
 mod filled;
 mod groups;
@@ -179,6 +183,7 @@ mod stay;
 mod structures;
 mod told;
 mod two_entries;
+mod unshown;
 mod versions;
 mod written;
 

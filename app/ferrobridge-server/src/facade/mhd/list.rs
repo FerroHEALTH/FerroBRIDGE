@@ -130,7 +130,7 @@ pub(super) async fn read(
     if uuid::Uuid::try_parse(id).is_err() {
         return Err(super::unknown(LIST, id));
     }
-    let listed = listing::listed(facade, client, listing::Scope::Contribution(id)).await?;
+    let listed = listing::of_contribution(facade, client, id).await?;
     let Some(first) = listed.first() else {
         return Err(super::unknown(LIST, id));
     };
@@ -162,8 +162,9 @@ pub(super) async fn search(
     let (request, ehrs) =
         super::scoped(facade, access, client, (LIST, DECLARED), (pairs, strict)).await?;
     let mut found = Vec::new();
+    let mut left_out = Vec::new();
     for ehr_id in &ehrs {
-        let listed = listing::listed(facade, client, listing::Scope::Ehr(ehr_id)).await?;
+        let listed = listing::in_ehr(facade, client, ehr_id, &mut left_out).await?;
         let mut contributions: Vec<&str> =
             listed.iter().map(|one| one.contribution.as_str()).collect();
         contributions.sort_unstable();
@@ -183,7 +184,7 @@ pub(super) async fn search(
             }
         }
     }
-    Ok(Found::paged(found, request))
+    Ok(Found::paged(found, request).with_warnings(left_out))
 }
 
 /// Returns the submission set of `held`, the documents one CONTRIBUTION

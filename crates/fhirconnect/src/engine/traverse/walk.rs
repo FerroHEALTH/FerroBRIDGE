@@ -109,7 +109,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
     ///
     /// Answers [`Ran::Gated`] when the unidirectional marker or the input
     /// side's condition kept the mapping from running.
-    fn mapping(&mut self, mapping: &Mapping, parent: &Binding) -> Result<Ran, EngineError> {
+    pub(super) fn mapping(
+        &mut self,
+        mapping: &Mapping,
+        parent: &Binding,
+    ) -> Result<Ran, EngineError> {
         if let Some(only) = mapping.direction()
             && only != self.direction
         {
@@ -836,7 +840,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
 
 /// Whether a mapping ran, or its input side kept it from running.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Ran {
+pub(super) enum Ran {
     /// The mapping ran over the occurrences its input admitted.
     Ran,
     /// The unidirectional marker or the input side's condition kept it from

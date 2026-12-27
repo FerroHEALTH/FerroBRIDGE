@@ -1,0 +1,341 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! One page of a search: the matches of each declaration in turn, then what
+//! stands below the drafts, with a lead of another lane before both.
+
+use std::collections::BTreeSet;
+
+use crate::cdr::CdrClient;
+use crate::facade::Facade;
+use crate::facade::handlers::search::Plan;
+use crate::facade::handlers::search::drafts;
+use crate::facade::handlers::search::drafts::Drafts;
+use crate::facade::handlers::search::drafts::Known;
+use crate::facade::handlers::search::drafts::Met;
+use crate::facade::handlers::search::entry::render_entry;
+use crate::facade::handlers::search::orders_of;
+use crate::facade::handlers::search::read_row;
+use crate::facade::handlers::search::rows::matched;
+use crate::facade::handlers::search::rows_of;
+use crate::facade::reply::Refusal;
+use crate::facade::search::aql;
+use crate::facade::search::bundle::Match;
+use crate::facade::search::cursor::Position;
+use crate::facade::status;
+
+/// One page of a search.
+#[derive(Debug, Default)]
+pub(super) struct Page {
+    /// The matches it answers.
+    pub(super) matches: Vec<Match>,
+    /// Where the next page starts, when there is one.
+    pub(super) next: Option<Position>,
+    /// How many entries its rows hold that match and are about somebody else
+    /// than the patient, so they are no resource of the patient.
+    pub(super) left_out: usize,
+    /// How many match and are no resource of the type, by the condition of
+    /// their context.
+    pub(super) not_admitted: usize,
+    /// The drafts of each plan the page read whole, from its first row to its
+    /// last.
+    seen: Known,
+}
+
+/// A page with what the search read to answer it.
+pub(super) struct Answered<'a> {
+    /// The page.
+    pub(super) page: Page,
+    /// Every plan of the search, those of the versions named below a draft
+    /// last.
+    pub(super) plans: Vec<Plan<'a>>,
+    /// The drafts the search met.
+    pub(super) met: Met,
+}
+
+/// Reads one page, starting at `start`, of at most `size` matches.
+///
+/// Each entry of the program's archetype is a resource of its own, and a row
+/// answers the entries [`matched`] finds in it, each with the resources of
+/// the searched type its mapping creates; `skip` and the room count every
+/// resource answered. A query that binds a node
+/// answers a row per matching node, so the rows of one composition sit
+/// together under the composition-level order, and an entry a row of the
+/// page already answered is passed over. Each query asks one row more than
+/// the page still has room for. A page with no room left ends at the first
+/// entry it cannot hold: the next page starts at the first row of that
+/// entry's composition and skips the entries of it this page answered, and a
+/// declaration that runs out hands over to the next one at its first row. An
+/// entry about somebody else than the patient, or one the condition of its
+/// context does not admit, takes no room and is counted.
+///
+/// A draft among the rows takes no room either and is kept apart, but it is a
+/// row, so an offset counts it.
+async fn page(
+    facade: &Facade,
+    client: &CdrClient,
+    plans: &[Plan<'_>],
+    start: Position,
+    size: u32,
+) -> Result<Page, Refusal> {
+    let mut tally = Tally {
+        matches: Vec::new(),
+        room: usize::try_from(size).unwrap_or(usize::MAX),
+        skip: start.skip,
+    };
+    let mut left_out: usize = 0;
+    let mut not_admitted: usize = 0;
+    let mut seen = Known::new();
+    let mut offset = start.offset;
+    for (index, plan) in plans.iter().enumerate().skip(start.declaration) {
+        let Some(conditions) = plan.conditions.as_ref() else {
+            offset = 0;
+            tally.skip = 0;
+            continue;
+        };
+        let mut held: BTreeSet<(String, usize)> = BTreeSet::new();
+        let mut current = Reading::default();
+        let latest = plan.taking_drafts_in();
+        let whole = offset == 0;
+        let mut drafts = Vec::new();
+        loop {
+            let mut fetch = i64::try_from(tally.room.saturating_add(1)).unwrap_or(i64::MAX);
+            if !drafts.is_empty() {
+                // A record with many drafts is read in the largest pages, not a few rows at a time.
+                fetch = fetch.max(i64::from(facade.search_limits().max_count));
+            }
+            let request = match latest {
+                Some(latest) => aql::drafts::latest_request(
+                    &latest.scope,
+                    &latest.every,
+                    &plan.order,
+                    offset,
+                    fetch,
+                ),
+                None => aql::rows_request(conditions, &plan.order, offset, fetch),
+            };
+            let rows = rows_of(client, &request, status::of_query_refusal).await?;
+            let fetched = i64::try_from(rows.len()).unwrap_or(i64::MAX);
+            let rows: Vec<_> = if latest.is_some() {
+                drafts::apart(rows, &mut drafts)?
+            } else {
+                rows.into_iter().enumerate().collect()
+            };
+            if latest.is_some() && whole && fetched < fetch {
+                seen.insert(index, Drafts::of(std::mem::take(&mut drafts)));
+            }
+            let orders = orders_of(facade, client, plan, &rows).await;
+            for (position, row) in &rows {
+                let position = *position;
+                let at = offset.saturating_add(i64::try_from(position).unwrap_or(i64::MAX));
+                let read = read_row(facade, plan, row, position)?;
+                current.follow(read.version.value(), at);
+                for entry in matched(plan, &read, row, position)? {
+                    if !held.insert((current.version.clone(), entry.ordinal())) {
+                        continue;
+                    }
+                    if !entry.is_about_patient() {
+                        left_out = left_out.saturating_add(1);
+                        continue;
+                    }
+                    if !entry.is_admitted() {
+                        not_admitted = not_admitted.saturating_add(1);
+                        continue;
+                    }
+                    for unit in render_entry(facade, client, plan, &read, &entry, &orders).await? {
+                        if !tally.take(unit, &mut current) {
+                            return Ok(Page {
+                                matches: tally.matches,
+                                next: Some(Position {
+                                    declaration: index,
+                                    offset: current.first_row,
+                                    skip: current.answered,
+                                }),
+                                left_out,
+                                not_admitted,
+                                seen,
+                            });
+                        }
+                    }
+                }
+            }
+            if fetched < fetch {
+                break;
+            }
+            offset = offset.saturating_add(fetched);
+        }
+        offset = 0;
+        tally.skip = 0;
+    }
+    Ok(Page {
+        matches: tally.matches,
+        next: None,
+        left_out,
+        not_admitted,
+        seen,
+    })
+}
+
+/// Reads one page over `plans`, one for each declaration, and over what
+/// stands below the drafts they meet: the finished versions and the drafts
+/// that go out as such, read by name after every other match.
+///
+/// A plan whose rows say which are drafts, read whole, has named them all
+/// itself. The CDR is asked for the drafts of any other: beside the page where
+/// that is known before it is read, and after it where the page ended first,
+/// so a page that ends early still tells of every draft.
+pub(super) async fn page_below_drafts<'a>(
+    facade: &Facade,
+    client: &CdrClient,
+    plans: Vec<Plan<'a>>,
+    start: Position,
+    size: u32,
+) -> Result<Answered<'a>, Refusal> {
+    let own = plans.len();
+    let (mut answered, known, from) = if start.declaration < own {
+        let (mut answered, mut known) = tokio::try_join!(
+            page(facade, client, &plans, start, size),
+            drafts::ahead(client, &plans, start),
+        )?;
+        known.append(&mut answered.seen);
+        (answered, known, Position::START)
+    } else {
+        let from = Position {
+            declaration: start.declaration.saturating_sub(own),
+            ..start
+        };
+        (Page::default(), Known::new(), from)
+    };
+    let (named, met) = drafts::below(client, &plans, known).await?;
+    if answered.next.is_none() {
+        let taken = u32::try_from(answered.matches.len()).unwrap_or(u32::MAX);
+        let last = page(facade, client, &named, from, size.saturating_sub(taken)).await?;
+        answered.matches.extend(last.matches);
+        answered.next = last.next.map(|position| Position {
+            declaration: position.declaration.saturating_add(own),
+            ..position
+        });
+        answered.left_out = answered.left_out.saturating_add(last.left_out);
+        answered.not_admitted = answered.not_admitted.saturating_add(last.not_admitted);
+    }
+    Ok(Answered {
+        page: answered,
+        plans: plans.into_iter().chain(named).collect(),
+        met,
+    })
+}
+
+/// Reads one page of a search opened with `lead`, starting at `start`, of
+/// at most `size` matches: the lead from the index a cursor's declaration
+/// `0` names, then the declarations' matches.
+pub(super) async fn page_led<'a>(
+    facade: &Facade,
+    client: &CdrClient,
+    plans: Vec<Plan<'a>>,
+    lead: &[Match],
+    start: Position,
+    size: u32,
+) -> Result<Answered<'a>, Refusal> {
+    let (mut matches, room, from) = if start.declaration == 0 {
+        let first = usize::try_from(start.offset).unwrap_or(usize::MAX);
+        let room = usize::try_from(size).unwrap_or(usize::MAX);
+        let taken: Vec<Match> = lead.iter().skip(first).take(room).cloned().collect();
+        let next = first.saturating_add(taken.len());
+        if next < lead.len() {
+            let (named, met) = drafts::below(client, &plans, Known::new()).await?;
+            let page = Page {
+                matches: taken,
+                next: Some(Position {
+                    declaration: 0,
+                    offset: i64::try_from(next).unwrap_or(i64::MAX),
+                    skip: 0,
+                }),
+                ..Page::default()
+            };
+            return Ok(Answered {
+                page,
+                plans: plans.into_iter().chain(named).collect(),
+                met,
+            });
+        }
+        let left = room.saturating_sub(taken.len());
+        (
+            taken,
+            u32::try_from(left).unwrap_or(u32::MAX),
+            Position::START,
+        )
+    } else {
+        (
+            Vec::new(),
+            size,
+            Position {
+                declaration: start.declaration.saturating_sub(1),
+                ..start
+            },
+        )
+    };
+    let mut answered = page_below_drafts(facade, client, plans, from, room).await?;
+    matches.append(&mut answered.page.matches);
+    answered.page.matches = matches;
+    answered.page.next = answered.page.next.map(|position| Position {
+        declaration: position.declaration.saturating_add(1),
+        ..position
+    });
+    Ok(answered)
+}
+
+/// What a page holds and has still to pass over.
+#[derive(Debug)]
+struct Tally {
+    /// The resources the page answers.
+    matches: Vec<Match>,
+    /// How many more the page holds.
+    room: usize,
+    /// How many resources still to pass over, already answered by an
+    /// earlier page.
+    skip: usize,
+}
+
+impl Tally {
+    /// Counts one resource of the composition `current` reads: passes over
+    /// it, or answers it, or returns `false` when the page has no room left.
+    fn take(&mut self, unit: Match, current: &mut Reading) -> bool {
+        if self.skip > 0 {
+            self.skip = self.skip.saturating_sub(1);
+            current.answered = current.answered.saturating_add(1);
+            return true;
+        }
+        if self.room == 0 {
+            return false;
+        }
+        self.matches.push(unit);
+        current.answered = current.answered.saturating_add(1);
+        self.room = self.room.saturating_sub(1);
+        true
+    }
+}
+
+/// The composition a page is reading the rows of.
+#[derive(Debug, Default)]
+struct Reading {
+    /// Its version uid.
+    version: String,
+    /// The offset of its first row.
+    first_row: i64,
+    /// How many of its entries this page answered or skipped.
+    answered: usize,
+}
+
+impl Reading {
+    /// Starts on the composition of `version` at the row `at`, unless it is
+    /// the one being read.
+    fn follow(&mut self, version: &str, at: i64) {
+        if self.version != version {
+            *self = Self {
+                version: version.to_owned(),
+                first_row: at,
+                answered: 0,
+            };
+        }
+    }
+}

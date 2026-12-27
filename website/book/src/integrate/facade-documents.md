@@ -71,7 +71,8 @@ sequenceDiagram
 ```
 
 - **The documents** are the compositions of every template a Composition
-  context maps, at their latest version. A `DocumentReference` describes one
+  context maps, at their latest version, or at the finished version below a
+  [draft](fhir-facade.md#drafts). A `DocumentReference` describes one
   of them: its `id` is the Composition's, its content the draft EEHRxF Annex
   III Table 1 description `eehrxf` writes of the document `$document`
   assembles, its document category the Composition's first `category`, and
@@ -87,7 +88,7 @@ sequenceDiagram
   `context.facilityType`, matches no value. `author.given` and
   `author.family` read the name of each author the document holds.
 - **Find Document Lists [ITI-66]** answers one SubmissionSet per CONTRIBUTION
-  that committed the latest version of a document composition: its `id` the
+  that committed the version given of a document composition: its `id` the
   CONTRIBUTION's uid, its `date` the commit time, its `ihe-sourceId` the
   committing system, and an entry per document. No Folder is kept, so
   `code=folder` finds none. Mapping a CONTRIBUTION to a SubmissionSet is
@@ -185,6 +186,15 @@ from the latest information the CDR holds. Name the patient in one of two ways:
   quotes it with its document and date. The European forms give `as-text`,
   the code draft EEHRxF Annex IV asks where only text holds the information.
   "No known allergy" recorded as a coded entry is carried as that entry.
+- A status in words never keeps the summary from its reader. An allergy or a
+  problem whose certainty is in words is listed, with the words in its `note`. An
+  allergy whose clinical status is in words, or that has none, cannot be an entry:
+  FHIR R4 asks for a coded one (`ait-1`). The narrative of the section quotes it,
+  with its clinical status, its certainty and its criticality.
+- A document with a newer version that is not finished is given as it was last
+  finished, and each section one of the two holds an entry of says how many there
+  are. `Composition/{id}/$document` has the mark `later-draft` in the
+  `meta.tag` of its `Composition`.
 - A required section no openEHR content feeds would carry `unavailable` in the
   IPS form and `unsupported` in the European forms, with a narrative saying
   this server does not supply it.
@@ -253,6 +263,8 @@ summary and the hospital discharge report.
 - **How certain:** the least certain statement counts. Preliminary is
   `unconfirmed`; Working, Suspected and Probable are `provisional`; Established
   and Confirmed are `confirmed`.
+  A part in words, or in a code of another terminology, may say "refuted", so
+  beside one nothing is `confirmed`, and a `note` quotes both parts.
 - **How it stands:** the first of these rows that holds.
 
 | In the record | `clinicalStatus` | List of the summary |

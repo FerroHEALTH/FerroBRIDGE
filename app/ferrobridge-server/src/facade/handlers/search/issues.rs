@@ -47,3 +47,25 @@ pub(super) fn left_out_issue(resource_type: &str, left_out: usize) -> Option<Iss
         ))
     })
 }
+
+/// Returns the issue that `count` resources of the page do not carry all the
+/// record holds of them, each with the tag of
+/// [`subset`](crate::facade::handlers::subset); nothing for none.
+pub(super) fn subsetted_issue(count: usize) -> Option<Issue> {
+    (count > 0).then(|| {
+        Issue::information(IssueType::Incomplete).diagnosing(format!(
+            "the record holds more than {count} of the resources of this page carry: the tag SUBSETTED of each names what, by its openEHR path"
+        ))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::subsetted_issue;
+
+    #[test]
+    fn a_page_of_whole_resources_says_nothing_of_them() {
+        assert!(subsetted_issue(0).is_none());
+        assert!(subsetted_issue(2).is_some());
+    }
+}

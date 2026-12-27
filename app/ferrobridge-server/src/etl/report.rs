@@ -187,6 +187,7 @@ pub struct RunReport {
     pub reading: Option<String>,
     /// The records left out by reason, since what they say did not happen to the
     /// person: an entry about someone else, a summary, an action not performed.
+    /// A draft with no finished version is counted here once, as a whole.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub left_out: BTreeMap<String, u64>,
     /// Every source field no mapping wrote.
@@ -282,6 +283,11 @@ impl RunReport {
         for ((_mapping, reason), count) in report.left_out() {
             add(self.left_out.entry(reason.clone()).or_default(), *count);
         }
+    }
+
+    /// Counts one more thing left out for `reason`.
+    pub fn leave_out(&mut self, reason: &str) {
+        add(self.left_out.entry(reason.to_owned()).or_default(), 1);
     }
 
     /// Adds one refused record, or one refused composition when the refusal

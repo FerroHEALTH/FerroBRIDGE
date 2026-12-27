@@ -31,6 +31,12 @@ write a record or query every record.
 
 - **Patients.** In SMART on openEHR an EHR has no scope of its own. FerroEHR
   counts it under `composition-*`, and opening one is a write.
+- **Every read of a composition** asks
+  `GET /ehr/{ehr_id}/versioned_composition/{versioned_object_uid}/version` of
+  ITS-REST 1.1.0, which says whether the version is finished. It falls under the `r`
+  of `composition-*`. A CDR or a gateway that grants its routes one by one has to
+  grant this one too, for every lane that reads: without it a read, the patient
+  summary, the OMOP load and an outgoing event all fail.
 - **Templates.** The bridge asks the CDR for its list of templates to tell
   whether it is ready, and reads the ones its mappings name when it starts. It
   writes the ones of its shipped sets only with `[mappings] store_templates`

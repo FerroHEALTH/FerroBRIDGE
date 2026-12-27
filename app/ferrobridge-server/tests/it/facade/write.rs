@@ -224,10 +224,13 @@ async fn an_update_without_if_match_checks_the_current_etag() -> Result<(), Box<
     assert_eq!(StatusCode::OK, status, "{body}");
     assert!(
         harness
-            .received("GET", &format!("/ehr/{EHR_ID}/composition/{CONTAINER}"))
+            .received(
+                "GET",
+                &format!("/ehr/{EHR_ID}/versioned_composition/{CONTAINER}/version")
+            )
             .await
             >= 1,
-        "a PUT without If-Match reads the CDR's current ETag first"
+        "a PUT without If-Match reads the CDR's latest version first"
     );
     Ok(())
 }
@@ -388,10 +391,12 @@ async fn an_update_carrying_the_cdr_version_id_passes_it_through() -> Result<(),
         .iter()
         .filter(|request| request.method.as_str() == "GET")
         .map(|request| request.url.path().to_owned())
-        .filter(|path| path.starts_with(&format!("/ehr/{EHR_ID}/composition/")))
+        .filter(|path| path.starts_with(&format!("/ehr/{EHR_ID}/versioned_composition/")))
         .collect();
     assert_eq!(
-        vec![format!("/ehr/{EHR_ID}/composition/{VERSION_ONE}")],
+        vec![format!(
+            "/ehr/{EHR_ID}/versioned_composition/{CONTAINER}/version/{VERSION_ONE}"
+        )],
         reads,
         "the CDR checks its own version id, so the facade reads no latest version first, only \
          the version it follows, whose entries the update keeps"
@@ -408,7 +413,7 @@ async fn an_update_carrying_a_cdr_version_id_the_cdr_does_not_hold_is_four_hundr
     let id = create_one(&harness).await?;
     Mock::given(matchers::method("GET"))
         .and(matchers::path(format!(
-            "/ehr/{EHR_ID}/composition/{VERSION_TWO}"
+            "/ehr/{EHR_ID}/versioned_composition/{CONTAINER}/version/{VERSION_TWO}"
         )))
         .respond_with(ferrobridge_testkit::stubs::its_rest::not_found(
             "no such version",

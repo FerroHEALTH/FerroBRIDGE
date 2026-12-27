@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! What an entry states that keeps it off a list of what happened to the
-//! patient: a procedure only planned, and a device type never had.
+//! patient, a procedure only planned and a device type never had, and an allergy
+//! whose status no document can hold.
 
 #![expect(
     clippy::disallowed_types,
@@ -18,6 +19,9 @@ const PROCEDURE: &str = "openEHR-EHR-ACTION.procedure.v1";
 
 /// The archetype of the devices of one type.
 const DEVICE: &str = "openEHR-EHR-EVALUATION.device_summary.v0";
+
+/// The archetype of a risk of an adverse reaction.
+pub(super) const ALLERGY: &str = "openEHR-EHR-EVALUATION.adverse_reaction_risk.v2";
 
 /// Whether the procedure `entry` stands at a careflow step before it began:
 /// planned, requested, scheduled or postponed (`procedure.v1` `at0004`,
@@ -37,14 +41,7 @@ pub(super) fn is_planned(entry: &Value) -> bool {
 /// words of the record; `None` for any other entry.
 pub(super) fn never_had(entry: &Value) -> Option<String> {
     let id = archetype_of(entry).filter(|id| exact(DEVICE, id))?;
-    let element = |node: &str| {
-        entry
-            .get("data")
-            .into_iter()
-            .flat_map(|data| items(data, "items"))
-            .find(|item| item.get("archetype_node_id").and_then(Value::as_str) == Some(node))
-    };
-    let status = element("at0002")?;
+    let status = element(entry, "at0002")?;
     let read = |item: &Value, pointer: &str| {
         item.pointer(pointer)
             .and_then(Value::as_str)
@@ -54,8 +51,57 @@ pub(super) fn never_had(entry: &Value) -> Option<String> {
         return None;
     }
     let status = read(status, "/value/value").unwrap_or_else(|| String::from("Never"));
-    let kind = element("at0020")
+    let kind = element(entry, "at0020")
         .and_then(|kind| read(kind, "/value/value"))
         .unwrap_or_else(|| id.to_owned());
     Some(format!("{kind}: {status}"))
+}
+
+/// What the record says of the allergy `entry` when its clinical status has no
+/// code of FHIR R4, in the words of the record; `None` for any other entry.
+///
+/// R4 asks for a `clinicalStatus` of every allergy that is not entered in error
+/// (invariant `ait-1`) and binds it as required, so such an allergy is no entry
+/// of a document. A clinical status in words, or none, says nothing a code
+/// could be chosen by.
+pub(super) fn without_clinical_status(entry: &Value) -> Option<String> {
+    /// Active, Inactive, and the code of FHIR for a resolved one.
+    const CODED: [&str; 3] = ["at0131", "at0132", "resolved"];
+    /// The elements the line quotes beside the substance.
+    const QUOTED: [(&str, &str); 3] = [
+        ("at0130", "clinical status"),
+        ("at0063", "verification status"),
+        ("at0101", "criticality"),
+    ];
+    archetype_of(entry).filter(|id| exact(ALLERGY, id))?;
+    let read = |node: &str, pointer: &str| {
+        element(entry, node)?
+            .pointer(pointer)
+            .and_then(Value::as_str)
+    };
+    if read("at0130", "/value/defining_code/code_string").is_some_and(|code| CODED.contains(&code))
+    {
+        return None;
+    }
+    let mut parts = vec![format!(
+        "\u{201c}{}\u{201d}",
+        read("at0002", "/value/value").unwrap_or("no substance")
+    )];
+    for (node, about) in QUOTED {
+        match read(node, "/value/value") {
+            Some(words) => parts.push(format!("{about} \u{201c}{words}\u{201d}")),
+            None if node == "at0130" => parts.push(String::from("no clinical status")),
+            None => {}
+        }
+    }
+    Some(parts.join(", "))
+}
+
+/// The element of the data of `entry` at `node`.
+fn element<'a>(entry: &'a Value, node: &str) -> Option<&'a Value> {
+    entry
+        .get("data")
+        .into_iter()
+        .flat_map(|data| items(data, "items"))
+        .find(|item| item.get("archetype_node_id").and_then(Value::as_str) == Some(node))
 }

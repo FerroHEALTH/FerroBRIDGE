@@ -465,7 +465,7 @@ impl Ingest<'_> {
     }
 
     /// Returns the composition a consumed source produced, at the version it
-    /// stands at now.
+    /// stands at now, the finished one below a draft.
     pub(super) async fn standing(&self, known: &ConsumedSource) -> Result<Standing, Refused> {
         let ehr_id = known.ehr().map_err(|error| stored_identifier(&error))?;
         let container = known
@@ -479,12 +479,12 @@ impl Ingest<'_> {
                 )),
             )
         })?;
-        let (version, composition) = self.latest(&ehr_id, &container).await?;
+        let stored = self.given(&ehr_id, &container).await?;
         Ok(Standing {
             ehr_id,
             id,
-            version,
-            composition,
+            version: stored.uid,
+            composition: stored.composition,
         })
     }
 
@@ -494,36 +494,14 @@ impl Ingest<'_> {
         ehr_id: &EhrId,
         version: &ObjectVersionId,
     ) -> Result<Composition, Refused> {
-        self.read(ehr_id, &UidBasedId::ObjectVersionId(version.clone()))
-            .await
-            .map(|(_version, composition)| composition)
-    }
-
-    /// Reads one composition, and returns it with the version its `ETag`
-    /// names.
-    pub(super) async fn read(
-        &self,
-        ehr_id: &EhrId,
-        uid: &UidBasedId,
-    ) -> Result<(Option<ObjectVersionId>, Composition), Refused> {
         let answered = self
             .client
-            .composition(ehr_id, uid, None)
+            .composition(ehr_id, &UidBasedId::ObjectVersionId(version.clone()), None)
             .await
             .map_err(|error| cdr_refusal(&error))?;
         match answered.outcome {
-            CompositionGetOutcome::Ok { body, headers } => {
-                let version = crate::cdr::optional_version_from_etag(
-                    "composition_get",
-                    headers.etag.as_deref(),
-                )
-                .map_err(|error| cdr_refusal(&error))?;
-                Ok((version, body))
-            }
-            CompositionGetOutcome::NoContent => Err(Refused::of_answer(&status::Answer::new(
-                status::GONE,
-                String::from("the CDR reports this composition deleted"),
-            ))),
+            CompositionGetOutcome::Ok { body, .. } => Ok(body),
+            CompositionGetOutcome::NoContent => Err(super::held::deleted()),
             CompositionGetOutcome::NotFound { body } => Err(upstream_refusal(
                 status::NOT_FOUND,
                 StatusCode::NOT_FOUND,

@@ -10,9 +10,6 @@ use http::Request;
 use http::StatusCode;
 use std::error::Error;
 use std::sync::Arc;
-use wiremock::Mock;
-use wiremock::ResponseTemplate;
-use wiremock::matchers;
 
 use super::CONTAINER;
 use super::EHR_ID;
@@ -26,6 +23,7 @@ use super::facade_over;
 use super::first_issue;
 use super::harness;
 use super::settings;
+use super::stub::mount_deleted;
 use super::stub::mount_read;
 use super::stub::mount_version_read;
 
@@ -167,13 +165,7 @@ async fn a_composition_the_cdr_reports_deleted_is_four_hundred_and_ten()
 -> Result<(), Box<dyn Error>> {
     let harness = harness().await;
     let id = create_one(&harness).await?;
-    Mock::given(matchers::method("GET"))
-        .and(matchers::path(format!(
-            "/ehr/{EHR_ID}/composition/{CONTAINER}"
-        )))
-        .respond_with(ResponseTemplate::new(204))
-        .mount(&harness.cdr)
-        .await;
+    mount_deleted(&harness.cdr, VERSION_TWO).await;
     let (status, body) = call(
         harness.app(),
         Request::get(format!("/fhir/Condition/{id}")).body(Body::empty())?,

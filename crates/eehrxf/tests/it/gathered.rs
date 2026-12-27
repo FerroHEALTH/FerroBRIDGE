@@ -324,6 +324,28 @@ fn an_entry_about_another_person_is_named_and_not_listed() -> Result<(), Box<dyn
     Ok(())
 }
 
+// NOTE: RM Release-1.1.0 Common, §Version Lifecycle: an `incomplete` version is "either partial
+// and/or unreviewed".
+#[test]
+fn an_entry_only_a_draft_holds_is_named_and_not_listed() -> Result<(), Box<dyn Error>> {
+    let entry = parsed(&problem(HYPERTENSION))?;
+    let mut gathered = gather(&[]);
+    gathered.leave_out(&[consultation(std::slice::from_ref(&entry))?, own(&entry)?]);
+    assert!(gathered.runs.is_empty(), "no draft is mapped");
+    assert_eq!(
+        vec![
+            ("sectionProblems", Why::Draft),
+            ("sectionProblems", Why::Draft)
+        ],
+        named(&gathered)
+    );
+    assert_eq!(
+        vec!["2 entries are in a draft its author has not finished, and not in this summary."],
+        lines(&gathered.unplaced)
+    );
+    Ok(())
+}
+
 #[test]
 fn an_entry_with_one_uid_in_a_summary_and_its_source_is_listed_once() -> Result<(), Box<dyn Error>>
 {
@@ -431,6 +453,7 @@ fn a_global_exclusion_is_read_for_its_own_section() -> Result<(), Box<dyn Error>
     Ok(())
 }
 
+// An allergy has no coded clinical status here, so the summary quotes it (R4 `ait-1`).
 #[test]
 fn every_source_archetype_is_gathered() -> Result<(), Box<dyn Error>> {
     for source in SOURCES {
@@ -438,8 +461,10 @@ fn every_source_archetype_is_gathered() -> Result<(), Box<dyn Error>> {
         entry["archetype_node_id"] = json!(source.archetype);
         let gathered = gather(&[consultation(&[entry])?]);
         assert!(
-            !gathered.runs.is_empty() || !gathered.unplaced.is_empty(),
-            "{} is listed or named",
+            !gathered.runs.is_empty()
+                || !gathered.quoted.is_empty()
+                || !gathered.unplaced.is_empty(),
+            "{} is listed, quoted or named",
             source.archetype
         );
     }
@@ -620,5 +645,157 @@ fn a_problem_of_the_summary_without_a_name_tells_its_status_alike() -> Result<()
             _ => return Err(format!("{} conditions: {case:?}", found.len()).into()),
         }
     }
+    Ok(())
+}
+
+/// `entry` with the element `node` holding `value` in place of what it held.
+fn holding(mut entry: Value, node: &str, value: &Value) -> Result<Value, Box<dyn Error>> {
+    let items = entry["data"]["items"].as_array_mut().ok_or("the items")?;
+    items.retain(|item| item["archetype_node_id"] != node);
+    items.push(json!({
+        "_type": "ELEMENT",
+        "name": { "_type": "DV_TEXT", "value": "Element" },
+        "archetype_node_id": node,
+        "value": value
+    }));
+    Ok(entry)
+}
+
+/// A text of the record.
+fn words(text: &str) -> Value {
+    json!({ "_type": "DV_TEXT", "value": text })
+}
+
+// NOTE: FHIR R4 invariant `ait-1` asks for a clinicalStatus and binds it as required.
+#[test]
+fn an_allergy_with_no_coded_clinical_status_is_quoted_and_the_others_are_listed()
+-> Result<(), Box<dyn Error>> {
+    let plain = parsed(&allergy(PENICILLIN))?;
+    let worded = holding(plain.clone(), "at0130", &words("Resolved"))?;
+    let worded = holding(worded, "at0063", &words("Refuted"))?;
+    let gathered = gather(&[consultation(&[worded, plain])?]);
+    assert_eq!(1, listed(&gathered, ALLERGIES_CODE)?.len());
+    assert!(gathered.unplaced.is_empty(), "{gathered:?}");
+    let [quoted] = gathered.quoted.as_slice() else {
+        return Err(format!("{} quoted", gathered.quoted.len()).into());
+    };
+    assert_eq!("sectionAllergies", quoted.slice);
+    let line = quoted.line();
+    for said in ["Penicillin", "Resolved", "Refuted", "Consultation"] {
+        assert!(line.contains(said), "{said}: {line}");
+    }
+    assert!(!format!("{quoted:?}").contains("Penicillin"));
+    Ok(())
+}
+
+// NOTE: CKM problem_diagnosis.v1 at0073 and problem_qualifier.v2 at0004 each take a text beside
+// their codes, and each may say "refuted".
+#[test]
+fn no_diagnosis_is_confirmed_beside_a_part_that_no_code_says() -> Result<(), Box<dyn Error>> {
+    let mapping = summary()?;
+    let coded = |code: &str, text: &str| {
+        json!({
+            "_type": "DV_CODED_TEXT", "value": text,
+            "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "local" },
+                "code_string": code
+            }
+        })
+    };
+    let certainty = "diagnostic certainty in the record: ";
+    let status = "diagnostic status in the record: ";
+    for (sure, stage, code, quoted) in [
+        (
+            Some(coded("at0076", "Confirmed")),
+            Some(words("Refuted")),
+            None,
+            vec![format!("{certainty}Confirmed"), format!("{status}Refuted")],
+        ),
+        (
+            Some(words("Refuted")),
+            Some(coded("at0018", "Established")),
+            None,
+            vec![
+                format!("{certainty}Refuted"),
+                format!("{status}Established"),
+            ],
+        ),
+        (
+            Some(words("Refuted")),
+            None,
+            None,
+            vec![format!("{certainty}Refuted")],
+        ),
+        (
+            None,
+            Some(words("Refuted")),
+            None,
+            vec![format!("{status}Refuted")],
+        ),
+        (
+            Some(coded("at0076", "Confirmed")),
+            Some(coded("at0018", "Established")),
+            Some("confirmed"),
+            vec![],
+        ),
+    ] {
+        let mut entry = parsed(&problem(HYPERTENSION))?;
+        if let Some(sure) = &sure {
+            entry = holding(entry, "at0073", sure)?;
+        }
+        if let Some(stage) = &stage {
+            let qualifier = "openEHR-EHR-CLUSTER.problem_qualifier.v2";
+            entry["data"]["items"]
+                .as_array_mut()
+                .ok_or("the items")?
+                .push(json!({
+                    "_type": "CLUSTER", "name": words("Status"),
+                    "archetype_node_id": qualifier,
+                    "archetype_details": {
+                        "_type": "ARCHETYPED",
+                        "archetype_id": { "_type": "ARCHETYPE_ID", "value": qualifier },
+                        "rm_version": "1.1.0"
+                    },
+                    "items": [{
+                        "_type": "ELEMENT", "name": words("Diagnostic status"),
+                        "archetype_node_id": "at0004", "value": stage
+                    }]
+                }));
+        }
+        let entries = listed_by(&mapping, &gather(&[consultation(&[entry])?]), PROBLEMS_CODE)?;
+        let [condition] = entries.as_slice() else {
+            return Err(format!("{} conditions", entries.len()).into());
+        };
+        let told = &condition["verificationStatus"];
+        assert_eq!(
+            code,
+            told["coding"][0]["code"].as_str(),
+            "{sure:?} {stage:?}: {condition}"
+        );
+        assert!(told["text"].is_null(), "{condition}");
+        let notes: Vec<&str> = condition["note"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|note| note["text"].as_str())
+            .collect();
+        assert_eq!(quoted, notes, "{condition}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_document_with_a_newer_draft_is_counted_where_either_holds_an_entry()
+-> Result<(), Box<dyn Error>> {
+    let finished = consultation(&[parsed(&problem(HYPERTENSION))?])?;
+    let draft = consultation(&[parsed(&allergy(PENICILLIN))?])?;
+    let mut gathered = gather(std::slice::from_ref(&finished));
+    gathered.being_rewritten(&[vec![finished, draft]]);
+    for slice in ["sectionProblems", "sectionAllergies"] {
+        let line = gathered.rewritten_line(slice).ok_or(slice)?;
+        assert!(line.starts_with("1 document of the record has"), "{line}");
+    }
+    assert_eq!(None, gathered.rewritten_line("sectionMedications"));
     Ok(())
 }

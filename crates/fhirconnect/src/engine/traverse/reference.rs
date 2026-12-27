@@ -31,6 +31,7 @@ use crate::engine::traverse::Binding;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::empty_resource;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::walk::Ran;
 
 /// What one literal reference points at, for the mapping that follows it.
 enum Target {
@@ -192,10 +193,34 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let level = self.enter_frame(fetched, binding);
         self.references.push(literal);
         let inner = binding.entering(Occurrence::default(), Vec::new(), level);
-        let ran = self.mappings(mappings, &inner);
+        let ran = self.takes_place(mappings, &inner);
         self.references.pop();
         self.leave_frame();
-        ran
+        if !ran? {
+            let location = self.locate(mapping, input);
+            self.warnings.push(Warning::new(
+                Loss::Skipped {
+                    mapping: String::from(mapping.name()),
+                    reason: SkipReason::NoPlace,
+                },
+                location,
+            ));
+        }
+        Ok(())
+    }
+
+    /// Runs `mappings` over the resource a reference points at, and says whether
+    /// the record has a place for it: it has none when the `fhirCondition` of the
+    /// mapping that enters its archetype refused it, and no other one ran.
+    fn takes_place(&mut self, mappings: &[Mapping], inner: &Binding) -> Result<bool, EngineError> {
+        let mut ran = false;
+        for mapping in mappings {
+            ran |= self.mapping(mapping, inner)? == Ran::Ran;
+        }
+        let refusable = mappings.iter().any(|inner| {
+            matches!(*inner.method(), Method::Slot { .. }) && inner.fhir_condition().is_some()
+        });
+        Ok(ran || !refusable)
     }
 
     /// Returns what a literal reference points at, held to the type the

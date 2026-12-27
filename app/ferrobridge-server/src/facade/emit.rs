@@ -143,7 +143,8 @@ pub(crate) async fn resources_of(
                 loaded.index(),
                 &entry.view(&canonical),
                 render::Origin::new(facade, &id, version, &source, subject.as_ref())
-                    .ordered(&order),
+                    .ordered(&order)
+                    .unmarked(),
                 &session,
             )
             .await?;

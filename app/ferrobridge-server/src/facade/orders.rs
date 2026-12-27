@@ -37,6 +37,7 @@ use openehr_term::codes::VersionLifecycleState;
 use serde_json::Value;
 
 use crate::cdr::CdrClient;
+use crate::cdr::drafts::is_draft;
 use crate::cdr::error::CdrError;
 use crate::cdr::ids::EhrId;
 use crate::cdr::query::QueryPageError;
@@ -279,16 +280,6 @@ fn read(rows: &[ResultSetRow]) -> Result<Acts, Unreadable> {
     } else {
         Acts::All(acts)
     })
-}
-
-/// Whether a version in `state` is a draft: an `incomplete` one, or one that
-/// was `abandoned`, which only an incomplete one can be (RM Common 1.1.0,
-/// §Version Lifecycle).
-fn is_draft(state: VersionLifecycleState) -> bool {
-    matches!(
-        state,
-        VersionLifecycleState::Incomplete | VersionLifecycleState::Abandoned
-    )
 }
 
 /// Returns the versioned object the version `uid` is of.

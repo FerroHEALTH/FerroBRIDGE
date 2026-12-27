@@ -57,6 +57,7 @@ use super::diagnostics_of;
 use super::handle;
 use super::server_settings;
 use super::stub::COMMITTED;
+use super::stub::COMPLETE;
 use super::stub::mount_ehr;
 use super::stub::mount_history;
 
@@ -307,10 +308,19 @@ impl wiremock::Respond for Serve {
             return ResponseTemplate::new(500);
         };
         match kept.as_ref() {
-            Some(body) => ResponseTemplate::new(200)
-                .insert_header("ETag", format!("W/\"{VERSION_ONE}\""))
-                .insert_header("Content-Type", "application/json")
-                .set_body_string(body.clone()),
+            Some(body) => {
+                let Ok(composition) = serde_json::from_str(body) else {
+                    return ResponseTemplate::new(500);
+                };
+                ferrobridge_testkit::stubs::its_rest::retrieved(
+                    &ferrobridge_testkit::stubs::its_rest::version_body(
+                        VERSION_ONE,
+                        COMPLETE,
+                        COMMITTED,
+                        Some(&composition),
+                    ),
+                )
+            }
             None => ResponseTemplate::new(404),
         }
     }
@@ -391,7 +401,7 @@ async fn trip(
         .await;
     Mock::given(matchers::method("GET"))
         .and(matchers::path_regex(format!(
-            "^/ehr/{EHR_ID}/composition/.+$"
+            "^/ehr/{EHR_ID}/versioned_composition/[^/]+/version(/.+)?$"
         )))
         .respond_with(Serve { kept })
         .mount(&cdr)
