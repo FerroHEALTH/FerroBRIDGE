@@ -236,7 +236,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// participant by an `identifier` or a `display` alone (R4 references.html
     /// §2.3.0.3) has nothing to resolve, so the performer takes the two as
     /// the party table writes them, and so it does for a resource that travels
-    /// with the request ([`Run::named_party`]).
+    /// with the request (`Run::named_party`).
     pub(super) fn participation(
         &mut self,
         mapping: &Mapping,

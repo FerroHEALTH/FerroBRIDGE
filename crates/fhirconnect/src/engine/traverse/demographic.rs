@@ -220,7 +220,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// Returns `value` with the identity of the reference `view` carries, when
     /// `value` is a party and `view` carries one, in the `shape` the route
     /// writes. A reference to a resource of the request gives what that
-    /// resource says of the party instead ([`Run::named_party`]).
+    /// resource says of the party instead (`Run::named_party`).
     pub(super) fn identified(
         &self,
         mapping: &Mapping,
