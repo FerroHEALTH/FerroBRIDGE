@@ -12,6 +12,7 @@
 use fhir_types::r4::attachment::Attachment;
 use openehr_mapping_core::index::ordinals::OrdinalOption;
 use openehr_rm::v1_2::data_types::encapsulated::dv_multimedia::DvMultimedia;
+use openehr_rm::v1_2::data_types::quantity::dv_count::DvCount;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use openehr_rm::v1_2::data_types::text::dv_text::DvTextData;
 use openehr_rm::v1_2::typing::base_name;
@@ -157,21 +158,8 @@ pub fn get(
         (RmValue::Quantity(quantity), FhirKind::Integer) => {
             QuantityLens.get(quantity.as_ref()).map(FhirValue::Integer)
         }
-        (RmValue::Count(count), FhirKind::Integer) => {
-            CountLens.get(count.as_ref()).map(FhirValue::Integer)
-        }
-        (RmValue::Count(count), FhirKind::UnsignedInt) => {
-            CountLens.get(count.as_ref()).map(FhirValue::UnsignedInt)
-        }
-        (RmValue::Count(count), FhirKind::PositiveInt) => {
-            CountLens.get(count.as_ref()).map(FhirValue::PositiveInt)
-        }
-        (RmValue::Count(count), FhirKind::Quantity) => CountLens
-            .get(count.as_ref())
-            .map(|quantity| FhirValue::Quantity(Box::new(quantity))),
-        (RmValue::Count(count), FhirKind::Count) => CountLens
-            .get(count.as_ref())
-            .map(|count| FhirValue::Count(Box::new(count))),
+        (RmValue::Count(count), kind) => of_count(count.as_ref(), kind)
+            .unwrap_or_else(|| Err(no_cell(source, kind, Direction::OpenehrToFhir))),
         (RmValue::Ordinal(ordinal), FhirKind::CodeableConcept) => OrdinalLens::new(coded, &[])
             .get(ordinal.as_ref())
             .map(|concept| FhirValue::CodeableConcept(Box::new(concept))),
@@ -194,6 +182,23 @@ pub fn get(
             .map(|attachment| FhirValue::Attachment(Box::new(attachment))),
         (source, kind) => Err(no_cell(source, kind, Direction::OpenehrToFhir)),
     }
+}
+
+/// Reads a `DV_COUNT` into the FHIR element `kind` names, `None` for one its chapter
+/// has no row for.
+fn of_count(count: &DvCount, kind: FhirKind) -> Option<Result<FhirValue, LensError>> {
+    Some(match kind {
+        FhirKind::Integer => CountLens.get(count).map(FhirValue::Integer),
+        FhirKind::UnsignedInt => CountLens.get(count).map(FhirValue::UnsignedInt),
+        FhirKind::PositiveInt => CountLens.get(count).map(FhirValue::PositiveInt),
+        FhirKind::Quantity => CountLens
+            .get(count)
+            .map(|quantity| FhirValue::Quantity(Box::new(quantity))),
+        FhirKind::Count => CountLens
+            .get(count)
+            .map(|count| FhirValue::Count(Box::new(count))),
+        _ => return None,
+    })
 }
 
 /// The openEHR foundation class of a text attribute a tail ends on.
