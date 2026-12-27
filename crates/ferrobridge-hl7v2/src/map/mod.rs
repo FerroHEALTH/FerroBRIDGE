@@ -694,6 +694,7 @@ impl Outcome {
                     | Unplaced::MissingRequiredField { .. }
                     | Unplaced::OtherStructure { .. }
                     | Unplaced::WithdrawnStructure { .. }
+                    | Unplaced::UnreadPrecision { .. }
             ) | Self::Supplemented { .. }
                 | Self::DatatypeHalf { .. }
                 | Self::ReferenceRoot { .. }
