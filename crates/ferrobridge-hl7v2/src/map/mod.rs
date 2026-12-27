@@ -60,7 +60,7 @@ use crate::map::encapsulated::MediaTypes;
 use crate::map::maps::Maps;
 use crate::map::notation::NotationError;
 use crate::map::terminology::Terminology;
-use crate::map::zone::{Occurrence, Reading};
+use crate::map::zone::{ClockChange, Reading};
 use crate::parse::{Location, Unplaced};
 
 /// The row an outcome is about.
@@ -853,15 +853,6 @@ pub enum ElementError {
     /// The element table does not resolve the path.
     #[error("the element table does not resolve the target path")]
     Resolve(#[from] ResolveError),
-}
-
-/// A local time the clock of its zone was changed over.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ClockChange {
-    /// Where the time stands.
-    pub at: Location,
-    /// Whether it occurs twice or never.
-    pub occurrence: Occurrence,
 }
 
 /// A mapped message.
