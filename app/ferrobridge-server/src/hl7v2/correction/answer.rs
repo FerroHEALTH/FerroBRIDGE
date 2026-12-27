@@ -20,7 +20,17 @@ pub(in crate::hl7v2) type Aside = (Vec<Location>, &'static str);
 
 /// What the sender is told of a result that takes the place of the one that stood
 /// without a time.
-pub(super) const TAKEN_AS_EARLIER: &str = "an earlier message brought this result with the same value and no time, and it is taken as that one: it stands once, at the time this message states. If it is another measurement, send it under an order number of its own (OBR-3)";
+pub(super) const TAKEN_AS_EARLIER: &str = "an earlier message brought this result with the same value and no time, and it is taken as that one: it stands once, at the time this message states. If it is another measurement, send it under an order number of its own (OBR-3), and correct this one with the time of the first measurement (OBX-11 `C`)";
+
+/// What the sender is told of a result with a date alone that can be that of the one
+/// without a time.
+pub(super) const DATE_ALONE: &str = "an earlier message brought this result with the same value and no time. This date (OBX-14, OBR-7) can be the day of that message or the next one, so the result is stored as a report of its own and the value stands twice: correct the record by hand when the two are one measurement";
+
+/// What the sender is told of a result whose device goes with the version it replaces.
+pub(super) const DEVICE_LEFT_OUT: &str = "the earlier message named the device that measured this result and this one names none, so the report no longer names it and the version before does: send the result with its device as a correction (OBX-11 `C`) when it holds";
+
+/// What the sender is told of a result that is stored and not found again.
+pub(super) const NOT_FOUND_AGAIN: &str = "this result is stored, and the mapping of this source puts it where the bridge does not find it again: a correction of it will be refused, so correct the record by hand then";
 
 /// What the sender is told of a result that stands beside the one without a time.
 pub(super) const STORED_BESIDE: &str = "an earlier message brought this result with the same value and no time. This message brings another result with it and leaves out a part of that report, so it is stored as a report of its own and the value stands twice: correct the record by hand when the two are one measurement";
@@ -83,6 +93,14 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
         Why::OtherMeasurement => (
             "correction-other-measurement",
             "this correction was not made; the old value still stands: the message names another specimen (SPM-2) than the result the record holds, and does not name the time of that result (OBX-14, OBR-7), so it may be about another measurement: ask the laboratory which result it corrects",
+        ),
+        Why::StillFinal => (
+            "result-still-final",
+            "this change was not made and nothing of the message was stored: this result is not final and the record holds a final one (or says that it cannot be obtained): send it as `F`, or as `C` with the value that holds, with the rest of the report",
+        ),
+        Why::Unfound => (
+            "correction-original-unfound",
+            "this correction was not made; the old value still stands: the bridge stored the result, and the mapping of this source puts it where the bridge does not find it again: correct the record by hand",
         ),
         Why::InPart => (
             "correction-in-part",

@@ -20,6 +20,7 @@ mod doctors;
 mod kept;
 mod merged;
 mod moved;
+mod resent;
 mod specimens;
 mod statuses;
 mod times;

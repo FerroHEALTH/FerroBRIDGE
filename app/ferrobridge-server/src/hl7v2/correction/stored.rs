@@ -21,7 +21,7 @@ use fhir_types::codec::Value;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
-use super::answer::{Aside, STORED_BESIDE, TAKEN_AS_EARLIER};
+use super::answer::{Aside, DEVICE_LEFT_OUT, NOT_FOUND_AGAIN, TAKEN_AS_EARLIER};
 use super::bundle::{
     Entry, corrected, frame, is_called_final, listed, of_kind, open_results, paired, report_of,
     restated, status_of_correction, unfinished, with_partial, without,
@@ -33,14 +33,16 @@ use super::meant::late;
 use super::patient::{Patient, of_nobody_else};
 use super::plan::{Plan, Status};
 use super::read::{Order, STATUS_ALONE, Unit, orders};
-use super::recorded::{Row, Set};
+use super::recorded::{Row, Set, is_unfound};
 use super::refusal::{Refusal, Unsettled, Why};
 use super::sent::Sent;
-use super::standing::{Outranked, outranked};
-use super::withdrawn::{Emptied, TakenBack, all_ordered, changed_before, message_of};
+use super::standing::{Outranked, outranked, shown_at};
+use super::withdrawn::{Emptied, TakenAgain, TakenBack, all_ordered, changed_before, message_of};
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::Correction;
-use crate::facade::ingest::{Cause, Ingest, Provenance, Refused, UnmappedEntries, Update};
+use crate::facade::ingest::{
+    Cause, Ingest, Ingested, Provenance, Refused, UnmappedEntries, Update,
+};
 use crate::hl7v2::collection;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::known::open::Open;
@@ -50,7 +52,7 @@ use crate::identity::FhirResourceId;
 use crate::identity::claims::Claim;
 use crate::identity::message::MessageKey;
 use crate::identity::placed::{self, Digest, Key};
-use crate::identity::result::{Finality, Frame, Measured, Report, ResultRecord};
+use crate::identity::result::{Finality, Frame, Measured, Report, ResultRecord, Unfound};
 use crate::identity::store::StoreError;
 
 /// The R4 type a result is mapped as.
@@ -102,12 +104,12 @@ pub struct Settling<'f> {
     /// The entries of the results of the message.
     results: BTreeSet<usize>,
     /// What the message says that the record does not take in, each by its name.
-    left_out: BTreeSet<String>,
+    pub(super) left_out: BTreeSet<String>,
     /// Whether the message tells more of a specimen than the record takes in.
-    unkept: bool,
+    pub(super) unkept: bool,
     /// What became of the results that stood without a time and come again with one,
     /// with the places of them.
-    again: Vec<Aside>,
+    pub(super) again: Vec<Aside>,
     /// The results that are not final and meet one that is.
     outranked: Vec<Outranked>,
     /// The entries of the results the message takes back, and of the reports that hold
@@ -127,6 +129,10 @@ pub struct Settling<'f> {
     pub(super) carriers: BTreeSet<usize>,
     /// The results that are taken back, to be remembered.
     pub(super) taken: Vec<TakenBack>,
+    /// The results the message takes back that were taken back before.
+    pub(super) taken_again: Vec<TakenAgain>,
+    /// Whether the message was stored before, and only what the rows lack of it is written.
+    pub(super) is_repeated: bool,
     /// Whether the message was stored before and a result of it was taken back since.
     taken_since: bool,
     /// The compositions with no result left.
@@ -446,7 +452,18 @@ impl<'f> Settling<'f> {
             .get(row)
             .map_or_default(|row| row.record.withdrawn.clone());
         patient.others(facade, (ingest, bundle), &mut gone).await?;
+        let unfound = self
+            .rows
+            .get(row)
+            .map_or_default(|row| row.record.unfound.clone());
         for one in sent {
+            let named = Unfound {
+                test: order.test.clone(),
+                what: one.unit.said.what.clone(),
+            };
+            if one.corrects() && unfound.contains(&named) {
+                return Err(one.refused(Why::Unfound));
+            }
             let said = frame_of(Some(&one));
             let report = holding(&known, (&order.test, &said), &one)?;
             let stands = report.and_then(|place| known.get(place));
@@ -578,8 +595,8 @@ impl<'f> Settling<'f> {
         if correction.is_none() && (elsewhere || (apart && settled)) {
             // The same test on another specimen, at another time or by another device is a result
             // of its own.
-            if again == Again::Beside {
-                self.note(report, sent, STORED_BESIDE);
+            if let Some(why) = again.stands_twice() {
+                self.note(report, sent, why);
             }
             return Ok(all());
         }
@@ -602,7 +619,7 @@ impl<'f> Settling<'f> {
         let entries = sent.iter().flat_map(Sent::places).collect();
         self.unkept |= takes && adds;
         let done = taken((report, said), takes, &planned)
-            .map_err(|why| correction.unwrap_or(first).refused(why))?;
+            .map_err(|why| shown_at(&planned, why, correction.unwrap_or(first)).refused(why))?;
         let mut superseded = false;
         let (part, recorded) = match done {
             Taken::Nothing(part) => {
@@ -638,6 +655,7 @@ impl<'f> Settling<'f> {
         }
         if timed {
             self.note(report, sent, TAKEN_AS_EARLIER);
+            self.note_devices(report, sent);
         }
         let at = None;
         let change = Correction { corrects, part, at };
@@ -669,6 +687,38 @@ impl<'f> Settling<'f> {
         let again = sent.iter().filter(stands);
         let places = again.map(|one| Location::segment("OBX", one.sequence()));
         self.again.push((places.collect(), why));
+    }
+
+    /// Notes for the sender each of `sent` that names no device while the one of `report`
+    /// it takes the place of does.
+    fn note_devices(&mut self, report: &Report, sent: &[Sent<'_>]) {
+        let unnamed = sent.iter().filter(|one| {
+            one.unit.said.mark.device.is_none()
+                && report
+                    .results
+                    .iter()
+                    .any(|stored| stored.what == one.unit.said.what && stored.mark.device.is_some())
+        });
+        let places = unnamed.map(|one| Location::segment("OBX", one.sequence()).with_field(18));
+        let places: Vec<Location> = places.collect();
+        if !places.is_empty() {
+            self.again.push((places, DEVICE_LEFT_OUT));
+        }
+    }
+
+    /// Returns what the sender is told of the results `ingested` holds and that are not
+    /// found again in their composition.
+    #[must_use]
+    pub fn unfound(&self, ingested: &Ingested) -> Option<Aside> {
+        let lost = self
+            .set
+            .iter()
+            .filter(|set| is_unfound(ingested, &set.urls));
+        let places = lost.flat_map(|set| &set.unit.segments);
+        let places: Vec<Location> = places
+            .map(|sequence| Location::segment("OBX", *sequence))
+            .collect();
+        (!places.is_empty()).then_some((places, NOT_FOUND_AGAIN))
     }
 
     /// Keeps the status of each corrected result that `planned` does not
@@ -767,10 +817,11 @@ impl<'f> Settling<'f> {
         self.is_gone_since(refused) || (is_whole && refused.cause() == Some(Cause::NothingMapped))
     }
 
-    /// Whether the message takes back a result that nothing took back before.
+    /// Whether the message takes back a result, and no earlier delivery of it is
+    /// remembered to have.
     #[must_use]
     pub const fn takes_back(&self) -> bool {
-        !self.taken.is_empty()
+        !(self.taken.is_empty() && self.taken_again.is_empty())
     }
 
     /// Returns the compositions with no result left.

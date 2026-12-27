@@ -8,6 +8,8 @@
 //! test that stands, and against those that were taken back before. No
 //! specification governs that: our own design.
 
+use std::collections::BTreeSet;
+
 use super::fault::Fault;
 use super::read::Unit;
 use super::refusal::Unsettled;
@@ -63,10 +65,23 @@ pub(super) fn of_test<'r>(
 /// Whether `message` took one of `gone` back, so that all it does to this order is
 /// done, whatever came since.
 pub(super) fn is_carried_out(gone: &[Report], message: Option<&Digest>) -> bool {
-    message.is_some()
-        && gone
-            .iter()
-            .any(|report| report.withdrawn_by.as_ref() == message)
+    message.is_some_and(|message| {
+        gone.iter()
+            .any(|report| report.withdrawn_by.contains(message))
+    })
+}
+
+/// Returns the type and the id of each report of `gone` that held what `unit` takes
+/// back, of whose report the message says `said`.
+pub(super) fn gone_from(
+    gone: &[Report],
+    test: &Digest,
+    said: (&Frame, &Unit),
+) -> BTreeSet<(String, String)> {
+    of_test(gone, (test, said.1))
+        .filter(|(_, report, stored)| agrees(report, stored, said))
+        .map(|(_, report, _)| (report.kind.clone(), report.id.clone()))
+        .collect()
 }
 
 /// Whether one of `gone` is what `unit` takes back, while `standing` stand.
@@ -198,7 +213,7 @@ mod tests {
             id: String::from("one"),
             frame,
             version: None,
-            withdrawn_by: None,
+            withdrawn_by: BTreeSet::new(),
             results: vec![Stored {
                 what: Digest::of(b"potassium"),
                 value: digest(value),
@@ -208,6 +223,7 @@ mod tests {
                 finality: Finality::Final,
                 corrected: None,
                 at: at(minute),
+                told: None,
                 nodes: Vec::new(),
             }],
         }
@@ -413,7 +429,7 @@ mod tests {
     fn only_the_message_itself_was_carried_out() {
         let by = |text: &str| Some(Digest::of(text.as_bytes()));
         let gone = [Report {
-            withdrawn_by: by("one"),
+            withdrawn_by: by("one").into_iter().collect(),
             ..report(frame("08", ""), "5.4", 20)
         }];
         assert!(is_carried_out(&gone, by("one").as_ref()));

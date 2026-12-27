@@ -7,6 +7,7 @@
 //! tell them apart, and so does the device that measured. No specification
 //! governs how a receiver finds a result again: our own design.
 
+use super::answer::{DATE_ALONE, STORED_BESIDE};
 use super::plan::{self, Said, is_apart, is_sent_again};
 use super::refusal::{Unsettled, Why};
 use super::sent::Sent;
@@ -51,6 +52,37 @@ pub(super) enum Again {
     /// Some of them once more, with a result the report does not have and without
     /// all it says. They stand in a report of their own.
     Beside,
+    /// The same values with a date alone, which about midnight can be that of the first
+    /// message or of the day after. They stand in a report of their own.
+    SameDay,
+}
+
+impl Again {
+    /// Returns what the sender is told of a value that stands twice, `None` when it does
+    /// not or when nothing says that the two are one.
+    pub(super) const fn stands_twice(self) -> Option<&'static str> {
+        match self {
+            Self::Beside => Some(STORED_BESIDE),
+            Self::SameDay => Some(DATE_ALONE),
+            Self::No | Self::Given => None,
+        }
+    }
+}
+
+/// The seconds of a day.
+const DAY: i64 = 24 * 60 * 60;
+
+/// Whether `one` is the final result `stored` once more with a date alone that begins
+/// after the message that told of `stored` was made, and within a day.
+// NOTE: no specification governs this: our own design; a date names no zone, so about midnight
+// nobody can tell which of two days that follow each other it is.
+fn can_be_that_day(stored: &Stored, one: &Sent<'_>) -> bool {
+    let is_date = (one.unit.measured.as_ref())
+        .is_some_and(|time| (1..=3).contains(&time.from.len()) && time.to.is_empty());
+    let is_near = (stored.told.or(stored.at))
+        .zip(one.unit.ended)
+        .is_some_and(|(told, day)| day.as_second() <= told.as_second().saturating_add(DAY));
+    is_date && is_near && is_sent_again(stored, &one.unit.said)
 }
 
 /// Whether `one` is the final result `stored` of a report without a time once
@@ -61,7 +93,8 @@ pub(super) enum Again {
 /// message does not say when it was made.
 fn is_once_more(stored: &Stored, one: &Sent<'_>) -> bool {
     let of_later = stored
-        .at
+        .told
+        .or(stored.at)
         .zip(one.unit.ended)
         .is_some_and(|(told, ended)| times::is_later(ended, told));
     is_sent_again(stored, &one.unit.said) && !of_later
@@ -88,14 +121,17 @@ pub(super) fn gives_the_time(
             stood.map(move |stored| (one, stored))
         })
     };
-    if !report.frame.is_given_its_time_by(said)
-        || !pairs().all(|(one, stored)| is_once_more(stored, one))
-    {
-        return Ok(Again::No);
-    }
     let Some((first, _)) = pairs().next() else {
         return Ok(Again::No);
     };
+    if !report.frame.is_given_its_time_by(said) {
+        return Ok(Again::No);
+    }
+    if !pairs().all(|(one, stored)| is_once_more(stored, one)) {
+        let near =
+            pairs().all(|(one, stored)| is_once_more(stored, one) || can_be_that_day(stored, one));
+        return Ok(if near { Again::SameDay } else { Again::No });
+    }
     let otherwise =
         pairs().find(|(one, stored)| !stored.mark.read.is_subset(&one.unit.said.mark.read));
     let told = report
@@ -181,7 +217,8 @@ pub(super) fn holding(
     if taking.is_empty() {
         let untimed = found.iter().find(|(_, report)| {
             report.frame.is_given_its_time_by(said)
-                && same_test(report, &sent.unit.said).all(|stored| is_once_more(stored, sent))
+                && same_test(report, &sent.unit.said)
+                    .all(|stored| is_once_more(stored, sent) || can_be_that_day(stored, sent))
         });
         if let Some((one, _)) = untimed {
             return Ok(Some(*one));

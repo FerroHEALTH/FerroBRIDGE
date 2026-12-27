@@ -13,6 +13,8 @@ use ferrobridge_hl7v2::parse::Location;
 use super::answer::{Aside, STILL_FINAL, STILL_UNOBTAINABLE};
 use super::changes::Planned;
 use super::plan::{Plan, Status};
+use super::refusal::Why;
+use super::sent::Sent;
 use crate::identity::result::Finality;
 
 /// A result of a message that is not final and meets one that is.
@@ -31,6 +33,18 @@ pub(super) fn is_outranked((one, stood, plan): &Planned<'_, '_>) -> bool {
     one.unit.said.status == Status::Open
         && stood.is_some_and(|stored| stored.finality != Finality::Open)
         && !matches!(plan, Some(Plan::Replace { .. }))
+}
+
+/// Returns which result of `planned` shows the refusal `why`: the first that is not final
+/// and meets one that is when that is the reason, and `other` for any other.
+pub(super) fn shown_at<'p, 'b>(
+    planned: &[Planned<'p, 'b>],
+    why: Why,
+    other: &'p Sent<'b>,
+) -> &'p Sent<'b> {
+    let mut results = planned.iter();
+    let open = results.find(|one| why == Why::StillFinal && is_outranked(one));
+    open.map_or(other, |(one, _, _)| *one)
 }
 
 /// Returns those of `planned` that are not final and meet one that is.

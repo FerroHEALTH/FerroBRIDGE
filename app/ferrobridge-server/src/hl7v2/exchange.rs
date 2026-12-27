@@ -565,6 +565,7 @@ impl Face {
             Ok(ingested) => {
                 tally.stored(&ingested);
                 tally.compare(message, &arrived);
+                tally.again.extend(results.unfound(&ingested));
                 let settled = (visit, results, known);
                 let settled = self.kept((&ingest, ingested), settled, sent).await;
                 (settled, tally)

@@ -76,6 +76,10 @@ pub struct Stored {
     pub corrected: Option<String>,
     /// When the message that last set it was made (MSH-7), when it says.
     pub at: Option<Timestamp>,
+    /// When the first message that told of this final value was made, `None` when it is
+    /// the one of [`Stored::at`].
+    #[serde(default)]
+    pub told: Option<Timestamp>,
     /// The `uid` of each node of the composition that holds it; empty for a
     /// result that has a composition to itself.
     pub nodes: Vec<String>,
@@ -260,10 +264,11 @@ pub struct Report {
     pub version: Option<String>,
     /// Its results, in the order the bridge met them.
     pub results: Vec<Stored>,
-    /// The message that took these results back, by its sender, its MSH-10 and its
-    /// content; `None` for a report that stands.
+    /// The messages that took these results back, each by its sender, its MSH-10 and its
+    /// content: the one that did it, and those that found it done. Empty for a report
+    /// that stands.
     #[serde(default)]
-    pub withdrawn_by: Option<Digest>,
+    pub withdrawn_by: BTreeSet<Digest>,
 }
 
 /// What the bridge knows of the results one order number names.
@@ -276,6 +281,20 @@ pub struct ResultRecord {
     /// the time of the message that took it back.
     #[serde(default)]
     pub withdrawn: Vec<Report>,
+    /// The results that were stored and not found again in their composition, so no
+    /// correction of them is told from a new result.
+    #[serde(default)]
+    pub unfound: BTreeSet<Unfound>,
+}
+
+/// A result that was stored and not found again.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Unfound {
+    /// The test that was ordered (OBR-4).
+    pub test: Digest,
+    /// The test of the result and its sub-ID.
+    pub what: Digest,
 }
 
 /// One result that is taken out of its report.
@@ -312,12 +331,25 @@ impl ResultRecord {
         }
         self.withdrawn.push(Report {
             results: out,
-            withdrawn_by: results.iter().find_map(|one| one.by.clone()),
+            withdrawn_by: results.iter().filter_map(|one| one.by.clone()).collect(),
             ..report.clone()
         });
         report.frame.corrected = Some(String::from("corrected"));
         self.reports
             .retain(|report| !(is_one(report) && report.results.is_empty()));
+    }
+
+    /// Remembers that the message `by` takes back the result `what` of the report `id` of
+    /// the type `kind`, which was taken back before, and returns whether that is new.
+    pub fn taken_again(&mut self, (kind, id): (&str, &str), what: &Digest, by: &Digest) -> bool {
+        let mut is_new = false;
+        for report in &mut self.withdrawn {
+            let is_one = report.kind == kind && report.id == id;
+            if is_one && report.results.iter().any(|stored| stored.what == *what) {
+                is_new |= report.withdrawn_by.insert(by.clone());
+            }
+        }
+        is_new
     }
 
     /// Notes that the bridge wrote `version` of the composition of the report that
@@ -573,6 +605,7 @@ mod tests {
             finality: Finality::Final,
             corrected: None,
             at: None,
+            told: None,
             nodes: vec![(*test).to_owned()],
         };
         ResultRecord {
@@ -583,9 +616,10 @@ mod tests {
                 frame: frame("08:00", &[], ""),
                 version: None,
                 results: tests.iter().map(result).collect(),
-                withdrawn_by: None,
+                withdrawn_by: BTreeSet::new(),
             }],
             withdrawn: Vec::new(),
+            unfound: BTreeSet::new(),
         }
     }
 
@@ -605,7 +639,7 @@ mod tests {
         assert_eq!(Vec::<Report>::new(), held.reports);
         let gone: Vec<&Stored> = held.withdrawn.iter().flat_map(|one| &one.results).collect();
         assert_eq!(2, gone.len());
-        let by = Some(Digest::of(b"message"));
+        let by = BTreeSet::from([Digest::of(b"message")]);
         assert!(held.withdrawn.iter().all(|one| one.withdrawn_by == by));
         assert!(
             gone.iter()
@@ -649,12 +683,21 @@ mod tests {
         let earlier = row
             .replace(r#","withdrawn":[]"#, "")
             .replace(r#","version":null"#, "")
-            .replace(r#","withdrawn_by":null"#, "")
+            .replace(r#","withdrawn_by":[]"#, "")
+            .replace(r#","unfound":[]"#, "")
+            .replace(r#","told":null"#, "")
             .replace(r#","number":null"#, "");
         assert!(
-            ["version", "withdrawn", "withdrawn_by", "number"]
-                .iter()
-                .all(|name| !earlier.contains(&format!("\"{name}\""))),
+            [
+                "version",
+                "withdrawn",
+                "withdrawn_by",
+                "unfound",
+                "told",
+                "number"
+            ]
+            .iter()
+            .all(|name| !earlier.contains(&format!("\"{name}\""))),
             "{earlier}"
         );
         let read: ResultRecord = serde_json::from_str(&earlier).expect("it reads");
