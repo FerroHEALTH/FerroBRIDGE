@@ -153,6 +153,10 @@ impl<T: Table + ?Sized> Run<'_, T> {
         if let Some(identifier) = identifier_of(resource) {
             logical.insert(String::from("identifier"), identifier.clone());
         }
+        // NOTE: R4 json.html: "Objects are never empty", so a resource that names nobody is no reference.
+        if logical.is_empty() {
+            return Ok(nobody());
+        }
         let said = Self::logical_party(mapping, Some(&Value::Object(logical)))?;
         Ok(said.unwrap_or_else(nobody))
     }

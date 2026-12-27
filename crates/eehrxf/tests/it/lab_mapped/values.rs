@@ -42,6 +42,8 @@ fn the_last_of_two_values_never_goes_out_with_the_range_or_the_flag_of_the_first
     let mut sent: Value = serde_json::from_str(&received_text()?)?;
     for entry in sent["entry"].as_array_mut().ok_or("the entries")? {
         if entry["resource"]["resourceType"] == "Observation" {
+            // Above the range of 120 to 200, since openEHR admits no flag "high" on a value within it.
+            entry["resource"]["valueQuantity"]["value"] = Value::from(212);
             entry["resource"]["interpretation"] = serde_json::json!([{ "coding": [{
                 "system": "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
                 "code": "H",
