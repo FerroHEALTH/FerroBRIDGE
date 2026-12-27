@@ -127,6 +127,9 @@ pub struct Face {
     inbox: Option<crate::inbound::store::InboxStore>,
     /// How long a message waits for the registration of its patient.
     registration_wait: Duration,
+    /// How long a message waits for the ones about the same document, vaccinations or
+    /// allergies.
+    order_wait: Duration,
     /// The face's switch in the `general` register, when the bridge keeps
     /// one.
     switches: Option<crate::settings::general::Switches>,
@@ -266,6 +269,7 @@ impl Face {
             access_log: None,
             inbox: None,
             registration_wait: Duration::ZERO,
+            order_wait: correction::stored::ORDER_WAIT,
             switches: None,
             tables: None,
         }
@@ -300,6 +304,15 @@ impl Face {
     #[must_use]
     pub const fn with_registration_wait(mut self, bound: Duration) -> Self {
         self.registration_wait = bound;
+        self
+    }
+
+    /// Returns the face whose messages wait at most `bound` for the ones about the same
+    /// document, or the vaccinations or allergies of the same patient, in place of ten
+    /// seconds.
+    #[must_use]
+    pub const fn with_order_wait(mut self, bound: Duration) -> Self {
+        self.order_wait = bound;
         self
     }
 

@@ -166,6 +166,26 @@ fn what_qualifies_the_findings_stands_in_their_section() -> Result<(), Box<dyn E
     Ok(())
 }
 
+/// What qualifies the findings does not stand in for them (#3504).
+#[test]
+fn a_qualifier_without_findings_stands_beside_the_word_that_there_are_none()
+-> Result<(), Box<dyn Error>> {
+    let canonical = with_only(&[element("at0063", "Imaging quality", "Synthetic poor.")])?;
+    let (mut document, study) = mapped(&canonical)?;
+    with_sections(&mut document, &study)?;
+    let bundle = conforming(document)?;
+    let findings = section(&bundle, "59776-5")?.ok_or("the findings")?;
+    assert_eq!(vec!["Imaging quality: Synthetic poor."], notes(&findings));
+    let shown = findings["text"]["div"].as_str().ok_or("a narrative")?;
+    for said in [
+        "The report has no text marked for this section.",
+        "Imaging quality: Synthetic poor.",
+    ] {
+        assert!(shown.contains(&format!("<p>{said}</p>")), "{said}: {shown}");
+    }
+    Ok(())
+}
+
 #[test]
 fn a_required_section_without_words_says_that_the_record_has_none() -> Result<(), Box<dyn Error>> {
     let canonical = with_only(&[element(

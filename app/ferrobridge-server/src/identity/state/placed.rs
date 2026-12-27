@@ -4,6 +4,8 @@
 //! What messages told of before in the state store: the one table of the
 //! identity map whose rows change, each write naming the revision it follows.
 
+use std::time::Duration;
+
 use sqlx::Row as _;
 
 use super::StateStore;
@@ -14,8 +16,9 @@ use crate::identity::store::StoreError;
 impl Rows for StateStore {
     async fn row(&self, key: &Key) -> Result<Option<Row>, StoreError> {
         let found = sqlx::query(
-            "SELECT revision, state::text AS state FROM placed \
-             WHERE kind = $1 AND number_hmac = $2",
+            "SELECT revision, state::text AS state, \
+             GREATEST(0, EXTRACT(EPOCH FROM clock_timestamp() - updated_at) * 1000)::bigint AS age \
+             FROM placed WHERE kind = $1 AND number_hmac = $2",
         )
         .bind(key.kind())
         .bind(key.digest())
@@ -24,9 +27,11 @@ impl Rows for StateStore {
         let Some(found) = found else {
             return Ok(None);
         };
+        let age: i64 = found.try_get("age")?;
         Ok(Some(Row {
             revision: found.try_get("revision")?,
             state: found.try_get("state")?,
+            age: Duration::from_millis(age.unsigned_abs()),
         }))
     }
 

@@ -17,6 +17,7 @@ use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 use fhir_types::codec::Value;
 
+use super::beside::Beside;
 use super::{
     About, New, Note, Refusal, Settling, Stands, Unsettled, Why, answer, ehrs_of, first, row,
     stands,
@@ -169,6 +170,7 @@ impl<'f> Settling<'f> {
             zones,
             sender,
             underway,
+            latest,
             ..
         }: About<'_>,
         run: Run,
@@ -199,7 +201,9 @@ impl<'f> Settling<'f> {
         };
         let key = Key::of::<Documents>(facade.store(), issuer, number);
         let claimed = BTreeSet::from([key.claim()]);
-        self.claim((facade, underway), claimed, run, &at).await?;
+        self.claim((facade, underway), &claimed, (run, latest), &at)
+            .await?;
+        let beside = Beside::those(&underway.let_go(&claimed), resource);
         let mut record = said(facade.store(), message, zones);
         let (_, held) = row::<Documents>(facade, &key).await?;
         let mut elsewhere = false;
@@ -237,7 +241,7 @@ impl<'f> Settling<'f> {
             }
         }
         if elsewhere {
-            self.notes.push((at, Note::OtherPatient));
+            self.notes.push((at.clone(), Note::OtherPatient));
             let (code, reason) = answer::OTHER_PATIENT;
             self.open.push(Open {
                 key: format!("{}/{}", key.claim(), record.content),
@@ -247,8 +251,13 @@ impl<'f> Settling<'f> {
             });
         }
         self.notes.extend(told);
-        let url = (*url).to_owned();
-        self.document = Some((key, New { url, record }));
+        let new = New {
+            url: (*url).to_owned(),
+            at,
+            record,
+            beside,
+        };
+        self.document = Some((key, new));
         Ok(())
     }
 }

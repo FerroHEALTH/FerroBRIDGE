@@ -26,8 +26,10 @@
 use core::fmt;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use ihe_iti::pixm::identifier::SourceIdentifier;
+use tokio::time::Instant;
 
 use crate::cdr::ids::EhrId;
 
@@ -488,7 +490,20 @@ struct Tables {
     /// Composition container to its EHR and the numbers it came in under.
     numbers: BTreeMap<String, (String, Vec<SourceIdentifier>)>,
     /// The kind and number digest of what a message told of to what is known of it.
-    placed: BTreeMap<Key, Row>,
+    placed: BTreeMap<Key, Written>,
+}
+
+/// A row of what a message told of, as it was written.
+#[derive(Debug)]
+struct Written {
+    /// Its revision.
+    revision: i64,
+    /// The record, as JSON.
+    state: String,
+    /// When it was written.
+    at: Instant,
+    /// What a test made it older by.
+    older: Duration,
 }
 
 /// The identity map a test drives, held in memory and lost with the process.
@@ -512,12 +527,32 @@ impl MemoryStore {
             .map_err(|_poisoned| StoreError::Poisoned)?;
         Ok(f(&mut guard))
     }
+
+    /// Makes each row written so far of what a message told of older by `older`, as time
+    /// that passes would.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when a writer panicked before.
+    pub fn grow_older(&self, older: Duration) -> Result<(), StoreError> {
+        self.with(|tables| {
+            for written in tables.placed.values_mut() {
+                written.older = written.older.saturating_add(older);
+            }
+        })
+    }
 }
 
 #[async_trait::async_trait]
 impl Rows for MemoryStore {
     async fn row(&self, key: &Key) -> Result<Option<Row>, StoreError> {
-        self.with(|tables| tables.placed.get(key).cloned())
+        self.with(|tables| {
+            tables.placed.get(key).map(|written| Row {
+                revision: written.revision,
+                state: written.state.clone(),
+                age: written.at.elapsed().saturating_add(written.older),
+            })
+        })
     }
 
     async fn write_row(
@@ -530,11 +565,13 @@ impl Rows for MemoryStore {
             if tables.placed.get(key).map(|row| row.revision) != after {
                 return false;
             }
-            let row = Row {
+            let written = Written {
                 revision: after.unwrap_or_default().saturating_add(1),
                 state: state.to_owned(),
+                at: Instant::now(),
+                older: Duration::ZERO,
             };
-            tables.placed.insert(key.clone(), row);
+            tables.placed.insert(key.clone(), written);
             true
         })
     }

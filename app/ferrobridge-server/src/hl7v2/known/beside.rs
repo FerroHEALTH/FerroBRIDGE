@@ -1,0 +1,136 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What a message stores although the record may hold it already.
+//!
+//! Where nobody can say whether an earlier message brought the same, one too many is
+//! safer in a record than one that is missing. So it is stored, its sender is warned,
+//! and the failures queue lists its composition for a person to compare. No
+//! specification governs this: our own design.
+
+use std::borrow::Cow;
+
+use ferrobridge_hl7v2::parse::Location;
+use fhir_types::codec::Value;
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+
+use super::open::Open;
+use super::underway::Holder;
+use super::{Sent, answer};
+use crate::facade::ingest::Committed;
+
+/// The reason code such a thing is listed under.
+const CODE: &str = "may-stand-twice";
+
+/// Why something a message stores may stand in the record twice.
+#[derive(Debug, Clone)]
+pub(super) enum Beside {
+    /// Nobody knows whether this earlier message is stored.
+    Unanswered(Option<Sent>),
+    /// A person let go of these earlier messages.
+    LetGo(Vec<Option<Sent>>),
+    /// Another message stored one while this one was stored.
+    Another,
+}
+
+/// Something that is stored and may stand in the record twice.
+#[derive(Debug)]
+pub(in crate::hl7v2) struct Twice {
+    /// The field that shows it.
+    pub(in crate::hl7v2) at: Location,
+    /// What the failures queue lists of it.
+    pub(in crate::hl7v2) open: Open,
+}
+
+/// Whether `resource` says that it happened on a day after `holder` came, so that the
+/// message of that one cannot have brought it. A day between the two is left for the
+/// zones and the clocks.
+fn is_later(resource: &Value, holder: &Holder) -> bool {
+    let day = resource.get("occurrenceDateTime").and_then(Value::as_str);
+    let day = day.and_then(|time| time.get(..10)?.parse::<Date>().ok());
+    let came = holder.since.to_zoned(TimeZone::UTC).date();
+    day.zip(came.tomorrow().ok())
+        .is_some_and(|(day, last)| day > last)
+}
+
+impl Beside {
+    /// Returns why `resource` may stand twice once a person let go of `holders`, `None`
+    /// when none of their messages can have brought it.
+    pub(super) fn those(holders: &[Holder], resource: &Value) -> Option<Self> {
+        let before: Vec<Option<Sent>> = (holders.iter())
+            .filter(|holder| !is_later(resource, holder))
+            .map(|holder| holder.message.clone())
+            .collect();
+        (!before.is_empty()).then_some(Self::LetGo(before))
+    }
+
+    /// Returns why the failures queue lists it.
+    fn reason(&self) -> String {
+        const COMPARE: &str = "compare the two in the record of the patient, and delete one by hand if they are the same";
+        match self {
+            Self::Unanswered(earlier) => format!(
+                "this is stored, and it may stand twice: nobody knows whether an earlier message{} that brought it too is in the record: {COMPARE}",
+                answer::found_by(earlier.as_ref())
+            ),
+            Self::LetGo(earlier) => {
+                let named: Vec<String> = (earlier.iter())
+                    .map(|one| answer::found_by(one.as_ref()))
+                    .collect();
+                format!(
+                    "this is stored, and it may stand twice, beside what an earlier message{} stored that was let go of here: {COMPARE}",
+                    named.join(",")
+                )
+            }
+            Self::Another => format!(
+                "this is stored, and it may stand twice: another message stored one like it at the same time: {COMPARE}"
+            ),
+        }
+    }
+
+    /// Returns what is told of `one`, stored for the field `at` shows, which a person
+    /// finds at its sender by `who`.
+    pub(super) fn told(&self, at: Location, who: &str, one: &Committed) -> Twice {
+        let composition = one.version.versioned_object_id().value().to_owned();
+        Twice {
+            at,
+            open: Open {
+                key: format!("{CODE}/{composition}"),
+                code: CODE,
+                reason: Cow::Owned(format!("{who}{}", self.reason())),
+                composition: Some(composition),
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use fhir_types::codec::Value;
+
+    use super::is_later;
+    use crate::hl7v2::known::underway::Holder;
+
+    #[test]
+    fn what_happened_after_the_earlier_message_came_is_not_what_it_brought() {
+        let holder: Holder = serde_json::from_str(
+            r#"{"contribution": "c", "since": "2026-12-04T23:30:00Z", "ehrs": [], "message": null}"#,
+        )
+        .expect("a holder");
+        for (time, expected) in [
+            ("2026-12-04", false),
+            ("2026-12-05T09:00:00+01:00", false),
+            ("2026-12-06", true),
+            ("2027-10-01T10:00:00+02:00", true),
+            ("2027", false),
+        ] {
+            let resource = Value::Object(BTreeMap::from([(
+                String::from("occurrenceDateTime"),
+                Value::String(time.to_owned()),
+            )]));
+            assert_eq!(expected, is_later(&resource, &holder), "{time}");
+        }
+    }
+}

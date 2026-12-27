@@ -9,12 +9,14 @@
 use std::error::Error;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use eehrxf::record::gather;
 use ferrobridge_operator_api::failures::{FailureSummary, State};
 use ferrobridge_server::facade::programs::Programs;
 use ferrobridge_server::facade::{Facade, programs};
 use ferrobridge_server::failures::queue::Queue;
+use ferrobridge_server::hl7v2::Face;
 use ferrobridge_server::hl7v2::visit::stored::PROFILE;
 use ferrobridge_server::identity::store::MemoryStore;
 use ferrobridge_server::mappings::shipped::holds::{Fault, Holds};
@@ -98,6 +100,26 @@ async fn start_listing(
     holds: Arc<Holds>,
     queue: Option<Arc<Queue>>,
 ) -> Result<(Running, MockServer), Box<dyn Error>> {
+    start_as(holds, queue, |face| face).await
+}
+
+/// Starts the face over both sets whose messages wait for no other one, with the
+/// failures `queue`.
+pub(super) async fn start_at_once(
+    queue: Option<Arc<Queue>>,
+) -> Result<(Running, MockServer), Box<dyn Error>> {
+    start_as(held(None), queue, |face| {
+        face.with_order_wait(Duration::ZERO)
+    })
+    .await
+}
+
+/// Starts the same as [`start_listing`], as `made` makes the face.
+async fn start_as(
+    holds: Arc<Holds>,
+    queue: Option<Arc<Queue>>,
+    made: impl FnOnce(Face) -> Face,
+) -> Result<(Running, MockServer), Box<dyn Error>> {
     let cdr = MockServer::start().await;
     Mock::given(matchers::method("GET"))
         .and(matchers::path("/ehr"))
@@ -116,10 +138,11 @@ async fn start_listing(
     lane.source()["profiles"]["Encounter"] = json!(PROFILE);
     let routes = lane.routes()?;
     let wiring = (lane.listeners, routes, lane.inbox, lane.failures);
-    let serving = Serving::start_routed(Arc::clone(&facade), wiring, None).await?;
+    let serving = Serving::start_as(Arc::clone(&facade), wiring, None, made).await?;
     let running = Running {
         cdr,
         facade,
+        state: store,
         serving,
     };
     Ok((running, names))
@@ -433,7 +456,10 @@ async fn the_queue_names_the_sender_and_closes_what_is_stored_since() -> Result<
 }
 
 /// Returns the one entry of `queue` with `reason_code`.
-async fn entry(queue: &Queue, reason_code: &str) -> Result<FailureSummary, Box<dyn Error>> {
+pub(super) async fn entry(
+    queue: &Queue,
+    reason_code: &str,
+) -> Result<FailureSummary, Box<dyn Error>> {
     let mut found = listed(queue).await?;
     found.retain(|one| one.reason_code == reason_code);
     let count = found.len();

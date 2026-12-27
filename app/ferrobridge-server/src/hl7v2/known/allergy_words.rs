@@ -45,7 +45,7 @@ pub enum Word {
     Refused,
     /// A person has to decide first in whose record the one that stands belongs.
     Awaits,
-    /// An earlier message with the same allergen is not finished.
+    /// An earlier message with the same allergen is in the CDR and not finished.
     Unfinished,
     /// The one that stands does so in the other record of a merged patient.
     OtherRecord,
@@ -149,7 +149,7 @@ impl Word {
             ),
             Self::Unfinished => (
                 "allergy-awaits-earlier-message",
-                "this allergy is not stored, and the rest of the message is: an earlier message with the same allergen for this patient was not acknowledged, so the record may hold the allergy already. Once the sender sent that message again, it has to state this one again in a new message, since this one counts as received",
+                "this allergy is not stored, and the rest of the message is: an earlier message with the same allergen for this patient is in the record and was not acknowledged, so the record may hold the allergy already. Once the sender sent that message again, it has to state this one again in a new message, since this one counts as received",
             ),
             Self::OtherRecord => (
                 "allergy-in-other-record",

@@ -8,6 +8,7 @@ use std::error::Error;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use ferrobridge_operator_api::failures::{Lane, State};
 use ferrobridge_server::cdr::ids::EhrId;
@@ -20,7 +21,7 @@ use ferrobridge_server::identity::vaccination::Vaccinations;
 use ferrobridge_server::retry::{Decided, Decision};
 use ferrobridge_testkit::containers;
 use ferrobridge_testkit::stubs::its_rest;
-use jiff::{SignedDuration, Timestamp};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use wiremock::{Mock, ResponseTemplate, matchers};
@@ -31,6 +32,7 @@ use super::{DOCUMENTS, INFLUENZA, LETTER, PATIENT, Running, Set, VACCINATIONS};
 use super::{lane, mdm, send, start, stored, told, vxu};
 use crate::facade::stub::Echo;
 use crate::facade::{EHR_ID, ehr_body};
+use crate::hl7v2::CONTAINERS;
 
 /// The patient of the second letter under one number.
 const OTHER: &str = "synthetic-subject-0002";
@@ -54,29 +56,25 @@ fn letter_key(store: &dyn Store) -> Key {
     Key::of_name::<Underway>(store, &letter.claim())
 }
 
-/// A time longer ago than a commit without an answer is waited for.
-fn long_ago() -> Value {
-    json!(Timestamp::now() - SignedDuration::from_mins(10))
-}
+/// Longer than a commit without an answer is waited for.
+pub(super) const LONG: Duration = Duration::from_mins(10);
 
 /// Has what `key` names be claimed long ago, by a commit in the EHR of the patient.
-async fn aged(store: &dyn Store, key: &Key) -> Result<(), Box<dyn Error>> {
-    let row = placed::read::<Underway>(store, key).await?;
-    let mut row = row.ok_or("the name is held")?;
+async fn aged(running: &Running, key: &Key) -> Result<(), Box<dyn Error>> {
+    let row = placed::read::<Underway>(running.facade.store(), key).await?;
+    let row = row.ok_or("the name is held")?;
     assert_eq!(
         json!([EHR_ID]),
         row.record.0["by"]["ehrs"],
         "it names the record"
     );
-    row.record.0["by"]["since"] = long_ago();
-    let written = placed::write(store, key, &row.record, Some(row.revision)).await?;
-    assert!(written, "nobody else wrote it");
+    running.state.grow_older(LONG)?;
     Ok(())
 }
 
 /// Has the CDR of `running` answer the next `times` reads of a contribution of the
 /// patient that it holds it.
-async fn readable(running: &Running, times: u64) {
+pub(super) async fn readable(running: &Running, times: u64) {
     let held = its_rest::contribution_body(
         "7b0a4c2e-0000-4000-8000-00000000000c",
         &["7b0a4c2e-0000-4000-8000-00000000000d::ferrobridge.test::1"],
@@ -189,7 +187,7 @@ async fn a_letter_without_an_answer_is_looked_for_in_the_record_of_its_patient()
 
     let store = running.facade.store();
     let key = letter_key(store);
-    aged(store, &key).await?;
+    aged(&running, &key).await?;
 
     // It can be read now, by each of the two that ask for it.
     readable(&running, 2).await;
@@ -226,10 +224,11 @@ async fn a_letter_whose_commit_never_arrived_holds_nothing_up_for_long()
         let store = running.facade.store();
         let stopped = Underway(json!({ "by": {
             "contribution": "7b0a4c2e-0000-4000-8000-00000000000c",
-            "since": long_ago(),
+            "since": "2026-12-04T09:00:00Z",
             "ehrs": ehrs,
         }}));
         assert!(placed::write(store, &letter_key(store), &stopped, None).await?);
+        running.state.grow_older(LONG)?;
         let letter = mdm("M-2", ("DOC-0087", "", "AU"), &[LETTER]);
         let answer = send(&running, &letter).await?;
         assert_eq!((String::from("AA"), Vec::new()), answer, "{ehrs}");
@@ -282,7 +281,7 @@ async fn a_new_patient_written_two_ways_gets_a_dose_once_after_a_lost_answer()
 
     let store = running.facade.store();
     let of_ehr = Key::of_ehr::<Vaccinations>(store, &EhrId::new(EHR_ID)?);
-    aged(store, &Key::of_name::<Underway>(store, &of_ehr.claim())).await?;
+    aged(&running, &Key::of_name::<Underway>(store, &of_ehr.claim())).await?;
     readable(&running, 1).await;
     let other = written_otherwise("M-2");
     let (code, errors) = send(&running, &other).await?;
@@ -324,7 +323,8 @@ async fn two_replicas_store_one_dose_of_a_new_patient_written_two_ways()
 }
 
 /// The earlier message never comes again: a person closes its entry, and the ones that
-/// wait for it are taken (#3512).
+/// wait for it are taken. The CDR holds that message, so the first of them is told and
+/// listed as one that may stand twice (#3512).
 #[tokio::test]
 async fn a_person_lets_go_of_a_message_that_never_comes_again() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
@@ -347,11 +347,12 @@ async fn a_person_lets_go_of_a_message_that_never_comes_again() -> Result<(), Bo
     let store = running.facade.store();
     let stopped = Underway(json!({ "by": {
         "contribution": "7b0a4c2e-0000-4000-8000-00000000000c",
-        "since": long_ago(),
+        "since": "2026-12-04T09:00:00Z",
         "ehrs": [EHR_ID],
         "message": { "sender": "LAB^NORTHLAB", "control": "M-1" },
     }}));
     assert!(placed::write(store, &letter_key(store), &stopped, None).await?);
+    running.state.grow_older(LONG)?;
     readable(&running, 2).await;
     let letter = |control| mdm(control, ("DOC-0087", "", "AU"), &[LETTER]);
     for control in ["M-2", "M-3"] {
@@ -386,7 +387,33 @@ async fn a_person_lets_go_of_a_message_that_never_comes_again() -> Result<(), Bo
     };
     failures::decided(&mut tx, (Lane::Hl7v2, &targets[0].record_key), &decided).await?;
     tx.commit().await?;
-    let answer = send(&running, &letter("M-2")).await?;
+    let (code, errors) = send(&running, &letter("M-2")).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert!(
+        (errors.iter()).any(|one| one.contains("TXA^1^12") && one.contains("in the record twice")),
+        "{errors:?}"
+    );
+    assert_eq!(vec![1], stored(&running).await?);
+    let mut open = listed(&queue).await?;
+    open.retain(|one| one.state == State::NeedsDecision);
+    let [one] = open.as_slice() else {
+        return Err(format!("{} open entries, not one", open.len()).into());
+    };
+    assert_eq!("may-stand-twice", one.reason_code);
+    assert!(
+        one.reason.contains("(MSH-10 M-1 of LAB^NORTHLAB)"),
+        "{}",
+        one.reason
+    );
+    let composition = CONTAINERS.first().ok_or("a container")?;
+    let targets = queue.targets(&[one.id]).await?;
+    assert!(
+        targets[0].record_key.ends_with(composition),
+        "it names the composition"
+    );
+
+    // The letter is known now, so it is not stored again.
+    let answer = send(&running, &letter("M-3")).await?;
     assert_eq!((String::from("AA"), Vec::new()), answer);
     assert_eq!(vec![1], stored(&running).await?);
     running.stop().await

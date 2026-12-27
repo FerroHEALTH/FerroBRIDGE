@@ -16,6 +16,8 @@
 //! overwrite each other. No specification governs how a receiver finds
 //! something again: our own design.
 
+use std::time::Duration;
+
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -163,6 +165,8 @@ pub struct Row {
     pub revision: i64,
     /// The record, as JSON.
     pub state: String,
+    /// How long ago the row was written, by the clock of the store.
+    pub age: Duration,
 }
 
 /// The rows of the identity map.
@@ -196,6 +200,8 @@ pub trait Rows: Send + Sync {
 pub struct Placed<R> {
     /// The revision, which the next write names.
     pub revision: i64,
+    /// How long ago the row was written, by the clock of the store.
+    pub age: Duration,
     /// The record.
     pub record: R,
 }
@@ -215,6 +221,7 @@ pub async fn read<R: Record>(
     };
     Ok(Some(Placed {
         revision: row.revision,
+        age: row.age,
         record: serde_json::from_str(&row.state).map_err(|source| unreadable(key, source))?,
     }))
 }

@@ -5,15 +5,19 @@
 //!
 //! Each new allergy is claimed by its sender and its allergen or number, and those of
 //! the patient are read again once it is: another message may have stored it meanwhile.
-//! One that an unfinished message holds is told and listed, and the rest of the message
-//! is stored, so that no visit is held up for it. No specification governs this: our own
-//! design.
+//! No visit is held up for one that an earlier message holds. When the CDR has that
+//! message, the allergy is left out, told and listed. When nobody knows, it is stored,
+//! told and listed as one that may stand twice: an allergy too many is safer than one
+//! too few. No specification governs this: our own design.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use tokio::time::Instant;
+
 use super::allergies::{Act, Found, Said, find};
-use super::underway::{self, Held, Of};
-use super::{Settling, Unsettled};
+use super::beside::Beside;
+use super::underway::{Held, Of};
+use super::{Settling, Unsettled, Why};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::hl7v2::exchange::Run;
@@ -28,8 +32,16 @@ pub(super) struct Against {
     pub(super) at_row: Vec<(usize, usize)>,
     /// Which of them each allergy of the message is.
     pub(super) found: Vec<Found>,
-    /// The places of those an unfinished message holds.
-    pub(super) waiting: BTreeSet<usize>,
+    /// What an earlier message is to each of those it holds or held, by their places.
+    pub(super) earlier: BTreeMap<usize, Earlier>,
+}
+
+/// What an earlier message is to a new allergy.
+pub(super) enum Earlier {
+    /// The CDR has that message, so the record may hold the allergy.
+    Unfinished,
+    /// Nobody knows whether the record holds it.
+    Beside(Beside),
 }
 
 /// The patient of a message, as its allergies are claimed.
@@ -64,10 +76,10 @@ impl Settling<'_> {
         (facade, underway): (&Facade, &Held),
         patient: Patient<'_>,
         stated: &[&Said],
-        run: Run,
+        (run, latest): (Run, Instant),
     ) -> Result<Against, Unsettled> {
         let mut asked: BTreeSet<usize> = BTreeSet::new();
-        let mut waiting: BTreeSet<usize> = BTreeSet::new();
+        let mut earlier: BTreeMap<usize, Earlier> = BTreeMap::new();
         loop {
             let (held, at_row) = self.standing_allergies(facade, patient.keys).await?;
             let found = find(&held, stated);
@@ -84,24 +96,25 @@ impl Settling<'_> {
                     held,
                     at_row,
                     found,
-                    waiting,
+                    earlier,
                 });
             }
             asked.extend(&new);
-            let stopped = self.claim_new((facade, underway), patient, stated, new);
-            waiting.extend(stopped.await?);
+            let claimed = self.claim_new((facade, underway), patient, stated, (new, latest));
+            earlier.extend(claimed.await?);
         }
     }
 
-    /// Claims the allergies at the places `new` of `stated` in every replica, and returns
-    /// the places of those an unfinished message holds.
+    /// Claims the allergies at the places `new` of `stated` in every replica, waiting for
+    /// other messages until `latest`, and returns what an earlier message is to those it
+    /// holds or held.
     async fn claim_new(
         &mut self,
         (facade, underway): (&Facade, &Held),
         patient: Patient<'_>,
         stated: &[&Said],
-        new: BTreeSet<usize>,
-    ) -> Result<BTreeSet<usize>, Unsettled> {
+        (new, latest): (BTreeSet<usize>, Instant),
+    ) -> Result<BTreeMap<usize, Earlier>, Unsettled> {
         let signs_of = |index: usize| {
             let one = stated.get(index).into_iter();
             one.flat_map(|one| signs(&one.allergy))
@@ -118,24 +131,41 @@ impl Settling<'_> {
                 }
             }
         }
-        let latest = underway::latest();
-        let mut waiting: BTreeSet<usize> = BTreeSet::new();
+        let mut earlier: BTreeMap<usize, Earlier> = BTreeMap::new();
+        // Those it does not hold under each of their names.
+        let mut missed: BTreeSet<usize> = BTreeSet::new();
         for (name, of) in names {
-            if of.is_subset(&waiting) {
+            let is_unfinished = |index| matches!(earlier.get(index), Some(Earlier::Unfinished));
+            if of.iter().all(is_unfinished) {
                 continue;
             }
-            let Some(stopped) = underway.take(facade, &name, latest).await? else {
+            let Some(stopped) = underway.take(facade.client(), &name, latest).await? else {
+                let let_go = underway.let_go(&BTreeSet::from([name]));
+                let before: Vec<_> = let_go.into_iter().map(|one| one.message).collect();
+                for index in of.into_iter().filter(|_| !before.is_empty()) {
+                    let beside = Earlier::Beside(Beside::LetGo(before.clone()));
+                    earlier.entry(index).or_insert(beside);
+                }
                 continue;
             };
-            waiting.extend(of);
+            missed.extend(&of);
+            for index in of {
+                if stopped.why == Why::Unfinished {
+                    earlier.insert(index, Earlier::Unfinished);
+                } else {
+                    let beside = Beside::Unanswered(stopped.earlier.clone());
+                    let beside = Earlier::Beside(beside);
+                    earlier.entry(index).or_insert(beside);
+                }
+            }
             let is_listed = |key: &str| self.open.iter().any(|open| open.key == key);
             if let Some(open) = stopped.open.filter(|open| !is_listed(&open.key)) {
                 self.open.push(open);
             }
         }
-        for sign in new.difference(&waiting).copied().flat_map(signs_of) {
+        for sign in new.difference(&missed).copied().flat_map(signs_of) {
             underway.follow(Of::Allergy(sign));
         }
-        Ok(waiting)
+        Ok(earlier)
     }
 }

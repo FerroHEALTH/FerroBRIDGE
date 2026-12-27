@@ -678,6 +678,7 @@ impl Face {
                 (key.contribution(self.facade.store()), sent),
                 self.facade.store_handle(),
                 self.failures.clone(),
+                self.order_wait,
             ),
             provenance: Provenance::Message {
                 item: SourceItem::message(control, message_type),

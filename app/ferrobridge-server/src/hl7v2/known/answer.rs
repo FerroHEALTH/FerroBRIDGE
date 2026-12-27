@@ -59,16 +59,31 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
 }
 
 /// Returns how a person finds the message `earlier`, by its number and its sender.
-fn found_by(earlier: Option<&Sent>) -> String {
+pub(super) fn found_by(earlier: Option<&Sent>) -> String {
     earlier.map_or_default(|one| format!(" (MSH-10 {} of {})", one.control, one.sender))
 }
 
-/// Returns what the failures queue says of the message `earlier`, for which others wait.
-pub(super) fn waited_for(earlier: Option<&Sent>) -> String {
-    format!(
-        "a message{} is in the record and was not acknowledged, and later messages about the same document, or the vaccinations or an allergy of the same patient, wait for it: have its sender send it again. If it never comes again, close this entry: the later ones are stored then as they are sent again, so look in the record whether something stands twice",
-        found_by(earlier)
-    )
+/// Returns the reason code and the reason the failures queue lists the message
+/// `earlier` with, for which others wait for `why`.
+pub(super) fn waited_for(why: Why, earlier: Option<&Sent>) -> (&'static str, String) {
+    const LATER: &str = "later messages about the same document, or the vaccinations of the same patient, wait for it";
+    const CLOSE: &str = "close this entry: the later ones are stored then as they are sent again, and each document, vaccination or allergy that may stand twice for it is listed here to be compared";
+    let named = found_by(earlier);
+    if why == Why::Unfinished {
+        (
+            of_known(why).0,
+            format!(
+                "a message{named} is in the record and was not acknowledged, and {LATER}: have its sender send it again. If it never comes again, {CLOSE}"
+            ),
+        )
+    } else {
+        (
+            "an-earlier-message-gets-no-answer",
+            format!(
+                "a message{named} was sent again and again and the CDR never said that it is stored, and {LATER}: look why the CDR does not take it. If the others cannot wait for it, {CLOSE}"
+            ),
+        )
+    }
 }
 
 /// Returns the answer to a message refused by `refusal`: `AR` for one that can
@@ -104,6 +119,9 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
         Note::Changed(why) => of_known(why).1,
         Note::Allergy(word) => word.told().1,
         Note::OtherPatient => OTHER_PATIENT.1,
+        Note::Beside => {
+            "this is stored, and it may stand in the record twice: an earlier message that may have brought it too was never acknowledged, or came at the same time, so look in the record of the patient and delete one by hand if two are the same"
+        }
         Note::Told => {
             "this vaccination is stored, and the record holds one of the same vaccine and day: one of the two is told from history (RXA-9) and the other is not, so look whether they are one"
         }

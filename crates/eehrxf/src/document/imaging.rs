@@ -204,20 +204,27 @@ pub(super) fn worded(form: &Form, report: &DiagnosticReport) -> Vec<Section> {
                 );
                 words.extend(report.conclusion_code.iter().filter_map(words_of));
             }
-            for (_, name) in NAMED.iter().filter(|(slice, _)| *slice == slot.slice) {
+            let names = NAMED.iter().filter(|(slice, _)| *slice == slot.slice);
+            let named = names.flat_map(|(_, name)| {
                 let named = notes_of(report, |kind| is_named(kind, name));
-                words.extend(named.iter().map(|text| format!("{name}: {text}")));
+                named.into_iter().map(move |text| format!("{name}: {text}"))
+            });
+            let named: Vec<String> = named.collect();
+            if words.is_empty() && named.is_empty() && !required(slot.slice) {
+                return None;
             }
-            if words.is_empty() {
-                return required(slot.slice).then(|| {
-                    Section::new(slot, vec![String::from(NOT_RECORDED)])
-                        .empty_because(EmptyReason::Unavailable)
-                });
-            }
+            // What qualifies words that are not there does not stand in for them.
+            let section = if words.is_empty() {
+                Section::new(slot, vec![String::from(NOT_RECORDED)])
+                    .empty_because(EmptyReason::Unavailable)
+            } else {
+                Section::new(slot, Vec::new())
+            };
             Some(
                 words
                     .into_iter()
-                    .fold(Section::new(slot, Vec::new()), Section::with_note),
+                    .chain(named)
+                    .fold(section, Section::with_note),
             )
         })
         .collect()
