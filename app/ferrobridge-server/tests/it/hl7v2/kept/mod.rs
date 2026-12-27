@@ -204,7 +204,11 @@ async fn a_result_before_its_patient_is_kept_and_stored_once_the_index_knows_the
     let entry = keeping.entry(CONTROL_ID).await?;
     // A sender would have been warned of the range, which the mapping of the case does not store.
     assert_eq!(State::NeedsDecision, entry.state);
-    assert!(entry.reason.contains("not all as it was sent"), "{}", entry.reason);
+    assert!(
+        entry.reason.contains("not all as it was sent"),
+        "{}",
+        entry.reason
+    );
     assert!(!keeping.look().await?);
     keeping.sent(&message, "AA", "").await?;
     assert_eq!(1, keeping.running.contributions().await, "stored once");
