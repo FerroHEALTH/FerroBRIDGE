@@ -169,6 +169,8 @@ pub enum Cause {
     TwoRecords,
     /// The author of the composition is still writing its latest version.
     BeingWritten,
+    /// Another delivery of the same source is being stored.
+    InFlight,
 }
 
 impl Refused {

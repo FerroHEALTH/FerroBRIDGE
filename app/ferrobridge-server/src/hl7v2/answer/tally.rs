@@ -31,6 +31,9 @@ pub struct Tally {
     pub beside: Vec<(usize, Location)>,
     /// The places of the amounts that are not known, and of the units beside them.
     pub unknown_amounts: Vec<Location>,
+    /// The date (RXA-3) of each vaccination told from history that cannot be, which
+    /// the message is read without.
+    pub undated: Vec<Location>,
     /// The places of what the record does not hold of where a vaccination was given.
     pub places: Vec<Location>,
     /// Why the visit the message tells of is not kept, when it is not.
@@ -92,6 +95,9 @@ impl Tally {
         self.about.told.extend(told);
         self.beside.retain(|(rxa, _)| !known.unkept().contains(rxa));
         self.notes = known.notes().to_vec();
+        // The date of these is told as one that cannot be, and not as one nobody states.
+        let undated = &self.undated;
+        (self.notes).retain(|(at, note)| *note != known::Note::Undated || !undated.contains(at));
         self.open.extend(known.open().iter().cloned());
     }
 
