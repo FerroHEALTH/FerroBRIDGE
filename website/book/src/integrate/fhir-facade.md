@@ -1123,6 +1123,53 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   and creates it when the CDR holds none. Under `existing` the write sends no
   EHR call, and a `Practitioner` never gets one. When the EHR call fails after the party committed, the answer is the
   EHR refusal with a warning that names the stored `Patient`.
+- **The death of a patient.** The set `annex-x` holds `deceasedBoolean` as a flag, and
+  `deceasedDateTime` as the flag and a date with the precision it was sent with. A read
+  gives the date, or `deceasedBoolean` where the record has no date or only an approximate
+  one. A date with a time that lacks its seconds or its offset is given as the day. To know
+  whether a patient has died, look at both forms of `deceased[x]`, not at `active`: a patient
+  who died may stay `active` for some time.
+- **A death that contradicts itself.** A record that holds a date of death and says that the
+  person lives is not given: a read and an update answer `422`. Correct the
+  record in the CDR; an update over FHIR cannot. The results, the allergies and the rest of that
+  patient are found and written as before.
+- **A person who cannot be given.** One such record hides no other: a search and a history give
+  the others and name this one in an `OperationOutcome`, in a history in the `response` of its
+  version. That holds for a death that contradicts itself, a record that holds something with no
+  FHIR form, a party of a template no mapping reads, and one the CDR names and no longer holds.
+  A version that deletes the person is a `DELETE`. When the CDR or the terminology server does
+  not answer, the search or the history fails as a whole.
+  A version in a history that is not given has no `resource`. That deviates from FHIR R4, which
+  asks for one beside a `PUT` or a `POST` (`http.html#history`); the version is named, so nobody
+  takes the history for whole.
+- **What a `Patient` refuses.** `active` `false` and every `link` have no place in the
+  record, so a write with one is a `422` that names it and says what to do:
+  - `replaced-by`: the patient was merged into another one. Do not send them again without the
+    `link`, since they would be registered as a patient in use. Tell the patient index of the
+    merge; a read then says it.
+  - `replaces`: tell the patient index of the merge, and send this patient without the `link`.
+  - `refer`, `seealso`: the record holds no link between patients. Without it nobody reading
+    this patient is sent to the other one.
+  - `active` `false`: without it the patient reads as one in use.
+- **An address or a number for a time.** An address held as temporary accommodation has the
+  `use` `temp`, in both directions. An address and a number have the `period` the record gives
+  their contact, so one that ended has a `period.end`. A `use` of `old`, and of `temp` on a
+  number, is refused.
+- **An address or a number that has ended.** Do not send one: a write of a `Patient` with a
+  `period` that is over is a `422`, since the record would show the address or the number as
+  the current one. When a patient moves, send the new address and leave the old one out; an
+  update then takes it out of the record. You may send back a `period` the server gave you,
+  unchanged. A `period` that ends later, or that only has a start, is not stored, and the answer
+  names it with `Prefer: return=OperationOutcome`. A day with no time ends in UTC.
+  **The price:** a sender whose system always sends old addresses gets nothing of that patient
+  stored, a death or a new address included, until it leaves the old ones out. One that has an
+  end in the record cannot be changed over FHIR: leave it out, or correct it in the CDR.
+- **What a `Patient` does not show.** FerroEHR's `openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0`
+  holds more than the mapping gives, and no answer says so. An update keeps it. It is: the
+  reference to the health record; who told of a death; what kind of postal address one is
+  (business, mailing, residential, no fixed address); whether a number or an
+  e-mail address is for personal or business use; and the relationships to contact persons,
+  payers and care providers with the numbers those gave the patient. Read these in the CDR.
 - **Template.** A party built against another template than the context's
   answers `404`. The template may be an ADL 1.4 OPT or an ADL 2 operational
   template, the one a CDR serves only on its `adl2` route included. ADL 2.4

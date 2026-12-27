@@ -18,7 +18,7 @@ context:
     url: "http://hl7.eu/fhir/base/StructureDefinition/patient-eu-core"
     version: "2.0.1"
   template:
-    id: "openEHR-DEMOGRAPHIC-PERSON.patient.v1.0.0"
+    id: "openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0"
   archetypes:
     - "ferrobridge_ehds_patient"
   start: "ferrobridge_ehds_patient"

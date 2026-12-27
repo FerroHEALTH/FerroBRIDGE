@@ -34,6 +34,7 @@ use crate::engine::lens::duration::AgeLens;
 use crate::engine::lens::duration::DurationLens;
 use crate::engine::lens::encapsulated::EncapsulatedLens;
 use crate::engine::lens::interval::DateTimeIntervalLens;
+use crate::engine::lens::interval::period_of_dates;
 use crate::engine::lens::ordinal::OrdinalLens;
 use crate::engine::lens::party::IdentifierLens;
 use crate::engine::lens::party::PartyLens;
@@ -129,6 +130,9 @@ pub fn get(
         (RmValue::DateTime(date), FhirKind::Period) => PeriodStartLens
             .get(date.as_ref())
             .map(|period| FhirValue::Period(Box::new(period))),
+        (RmValue::DateInterval(interval), FhirKind::Period) => {
+            period_of_dates(interval.as_ref()).map(|period| FhirValue::Period(Box::new(period)))
+        }
         (RmValue::DateTimeInterval(interval), FhirKind::Period) => DateTimeIntervalLens
             .get(interval.as_ref())
             .map(|period| FhirValue::Period(Box::new(period))),

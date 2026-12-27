@@ -34,10 +34,13 @@
 )]
 
 pub(crate) mod ehds;
+pub(crate) mod ended;
 pub(crate) mod names;
+pub(crate) mod not_given;
 pub(crate) mod provision;
 pub(crate) mod read;
 mod replaced;
+pub(crate) mod unkept;
 pub(crate) mod write;
 
 use ferrohealth_smart::resource::Access;
@@ -54,20 +57,26 @@ use openehr_mapping_core::party::PartyClass;
 use crate::cdr::Answered;
 use crate::cdr::CdrClient;
 use crate::cdr::demographic::Demographic;
+use crate::cdr::error::CdrError;
 use crate::cdr::error::Upstream;
 use crate::facade::Facade;
 use crate::facade::context::Context;
 use crate::facade::handlers::Body;
+use crate::facade::ingest::Cause;
 use crate::facade::ingest::Refused;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
+use crate::facade::programs::Programs;
 use crate::facade::reply;
 use crate::facade::reply::Refusal;
 use crate::facade::status;
 use crate::terminology::Direction;
 use crate::terminology::Translator;
 use fhirconnect::engine::demographics::Demographics;
+use fhirconnect::engine::outcome::Outcome;
+use fhirconnect::engine::traverse::error::EngineError;
+use openehr_its::rest::client::ClientError;
 
 /// The label every surface the Demographic API backs carries.
 pub const LABEL: &str = "ITS-REST 1.1.0 Demographic API, DEVELOPMENT";
@@ -281,7 +290,7 @@ pub(crate) fn refused(upstream: &Upstream) -> Refused {
 }
 
 /// Returns the refusal a call that reached no documented answer renders as.
-pub(crate) fn client_refusal(error: &crate::cdr::error::CdrError) -> Refused {
+pub(crate) fn client_refusal(error: &CdrError) -> Refused {
     Refused::of_answer(&status::of_client_error(error))
 }
 
@@ -351,7 +360,7 @@ async fn fetch(
             let Answered { outcome, upstream } = demographic
                 .$call(uid, None)
                 .await
-                .map_err(|error| client_refusal(&error))?
+                .map_err(|error| unread(&error))?
                 .answered;
             match outcome {
                 $outcome::Ok { body, headers } => Fetched::Held(Held {
@@ -370,12 +379,31 @@ async fn fetch(
     })
 }
 
-/// Answers whether `held` is a party of `loaded`'s template.
-pub(crate) fn of_template(loaded: &Loaded, held: &Held) -> bool {
+/// Returns the refusal of a read of one party that `error` ended, marked as one that
+/// says something of the party when its body does not decode.
+fn unread(error: &CdrError) -> Refused {
+    let refused = client_refusal(error);
+    match *error {
+        CdrError::Client { ref source, .. } if matches!(**source, ClientError::Body { .. }) => {
+            refused.with_cause(Cause::PartyUnreadable)
+        }
+        _ => refused,
+    }
+}
+
+/// Whether a program of `programs` reads the definition `held` stands under as the
+/// resource `serving` serves.
+pub(crate) fn served(programs: &Programs, serving: &Loaded, held: &Held) -> bool {
+    template_of(held)
+        .and_then(|stored| programs.reader(serving, stored))
+        .is_some()
+}
+
+/// Returns the template `held` stands under, when it names one.
+pub(crate) fn template_of(held: &Held) -> Option<&str> {
     held.value
         .pointer("/archetype_details/template_id/value")
         .and_then(serde_json::Value::as_str)
-        == Some(loaded.program().template().id().as_str())
 }
 
 /// Returns the `410` of a party the CDR reports deleted.
@@ -387,37 +415,56 @@ fn gone(resource_type: &str, uid: &str) -> Refused {
     )
 }
 
-/// Returns the party `held` carries as one of `loaded`'s template.
+/// One party of the CDR with the program that reads it.
+pub(crate) struct Accepted<'a> {
+    /// The program over the definition the party stands under.
+    pub(crate) reader: &'a Loaded,
+    /// The party.
+    pub(crate) party: CanonicalParty,
+    /// Its version.
+    pub(crate) version: ObjectVersionId,
+}
+
+/// Returns the `404` of the party `id` names, which stands under `template`, a
+/// definition no mapping reads as the resource `serving` serves.
+fn unmapped(serving: &Loaded, (resource_type, id): (&str, &str), template: &str) -> Refused {
+    Refused::new(
+        StatusCode::NOT_FOUND,
+        Issue::error(IssueType::NotFound).diagnosing(format!(
+            "{resource_type}/{id} is a party of the template {template}, and this server serves \
+             {resource_type} from {}",
+            serving.program().template().id().as_str()
+        )),
+    )
+}
+
+/// Returns the party `held` carries with the program of `programs` that reads it
+/// as the resource `serving` serves.
 ///
-/// A party built against another template is no resource this program
-/// serves, so it is `404` (no specification governs this: our own design).
-pub(crate) fn accept(
-    loaded: &Loaded,
-    resource_type: &str,
-    id: &str,
+/// A party of a definition neither `serving` nor an earlier one maps is no
+/// resource this server serves, so it is `404` (no specification governs this:
+/// our own design).
+pub(crate) fn accept<'a>(
+    programs: &'a Programs,
+    serving: &'a Loaded,
+    (resource_type, id): (&str, &str),
     held: &Held,
-) -> Result<CanonicalParty, Refused> {
+) -> Result<Accepted<'a>, Refused> {
     crate::cdr::reach::touched(
         crate::cdr::reach::Touch::Read,
         None,
         crate::cdr::reach::canonical(&held.value),
     );
-    let template = held
-        .value
-        .pointer("/archetype_details/template_id/value")
-        .and_then(serde_json::Value::as_str);
-    let wanted = loaded.program().template().id().as_str();
-    if template != Some(wanted) {
-        return Err(Refused::new(
-            StatusCode::NOT_FOUND,
-            Issue::error(IssueType::NotFound).diagnosing(format!(
-                "{resource_type}/{id} is a party of the template {}, and this server serves \
-                 {resource_type} from {wanted}",
-                template.unwrap_or("(none)")
-            )),
+    let template = template_of(held);
+    let Some(reader) = template.and_then(|stored| programs.reader(serving, stored)) else {
+        return Err(unmapped(
+            serving,
+            (resource_type, id),
+            template.unwrap_or("(none)"),
         ));
-    }
-    loaded.index().accept_party(&held.value).map_err(|error| {
+    };
+    programs.ready(reader)?;
+    let party = reader.index().accept_party(&held.value).map_err(|error| {
         Refused::new(
             StatusCode::BAD_GATEWAY,
             Issue::error(IssueType::Exception).diagnosing(format!(
@@ -426,31 +473,36 @@ pub(crate) fn accept(
                 ferrohealth_server::run::chain(&error)
             )),
         )
+        .with_cause(Cause::PartyUnreadable)
+    })?;
+    Ok(Accepted {
+        reader,
+        party,
+        version: held.version.clone(),
     })
 }
 
-/// Maps `party` back to a resource carrying its id and version, translating
+/// Maps `accepted` back to a resource carrying its id and version, translating
 /// through `translator` and resolving party references through
 /// `demographics`.
 pub(crate) async fn render(
     (translator, demographics): (&Translator, &dyn Demographics),
-    loaded: &Loaded,
-    party: &CanonicalParty,
-    version: &ObjectVersionId,
+    accepted: &Accepted<'_>,
 ) -> Result<Object, Refused> {
+    let loaded = accepted.reader;
     let session = translator.session();
     let outcome = session
         .run(Direction::ToFhir, |terminology| {
             crate::facade::engine::party_outbound(
                 loaded.program(),
                 loaded.index(),
-                party,
+                &accepted.party,
                 terminology,
                 demographics,
             )
         })
         .await
-        .map_err(|error| Refused::of_answer(&status::of_outbound_refusal(&error)))?;
+        .map_err(|error| unrendered(&error, accepted))?;
     let Value::Object(mut resource) = outcome.into_value() else {
         return Err(Refused::new(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -464,9 +516,51 @@ pub(crate) async fn render(
         loaded.program().resource().as_str(),
     )
     .await?;
-    stamp(&mut resource, version);
+    stamp(&mut resource, &accepted.version);
     claim(&mut resource, loaded.program().profile().url().as_str());
     Ok(resource)
+}
+
+/// Returns the refusal of `accepted`, which `error` kept from being rendered.
+pub(crate) fn unrendered(error: &EngineError, accepted: &Accepted<'_>) -> Refused {
+    if not_given::is_death_unclear(error) {
+        return not_given::death_unclear(&format!(
+            "{}/{}",
+            accepted.reader.program().resource().as_str(),
+            accepted.version.versioned_object_id().value()
+        ));
+    }
+    let refused = Refused::of_answer(&status::of_outbound_refusal(error));
+    if crate::terminology::failed_upstream(error) {
+        return refused;
+    }
+    refused.with_cause(Cause::PartyUnreadable)
+}
+
+/// Returns the resource of `accepted` with its `identifier` alone, which is all
+/// the identity source is asked by.
+///
+/// What else the record says of the person, such as a death that contradicts
+/// itself, must not keep their results and their allergies from a reader.
+pub(crate) async fn identifiers(
+    (translator, demographics): (&Translator, &dyn Demographics),
+    accepted: &Accepted<'_>,
+) -> Result<Value, Refused> {
+    let loaded = accepted.reader;
+    let program = loaded.program().of_element("identifier");
+    translator
+        .run(Direction::ToFhir, |terminology| {
+            crate::facade::engine::party_outbound(
+                &program,
+                loaded.index(),
+                &accepted.party,
+                terminology,
+                demographics,
+            )
+        })
+        .await
+        .map(Outcome::into_value)
+        .map_err(|error| unrendered(&error, accepted))
 }
 
 /// Writes the profile the party context names into `meta.profile`, as a
@@ -526,6 +620,22 @@ pub(crate) fn unbound(
                  to a login is provisioned through SCIM and never written through the facade"
             )),
         )),
+    }
+}
+
+/// Whether `party` names the health record it is the person of: an element
+/// named by the code `record_subject` of the draft openEHR access terminology
+/// `openehr_access`, in any definition.
+pub(crate) fn names_a_record(party: &serde_json::Value) -> bool {
+    match party {
+        serde_json::Value::Object(members) => {
+            let code = |path: &str| party.pointer(path).and_then(serde_json::Value::as_str);
+            (code("/name/defining_code/code_string") == Some("record_subject")
+                && code("/name/defining_code/terminology_id/value") == Some("openehr_access"))
+                || members.values().any(names_a_record)
+        }
+        serde_json::Value::Array(items) => items.iter().any(names_a_record),
+        _ => false,
     }
 }
 

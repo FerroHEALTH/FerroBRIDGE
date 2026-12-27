@@ -8,7 +8,7 @@ use std::error::Error;
 
 use axum::body::Body;
 use ferrobridge_testkit::fixtures::FERROBRIDGE_RELATED_PERSON_ID;
-use ferrobridge_testkit::fixtures::FERROEHR_PATIENT_PERSON_ID;
+use ferrobridge_testkit::fixtures::FERROEHR_FIRST_PATIENT_PERSON_ID;
 use ferrobridge_testkit::fixtures::FERROEHR_PROFESSIONAL_PERSON_ID;
 use ferrobridge_testkit::fixtures::ORGANISATION_TEMPLATE_ID;
 use http::Request;
@@ -47,7 +47,7 @@ pub(super) fn patient_person() -> serde_json::Value {
     party_of(
         "PERSON",
         "openEHR-DEMOGRAPHIC-PERSON.patient.v1",
-        FERROEHR_PATIENT_PERSON_ID,
+        FERROEHR_FIRST_PATIENT_PERSON_ID,
         PATIENT_UID,
         serde_json::json!({
             "details": tree("id2", "Details", serde_json::json!([

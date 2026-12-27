@@ -64,6 +64,7 @@ impl Ingest<'_> {
             on_behalf: self.on_behalf.clone(),
             asked: std::sync::Mutex::default(),
             unknown: std::sync::atomic::AtomicBool::default(),
+            withheld: std::sync::atomic::AtomicBool::default(),
         }
         .named(subject)
         .await

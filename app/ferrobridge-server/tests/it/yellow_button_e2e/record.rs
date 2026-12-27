@@ -13,7 +13,7 @@ use std::error::Error;
 use ferrobridge_testkit::fixtures::CKM_MEDICATION_ARCHETYPES;
 use ferrobridge_testkit::fixtures::CKM_PATIENT_SUMMARY_ARCHETYPES;
 use ferrobridge_testkit::fixtures::FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE;
-use ferrobridge_testkit::fixtures::FERROEHR_PATIENT_PERSON_ADL2;
+use ferrobridge_testkit::fixtures::FERROEHR_FIRST_PATIENT_PERSON_ADL2;
 use http::StatusCode;
 use http::header;
 
@@ -83,7 +83,7 @@ pub(super) async fn seed(base: &str, extensions: &str) -> Result<Patients, Box<d
     for (name, source, accepted) in [
         (
             "the patient PERSON",
-            FERROEHR_PATIENT_PERSON_ADL2,
+            FERROEHR_FIRST_PATIENT_PERSON_ADL2,
             &[StatusCode::CREATED, StatusCode::CONFLICT][..],
         ),
         (

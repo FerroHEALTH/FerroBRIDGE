@@ -14,7 +14,6 @@ use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::composition::audit::Handling;
 use openehr_mapping_core::index::WebTemplateIndex;
 
-use crate::engine::arrival::Place;
 use crate::engine::arrival::Reached;
 use crate::engine::context::CallContext;
 use crate::engine::family;
@@ -58,21 +57,14 @@ pub fn to_openehr_noting<T: Table + ?Sized>(
             return Err(error);
         }
     };
-    let (arrived, displaced) = run.arrivals.held(run.written.iter().flat_map(|written| {
-        let place = || Place::new(written.flat_id.clone(), written.positions.clone());
-        written.from.iter().map(move |&at| (at, place()))
-    }));
-    if let Err(error) = results::check(document, &run.resolved, (&arrived, &displaced)) {
-        noted.append(&mut run.warnings);
+    let resolved = core::mem::take(&mut run.resolved);
+    let outcome = run.finished(built);
+    let held = (outcome.arrived(), outcome.displaced());
+    if let Err(error) = results::check(document, &resolved, held) {
+        noted.extend_from_slice(outcome.warnings());
         return Err(error);
     }
-    Ok(Outcome::new(built, run.warnings)
-        .with_consumed(run.consumed)
-        .with_subject(run.subject)
-        .with_reads(run.reads)
-        .with_arrived(arrived)
-        .with_displaced(displaced)
-        .with_reached(reached))
+    Ok(outcome.with_reached(reached))
 }
 
 /// Runs every mapping of `run` over `document` and builds the composition of what

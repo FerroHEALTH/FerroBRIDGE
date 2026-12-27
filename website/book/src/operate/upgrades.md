@@ -78,6 +78,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 - [New ids of laboratory results and specimens](#new-ids-of-laboratory-results-and-specimens-0045):
   0.0.45 makes their ids of what identifies them and no longer of their place, so an id from
   before answers `404`.
+- [The patient definition](#the-patient-definition-0045): 0.0.45 writes patients under the
+  definition FerroEHR uses.
 
 ### New ids of laboratory results and specimens (0.0.45)
 
@@ -97,6 +99,20 @@ to name another result of the same code and specimen, or another specimen.
 - **A FHIR server that FerroBRIDGE [sends to](../integrate/fhir-outbound.md):** nothing to do. With
   the next version of a report the lane sends its results under the new ids and deletes the old
   ones. Until then the server keeps the results it has, under their old ids.
+
+### The patient definition (0.0.45)
+
+This concerns you when you set `[cdr] demographic = true` with the set `annex-x`.
+
+From 0.0.45 the bridge writes a `Patient` under `openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0`,
+which FerroEHR loads itself, and reads the patients it wrote under `patient.v1.0.0` before.
+A patient moves to the new definition with their next update. For another CDR, set
+`[mappings] store_templates = true`, or write the files with
+`ferrobridge mapping templates --directory templates annex-x` and upload them before you
+upgrade. Leave `patient.v1.0.0` in the CDR: the patients under it need it.
+
+A FerroEHR that still holds an earlier text of `patient.v3.0.0`, without the death, refuses a
+patient who died, and you see its refusal. Upgrade FerroEHR first.
 
 ### Laboratory documents with one event too many (0.0.44)
 

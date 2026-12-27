@@ -467,7 +467,11 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         Cause::ResultUnclear => Some(("correction-unclear", correction::answer::RESULT_UNCLEAR)),
         Cause::WrittenSince => Some(correction::fault::Fault::Shared.reason()),
         Cause::BeingWritten => Some(("draft-open", DRAFT_OPEN)),
-        Cause::NothingMapped | Cause::SeveralValues => None,
+        Cause::NothingMapped
+        | Cause::NoAcceptedIdentifier
+        | Cause::SeveralValues
+        | Cause::DeathUnclear
+        | Cause::PartyUnreadable => None,
     }
 }
 

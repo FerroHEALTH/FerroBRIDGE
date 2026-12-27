@@ -42,6 +42,7 @@ use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::mapping::Method;
 use crate::resolve::program::mapping::render_preprocessor;
 use crate::resolve::program::root::Root;
+use crate::tree::element::Move;
 use openehr_mapping_core::party::PartyClass;
 
 /// The most times one model mapping may stand on one slot chain.
@@ -144,6 +145,30 @@ impl Program {
         let mut program = self.clone();
         program.inbound = place;
         Some(program)
+    }
+
+    /// Returns a copy of this program that maps `element` of its resource alone.
+    ///
+    /// A mapping on the resource itself stays, since its children or its
+    /// `manual` may write the element.
+    #[must_use]
+    pub fn of_element(&self, element: &str) -> Self {
+        let names = |mapping: &Mapping| {
+            mapping
+                .fhir()
+                .and_then(|target| target.resolved().moves().first())
+                .is_none_or(|first| match *first {
+                    Move::Member(ref field) | Move::Choice { ref field, .. } => {
+                        field.key() == element
+                    }
+                    _ => false,
+                })
+        };
+        Self {
+            first: self.first.only(names),
+            further: self.further.iter().map(|root| root.only(names)).collect(),
+            ..self.clone()
+        }
     }
 
     /// Returns every root of the program, in template order.

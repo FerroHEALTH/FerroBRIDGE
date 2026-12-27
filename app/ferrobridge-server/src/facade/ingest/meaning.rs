@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! A resource a client sends, held against what its composition holds.
+//! A resource a client sends, held against what its composition or its party
+//! holds.
 //!
 //! A `201` tells a client that its resource is in the record, so an element
 //! that changes what the resource says has to come back with it
@@ -11,6 +12,7 @@
 //! message have a check of their own ([`super::results`]).
 
 use fhir_types::codec::Value;
+use fhirconnect::engine::arrival::Arrival;
 use fhirconnect::engine::demographics::Demographics;
 use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::kept::Weight;
@@ -25,11 +27,14 @@ use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::outcome::Warning;
+use fhirconnect::engine::seam::NoReferenceSource;
 use fhirconnect::engine::seam::ReferenceSource;
 use fhirconnect::engine::seam::identity::DerivedIdentity;
+use fhirconnect::engine::terminology::Terminology;
 use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
 use openehr_mapping_core::composition::CanonicalComposition;
+use openehr_mapping_core::party::CanonicalParty;
 
 use crate::facade::engine;
 use crate::facade::ingest::Refused;
@@ -64,7 +69,66 @@ pub(crate) async fn not_kept(
     held: &CanonicalComposition,
     order: &Standing,
 ) -> Result<(Vec<Missing>, Vec<(String, Vec<Missing>)>), EngineError> {
-    let took = (built.arrived(), built.displaced());
+    held_back(
+        translator,
+        program,
+        (document, references, consumed),
+        (built.arrived(), built.displaced()),
+        |terminology| {
+            engine::outbound(
+                program.program(),
+                program.index(),
+                held,
+                (&DerivedIdentity, order),
+                terminology,
+                demographics,
+            )
+        },
+    )
+    .await
+}
+
+/// Returns each element of `document` that does not come back from the party
+/// `program` built of it, as [`not_kept`] does for a composition.
+///
+/// # Errors
+///
+/// Returns the errors of [`not_kept`].
+pub(crate) async fn not_kept_of_party(
+    (translator, demographics): (&Translator, &dyn Demographics),
+    program: &Loaded,
+    document: &Value,
+    built: &Outcome<CanonicalParty>,
+) -> Result<Vec<Missing>, EngineError> {
+    let (missing, _) = held_back(
+        translator,
+        program,
+        (document, &NoReferenceSource, &[]),
+        (built.arrived(), built.displaced()),
+        |terminology| {
+            engine::party_outbound(
+                program.program(),
+                program.index(),
+                built.value(),
+                terminology,
+                demographics,
+            )
+        },
+    )
+    .await?;
+    Ok(missing)
+}
+
+/// Returns what `document` and each resource of `consumed` lost: `took` names what
+/// reached a value and what another value took the place of, and `back` maps the
+/// record out again.
+async fn held_back(
+    translator: &Translator,
+    program: &Loaded,
+    (document, references, consumed): (&Value, &dyn ReferenceSource, &[(String, Value)]),
+    took: (&[Arrival], &[Arrival]),
+    back: impl FnMut(&dyn Terminology) -> Result<Outcome<Value>, EngineError>,
+) -> Result<(Vec<Missing>, Vec<(String, Vec<Missing>)>), EngineError> {
     let missing = missing(program.program(), (document, references), took);
     let through: Vec<(String, Vec<Missing>)> = consumed
         .iter()
@@ -81,18 +145,7 @@ pub(crate) async fn not_kept(
     {
         return Ok((missing, through));
     }
-    let back = translator
-        .run(Direction::ToFhir, |terminology| {
-            engine::outbound(
-                program.program(),
-                program.index(),
-                held,
-                (&DerivedIdentity, order),
-                terminology,
-                demographics,
-            )
-        })
-        .await;
+    let back = translator.run(Direction::ToFhir, back).await;
     match back {
         Ok(back) => {
             let read = (back.value(), back.created());
@@ -107,22 +160,22 @@ pub(crate) async fn not_kept(
             Ok((settled(missing, document, read.0, read.1), through))
         }
         Err(error) if crate::terminology::failed_upstream(&error) => Err(error),
-        // NOTE: no specification governs this: our own design; a composition no reader can read
+        // NOTE: no specification governs this: our own design; a record no reader can read
         // back shows none of its values, so each element that reached nothing stays missing.
         Err(_) => Ok((missing, through)),
     }
 }
 
 /// Returns what the sender of `document` is told was lost: each loss the run
-/// declared, and each of `missing` that the composition only leaves out and
+/// declared, and each of `missing` that the record only leaves out and
 /// that no declared loss names.
 ///
 /// `unstored` names what a skipped one-way row of a message is held against
 /// ([`fhirconnect::engine::kept::told::of`]), whose `missing` is empty; that of
 /// any other resource is held against `missing`.
-pub(crate) fn losses(
+pub(crate) fn losses<Built>(
     document: &Value,
-    built: &Outcome<CanonicalComposition>,
+    built: &Outcome<Built>,
     (missing, unstored): (&[Missing], Option<&[Missing]>),
 ) -> Vec<Warning> {
     let held = (unstored.unwrap_or(missing), built.arrived());

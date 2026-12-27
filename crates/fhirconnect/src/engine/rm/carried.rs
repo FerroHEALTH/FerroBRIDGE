@@ -13,7 +13,7 @@ use openehr_rm::v1_2::typing::base_name;
 
 use super::tail_walk;
 use super::tail_walk::concrete_forms;
-use super::{ENTRY_TIMES, FAMILIES, FAMILY_TEXTS, IDENTITIES, PARTY_REFS};
+use super::{ENTRY_TIMES, FAMILIES, FAMILY_TEXTS, IDENTITIES, PARTY_REFS, VALIDITIES};
 
 /// What the attribute a tail ends on holds.
 ///
@@ -61,8 +61,8 @@ pub enum Carried {
 /// class, and a bound below it is its parameter
 /// ([`derive::attribute_class`]). A tail may step through a `List` attribute,
 /// and then names one element of the list ([`list_steps`]). A tail below a
-/// structural node other than a [`FAMILIES`], [`PARTY_REFS`] or [`IDENTITIES`]
-/// entry, one
+/// structural node other than a [`FAMILIES`], [`PARTY_REFS`], [`IDENTITIES`] or
+/// [`VALIDITIES`] entry, one
 /// that steps through a `Set` or `Hash`, whose members have no position, and
 /// one that ends on a container attribute, which holds no single value, is
 /// `None`. No specification governs the walk: our own design.
@@ -96,6 +96,7 @@ pub fn carried(rm_type: &str, tail: &[&str]) -> Option<(&'static str, Carried)> 
     }
     if let Some(&(owner, _)) = IDENTITIES
         .iter()
+        .chain(VALIDITIES)
         .find(|&&(owner, path)| path == wanted && model::is_a(class, owner))
     {
         return Some((owner, Carried::Value));

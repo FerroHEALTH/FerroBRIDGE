@@ -35,7 +35,9 @@ use crate::facade::handlers::write;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::party;
-use crate::facade::party::Held;
+use crate::facade::party::not_given;
+use crate::facade::party::not_given::Given;
+use crate::facade::party::not_given::NotGiven;
 use crate::facade::programs::Loaded;
 use crate::facade::reply;
 use crate::facade::reply::Refusal;
@@ -63,6 +65,40 @@ struct Found {
     more: bool,
     /// The number of matches, when the search asked for the count.
     total: Option<u64>,
+    /// What the outcome says of each party the query named and the answer does
+    /// not hold.
+    left_out: Vec<Issue>,
+}
+
+impl Found {
+    /// Takes the party `uid` names in as it is `given`: among the matches, or among
+    /// what is left out, so that one party that cannot be given hides no other.
+    fn take(&mut self, (resource_type, uid): (&str, &str), given: Given) -> Result<(), Refusal> {
+        let resource = match given {
+            Given::Resource(resource) => resource,
+            Given::Deleted => {
+                let party = NotGiven::absent(&format!("{resource_type}/{uid}"));
+                self.left_out.push(party.matched());
+                return Ok(());
+            }
+            Given::Not(party) => {
+                self.left_out.push(party.matched());
+                return Ok(());
+            }
+        };
+        let id = FhirResourceId::new(uid).map_err(|error| {
+            write::refuse(&status::Answer::new(
+                status::UPSTREAM,
+                format!("the party uid {uid} is no FHIR id: {error}"),
+            ))
+        })?;
+        self.matches.push(Match {
+            id,
+            resource,
+            included: Vec::new(),
+        });
+        Ok(())
+    }
 }
 
 /// Runs one search on the party type `loaded` serves.
@@ -164,6 +200,7 @@ async fn by_query(
             matches: Vec::new(),
             more: false,
             total: Some(u64::try_from(total).unwrap_or(u64::MAX)),
+            left_out: Vec::new(),
         });
     }
     let fetch = i64::from(request.count).saturating_add(1);
@@ -173,17 +210,19 @@ async fn by_query(
     let mut found = uids(&rows)?;
     found.truncate(page);
     found.retain(|uid| keep(uid));
-    let (demographic, class) = party::reach(client, loaded)?;
-    let mut matches = Vec::with_capacity(found.len());
-    for uid in &found {
-        let held = party::get(demographic, class, resource_type, uid).await?;
-        matches.push(rendered(facade, loaded, (resource_type, uid), &held).await?);
-    }
-    Ok(Found {
-        matches,
+    let reached = party::reach(client, loaded)?;
+    let mut answered = Found {
+        matches: Vec::with_capacity(found.len()),
         more,
         total: None,
-    })
+        left_out: Vec::new(),
+    };
+    for uid in &found {
+        let address = format!("{resource_type}/{uid}");
+        let given = not_given::given((facade, loaded), reached, uid, &address).await?;
+        answered.take((resource_type, uid), given)?;
+    }
+    Ok(answered)
 }
 
 /// Finds the one party `_id` names, or none.
@@ -198,51 +237,39 @@ async fn by_id(
     request: &Request,
     keep: &(dyn Fn(&str) -> bool + Sync),
 ) -> Result<Found, Refusal> {
-    let mut held = None;
+    let address = format!("{resource_type}/{id}");
+    let mut found = None;
     if request.offset == 0 && keep(id) && HierObjectId::new(id).is_ok() {
         let (demographic, class) = party::reach(client, loaded)?;
-        held = party::find(demographic, class, id)
-            .await?
-            .filter(|found| party::of_template(loaded, found));
+        found = match party::find(demographic, class, id).await {
+            Ok(held) => held
+                .filter(|held| party::served(&facade.programs(), loaded, held))
+                .map(Ok),
+            Err(refused) => Some(Err(NotGiven::of(refused, &address)?)),
+        };
     }
     if request.count == 0 {
         return Ok(Found {
             matches: Vec::new(),
             more: false,
-            total: Some(u64::from(held.is_some())),
+            total: Some(u64::from(found.is_some())),
+            left_out: Vec::new(),
         });
     }
-    let mut matches = Vec::new();
-    if let Some(ref found) = held {
-        matches.push(rendered(facade, loaded, (resource_type, id), found).await?);
-    }
-    Ok(Found {
-        matches,
+    let mut answered = Found {
+        matches: Vec::new(),
         more: false,
         total: None,
-    })
-}
-
-/// Maps one party back as a read maps it.
-async fn rendered(
-    facade: &Facade,
-    loaded: &Loaded,
-    (resource_type, uid): (&str, &str),
-    held: &Held,
-) -> Result<Match, Refusal> {
-    let canonical = party::accept(loaded, resource_type, uid, held)?;
-    let resource = party::render(facade.renders(), loaded, &canonical, &held.version).await?;
-    let id = FhirResourceId::new(uid).map_err(|error| {
-        write::refuse(&status::Answer::new(
-            status::UPSTREAM,
-            format!("the party uid {uid} is no FHIR id: {error}"),
-        ))
-    })?;
-    Ok(Match {
-        id,
-        resource,
-        included: Vec::new(),
-    })
+        left_out: Vec::new(),
+    };
+    if let Some(found) = found {
+        let given = match found {
+            Ok(held) => not_given::rendered((facade, loaded), &address, &held).await?,
+            Err(party) => Given::Not(party),
+        };
+        answered.take((resource_type, id), given)?;
+    }
+    Ok(answered)
 }
 
 /// Returns the searchset of what one search found.
@@ -283,13 +310,17 @@ fn answer(
         total: found.total,
         self_link: page_url(current.as_deref()),
         next_link: next.as_deref().map(|cursor| page_url(Some(cursor))),
-        outcome: super::issues::ignored_issues(&request.ignored),
+        outcome: super::issues::ignored_issues(&request.ignored)
+            .into_iter()
+            .chain(found.left_out.iter().cloned())
+            .collect(),
     };
     tracing::info!(
         resource_type,
         matches = found.matches.len(),
         paged = found.more,
         counted = found.total.is_some(),
+        left_out = found.left_out.len(),
         "the party search answered"
     );
     super::searchset_reply(&envelope, &found.matches)

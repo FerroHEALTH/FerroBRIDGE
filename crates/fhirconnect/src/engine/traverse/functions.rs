@@ -389,6 +389,15 @@ pub enum MappingCodeError {
         /// Why, and what is stored instead, in the words the sender reads.
         reason: &'static str,
     },
+    /// The record holds a date of death and says that the person has not died,
+    /// so neither is given.
+    #[error(
+        "the function {code} gives no death: the record holds a date of death and says that the person has not died"
+    )]
+    DeathUnclear {
+        /// The name the mapping wrote.
+        code: String,
+    },
     /// The FHIR element does not decode as the type the function reads.
     #[error("the function {code} cannot read the FHIR element as {element}")]
     FhirDecode {

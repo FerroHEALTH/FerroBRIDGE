@@ -153,6 +153,8 @@ pub enum Cause {
     NumberReused,
     /// The identity source knows no patient by the identifier.
     PatientUnknown,
+    /// The patient has no identifier the identity source may be asked with.
+    NoAcceptedIdentifier,
     /// The identity source does not know the domain of the identifier.
     DomainUnknown,
     /// No loaded mapping takes any entry of the Bundle.
@@ -173,6 +175,11 @@ pub enum Cause {
     BeingWritten,
     /// An entry of the record holds several values where its resource takes one.
     SeveralValues,
+    /// The record holds a date of death and says that the person has not died.
+    DeathUnclear,
+    /// The record of a person or an organisation does not read as one, or holds
+    /// something its resource has no form for.
+    PartyUnreadable,
 }
 
 impl Refused {

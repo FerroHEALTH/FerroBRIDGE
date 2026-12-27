@@ -6,9 +6,10 @@
 //! A create maps the resource to a party and commits its first version, and
 //! for a party holding relationships a second version that sources them at
 //! the uid the CDR assigned, deleting the party again when that second write
-//! fails; an update commits a new version over the one
-//! `If-Match` names, or over the latest when the request names none, so a
-//! concurrent writer still meets the `412` the CDR answers; a delete removes
+//! fails; an update merges what the client changed into the
+//! latest version ([`kept`]) and commits it over the one `If-Match` names, or
+//! over the latest when the request names none, so a concurrent writer still
+//! meets the `412` the CDR answers; a delete removes
 //! the latest version
 //! (<https://hl7.org/fhir/R4/http.html>). Each answers from the party it sent,
 //! under the version the CDR's `ETag` names, and writes no identity-map entry.
@@ -16,6 +17,7 @@
 //! missing-`If-Match` rule: our own design.
 
 use ferrohealth_smart::scope::Permission;
+use fhirconnect::engine::kept::Missing;
 use fhirconnect::engine::lens::party_ref::NAMESPACE;
 use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::outcome::Warning;
@@ -25,6 +27,7 @@ use http::StatusCode;
 use http::header;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_base::v1_3::base_types::identification::version_tree_id::VersionTreeId;
+use openehr_mapping_core::merge::merged;
 use openehr_mapping_core::party::CanonicalParty;
 use openehr_mapping_core::party::PartyClass;
 use openehr_rm::v1_2::demographic::organisation::Organisation;
@@ -41,16 +44,24 @@ use crate::facade::handlers::Body;
 use crate::facade::handlers::read::parse;
 use crate::facade::handlers::write::committed;
 use crate::facade::handlers::write::same_id;
+use crate::facade::ingest::Cause;
 use crate::facade::ingest::Refused;
+use crate::facade::ingest::meaning;
 use crate::facade::media;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::party;
+use crate::facade::party::Accepted;
 use crate::facade::party::Call;
 use crate::facade::programs::Loaded;
 use crate::facade::reply;
 use crate::facade::reply::Header;
 use crate::facade::reply::Refusal;
+use crate::identity;
+use crate::identity::ehr;
+use crate::identity::ehr::EhrError;
+use crate::identity::ehr::Policy;
+use crate::identity::subject::Subject;
 use crate::terminology::Direction;
 
 /// `POST [base]/{type}` of a party type.
@@ -66,16 +77,27 @@ pub(crate) async fn create(
         .facade
         .client_for(call.cx.headers, call.cx.access)
         .await?;
-    let (built, person) = prepared(call, &client, (resource_type, None), body).await?;
+    let Prepared {
+        party: built,
+        losses,
+        person,
+        ..
+    } = prepared(
+        call,
+        &client,
+        (resource_type, None),
+        (body, &jiff::Timestamp::now()),
+    )
+    .await?;
     let (demographic, class) = party::reach(&client, call.loaded)?;
     let creation = commit(call.cx.facade, call.loaded, Change::Creation)?;
     let modification = commit(call.cx.facade, call.loaded, Change::Modification)?;
     let deletion = commit(call.cx.facade, call.loaded, Change::Deleted)?;
-    let first = commit_party(demographic, class, built.value(), &creation, None).await?;
+    let first = commit_party(demographic, class, &built, &creation, None).await?;
     let (party, version) = match relate(
         call.loaded,
         (demographic, class),
-        built.value(),
+        &built,
         &modification,
         &first,
     )
@@ -87,11 +109,15 @@ pub(crate) async fn create(
             return Err(unrelated.into_refusal(resource_type));
         }
     };
-    let written = (&party, &version, built.warnings());
+    let written = Accepted {
+        reader: call.loaded,
+        party,
+        version,
+    };
     respond(
         call,
         resource_type,
-        written,
+        (&written, &losses),
         (&client, person),
         StatusCode::CREATED,
     )
@@ -109,11 +135,30 @@ pub(crate) async fn update(
 ) -> Result<axum::response::Response, Refusal> {
     let uid = call.admit(Permission::Update, (resource_type, id), Body::Present)?;
     let opened = call.connect(uid).await?;
-    let (built, person) = prepared(call, opened.client(), (resource_type, Some(id)), body).await?;
+    let now = jiff::Timestamp::now();
+    let Prepared {
+        party: built,
+        document,
+        losses,
+        person,
+    } = prepared(
+        call,
+        opened.client(),
+        (resource_type, Some(id)),
+        (body, &now),
+    )
+    .await?;
     let latest = accepted(call, (resource_type, id), &opened).await?;
     let (demographic, class) = opened.party()?;
     let uid = &opened.uid;
-    let party = sourced(call.loaded, built.value(), uid.value())?;
+    let party = sourced(call.loaded, &built, uid.value())?;
+    let party = kept(
+        call,
+        (resource_type, uid.value()),
+        &latest,
+        (&party, &document, &now),
+    )
+    .await?;
     let preceding = preceding(call.cx.headers, &latest.version)?;
     let commit = commit(call.cx.facade, call.loaded, Change::Modification)?;
     let version = commit_party(
@@ -124,19 +169,125 @@ pub(crate) async fn update(
         Some((uid.value(), &preceding)),
     )
     .await?;
-    let written = (&party, &version, built.warnings());
+    let written = Accepted {
+        reader: call.loaded,
+        party,
+        version,
+    };
     respond(
         call,
         resource_type,
-        written,
+        (&written, &losses),
         (opened.client(), person),
         StatusCode::OK,
     )
     .await
 }
 
+/// Returns the version `standing` with what the client changed of it, `built` being
+/// the party of the resource it sent.
+///
+/// A read shows a part of a party, so a client cannot know what else it holds,
+/// such as the reference to a health record. What the client was shown is the
+/// standing version mapped out and back in ([`openehr_mapping_core::merge`]).
+/// An address or a number that `document`, the resource, ends is refused
+/// ([`party::ended`]).
+/// R4 replaces the resource (<https://hl7.org/fhir/R4/http.html#update>), and says
+/// nothing of what it does not show: our own design.
+///
+/// # Errors
+///
+/// Returns a `422` when an address or a number has ended, when the standing version
+/// does not map back in, or when a change cannot be told to belong to one of its nodes.
+async fn kept(
+    call: Call<'_>,
+    (resource_type, uid): (&str, &str),
+    standing: &party::Held,
+    (built, document, now): (&CanonicalParty, &fhir_types::codec::Value, &jiff::Timestamp),
+) -> Result<CanonicalParty, Refusal> {
+    let (facade, loaded) = (call.cx.facade, call.loaded);
+    let refused = |why: String| {
+        reply::refusal(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Issue::error(IssueType::NotSupported).diagnosing(format!(
+                "{resource_type}/{uid} is not updated, since the record holds more than this server shows of it and the change would lose some of that: {why}"
+            )),
+        )
+    };
+    let programs = facade.programs();
+    let accepted = party::accept(&programs, loaded, (resource_type, uid), standing)?;
+    let shown = facade
+        .translator()
+        .run(Direction::ToFhir, |terminology| {
+            crate::facade::engine::party_outbound(
+                accepted.reader.program(),
+                accepted.reader.index(),
+                &accepted.party,
+                terminology,
+                facade.demographics(),
+            )
+        })
+        .await
+        .map_err(|error| Refusal::from(party::unrendered(&error, &accepted)))?;
+    let ended = party::ended::issues(document, Some(shown.value()), now);
+    if !ended.is_empty() {
+        return Err(Refused::of(StatusCode::UNPROCESSABLE_ENTITY, ended).into());
+    }
+    let base = facade
+        .translator()
+        .run(Direction::ToOpenehr, |terminology| {
+            crate::facade::engine::party_inbound(
+                loaded.program(),
+                loaded.index(),
+                shown.value(),
+                now,
+                terminology,
+                facade.demographics(),
+            )
+        })
+        .await
+        .map_err(|error| {
+            if crate::terminology::failed_upstream(&error) {
+                return Refusal::from(crate::facade::ingest::refusal::engine_refusal(&error));
+            }
+            refused(ferrohealth_server::run::chain(&error))
+        })?;
+    let base = sourced(loaded, base.value(), uid)?;
+    let merged = merged(&standing.value, base.value(), built.value())
+        .map_err(|unclear| refused(unclear.to_string()))?;
+    let merged = of_this_write(merged, built.value());
+    loaded
+        .index()
+        .accept_party(&merged)
+        .map_err(|error| Refusal::from(unbuilt(error)))
+}
+
+/// Returns `party` with the uid and the archetype of `built`, which say what this
+/// write is and not what the record held.
+///
+/// A party under an earlier definition is written under the present one: RM
+/// Demographic IM gives `VERSIONED_PARTY` no invariant on the archetype of its
+/// versions, as `VERSIONED_COMPOSITION` has. A node the present one has no place
+/// for refuses the write by its path.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the party is openEHR canonical JSON, the value seam of openehr-mapping-core"
+)]
+fn of_this_write(mut party: serde_json::Value, built: &serde_json::Value) -> serde_json::Value {
+    if let Some(members) = party.as_object_mut() {
+        for key in ["uid", "archetype_node_id", "archetype_details"] {
+            match built.get(key) {
+                Some(value) => members.insert(String::from(key), value.clone()),
+                None => members.remove(key),
+            };
+        }
+    }
+    party
+}
+
 /// `DELETE [base]/{type}/{id}` of a party type: the latest version is
-/// deleted, and the answer is `204`.
+/// deleted, and the answer is `204`. A person a health record is about is not
+/// deleted ([`unrecorded`]).
 pub(crate) async fn delete(
     call: Call<'_>,
     (resource_type, id): (&str, &str),
@@ -145,10 +296,81 @@ pub(crate) async fn delete(
         .open(Permission::Delete, (resource_type, id), Body::Absent)
         .await?;
     let latest = accepted(call, (resource_type, id), &opened).await?;
+    unrecorded(call, (resource_type, id), &opened, &latest).await?;
     let (demographic, class) = opened.party()?;
     let commit = commit(call.cx.facade, call.loaded, Change::Deleted)?;
     delete_version((demographic, class), &latest.version, &commit).await?;
     Ok(reply::minimal(StatusCode::NO_CONTENT, &[]))
+}
+
+/// Refuses the deletion of a person a health record is about: the record would
+/// stay and name nobody.
+///
+/// A record is known by the reference the person holds to it, by the pseudonym
+/// the map recorded for the party, and for a `Patient` by the one the identity
+/// source answers. R4 lets a server refuse a delete for referential integrity
+/// (<https://hl7.org/fhir/R4/http.html#delete>); which ones is our own design.
+///
+/// # Errors
+///
+/// Returns a `409` when there is a record, and the refusal of a lookup that did
+/// not say who the patient is, since a record is then not ruled out.
+async fn unrecorded(
+    call: Call<'_>,
+    (resource_type, id): (&str, &str),
+    opened: &party::Opened,
+    latest: &party::Held,
+) -> Result<(), Refusal> {
+    let recorded = || {
+        reply::refusal(
+            StatusCode::CONFLICT,
+            Issue::error(IssueType::Conflict).diagnosing(format!(
+                "{resource_type}/{id} is the person a health record is about, so it is not deleted: the record would stay and name nobody"
+            )),
+        )
+    };
+    if party::names_a_record(&latest.value) {
+        return Err(recorded());
+    }
+    let (facade, client) = (call.cx.facade, opened.client());
+    let known = facade
+        .store()
+        .person_of_party(id)
+        .await
+        .map_err(|error| crate::facade::handlers::write::store_refusal(&error))?;
+    let mut persons: Vec<identity::person::Person> = known.into_iter().map(Into::into).collect();
+    if resource_type == party::provision::PATIENT {
+        let subject = Subject::Patient(id.to_owned());
+        match facade
+            .patients(client, call.cx.access)
+            .look_up(subject)
+            .await
+        {
+            Ok(found) => persons.extend(found),
+            // NOTE: no specification governs this: our own design; a patient the identity source
+            // cannot be asked about, or does not know, has no pseudonym, so no record of the bridge.
+            Err(refused)
+                if matches!(
+                    refused.cause(),
+                    Some(Cause::NoAcceptedIdentifier | Cause::PatientUnknown)
+                ) => {}
+            Err(refused) => {
+                return Err(refused
+                    .with_issue(Issue::error(IssueType::Conflict).diagnosing(format!(
+                        "{resource_type}/{id} is not deleted, since a health record cannot be ruled out"
+                    )))
+                    .into());
+            }
+        }
+    }
+    for person in &persons {
+        match ehr::resolve(client, facade.store(), person, Policy::Existing).await {
+            Ok(_) | Err(EhrError::Merged) => return Err(recorded()),
+            Err(EhrError::Absent) => {}
+            Err(error) => return Err(crate::facade::ingest::refusal::ehr_refusal(&error).into()),
+        }
+    }
+    Ok(())
 }
 
 /// Reads the latest version of the opened party and refuses one that is no
@@ -163,7 +385,8 @@ async fn accepted(
     opened: &party::Opened,
 ) -> Result<party::Held, Refusal> {
     let latest = opened.latest(resource_type).await?;
-    party::accept(call.loaded, resource_type, id, &latest)?;
+    let programs = call.cx.facade.programs();
+    party::accept(&programs, call.loaded, (resource_type, id), &latest)?;
     party::unbound(call.cx.facade, resource_type, &latest.value)?;
     Ok(latest)
 }
@@ -198,26 +421,42 @@ async fn delete_version(
     }
 }
 
+/// The party a resource builds, before anything of it is committed.
+struct Prepared {
+    /// The party.
+    party: CanonicalParty,
+    /// The resource as it was sent.
+    document: fhir_types::codec::Value,
+    /// What the resource holds and the party does not, which a client is told.
+    losses: Vec<Warning>,
+    /// The person a `Patient` is.
+    person: Option<identity::person::Person>,
+}
+
 /// Reads `body` as a `resource_type`, the id `id` names for an update, and
-/// builds the party it describes, refused while it names a bound party,
+/// builds the party it describes, refused while it names a bound party and when
+/// an element that changes what it says has no place in it ([`meaning`]) or, for a
+/// create, when an address or a number has ended ([`party::ended`]),
 /// with the pseudonym of a `Patient` asked through `client`.
 async fn prepared(
     call: Call<'_>,
     client: &crate::cdr::CdrClient,
     (resource_type, id): (&str, Option<&str>),
-    body: &[u8],
-) -> Result<
-    (
-        Outcome<CanonicalParty>,
-        Option<crate::identity::person::Person>,
-    ),
-    Refusal,
-> {
+    (body, now): (&[u8], &jiff::Timestamp),
+) -> Result<Prepared, Refusal> {
     let inbound = parse(body, resource_type)?;
     if let Some(id) = id {
         same_id(&inbound, id)?;
     }
-    let built = build(call.cx.facade, call.loaded, inbound.document()).await?;
+    let built = build(call.cx.facade, call.loaded, inbound.document(), now).await?;
+    let missing = missing(call.cx.facade, call.loaded, inbound.document(), &built).await?;
+    let mut unkept = party::unkept::issues(inbound.document(), &missing);
+    if id.is_none() {
+        unkept.extend(party::ended::issues(inbound.document(), None, now));
+    }
+    if !unkept.is_empty() {
+        return Err(Refused::of(StatusCode::UNPROCESSABLE_ENTITY, unkept).into());
+    }
     party::unbound(call.cx.facade, resource_type, built.value().value())?;
     let person = party::provision::pseudonym(
         call.cx.facade,
@@ -226,17 +465,23 @@ async fn prepared(
         inbound.document(),
     )
     .await?;
-    Ok((built, person))
+    let losses = meaning::losses(inbound.document(), &built, (&missing, None));
+    Ok(Prepared {
+        party: built.into_value(),
+        document: inbound.document().clone(),
+        losses,
+        person,
+    })
 }
 
 /// Maps one inbound resource to its party.
-async fn build(
+pub(crate) async fn build(
     facade: &Facade,
     loaded: &Loaded,
     document: &fhir_types::codec::Value,
+    now: &jiff::Timestamp,
 ) -> Result<Outcome<CanonicalParty>, Refusal> {
     party::ehds::typed_identifiers(loaded, document)?;
-    let now = jiff::Timestamp::now();
     facade
         .translator()
         .run(Direction::ToOpenehr, |terminology| {
@@ -244,11 +489,24 @@ async fn build(
                 loaded.program(),
                 loaded.index(),
                 document,
-                &now,
+                now,
                 terminology,
                 facade.demographics(),
             )
         })
+        .await
+        .map_err(|error| Refusal::from(crate::facade::ingest::refusal::engine_refusal(&error)))
+}
+
+/// Returns each element of `document` that `built` does not hold.
+pub(crate) async fn missing(
+    facade: &Facade,
+    loaded: &Loaded,
+    document: &fhir_types::codec::Value,
+    built: &Outcome<CanonicalParty>,
+) -> Result<Vec<Missing>, Refusal> {
+    let lookups = (facade.translator(), facade.demographics());
+    meaning::not_kept_of_party(lookups, loaded, document, built)
         .await
         .map_err(|error| Refusal::from(crate::facade::ingest::refusal::engine_refusal(&error)))
 }
@@ -517,14 +775,12 @@ async fn commit_party(
 async fn respond(
     call: Call<'_>,
     resource_type: &str,
-    (party, version, losses): (&CanonicalParty, &ObjectVersionId, &[Warning]),
-    (client, person): (
-        &crate::cdr::CdrClient,
-        Option<crate::identity::person::Person>,
-    ),
+    (written, losses): (&Accepted<'_>, &[Warning]),
+    (client, person): (&crate::cdr::CdrClient, Option<identity::person::Person>),
     status: StatusCode,
 ) -> Result<axum::response::Response, Refusal> {
     let facade = call.cx.facade;
+    let version = &written.version;
     if let Some(person) = person {
         party::provision::provision(facade, client, version, &person).await?;
     }
@@ -536,7 +792,7 @@ async fn respond(
         media::Prefer::Minimal => Ok(reply::minimal(status, &headers)),
         media::Prefer::Outcome => Ok(reply::built(status, &committed(version, losses), &headers)),
         media::Prefer::Representation => {
-            let resource = party::render(facade.renders(), call.loaded, party, version).await?;
+            let resource = party::render(facade.renders(), written).await?;
             Ok(reply::resource(status, &resource, &headers))
         }
     }

@@ -40,8 +40,8 @@ use ferrobridge_testkit::fixtures::CKM_PATIENT_SUMMARY_ARCHETYPES;
 use ferrobridge_testkit::fixtures::FERROBRIDGE_PATIENT_SUMMARY_COMPOSITION;
 use ferrobridge_testkit::fixtures::FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE;
 use ferrobridge_testkit::fixtures::FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE_ID;
-use ferrobridge_testkit::fixtures::FERROEHR_PATIENT_PERSON_ADL2;
-use ferrobridge_testkit::fixtures::FERROEHR_PATIENT_PERSON_ID;
+use ferrobridge_testkit::fixtures::FERROEHR_FIRST_PATIENT_PERSON_ADL2;
+use ferrobridge_testkit::fixtures::FERROEHR_FIRST_PATIENT_PERSON_ID;
 use ferrobridge_testkit::fixtures::PATIENT_SUMMARY_PRODUCTS;
 use ferrobridge_validator::set::PackageSet;
 use http::Request;
@@ -154,7 +154,7 @@ fn summary_template() -> Result<TemplateSource, Box<dyn Error>> {
 /// The patient `PERSON` template as the reference CDR serves it, in AOM2
 /// canonical JSON.
 fn person_template() -> Result<String, Box<dyn Error>> {
-    let archetype = parse_artefact(FERROEHR_PATIENT_PERSON_ADL2, Dialect::Adl2)
+    let archetype = parse_artefact(FERROEHR_FIRST_PATIENT_PERSON_ADL2, Dialect::Adl2)
         .map_err(|errors| format!("{errors:?}"))?;
     let raw = create_opt(&archetype, &ArchetypeRepository::default())?;
     Ok(openehr_its::json::to_canonical_json(&raw.template))
@@ -179,19 +179,19 @@ pub(crate) async fn linked(cdr: &MockServer) -> Settings {
 async fn mount_person_template(cdr: &MockServer) -> Result<(), Box<dyn Error>> {
     Mock::given(matchers::method("GET"))
         .and(matchers::path(format!(
-            "/definition/template/adl1.4/{FERROEHR_PATIENT_PERSON_ID}"
+            "/definition/template/adl1.4/{FERROEHR_FIRST_PATIENT_PERSON_ID}"
         )))
         .respond_with(ResponseTemplate::new(404))
         .mount(cdr)
         .await;
     Mock::given(matchers::method("GET"))
         .and(matchers::path(format!(
-            "/definition/template/adl2/{FERROEHR_PATIENT_PERSON_ID}"
+            "/definition/template/adl2/{FERROEHR_FIRST_PATIENT_PERSON_ID}"
         )))
         .respond_with(
             ResponseTemplate::new(200)
                 .insert_header("Content-Type", "application/json")
-                .insert_header("ETag", format!("\"{FERROEHR_PATIENT_PERSON_ID}\""))
+                .insert_header("ETag", format!("\"{FERROEHR_FIRST_PATIENT_PERSON_ID}\""))
                 .set_body_string(person_template()?),
         )
         .mount(cdr)
@@ -265,7 +265,7 @@ pub(crate) fn person(sex: &str) -> serde_json::Value {
         "archetype_details": {
             "_type": "ARCHETYPED",
             "archetype_id": {"_type": "ARCHETYPE_ID", "value": "openEHR-DEMOGRAPHIC-PERSON.patient.v1"},
-            "template_id": {"_type": "TEMPLATE_ID", "value": FERROEHR_PATIENT_PERSON_ID},
+            "template_id": {"_type": "TEMPLATE_ID", "value": FERROEHR_FIRST_PATIENT_PERSON_ID},
             "rm_version": "1.1.0"
         },
         "details": {

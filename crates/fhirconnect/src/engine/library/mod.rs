@@ -19,6 +19,7 @@
 
 pub mod choice;
 pub mod daily;
+pub mod death;
 pub mod directions;
 pub mod dosage;
 pub mod duration;
@@ -307,6 +308,30 @@ const FUNCTIONS: &[Function] = &[
         whole_list: false,
         reads: &[],
         standing: Some(request::care_plan),
+    },
+    Function {
+        code: death::DECEASED_FLAG,
+        ports: death::PORTS,
+        repeating: &[],
+        to_fhir: death::flag_to_fhir,
+        to_openehr: death::flag_to_openehr,
+        subject: None,
+        join: None,
+        whole_list: false,
+        reads: &[],
+        standing: None,
+    },
+    Function {
+        code: death::DECEASED_DATE,
+        ports: death::PORTS,
+        repeating: &[],
+        to_fhir: death::date_to_fhir,
+        to_openehr: death::date_to_openehr,
+        subject: None,
+        join: None,
+        whole_list: false,
+        reads: &[],
+        standing: None,
     },
     Function {
         code: names::GIVEN_NAMES,
