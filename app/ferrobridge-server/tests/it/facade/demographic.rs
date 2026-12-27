@@ -116,7 +116,7 @@ pub(super) fn patient() -> serde_json::Value {
 
 /// Returns the stub CDR and a facade over the demographic fixture set, with
 /// `[cdr] demographic` on.
-async fn harness() -> Result<(MockServer, Arc<Facade>), Box<dyn Error>> {
+pub(super) async fn harness() -> Result<(MockServer, Arc<Facade>), Box<dyn Error>> {
     harness_with(settings()).await
 }
 

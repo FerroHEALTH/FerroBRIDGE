@@ -10,7 +10,6 @@
 //! names every id it created. A read and a search export the directives in
 //! force, one `Consent` each.
 
-use axum::body::Bytes;
 use ferrohealth_smart::scope::Permission;
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
@@ -68,7 +67,7 @@ fn now() -> String {
 /// Returns the refusal of the media types, a `Consent` refused at a named
 /// element (`422`), a patient the caller may not reach, and every exchange
 /// failure through `facade::status::consent`.
-pub async fn create(cx: Context<'_>, body: &Bytes) -> Result<axum::response::Response, Refusal> {
+pub async fn create(cx: Context<'_>, body: &[u8]) -> Result<axum::response::Response, Refusal> {
     let settings = admit(cx.facade, cx.headers, &Uri::from_static("/"), Body::Present)?;
     let release = crate::facade::consent::release_of(
         cx.headers,

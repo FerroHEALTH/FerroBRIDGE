@@ -41,7 +41,6 @@ use crate::facade::context::Context;
 use crate::facade::guard;
 use crate::facade::guard::AuditedEntry;
 use crate::facade::guard::Interaction;
-use crate::facade::handlers::search;
 use crate::facade::handlers::write;
 use crate::facade::media::FHIR_JSON;
 use crate::facade::outcome::Issue;
@@ -425,8 +424,8 @@ async fn run(
     match call {
         Call::Read(resource_type, id) => super::read(cx, (resource_type, id)).await,
         Call::Vread(resource_type, id, vid) => super::vread(cx, (resource_type, id, vid)).await,
-        Call::Search(resource_type) => search::search_get(cx, resource_type).await,
-        Call::Create(resource_type) => write::create(cx, resource_type, &body).await,
+        Call::Search(resource_type) => super::searched(cx, resource_type).await,
+        Call::Create(resource_type) => super::create(cx, resource_type, &body).await,
         Call::Update(resource_type, id) => super::update(cx, (resource_type, id), &body).await,
         Call::ConditionalUpdate(resource_type) => {
             write::conditional_update(cx, resource_type, &body).await
