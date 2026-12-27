@@ -13,6 +13,7 @@ mod drafts;
 mod entries;
 mod entry_update;
 mod included;
+mod laboratory_ids;
 mod load;
 mod paging;
 mod parameters;

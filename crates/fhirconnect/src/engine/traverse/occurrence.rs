@@ -23,6 +23,7 @@ use crate::engine::outcome::Outcome;
 use crate::engine::seam::Seams;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::identified::{Name, Names, is_identified};
 use crate::engine::traverse::others::Others;
 use crate::engine::traverse::times;
 use crate::model::ast::keyword::Direction;
@@ -39,8 +40,10 @@ pub struct StartOccurrence {
     /// The 1-based instance of each repeating axis down to the start
     /// archetype; empty when the start archetype is on no repeating axis.
     positions: Vec<u32>,
-    /// The path that names the occurrence in the composition.
+    /// The path of the occurrence in the composition.
     path: String,
+    /// What the id of the occurrence is made of, where that is not its path.
+    name: Option<String>,
     /// The JSON pointer of the occurrence in the composition.
     pointer: String,
     /// Whether the occurrence is about somebody else than the patient.
@@ -80,15 +83,27 @@ impl StartOccurrence {
         self.admitted
     }
 
-    /// Returns the path that names the occurrence in the composition
-    /// ([`WebTemplateIndex::entry_path`]), the path
-    /// [`super::to_fhir_each`] answers for it: the first instance at a
+    /// Returns the path of the occurrence in the composition
+    /// ([`WebTemplateIndex::entry_path`]): the first instance at a
     /// repeating node keeps the template's predicate and a later one takes
     /// its 1-based place in the container, and a context whose start is the
     /// composition itself names [`crate::engine::identity::ROOT_PATH`].
     #[must_use]
     pub fn path(&self) -> &str {
         &self.path
+    }
+
+    /// Returns what the id of the occurrence is made of, which
+    /// [`super::to_fhir_each`] answers for it.
+    ///
+    /// That is its path, which stays when an entry is added behind it. The
+    /// place of an analyte or a specimen of a laboratory report comes to be
+    /// another one's when one before it is removed, so it is named by what
+    /// identifies it: its code and its specimen, or its identifiers, its order
+    /// among those alike and their number, and never its result.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.path)
     }
 
     /// Returns the JSON pointer of the occurrence in the composition it was
@@ -121,6 +136,7 @@ pub fn occurrences<T: Table + ?Sized>(
 ) -> Result<Vec<StartOccurrence>, EngineError> {
     super::composition_program(program)?;
     let others = Others::of(program.context().as_str(), index, composition)?;
+    let names = names(program, index, composition)?;
     let mut found = Vec::new();
     for (place, root, instance) in root_instances(program, index, composition)? {
         // NOTE: an instance of the axes that holds no start archetype root is
@@ -133,6 +149,7 @@ pub fn occurrences<T: Table + ?Sized>(
         found.push(StartOccurrence {
             root: place,
             positions: instance.iter().map(|position| position.get()).collect(),
+            name: names.at(&pointer).map(Name::as_path),
             path,
             pointer,
             another: about_another(root, &others, &instance),
@@ -140,6 +157,28 @@ pub fn occurrences<T: Table + ?Sized>(
         });
     }
     Ok(found)
+}
+
+/// Returns the names of the analytes and specimens of `composition` when
+/// `program` starts at one, and none otherwise.
+pub(super) fn names(
+    program: &Program,
+    index: &WebTemplateIndex,
+    composition: &CanonicalComposition,
+) -> Result<Names, EngineError> {
+    for root in program.roots().filter_map(Root::node) {
+        let node = index
+            .node_by_flat_id(root)
+            .map_err(|source| EngineError::Template {
+                mapping: String::from(program.context().as_str()),
+                node: String::from(root.as_str()),
+                source: Box::new(source),
+            })?;
+        if node.node_id().is_some_and(is_identified) {
+            return Ok(Names::below(composition.value(), ""));
+        }
+    }
+    Ok(Names::default())
 }
 
 /// Whether the context's own `openehrCondition` holds at the instance

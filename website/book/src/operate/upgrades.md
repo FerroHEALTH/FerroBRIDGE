@@ -75,6 +75,25 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   longer reads some documents that `$toopenehr` stored.
 - [Patients who have died](#patients-who-have-died-0044): after the upgrade to 0.0.44,
   HL7 v2 senders state each death once more.
+- [New ids of laboratory results and specimens](#new-ids-of-laboratory-results-and-specimens-0045):
+  0.0.45 gives them an id that never names another one, so an id from before answers `404`.
+
+### New ids of laboratory results and specimens (0.0.45)
+
+This concerns every client that keeps the id of an `Observation` or a `Specimen` of a laboratory
+report. Up to 0.0.44 that id was made of the place in the report. When a new version of the report
+lacked a result, or had one more before it, the id came to name another result.
+
+From 0.0.45 the id is made of [what identifies the result or the
+specimen](../integrate/fhir-facade.md#laboratory-results-and-specimens). Every id from before
+answers `404`. FerroBRIDGE does not translate one to the other, because it cannot know which result
+a client meant when it kept the id.
+
+- **Clients:** search for the results of the patient again and keep the new ids. The id of the
+  report itself stays.
+- **A FHIR server that FerroBRIDGE [sends to](../integrate/fhir-outbound.md):** nothing to do. With
+  the next version of a report the lane sends its results under the new ids and deletes the old
+  ones. Until then the server keeps the results it has, under their old ids.
 
 ### Laboratory documents with one event too many (0.0.44)
 

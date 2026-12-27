@@ -11,6 +11,10 @@
 //! entry with one part keeps the id it has, since a new version of it is a new
 //! version of the same resource. FHIRconnect v1.0.0 is silent on parts
 //! (`engine/id-management.adoc`): our own design.
+//!
+//! An analyte or a specimen of a laboratory report is a part that something
+//! identifies, so its id is made of that alone ([`identified`]) and stays when
+//! its value is corrected.
 
 use openehr_mapping_core::composition::RmPosition;
 use openehr_mapping_core::index::ResolvedNode;
@@ -24,9 +28,11 @@ use crate::engine::seam::identity::FramedDigest;
 use crate::engine::traverse::Binding;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::error::EngineError;
+use crate::engine::traverse::identified;
 use crate::engine::traverse::others::is_below;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::mapping::Method;
+use crate::resolve::program::target::OpenehrTarget;
 use crate::tree::element::Table;
 
 /// One part of an entry that has several, which a run makes resources of.
@@ -102,7 +108,7 @@ fn numbers(positions: &[RmPosition]) -> impl Iterator<Item = u32> {
     positions.iter().map(|position| position.get())
 }
 
-impl<T: Table + ?Sized> Run<'_, T> {
+impl<'a, T: Table + ?Sized> Run<'a, T> {
     /// Returns the digest of the part the run makes a resource of now.
     pub(super) fn part_digest(&self) -> Option<&str> {
         self.part.as_ref().map(|part| part.digest.as_str())
@@ -212,9 +218,147 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 })
     }
 
+    /// Stands the run in the analyte or specimen its context starts at, the
+    /// instance `instance` of the root, so what the run creates below it is
+    /// not named by its place.
+    ///
+    /// The occurrence itself is named by its entry path ([`identified`]), so
+    /// its order among those identified alike is not named again.
+    ///
+    /// # Errors
+    ///
+    /// [`EngineError::Template`] when the template cannot answer for the root.
+    pub(super) fn stand_at_start(&mut self, instance: &[RmPosition]) -> Result<(), EngineError> {
+        let Some(node) = self.start_node()? else {
+            return Ok(());
+        };
+        if !node.node_id().is_some_and(identified::is_identified) {
+            return Ok(());
+        }
+        let name = self.program.context().as_str();
+        let Some(held) = self.named_at(name, node, instance)? else {
+            return Ok(());
+        };
+        self.part = Some(Part {
+            digest: held.digest,
+            alike: 1,
+            axes: self.root.axes().to_vec(),
+            members: vec![(instance.to_vec(), vec![1])],
+            around: None,
+        });
+        Ok(())
+    }
+
+    /// Returns the template node the run's start archetype is at, `None` for a
+    /// context that starts at the composition.
+    fn start_node(&self) -> Result<Option<&'a ResolvedNode>, EngineError> {
+        let index = self.index;
+        self.root
+            .node()
+            .map(|root| index.node_by_flat_id(root))
+            .transpose()
+            .map_err(|source| EngineError::Build {
+                source: Box::new(source),
+            })
+    }
+
+    /// Returns what stands in an id for the analyte or specimen at the instance
+    /// `positions` of `node`, named among those of the occurrence of the start
+    /// archetype the run reads, `None` where there is none.
+    ///
+    /// Only that occurrence is read, since the FHIR facade maps it with every
+    /// other one taken out and `$tofhir` with them in place, and both give one
+    /// id.
+    fn named_at(
+        &self,
+        name: &str,
+        node: &ResolvedNode,
+        positions: &[RmPosition],
+    ) -> Result<Option<identified::Name>, EngineError> {
+        let Some(composition) = self.composition else {
+            return Ok(None);
+        };
+        let pointer = self
+            .index
+            .entry_pointer(composition, node, positions)
+            .map_err(refuse(name, node))?;
+        let Some(pointer) = pointer else {
+            return Ok(None);
+        };
+        if self.identified.get().is_none() {
+            let scope = match self.start_node()? {
+                Some(start) => {
+                    let instance: Vec<RmPosition> = self
+                        .root
+                        .axes()
+                        .iter()
+                        .map(|axis| self.pin(axis.as_str()).unwrap_or(RmPosition::first()))
+                        .collect();
+                    self.index
+                        .entry_pointer(composition, start, &instance)
+                        .map_err(refuse(name, start))?
+                        .unwrap_or_default()
+                }
+                None => String::new(),
+            };
+            self.identified
+                .get_or_init(|| identified::Names::below(composition.document(), &scope));
+        }
+        Ok(self
+            .identified
+            .get()
+            .and_then(|names| names.at(&pointer))
+            .cloned())
+    }
+
+    /// Returns the part a resource stands for that one of `mappings` makes of
+    /// the analyte or the specimen at `binding`, `None` where it is neither.
+    fn identified_at(
+        &self,
+        name: &str,
+        mappings: &[Mapping],
+        binding: &Binding,
+    ) -> Result<Option<Part>, EngineError> {
+        let node = mappings
+            .iter()
+            .filter_map(Mapping::openehr)
+            .find(|target| {
+                target.occurrences() == binding.axes
+                    && target
+                        .node()
+                        .node_id()
+                        .is_some_and(identified::is_identified)
+            })
+            .map(OpenehrTarget::node);
+        let Some(node) = node else {
+            return Ok(None);
+        };
+        let Some(held) = self.named_at(name, node, &binding.openehr)? else {
+            return Ok(None);
+        };
+        let digest = self.part.as_ref().map_or_else(
+            || held.digest.clone(),
+            |around| {
+                let mut digest = FramedDigest::default();
+                digest.frame(around.digest.as_bytes());
+                digest.frame(held.digest.as_bytes());
+                base32(&digest.finish())
+            },
+        );
+        Ok(Some(Part {
+            digest,
+            alike: held.order,
+            axes: binding.axes.clone(),
+            members: vec![(binding.openehr.clone(), vec![held.among])],
+            around: self.part.clone().map(Box::new),
+        }))
+    }
+
     /// Returns the part a resource stands for whose `mappings` climb from
     /// `binding` to the entry around it, `None` where they do not climb, the
     /// entry has no other part or the run stands in this one already.
+    /// An analyte or a specimen is a part however it is mapped
+    /// ([`Self::identified_at`]).
     pub(super) fn climbed_from(
         &self,
         name: &str,
@@ -224,6 +368,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let standing = self.part.as_ref().is_some_and(|part| {
             part.axes == binding.axes && part.member(&binding.axes, &binding.openehr).is_some()
         });
+        if !standing && let Some(part) = self.identified_at(name, mappings, binding)? {
+            return Ok(Some(part));
+        }
         let (Some(composition), Some(axis), Some((last, above))) = (
             self.composition,
             binding

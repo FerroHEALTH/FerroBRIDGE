@@ -220,7 +220,7 @@ fn next(
             StatusCode::INTERNAL_SERVER_ERROR,
             Issue::error(IssueType::Exception).diagnosing(format!(
                 "the entry {} is not where the composition was read to hold it, so nothing is changed",
-                target.identity_path()
+                target.path()
             )),
         )
     })?;
@@ -242,7 +242,7 @@ impl Ingest<'_> {
     /// when it is about somebody else than the patient ([`about_another`]) or is
     /// no resource of the mapping ([`not_admitted`]); a `422` when the entry
     /// answers as more than one resource ([`super::several::refuse`]); the
-    /// refusal of [`next`]; a `422` naming each element the resource would
+    /// refusal of [`next`]; that of [`stays_itself`]; a `422` naming each element the resource would
     /// change outside its entry, where other content shares it; and one naming
     /// each it leaves out that the record states and that cannot be removed here
     /// ([`unstated`]).
@@ -306,7 +306,11 @@ impl Ingest<'_> {
                 }
             }
         }
-        Ok(without_uid(&next.into_composition()))
+        let next = next.into_composition();
+        if target.is_identified() {
+            stays_itself(program, &next, revision.entry_path)?;
+        }
+        Ok(without_uid(&next))
     }
 
     /// Returns what an update of the entry `target` of `standing` by `sent`
@@ -384,6 +388,25 @@ impl Ingest<'_> {
         }
         unsaid
     }
+}
+
+/// Refuses an update that makes the analyte or the specimen named `path` another
+/// one in `next`, the composition it would commit.
+///
+/// Its id is made of what identifies it, so the id would name nothing any more,
+/// and a client that kept it must never read another test under it (no
+/// specification governs this: our own design).
+fn stays_itself(program: &Loaded, next: &CanonicalComposition, path: &str) -> Result<(), Refused> {
+    let held = engine::entry::entry_named(program.program(), program.index(), next, path)?;
+    if held.is_some() {
+        return Ok(());
+    }
+    Err(Refused::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Issue::error(IssueType::NotSupported).diagnosing(
+            "the update changes what the resource is about: the code or the specimen of a result, or the identifier or the type of a specimen. Its id names that one alone, so nothing is changed; send the whole report with the change",
+        ),
+    ))
 }
 
 /// Why an update cannot change or leave out an element other content shares.

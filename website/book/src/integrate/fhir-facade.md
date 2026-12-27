@@ -203,6 +203,9 @@ lowercase base32 characters. `meta.versionId` carries the openEHR
 composition reads back under the same id with a new `meta.versionId`.
 `meta.source` names the openEHR version uid the answer was read from.
 
+A laboratory result and a specimen are parts of a report, and their place moves when one before
+them is removed. Their id is made of [what identifies them](#laboratory-results-and-specimens).
+
 The identity map lives in the state store ([`[state]`](../operate/configuration.md#state)),
 which every replica shares, in eight tables: a patient identifier to its
 `ehr_id` and each `ehr_id` back to the first person recorded for it, an
@@ -228,6 +231,31 @@ ignored; the server generates an id"
 new composition, and a client that must not duplicate a record sends
 `If-None-Exist`, or `request.ifNoneExist` on a transaction entry. The Operate page on failure and identity states the
 full rule.
+
+### Laboratory results and specimens
+
+The id of one result (an analyte) and of one specimen of a report is made of the composition uid
+and of what identifies it, however you reach it: with its report or by a search of its own.
+
+| Resource | What its id is made of |
+|---|---|
+| A result | Its code, or its name where it has no code, and its specimen: the one the result names, or else the specimens of its event |
+| A specimen | The identifiers it carries, or its type where it carries none |
+| One that states none of these | All it holds |
+
+Results of one code and one specimen, such as three glucose values of one test, are told apart by
+their order and by how many there are.
+
+- **A corrected value, unit, status or comment** keeps the id.
+- **Another result that is added or removed** changes no id. When it has the same code and specimen,
+  the ids of all of those change, because nothing else tells which one is left.
+- **A corrected code or specimen** gives another id.
+- **An id that is no longer given** answers `404`, and a search gives the resource under its id of
+  now. It never comes to name another result or specimen.
+- **An update** that would make a result or a specimen another one is refused with `422`. Send the
+  whole report with the change.
+
+No specification governs this: it is FerroBRIDGE's own design.
 
 ### Resources the mapping creates
 
