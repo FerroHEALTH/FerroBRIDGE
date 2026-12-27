@@ -35,6 +35,10 @@ pub(super) const STILL_UNOBTAINABLE: &str = "this result is not final and the re
 /// earlier message said beside it.
 pub(super) const KEPT_BESIDE: &str = "this test gives no result (OBX-11 `X`) and stands as that. What the record holds of it from an earlier message beside a value, such as a comment (NTE), stays with it: a correction (OBX-11 `C`) can take it away";
 
+/// What the sender is told of a result that cannot be obtained and takes the place of
+/// a value that was not final.
+pub(super) const PRELIMINARY_ENDED: &str = "this test gives no result (OBX-11 `X`), so the value that was not final and what was said beside it no longer stand: the version before this one still shows them. If a value holds, send it with OBX-11 `F`";
+
 /// Returns the reason code and the reason of results refused for `why`.
 pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str) {
     match why {
@@ -60,7 +64,7 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
         ),
         Why::AbsentWithValue => (
             "result-already-final",
-            "this change was not made; the old result still stands without a value: the message says that this test gives no result (OBX-11 X) and has something in OBX-5: let the laboratory send OBX-11 X with an empty OBX-5, and what it says of the test as a comment (NTE)",
+            "this change was not made; what the record holds of this test still stands: the message says that the test gives no result (OBX-11 X) and has something in OBX-5: let the laboratory send OBX-11 X with an empty OBX-5, and what it says of the test as a comment (NTE)",
         ),
         Why::AbsentReadsOtherwise => (
             "result-already-final",

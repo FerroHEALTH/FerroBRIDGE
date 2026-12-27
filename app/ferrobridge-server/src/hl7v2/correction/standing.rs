@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! What the sender is told of a result that is not final and meets one that is,
-//! and what one that cannot be obtained keeps of the final one it replaces.
+//! what one that cannot be obtained keeps of the final one it replaces, and which
+//! value that was not final it ends.
 //!
 //! The final one stands, so nothing of the message says that its status was not
 //! taken. A comparison of the compositions does not tell it either: it knows a
@@ -11,7 +12,7 @@
 
 use ferrobridge_hl7v2::parse::Location;
 
-use super::answer::{Aside, KEPT_BESIDE, STILL_FINAL, STILL_UNOBTAINABLE};
+use super::answer::{Aside, KEPT_BESIDE, PRELIMINARY_ENDED, STILL_FINAL, STILL_UNOBTAINABLE};
 use super::changes::Planned;
 use super::plan::{Plan, Status};
 use crate::identity::result::{Finality, Stored};
@@ -77,6 +78,24 @@ pub(super) fn giving_none<'p>(
         .iter()
         .filter(|one| gives_none(one))
         .filter_map(|(one, stood, _)| Some((one.places().next()?, (*stood)?)))
+}
+
+/// Returns what the sender is told of those of `planned` that give no result and take
+/// the place of a value that was not final, `None` for none.
+// NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result", which protects
+// a final result alone.
+pub(super) fn ended(planned: &[Planned<'_, '_>]) -> Option<Aside> {
+    let ends = |(one, stood, plan): &&Planned<'_, '_>| {
+        one.unit.said.status == Status::Absent
+            && matches!(plan, Some(Plan::Replace { .. }))
+            && stood.is_some_and(|stood| stood.finality == Finality::Open && stood.value.is_some())
+    };
+    let places: Vec<Location> = planned
+        .iter()
+        .filter(ends)
+        .map(|(one, ..)| Location::segment("OBX", one.sequence()).with_field(11))
+        .collect();
+    (!places.is_empty()).then_some((places, PRELIMINARY_ENDED))
 }
 
 /// Returns what the sender is told of those of `planned` that keep what stands

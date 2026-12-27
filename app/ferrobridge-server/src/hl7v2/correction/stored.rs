@@ -30,7 +30,7 @@ use super::patient::{Patient, of_nobody_else};
 use super::plan::{Plan, Status};
 use super::read::{Order, STATUS_ALONE, Unit, codes, orders};
 use super::recorded::{place, stored};
-use super::standing::{Outranked, gives_none, giving_none, kept_beside, outranked};
+use super::standing::{Outranked, ended, gives_none, giving_none, kept_beside, outranked};
 use crate::facade::Facade;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::nodes::Correction;
@@ -75,7 +75,7 @@ pub enum Why {
     OtherDevice,
     /// A final result or a correction leaves out the value that stands.
     ValueLeftOut,
-    /// A test is said to give no result while a value of it stands.
+    /// A test is said to give no result while a final value of it stands.
     ValueStands,
     /// A test that is said to give no result comes with something in its value.
     AbsentWithValue,
@@ -745,6 +745,7 @@ impl<'f> Settling<'f> {
         if is_part {
             self.again.extend(kept_beside(planned));
         }
+        self.again.extend(ended(planned));
     }
 
     /// Notes `why` for the sender at those of the results `sent` that `report` has.

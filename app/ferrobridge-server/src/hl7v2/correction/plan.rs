@@ -104,7 +104,7 @@ pub enum Refusal {
     OtherDevice,
     /// A final result or a correction leaves out the value that stands.
     ValueLeftOut,
-    /// A test is said to give no result while a value of it stands.
+    /// A test is said to give no result while a final value of it stands.
     ValueStands,
     /// A test that is said to give no result comes with something in its value.
     AbsentWithValue,
@@ -151,10 +151,15 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
         (Finality::Final, Status::Absent) if stored.value.is_none() && said.value.is_none() => {
             Ok(Plan::Replace { corrects: false })
         }
-        (Finality::Final | Finality::Open, Status::Absent) if stored.value.is_some() => {
+        (Finality::Final, Status::Absent) if stored.value.is_some() => Err(Refusal::ValueStands),
+        // What such a test once brought in its value goes with a correction, as any value does.
+        (Finality::Absent, Status::Absent) if stored.value.is_some() && said.value.is_none() => {
             Err(Refusal::ValueStands)
         }
         (Finality::Final, Status::Absent) => Err(Refusal::AbsentWithValue),
+        (Finality::Open, Status::Absent) if stored.value.is_some() && said.value.is_some() => {
+            Err(Refusal::AbsentWithValue)
+        }
         // An open result without a value says nothing of the value that stands.
         (_, Status::Open) if said.value.is_none() && stored.value.is_some() => {
             Ok(if adds { Plan::Kept } else { Plan::Same })
@@ -439,8 +444,8 @@ mod tests {
     }
 
     #[test]
-    fn a_test_that_gives_no_result_takes_no_value_away_whatever_it_brings() {
-        for before in ["F", "C", "P", "R"] {
+    fn a_test_that_gives_no_result_takes_no_final_value_away_whatever_it_brings() {
+        for before in ["F", "C"] {
             let stands = stored(&said(before, "5.4", 10));
             for value in ["", "5.4", "4.5", "HAEMOLYSED"] {
                 for comments in [&[][..], &["haemolytic"]] {
@@ -451,6 +456,32 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_test_that_gives_no_result_ends_a_preliminary_value_when_it_brings_none() {
+        for before in ["P", "R", "S"] {
+            let stands = stored(&said(before, "5.4", 10));
+            for comments in [&[][..], &["haemolytic"]] {
+                assert_eq!(
+                    REPLACES,
+                    decide(&stands, &commented("X", ("", comments), 20)),
+                    "X {comments:?} after {before}"
+                );
+                for value in ["5.4", "4.5", "HAEMOLYSED"] {
+                    assert_eq!(
+                        Err(Refusal::AbsentWithValue),
+                        decide(&stands, &commented("X", (value, comments), 20)),
+                        "X {value} {comments:?} after {before}"
+                    );
+                }
+            }
+            assert_eq!(
+                Ok(Plan::Older),
+                decide(&stands, &said("X", "", 5)),
+                "an older X after {before}"
+            );
         }
     }
 
@@ -472,6 +503,11 @@ mod tests {
             Err(Refusal::ValueStands),
             decide(&same, &words),
             "the same line once more is no value that stands"
+        );
+        assert_eq!(
+            Err(Refusal::ValueStands),
+            decide(&same, &said("X", "", 20)),
+            "the words stand in the value until a correction takes them away"
         );
     }
 

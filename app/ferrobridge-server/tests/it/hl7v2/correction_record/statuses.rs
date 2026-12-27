@@ -661,9 +661,100 @@ async fn a_value_that_a_correction_leaves_out_still_stands_and_a_deleted_one_goe
 }
 
 #[tokio::test]
+async fn a_preliminary_value_ends_when_the_test_gives_no_result() -> Result<(), Box<dyn Error>> {
+    for comment in ["", "Synthetic haemolysed sample"] {
+        let Some(laboratory) = Laboratory::open().await? else {
+            return Ok(());
+        };
+        laboratory
+            .accepted(Oru {
+                status: "P",
+                results: &[(SODIUM, "139", "P"), (POTASSIUM, "5.4", "P")],
+                ..PANEL
+            })
+            .await?;
+        let (code, ack) = laboratory
+            .send(Oru {
+                control: "ORU-2",
+                minute: 20,
+                results: &[(SODIUM, "128", "F"), (POTASSIUM, "", "X")],
+                comment,
+                ..PANEL
+            })
+            .await?;
+        assert_eq!("AA", code, "{ack}");
+        let ended = told(&ack, "no longer stand")?;
+        assert!(ended.contains("OBX^2^11"), "{ended}");
+        assert!(!ended.contains("OBX^1"), "{ended}");
+        assert_eq!(
+            (
+                String::from("Final"),
+                vec![
+                    line(POTASSIUM, false, "Cancelled"),
+                    line(SODIUM, true, "Final")
+                ]
+            ),
+            laboratory.lines().await?
+        );
+        let rows = laboratory
+            .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
+            .await?;
+        let held = rows.first().map_or_default(Value::to_string);
+        assert!(held.contains("128"), "the sodium is the final one: {held}");
+        assert!(held.contains(comment), "{held}");
+        let (first, _) = laboratory.first_version().await?;
+        assert!(
+            first.contains(&analyte(POTASSIUM, 5.4, "Partial")),
+            "the version before keeps the value: {first:?}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn one_preliminary_value_ends_and_the_others_of_its_report_stay() -> Result<(), Box<dyn Error>>
+{
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory
+        .accepted(Oru {
+            status: "P",
+            results: &[(POTASSIUM, "5.4", "P"), (SODIUM, "139", "P")],
+            ..PANEL
+        })
+        .await?;
+    let cancelled = |control, minute| Oru {
+        control,
+        minute,
+        status: "P",
+        results: &[(POTASSIUM, "", "X")],
+        ..PANEL
+    };
+    let before = laboratory.lines().await?;
+    laboratory.accepted(cancelled("ORU-2", 5)).await?;
+    assert_eq!(
+        before,
+        laboratory.lines().await?,
+        "a message made before changes nothing"
+    );
+    let (code, ack) = laboratory.send(cancelled("ORU-3", 20)).await?;
+    assert_eq!("AA", code, "{ack}");
+    assert!(told(&ack, "no longer stand")?.contains("OBX^1^11"));
+    assert_eq!(
+        vec![
+            line(POTASSIUM, false, "Cancelled"),
+            line(SODIUM, true, "Partial")
+        ],
+        laboratory.lines().await?.1
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_result_that_is_said_to_have_none_and_brings_a_value_takes_none_away()
 -> Result<(), Box<dyn Error>> {
-    for before in ["F", "P"] {
+    for (before, why) in [("F", "first take it away"), ("P", "has something in OBX-5")] {
         let Some(laboratory) = Laboratory::open().await? else {
             return Ok(());
         };
@@ -677,7 +768,7 @@ async fn a_result_that_is_said_to_have_none_and_brings_a_value_takes_none_away()
         for (control, minute, value, comment) in [
             ("ORU-2", 20, "5.4", ""),
             ("ORU-3", 30, "5.4", "Synthetic haemolysed sample"),
-            ("ORU-4", 40, "", ""),
+            ("ORU-4", 40, "4.5", ""),
         ] {
             let cancelled = Oru {
                 control,
@@ -686,7 +777,7 @@ async fn a_result_that_is_said_to_have_none_and_brings_a_value_takes_none_away()
                 comment,
                 ..PANEL
             };
-            laboratory.refused(cancelled, "first take it away").await?;
+            laboratory.refused(cancelled, why).await?;
             assert_eq!(
                 stands,
                 laboratory.lines().await?,
