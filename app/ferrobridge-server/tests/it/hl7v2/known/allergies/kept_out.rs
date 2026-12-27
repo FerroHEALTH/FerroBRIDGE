@@ -1,0 +1,401 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! An allergy that cannot be stored, and one that is said to be none: the visit it
+//! came with is stored, and the sender is told (#3406). The face runs over the
+//! shipped `hl7v2-allergy` and `hl7v2-visit` sets and a stub CDR. Every message
+//! here is invented.
+
+use std::error::Error;
+use std::sync::Arc;
+
+use eehrxf::record::gather;
+use ferrobridge_operator_api::failures::{FailureSummary, State};
+use ferrobridge_server::facade::{Facade, programs};
+use ferrobridge_server::failures::queue::Queue;
+use ferrobridge_server::hl7v2::visit::stored::PROFILE;
+use ferrobridge_server::identity::store::MemoryStore;
+use ferrobridge_server::mappings::shipped::holds::{Fault, Holds};
+use ferrobridge_server::mappings::shipped::{Library, Shipped};
+use ferrobridge_server::terminology::Translator;
+use ferrobridge_testkit::containers;
+use serde_json::{Value, json};
+use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers};
+
+use super::super::record::listed;
+use super::super::{PATIENT, lane, message, send, stored};
+use crate::facade::{EHR_ID, ehr_body};
+use crate::hl7v2::{
+    CONTAINERS, Echo, Running, Serving, client, handle, mount_echo, settings, terminology_stub,
+};
+
+/// The template an allergy is stored on.
+const SUMMARY: &str = "ferrobridge_patient_summary.v1.1.0";
+
+/// The archetype of an allergy.
+const ALLERGY: &str = "adverse_reaction_risk";
+
+/// An allergy.
+const PENICILLIN: &str = "AL1|1|DA|7980^Penicillin^RXNORM|SV|Rash";
+
+/// Another one.
+const PEANUT: &str = "AL1|1|FA|91935009^Allergy to peanut^SCT|MO|Hives";
+
+/// Starts the face over both sets, the template `missing` not in the CDR, and
+/// returns it with its terminology server.
+async fn start(missing: Option<&str>) -> Result<(Running, MockServer), Box<dyn Error>> {
+    start_listing(held(missing), None).await
+}
+
+/// Returns what holds the template `missing`, which is not in the CDR.
+fn held(missing: Option<&str>) -> Arc<Holds> {
+    let holds = Arc::new(Holds::default());
+    if let Some(template) = missing {
+        holds.hold(template, Fault::Missing, String::from("not in the CDR"));
+    }
+    holds
+}
+
+/// Starts the same without the templates that `holds` holds, and with the failures
+/// `queue`.
+async fn start_listing(
+    holds: Arc<Holds>,
+    queue: Option<Arc<Queue>>,
+) -> Result<(Running, MockServer), Box<dyn Error>> {
+    let cdr = MockServer::start().await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/ehr"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(ehr_body()))
+        .mount(&cdr)
+        .await;
+    mount_echo(&cdr, CONTAINERS, Echo::Sent).await;
+    let shipped = ["hl7v2-allergy", "hl7v2-visit"]
+        .map(|name| Shipped::named(name).ok_or("the set is shipped"))
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
+    let sets = programs::read_sets(&shipped, None)?;
+    let library = Library::of(&sets)?;
+    let templates = programs::fetch_templates(&sets, &client(&cdr), Some(&library)).await?;
+    let compiled = programs::compile_sets(&sets, &templates)?.with_holds(holds);
+    let (names, term) = terminology_stub().await;
+    let store = Arc::new(MemoryStore::default());
+    let identity = crate::support::served_identity(&cdr, settings()).await;
+    let facade = Facade::new(compiled, handle(&store), client(&cdr), identity);
+    let facade = Arc::new(facade.with_translator(Translator::new(Some(term))));
+    let mut lane = lane();
+    lane.failures = queue;
+    lane.source()["profiles"]["Encounter"] = json!(PROFILE);
+    let routes = lane.routes()?;
+    let wiring = (lane.listeners, routes, lane.inbox, lane.failures);
+    let serving = Serving::start_routed(Arc::clone(&facade), wiring, None).await?;
+    let running = Running {
+        cdr,
+        facade,
+        serving,
+    };
+    Ok((running, names))
+}
+
+/// Has the CDR of `running` answer `status` to each contribution that holds `what`.
+async fn refuse(running: &Running, status: u16, what: &'static str) {
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path(format!("/ehr/{EHR_ID}/contribution")))
+        .and(move |request: &Request| String::from_utf8_lossy(&request.body).contains(what))
+        .respond_with(ResponseTemplate::new(status))
+        .with_priority(1)
+        .mount(&running.cdr)
+        .await;
+}
+
+/// Returns an admission with `allergies`.
+fn admission(control: &str, allergies: &[&str]) -> String {
+    let visit = format!(
+        "PV1|1|I|WARD-1^ROOM-1^BED-1{}VISIT-1{}202612040845+0100",
+        "|".repeat(16),
+        "|".repeat(25)
+    );
+    let mut body = vec!["EVN||20261204100000+0100", visit.as_str()];
+    body.extend(allergies);
+    message(("ADT^A01^ADT_A01", control, PATIENT), &body)
+}
+
+/// Returns the last contribution of `running` as it was sent.
+async fn last(running: &Running) -> Result<Value, Box<dyn Error>> {
+    let path = format!("/ehr/{EHR_ID}/contribution");
+    let sent = running.requests("POST", &path).await;
+    Ok(serde_json::from_slice(
+        sent.last().ok_or("a contribution")?,
+    )?)
+}
+
+#[tokio::test]
+async fn an_allergy_without_its_template_leaves_the_visit_stored() -> Result<(), Box<dyn Error>> {
+    let (running, _names) = start(Some(SUMMARY)).await?;
+    let (code, errors) = send(&running, &admission("M-1", &[PENICILLIN])).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert!(
+        (errors.iter()).any(|one| one.contains("AL1^1^3") && one.contains("in a new message")),
+        "{errors:?}"
+    );
+    assert_eq!(vec![1], stored(&running).await?, "the visit");
+    assert!(!last(&running).await?.to_string().contains(ALLERGY));
+    running.stop().await
+}
+
+#[tokio::test]
+async fn an_allergy_the_cdr_refuses_leaves_the_visit_stored() -> Result<(), Box<dyn Error>> {
+    for status in [400, 422] {
+        let (running, _names) = start(None).await?;
+        refuse(&running, status, ALLERGY).await;
+        let (code, errors) = send(&running, &admission("M-1", &[PENICILLIN])).await?;
+        assert_eq!("AA", code, "{errors:?}");
+        assert!(
+            (errors.iter()).any(|one| one.contains("the CDR refuses its content")),
+            "{errors:?}"
+        );
+        assert_eq!(
+            vec![2, 1],
+            stored(&running).await?,
+            "the visit goes once more, alone"
+        );
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_fault_that_is_not_the_allergys_is_answered_as_before() -> Result<(), Box<dyn Error>> {
+    for (status, answer, tries) in [(422, "AE", vec![2, 1]), (503, "AR", vec![2])] {
+        let (running, _names) = start(None).await?;
+        refuse(&running, status, "").await;
+        let (code, errors) = send(&running, &admission("M-1", &[PENICILLIN])).await?;
+        assert_eq!(answer, code, "{status}: {errors:?}");
+        let mut sent = stored(&running).await?;
+        sent.dedup();
+        assert_eq!(tries, sent, "{status}");
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+/// The registry of the stub settles RXNORM and SCT, and no other name.
+#[tokio::test]
+async fn a_code_the_terminology_server_does_not_know_is_told_and_not_stored()
+-> Result<(), Box<dyn Error>> {
+    for (allergen, is_stored) in [
+        ("NKDA^No Known Drug Allergies^ALG", false),
+        ("NKDA^No Known Drug Allergies^RXNORM", false),
+        ("NKDA^No Known Drug Allergies^FDDC", false),
+        ("NKDA^Geen bekende allergieen^NORTHSITE", false),
+        ("^NKDA", false),
+        ("716186003^No known allergy^SCT", false),
+        ("NKA^None^L^716186003^No known allergy^SCT", false),
+        ("91935009^Allergy to peanut^SCT", true),
+        ("7980^Penicillin^RXNORM", true),
+    ] {
+        let (running, _names) = start(None).await?;
+        let list = format!("AL1|1|DA|{allergen}");
+        let (code, errors) = send(&running, &admission("M-1", &[&list])).await?;
+        assert_eq!("AA", code, "{allergen}: {errors:?}");
+        let is_told =
+            (errors.iter()).any(|one| one.contains("AL1^1^3") && one.contains("not stored"));
+        assert_eq!(!is_stored, is_told, "{allergen}: {errors:?}");
+        let expected = if is_stored { 2 } else { 1 };
+        assert_eq!(vec![expected], stored(&running).await?, "{allergen}");
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+/// The summary quotes an allergy whose status no code of FHIR says (R4 `ait-1`).
+#[tokio::test]
+async fn the_summary_says_the_doubt_and_the_reaction_of_a_suspected_allergy()
+-> Result<(), Box<dyn Error>> {
+    let (running, _names) = start(None).await?;
+    let suspect = "IAM|1|DA|7980^Penicillin^RXNORM|SV|Rash|A|77||||||||||S";
+    let body = ["EVN||20261204100000+0100", "PV1|1|N", suspect];
+    let message = message(("ADT^A60^ADT_A60", "M-1", PATIENT), &body);
+    let (code, errors) = send(&running, &message).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    let sent = last(&running).await?;
+    let gathered = gather(&[sent["versions"][0]["data"].clone()]);
+    let [quoted] = gathered.quoted.as_slice() else {
+        return Err(format!("{} quoted: {sent}", gathered.quoted.len()).into());
+    };
+    let line = quoted.line();
+    for said in ["Penicillin", "S, suspect", "SV, Severe", "Rash"] {
+        assert!(line.contains(said), "{said}: {line}");
+    }
+    running.stop().await
+}
+
+/// What a terminology server that is down would say of a code is not known, so the
+/// sender sends the message again (HL7 v2.5.1 §2.9.2.2).
+#[tokio::test]
+async fn a_terminology_server_that_does_not_answer_is_no_unknown_code() -> Result<(), Box<dyn Error>>
+{
+    let (running, names) = start(None).await?;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/r4/CodeSystem/$lookup"))
+        .respond_with(ResponseTemplate::new(503))
+        .with_priority(1)
+        .mount(&names)
+        .await;
+    let bare = admission("M-1", &["AL1|1|DA|7980^Penicillin^RXNORM"]);
+    let (code, errors) = send(&running, &bare).await?;
+    assert_eq!("AR", code, "{errors:?}");
+    assert!(
+        (errors.iter()).any(|one| one.contains("cannot translate codes")),
+        "{errors:?}"
+    );
+    assert!(stored(&running).await?.is_empty(), "nothing is stored");
+    running.stop().await
+}
+
+/// A server that refuses the question did answer, and it does not say that it knows
+/// the code, so a person looks at the allergy and the visit is not held up.
+#[tokio::test]
+async fn a_terminology_server_that_refuses_the_question_does_not_know_the_code()
+-> Result<(), Box<dyn Error>> {
+    let outcome = json!({
+        "resourceType": "OperationOutcome",
+        "issue": [{"severity": "error", "code": "processing", "diagnostics": "no such code"}]
+    });
+    for (status, answer, visits) in [
+        (400, "AA", vec![1]),
+        (404, "AA", vec![1]),
+        (422, "AA", vec![1]),
+        (401, "AR", vec![]),
+    ] {
+        let (running, names) = start(None).await?;
+        Mock::given(matchers::method("POST"))
+            .and(matchers::path("/r4/CodeSystem/$lookup"))
+            .and(matchers::body_string_contains("NKDA"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(&outcome))
+            .with_priority(1)
+            .mount(&names)
+            .await;
+        let bare = admission("M-1", &["AL1|1|DA|NKDA^No Known Drug Allergies^RXNORM"]);
+        let (code, errors) = send(&running, &bare).await?;
+        assert_eq!(answer, code, "{status}: {errors:?}");
+        let is_told =
+            (errors.iter()).any(|one| one.contains("AL1^1^3") && one.contains("not stored"));
+        assert_eq!(answer == "AA", is_told, "{status}: {errors:?}");
+        assert_eq!(visits, stored(&running).await?, "{status}: the visit alone");
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+/// IAM-17 `E` counts beside an AL1, which `ADT_A01` has no IAM for, and beside an IAM.
+#[tokio::test]
+async fn an_allergy_the_same_message_calls_erroneous_is_not_stored() -> Result<(), Box<dyn Error>> {
+    let erroneous = "IAM|1|DA|7980^Penicillin^RXNORM|||A|77||||||||||E";
+    let stated = "IAM|2|DA|7980^Penicillin^RXNORM|SV|Rash|A";
+    let change = |allergies: &[&str]| {
+        let body = [&["EVN||20261204100000+0100", "PV1|1|N"][..], allergies].concat();
+        message(("ADT^A60^ADT_A60", "M-1", PATIENT), &body)
+    };
+    for (message, place, expected) in [
+        (admission("M-1", &[PENICILLIN, erroneous]), "AL1^1^3", 1),
+        (change(&[erroneous, stated]), "IAM^2^3", 0),
+        // Another number is another allergy.
+        (change(&[erroneous, &format!("{stated}|78")]), "", 1),
+    ] {
+        let (running, _names) = start(None).await?;
+        let (code, errors) = send(&running, &message).await?;
+        assert_eq!("AA", code, "{errors:?}");
+        let is_told =
+            |one: &String| one.contains(place) && one.contains("calls this allergy erroneous");
+        assert!(errors.iter().any(is_told), "{place}: {errors:?}");
+        let sent = stored(&running).await?;
+        assert_eq!(expected, sent.iter().sum::<usize>(), "{place}: {sent:?}");
+        if place.starts_with("AL1") {
+            assert!(!last(&running).await?.to_string().contains(ALLERGY));
+        }
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+/// The first delivery stored the visit alone, so its number is used.
+#[tokio::test]
+async fn a_message_sent_again_once_the_template_came_is_told_what_happened()
+-> Result<(), Box<dyn Error>> {
+    let holds = held(Some(SUMMARY));
+    let (running, _names) = start_listing(Arc::clone(&holds), None).await?;
+    let first = admission("M-1", &[PENICILLIN]);
+    assert_eq!("AA", send(&running, &first).await?.0);
+    holds.release(SUMMARY);
+
+    let (code, errors) = send(&running, &first).await?;
+    assert_eq!("AE", code, "{errors:?}");
+    assert!(
+        (errors.iter()).any(|one| one.contains("MSH^1^10")
+            && one.contains("a part of it was not stored then")
+            && !one.contains("differs")),
+        "{errors:?}"
+    );
+    assert_eq!(vec![1], stored(&running).await?);
+
+    let (code, errors) = send(&running, &admission("M-2", &[PENICILLIN])).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!(vec![1, 1], stored(&running).await?, "the allergy alone");
+    assert!(last(&running).await?.to_string().contains(ALLERGY));
+
+    let (code, errors) = send(&running, &admission("M-2", &[PEANUT])).await?;
+    assert_eq!("AE", code, "{errors:?}");
+    assert!(
+        (errors.iter()).any(|one| one.contains("differs")),
+        "another message under the number: {errors:?}"
+    );
+    running.stop().await
+}
+
+/// An entry says which sender to ask, and closes when a later message is stored.
+#[tokio::test]
+async fn the_queue_names_the_sender_and_closes_what_is_stored_since() -> Result<(), Box<dyn Error>>
+{
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    for (missing, reason_code) in [
+        (Some(SUMMARY), "allergy-without-template"),
+        (None, "allergy-refused"),
+    ] {
+        let queue = Arc::new(Queue::new(store.pool().clone()));
+        let holds = held(missing);
+        let (running, _names) = start_listing(Arc::clone(&holds), Some(Arc::clone(&queue))).await?;
+        // The CDR refuses this reaction alone.
+        refuse(&running, 422, "Hives").await;
+        let hives = PENICILLIN.replace("Rash", "Hives");
+        for control in ["M-1", "M-2"] {
+            let (code, errors) = send(&running, &admission(control, &[&hives])).await?;
+            assert_eq!("AA", code, "{errors:?}");
+        }
+        let one = entry(&queue, reason_code).await?;
+        assert_eq!((State::NeedsDecision, 2), (one.state, one.tries));
+        assert_eq!("M-2", one.record);
+        let named = "LAB^NORTHLAB: AL1-2, AL1-3, AL1-4, AL1-5: ";
+        assert!(one.reason.starts_with(named), "{}", one.reason);
+
+        holds.release(SUMMARY);
+        let (code, errors) = send(&running, &admission("M-3", &[PENICILLIN])).await?;
+        assert_eq!("AA", code, "{errors:?}");
+        let one = entry(&queue, reason_code).await?;
+        assert_eq!(State::Resolved, one.state, "{reason_code}");
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+/// Returns the one entry of `queue` with `reason_code`.
+async fn entry(queue: &Queue, reason_code: &str) -> Result<FailureSummary, Box<dyn Error>> {
+    let mut found = listed(queue).await?;
+    found.retain(|one| one.reason_code == reason_code);
+    let count = found.len();
+    let one = found.pop().filter(|_| count == 1);
+    one.ok_or_else(|| format!("{count} entries of {reason_code}, not one").into())
+}

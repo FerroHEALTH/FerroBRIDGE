@@ -7,7 +7,7 @@
 use std::net::SocketAddr;
 
 use ferrobridge_hl7v2::map::zone::Zones;
-use ferrobridge_hl7v2::parse::Message;
+use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::ItemId;
 
@@ -29,6 +29,9 @@ use crate::identity::store::StoreError;
 
 /// The place of one import record in the audit outbox, when it has one.
 pub(super) type Place = Option<Box<dyn ihe_atna::balp::Reserved>>;
+
+/// How the failures queue says that something listed as not stored is stored.
+const STORED: &str = "a later message brought it, and the record holds it now";
 
 /// What one message committed, as its import record names it.
 pub(super) struct Stored<'a> {
@@ -182,6 +185,9 @@ impl Face {
                 zones: &zones,
                 sender: sender_of(routed),
                 underway: &ready.underway,
+                allergies: &ready.allergies,
+                unmapped: routed.mllp().unmapped_entries.into(),
+                provenance: &ready.provenance,
             },
             run,
         )
@@ -278,7 +284,7 @@ impl Face {
         }
         let Attempt {
             results,
-            known,
+            mut known,
             ingest,
             outcome,
             arrived,
@@ -297,23 +303,34 @@ impl Face {
                     .await
             }
             Err(refused)
-                if results.whole()
-                    && results.takes_back()
-                    && refused.cause() == Some(Cause::NothingMapped) =>
-            {
-                let settled = self.taken_back(results, &ingest, sent).await;
-                if !matches!(settled, Settled::Registered { .. }) {
-                    return settled;
-                }
-                tally.compare(message, &arrived);
-                unrecorded(known.number(&self.facade).await).unwrap_or(settled)
-            }
-            Err(refused)
                 if (results.whole() || known.whole())
                     && refused.cause() == Some(Cause::NothingMapped) =>
             {
+                let (mut place, message, peer) = sent;
+                let mut settled = Settled::Repeated;
+                if results.whole() && results.takes_back() {
+                    let sent = (place.take(), message, peer);
+                    settled = self.taken_back(results, &ingest, sent).await;
+                    if !matches!(settled, Settled::Registered { .. }) {
+                        return settled;
+                    }
+                }
                 tally.compare(message, &arrived);
-                unrecorded(known.number(&self.facade).await).unwrap_or(Settled::Repeated)
+                if let Err(settled) = Box::pin(self.allergies_alone(&mut known, &ingest)).await {
+                    return settled;
+                }
+                if let Some(settled) = unrecorded(known.number(&self.facade).await) {
+                    return settled;
+                }
+                // The record holds what the message brings, whatever becomes of its visit.
+                ready.underway.release(&self.facade, Ended::Kept).await;
+                match visit {
+                    Some(visit) => {
+                        let (stored, sent) = ((&ingest, &ready.bundle), (place, message, peer));
+                        self.visited(visit, stored, sent, &refused).await
+                    }
+                    None => settled,
+                }
             }
             Err(refused) if results.is_gone_since(&refused) => Settled::Repeated,
             Err(refused) if let Some(refusal) = known.without_its_time(&refused) => {
@@ -339,6 +356,9 @@ impl Face {
     /// Settles what the results of a message do and commits it, through an
     /// ingest `made` for each question.
     ///
+    /// Where the CDR refuses the content, the message is committed once more without
+    /// its allergies, so that one of them holds up nothing else.
+    ///
     /// # Errors
     ///
     /// Returns how the message settles when its results are refused.
@@ -348,19 +368,30 @@ impl Face {
         (message, ready): (&Message, &Ready),
         routed: &Routed,
     ) -> Result<Attempt<'_, 'i>, Settled> {
-        let (results, known) = self
+        let (results, mut known) = self
             .results(made, (message, ready), (routed, Run::Delivery))
             .await?;
-        let applied = || known.apply_to(results.apply_to(made()));
-        let ingest = applied();
         let unmapped = routed.mllp().unmapped_entries.into();
         let stated = results.stated(&ready.bundle);
         // A report reads its results through its references, so these say what is stated too.
         let references = references_of(&stated);
-        let outcome = applied()
-            .with_references(&references)
-            .ingest_bundle(&stated, unmapped, &ready.provenance)
-            .await;
+        let commit = |ingest: Ingest<'i>| {
+            let (references, stated) = (&references, &stated);
+            async move {
+                let ingest = ingest.with_references(references);
+                let committed = ingest.ingest_bundle(stated, unmapped, &ready.provenance);
+                Box::pin(committed).await
+            }
+        };
+        let mut outcome = commit(known.apply_to(results.apply_to(made()))).await;
+        if let Err(refused) = &outcome
+            && known.without_allergies(refused)
+        {
+            outcome = commit(known.apply_to(results.apply_to(made()))).await;
+        }
+        self.in_part(ready, outcome.as_ref().err()).await?;
+        let applied = || known.apply_to(results.apply_to(made()));
+        let ingest = applied();
         let arrived = match &outcome {
             Ok(ingested) if !ingested.arrived().has_settled() => ingested.arrived().clone(),
             Err(_) if !(results.whole() || known.whole()) => Arrived::default(),
@@ -382,6 +413,33 @@ impl Face {
             outcome,
             arrived,
         })
+    }
+
+    /// Tells a message that comes again after a part of it was stored from another one
+    /// under its number, which `refused` takes both for.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of the one that comes again, and how the message settles when
+    /// the identity map cannot be read.
+    pub(super) async fn in_part(
+        &self,
+        ready: &Ready,
+        refused: Option<&Refused>,
+    ) -> Result<(), Settled> {
+        let Provenance::Message { key, .. } = &ready.provenance else {
+            return Ok(());
+        };
+        if !refused.is_some_and(Refused::number_reused)
+            || !self.stored_before(&ready.bundle, key).await?
+        {
+            return Ok(());
+        }
+        Err(Settled::Known(Box::new(known::Refusal {
+            why: known::Why::InPart,
+            at: Location::segment("MSH", 1).with_field(10),
+            open: Vec::new(),
+        })))
     }
 
     /// Whether an earlier delivery of the message `key` names, whose maps wrote
@@ -450,6 +508,7 @@ impl Face {
             tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a committed message is not acknowledged: its import record could not be stored");
             return Settled::Unrecorded;
         }
+        let settled = known.settled(Some(&ingested));
         let recorded = match results
             .record((&self.facade, ingest), Some(&ingested))
             .await
@@ -460,12 +519,40 @@ impl Face {
         if let Some(settled) = unrecorded(recorded) {
             return settled;
         }
+        Box::pin(self.close(&settled, STORED)).await;
         if let Some(visit) = visit
             && let Err(fault) = visit.remember(&self.facade, Some(&ingested)).await
         {
             return Settled::Visit(fault);
         }
         Settled::Ingested(Box::new(ingested))
+    }
+
+    /// Deletes through `ingest` the allergies the message deletes, for one that
+    /// stores nothing else, and remembers what became of those of its patient.
+    ///
+    /// # Errors
+    ///
+    /// Returns how the message settles when the CDR refuses, and when the rows
+    /// cannot be written: the sender sends it again then.
+    pub(super) async fn allergies_alone(
+        &self,
+        known: &mut known::Settling<'_>,
+        ingest: &Ingest<'_>,
+    ) -> Result<(), Settled> {
+        known.delete(ingest).await.map_err(Settled::Refused)?;
+        let settled = known.settled(None);
+        match known.record_alone(&self.facade).await {
+            Ok(true) => {
+                Box::pin(self.close(&settled, STORED)).await;
+                Ok(())
+            }
+            Ok(false) => Err(Settled::Unrecorded),
+            Err(error) => {
+                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a message is not acknowledged: where the allergies of its patient stand could not be stored");
+                Err(Settled::Unrecorded)
+            }
+        }
     }
 
     /// Settles a message nothing of which is stored but what it does to its

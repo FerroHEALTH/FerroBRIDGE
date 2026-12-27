@@ -47,11 +47,12 @@ pub mod provision;
 mod sources;
 
 /// Every set the server ships, in name order.
-static SETS: [Project; 12] = [
+static SETS: [Project; 13] = [
     eehrxf::mappings::ANNEX_X,
     eehrxf::mappings::EPS,
     eehrxf::mappings::EUVAC,
     eehrxf::mappings::HDR,
+    eehrxf::mappings::hl7v2::ALLERGY,
     eehrxf::mappings::hl7v2::DOCUMENT,
     eehrxf::mappings::hl7v2::LABORATORY,
     eehrxf::mappings::hl7v2::VACCINATION,

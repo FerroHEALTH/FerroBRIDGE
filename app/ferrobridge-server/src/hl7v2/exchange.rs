@@ -101,6 +101,8 @@ pub(super) struct Ready {
     responsible: parties::Responsible,
     /// The observations and notes kept as text with its vaccinations.
     pub(super) beside: Beside,
+    /// The allergies it brings that a mapping takes.
+    pub(super) allergies: Vec<known::allergies::Place>,
     /// The identifier of the message in the bridge.
     control: ItemId,
     /// What the message holds in every replica while it is stored.
@@ -123,6 +125,7 @@ impl Ready {
         (message, visit): (&Message, Option<&stored::Due>),
     ) -> Ingest<'a> {
         let mut contents = self.beside.contents();
+        contents.extend(known::allergies::contents(&self.allergies));
         if let Some(position) = visit.and_then(stored::Due::position) {
             contents.extend(untold::as_sent(message).map(|sent| (position, sent)));
         }
@@ -652,6 +655,10 @@ impl Face {
             disposition::of(message, self.terminology.as_ref().map(Terminology::client)).await;
         tally.is_unattended =
             tally.about.visit == untold::Visit::Written && !encounter::names_a_clinician(message);
+        let translator = self.facade.translator();
+        let carried = &tally.about.carried;
+        let allergies = known::allergies::brought(message, carried, &mut bundle, translator);
+        let allergies = Box::pin(allergies).await?;
         let sending = origin::sending_system(message);
         let control_item =
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());
@@ -674,6 +681,7 @@ impl Face {
             settings,
             responsible,
             beside,
+            allergies,
             control: control_item,
         };
         Ok((ready, visit))

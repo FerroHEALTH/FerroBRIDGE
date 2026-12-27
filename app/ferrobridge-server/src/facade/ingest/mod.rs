@@ -182,6 +182,8 @@ pub enum Cause {
     /// The record of a person or an organisation does not read as one, or holds
     /// something its resource has no form for.
     PartyUnreadable,
+    /// The CDR does not serve the template the mapping stores its entry on.
+    TemplateHeld,
 }
 
 impl Refused {
@@ -627,8 +629,8 @@ pub struct Ingest<'a> {
     withdrawals: Vec<HierObjectId>,
     /// What the face holds for a Bundle in every replica while it is committed.
     hold: Option<&'a dyn claim::Hold>,
-    /// The version a withdrawn composition has to stand at, when its caller
-    /// names one.
+    /// The version each withdrawn composition has to stand at, of those whose
+    /// caller names one.
     withdrawn_at: Vec<String>,
     /// The EHR the withdrawn compositions are in.
     withdrawn_from: Option<EhrId>,

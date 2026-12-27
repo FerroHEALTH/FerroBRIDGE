@@ -7,6 +7,7 @@
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 
+use super::allergy_words::Word;
 use super::{Note, Refusal, Why};
 use crate::hl7v2::answer::left_aside;
 
@@ -41,9 +42,14 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
             "document-time-left-out",
             "this version of the document was not stored, and the one stored before is unchanged: that one states when the document was made and this one names no time (TXA-4, TXA-6): send it again with the time",
         ),
+        Why::Allergy => Word::Touched.told(),
+        Why::InPart => (
+            "message-stored-in-part",
+            "this same message came before, and a part of it was not stored then: nothing more of it is stored now, so what is missing has to come in a new message with a new MSH-10",
+        ),
         Why::Busy => (
             "sent-at-the-same-time",
-            "another message about the same document or the vaccinations of the same patient is being stored; send the message again",
+            "another message about the same document or the vaccinations or allergies of the same patient is being stored; send the message again",
         ),
         Why::Unfinished => (
             "an-earlier-message-is-not-finished",
@@ -57,10 +63,10 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
 pub(in crate::hl7v2) fn of_refusal(refusal: &Refusal) -> (Code, Vec<Error>) {
     let (code, error) = match refusal.why {
         Why::Busy | Why::Unfinished | Why::AwaitsMove => (Code::Reject, ErrorCode::Application),
-        Why::DocumentNumber | Why::VaccinationNumber => {
+        Why::DocumentNumber | Why::VaccinationNumber | Why::InPart => {
             (Code::Error, ErrorCode::DuplicateKeyIdentifier)
         }
-        Why::Vaccination => (Code::Error, ErrorCode::Application),
+        Why::Vaccination | Why::Allergy => (Code::Error, ErrorCode::Application),
         Why::DocumentTime => (Code::Error, ErrorCode::RequiredFieldMissing),
     };
     let (_, text) = of_known(refusal.why);
@@ -77,6 +83,7 @@ pub(in crate::hl7v2) fn of_refusal(refusal: &Refusal) -> (Code, Vec<Error>) {
 pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
     match note {
         Note::Changed(why) => of_known(why).1,
+        Note::Allergy(word) => word.told().1,
         Note::OtherPatient => OTHER_PATIENT.1,
         Note::Told => {
             "this vaccination is stored, and the record holds one of the same vaccine and day: one of the two is told from history (RXA-9) and the other is not, so look whether they are one"

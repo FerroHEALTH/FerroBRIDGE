@@ -98,9 +98,13 @@ your own files ([`[mappings]`](../operate/configuration.md#mappings)).
   an earlier one (OBX-11 `D` or `W`) is answered `AE` and listed under Failures as
   `result-withdrawn`. The result it takes back stands until a person corrects the
   record ([#3073](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3073)).
-- **An allergy or a diagnosis in an HL7 v2 message is not stored.** The `AA` names
-  the segment (`AL1`, `IAM`, `DG1`) in a warning, and Failures lists it
+- **A diagnosis in an HL7 v2 message is not stored.** The `AA` names the segment (`DG1`)
+  in a warning, and Failures lists it
   ([#3406](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3406)).
+- **An allergy in an HL7 v2 message needs a code the terminology server knows, a severity or
+  a reaction.** A bare code of a system the server does not hold, such as RxNorm or SNOMED CT,
+  is told and listed under Failures, and not stored
+  ([allergies](../operate/hl7v2-face.md#allergies)).
 - **Parts of two dosages can stand as one in the record.** Up to v0.0.43, a
   medicine sent with several dosages could keep a part of one beside the words
   of another: "1 tablet, oral" and "apply at night" was stored as "apply at

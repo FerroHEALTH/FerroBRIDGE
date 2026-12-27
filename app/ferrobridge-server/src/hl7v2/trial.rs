@@ -168,13 +168,8 @@ impl Face {
         let ingest = known
             .apply_to(results.apply_to(made()))
             .with_references(&restated);
-        let run = || {
-            ingest.try_bundle(
-                &stated,
-                routed.mllp().unmapped_entries.into(),
-                &ready.provenance,
-            )
-        };
+        let unmapped = routed.mllp().unmapped_entries.into();
+        let run = || ingest.try_bundle(&stated, unmapped, &ready.provenance);
         let mut found = run().await;
         // A person waits for the answer, so a registration on its way is looked for once.
         let refused = found.refused.as_ref();
@@ -186,6 +181,9 @@ impl Face {
             found = run().await;
         }
         note(tried, &found)?;
+        if let Err(settled) = self.in_part(&ready, found.refused.as_ref()).await {
+            return Ok(Some(settled));
+        }
         if let Err(settled) = registered_since {
             return Ok(Some(settled));
         }
@@ -193,7 +191,6 @@ impl Face {
             let ingest = known
                 .apply_to(results.apply_to(made()))
                 .with_references(&restated);
-            let unmapped = routed.mllp().unmapped_entries.into();
             found.arrived = ingest.arrivals(&stated, unmapped, &ready.provenance).await;
         }
         let dropped = results.dropped_in(&ready.bundle);

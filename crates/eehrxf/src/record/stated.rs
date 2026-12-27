@@ -23,6 +23,9 @@ const DEVICE: &str = "openEHR-EHR-EVALUATION.device_summary.v0";
 /// The archetype of a risk of an adverse reaction.
 pub(super) const ALLERGY: &str = "openEHR-EHR-EVALUATION.adverse_reaction_risk.v2";
 
+/// The archetype of one reaction of an allergy.
+const REACTION: &str = "openEHR-EHR-CLUSTER.adverse_reaction_event.v1";
+
 /// Whether the procedure `entry` stands at a careflow step before it began:
 /// planned, requested, scheduled or postponed (`procedure.v1` `at0004`,
 /// `at0007`, `at0036` and `at0038`, and `at0034` and `at0035`, the deprecated
@@ -63,15 +66,18 @@ pub(super) fn never_had(entry: &Value) -> Option<String> {
 /// R4 asks for a `clinicalStatus` of every allergy that is not entered in error
 /// (invariant `ait-1`) and binds it as required, so such an allergy is no entry
 /// of a document. A clinical status in words, or none, says nothing a code
-/// could be chosen by.
+/// could be chosen by. The line quotes what a reader needs to weigh it: the
+/// statuses, the criticality, the reactions and the comment, where a sender whose
+/// status no code says may have stated it.
 pub(super) fn without_clinical_status(entry: &Value) -> Option<String> {
     /// Active, Inactive, and the code of FHIR for a resolved one.
     const CODED: [&str; 3] = ["at0131", "at0132", "resolved"];
     /// The elements the line quotes beside the substance.
-    const QUOTED: [(&str, &str); 3] = [
+    const QUOTED: [(&str, &str); 4] = [
         ("at0130", "clinical status"),
         ("at0063", "verification status"),
         ("at0101", "criticality"),
+        ("at0006", "comment"),
     ];
     archetype_of(entry).filter(|id| exact(ALLERGY, id))?;
     let read = |node: &str, pointer: &str| {
@@ -94,7 +100,24 @@ pub(super) fn without_clinical_status(entry: &Value) -> Option<String> {
             None => {}
         }
     }
+    parts.extend(
+        reactions(entry)
+            .into_iter()
+            .map(|words| format!("reaction \u{201c}{words}\u{201d}")),
+    );
     Some(parts.join(", "))
+}
+
+/// The manifestations of the reactions `entry` records
+/// (`adverse_reaction_event.v1` `at0006`), in the words of the record.
+fn reactions(entry: &Value) -> Vec<&str> {
+    let data = entry.get("data").into_iter();
+    data.flat_map(|data| items(data, "items"))
+        .filter(|item| archetype_of(item).is_some_and(|id| exact(REACTION, id)))
+        .flat_map(|event| items(event, "items"))
+        .filter(|item| item.get("archetype_node_id").and_then(Value::as_str) == Some("at0006"))
+        .filter_map(|item| item.pointer("/value/value").and_then(Value::as_str))
+        .collect()
 }
 
 /// The element of the data of `entry` at `node`.

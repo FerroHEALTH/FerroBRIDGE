@@ -577,18 +577,13 @@ pub struct Uncarried {
 /// not.
 #[must_use]
 pub fn failed_upstream(error: &(dyn core::error::Error + 'static)) -> bool {
-    let mut cause = Some(error);
-    while let Some(current) = cause {
-        let node: &(dyn core::error::Error + 'static) =
-            match current.downcast_ref::<Arc<dyn core::error::Error + Send + Sync>>() {
-                Some(shared) => &**shared,
-                None => current,
-            };
-        if node.is::<fetch::UnexpectedAnswer>() {
-            return true;
-        }
-        if let Some(failure) = node.downcast_ref::<ferrobridge_term::error::Error>() {
-            return matches!(
+    causes(error)
+        .find_map(|cause| {
+            if cause.is::<fetch::UnexpectedAnswer>() {
+                return Some(true);
+            }
+            let failure = cause.downcast_ref::<ferrobridge_term::error::Error>()?;
+            Some(matches!(
                 failure,
                 ferrobridge_term::error::Error::Transport { .. }
                     | ferrobridge_term::error::Error::Timeout { .. }
@@ -599,11 +594,32 @@ pub fn failed_upstream(error: &(dyn core::error::Error + 'static)) -> bool {
                     | ferrobridge_term::error::Error::Refused { .. }
                     | ferrobridge_term::error::Error::Body { .. }
                     | ferrobridge_term::error::Error::BatchArity { .. }
-            );
+            ))
+        })
+        .unwrap_or(false)
+}
+
+/// Whether the terminology server answered a question and refused it, `error` or
+/// a cause of it: it works, and it does not say what was asked.
+///
+/// A `401` refuses the credentials of the bridge and no question, and a `5xx` is a
+/// failure of the server, so neither is one.
+pub(crate) fn refused_question(error: &(dyn core::error::Error + 'static)) -> bool {
+    causes(error)
+        .find_map(|cause| cause.downcast_ref::<ferrobridge_term::error::Error>())
+        .is_some_and(|failure| matches!(failure, ferrobridge_term::error::Error::Refused { .. }))
+}
+
+/// Returns `error` and its causes, one a session shares taken out of its [`Arc`].
+fn causes<'e>(
+    error: &'e (dyn core::error::Error + 'static),
+) -> impl Iterator<Item = &'e (dyn core::error::Error + 'static)> {
+    core::iter::successors(Some(error), |cause| cause.source()).map(|cause| {
+        match cause.downcast_ref::<Arc<dyn core::error::Error + Send + Sync>>() {
+            Some(shared) => &**shared as &(dyn core::error::Error + 'static),
+            None => cause,
         }
-        cause = current.source();
-    }
-    false
+    })
 }
 
 /// An answer that names no translation.

@@ -37,10 +37,10 @@ pub struct Open {
     pub composition: Option<String>,
 }
 
-/// A vaccination of the message that stands with other content.
+/// A vaccination or an allergy of the message that stands with other content.
 #[derive(Debug)]
 pub(super) struct Changed {
-    /// The place of its RXA among those of the message, from one.
+    /// The place of its RXA among those of the message, from one, and 0 for an allergy.
     pub(super) sequence: usize,
     /// The place of its entry.
     pub(super) position: usize,
@@ -54,8 +54,10 @@ pub(super) struct Changed {
     at: Location,
     /// What the queue knows it by.
     key: String,
-    /// What the queue knows it by while it awaits its move.
-    awaiting: String,
+    /// What the queue knows it by while it awaits its move, `None` for an allergy.
+    awaiting: Option<String>,
+    /// The reason the queue lists it with.
+    reason: Cow<'static, str>,
 }
 
 impl Changed {
@@ -67,7 +69,6 @@ impl Changed {
         changed: &doses::Changed,
         stood: &Stood,
     ) -> Self {
-        let named = format!("{}/{}", changed.immunization, one.dose.content);
         Self {
             sequence: one.sequence,
             position,
@@ -75,8 +76,30 @@ impl Changed {
             update: Some(stood.update.clone()),
             why: why(changed.why),
             at: shown(one, changed.why),
-            key: format!("vaccination/{named}"),
-            awaiting: format!("vaccination-awaits-move/{named}"),
+            key: format!("vaccination/{}", named(one, changed)),
+            awaiting: Some(awaiting(one, changed)),
+            reason: Cow::Borrowed(answer::of_known(why(changed.why)).1),
+        }
+    }
+
+    /// Returns the allergy of the entry at `position`, which stands with other content
+    /// where `update` says and is listed under `key`: `at` shows it, for `reason`.
+    pub(super) fn allergy(
+        position: usize,
+        update: Update,
+        key: String,
+        (at, reason): (Location, String),
+    ) -> Self {
+        Self {
+            sequence: 0,
+            position,
+            composition: update.binding.versioned_object_uid.clone(),
+            update: Some(update),
+            why: Why::Allergy,
+            at,
+            key,
+            awaiting: None,
+            reason: Cow::Owned(reason),
         }
     }
 
@@ -87,14 +110,25 @@ impl Changed {
         changed: &doses::Changed,
         stood: &Stood,
     ) -> Self {
-        let here = Self::here(one, position, changed, stood);
         Self {
             update: None,
             why: Why::AwaitsMove,
-            key: here.awaiting.clone(),
-            ..here
+            key: awaiting(one, changed),
+            reason: Cow::Borrowed(answer::of_known(Why::AwaitsMove).1),
+            ..Self::here(one, position, changed, stood)
         }
     }
+}
+
+/// Returns what tells the vaccination `one`, as it changes the one that stands by what
+/// `changed` says, from another.
+fn named(one: &Said, changed: &doses::Changed) -> String {
+    format!("{}/{}", changed.immunization, one.dose.content)
+}
+
+/// Returns what the queue knows the same by while it awaits its move.
+fn awaiting(one: &Said, changed: &doses::Changed) -> String {
+    format!("vaccination-awaits-move/{}", named(one, changed))
 }
 
 impl Settling<'_> {
@@ -113,15 +147,19 @@ impl Settling<'_> {
                 continue;
             }
             left.remove(&changed.position);
-            let (code, reason) = answer::of_known(changed.why);
+            let (code, _) = answer::of_known(changed.why);
             self.open.push(Open {
                 key: changed.key,
                 code,
-                reason: Cow::Borrowed(reason),
+                reason: changed.reason,
                 composition: Some(changed.composition),
             });
             let at = changed.at.clone();
             self.notes.push((at, Note::Changed(changed.why)));
+            // An allergy refuses nothing: its message brings the patient and the visit too.
+            if changed.why == Why::Allergy {
+                continue;
+            }
             let awaits = first
                 .as_ref()
                 .is_some_and(|(why, _)| *why == Why::AwaitsMove);
@@ -140,6 +178,19 @@ impl Settling<'_> {
 }
 
 impl Face {
+    /// Closes in the failures queue what it lists under `keys`, of which the record now
+    /// says what the messages said, naming `how`.
+    pub(in crate::hl7v2) async fn close(&self, keys: &[String], how: &str) {
+        let Some(queue) = self.failures.as_deref() else {
+            return;
+        };
+        if let Err(error) = queue.resolve(Lane::Hl7v2, keys, how).await {
+            // NOTE: no specification governs this: our own design; an entry that stays open is
+            // looked at once more, which loses nothing.
+            tracing::warn!(reason = %crate::indicators::reason(&error), "what the record says now could not be closed in the failures queue");
+        }
+    }
+
     /// Settles which of the changed vaccinations in `known`, those of the
     /// message that is `ready`, a person still has to look at, through an ingest
     /// `made` for each question.
@@ -160,7 +211,7 @@ impl Face {
         // A person who closes the entry of one that awaits its move did not move it.
         let here = || known.changed.iter().filter(|one| one.update.is_some());
         let keys: Vec<String> = here().map(|one| one.key.clone()).collect();
-        let moved: Vec<String> = here().map(|one| one.awaiting.clone()).collect();
+        let moved: Vec<String> = here().filter_map(|one| one.awaiting.clone()).collect();
         let mut closed = BTreeSet::new();
         if let Some(queue) = self.failures.as_deref() {
             match queue.closed(Lane::Hl7v2, &keys).await {
@@ -193,7 +244,9 @@ impl Face {
                 Ok((found, _arrived))
                     if found.get(&changed.position).is_some_and(|one| {
                         let kept = one.original.as_ref();
-                        one.same && ready.beside.stands_in(changed.position, kept)
+                        one.same
+                            && (changed.why == Why::Allergy
+                                || ready.beside.stands_in(changed.position, kept))
                     }) =>
                 {
                     corrected.push(changed.key.clone());
@@ -207,18 +260,12 @@ impl Face {
                 Err(_refused) => {}
             }
         }
-        if run == Run::Delivery
-            && let Some(queue) = self.failures.as_deref()
-        {
-            for (keys, how) in [
-                (&corrected, "the record says it now"),
-                (&moved, "it stands in the record of its patient now"),
-            ] {
-                if let Err(error) = queue.resolve(Lane::Hl7v2, keys, how).await {
-                    tracing::warn!(reason = %crate::indicators::reason(&error), "what a person corrected could not be closed in the failures queue");
-                }
-            }
+        if run == Run::Delivery {
+            self.close(&corrected, "the record says it now").await;
+            self.close(&moved, "it stands in the record of its patient now")
+                .await;
         }
+        known.allergies.adopt(&corrected);
         known.unkept = known
             .changed
             .iter()
@@ -232,6 +279,7 @@ impl Face {
 
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
     use std::collections::BTreeSet;
 
     use ferrobridge_hl7v2::parse::Location;
@@ -249,7 +297,8 @@ mod tests {
             why,
             at: Location::segment("ORC", position).with_field(3),
             key: key.to_owned(),
-            awaiting: String::new(),
+            awaiting: None,
+            reason: Cow::Borrowed("a reason"),
         }
     }
 

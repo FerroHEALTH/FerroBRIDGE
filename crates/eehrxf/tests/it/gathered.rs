@@ -688,6 +688,40 @@ fn an_allergy_with_no_coded_clinical_status_is_quoted_and_the_others_are_listed(
     Ok(())
 }
 
+/// An allergy of an HL7 v2 IAM states its status and its severity in the comment.
+#[test]
+fn an_allergy_with_no_clinical_status_is_quoted_with_its_comment_and_its_reactions()
+-> Result<(), Box<dyn Error>> {
+    let comment =
+        "Severity as sent (IAM-4): SV, Severe. Clinical status as sent (IAM-17): S, suspect";
+    let mut entry = holding(parsed(&allergy(PENICILLIN))?, "at0006", &words(comment))?;
+    let reactions = ["Rash", "Itch"].map(|reaction| {
+        json!({
+            "_type": "ELEMENT",
+            "name": { "_type": "DV_TEXT", "value": "Manifestation" },
+            "archetype_node_id": "at0006",
+            "value": words(reaction)
+        })
+    });
+    let items = entry["data"]["items"].as_array_mut().ok_or("the items")?;
+    items.retain(|item| item["archetype_node_id"] != "at0130");
+    items.push(json!({
+        "_type": "CLUSTER",
+        "name": { "_type": "DV_TEXT", "value": "Reaction event" },
+        "archetype_node_id": "openEHR-EHR-CLUSTER.adverse_reaction_event.v1",
+        "items": reactions
+    }));
+    let gathered = gather(&[consultation(&[entry])?]);
+    let [quoted] = gathered.quoted.as_slice() else {
+        return Err(format!("{} quoted", gathered.quoted.len()).into());
+    };
+    let line = quoted.line();
+    for said in ["Penicillin", "no clinical status", comment, "Rash", "Itch"] {
+        assert!(line.contains(said), "{said}: {line}");
+    }
+    Ok(())
+}
+
 // NOTE: CKM problem_diagnosis.v1 at0073 and problem_qualifier.v2 at0004 each take a text beside
 // their codes, and each may say "refuted".
 #[test]

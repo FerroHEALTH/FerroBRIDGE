@@ -14,6 +14,7 @@
     reason = "the tests' fixtures and wire assertions are JSON"
 )]
 
+mod allergies;
 mod record;
 mod twice;
 mod underway;
@@ -87,6 +88,7 @@ fn lane() -> Lane {
     lane.source()["profiles"] = json!({
         "Immunization": profile("vaccination"),
         "DocumentReference": profile("document"),
+        "AllergyIntolerance": "http://hl7.eu/fhir/base/StructureDefinition/allergyIntolerance-eu-core",
     });
     lane
 }

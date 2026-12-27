@@ -169,6 +169,7 @@ impl<'f> Settling<'f> {
             zones,
             sender,
             underway,
+            ..
         }: About<'_>,
         run: Run,
     ) -> Result<(), Unsettled> {

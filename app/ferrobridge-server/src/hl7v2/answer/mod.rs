@@ -439,9 +439,10 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         }
         Cause::TwoRecords => Some(("patient-with-two-records", TWO_RECORDS)),
         Cause::ResultUnclear => Some(("correction-unclear", correction::answer::RESULT_UNCLEAR)),
-        Cause::WrittenSince => Some(correction::fault::Fault::Shared.reason()),
+        Cause::WrittenSince => Some(("withdrawal-changed-since", CHANGED_MEANWHILE)),
         Cause::BeingWritten => Some(("draft-open", DRAFT_OPEN)),
         Cause::NothingMapped
+        | Cause::TemplateHeld
         | Cause::InFlight
         | Cause::NoAcceptedIdentifier
         | Cause::SeveralValues
@@ -525,6 +526,9 @@ const TWO_RECORDS: &str = "the patient was merged and has two records, and the m
 /// The answer is an `AE`, although nothing is wrong with the message: a draft can stay
 /// open for days, and a sender that repeats would hold up its other messages.
 const DRAFT_OPEN: &str = "somebody has a draft of this composition open in the record, and the message would store it as finished: finish the draft, or store the last finished version again as complete, then send the message again. Deleting the draft takes the whole composition away";
+
+/// What a person has to know of a message whose withdrawal another writer was ahead of.
+const CHANGED_MEANWHILE: &str = "nothing of the message is stored and nothing is withdrawn: somebody else changed the composition it withdraws while it was read: look at what stands there, and let the sender send the message again or correct the record by hand";
 
 /// What a person has to know of a report whose groups would be lost.
 const GROUPED: &str = "the report has one test in two groups, such as an antibiotic for two organisms, and the record cannot say yet which result belongs to which, so nothing of the message is stored: read this report at the sender";

@@ -568,6 +568,92 @@ place. For a code that is a death the warning says that the patient died and tha
 record does not show it. A code without a translation keeps the warning that a death may
 be stated there, which names the map to load, and so does every code while the terminology
 server does not answer.
+## Allergies
+
+An allergy of an HL7 v2 message (`AL1` or `IAM`) becomes a composition of its own, on the
+patient summary template `ferrobridge_patient_summary.v1.1.0`, as
+`EVALUATION.adverse_reaction_risk.v2`. A FHIR read or search gives it as an
+`AllergyIntolerance`. The set `hl7v2-allergy` does this when no mapping is named, and
+`annex-x` does it too.
+
+The patient summary lists an allergy of an `AL1` as an entry, with the clinical status
+active that HL7's own map gives it. FHIR R4 asks for a coded clinical status of every
+entry, and no published map takes the codes of IAM-17. So an allergy of an `IAM` stands in
+the text of the section instead, with its reactions and its Comment, which hold the
+severity and the clinical status as sent.
+
+| In the message | In the composition |
+|---|---|
+| The allergen (AL1-3, IAM-3) | Substance, with the code and the coding system as sent |
+| The type (AL1-2, IAM-2) | Category, by HL7's own map on the terminology server |
+| The reaction (AL1-5, IAM-5) | Manifestation, in the words of the message |
+| The date (AL1-6, IAM-11, or the words of IAM-12) | Onset, as HL7's own map has it |
+| The severity (AL1-4, IAM-4) and the clinical status (IAM-17) | The Comment, as sent. HL7's map leaves open whether a severity is that of the reaction or of the risk, and has none for the status, so neither is stored as a code. A code that comes without a text gets HL7's own display from the terminology server, or the number of its table (0128, 0438) |
+| Who reported it and when (IAM-13 to IAM-15), and every other field | `feeder_audit/original_content`, with the whole segment as it was sent. No query finds it, and the `AA` names the fields |
+
+**An allergy is stored once.** It is told from another by its sender, its number (IAM-7) or,
+without one, its allergen. HL7 v2.5.1 makes `AL1` a list that repeats every allergy each
+time, and `IAM` a change of one (§2.10.4, §3.4.7):
+
+| What arrives | What happens |
+|---|---|
+| A new allergy, as `AL1` or with IAM-6 `A` or `X` | It is stored |
+| The same one again | There is no new version. The later time counts, so an older message that arrives after it changes nothing |
+| An `AL1` for an allergy that an `IAM` stated | Nothing, since an `AL1` has no field for a clinical status, a number or a reporter. Where it differs in the type, the severity, the reaction or the date, the sender is told |
+| The same one with another reaction, severity or date, as `AL1` or with IAM-6 `A` or `U` | A new version of that one |
+| IAM-6 `D` | That one is deleted. Its earlier versions stay in the CDR |
+| IAM-6 `D` and another segment that states the same allergy, in one message | Nothing is stored or deleted, and the sender is told of both |
+| IAM-6 `X` with other content than the one that stands | Nothing, and the sender is told |
+| IAM-6 `U` or `D` for an allergy this sender never sent | Nothing is stored or deleted, and the sender is told |
+| A list that leaves an allergy out, or that asks to delete all (`""`) | **The allergy stays in the record.** The sender is told, and the failures queue lists it for a person |
+| One older than the last message about the same allergy | Nothing, and the sender is told |
+| One that was changed or removed in the CDR since | The record stays as it is. The sender is told, and the failures queue lists it until the record says the same |
+
+These are not stored, and the sender is told which segment and why:
+
+- A code that says that there is no allergy, or that nothing is known of one, such as SNOMED
+  CT 716186003.
+- An allergen in words, or in a code the terminology server does not know, that has neither a
+  severity nor a reaction. It can be "NKDA", which some senders write as a code under the
+  name of a published system, and the bridge holds no list of such words. A known code is one
+  whose coding system the server registers under the name that was sent, and which the
+  server finds in it (`$lookup`). Send such a code, or the severity or the reaction.
+  **The price:** without RxNorm or SNOMED CT on the terminology server, a bare
+  `7980^Penicillin^RXNORM` is not stored and goes to a person, also when it is right. With a
+  severity or a reaction it is stored, whatever the server holds. A server that does not
+  answer says nothing of the code: the message is answered `AR`, and the sender sends it again.
+  A server that answers and refuses the question does not say that it knows the code, so the
+  allergy goes to a person and the rest is stored.
+- An allergy the sender calls erroneous (IAM-17 `E`), also where another segment of the same
+  message states it, and an `IAM` without a known action code.
+- An allergy whose template the CDR does not serve, and one of which the CDR refuses the
+  content (400 or 422).
+
+An allergy never refuses the visit it came with: the rest of the message is stored and
+answered `AA`, and the failures queue lists the allergy with its sender (MSH-3 and MSH-4),
+its fields and its MSH-10, which together find the message at the sender. The sender has to state it again in
+a new message, since the first one counts as received. The first one sent again is answered
+`AE` at MSH-10 when only the allergy is left to store, and Failures lists it as
+`message-stored-in-part`. An entry for a missing template (`allergy-without-template`) or a
+refused content (`allergy-refused`) closes by itself when a later message of the sender brings
+that allergy and it is stored. The entry of another allergy that is not stored waits for a
+person. A CDR that does not answer is another matter: the message is answered `AR` and sent again whole.
+
+**Over FHIR it is different.** An `AllergyIntolerance` that is written to the
+[FHIR facade](../integrate/fhir-facade.md#what-a-write-must-keep) is stored as sent, also in
+words or in a code nobody knows, since that resource states an allergy by itself. An `AL1` is
+also where senders write that there is none. A code that says "no known allergy" is refused in
+both. This difference is FerroBRIDGE's own design.
+
+"No known allergies" with a severity or a reaction beside it contradicts itself. In words or an
+unknown code it is stored as an allergy, with both parts to be read
+([#3509](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3509)).
+
+A message without any `AL1` says nothing of the allergies sent before, so nothing is told
+of them. Two senders that state one allergy give two
+statements, each with its source. HL7 leaves it to the two parties whether a list replaces
+the one before it. That a left-out allergy stays is FerroBRIDGE's own design, since a missing
+allergy is the more dangerous mistake.
 
 ## Devices without TLS
 
@@ -939,6 +1025,7 @@ ERR-8.
 | The same message was committed before ([a repeated message](#a-repeated-message)) | `AA` | none, and nothing is committed again |
 | The sender used the MSH-10 of a committed message for another one | `AE` | `205` at MSH^1^10, and nothing is committed |
 | A result that takes an earlier one back (OBX-11 `D` or `W`) and cannot be carried out ([Corrected and withdrawn results](#corrected-and-withdrawn-results)) | `AE` | `207` at that OBX-11, or `101` when the order has no number, and nothing is committed |
+| The same message again, of which a part [was not stored](#allergies) the first time and could be now | `AE` | `205` at MSH^1^10, and nothing more is committed. What is missing has to come in a new message |
 | A correction that cannot be made, or a final result sent again with another value and without `C` | `AE` | `207` at OBX-11, or `101` at OBR-3 when the order has no number, and nothing is committed |
 | A document or a vaccination that [came before](#a-document-or-a-vaccination-that-comes-again) in another message, unchanged | `AA` | none, and it is not stored again |
 | The number of a document (TXA-12) again, with other content and [no status that makes it a new version](#a-letter-that-is-signed-later) | `AE` | `205` at TXA-12, and nothing is committed |
@@ -1030,7 +1117,8 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 
 | What is named | When |
 |---|---|
-| A whole segment, such as an allergy (`AL1`), a diagnosis (`DG1`), a note (`NTE`) or a `Z` segment | No mapping stores anything of it |
+| A whole segment, such as a diagnosis (`DG1`), a note (`NTE`) or a `Z` segment | No mapping stores anything of it |
+| The type, the severity, a date, who reported it and the other fields of an allergy (AL1-2, AL1-4 to AL1-6, IAM-2, IAM-4, IAM-5, IAM-7 to IAM-20) | The allergy is stored, and the record has no place for the field or no code for its value. [The segment is kept as it was sent](#allergies) |
 | A result line (`OBX`) | It is not stored, as for a line that states no result: OBX-11 `N` (not asked) or `O` (order detail), with an empty OBX-5 |
 | The value of a result that says it is final (OBX-11 `F`, `C`, `A`, `B` or `V`), at its OBX-5 | OBX-5 is empty, or `""`, which deletes the value. The result is stored without a value, with the status it has, and a unit alone (OBX-6) is not stored. The warning says which of the two it is. An empty line of a text whose other lines hold something is not named, and neither is a result that is passed over because a newer message set it |
 | A reference range (OBX-7) | Its result is stored without it |
@@ -1303,6 +1391,10 @@ recognises a repeat: our own design.
   answered `AE` at MSH-10, and the failures queue lists the message as
   `message-number-reused`. A sender whose counter starts again meets this
   too, so give it the longest counter it has.
+- A message of which a part was not stored, such as an [allergy](#allergies) without its
+  template, stays a message that was received. Sent again once that part could be stored, it
+  is answered `AE` at MSH-10 and listed as `message-stored-in-part`: the part has to come in a
+  new message.
 - The identity map keeps a digest of the content under the
   `[state.seal] lookup_key`, never the content.
 
@@ -1700,12 +1792,13 @@ one machine. These messages are stored with no mapping of your own. Their shippe
 | A new document (MDM^T02) | [`hl7v2-document`](../evaluate/hl7v2-document-mapping.md) |
 | A vaccination (VXU^V04) | [`hl7v2-vaccination`](../evaluate/hl7v2-vaccination-mapping.md) |
 | A visit (ADT) | [`hl7v2-visit`](../evaluate/hl7v2-visit-mapping.md) |
+| [An allergy](#allergies) (AL1 or IAM in an ADT message) | `hl7v2-allergy`, which `annex-x` holds too |
 
 1. Connect the CDR, the patient index and the terminology server, and turn the
    facade and the inbound intake on.
 2. Get the templates of the sets into the CDR: set `[mappings] store_templates = true`,
    or let the administrator of the CDR load the files that
-   `ferrobridge mapping templates --directory templates hl7v2-document hl7v2-laboratory
+   `ferrobridge mapping templates --directory templates hl7v2-allergy hl7v2-document hl7v2-laboratory
    hl7v2-vaccination hl7v2-visit`
    writes.
 3. Load the [value maps](#loading-the-value-maps).
@@ -1718,7 +1811,8 @@ stored
 ([the shipped sets](configuration.md#mappings)).
 
 When `[mappings]` names something, only what it names runs, so list
-these sets beside your others.
+these sets beside your others. Leave `hl7v2-allergy` out when you name `annex-x`: they hold
+the same mapping of an allergy, and the bridge does not start with both.
 
 For other content, or in place of the shipped set, write a FHIRconnect context for
 the resources you need over a template of yours, name its directory in `[mappings]

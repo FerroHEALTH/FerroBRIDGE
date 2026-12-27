@@ -387,6 +387,7 @@ fn the_face_runs_its_shipped_sets_until_the_site_names_a_mapping()
         (
             "",
             &[
+                "hl7v2-allergy",
                 "hl7v2-document",
                 "hl7v2-laboratory",
                 "hl7v2-vaccination",
