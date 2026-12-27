@@ -265,6 +265,20 @@ struct Read<'m> {
     has_words: bool,
 }
 
+impl Read<'_> {
+    /// Whether the field at `position` says something of the result.
+    fn says(&self, position: usize) -> bool {
+        let is_void = absent::is_bare(self.segment) && OF_A_VALUE.contains(&position);
+        !BESIDE.contains(&position) && !is_void
+    }
+
+    /// Whether a reader judges the result by the field at `position`. The words of a test
+    /// that gives none are a comment of it.
+    fn is_judged_by(&self, position: usize) -> bool {
+        (READ.contains(&position) && self.says(position)) || (self.has_words && position == 5)
+    }
+}
+
 /// Adds the result `line` with its `comments` to `order`: a unit of its own, or a further
 /// part of the unit of the same test, sub-ID, time and device.
 fn add<'a>(
@@ -299,19 +313,8 @@ fn add<'a>(
             .map(|text| digest(store, CONTENT, [part.to_string(), text]))
             .collect()
     };
-    let is_bare = absent::is_bare(segment);
-    let is_kept = |position: usize| !(is_bare && OF_A_VALUE.contains(&position));
-    let content = |part| {
-        taken(part, &|position| {
-            !BESIDE.contains(&position) && is_kept(position)
-        })
-    };
-    // The words of a test that gives none are a comment of it.
-    let read = |part| {
-        taken(part, &|position| {
-            (READ.contains(&position) && is_kept(position)) || (line.has_words && position == 5)
-        })
-    };
+    let content = |part| taken(part, &|position| line.says(position));
+    let read = |part| taken(part, &|position| line.is_judged_by(position));
     let noted = line.has_words || !comments.is_empty();
     let device = (!line.device.is_empty()).then(|| digest(store, DEVICE, [line.device]));
     let status = Status::of(segment.text(11));
@@ -489,12 +492,13 @@ pub(in crate::hl7v2) fn lines<'m>(message: &'m Message, zones: &Zones<'_>) -> Ve
         });
     }
     let mut before = BTreeMap::new();
-    lines.iter_mut().for_each(|line| line.measure(&mut before));
+    for line in &mut lines {
+        line.measure(&mut before);
+    }
     let mut after = BTreeMap::new();
-    lines
-        .iter_mut()
-        .rev()
-        .for_each(|line| line.measure(&mut after));
+    for line in lines.iter_mut().rev() {
+        line.measure(&mut after);
+    }
     lines
 }
 
