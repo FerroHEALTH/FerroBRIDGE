@@ -808,12 +808,10 @@ fn a_dose_or_a_rate_in_words_is_said_in_the_text() -> Result<(), Box<dyn Error>>
             "rate: as slowly as possible",
         ),
     ] {
+        // A sequence alone is the number of the direction, which then holds no dosage yet.
         let mut record = way.stored(prescription(json!([{ "sequence": 1 }]))?)?;
-        add(
-            &mut record,
-            &[DIRECTION, DOSAGE],
-            element(node, name, value),
-        )?;
+        let dosage = cluster(DOSAGE, "Dosage", vec![element(node, name, value)]);
+        add(&mut record, &[DIRECTION], dosage)?;
         let read = way.read(record)?;
         assert_eq!(said, read["dosageInstruction"][0]["text"], "{read}");
     }

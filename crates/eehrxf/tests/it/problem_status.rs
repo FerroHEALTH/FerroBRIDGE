@@ -19,7 +19,8 @@ use serde_json::{Value, json};
 /// One record of a problem and what is told of it.
 #[derive(Debug)]
 pub(crate) struct Case {
-    /// The values of the qualifier, each its element, its code and its words.
+    /// The values of the qualifier, each its element, its code and its words. One in
+    /// words has no code.
     pub(crate) qualifier: &'static [(&'static str, &'static str, &'static str)],
     /// The diagnostic certainty.
     pub(crate) certainty: Option<(&'static str, &'static str)>,
@@ -60,6 +61,11 @@ const RESOLVING: (&str, &str, &str) = ("at0083", "at0085", "Resolving");
 const NOT_IN_REMISSION: (&str, &str, &str) = ("at0089", "at0092", "Not in remission");
 const ONGOING: (&str, &str, &str) = ("at0001", "at0035", "Ongoing");
 const RECURRENCE: (&str, &str, &str) = ("at0071", "at0096", "Recurrence");
+/// Parts in words, which have no code.
+const RELAPSED_IN_WORDS: (&str, &str, &str) = ("at0083", "", "Relapsed");
+const RETURNED_IN_WORDS: (&str, &str, &str) = ("at0089", "", "Came back");
+const ONGOING_IN_WORDS: (&str, &str, &str) = ("at0001", "", "Goes on since May");
+const SECOND_IN_WORDS: (&str, &str, &str) = ("at0071", "", "Second time");
 const SUSPECTED: (&str, &str) = ("at0074", "Suspected");
 const PROBABLE: (&str, &str) = ("at0075", "Probable");
 const CONFIRMED: (&str, &str) = ("at0076", "Confirmed");
@@ -303,13 +309,57 @@ const CLINICAL: &[Case] = &[
     },
 ];
 
+/// The cases of a part in words (#3417): it may say that the illness came back, so no
+/// status that ends it stands beside it, and no list of current problems misses it.
+const IN_WORDS: &[Case] = &[
+    Case {
+        qualifier: &[PAST, RELAPSED_IN_WORDS],
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[RESOLVED, RETURNED_IN_WORDS],
+        dated: true,
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[REMISSION, RELAPSED_IN_WORDS],
+        dated: true,
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[INACTIVE, ONGOING_IN_WORDS],
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[RELAPSED_IN_WORDS],
+        dated: true,
+        ..PLAIN
+    },
+    Case {
+        qualifier: &[ACTIVE, RETURNED_IN_WORDS],
+        clinical: Some("active"),
+        ..PLAIN
+    },
+    // Which time it is says nothing of whether it lasts, in words as in a code.
+    Case {
+        qualifier: &[PAST, SECOND_IN_WORDS],
+        clinical: Some("inactive"),
+        list: Some(List::Past),
+        ..PLAIN
+    },
+];
+
 /// Every case.
 pub(crate) fn cases() -> impl Iterator<Item = &'static Case> {
-    VERIFIED.iter().chain(CLINICAL)
+    VERIFIED.iter().chain(CLINICAL).chain(IN_WORDS)
 }
 
-/// The `value` of an element, one of the archetype's own codes.
+/// The `value` of an element, one of the archetype's own codes, or `words` alone
+/// without one.
 fn local(code: &str, words: &str) -> Value {
+    if code.is_empty() {
+        return json!({ "_type": "DV_TEXT", "value": words });
+    }
     json!({
         "_type": "DV_CODED_TEXT", "value": words,
         "defining_code": {

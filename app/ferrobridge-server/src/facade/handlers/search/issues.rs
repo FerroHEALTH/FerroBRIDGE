@@ -36,14 +36,14 @@ pub(super) fn not_admitted_issue(resource_type: &str, count: usize) -> Option<Is
 
 /// Returns the warning that `count` entries that match stand at a step of their
 /// activity that is no resource of the type, such as a completed course of a
-/// medicine; nothing for none.
+/// medicine or a dose that is put off; nothing for none.
 ///
 /// The reader of "none found" has to know that the record holds more (no
 /// specification governs this: our own design).
 pub(super) fn another_step_issue(resource_type: &str, count: usize) -> Option<Issue> {
     (count > 0).then(|| {
         Issue::warning(IssueType::Suppressed).diagnosing(format!(
-            "the record holds {count} matching entries at another step of their activity (openEHR ISM_TRANSITION.careflow_step), such as a course that was started or completed, or at none: they are not given as {resource_type}"
+            "the record holds {count} matching entries at another step of their activity (openEHR ISM_TRANSITION.careflow_step), such as a course that was started or completed, or a dose that was deferred or suspended, or at none: they are not given as {resource_type}"
         ))
     })
 }

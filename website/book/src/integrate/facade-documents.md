@@ -280,6 +280,13 @@ summary and the hospital discharge report.
 | Recurrence alone | `recurrence` | current |
 | None of these | none | current |
 
+The resolution phase, the remission status and the episodicity may be in words, or in a
+code of another terminology. FerroBRIDGE does not read them, and they can say that the
+illness came back. So beside one of them none of the rows that end it holds (`resolved`,
+`inactive`, `remission`): the `Condition` has no `clinicalStatus` and no `abatement[x]`,
+a `note` quotes the words, and the summary lists the problem among the current ones.
+A status that says the illness is still there stays.
+
 A statement wins over a date, since the archetype's date is one "of resolution or
 remission": an illness that came back after a remission is a current one. The date
 leaves as `abatementDateTime` beside `inactive`, `resolved` or `remission` alone

@@ -21,6 +21,7 @@ mod daily;
 mod daily_ports;
 mod ehr_status;
 mod flags;
+mod guard;
 mod joined;
 mod location;
 mod quoted;

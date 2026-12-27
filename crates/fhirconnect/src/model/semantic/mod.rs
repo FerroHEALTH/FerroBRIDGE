@@ -71,7 +71,8 @@ pub trait MappingCodeRegistry: fmt::Debug {
     }
 
     /// Returns whether the function `code` only chooses which entries of a list
-    /// the row takes, so the row compiles as one with no `mappingCode`.
+    /// the row takes, or whether the row runs, so the row compiles as one with no
+    /// `mappingCode`.
     fn chooses(&self, _code: &str) -> bool {
         false
     }

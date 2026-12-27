@@ -124,6 +124,10 @@ impl MappingFunctions for Following<'_> {
         Library.chosen(code, entries)
     }
 
+    fn admits(&self, code: &str, ports: &Ports) -> Result<Option<bool>, MappingCodeError> {
+        Library.admits(code, ports)
+    }
+
     fn leaves_one_to_the_cell(&self, code: &str) -> bool {
         Library.leaves_one_to_the_cell(code)
     }

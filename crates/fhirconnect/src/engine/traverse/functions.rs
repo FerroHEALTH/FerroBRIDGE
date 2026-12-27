@@ -247,6 +247,18 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
     /// entries are left out by name.
     fn chosen(&self, code: &str, entries: &[Value]) -> Option<Vec<usize>>;
 
+    /// Returns whether the row of a guard, the function `code` names, runs over the
+    /// values its ports hold, `None` for a function that is no guard.
+    ///
+    /// Such a function converts nothing itself: the row runs as one with no
+    /// `mappingCode` does, or not at all, and then the run names what the row would
+    /// have carried as left out. Into openEHR the row always runs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MappingCodeError`] when a port holds a value of another class.
+    fn admits(&self, code: &str, ports: &Ports) -> Result<Option<bool>, MappingCodeError>;
+
     /// Returns whether a whole-list function leaves a list of one entry to the
     /// data-type cell of the row, so that entry is stored as a row with no
     /// `mappingCode` stores it.
@@ -327,6 +339,10 @@ impl MappingFunctions for NoMappingFunctions {
 
     fn chosen(&self, _code: &str, _entries: &[Value]) -> Option<Vec<usize>> {
         None
+    }
+
+    fn admits(&self, _code: &str, _ports: &Ports) -> Result<Option<bool>, MappingCodeError> {
+        Ok(None)
     }
 
     fn leaves_one_to_the_cell(&self, _code: &str) -> bool {

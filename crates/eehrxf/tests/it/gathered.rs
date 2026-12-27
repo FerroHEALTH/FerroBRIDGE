@@ -814,8 +814,6 @@ fn how_an_illness_stands_in_words_is_quoted() -> Result<(), Box<dyn Error>> {
         }
     });
     for (node, about) in [
-        ("at0060", "current or past"),
-        ("at0003", "active or inactive"),
         ("at0083", "resolution phase"),
         ("at0089", "remission status"),
         ("at0001", "episodicity"),
@@ -856,26 +854,41 @@ fn how_an_illness_stands_in_words_is_quoted() -> Result<(), Box<dyn Error>> {
 }
 
 /// An interval states the class of its bounds and not its own parameter
-/// (openEHR ITS-JSON).
+/// (openEHR ITS-JSON). An onset FHIR has no form for never takes the allergy with it.
 #[test]
-fn an_onset_held_as_an_interval_of_dates_is_a_period() -> Result<(), Box<dyn Error>> {
+fn an_onset_goes_out_in_the_form_fhir_has_for_it_or_is_left_out() -> Result<(), Box<dyn Error>> {
     let mapping = summary()?;
-    let interval = |class: &str, lower: &str, upper: &str| {
+    let interval = |class: &str, (lower, upper): (&str, &str), with_its_end: bool| {
         json!({
             "_type": "DV_INTERVAL",
             "lower": { "_type": class, "value": lower },
             "upper": { "_type": class, "value": upper },
-            "lower_included": true, "upper_included": true,
+            "lower_included": true, "upper_included": with_its_end,
             "lower_unbounded": false, "upper_unbounded": false
         })
     };
+    let age = |value: &str| json!({ "_type": "DV_DURATION", "value": value });
     let (from, until) = ("2019-03-01T00:00:00Z", "2019-04-01T00:00:00Z");
-    for (onset, period) in [
+    let ages = ("P3Y", "P5Y");
+    for (onset, member, told) in [
         (
-            interval("DV_DATE_TIME", from, until),
+            interval("DV_DATE_TIME", (from, until), true),
+            "onsetPeriod",
             json!({ "start": from, "end": until }),
         ),
-        (interval("DV_DURATION", "P3Y", "P5Y"), Value::Null),
+        (
+            age("P5Y"),
+            "onsetAge",
+            json!({ "value": 5, "system": "http://unitsofmeasure.org", "code": "a" }),
+        ),
+        // Up to a date and not with it, an interval of ages, and an age of two units.
+        (
+            interval("DV_DATE_TIME", (from, until), false),
+            "",
+            Value::Null,
+        ),
+        (interval("DV_DURATION", ages, true), "", Value::Null),
+        (age("P1Y10D"), "", Value::Null),
     ] {
         let entry = holding(parsed(&allergy(PENICILLIN))?, "at0133", &onset)?;
         let entries = listed_by(
@@ -886,8 +899,16 @@ fn an_onset_held_as_an_interval_of_dates_is_a_period() -> Result<(), Box<dyn Err
         let [allergy] = entries.as_slice() else {
             return Err(format!("{onset}: {} allergies", entries.len()).into());
         };
-        assert_eq!(period, allergy["onsetPeriod"], "{allergy}");
-        assert!(allergy["onsetRange"].is_null(), "{allergy}");
+        for one in [
+            "onsetDateTime",
+            "onsetPeriod",
+            "onsetAge",
+            "onsetRange",
+            "onsetString",
+        ] {
+            let expected = if one == member { &told } else { &Value::Null };
+            assert_eq!(expected, &allergy[one], "{one}: {allergy}");
+        }
     }
     Ok(())
 }

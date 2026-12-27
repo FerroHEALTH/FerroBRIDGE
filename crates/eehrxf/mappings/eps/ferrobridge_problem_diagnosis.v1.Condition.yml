@@ -452,64 +452,7 @@ mappings:
 
         # R4 binds clinicalStatus as required too, so a part that says how the illness stands in words, or
         # in a code of another terminology, is quoted in a note under its name in the archetype (#3417).
-        - name: "currentOrPastRecorded"
-          with:
-            fhir: "$resource"
-            openehr: "$archetype"
-          openehrCondition:
-            targetRoot: "$archetype"
-            targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]"
-            operator: "not empty"
-          followedBy:
-            mappings:
-              - name: "currentOrPastNotKnown"
-                with:
-                  fhir: "$resource"
-                  openehr: "$archetype"
-                openehrCondition:
-                  targetRoot: "$archetype"
-                  targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
-                  operator: "not of"
-                  criterias:
-                    - "at0062"
-                    - "at0061"
-                followedBy:
-                  mappings:
-                    - name: "currentOrPastQuoted"
-                      with:
-                        fhir: "note.text"
-                        openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]"
-                      mappingCode: "quotedCurrentOrPast"
-
-        - name: "activeOrInactiveRecorded"
-          with:
-            fhir: "$resource"
-            openehr: "$archetype"
-          openehrCondition:
-            targetRoot: "$archetype"
-            targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]"
-            operator: "not empty"
-          followedBy:
-            mappings:
-              - name: "activeOrInactiveNotKnown"
-                with:
-                  fhir: "$resource"
-                  openehr: "$archetype"
-                openehrCondition:
-                  targetRoot: "$archetype"
-                  targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]/defining_code/code_string"
-                  operator: "not of"
-                  criterias:
-                    - "at0026"
-                    - "at0027"
-                followedBy:
-                  mappings:
-                    - name: "activeOrInactiveQuoted"
-                      with:
-                        fhir: "note.text"
-                        openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]"
-                      mappingCode: "quotedActiveOrInactive"
-
+        # CKM problem_qualifier.v2 holds at0060 and at0003 as its own codes alone.
         - name: "resolutionPhaseRecorded"
           with:
             fhir: "$resource"
@@ -638,12 +581,16 @@ mappings:
         # say whether the illness can return, are inactive. at0096 says which occurrence this is and not
         # that it lasts, so it only refines active. Not resolving, Resolving, Not in remission and Ongoing
         # each say that the illness is still there, so they are active too. A refuted diagnosis has none.
+        # Words, or a code of another terminology, in the resolution phase, the remission status or the
+        # episodicity can say that it came back, so beside them none of the rows that end it runs, and the
+        # date is not told either ("stageInCodes"). The note quotes the words, and the run names the rest.
         # No specification settles two parts that contradict each other: our own design, on the side
         # where no illness is hidden.
         - name: "clinicalResolved"
           with:
             fhir: "clinicalStatus"
             openehr: "$archetype"
+          mappingCode: "stageInCodes"
           openehrCondition:
             targetRoot: "$archetype"
             targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
@@ -666,6 +613,7 @@ mappings:
           with:
             fhir: "clinicalStatus"
             openehr: "$archetype"
+          mappingCode: "stageInCodes"
           openehrCondition:
             targetRoot: "$archetype"
             targetAttributes:
@@ -718,6 +666,7 @@ mappings:
           with:
             fhir: "clinicalStatus"
             openehr: "$archetype"
+          mappingCode: "stageInCodes"
           openehrCondition:
             targetRoot: "$archetype"
             targetAttributes:
@@ -747,6 +696,7 @@ mappings:
           with:
             fhir: "clinicalStatus"
             openehr: "$archetype"
+          mappingCode: "stageInCodes"
           openehrCondition:
             targetRoot: "$archetype"
             targetAttributes:
@@ -929,6 +879,7 @@ mappings:
           with:
             fhir: "$fhirRoot"
             openehr: "$archetype"
+          mappingCode: "stageInCodes"
           openehrCondition:
             targetRoot: "$archetype"
             targetAttributes:
@@ -976,6 +927,7 @@ mappings:
           with:
             fhir: "$fhirRoot"
             openehr: "$archetype"
+          mappingCode: "stageInCodes"
           openehrCondition:
             targetRoot: "$archetype"
             targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
@@ -1001,6 +953,7 @@ mappings:
           with:
             fhir: "$fhirRoot"
             openehr: "$archetype"
+          mappingCode: "stageInCodes"
           openehrCondition:
             targetRoot: "$archetype"
             targetAttributes:
@@ -1033,6 +986,7 @@ mappings:
           with:
             fhir: "$fhirRoot"
             openehr: "$archetype"
+          mappingCode: "stageInCodes"
           openehrCondition:
             targetRoot: "$archetype"
             targetAttributes:

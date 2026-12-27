@@ -24,6 +24,7 @@ pub mod dosage;
 pub mod duration;
 pub mod ehr_status;
 pub mod flags;
+pub mod guard;
 pub mod joined;
 pub mod location;
 pub mod names;
@@ -330,12 +331,6 @@ const FUNCTIONS: &[Function] = &[
     quoting(quoted::DIAGNOSTIC_STATUS, |ports| {
         quoted::to_fhir(quoted::DIAGNOSTIC_STATUS, "diagnostic status", ports)
     }),
-    quoting(quoted::CURRENT_OR_PAST, |ports| {
-        quoted::to_fhir(quoted::CURRENT_OR_PAST, "current or past", ports)
-    }),
-    quoting(quoted::ACTIVE_OR_INACTIVE, |ports| {
-        quoted::to_fhir(quoted::ACTIVE_OR_INACTIVE, "active or inactive", ports)
-    }),
     quoting(quoted::RESOLUTION_PHASE, |ports| {
         quoted::to_fhir(quoted::RESOLUTION_PHASE, "resolution phase", ports)
     }),
@@ -386,6 +381,7 @@ impl Library {
             .iter()
             .map(|function| function.code)
             .chain(choice::CHOICES.iter().map(|(code, _)| *code))
+            .chain(guard::GUARDS.iter().map(|guard| guard.code))
             .collect();
         codes.sort_unstable();
         codes.into_iter()
@@ -408,11 +404,12 @@ impl MappingCodeRegistry for Library {
     }
 
     fn chooses(&self, code: &str) -> bool {
-        choice::CHOICES.iter().any(|(name, _)| *name == code)
+        choice::CHOICES.iter().any(|(name, _)| *name == code) || guard::of(code).is_some()
     }
 
     fn ports(&self, code: &str) -> Option<&'static [&'static str]> {
-        function(code).ok().map(|function| function.ports)
+        let guard = guard::of(code).map(|guard| guard.ports);
+        guard.or_else(|| function(code).ok().map(|function| function.ports))
     }
 
     fn repeating(&self, code: &str, port: &str) -> bool {
@@ -472,6 +469,12 @@ impl MappingFunctions for Library {
             .iter()
             .find(|(name, _)| *name == code)
             .map(|(_, choose)| choose(entries))
+    }
+
+    fn admits(&self, code: &str, ports: &Ports) -> Result<Option<bool>, MappingCodeError> {
+        guard::of(code)
+            .map(|guard| (guard.admits)(ports))
+            .transpose()
     }
 
     fn leaves_one_to_the_cell(&self, code: &str) -> bool {

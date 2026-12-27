@@ -36,14 +36,6 @@ fn a_status_in_words_is_quoted_with_the_name_of_what_it_says() -> Result<(), Box
             "diagnostic status in the record: Refuted",
         ),
         (
-            "quotedCurrentOrPast",
-            "current or past in the record: Refuted",
-        ),
-        (
-            "quotedActiveOrInactive",
-            "active or inactive in the record: Refuted",
-        ),
-        (
             "quotedResolutionPhase",
             "resolution phase in the record: Refuted",
         ),

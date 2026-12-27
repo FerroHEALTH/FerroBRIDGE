@@ -28,6 +28,15 @@ use super::group_named;
 
 /// Gives the entry of `composition` the text `words` as its element `code`.
 fn word(composition: &mut Value, code: &str, words: &str) -> Result<(), Box<dyn Error>> {
+    hold(
+        composition,
+        code,
+        &json!({ "_type": "DV_TEXT", "value": words }),
+    )
+}
+
+/// Gives the entry of `composition` the element `code` with `value`.
+fn hold(composition: &mut Value, code: &str, value: &Value) -> Result<(), Box<dyn Error>> {
     let items = composition
         .pointer_mut("/content/0/items/0/data/items")
         .and_then(Value::as_array_mut)
@@ -37,8 +46,48 @@ fn word(composition: &mut Value, code: &str, words: &str) -> Result<(), Box<dyn 
         "_type": "ELEMENT",
         "name": { "_type": "DV_TEXT", "value": "A synthetic name" },
         "archetype_node_id": code,
-        "value": { "_type": "DV_TEXT", "value": words }
+        "value": value
     }));
+    Ok(())
+}
+
+/// R4 `Period.end` "includes any matching date/time", and an `Age` has one unit.
+#[tokio::test]
+async fn an_onset_fhir_has_no_form_for_fails_no_search_and_is_named() -> Result<(), Box<dyn Error>>
+{
+    let bound = |day: &str| json!({ "_type": "DV_DATE_TIME", "value": day });
+    let before_april = json!({
+        "_type": "DV_INTERVAL",
+        "lower": bound("2019-03-01T00:00:00Z"), "upper": bound("2019-04-01T00:00:00Z"),
+        "lower_included": true, "upper_included": false,
+        "lower_unbounded": false, "upper_unbounded": false
+    });
+    let age = |value: &str| json!({ "_type": "DV_DURATION", "value": value });
+    let five = json!({ "value": 5, "system": "http://unitsofmeasure.org", "code": "a" });
+    for (onset, told) in [
+        (before_april, Value::Null),
+        (age("P1Y10D"), Value::Null),
+        (age("P5Y"), five),
+    ] {
+        let harness = annex_x().await?;
+        let group = group_named("EHDSAllergyIntolerance")?;
+        let mut stored = composition_of(&harness, &group);
+        hold(&mut stored, "at0133", &onset)?;
+        mount_rows(&harness.cdr, &[entry_row(&stored, group.archetype)?]).await;
+        mount_read(&harness.cdr, VERSION_ONE, &stored).await;
+        let search = format!("{}?patient={SUBJECT}", group.resource_type);
+        let (status, body) = get(&harness, &search).await?;
+        assert_eq!(StatusCode::OK, status, "{onset}: {body}");
+        let found = matches(&body);
+        let allergy = &found.first().ok_or("the allergy")?["resource"];
+        assert_eq!(told, allergy["onsetAge"], "{allergy}");
+        assert!(allergy["onsetPeriod"].is_null(), "{allergy}");
+        assert_eq!(
+            told.is_null(),
+            allergy["meta"]["tag"].to_string().contains("at0133"),
+            "what is left out is named: {allergy}"
+        );
+    }
     Ok(())
 }
 
