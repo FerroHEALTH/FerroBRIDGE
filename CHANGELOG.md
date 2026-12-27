@@ -26,7 +26,9 @@ crates on crates.io.
 
 ## [Unreleased]
 
-## [0.0.44] - 2026-12-27
+## [0.0.44-rc.1] - 2026-12-27
+
+**This is a trial of the release, not the release.** It rehearses how v0.0.44 is built and published. Wait for v0.0.44 before you upgrade.
 
 **HL7 v2 is stored out of the box.** Laboratory results, visits, letters and vaccinations of an HL7 v2 sender become compositions in your openEHR CDR, with the mappings and templates this release brings. You write no mapping. Over FHIR, a write that would lose a status, a dose or a second medicine is refused by name, where it was stored as something else.
 
@@ -9484,8 +9486,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.44...HEAD
-[0.0.44]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.43...v0.0.44
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.44-rc.1...HEAD
+[0.0.44-rc.1]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.43...v0.0.44-rc.1
 [0.0.43]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.42...v0.0.43
 [0.0.42]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.41...v0.0.42
 [0.0.41]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.40...v0.0.41
