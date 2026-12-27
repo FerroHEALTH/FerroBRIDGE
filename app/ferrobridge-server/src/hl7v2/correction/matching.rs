@@ -165,6 +165,7 @@ fn same_test<'r>(report: &'r Report, said: &Said) -> impl Iterator<Item = &'r St
 pub(super) const fn why(refusal: plan::Refusal) -> Why {
     match refusal {
         plan::Refusal::AlreadyFinal => Why::AlreadyFinal,
+        plan::Refusal::TakenAway => Why::TakenAway,
         plan::Refusal::ReadsOtherwise => Why::ReadsOtherwise,
         plan::Refusal::OtherDevice => Why::OtherDevice,
         plan::Refusal::ValueLeftOut => Why::ValueLeftOut,

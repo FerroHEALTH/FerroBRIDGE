@@ -13,6 +13,9 @@ pub enum Why {
     /// A final result is sent again with another value, and does not say that
     /// it corrects the first.
     AlreadyFinal,
+    /// A final result says that its value is deleted, and does not say that it corrects
+    /// the first.
+    TakenAway,
     /// A final result is sent again with another comment, reference range, flag
     /// or method, and does not say that it corrects the first.
     ReadsOtherwise,

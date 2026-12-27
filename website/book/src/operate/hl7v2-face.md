@@ -1494,8 +1494,9 @@ is. The shipped laboratory mapping stores it with the result:
   another is not verified (`R`), the whole takes the place of the result it corrects and is
   not final, so its final value needs no `C`. A value that is not verified never takes the
   place of a whole with a verified part: it is refused as `result-already-final`.
-  Nor does another value for a verified part, without `C`. One final value in one part is
-  that of the whole, so it is stored. When a verified part is not in it, the `AA` has a
+  Nor does another value for a verified part, without `C`, also when that part is the only one
+  with a value. Of several values, one final value in one part is that of the whole, so it is
+  stored. When a verified part is not in it, the `AA` has a
   warning at that OBX-5, and the failures queue lists it as `verified-part-replaced`: the
   entry names the field and the message the part came in, and an earlier version of the
   composition holds its value.
@@ -1537,7 +1538,7 @@ specification says how a receiver finds a result again: this is our own design.
 | `F` from a second device with another value | `AE`. Measured at another time (OBX-14, OBR-7) it is a result of its own, unless both messages give one specimen number (SPM-2): then it is `AE` as well |
 | A new result of an order the record holds a report of | It joins that report, in a new version. On another specimen (SPM-2), at another time (OBX-14, OBR-7) or with another conclusion it becomes a report of its own |
 | A result on another specimen or at another time than a preliminary one (`P`, `R`, `S`, `I`) | A report of its own. The preliminary one stays as it is, at its own time, until its final result comes |
-| `F` after a final result, with another value | `AE`: the message does not say that it corrects the first |
+| `F` after a final result, with another value | `AE`: the message does not say that it corrects the first. A final `""` is told the same: it deletes the value, which a `C` has to say |
 | `F`, `V`, `B`, `C` or `A` without a value (OBX-5 empty), after a result with one | `AE`: an empty field does not say that the value is wrong, so it still stands. A line that is not verified (`R`) and has no value either, beside it for the same result, changes nothing of that |
 | `C` or `A` that deletes the value (OBX-5 `""`) | The result stands without a value, in a new version, and the `AA` names it |
 | `D` or `W` beside another line of the same test, such as `I` with "pending", `X` or `P` | The old value is taken out first, and the other line is held against what stands then. With `I` the test stands as Registered without a value. With `F` or `C` and a value it is a correction |

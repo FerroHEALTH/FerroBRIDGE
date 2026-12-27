@@ -141,6 +141,9 @@ pub enum Refusal {
     /// A final result is sent again with another value, and does not say that
     /// it corrects the first.
     AlreadyFinal,
+    /// A final result says that its value is deleted, and does not say that it corrects
+    /// the first.
+    TakenAway,
     /// A final result is sent again with the same value and another comment,
     /// reference range, flag or method, and does not say that it corrects the
     /// first.
@@ -187,6 +190,13 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
     if said.status == Status::Open && said.value.is_none() && stored.value.is_some() {
         return Ok(if adds { Plan::Kept } else { Plan::Same });
     }
+    // NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result"; HL7 v2.5.1 §2.5.3:
+    // `""` deletes, which is a change too.
+    let unsaid = if said.clears && said.value.is_none() {
+        Refusal::TakenAway
+    } else {
+        Refusal::AlreadyFinal
+    };
     match (stored.finality, said.status) {
         // NOTE: HL7 v2.5.1 §2.5.3: an empty field says nothing of what stands, and `""` deletes it.
         (_, Status::Final | Status::Corrects | Status::FinalOpen | Status::CorrectsOpen)
@@ -226,25 +236,22 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
             Err(Refusal::AbsentWithValue)
         }
         (Finality::Partly, Status::Open) => beside_the_value(stored, said, adds, older),
-        (Finality::Partly, _) if changes_a_verified_part(stored, said) => {
-            Err(Refusal::AlreadyFinal)
-        }
+        (Finality::Partly, _) if changes_a_verified_part(stored, said) => Err(unsaid),
         (Finality::Open | Finality::Partly, _) => Ok(Plan::Replace { corrects: false }),
         (Finality::Absent, _) if said.value.is_some() => Ok(Plan::Replace { corrects: false }),
-        // NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result."
-        (Finality::Final | Finality::Absent, _) if stored.value != said.value => {
-            Err(Refusal::AlreadyFinal)
-        }
+        (Finality::Final | Finality::Absent, _) if stored.value != said.value => Err(unsaid),
         (Finality::Final | Finality::Absent, _) => beside_the_value(stored, said, adds, older),
     }
 }
 
 /// Whether `said` leaves out the value of a verified part of `stored`, and is not one
 /// final value in one part. That one is of the whole, and what goes with it is told
-/// ([`verified_gone`]).
+/// ([`verified_gone`]), unless the only value that stands is the verified one.
 // NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result."
 fn changes_a_verified_part(stored: &Stored, said: &Said) -> bool {
-    let is_whole = said.values.len() == 1 && said.status != Status::FinalOpen;
+    let stands = stored.value.as_ref();
+    let is_verified = stands.is_some_and(|value| stored.verified.contains_key(value));
+    let is_whole = said.values.len() == 1 && said.status != Status::FinalOpen && !is_verified;
     !is_whole && verified_gone(stored, said).next().is_some()
 }
 
@@ -815,10 +822,21 @@ mod tests {
             ..empty
         };
         assert_eq!(
-            Err(Refusal::AlreadyFinal),
+            Err(Refusal::TakenAway),
             decide(&stands, &clears),
             "it takes a verified value away without a correction"
         );
+    }
+
+    #[test]
+    fn the_only_value_of_a_result_changes_with_a_correction_when_it_is_verified() {
+        let stands = stored(&in_parts(&[("F", "5.4"), ("R", "")], 10));
+        assert_eq!(
+            Err(Refusal::AlreadyFinal),
+            decide(&stands, &in_parts(&[("F", "4.5")], 20))
+        );
+        assert_eq!(REPLACES, decide(&stands, &in_parts(&[("F", "5.4")], 20)));
+        assert_eq!(CORRECTS, decide(&stands, &in_parts(&[("C", "4.5")], 20)));
     }
 
     #[test]
