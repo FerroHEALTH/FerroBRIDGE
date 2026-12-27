@@ -282,6 +282,10 @@ mod tests {
 
     /// A synthetic report that marks its notes by text alone, as the record's
     /// clinical indication and procedure summary come out, and concludes in a code.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixture is JSON"
+    )]
     fn report() -> Result<DiagnosticReport, Box<dyn core::error::Error>> {
         let note = |kind: &str, words: &str| {
             serde_json::json!({
@@ -315,6 +319,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::panic_in_result_fn,
+        reason = "a failed assertion is how a test fails"
+    )]
     fn words_marked_by_text_alone_and_the_words_of_a_code_stand_in_their_sections()
     -> Result<(), Box<dyn core::error::Error>> {
         let sections = format!("{:?}", worded(&IMAGING_REPORT_FORM, &report()?));
