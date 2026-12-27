@@ -539,6 +539,27 @@ mod tests {
     }
 
     #[test]
+    fn a_renamed_element_is_changed_only_where_the_definition_allows_one() {
+        let named = |id: &str, text: &str| {
+            let mut element = element(id, text);
+            element["name"]["value"] = json!("A name of its own");
+            element
+        };
+        let one = |path: &str| path == "/details/items[id4]";
+        for (id, once) in [("id4", true), ("id3", false)] {
+            let standing = person(&[named(id, "before")], &[]);
+            let base = person(&[element(id, "before")], &[]);
+            let built = person(&[element(id, "after")], &[]);
+            let merged = super::value((&standing, &base, &built), "", &one);
+            if once {
+                assert_eq!(Ok(person(&[named(id, "after")], &[])), merged);
+            } else {
+                assert!(matches!(merged, Err(Unclear::Several { .. })), "{merged:?}");
+            }
+        }
+    }
+
+    #[test]
     fn a_value_gives_an_element_that_stood_without_one() {
         let mut unknown = element("id5", "");
         let members = unknown.as_object_mut().expect("an element");
