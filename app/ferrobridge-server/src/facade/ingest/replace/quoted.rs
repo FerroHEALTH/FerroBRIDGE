@@ -138,11 +138,11 @@ fn put_back(item: &mut serde_json::Value, stood: &serde_json::Value, path: &str)
     }) else {
         return;
     };
-    let Some(held) = stood.get(attribute) else {
+    let Some(before) = stood.get(attribute) else {
         return;
     };
     let is_written = |at: &str| at != path;
-    let merged = beside_items(&is_written, &head, held, item.get(attribute).cloned());
+    let merged = beside_items(&is_written, &head, before, item.get(attribute).cloned());
     if let Some((members, merged)) = item.as_object_mut().zip(merged) {
         members.insert(attribute.to_owned(), merged);
     }
