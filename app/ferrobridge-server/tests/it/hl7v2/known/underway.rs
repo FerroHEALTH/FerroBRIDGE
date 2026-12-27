@@ -63,9 +63,14 @@ fn long_ago() -> Value {
 async fn aged(store: &dyn Store, key: &Key) -> Result<(), Box<dyn Error>> {
     let row = placed::read::<Underway>(store, key).await?;
     let mut row = row.ok_or("the name is held")?;
-    assert_eq!(json!([EHR_ID]), row.record.0["by"]["ehrs"]);
+    assert_eq!(
+        json!([EHR_ID]),
+        row.record.0["by"]["ehrs"],
+        "it names the record"
+    );
     row.record.0["by"]["since"] = long_ago();
-    assert!(placed::write(store, key, &row.record, Some(row.revision)).await?);
+    let written = placed::write(store, key, &row.record, Some(row.revision)).await?;
+    assert!(written, "nobody else wrote it");
     Ok(())
 }
 
