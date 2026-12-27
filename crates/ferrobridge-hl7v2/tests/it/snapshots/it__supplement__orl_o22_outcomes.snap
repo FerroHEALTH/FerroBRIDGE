@@ -16,6 +16,7 @@ expression: summary(&mapped)
     "unmapped-field: MSH[1]-12",
     "group-path: GroupPath { at: Location { segment: \"PID\", sequence: 1, field: None, repetition: None, component: None, subcomponent: None }, row_path: \"ORL_O22.RESPONSE.PID\", tree_path: \"ORL_O22.RESPONSE.PATIENT.PID\" }",
     "narrative-condition: PID[1]-3(1) datatype-cx-to-identifier CX.4 -> assigner(Organization) []",
+    "supplemented: Supplemented { at: Location { segment: \"PID\", sequence: 1, field: Some(5), repetition: Some(1), component: None, subcomponent: None }, map: \"datatype-xpn-to-humanname\", overrides: true }",
     "narrative-condition: PID[1] message-orl-o22-to-bundle ORL_O22.RESPONSE.PID -> Provenance[4] []",
     "unmapped-field: PID[1]-1",
     "group-path: GroupPath { at: Location { segment: \"ORC\", sequence: 1, field: None, repetition: None, component: None, subcomponent: None }, row_path: \"ORL_O22.RESPONSE.ORDER.ORC\", tree_path: \"ORL_O22.RESPONSE.PATIENT.ORDER.ORC\" }",

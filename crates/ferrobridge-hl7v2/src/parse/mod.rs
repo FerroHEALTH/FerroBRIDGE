@@ -310,7 +310,10 @@ impl Message {
     /// Returns MSH-12.1, the version id.
     #[must_use]
     pub fn version(&self) -> Option<&str> {
-        self.header()?.text(12)
+        // NOTE: HL7 v2.5.1 §2.A.1.74: an `ST` has "trailing blanks optional", so they say nothing.
+        self.header()?
+            .text(12)
+            .map(|version| version.trim_end_matches(' '))
     }
 }
 

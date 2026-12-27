@@ -111,6 +111,8 @@ async fn the_failures_queue_says_why_a_message_was_refused() -> Result<(), Box<d
     running.send(&edited("|5.4|", "|9.1|")?).await?;
     let control = edited(&format!("|{CONTROL_ID}|P|"), "|MSG-V2-Q|Q|")?;
     running.send(&control).await?;
+    let old = edited(&format!("|{CONTROL_ID}|P|2.5.1"), "|MSG-V2-22|P|2.2")?;
+    running.send(&old).await?;
     let page = queue
         .page(&Filter {
             limit: 50,
@@ -128,6 +130,7 @@ async fn the_failures_queue_says_why_a_message_was_refused() -> Result<(), Box<d
             (CONTROL_ID, "message-number-reused"),
             // The first message is stored without its range, which the mapping of the case leaves out.
             (CONTROL_ID, "range-not-in-record"),
+            ("MSG-V2-22", "version-not-read"),
             ("MSG-V2-Q", "not-production"),
         ],
         reasons
@@ -176,6 +179,117 @@ async fn the_failures_queue_lists_an_allergy_that_is_not_in_the_record()
     assert!(
         !one.reason.contains("Synthetic"),
         "the entry names no value: {}",
+        one.reason
+    );
+    running.stop().await
+}
+
+/// A message that restricts who may see it stands in the queue once, with every
+/// field that says so and the composition whose access a person can close.
+#[tokio::test]
+async fn the_failures_queue_lists_what_restricts_a_stored_message() -> Result<(), Box<dyn Error>> {
+    use ferrobridge_operator_api::failures::State;
+    use ferrobridge_server::failures::queue::{Filter, Queue};
+    use std::sync::Arc;
+
+    if !ferrobridge_testkit::containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = ferrobridge_testkit::containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let mut lane = face_settings(true);
+    lane.failures = Some(Arc::clone(&queue));
+    let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
+    let running = Running::start_with(lane, lookup).await?;
+    // ORC-28 is the confidentiality code and PD1-12 the protection indicator.
+    let order = "ORC|RE|PLC-1|FIL-1";
+    let message = edited(
+        order,
+        &format!(
+            "PD1{}Y\r{order}{}^Synthetic restriction",
+            "|".repeat(12),
+            "|".repeat(25)
+        ),
+    )?;
+    for delivery in ["first", "again"] {
+        let ack = running.send(&message).await?;
+        assert!(ack.contains(&format!("MSA|AA|{CONTROL_ID}")), "{ack}");
+        let told: Vec<_> = segments(&ack, "ERR")
+            .into_iter()
+            .filter(|error| error.contains("ORC^1^28") || error.contains("PD1^1^12"))
+            .collect();
+        assert_eq!(1, told.len(), "{delivery}: the sender is told once: {ack}");
+    }
+    let page = queue
+        .page(&Filter {
+            limit: 50,
+            ..Filter::default()
+        })
+        .await?;
+    let restricted: Vec<_> = (page.failures.iter())
+        .filter(|failure| failure.reason_code == "restriction-not-kept")
+        .collect();
+    let [one] = restricted.as_slice() else {
+        return Err(format!("{} entries, not one", restricted.len()).into());
+    };
+    assert_eq!((State::NeedsDecision, 2), (one.state, one.tries));
+    assert!(one.reason.starts_with("ORC-28, PD1-12: "), "{}", one.reason);
+    assert!(!one.reason.contains("Synthetic"), "{}", one.reason);
+    let whole = queue.one(one.id).await?.ok_or("the entry")?;
+    assert!(
+        whole.composition.is_some(),
+        "the entry names the composition, also once the message came again"
+    );
+    running.stop().await
+}
+
+/// An entry names one composition, so one that restricts a message of two orders
+/// says that the other is meant as well.
+#[tokio::test]
+async fn a_restricted_message_of_two_orders_says_that_both_compositions_are_meant()
+-> Result<(), Box<dyn Error>> {
+    use ferrobridge_server::failures::queue::{Filter, Queue};
+    use std::sync::Arc;
+
+    if !ferrobridge_testkit::containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = ferrobridge_testkit::containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let mut lane = face_settings(true);
+    lane.failures = Some(Arc::clone(&queue));
+    let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
+    let running = Running::start_with(lane, lookup).await?;
+    let order = "ORC|RE|PLC-1|FIL-1";
+    let text = String::from_utf8(oru_r01(CONTROL_ID))?;
+    let (_, group) = text.split_once(order).ok_or("the order of the fixture")?;
+    let second = group.replace("|PLC-1|FIL-1|", "|PLC-2|FIL-2|");
+    let restricted = format!("{}V", "|".repeat(25));
+    let message = format!(
+        "{}ORC|RE|PLC-2|FIL-2{restricted}{second}",
+        text.replacen(order, &format!("{order}{restricted}"), 1)
+    );
+    let ack = running.send(message.as_bytes()).await?;
+    assert!(ack.contains(&format!("MSA|AA|{CONTROL_ID}")), "{ack}");
+    assert_eq!(2, super::reports::compositions(&running).await?.len());
+    let page = queue
+        .page(&Filter {
+            limit: 50,
+            ..Filter::default()
+        })
+        .await?;
+    let restricted: Vec<_> = (page.failures.iter())
+        .filter(|failure| failure.reason_code == "restriction-not-kept")
+        .collect();
+    let [one] = restricted.as_slice() else {
+        return Err(format!("{} entries, not one", restricted.len()).into());
+    };
+    assert!(
+        one.reason
+            .contains("Every composition of this message is meant, not only the one named"),
+        "{}",
         one.reason
     );
     running.stop().await

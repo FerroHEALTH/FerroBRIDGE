@@ -9,7 +9,8 @@
 //! IM, `FEEDER_AUDIT_DETAILS`). That is an `ITEM_TREE` with one `ELEMENT` of the
 //! node id [`FILLED_VALUE`] per value, named as the value is: `/time`, `/origin`,
 //! `/context/start_time`, and for the composer `/composer/name`,
-//! `/composer/identifiers` and `/composer/external_ref`.
+//! `/composer/identifiers` and `/composer/external_ref`. A time that was stated in
+//! words, such as "as a child", has them in one more, `/time/stated_as`.
 //! `feeder_system_audit.time` stays what the RM makes
 //! it, the "Time of handling the item". A value counts as filled while the
 //! record holds what it was filled with, so one somebody corrected since is a
@@ -37,6 +38,10 @@ pub const FILLED: &str = "Values nobody stated, as they were filled in";
 
 /// The node id of that tree.
 const TREE: &str = "at0000";
+
+/// What follows the name of a time in the name of the words it was stated in,
+/// such as `/time/stated_as`.
+const STATED_AS: &str = "/stated_as";
 
 /// The name of the filled name of a composer.
 const COMPOSER_NAME: &str = "/composer/name";
@@ -199,6 +204,35 @@ pub(super) fn record_time(
     handled(audit, handling);
     let element = element(name, date_time(value));
     record(audit, name, vec![element], handling.system_id);
+}
+
+/// Keeps `words`, in which somebody stated the time `name` of `node`, beside what
+/// it is filled with ([`record_time`]).
+pub(super) fn record_words(node: &mut Map<String, Value>, name: &str, words: &str) {
+    let items = node
+        .get_mut(AUDIT)
+        .and_then(|audit| audit.get_mut(FEEDER)?.get_mut(DETAILS)?.get_mut("items"))
+        .and_then(Value::as_array_mut);
+    if let Some(items) = items {
+        let words = json!({"_type": "DV_TEXT", "value": words});
+        items.push(element(&format!("{name}{STATED_AS}"), words));
+    }
+}
+
+/// Returns the words the mandatory time at the JSON pointer `time` of
+/// `composition` was stated in, when no date could hold them.
+///
+/// A time somebody corrected since is stated as a date, so it has none.
+#[must_use]
+pub fn words_of<'a>(composition: &'a Value, time: &str) -> Option<&'a str> {
+    let (holder, attribute) = time.rsplit_once('/')?;
+    let audit = composition.pointer(holder)?.get(AUDIT)?;
+    let held = text(composition.pointer(time)?, "value")?;
+    let name = format!("/{attribute}");
+    names_filled(audit, &name, held)
+        .then(|| filled(audit, &format!("{name}{STATED_AS}")).next())
+        .flatten()
+        .and_then(|words| text(words, "value"))
 }
 
 /// Records in the audit of the composition `root` what its composer was filled
@@ -411,7 +445,26 @@ mod tests {
     use super::names_filled;
     use super::record_composer;
     use super::record_time;
+    use super::record_words;
     use super::unhandled;
+    use super::words_of;
+
+    #[test]
+    fn the_words_of_a_time_stand_beside_it_until_somebody_states_a_date() {
+        let mut node = serde_json::Map::new();
+        node.insert(String::from("time"), super::date_time(FILLED_WITH));
+        record_time(&mut node, ("/time", FILLED_WITH), BRIDGE, "sender");
+        record_words(&mut node, "/time", "as a child");
+        let mut composition = json!({"content": [node]});
+        assert_eq!(
+            words_of(&composition, "/content/0/time"),
+            Some("as a child")
+        );
+        composition["content"][0]["time"]["value"] = json!("1990-05-01");
+        assert_eq!(words_of(&composition, "/content/0/time"), None);
+        super::forget(&mut composition["content"][0]["feeder_audit"], "/time");
+        assert!(!composition.to_string().contains("as a child"));
+    }
 
     /// The time the bridge handled the content at.
     const HANDLED: &str = "2026-09-25T11:00:00Z";

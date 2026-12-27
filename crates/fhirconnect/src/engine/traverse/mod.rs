@@ -310,6 +310,9 @@ pub fn to_openehr<T: Table + ?Sized>(
             defaults.facility.as_ref().filter(|_| unplaced),
         ));
     }
+    if defaults.origin().is_none() {
+        run.lose_worded_times();
+    }
     let (values, routed) = run.node_values()?;
     let part = program.inbound_root().node().filter(|_| defaults.part);
     let built = part
@@ -692,6 +695,8 @@ struct Run<'a, T: Table + ?Sized> {
     entry_times: Vec<(FlatId, Vec<RmPosition>, String)>,
     /// The mandatory times the document states in a type no mapping read.
     unread_times: Vec<FlatId>,
+    /// The mandatory times the document states in words.
+    worded_times: Vec<times::Worded>,
     /// Whether a mapping wrote `EVENT_CONTEXT.health_care_facility`.
     facility_written: bool,
     /// The defaults the run writes as `ctx/` keys.
@@ -805,6 +810,7 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             families: Vec::new(),
             entry_times: Vec::new(),
             unread_times: Vec::new(),
+            worded_times: Vec::new(),
             facility_written: false,
             context_keys: Vec::new(),
             expected: Vec::new(),

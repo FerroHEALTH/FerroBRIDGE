@@ -19,6 +19,7 @@ use fhirconnect::engine::origin::OriginalContent;
 use crate::facade::ingest::arrived::Arrived;
 use crate::hl7v2::beside::{FORMALISM, written};
 use crate::hl7v2::known::open::Open;
+use crate::hl7v2::labels;
 
 /// The segments that are of the message and say nothing of the patient's care.
 const ENVELOPE: [&str; 9] = [
@@ -47,10 +48,10 @@ const CARE: [(&str, &[usize]); 5] = [
     (
         "PV2",
         &[
-            3, 4, 12, 14, 15, 21, 22, 27, 29, 33, 37, 39, 40, 41, 42, 43, 44, 45, 49, 50,
+            3, 4, 12, 14, 15, 21, 27, 29, 33, 37, 39, 40, 41, 42, 43, 44, 45, 49, 50,
         ],
     ),
-    ("PD1", &[1, 2, 6, 7, 8, 11, 12, 13, 15, 18, 22]),
+    ("PD1", &[1, 2, 6, 7, 8, 11, 13, 15, 18, 22]),
     ("NK1", &[17]),
     ("IN1", &[27]),
 ];
@@ -63,9 +64,9 @@ const CARE: [(&str, &[usize]); 5] = [
 const OF_A_RESULT: [(&str, &[usize]); 2] =
     [("OBR", &[12, 13, 31, 39]), ("SPM", &[14, 16, 20, 21, 24])];
 
-/// The values that say nothing out of the ordinary (HL7 table 0136): a protection
-/// that is not asked for, and a specimen that is there.
-const ORDINARY: [(&str, usize, &str); 3] = [("PD1", 12, "N"), ("PV2", 22, "N"), ("SPM", 20, "Y")];
+/// The value that says nothing out of the ordinary (HL7 table 0136): a specimen
+/// that is there.
+const ORDINARY: [(&str, usize, &str); 1] = [("SPM", 20, "Y")];
 
 /// The fields of a visit the composition of the visit is made from
 /// ([`super::visit`]): the class, the place, the admission type, the doctors, the
@@ -87,6 +88,8 @@ const BILLING: [(&str, &[usize]); 2] = [
 /// Why a place of the message is not in the record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Why {
+    /// A field that restricts who may see the content (the module `labels`).
+    Restriction,
     /// A segment no mapping takes.
     Segment,
     /// A result line that is not stored.
@@ -112,6 +115,7 @@ impl Why {
     #[must_use]
     pub const fn text(self) -> &'static str {
         match self {
+            Self::Restriction => labels::UNRESTRICTED,
             Self::Segment => "this part of the message is not in the record: no mapping stores it",
             Self::Result => {
                 "this test is not in the record: it has no value yet, or a status that is not stored, so nothing shows that a result is still to come"
@@ -138,6 +142,7 @@ impl Why {
     /// for what the record keeps as it was sent.
     const fn code(self) -> Option<&'static str> {
         match self {
+            Self::Restriction => Some("restriction-not-kept"),
             Self::Segment => Some("segment-not-in-record"),
             Self::Result => Some("result-not-in-record"),
             Self::Range => Some("range-not-in-record"),
@@ -322,6 +327,7 @@ impl<'a> Asked<'a> {
         }
         let is_written = is_visit && self.about.visit == Visit::Written;
         valued(self.segment)
+            .filter(|field| !labels::is_about_access(id, *field))
             .filter(|field| {
                 if is_written {
                     !lists(&READ, id, *field) && !lists(&BILLING, id, *field)
@@ -402,10 +408,14 @@ pub fn untold(message: &Message, about: &About, arrived: &Arrived) -> Vec<Aside>
             arrived,
             is_dead,
         };
+        if let Some(field) = labels::restricting(segment) {
+            let restricted = asides.entry(Why::Restriction).or_default();
+            restricted.push(asked.at(field));
+        }
         let is_told = about.told.contains(&(id.to_owned(), asked.sequence));
         // The parts of a document are held against the record one by one before it is stored.
         let told = if ENVELOPE.contains(&id)
-            || id == "ORC"
+            || ["ORC", "ARV"].contains(&id)
             || (is_document && ["TXA", "OBX", "NTE"].contains(&id))
         {
             Vec::new()
@@ -425,6 +435,9 @@ pub fn untold(message: &Message, about: &About, arrived: &Arrived) -> Vec<Aside>
     asides.into_iter().map(|(why, at)| (at, why)).collect()
 }
 
+/// What the queue says beside the one composition an entry can name.
+const EVERY_COMPOSITION: &str = "Every composition of this message is meant, not only the one named: find the others by the message number in their `feeder_audit`";
+
 /// Returns what the failures queue lists of `asides`, which a message of `sender`
 /// (MSH-3 and MSH-4) says and the record does not hold.
 ///
@@ -437,13 +450,29 @@ pub fn untold(message: &Message, about: &About, arrived: &Arrived) -> Vec<Aside>
 /// each field without a place is an item of its own, so closing a specimen's
 /// description leaves its condition open, and each death is one of its own by
 /// `control`, the message's MSH-10, so none is hidden behind the death of another.
+/// So is what restricts who may see the message, one item with every field that says
+/// it, naming `composition`, the one the message is stored in.
 #[must_use]
-pub fn listed(asides: &[Aside], (application, facility): (&str, &str), control: &str) -> Vec<Open> {
+pub fn listed(
+    asides: &[Aside],
+    (application, facility): (&str, &str),
+    (control, composition): (&str, Option<&str>),
+) -> Vec<Open> {
     let mut open = BTreeMap::new();
     for (places, why) in asides {
         let Some(code) = why.code() else {
             continue;
         };
+        if *why == Why::Restriction {
+            let named: BTreeSet<String> = (places.iter())
+                .filter_map(|at| Some(format!("{}-{}", at.segment, at.field?)))
+                .collect();
+            let named: Vec<String> = named.into_iter().collect();
+            let key = format!("not-in-record/{application}^{facility}/{code}/{control}");
+            let reason = format!("{}: {}. {EVERY_COMPOSITION}", named.join(", "), why.text());
+            open.insert(key, (code, reason, composition));
+            continue;
+        }
         let mut fields: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
         for place in places {
             let of_segment = fields.entry(place.segment.as_ref()).or_default();
@@ -471,16 +500,16 @@ pub fn listed(asides: &[Aside], (application, facility): (&str, &str), control: 
             };
             for (key, named) in keyed {
                 let reason = format!("{named}: {}", why.text());
-                open.entry(key).or_insert((code, reason));
+                open.entry(key).or_insert((code, reason, None));
             }
         }
     }
     open.into_iter()
-        .map(|(key, (code, reason))| Open {
+        .map(|(key, (code, reason, composition))| Open {
             key,
             code,
             reason: Cow::Owned(reason),
-            composition: None,
+            composition: composition.map(str::to_owned),
         })
         .collect()
 }
@@ -653,7 +682,11 @@ mod tests {
         };
         let message = inbound.parsed().message();
         let asides = untold(message, &About::default(), &Arrived::default());
-        listed(&asides, ("APP", "NORTHLAB"), control)
+        listed(
+            &asides,
+            ("APP", "NORTHLAB"),
+            (control, Some("composition-1")),
+        )
     }
 
     #[test]
@@ -687,6 +720,18 @@ mod tests {
             keys.len(),
             "one item for each message, and a repeat is the same: {keys:?}"
         );
+    }
+
+    #[test]
+    fn what_restricts_a_message_is_one_item_that_names_its_composition() {
+        let segments = format!("{PATIENT}\rPD1{0}Y\rPV1|1|I\rARV|1|A|DEM", "|".repeat(12));
+        let open = queued("ADT^A01^ADT_A01", "M-1", &segments);
+        let [one] = open.as_slice() else {
+            panic!("one item for both fields: {open:?}");
+        };
+        assert_eq!("restriction-not-kept", one.code);
+        assert_eq!(Some("composition-1"), one.composition.as_deref());
+        assert!(one.reason.starts_with("ARV-3, PD1-12: "), "{}", one.reason);
     }
 
     #[test]

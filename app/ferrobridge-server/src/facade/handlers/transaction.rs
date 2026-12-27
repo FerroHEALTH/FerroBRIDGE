@@ -30,6 +30,7 @@ use fhir_types::r4::bundle::Bundle;
 use fhir_types::r4::bundle::BundleEntry;
 use fhir_types::r4::bundle::BundleEntryResponse;
 use fhir_types::r4::resource::Resource;
+use fhirconnect::engine::kept::labels;
 use fhirconnect::operations::issues;
 use http::StatusCode;
 
@@ -72,6 +73,9 @@ pub(crate) async fn transaction(
         .get("type")
         .and_then(Value::as_str)
         .unwrap_or_default();
+    if commits(bundle.document()) {
+        unlabelled(bundle.document())?;
+    }
     if kind == BATCH {
         return Box::pin(super::batch::batch(
             cx.facade,
@@ -158,6 +162,28 @@ pub(crate) async fn transaction(
         )
     })?;
     Ok(reply::resource(StatusCode::OK, &body, &[]))
+}
+
+/// Checks that `bundle` itself has no security label that restricts it.
+///
+/// A label of a Bundle is about everything in it
+/// (<https://hl7.org/fhir/R4/security-labels.html>), and each entry is stored
+/// without it, so it refuses the write as a label of the resource does
+/// ([`labels`]).
+fn unlabelled(bundle: &Value) -> Result<(), Refusal> {
+    let mut labels = labels::of(bundle).into_iter();
+    let Some(label) = labels.find(labels::Label::restricts) else {
+        return Ok(());
+    };
+    Err(reply::refusal(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Issue::error(IssueType::NotSupported)
+            .diagnosing(format!(
+                "the record has no place for the security label `{}`, so every resource of the Bundle would read as one nobody restricted, and nothing is stored",
+                label.path()
+            ))
+            .at(label.path()),
+    ))
 }
 
 /// Checks every entry of `bundle` against `access`, before anything is

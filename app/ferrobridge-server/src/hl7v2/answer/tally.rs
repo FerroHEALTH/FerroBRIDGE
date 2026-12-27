@@ -22,6 +22,8 @@ pub struct Tally {
     pub outcomes: BTreeMap<&'static str, usize>,
     /// The entries the ingest committed.
     pub committed: usize,
+    /// The version of the first composition the message is stored in.
+    pub composition: Option<String>,
     /// The entries the ingest skipped.
     pub skipped: usize,
     /// The places of what is kept as text beside a vaccination, each with that of
@@ -94,6 +96,10 @@ impl Tally {
     pub(in crate::hl7v2) fn stored(&mut self, ingested: &Ingested) {
         self.committed = ingested.committed().count();
         self.skipped = ingested.skipped().count();
+        let mut stored = ingested.committed();
+        self.composition = stored
+            .next()
+            .map(|stored| stored.version.value().to_owned());
         if ingested
             .committed()
             .any(|stored| stored.resource_type == "Encounter")

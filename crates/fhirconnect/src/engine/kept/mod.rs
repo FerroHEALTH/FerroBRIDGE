@@ -19,6 +19,7 @@
 //! design.
 
 mod excluded;
+pub mod labels;
 pub mod settled;
 pub mod told;
 pub mod turned;
@@ -97,7 +98,8 @@ const AS_MISSING: [(&str, &str, &[&str]); 8] = [
 
 /// The members of a resource that say nothing about the patient: what it is,
 /// where it came from, its rendering for a reader, and the patient, whom the
-/// caller resolves before a run.
+/// caller resolves before a run. The security labels in `meta` are judged on
+/// their own ([`labels`]).
 const APART: [&str; 8] = [
     "resourceType",
     "id",
@@ -219,6 +221,16 @@ pub fn missing(
             .resource(members, Some(&shown), &mut found);
         }
     }
+    found.extend(labels::of(document).into_iter().map(|label| Missing {
+        excluded: false,
+        weight: if label.restricts() {
+            Weight::Meaning
+        } else {
+            Weight::Detail
+        },
+        path: String::from(label.path()),
+        code: None,
+    }));
     found.sort_unstable();
     found.dedup();
     found

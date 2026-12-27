@@ -29,6 +29,7 @@ pub(crate) mod render;
 pub(crate) mod search;
 mod subset;
 mod transaction;
+mod unshown;
 mod validate;
 pub(crate) mod write;
 

@@ -26,6 +26,7 @@ use openehr_mapping_core::index::WebTemplateIndex;
 
 use crate::engine::context::CallContext;
 use crate::engine::identity;
+use crate::engine::kept::labels;
 use crate::engine::kept::told;
 use crate::engine::kept::turned::turned;
 use crate::engine::origin::Origin;
@@ -400,6 +401,23 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         .iter()
         .find(|&(_, resource)| *resource == document)
         .and_then(|(full_url, _)| full_url.clone());
+    // Every resource of the Bundle may end in the composition, whichever of them a mapping reaches,
+    // and a label of the Bundle is about them all.
+    let envelope = Json::to_json(&Bundle {
+        r#type: request.bundle().r#type.clone(),
+        meta: request.bundle().meta.clone(),
+        ..Bundle::default()
+    })
+    .map_err(|source| OperationError::Encode { source })?;
+    let labels: Vec<Warning> = labels::of(&Value::Object(envelope))
+        .into_iter()
+        .chain(
+            addressed
+                .iter()
+                .flat_map(|(_, resource)| labels::of(resource)),
+        )
+        .map(|label| Warning::new(Loss::NotStored, Location::default().with_fhir(label.path())))
+        .collect();
     let mut references = BundleReferences::new(addressed, seams.references());
     if let Some(full_url) = referrer {
         references = references.with_referrer(full_url);
@@ -427,7 +445,8 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
     }
     let serialized = serialize(index, outcome.value(), request.format())?;
     let answer = ToOpenehrResponse::new(serialized);
-    let warnings = told::beside(outcome.warnings(), &document, outcome.arrived());
+    let mut warnings = told::beside(outcome.warnings(), &document, outcome.arrived());
+    warnings.extend(labels);
     let response = match issues::of_warnings(&warnings) {
         Some(reported) => answer.with_outcome(reported),
         None => answer,
