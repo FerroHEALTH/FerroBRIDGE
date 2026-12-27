@@ -140,6 +140,7 @@ async fn a_patient_who_died_never_reads_as_living() -> Result<(), Box<dyn Error>
 /// A record that gives a date of death and says that the person lives is not
 /// settled by the bridge.
 #[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
 async fn a_death_that_contradicts_itself_is_refused() -> Result<(), Box<dyn Error>> {
     let items = json!([flag(false), date("DV_DATE", "2026-12-01")]);
     let person = died(&items).ok_or("the details have items")?;
@@ -170,6 +171,7 @@ async fn a_death_that_contradicts_itself_is_refused() -> Result<(), Box<dyn Erro
 /// A version whose death contradicts itself is named in the history, and the
 /// version before it is given.
 #[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
 async fn a_history_gives_the_versions_beside_one_that_is_unclear() -> Result<(), Box<dyn Error>> {
     let unclear =
         died(&json!([flag(false), date("DV_DATE", "2026-12-01")])).ok_or("the details")?;

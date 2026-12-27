@@ -81,6 +81,7 @@ fn moved() -> Option<serde_json::Value> {
 }
 
 #[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
 async fn a_temporary_and_an_ended_address_say_so_and_come_back_unchanged()
 -> Result<(), Box<dyn Error>> {
     let person = moved().ok_or("the person has contacts")?;
@@ -110,6 +111,7 @@ async fn a_temporary_and_an_ended_address_say_so_and_come_back_unchanged()
 }
 
 #[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
 async fn a_temporary_address_is_stored_as_one_and_its_period_is_named() -> Result<(), Box<dyn Error>>
 {
     let address = json!([{"use": "temp", "city": "Wisselstede", "period": {"end": "2026-12-31"}}]);
