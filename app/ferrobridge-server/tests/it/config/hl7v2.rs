@@ -407,3 +407,24 @@ fn the_face_runs_its_shipped_sets_until_the_site_names_a_mapping()
     }
     Ok(())
 }
+
+#[test]
+fn messages_wait_a_week_for_their_patient_unless_a_site_says_otherwise()
+-> Result<(), Box<dyn std::error::Error>> {
+    let waiting = |table: &str| -> Result<_, Box<dyn std::error::Error>> {
+        let text = format!("{}{table}", with_face(""));
+        let settings =
+            Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?;
+        Ok(settings.hl7v2.ok_or("the face is on")?.waiting)
+    };
+    let unset = waiting("")?;
+    assert_eq!(Duration::from_secs(7 * 86_400), unset.retention);
+    assert_eq!(1_000, unset.messages);
+    let set = waiting("\n[hl7v2.waiting]\nretention = \"0s\"\nmessages = 5\n")?;
+    assert_eq!((Duration::ZERO, 5), (set.retention, set.messages));
+    assert!(
+        waiting("\n[hl7v2.waiting]\nmessages = 0\n").is_err(),
+        "retention turns it off, and a limit of none is a mistake"
+    );
+    Ok(())
+}

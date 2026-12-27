@@ -49,7 +49,13 @@ async fn start(profiles: serde_json::Value) -> Result<Running, Box<dyn Error>> {
     let routes = lane.routes()?;
     let opt = std::fs::read_to_string(TEMPLATE)?;
     Box::pin(Running::start_set(
-        (lane.listeners, routes, lane.inbox, lane.failures),
+        (
+            lane.listeners,
+            routes,
+            lane.inbox,
+            lane.failures,
+            lane.waiting,
+        ),
         ResponseTemplate::new(200).set_body_string(ehr_body()),
         None,
         (

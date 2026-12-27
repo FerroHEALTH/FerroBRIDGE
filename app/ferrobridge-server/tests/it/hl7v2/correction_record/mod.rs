@@ -250,7 +250,13 @@ impl Laboratory {
         lane.source()["profiles"] = json!({ "DiagnosticReport": PROFILE });
         let source = super::trial::source(&lane, true)?;
         let routes = lane.routes()?;
-        let wiring = (lane.listeners, routes, lane.inbox, lane.failures);
+        let wiring = (
+            lane.listeners,
+            routes,
+            lane.inbox,
+            lane.failures,
+            lane.waiting,
+        );
         let serving = Serving::start_routed(Arc::clone(&facade), wiring, None).await?;
         Ok(Some(Self {
             cdr,

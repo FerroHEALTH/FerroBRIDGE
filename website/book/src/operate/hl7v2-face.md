@@ -211,13 +211,14 @@ message says, and the setting leaves it alone.
 | PID-3 | Answer | In the failures queue |
 |---|---|---|
 | A number the identity source knows | The result is stored in that patient's record | |
-| A number it does not know | `AE` at PID-3 | `patient-unknown` |
-| A number it does not know yet, whose registration is on its way through the [inbound intake](#patient-triggers-and-the-inbound-intake) | The message waits for it, `registration_wait` at most (5 seconds unless set), and goes on; after that `AR` at PID-3 | `patient-being-registered` |
-| A number whose registration failed for good | `AE` at PID-3, with the reason | `registration-parked` |
+| A number it does not know yet | `AE` at PID-3. The bridge [keeps the message](#a-message-that-waits-for-its-patient) and stores it once the patient is registered | `patient-unknown` |
+| A number it does not know yet, whose registration is on its way through the [inbound intake](#patient-triggers-and-the-inbound-intake) | The message waits for it, `registration_wait` at most (5 seconds unless set), and goes on; after that `AE` at PID-3, and the bridge keeps the message | `patient-being-registered` |
+| A number whose registration failed for good | `AE` at PID-3, and the bridge keeps the message until a person settled the registration | `registration-parked` |
 | No number, on a message with a result | `AE` at PID-3 | `patient-number-missing` |
 | A bare number, and the source names no system | `AE` at PID-3 | `patient-number-without-domain` |
 
-A refused result is stored nowhere, and no patient and no EHR is made for it.
+A refused result is stored nowhere, and no patient and no EHR is made for it. One that waits is
+in no record either, until its patient is registered.
 Correct the number at the device or register the patient, and send the message
 again from the device.
 
@@ -402,6 +403,54 @@ face then looks for a registration of the same identifier in the intake,
 whichever source sent it, and waits for it. The wait holds up the later messages
 of that one connection and no other connection, so they stay in order. Set
 `[hl7v2] registration_wait` under the time your senders wait for an answer.
+
+## A message that waits for its patient
+
+A result, a letter or a vaccination can come before its patient is registered, and
+many devices never send a refused message again. The bridge therefore keeps such a
+message and stores it by itself once the patient is there, however they were
+registered: by an ADT message, by the feed of the patient index or over FHIR. The
+same holds for a patient without an EHR when `ehr_policy` is `existing`.
+
+**What the sender hears.** `AE` with `204` at PID-3. The text says that the message is
+not in the record, that the bridge keeps it, and for how long. `AA` would say that it
+was processed "successfully" (HL7 v2.5.1 §2.9.2.2). HL7 v2 has a code for a message
+that is only in safe storage, `CA`, but in the enhanced mode alone (§2.9.3.2), which the
+face does not speak. A sender that sends the message again gets the same answer until it
+is stored, and `AA` after that; nothing is kept or stored twice.
+
+**What a person sees.** The message stands in the failures queue as `waiting-to-retry`,
+with since when and why. Retry looks for the patient at once, and dismiss deletes the
+kept message.
+
+**When it is stored.** The bridge asks the patient index for the number after half a
+minute, and then less often, every five minutes at last. The messages of one patient are
+stored in the order they were made (MSH-7). A new one that comes while earlier ones
+wait is kept behind them, so a correction never comes before what it corrects. A number
+of another assigning authority is another patient. Who the number names is asked when
+the message is stored, never before, so a merge or an undone merge in between counts.
+With several replicas one of them stores it.
+
+**When it is refused then.** For its content, or for what the record holds: the entry
+becomes `parked` with the reason, the message stays until its time is out, and the later
+messages of the patient go on. Correct the cause and retry it. A CDR or a terminology
+server that does not answer is no refusal: the bridge tries again.
+
+**The limits.** `[hl7v2.waiting] retention` is seven days unless set, and `messages`
+1000. When the time is over the bridge deletes the message and the entry stays open and
+says so: have the sender send it again. When `messages` wait already, a new one is
+answered `AR` and listed as `waiting-full`; none is thrown out for it. A `retention` of
+`0s` keeps nothing, and the sender has to send each message again.
+
+**What is stored of it.** The message and the patient number, sealed under
+`[state.seal]` with AES-256-GCM, only while it waits; no page, answer or log shows them. Keep
+an older key listed for as long as `retention` after you put a new one in front. PostgreSQL
+keeps a deleted row in its files until they are vacuumed, and a backup of the state
+store holds it as long as the backup lives. While `[hl7v2]` is off nothing is taken up
+or deleted: set `retention` to `0s` for one start before you turn the face off for good.
+
+An ADT message is not kept. It says how a patient or a visit stood at one moment, and a
+later one may have said more since.
 
 ## Visits
 
@@ -890,10 +939,11 @@ ERR-8.
 | MSH-11 names another processing id than `P` | `AR` | `202` at MSH^1^11 |
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
 | A specimen has a role other than `P`, or a place of `control_marks` says it is a control | `AE` | `207` at the field that says so |
-| The identity source knows no patient by the number | `AE` | `204` at PID-3 |
-| The patient was merged, has no record under the current number yet, and `ehr_policy` is `existing` | `AR` | `207`, and nothing is committed |
-| The registration of the patient is on its way and did not arrive within `registration_wait` | `AR` | `204` at PID-3 |
-| The registration of the patient failed and is parked in the inbound intake | `AE` | `204` at PID-3 |
+| The identity source knows no patient by the number yet, or earlier messages of the patient wait | `AE` | `204` at PID-3: the message is not in the record and [is kept](#a-message-that-waits-for-its-patient) |
+| The same, and no more messages are kept | `AR` | `204` at PID-3 |
+| The patient was merged, has no record under the current number yet, and `ehr_policy` is `existing` | `AE` | `204` at PID-3, and the message is kept. An ADT message is answered `AR`, `207` |
+| The registration of the patient is on its way and did not arrive within `registration_wait` | `AE` | `204` at PID-3, and the message is kept. An ADT message is answered `AR` |
+| The registration of the patient failed and is parked in the inbound intake | `AE` | `204` at PID-3, and the message is kept |
 | A vaccination sent before is changed or deleted (RXA-21 `U` or `D`) | `AE` | `207` at the RXA-21 that says so |
 | No header can be read at all | none | the connection closes unanswered |
 | Delimiters that do not declare themselves, a byte outside the declared character set | `AR` | `207` |

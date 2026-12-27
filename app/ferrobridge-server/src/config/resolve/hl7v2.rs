@@ -105,6 +105,11 @@ pub(in crate::config) fn resolve(config: &Config) -> Result<Option<Hl7v2Settings
     let max_connections = NonZeroUsize::new(hl7v2.max_connections).ok_or_else(|| Error::Zero {
         key: String::from("hl7v2.max_connections"),
     })?;
+    if hl7v2.waiting.messages == 0 {
+        return Err(Error::Zero {
+            key: String::from("hl7v2.waiting.messages"),
+        });
+    }
     let tls = tls_of(&hl7v2.tls)?;
     let plain = hl7v2
         .plain
@@ -144,6 +149,10 @@ pub(in crate::config) fn resolve(config: &Config) -> Result<Option<Hl7v2Settings
         max_connections,
         authority_max_age: hl7v2.authority_max_age.get(),
         registration_wait: hl7v2.registration_wait.get(),
+        waiting: crate::hl7v2::waiting::store::Bounds {
+            retention: hl7v2.waiting.retention.get(),
+            messages: hl7v2.waiting.messages,
+        },
         tls,
         plain,
     }))

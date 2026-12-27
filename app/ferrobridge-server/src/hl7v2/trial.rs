@@ -75,6 +75,7 @@ impl Face {
                     let mut tally = Tally::default();
                     let found = (&mut tried, &mut tally);
                     let settled = self.tried(&inbound, routed, on_behalf, found).await?;
+                    let settled = settled.map(|settled| self.as_kept(parsed.message(), settled));
                     tried.losses.extend(unkept(&tally));
                     match settled {
                         None => (Code::Accept, Vec::new(), None),

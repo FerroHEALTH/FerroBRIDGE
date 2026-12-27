@@ -310,7 +310,7 @@ more try. An entry names its `lane` (`omop-etl`, `fhir-facade`, `hl7v2`,
 `reason_code` (`mapping-refused`, `resource-refused`, `record-unnamed`, `parked`, `reference-unfetched`,
 `terminology-failed`, `message-refused`, `message-rejected`, `version-not-read`, `death-not-registered`, `visit-unknown`, `visit-time-missing`, `visit-cancelled`, `visit-changed-since`, `visit-ends-before-start`, `visit-ended`, `visit-shared`, `visit-place-unnamed`, `visit-place-differs`, `death-still-stated`, `death-taken-back`, `death-in-visit`, `death-denied-since`, `death-not-in-index`, `patient-not-updated`, `patient-detail-lost`, `visit-not-in-record`, `visit-of-another-patient`,
 `not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `value-lost`, `result-withdrawn`, `result-group-unstored`, `result-already-final`, `correction-older`, `result-status-alone`, `result-pending-with-value`, `result-status-missing`, `correction-unnumbered`, `correction-unclear`, `correction-ambiguous`, `correction-other-patient`, `correction-original-gone`, `correction-other-collection`, `correction-other-measurement`, `correction-in-part`, `order-busy`, `document-event-not-taken`, `patient-not-registered`, `patient-number-missing`, `patient-number-without-domain`, `time-zone-missing`, `result-time-after-message`, `time-unreadable`, `vaccination-time-after-message`, `vaccination-before-birth`, `document-time-after-message`,
-`patient-unknown`, `vaccination-changed`, `vaccination-deleted`, `vaccination-number-reused`, `vaccination-differs`, `document-number-reused`, `document-time-left-out`, `sent-at-the-same-time`, `patient-domain-unknown`, `patient-domains-missing`, `awaits-a-decision`, `patient-merged-without-record`, `patient-with-two-records`, `draft-open`,
+`patient-unknown`, `patient-without-record`, `behind-an-earlier-message`, `waiting-full`, `waiting-unstored`, `sender-not-routed`, `vaccination-changed`, `vaccination-deleted`, `vaccination-number-reused`, `vaccination-differs`, `document-number-reused`, `document-time-left-out`, `sent-at-the-same-time`, `patient-domain-unknown`, `patient-domains-missing`, `awaits-a-decision`, `patient-merged-without-record`, `patient-with-two-records`, `draft-open`,
 `segment-not-in-record`, `result-not-in-record`, `range-not-in-record`, `field-not-in-record`, `disposition-not-in-record`, `death-not-in-record`, `restriction-not-kept`,
 `another-persons-record`, `mixed`, `number-not-kept`) and the
 lane's `reason`, when
@@ -357,9 +357,11 @@ go into one retry run of their compositions, which starts as
 [`POST /operator/etl/runs`](#post-operatoretlruns) does and answers `409`
 while a run goes on, retrying nothing; a change-feed failure asks its dead
 letter for a retry, and an inbound failure its work item. Each retried
-failure waits to retry until its lane runs it. The facade and the HL7 v2
-face keep no copy of a record, so only its sender can send it again: such
-a failure answers `sender-resends` and nothing changes. A `record-unnamed` failure
+failure waits to retry until its lane runs it. An HL7 v2 message that is
+[kept until its patient is registered](hl7v2-face.md#a-message-that-waits-for-its-patient)
+is taken up at once. The facade and the HL7 v2 face keep no copy of any other
+record, so only its sender can send it again: such a failure answers
+`sender-resends` and nothing changes. A `record-unnamed` failure
 names nothing to read again, and a `resource-refused` one was in a file a load was
 given, so both answer `not-readable`. The answer names what became of
 each failure (`done`, `unknown`, `closed` for one already resolved or dismissed,

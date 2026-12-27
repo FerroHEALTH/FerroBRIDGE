@@ -3426,8 +3426,16 @@ callers. No specification governs the split: our own design.
   source does not know asks the intake for a registration of the same
   identifier (`inbound_work`, by `inbound_work_entity`, `0019`), waits for it no
   longer than `registration_wait` with nothing held, and is then taken again or
-  answered `AR` (no specification governs a registration that is applied later:
-  our own design, #3111).
+  kept (no specification governs a registration that is applied later: our own
+  design, #3111).
+- `hl7v2::waiting` to the failures queue and the state store: a message whose
+  patient has no registration yet is kept sealed beside its failure
+  (`hl7v2_waiting`, `0025`) and answered `AE`, since `AA` is for a message
+  processed "successfully" (HL7 v2.5.1 §2.9.2.2). One replica claims the first
+  due message of a patient, by MSH-7, asks the identity source for the number,
+  and sends the message through the face again. The row is deleted once the
+  message is stored, dismissed or out of time, and the failure stays (no
+  specification governs what a receiver keeps: our own design, #3075).
 - `hl7v2::correction` to the in-flight claims: a message with results claims the
   digest of each filler order number (OBR-3) until its rows are written. Another
   message about one of these orders waits for the claim, 10 seconds at most, and

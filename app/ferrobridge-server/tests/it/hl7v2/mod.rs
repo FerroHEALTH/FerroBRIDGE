@@ -328,6 +328,8 @@ pub(crate) struct Lane {
     pub(crate) inbox: Option<ferrobridge_server::inbound::store::InboxStore>,
     /// The failures queue each refused message enters, when one is given.
     pub(crate) failures: Option<Arc<ferrobridge_server::failures::queue::Queue>>,
+    /// Where a message waits until its patient is registered, when one is given.
+    pub(crate) waiting: Option<ferrobridge_server::hl7v2::waiting::store::Waiting>,
 }
 
 impl Lane {
@@ -388,6 +390,10 @@ pub(crate) fn listeners() -> Hl7v2Settings {
         max_connections: core::num::NonZeroUsize::new(16).expect("a positive limit"),
         authority_max_age: Duration::from_secs(600),
         registration_wait: Duration::from_secs(5),
+        waiting: ferrobridge_server::hl7v2::waiting::store::Bounds {
+            retention: Duration::ZERO,
+            messages: 1,
+        },
         tls: Some(Tls {
             acceptor: ferrobridge_hl7v2::mllp::tls::acceptor(
                 PKI.server_certificate().as_bytes(),
@@ -430,6 +436,7 @@ pub(crate) fn face_settings(claim: bool) -> Lane {
         })],
         inbox: None,
         failures: None,
+        waiting: None,
     }
 }
 
@@ -440,6 +447,7 @@ pub(crate) type Wiring = (
     Arc<dyn Routes>,
     Option<ferrobridge_server::inbound::store::InboxStore>,
     Option<Arc<ferrobridge_server::failures::queue::Queue>>,
+    Option<ferrobridge_server::hl7v2::waiting::store::Waiting>,
 );
 
 /// A face serving on an ephemeral port, with its terminology stub.
@@ -478,7 +486,13 @@ impl Serving {
         let routes = lane.routes()?;
         Self::start_routed(
             facade,
-            (lane.listeners, routes, lane.inbox, lane.failures),
+            (
+                lane.listeners,
+                routes,
+                lane.inbox,
+                lane.failures,
+                lane.waiting,
+            ),
             log,
         )
         .await
@@ -489,7 +503,7 @@ impl Serving {
     /// given.
     async fn start_routed(
         facade: Arc<Facade>,
-        (listeners, routes, inbox, failures): Wiring,
+        (listeners, routes, inbox, failures, waiting): Wiring,
         log: Option<Arc<AccessLog>>,
     ) -> Result<Self, Box<dyn Error>> {
         let (terminology_server, terminology) = terminology_stub().await;
@@ -515,7 +529,8 @@ impl Serving {
         .with_access_log(log, listeners.listen)
         .with_inbox(inbox)
         .with_registration_wait(listeners.registration_wait)
-        .with_failures(failures);
+        .with_failures(failures)
+        .with_waiting(waiting);
         // A configured plain listener is the one the case drives.
         let face = Arc::new(match listeners.plain {
             Some(bind) => face.on_plain(bind),
@@ -651,7 +666,13 @@ impl Running {
     ) -> Result<Self, Box<dyn Error>> {
         let routes = lane.routes()?;
         Box::pin(Self::start_wired(
-            (lane.listeners, routes, lane.inbox, lane.failures),
+            (
+                lane.listeners,
+                routes,
+                lane.inbox,
+                lane.failures,
+                lane.waiting,
+            ),
             lookup,
             log,
             opt,
@@ -669,7 +690,7 @@ impl Running {
         opt: &str,
     ) -> Result<Self, Box<dyn Error>> {
         Box::pin(Self::start_wired(
-            (listeners, routes, None, None),
+            (listeners, routes, None, None, None),
             lookup,
             log,
             opt,
@@ -849,6 +870,7 @@ mod dry_run;
 mod facility;
 mod feeder_audit;
 mod intake;
+mod kept;
 mod known;
 mod laboratory;
 mod laboratory_places;
