@@ -729,6 +729,12 @@ mod tests {
     }
 
     #[test]
+    fn an_older_final_value_takes_the_place_of_a_preliminary_one() {
+        let stands = stored(&said("P", "4.5", 10));
+        assert_eq!(REPLACES, decide(&stands, &said("F", "5.4", 5)));
+    }
+
+    #[test]
     fn a_final_result_without_a_value_leaves_a_test_that_gave_none() {
         let absent = stored(&said("X", "", 10));
         for comments in [&[][..], &["checked"]] {
