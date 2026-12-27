@@ -447,6 +447,9 @@ ends in `v/uid/value`, the uid of the `VERSION v[LATEST_VERSION]` variable,
 which names one row each, and the bridge refuses to load a query whose order
 ends in anything else.
 
+`[cdr.endpoint] timeout` is two minutes at most, and a longer one stops `etl run` too, so give a slow
+query a smaller `page_size`.
+
 The bridge also refuses a query that orders by a path it does not select
 under an alias, since it reads each key's value from the row, and a query
 that names a parameter starting `keyset_`, which the paging binds. Order by

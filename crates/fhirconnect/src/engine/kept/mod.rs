@@ -18,6 +18,7 @@
 //! which [`settled::settled`] tells. No specification governs it: our own
 //! design.
 
+pub mod entered;
 mod excluded;
 pub mod labels;
 pub mod settled;
@@ -33,12 +34,10 @@ use fhir_types::schema::Member;
 
 use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::arrival::Arrival;
+use crate::engine::kept::entered::entered;
 use crate::engine::kept::excluded::Excluded;
 use crate::engine::seam::ReferenceSource;
 use crate::resolve::program::Program;
-use crate::resolve::program::binding::ResourceType;
-use crate::resolve::program::mapping::Mapping;
-use crate::resolve::program::mapping::Method;
 
 /// The elements each resource type maps to the `FiveWs` `what` or `done`, by
 /// the definitions of R4 4.0.1 (`mapping` of identity `w5`).
@@ -271,14 +270,6 @@ fn labelled(document: &Value, mut found: Vec<Missing>) -> Vec<Missing> {
     found
 }
 
-/// Returns the type of each resource `program` reads through a reference.
-#[must_use]
-pub fn entered(program: &Program) -> Vec<&ResourceType> {
-    let mut entered = Vec::new();
-    enters(program.mappings(), &mut entered);
-    entered
-}
-
 /// Returns the path of each of `arrivals` in the resource the run reached
 /// through `reference`.
 fn paths_of<'a>(arrivals: &'a [Arrival], reference: Option<&str>) -> Vec<&'a str> {
@@ -300,27 +291,6 @@ fn contained(document: &Value) -> &[Value] {
 /// Returns the literal reference to the contained resource `resource`.
 fn local(resource: &Value) -> Option<String> {
     Some(format!("#{}", resource.get("id")?.as_str()?))
-}
-
-/// Collects the types of the resources a `reference` mapping of `mappings`
-/// enters.
-fn enters<'a>(mappings: &'a [Mapping], found: &mut Vec<&'a ResourceType>) {
-    for mapping in mappings {
-        enters(mapping.followed_by(), found);
-        match mapping.method() {
-            Method::Slot { mappings, .. } | Method::SlotContext { mappings, .. } => {
-                enters(mappings, found);
-            }
-            Method::Reference { resource, mappings } => {
-                found.push(resource);
-                enters(mappings, found);
-            }
-            Method::Value
-            | Method::Link { .. }
-            | Method::Programmed { .. }
-            | Method::Participation { .. } => {}
-        }
-    }
 }
 
 /// Whether `outer` is `path` or an element above it.

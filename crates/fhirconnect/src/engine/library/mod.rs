@@ -356,37 +356,37 @@ const FUNCTIONS: &[Function] = &[
         reads: &[],
         standing: None,
     },
-    quoting(quoted::CLINICAL_STATUS, |ports| {
-        quoted::to_fhir(quoted::CLINICAL_STATUS, "clinicalStatus", ports)
+    quoting(quoted::CLINICAL_STATUS.code, |ports| {
+        quoted::to_fhir(quoted::CLINICAL_STATUS, ports)
     }),
-    quoting(quoted::VERIFICATION_STATUS, |ports| {
-        quoted::to_fhir(quoted::VERIFICATION_STATUS, "verificationStatus", ports)
+    quoting(quoted::VERIFICATION_STATUS.code, |ports| {
+        quoted::to_fhir(quoted::VERIFICATION_STATUS, ports)
     }),
-    quoting(quoted::DIAGNOSTIC_CERTAINTY, |ports| {
-        quoted::to_fhir(quoted::DIAGNOSTIC_CERTAINTY, "diagnostic certainty", ports)
+    quoting(quoted::DIAGNOSTIC_CERTAINTY.code, |ports| {
+        quoted::to_fhir(quoted::DIAGNOSTIC_CERTAINTY, ports)
     }),
-    quoting(quoted::DIAGNOSTIC_STATUS, |ports| {
-        quoted::to_fhir(quoted::DIAGNOSTIC_STATUS, "diagnostic status", ports)
+    quoting(quoted::DIAGNOSTIC_STATUS.code, |ports| {
+        quoted::to_fhir(quoted::DIAGNOSTIC_STATUS, ports)
     }),
-    quoting(quoted::RESOLUTION_PHASE, |ports| {
-        quoted::to_fhir(quoted::RESOLUTION_PHASE, "resolution phase", ports)
+    quoting(quoted::RESOLUTION_PHASE.code, |ports| {
+        quoted::to_fhir(quoted::RESOLUTION_PHASE, ports)
     }),
-    quoting(quoted::REMISSION_STATUS, |ports| {
-        quoted::to_fhir(quoted::REMISSION_STATUS, "remission status", ports)
+    quoting(quoted::REMISSION_STATUS.code, |ports| {
+        quoted::to_fhir(quoted::REMISSION_STATUS, ports)
     }),
-    quoting(quoted::EPISODICITY, |ports| {
-        quoted::to_fhir(quoted::EPISODICITY, "episodicity", ports)
+    quoting(quoted::EPISODICITY.code, |ports| {
+        quoted::to_fhir(quoted::EPISODICITY, ports)
     }),
-    quoting(quoted::OCCURRENCE, |ports| {
-        quoted::to_fhir(quoted::OCCURRENCE, "occurrence", ports)
+    quoting(quoted::OCCURRENCE.code, |ports| {
+        quoted::to_fhir(quoted::OCCURRENCE, ports)
     }),
-    quoting(quoted::CURRENT_OR_PAST, |ports| {
-        quoted::to_fhir(quoted::CURRENT_OR_PAST, "current or past", ports)
+    quoting(quoted::CURRENT_OR_PAST.code, |ports| {
+        quoted::to_fhir(quoted::CURRENT_OR_PAST, ports)
     }),
-    quoting(quoted::ACTIVE_OR_INACTIVE, |ports| {
-        quoted::to_fhir(quoted::ACTIVE_OR_INACTIVE, "active or inactive", ports)
+    quoting(quoted::ACTIVE_OR_INACTIVE.code, |ports| {
+        quoted::to_fhir(quoted::ACTIVE_OR_INACTIVE, ports)
     }),
-    quoting(quoted::RESOLUTION_DATE, quoted::resolution_date),
+    quoting(quoted::RESOLUTION_DATE.code, quoted::resolution_date),
 ];
 
 /// A function of [`quoted`], which writes nothing into openEHR.

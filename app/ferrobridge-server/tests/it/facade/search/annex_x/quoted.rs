@@ -275,6 +275,41 @@ async fn a_problem_that_is_sent_back_as_it_was_read_keeps_its_certainty_and_its_
     Ok(())
 }
 
+#[tokio::test]
+async fn the_stage_of_a_problem_in_words_stays_until_another_clinical_status_is_stated()
+-> Result<(), Box<dyn Error>> {
+    let clinical = |code: &str| {
+        json!({ "coding": [{
+            "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+            "code": code
+        }] })
+    };
+    for (sent, phase, active) in [
+        (None, vec!["Settling"], false),
+        (Some("inactive"), vec![], true),
+    ] {
+        let harness = annex_x().await?;
+        let mut group = group_named("EHDSCondition")?;
+        group.resource["clinicalStatus"] = clinical("resolved");
+        let mut stood = stored(&harness, &group, Holds::Alone)?;
+        assert!(holding(&mut stood, "at0083", &text("Settling")), "{stood}");
+        let group = group_named("EHDSCondition")?;
+        let answered = sent_over(Caller::Open, harness, stood, group, |resource| {
+            if let Some(code) = sent {
+                resource["clinicalStatus"] = clinical(code);
+            }
+            resource["note"] = json!([{ "text": "resolution phase in the record: Settling" }]);
+        })
+        .await?;
+        let content = &answered.committed().await?["content"];
+        assert_eq!(phase, words_of(content, "at0083"), "{sent:?}: {content}");
+        let states = words_of(content, "at0003").contains(&String::from("Inactive"));
+        assert_eq!(active, states, "{sent:?}: {content}");
+        assert!(!content.to_string().contains("in the record"), "{content}");
+    }
+    Ok(())
+}
+
 /// Sends the resource of `group` after `change` over `stood` in a transaction, and
 /// returns the composition it commits.
 async fn in_a_transaction(

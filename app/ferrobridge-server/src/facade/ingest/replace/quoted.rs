@@ -10,8 +10,9 @@
 //! stands where it stood unless the resource states another one. So the line is
 //! taken out before the resource is mapped, and the value is put back into the
 //! entry afterwards. The certainty and the status of a problem are one element of a
-//! `Condition`, so a `verificationStatus` that the standing version does not give
-//! replaces both of them. A line that is no quote of the standing version is what a
+//! `Condition`, and so are the parts that say how it stands ([`STANDS_FOR`]), so a
+//! `verificationStatus` or a `clinicalStatus` that the standing version does not
+//! give replaces all of its own. A line that is no quote of the standing version is what a
 //! person wrote, and stays. No specification governs it: our own design.
 
 #![expect(
@@ -19,14 +20,13 @@
     reason = "a composition is edited as the canonical JSON it is committed in"
 )]
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
-use fhirconnect::engine::library::quoted::CLINICAL_STATUS;
-use fhirconnect::engine::library::quoted::DIAGNOSTIC_CERTAINTY;
-use fhirconnect::engine::library::quoted::DIAGNOSTIC_STATUS;
-use fhirconnect::engine::library::quoted::VERIFICATION_STATUS;
+use fhirconnect::engine::library::quoted;
+use fhirconnect::engine::library::quoted::Quoting;
 use fhirconnect::resolve::program::Program;
 use fhirconnect::resolve::program::mapping::Mapping;
 use fhirconnect::resolve::program::mapping::Method;
@@ -51,18 +51,28 @@ use crate::facade::outcome::IssueType;
 use crate::facade::programs::Loaded;
 use crate::facade::request::Inbound;
 
-/// What a quote calls the certainty of a problem.
-const CERTAINTY: &str = "diagnostic certainty";
+/// Each element of a `Condition` that stands for several values of the record, with
+/// those that a note quotes.
+const STANDS_FOR: [(&str, &[Quoting]); 2] = [
+    (
+        "verificationStatus",
+        &[quoted::DIAGNOSTIC_CERTAINTY, quoted::DIAGNOSTIC_STATUS],
+    ),
+    (
+        "clinicalStatus",
+        &[
+            quoted::RESOLUTION_PHASE,
+            quoted::REMISSION_STATUS,
+            quoted::EPISODICITY,
+            quoted::CURRENT_OR_PAST,
+            quoted::ACTIVE_OR_INACTIVE,
+        ],
+    ),
+];
 
-/// What a quote calls the status of a problem.
-const STATUS: &str = "diagnostic status";
-
-/// The element of a `Condition` that says both.
-const VERIFICATION: &str = "verificationStatus";
-
-/// What an update says of how certain a problem is.
+/// What an update says in an element of [`STANDS_FOR`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Verification {
+enum Said {
     /// Nothing.
     Unstated,
     /// What the standing version gives.
@@ -82,9 +92,12 @@ struct Quote {
 }
 
 impl Quote {
-    /// Whether it is one of the two values that a `verificationStatus` stands for.
-    fn is_verification(&self) -> bool {
-        [CERTAINTY, STATUS].contains(&self.name.as_str())
+    /// Returns the element of [`STANDS_FOR`] that stands for it with others.
+    fn stated_by(&self) -> Option<&'static str> {
+        STANDS_FOR
+            .iter()
+            .find(|(_, values)| values.iter().any(|value| value.about == self.name))
+            .map(|&(element, _)| element)
     }
 }
 
@@ -141,15 +154,15 @@ impl Ingest<'_> {
             return Ok(None);
         };
         let quotes = quotes(program.program(), stood);
-        let said = if quotes
-            .iter()
-            .any(|quote| quote.is_verification() && taken(quote))
-        {
-            self.verification(program, &target.isolate(standing), sent.document)
-                .await?
-        } else {
-            Verification::Unstated
-        };
+        let mut said = BTreeMap::new();
+        for (element, _) in STANDS_FOR {
+            let is_quoted = |quote: &Quote| quote.stated_by() == Some(element) && taken(quote);
+            if quotes.iter().any(is_quoted) {
+                let alone = target.isolate(standing);
+                let stated = self.said(program, &alone, (sent.document, element)).await?;
+                said.insert(element, stated);
+            }
+        }
         let entry = engine::entry::entry_of(program.program(), program.index(), sent.built)?;
         let Some((entry, mut item)) = entry.and_then(|entry| {
             let item = entry.item(sent.built)?.clone();
@@ -158,10 +171,11 @@ impl Ingest<'_> {
             return Ok(None);
         };
         for quote in &quotes {
-            let stays = match said {
-                Verification::AsRead if quote.is_verification() => true,
-                Verification::Another if quote.is_verification() => false,
-                _ => taken(quote),
+            let stated = quote.stated_by().and_then(|element| said.get(element));
+            let stays = match stated {
+                Some(Said::AsRead) => true,
+                Some(Said::Another) => false,
+                Some(Said::Unstated) | None => taken(quote),
             };
             if stays {
                 restore(&mut item, stood, quote)?;
@@ -170,25 +184,25 @@ impl Ingest<'_> {
         Ok(entry.replaced(sent.built, item))
     }
 
-    /// Returns what the `document` of an update says of how certain a problem is,
-    /// against what its entry in `standing`, which holds no other one, reads as.
-    async fn verification(
+    /// Returns what the `document` of an update says in `element`, against what its
+    /// entry in `standing`, which holds no other one, reads as.
+    async fn said(
         &self,
         program: &Loaded,
         standing: &CanonicalComposition,
-        document: &Value,
-    ) -> Result<Verification, Refused> {
-        let Some(stated) = document.get(VERIFICATION) else {
-            return Ok(Verification::Unstated);
+        (document, element): (&Value, &str),
+    ) -> Result<Said, Refused> {
+        let Some(stated) = document.get(element) else {
+            return Ok(Said::Unstated);
         };
         let read = self.readable(program, standing).await?;
-        let given = read.as_ref().and_then(|read| read.get(VERIFICATION));
+        let given = read.as_ref().and_then(|read| read.get(element));
         let (stated, given) = (codings(stated), given.map_or_default(codings));
         let is_as_read = !given.is_empty() && given.iter().all(|one| stated.contains(one));
         Ok(if is_as_read {
-            Verification::AsRead
+            Said::AsRead
         } else {
-            Verification::Another
+            Said::Another
         })
     }
 }
@@ -208,8 +222,8 @@ fn codings(concept: &Value) -> Vec<(Option<&str>, Option<&str>)> {
 
 /// Puts the value `quote` names back into `item` as it stands in `stood`.
 ///
-/// A `verificationStatus` that says what the standing version gives is written into
-/// one of the two values it was read from, so that one is taken out first.
+/// An element of [`STANDS_FOR`] that says what the standing version gives is written
+/// into one of the values it was read from, so that one is taken out first.
 ///
 /// # Errors
 ///
@@ -219,7 +233,7 @@ fn restore(
     stood: &serde_json::Value,
     quote: &Quote,
 ) -> Result<(), Refused> {
-    if quote.is_verification() {
+    if quote.stated_by().is_some() {
         take_away(item, &quote.path);
     }
     put_back(item, stood, &quote.path);
@@ -353,13 +367,10 @@ fn quoting(mappings: &[Mapping], rows: &mut BTreeSet<(String, String)>) {
                 quoting(mappings, rows);
                 None
             }
-            Method::Programmed { code, .. } => match code.as_str() {
-                CLINICAL_STATUS => Some(String::from("clinicalStatus")),
-                VERIFICATION_STATUS => Some(String::from("verificationStatus")),
-                DIAGNOSTIC_CERTAINTY => Some(String::from(CERTAINTY)),
-                DIAGNOSTIC_STATUS => Some(String::from(STATUS)),
-                _ => None,
-            },
+            Method::Programmed { code, .. } => quoted::ALL
+                .iter()
+                .find(|quoting| quoting.code == code.as_str())
+                .map(|quoting| quoting.about.to_owned()),
             _ => None,
         };
         let beside = || {

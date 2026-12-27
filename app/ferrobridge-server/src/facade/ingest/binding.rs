@@ -395,7 +395,7 @@ impl Ingest<'_> {
         program: &Loaded,
         built: &fhirconnect::engine::outcome::Outcome<CanonicalComposition>,
     ) -> Vec<(String, fhir_types::codec::Value)> {
-        let types = fhirconnect::engine::kept::entered(program.program());
+        let types = fhirconnect::engine::kept::entered::entered(program.program());
         let fetch = |literal: &String| {
             // NOTE: no specification governs this: our own design; the run read each of these from
             // the same source, so one it does not answer now is of another of the `types`.
