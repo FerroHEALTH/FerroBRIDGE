@@ -459,7 +459,10 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         Cause::TwoRecords => Some(("patient-with-two-records", TWO_RECORDS)),
         Cause::ResultUnclear => Some(("correction-unclear", correction::answer::RESULT_UNCLEAR)),
         Cause::BeingWritten => Some(("draft-open", DRAFT_OPEN)),
-        Cause::NothingMapped | Cause::NoAcceptedIdentifier | Cause::SeveralValues => None,
+        Cause::NothingMapped
+        | Cause::NoAcceptedIdentifier
+        | Cause::SeveralValues
+        | Cause::DeathUnclear => None,
     }
 }
 
