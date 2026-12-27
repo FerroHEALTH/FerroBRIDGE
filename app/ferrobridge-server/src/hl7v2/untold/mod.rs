@@ -21,6 +21,7 @@ use fhirconnect::engine::origin::OriginalContent;
 use crate::facade::ingest::arrived::Arrived;
 use crate::hl7v2::beside::{FORMALISM, written};
 use crate::hl7v2::labels;
+use crate::hl7v2::times;
 use crate::hl7v2::untold::fields::{
     ADMINISTRATIVE, BILLING, CARE, ENVELOPE, OF_A_RESULT, OF_A_SOURCE, ORDER, READ, SOURCE, VISIT,
     is_ordinary, lists,
@@ -119,6 +120,26 @@ pub struct About {
     /// The segments the answer names already, each with its place among those of
     /// its id.
     pub told: BTreeSet<(String, usize)>,
+}
+
+impl About {
+    /// Whether the time at `at` is stored: a composition holds it, or the visit or the
+    /// patient index does.
+    pub(in crate::hl7v2) fn stores(&self, at: &Location, arrived: &Arrived) -> bool {
+        match (&*at.segment, at.field) {
+            ("PV1", Some(44 | 45)) if self.visit == Visit::Written => true,
+            ("PID", Some(29)) if self.is_death_told => true,
+            (id, Some(field)) => (self.carried.iter())
+                .filter(|one| (&*one.segment, one.sequence) == (id, at.sequence))
+                .filter(|one| one.field == field)
+                .any(|one| {
+                    // The time of a measurement stands with its report, whatever wrote it there.
+                    let is_read = times::is_timed(id, field) && arrived.holds(&one.full_url);
+                    is_read || arrived.holds_element(&one.full_url, &one.path)
+                }),
+            (_, None) => false,
+        }
+    }
 }
 
 /// Places of the message that are not in the record, and why.

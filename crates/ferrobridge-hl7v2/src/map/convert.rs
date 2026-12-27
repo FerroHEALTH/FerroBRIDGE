@@ -14,7 +14,9 @@
 //! significant.
 //!
 //! A value the target cannot hold is refused, never approximated: a time with
-//! no offset is no FHIR `dateTime`.
+//! no offset is no FHIR `dateTime`, and a date alone is no `instant`. A time to the
+//! hour or the minute is written with zeros for the rest, which FHIR allows for a
+//! `dateTime`, and [`is_hour_alone`] says when the minutes are such zeros.
 //!
 //! [`temporal`] converts a FHIR date or time back to its v2 form, for the
 //! inverse of a map.
@@ -300,21 +302,31 @@ fn date_time(text: &str, instant: bool) -> Result<String, ConvertError> {
         }
         return Ok(render_date(parts.date));
     }
-    if instant && parts.time.len() < 6 {
-        return Err(ConvertError::Precision { target: "instant" });
-    }
     if parts.date.len() < 8 {
         return Err(ConvertError::Form { expected: "DTM" });
     }
     let offset = parts.offset.ok_or(ConvertError::NoOffset)?;
     // NOTE: HL7 R4 datatypes §dateTime requires seconds once a time is given,
-    // so a v2 time to the hour or minute is written with zero seconds.
+    // so a v2 time to the hour or minute is written with zero seconds. An `instant` is written the
+    // same way: refusing one for its seconds would lose the time as a whole.
     Ok(format!(
         "{}T{}{}",
         render_date(parts.date),
         render_time(parts.time, parts.fraction),
         render_offset(offset)
     ))
+}
+
+/// Whether [`primitive`] writes zeros for the minutes of `text` in an element of the
+/// FHIR type `fhir_type`, since the v2 time names its hour alone.
+#[must_use]
+pub fn is_hour_alone(fhir_type: &str, text: &str) -> bool {
+    let named = match fhir_type {
+        "dateTime" | "instant" => 10,
+        "time" => 2,
+        _ => return false,
+    };
+    text.bytes().take_while(u8::is_ascii_digit).count() == named
 }
 
 /// A FHIR `time` from a v2 `TM`, `HH[MM[SS[.S]]]` with no offset.
@@ -395,7 +407,7 @@ fn integer(fhir_type: &str, text: &str) -> Result<Number, ConvertError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ConvertError, DERIVED_ENDPOINT, endpoint, primitive};
+    use super::{ConvertError, DERIVED_ENDPOINT, endpoint, is_hour_alone, primitive};
     use fhir_types::codec::Value;
 
     fn text(value: &str) -> Value {
@@ -425,6 +437,20 @@ mod tests {
             primitive("instant", "20260925"),
             Err(ConvertError::Precision { target: "instant" })
         );
+    }
+
+    #[test]
+    fn an_instant_keeps_a_time_to_the_minute_or_the_hour() {
+        for (sent, instant, alone) in [
+            ("20260925143015+0200", "2026-09-25T14:30:15+02:00", false),
+            ("202609251430+0200", "2026-09-25T14:30:00+02:00", false),
+            ("2026092514+0200", "2026-09-25T14:00:00+02:00", true),
+        ] {
+            assert_eq!(primitive("instant", sent), Ok(text(instant)));
+            assert_eq!(alone, is_hour_alone("instant", sent), "{sent}");
+        }
+        assert!(is_hour_alone("time", "14") && !is_hour_alone("time", "1430"));
+        assert!(!is_hour_alone("date", "2026092514+0200"), "a date has none");
     }
 
     #[test]

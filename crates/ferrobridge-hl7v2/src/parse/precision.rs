@@ -14,7 +14,7 @@
 use hl7v2_types::model::SegmentRef;
 
 use crate::parse::structure::version_key;
-use crate::parse::{Component, Location, Parsed, Unplaced};
+use crate::parse::{Component, Field, Location, Parsed, Segment, Unplaced};
 
 /// The first version whose times have no degree of precision: its fields are `DTM`.
 const WITHOUT: [u32; 2] = [2, 6];
@@ -55,30 +55,23 @@ pub(super) fn cut_each(parsed: &mut Parsed, placed: &[(usize, &'static SegmentRe
 /// Cuts each time in the segment at `index`, which `node` places, to the degree of
 /// precision it states, and counts each degree that is not read.
 fn cut(parsed: &mut Parsed, index: usize, node: &'static SegmentRef) {
+    let Some(segment) = parsed.message.segments.get(index) else {
+        return;
+    };
+    let stated = stated(segment, node);
+    if stated.is_empty() {
+        return;
+    }
     let location = parsed.location(index);
     let Some(segment) = parsed.message.segments.get_mut(index) else {
         return;
     };
-    // OBX-5 is of the type OBX-2 names.
-    let of_the_value = (segment.id == "OBX")
-        .then(|| segment.text(2).and_then(Times::of))
-        .flatten();
-    for definition in node.segment.fields {
-        let position = usize::from(definition.position);
-        let declared = definition.data_type.as_ref();
-        let times = if segment.id == "OBX" && position == 5 {
-            of_the_value
-        } else {
-            declared.and_then(|declared| Times::of(declared.code()))
-        };
-        let field = position
-            .checked_sub(1)
-            .and_then(|place| segment.fields.get_mut(place));
-        let (Some(times), Some(field)) = (times, field) else {
+    for (place, times) in stated {
+        let Some(field) = segment.fields.get_mut(place) else {
             continue;
         };
         for (repetition, value) in (1_usize..).zip(&mut field.repetitions) {
-            let mut at = location.clone().with_field(position);
+            let mut at = location.clone().with_field(place.saturating_add(1));
             at.repetition = Some(repetition);
             let unread = match times {
                 Times::One => one(&mut value.components, at),
@@ -90,6 +83,39 @@ fn cut(parsed: &mut Parsed, index: usize, node: &'static SegmentRef) {
                 .extend(unread.map(|location| Unplaced::UnreadPrecision { location }));
         }
     }
+}
+
+/// Returns the index of each field of `segment`, which `node` places, that is a time and
+/// can state a degree of precision, with where it holds its times.
+///
+/// Most fields have one part, so that is asked before their type.
+fn stated(segment: &Segment, node: &'static SegmentRef) -> Vec<(usize, Times)> {
+    let has_parts = |field: &Field| {
+        field.repetitions.iter().any(|one| match &*one.components {
+            [] => false,
+            [only] => only.subcomponents.len() > 1,
+            _ => true,
+        })
+    };
+    let mut found = Vec::new();
+    for definition in node.segment.fields {
+        let position = usize::from(definition.position);
+        let Some(place) = position.checked_sub(1) else {
+            continue;
+        };
+        if !segment.fields.get(place).is_some_and(has_parts) {
+            continue;
+        }
+        // OBX-5 is of the type OBX-2 names.
+        let times = if position == 5 && segment.id == "OBX" {
+            segment.text(2).and_then(Times::of)
+        } else {
+            let declared = definition.data_type.as_ref();
+            declared.and_then(|declared| Times::of(declared.code()))
+        };
+        found.extend(times.map(|times| (place, times)));
+    }
+    found
 }
 
 /// Cuts the time in the first of `components` to the degree in the second, and

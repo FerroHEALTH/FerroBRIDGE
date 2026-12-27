@@ -421,6 +421,16 @@ async fn a_correction_with_a_part_that_is_not_verified_takes_a_final_value_witho
                 ..CORRECTED
             })
             .await?;
+        // One part is verified, so no value that is not takes the place of both.
+        let unverified = Oru {
+            control: "ORU-9",
+            minute: 25,
+            results: &[(POTASSIUM, "9.9", "P")],
+            ..PANEL
+        };
+        laboratory
+            .refused(unverified, "the old value still stands")
+            .await?;
         // No `C`: what stands was never verified in full.
         laboratory
             .accepted(Oru {

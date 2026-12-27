@@ -232,6 +232,56 @@ pub fn unread_precisions(parsed: &Parsed) -> Vec<Aside> {
     vec![(unread, UNREAD_PRECISION)]
 }
 
+/// What the sender is told of a time that names its hour and no minute.
+pub(super) const FULL_HOUR: &str = "this time names its hour and no minute, and it is stored as the full hour: send the minutes when they are known";
+
+/// What the sender is told of a date without an hour where the record takes a time.
+const NO_HOUR: &str = "this time names no hour, and its place in the record takes a time of the day alone, so it is not stored there: send it with its hour and minutes";
+
+/// The fields whose place in the record is a FHIR `instant`, a time of the day: when a
+/// report was issued and when a document was written.
+const INSTANTS: [(&str, usize); 2] = [("OBR", 22), ("TXA", 6)];
+
+/// Returns what the sender is told of each of the [`INSTANTS`] that names no hour, from
+/// the `outcomes` of a run, `None` when each does.
+pub(super) fn without_an_hour(outcomes: &[Outcome]) -> Option<Aside> {
+    let places = distinct(outcomes.iter().filter_map(|outcome| match outcome {
+        Outcome::Unconvertible {
+            at,
+            error: ConvertError::Precision { .. },
+            ..
+        } if INSTANTS.contains(&(&*at.segment, at.field?)) => Some(at),
+        _ => None,
+    }));
+    (!places.is_empty()).then_some((places, NO_HOUR))
+}
+
+/// Returns where each time is that names its hour and no minute, from the `outcomes` of
+/// a run.
+pub(super) fn hours_alone(outcomes: &[Outcome]) -> Vec<Location> {
+    distinct(outcomes.iter().filter_map(|outcome| match outcome {
+        Outcome::HourAlone { at, .. } => Some(at),
+        _ => None,
+    }))
+}
+
+/// Returns each of `places` once, since a field can be written to several elements.
+fn distinct<'a>(places: impl Iterator<Item = &'a Location>) -> Vec<Location> {
+    let mut found: Vec<Location> = Vec::new();
+    for at in places {
+        if !found.contains(at) {
+            found.push(at.clone());
+        }
+    }
+    found
+}
+
+/// Whether the `field` of a segment `id` says when a result was measured, a vaccination
+/// given or a document made.
+pub(super) fn is_timed(id: &str, field: usize) -> bool {
+    (TIMED.iter()).any(|(of, position, _)| (*of, *position) == (id, field))
+}
+
 /// Whether the OBX segments of `message` are results: beside a vaccination and in
 /// a document they are none.
 fn holds_results(message: &Message) -> bool {

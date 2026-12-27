@@ -28,9 +28,12 @@ pub(super) struct Outranked {
 
 /// Whether a result is not final and leaves one that is as it stands.
 pub(super) fn is_outranked((one, stood, plan): &Planned<'_, '_>) -> bool {
-    matches!(one.unit.said.status, Status::Open | Status::CorrectsOpen)
-        && stood.is_some_and(|stored| stored.finality != Finality::Open)
-        && !matches!(plan, Some(Plan::Replace { .. }))
+    let status = one.unit.said.status;
+    stood.is_some_and(|stored| match stored.finality {
+        Finality::Open => false,
+        Finality::Partly => status == Status::Open,
+        Finality::Absent | Finality::Final => status.finality().is_open(),
+    }) && !matches!(plan, Some(Plan::Replace { .. }))
 }
 
 /// Returns those of `planned` that are not final and meet one that is.

@@ -73,7 +73,15 @@ pub(super) fn checked(
     let lost = lost(mapped.outcomes());
     let origins = author::by_entry(mapped.bundle(), mapped.origins());
     let message = inbound.parsed().message();
-    let pending = pending::resources(message, mapped.carried());
+    let texts = pending::texts(message, &zones);
+    let pending = pending::resources(&texts, mapped.carried());
+    tally.asides = times::unread_precisions(inbound.parsed());
+    tally
+        .asides
+        .extend(times::without_an_hour(mapped.outcomes()));
+    tally.asides.extend(pending::told(&texts));
+    tally.pending = texts;
+    tally.hours = times::hours_alone(mapped.outcomes());
     let mut bundle = mapped.into_bundle();
     pending::leave_out(&mut bundle, &pending);
     number::identify(&mut bundle, message, mllp.patient_number_system.as_deref())

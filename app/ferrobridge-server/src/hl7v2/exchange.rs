@@ -13,7 +13,7 @@ use ferrobridge_hl7v2::decode::Charset;
 use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
 use ferrobridge_hl7v2::map::Mapped;
 use ferrobridge_hl7v2::map::maps::Maps;
-use ferrobridge_hl7v2::map::zone::{LocalZone, Reading};
+use ferrobridge_hl7v2::map::zone::{LocalZone, Reading, Zones};
 use ferrobridge_hl7v2::mllp::Malformed;
 use ferrobridge_hl7v2::mllp::listener::{Connection, Handler};
 use ferrobridge_hl7v2::parse::structure::structure_for;
@@ -320,6 +320,8 @@ impl Face {
             let about = (control, tally.composition.as_deref());
             let listed = untold::queue::listed(&tally.untold, sender_of(routed), about);
             tally.open.extend(listed);
+            let texts = pending::listed(&tally.pending, sender_of(routed), control);
+            tally.open.extend(texts);
             (settled, tally)
         } else {
             (Settled::TableMaps, Tally::default())
@@ -442,7 +444,9 @@ impl Face {
         if let Some(refusal) = correction::stored::status_alone(message) {
             return Err(Settled::Results(refusal));
         }
-        if let Some(fault) = status::pending_with_value(message) {
+        let zone = mllp.zone();
+        let zones = Zones::of(message, local(zone.as_ref()));
+        if let Some(fault) = status::pending_with_value(message, &zones) {
             return Err(Settled::Status(fault));
         }
         if let Some(fault) = status::reports_unstated(message)
@@ -459,7 +463,6 @@ impl Face {
             .ok_or(Settled::Unkeyed)?;
         // A source is checked when it is saved, so one that fails here is a table that cannot be read.
         let types = mllp.files().map_err(|_refused| Settled::Routes)?;
-        let zone = mllp.zone();
         let mapped = ferrobridge_hl7v2::map::map(
             Reading::from(inbound.parsed()).in_zone(local(zone.as_ref())),
             Maps::corrected(),
@@ -704,8 +707,6 @@ impl Face {
             .other_laboratories
             .clone_from(&responsible.laboratories);
         tally.unread_analyses = times::unread_analyses(message);
-        tally.asides = times::unread_precisions(inbound.parsed());
-        tally.asides.extend(pending::told(message));
         let Checked {
             message_type,
             mut bundle,

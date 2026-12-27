@@ -576,3 +576,46 @@ async fn a_letter_of_after_its_own_message_is_refused_at_its_field() -> Result<(
     }
     Ok(())
 }
+
+/// When a letter was written (TXA-6) is a FHIR `instant`: a time to the minute is stored, one to
+/// the hour as the full hour, and a date alone is told.
+#[tokio::test]
+async fn the_time_a_letter_was_written_is_stored_or_told() -> Result<(), Box<dyn Error>> {
+    let letter = format!("OBX|1|ED|1^Letter^L||^application^pdf^Base64^{PDF}||||||F");
+    let minute = Some("2026-09-25T09:45:00+02:00");
+    let hour = Some("2026-09-25T09:00:00+02:00");
+    for (sent, stored, told) in [
+        ("20260925094500+0200^M", minute, None),
+        ("202609250945+0200", minute, None),
+        ("20260925094500+0200^H", hour, Some("the full hour")),
+        ("20260925094500+0200^D", None, Some("names no hour")),
+        ("20260925", None, Some("names no hour")),
+    ] {
+        let running = start(&[]).await?;
+        let people = format!("DR-1^Dokter^Dana^^^^^^NORTHLAB|{sent}|||");
+        let ack = running.send(&mdm(&people, &[&letter])).await?;
+        assert_eq!(
+            vec![String::from("MSA|AA|MSG-DOC-0001")],
+            segments(&ack, "MSA"),
+            "{sent}: {ack}"
+        );
+        let composition = committed(&running).await?;
+        assert!(
+            stored.is_none_or(|time| composition.contains(time)),
+            "{sent}: {composition}"
+        );
+        let at_the_field: Vec<&str> = segments(&ack, "ERR")
+            .into_iter()
+            .filter(|error| error.contains("TXA^1^6"))
+            .collect();
+        match (told, at_the_field.as_slice()) {
+            (None, []) => {}
+            (Some(why), [one]) => {
+                assert!(one.contains("|W|") && one.contains(why), "{sent}: {ack}");
+            }
+            _ => return Err(format!("{sent}: {ack}").into()),
+        }
+        running.stop().await?;
+    }
+    Ok(())
+}

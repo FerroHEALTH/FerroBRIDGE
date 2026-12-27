@@ -55,6 +55,11 @@ fn edited(message: &str, from: &str, to: &str) -> Result<String, Box<dyn Error>>
 /// The message goes over the wire as the demo sends it, with its patient
 /// numbered in the domain the stub identity source knows.
 async fn history(message: &str) -> Result<Value, Box<dyn Error>> {
+    Ok(answered(message).await?.0)
+}
+
+/// Sends the message of [`history`], and returns its answer beside the history.
+async fn answered(message: &str) -> Result<(Value, String), Box<dyn Error>> {
     let message = edited(message, "&2.999.1.1&ISO", "&2.999.1&ISO")?.replace('\n', "\r");
     let mut lane = face_settings(false);
     lane.source()["routes"] = json!([route("LAB", "EXAMPLE", Some(NORTHLAB_SUBJECT), &[])]);
@@ -95,7 +100,7 @@ async fn history(message: &str) -> Result<Value, Box<dyn Error>> {
         history["events"].as_array().map(Vec::len),
         "one event: {history}"
     );
-    Ok(history)
+    Ok((history, ack))
 }
 
 /// Asserts that the one event of the report of `message` has the time `wanted`.
@@ -161,5 +166,44 @@ async fn a_timed_collection_stands_at_its_end_and_keeps_its_start() -> Result<()
     assert_eq!("INTERVAL_EVENT", event["_type"], "{event}");
     assert_eq!("2026-12-01T10:00:00+01:00", event["time"]["value"]);
     assert_eq!("2026-11-30T10:00:00+01:00", history["origin"]["value"]);
+    Ok(())
+}
+
+// OBR-22 is a FHIR `instant`. HL7 v2.5.1 §2.A.77.2 has the degree of precision beside a time.
+#[tokio::test]
+async fn the_time_a_report_was_issued_is_stored_or_told() -> Result<(), Box<dyn Error>> {
+    let issued = "|20261201110000+0100|";
+    let (header, rest) = GLUCOSE.split_once('\n').ok_or("a header and the rest")?;
+    let (minute, hour) = (
+        Some("2026-12-01T11:20:00+01:00"),
+        "2026-12-01T11:00:00+01:00",
+    );
+    for (sent, stored, told) in [
+        ("20261201112000+0100^M", minute, None),
+        ("202612011120+0100", minute, None),
+        ("20261201112000+0100^H", Some(hour), Some("the full hour")),
+        ("2026120111+0100", Some(hour), Some("the full hour")),
+        ("20261201112000+0100^D", None, Some("names no hour")),
+        ("20261201", None, Some("names no hour")),
+    ] {
+        let rest = edited(rest, issued, &format!("|{sent}|"))?;
+        let (history, ack) = answered(&format!("{header}\n{rest}")).await?;
+        let history = history.to_string();
+        match stored {
+            Some(time) => assert!(history.contains(time), "{sent}: {history}"),
+            None => assert!(!history.contains("2026-12-01T11:"), "{sent}: {history}"),
+        }
+        let at_the_field: Vec<&str> = segments(&ack, "ERR")
+            .into_iter()
+            .filter(|error| error.contains("OBR^1^22"))
+            .collect();
+        match (told, at_the_field.as_slice()) {
+            (None, []) => {}
+            (Some(why), [one]) => {
+                assert!(one.contains("|W|") && one.contains(why), "{sent}: {ack}");
+            }
+            _ => return Err(format!("{sent}: {ack}").into()),
+        }
+    }
     Ok(())
 }

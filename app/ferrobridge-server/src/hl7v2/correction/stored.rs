@@ -42,7 +42,7 @@ use crate::hl7v2::status::{CORRECTED_UNFINISHED, UNFINISHED};
 use crate::identity::FhirResourceId;
 use crate::identity::claims::Claim;
 use crate::identity::placed::{self, Digest, Key};
-use crate::identity::result::{Finality, Frame, Measured, Report, ResultRecord, Stored};
+use crate::identity::result::{Frame, Measured, Report, ResultRecord, Stored};
 use crate::identity::store::StoreError;
 
 /// The R4 type a result is mapped as.
@@ -605,8 +605,7 @@ impl<'f> Settling<'f> {
         let takes = report.frame.takes(said);
         let adds = report.frame.is_added_to_by(said);
         let settled = report.results.iter().all(|stored| {
-            stored.finality != Finality::Open
-                || sent.iter().all(|one| one.unit.said.what != stored.what)
+            !stored.finality.is_open() || sent.iter().all(|one| one.unit.said.what != stored.what)
         });
         let apart = correction.is_none() && of_another_device(report, (said, sent))?;
         // A report without a time takes one, and further times of the message are of others.

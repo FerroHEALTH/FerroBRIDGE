@@ -277,6 +277,8 @@ counts each such time as `clock-change`.
 | RXA-3 of a vaccination lies after MSH-7 | `AE` at that field, and nothing of the message is stored: nobody gave it yet | `vaccination-time-after-message` |
 | TXA-4 of a document lies after MSH-7 | `AE` at that field, and nothing of the message is stored | `document-time-after-message` |
 | RXA-3 lies more than one day before the patient was born (PID-7), such as `19000101` for no date | `AE` at that field, and nothing of the message is stored. One of the two dates is wrong | `vaccination-before-birth` |
+| A time names its hour and no minute (`2026092514`, or `^H` beside it), and the record holds it | `AA` with a warning (`W`) at that field. The time is stored as the full hour, since FHIR has no time of the day without its minutes | |
+| OBR-22 of a report or TXA-6 of a document names a day and no hour | `AA` with a warning (`W`) at that field. The record takes a time of the day there, so the field is not stored | |
 | OBX-19 holds something that is no date or time that exists | `AA` with a warning (`W`) at each such field. The result is stored without the time of its analysis | |
 
 A message can say who may see its content: a confidentiality (ORC-28 or MSH-26
@@ -893,7 +895,7 @@ ERR-8.
 | A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) that states no result, such as `N` | `AE` | `207` at each OBX-5, and nothing is committed |
 | A result with a value and no status (OBX-11 empty) | `AE` | `101` at that OBX-11, and nothing is committed |
 | A result that is still to come (OBX-11 `I`) and holds a number, a code or a text with a digit in it | `AE` | `207` at that OBX-11, and nothing is committed |
-| A result that is still to come (OBX-11 `I`) and holds a text without a digit, such as "pending" | `AA` | `207` as a warning (`W`) at that OBX-5. The test is stored as Registered, without a value |
+| A result that is still to come (OBX-11 `I`) and holds a text without a digit, such as "pending" | `AA` | `207` as a warning (`W`) at that OBX-5. The test is stored as Registered, without a value. The failures queue lists each such message as `pending-text-not-stored`, since a text such as "positive" can be the result all the same |
 | A report message (ORU, OUL) with an order without its status (OBR-25), when a mapping stores its reports | `AE` | `101` at each such OBR-25, and nothing is committed |
 | A result that is not final (OBX-11 `P`, `R`, `S`, `I`), and a mapping of your own that stores no status | `AE` | `207`, and nothing is committed: the value would read as final. Map `Observation.status` |
 | A report that calls itself final (OBR-25 `F`) with a result that is not | `AA` | `207` as a warning (`W`) at OBR-25 and each such OBX-11. The report is stored as partial |
@@ -1278,7 +1280,8 @@ is. The shipped laboratory mapping stores it with the result:
   report is told so (`W` at OBR-25 and that OBX-11).
 - **A result in several OBX is as final as its parts.** When one part corrects (`C`) and
   another is not verified (`R`), the whole takes the place of the result it corrects and is
-  not final, so its final value needs no `C`.
+  not final, so its final value needs no `C`. A value that is not verified never takes the
+  place of a whole with a verified part: it is refused as `result-already-final`.
 - **The final result takes the place of the earlier one,** in a new version, as the next
   section says. A result that is not final never takes the place of a final one. The sender
   is told that the final result still stands (`W` at that OBX-11), also when the value is the

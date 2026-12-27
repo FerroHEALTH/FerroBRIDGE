@@ -11,6 +11,7 @@
 //! one: our own design.
 
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
+use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{ErrorCode, Field, Location, Message, Segment};
 
 use crate::hl7v2::origin;
@@ -47,9 +48,9 @@ pub enum Fault {
 }
 
 /// Returns the results of `message` that say they are still to come and hold a
-/// value, as a [`Fault`] when there is one.
+/// value, as a [`Fault`] when there is one, with its times read in `zones`.
 #[must_use]
-pub(super) fn pending_with_value(message: &Message) -> Option<Fault> {
+pub(super) fn pending_with_value(message: &Message, zones: &Zones<'_>) -> Option<Fault> {
     if !origin::carries_results(message) {
         return None;
     }
@@ -57,7 +58,7 @@ pub(super) fn pending_with_value(message: &Message) -> Option<Fault> {
         let value = result.field(VALUE).filter(|value| value.is_valued());
         result.text(STATUS) == Some(PENDING) && value.is_some_and(|value| value.written() != "\"\"")
     });
-    let texts = pending::texts(message);
+    let texts = pending::texts(message, zones);
     let pending: Vec<usize> = (pending.into_iter())
         .filter(|place| !texts.contains(place))
         .collect();
@@ -156,6 +157,7 @@ pub(super) fn reports_unstated(message: &Message) -> Option<Fault> {
 #[cfg(test)]
 mod tests {
     use ferrobridge_hl7v2::decode::Charset;
+    use ferrobridge_hl7v2::map::zone::Zones;
     use ferrobridge_hl7v2::parse::lex::lex;
     use ferrobridge_hl7v2::parse::{Location, Message};
 
@@ -178,10 +180,13 @@ mod tests {
         let message = report(&[("5.4", "F"), ("5.4", "I"), ("", "I"), ("\"\"", "I")]);
         assert_eq!(
             Some(Fault::PendingWithValue(vec![2])),
-            pending_with_value(&message)
+            pending_with_value(&message, &Zones::of(&message, None))
         );
         let message = report(&[("5.4", "R"), ("", "I")]);
-        assert_eq!(None, pending_with_value(&message));
+        assert_eq!(
+            None,
+            pending_with_value(&message, &Zones::of(&message, None))
+        );
     }
 
     #[test]
