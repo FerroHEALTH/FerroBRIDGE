@@ -231,11 +231,14 @@ jobs:
 
   # The CPU instructions of each hot path (#2249), counted by callgrind in the
   # release build and held to perf/instructions.ceilings.
+  # The count holds the C library's own `malloc` and `memcpy`, so the runner's
+  # glibc is part of it. This is the image the ceilings hold on (Ubuntu 26.04,
+  # glibc 2.43); on 24.04 the same paths counted up to 11% above them (#3487).
   instructions:
     name: hot path instructions (callgrind)
     needs: build-head
     if: inputs.instructions
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read

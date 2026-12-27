@@ -12,7 +12,7 @@
 
 use std::collections::BTreeSet;
 use std::error::Error;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The value a fact takes when this build cannot know it.
@@ -27,8 +27,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let short = git(&["rev-parse", "--short=12", "HEAD"]).unwrap_or_else(|| UNKNOWN.to_owned());
     println!("cargo:rustc-env=FERROBRIDGE_BUILD_COMMIT={full}");
     println!("cargo:rustc-env=FERROBRIDGE_BUILD_COMMIT_SHORT={short}");
+    // A watched path that does not exist reruns this script on every build, and a
+    // fresh clone has no `packed-refs`; packing the refs changes `refs` as well.
     for path in ["HEAD", "refs", "packed-refs"] {
-        if let Some(watched) = git(&["rev-parse", "--git-path", path]) {
+        if let Some(watched) = git(&["rev-parse", "--git-path", path])
+            && Path::new(&watched).exists()
+        {
             println!("cargo:rerun-if-changed={watched}");
         }
     }

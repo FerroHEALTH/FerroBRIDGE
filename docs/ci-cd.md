@@ -190,6 +190,10 @@ dev-dependencies: `testcontainers`, `rcgen` and `wiremock` turn on features of
 `tokio`, `rustls` and `hyper`, and every crate above them compiled a second
 time.
 
+The callgrind count holds the C library's own `malloc` and `memcpy`, so the
+lane runs on `ubuntu-latest`, the image its ceilings hold on, and not on the
+gate's `ubuntu-24.04`.
+
 These builds stay apart, each for its reason: a `test` shard builds one
 package at a time with that package's own features, which a shared build would
 hide; `config-reference` builds the server with its `schema` feature; the
