@@ -29,11 +29,11 @@ use super::bundle::{
 use super::changes::{Planned, Taken, alters, leaves_open, left_out, planned, restates, taken};
 use super::fault::Fault;
 use super::matching::{Again, gives_the_time, holding, of_another_device};
-use super::meant::late;
+use super::meant::{is_lost, late};
 use super::patient::{Patient, of_nobody_else};
 use super::plan::{Plan, Status};
 use super::read::{Order, STATUS_ALONE, Unit, orders};
-use super::recorded::{Row, Set, is_unfound};
+use super::recorded::{Row, Set, unfound};
 use super::refusal::{Refusal, Unsettled, Why};
 use super::sent::Sent;
 use super::standing::{Outranked, outranked, shown_at};
@@ -53,7 +53,7 @@ use crate::identity::FhirResourceId;
 use crate::identity::claims::Claim;
 use crate::identity::message::MessageKey;
 use crate::identity::placed::{self, Digest, Key};
-use crate::identity::result::{Finality, Frame, Measured, Report, ResultRecord, Unfound};
+use crate::identity::result::{Finality, Frame, Measured, Report, ResultRecord};
 use crate::identity::store::StoreError;
 
 /// The R4 type a result is mapped as.
@@ -450,27 +450,21 @@ impl<'f> Settling<'f> {
             .get(row)
             .map_or_default(|row| row.record.reports.clone());
         known.retain(|report| !of_another(report));
-        let others = patient.others(facade, (ingest, bundle), &mut known).await?;
-        let mut gone = self
-            .rows
-            .get(row)
-            .map_or_default(|row| row.record.withdrawn.clone());
+        let mut others = patient.others(facade, (ingest, bundle), &mut known).await?;
+        let (mut gone, mut lost) = self.rows.get(row).map_or_default(|row| {
+            let record = &row.record;
+            (record.withdrawn.clone(), record.unfound.clone())
+        });
         patient.others(facade, (ingest, bundle), &mut gone).await?;
-        let unfound = self
-            .rows
-            .get(row)
-            .map_or_default(|row| row.record.unfound.clone());
+        lost.retain(|report| !of_another(report));
+        others.extend(patient.others(facade, (ingest, bundle), &mut lost).await?);
         for one in sent {
-            let named = Unfound {
-                test: order.test.clone(),
-                what: one.unit.said.what.clone(),
-            };
-            if one.corrects() && unfound.contains(&named) {
-                return Err(one.refused(Why::Unfound));
-            }
             let said = frame_of(Some(&one));
             let report = holding(&known, (&order.test, &said), &one)?;
             let stands = report.and_then(|place| known.get(place));
+            if one.corrects() && is_lost((&lost, &known), stands, (&order.test, &said), &one) {
+                return Err(one.refused(Why::Unfound));
+            }
             if !stands.is_some_and(|report| report.frame.takes(&said)) {
                 late(&gone, (&order.test, &said), &one)?;
             }
@@ -717,7 +711,7 @@ impl<'f> Settling<'f> {
         let lost = self
             .set
             .iter()
-            .filter(|set| is_unfound(ingested, &set.urls));
+            .filter(|set| unfound(ingested, &set.urls).is_some());
         let places = lost.flat_map(|set| &set.unit.segments);
         let places: Vec<Location> = places
             .map(|sequence| Location::segment("OBX", *sequence))

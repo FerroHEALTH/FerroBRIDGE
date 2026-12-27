@@ -15,7 +15,7 @@ use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::{Committed, Ingest, Ingested};
 use crate::identity::placed::{self, Digest, Key};
-use crate::identity::result::{Finality, Frame, Report, ResultRecord, Stored, Unfound};
+use crate::identity::result::{Finality, Frame, Report, ResultRecord, Stored};
 use crate::identity::store::StoreError;
 
 /// The row of one order number.
@@ -66,10 +66,15 @@ fn stored<'i>(ingested: &'i Ingested, urls: &[String]) -> Option<(&'i Committed,
     })
 }
 
-/// Whether `ingested` holds something of a result at `urls` and no node of it is found
-/// again.
-pub(super) fn is_unfound(ingested: &Ingested, urls: &[String]) -> bool {
-    stored(ingested, urls).is_none() && urls.iter().any(|url| ingested.arrived().holds(url))
+/// Returns the committed entry of `ingested` that holds something of a result at `urls`
+/// of which no node is found again. A result that was passed over was not lost.
+pub(super) fn unfound<'i>(ingested: &'i Ingested, urls: &[String]) -> Option<&'i Committed> {
+    if stored(ingested, urls).is_some() {
+        return None;
+    }
+    let arrived = ingested.arrived();
+    let holder = urls.iter().find_map(|url| arrived.holder(url))?;
+    ingested.committed().find(|entry| entry.full_url == holder)
 }
 
 /// Whether `entry`, which an earlier delivery of a message stored, holds `result` of it
@@ -101,6 +106,7 @@ fn place(
     mut result: Stored,
 ) {
     let id = entry.id.as_str();
+    record.find_again((&entry.resource_type, id), &result.what);
     let held = record
         .reports
         .iter_mut()
@@ -198,18 +204,8 @@ impl Settling<'_> {
             let (Some(ingested), Some(row)) = (ingested, rows.get_mut(set.row)) else {
                 continue;
             };
-            let Some((entry, nodes)) = stored(ingested, &set.urls) else {
-                if is_unfound(ingested, &set.urls) {
-                    tracing::warn!(segments = ?set.unit.segments, "a stored result (OBX) is not found again in its composition, so no correction of it is taken");
-                    row.record.unfound.insert(Unfound {
-                        test: set.test,
-                        what: set.unit.said.what,
-                    });
-                    changed.insert(set.row);
-                }
-                continue;
-            };
-            let result = Stored {
+            let found = stored(ingested, &set.urls);
+            let mut result = Stored {
                 what: set.unit.said.what,
                 value: set.unit.said.value,
                 number: set.unit.said.number,
@@ -219,8 +215,18 @@ impl Settling<'_> {
                 corrected: set.corrected,
                 at: set.unit.said.at,
                 told: None,
-                nodes,
+                nodes: Vec::new(),
             };
+            let Some((entry, nodes)) = found else {
+                if let Some(entry) = unfound(ingested, &set.urls) {
+                    tracing::warn!(segments = ?set.unit.segments, "a stored result (OBX) is not found again in its composition, so no correction of it is taken");
+                    let report = (entry.resource_type.as_str(), entry.id.as_str());
+                    (row.record).lose(report, (&set.test, set.frame), result);
+                    changed.insert(set.row);
+                }
+                continue;
+            };
+            result.nodes = nodes;
             if self.is_repeated && !is_unnoted(&row.record, entry, &result) {
                 continue;
             }

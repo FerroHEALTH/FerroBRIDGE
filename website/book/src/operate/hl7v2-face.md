@@ -1380,13 +1380,20 @@ it. The old value then still stands in the record, so act on each of these:
 | `correction-other-collection` | The message corrects a part of the report and names another specimen, collection time or conclusion than the report. Ask the laboratory for the whole report, or correct the record by hand |
 | `correction-other-measurement` | The message names another specimen than the result, and not its time. Ask the laboratory which result it corrects |
 | `result-still-final` | The message calls a result not final of which the record holds a final one, and brings another result that needs the whole report. Let the laboratory send the first as `F`, or as `C` with the value that holds |
-| `correction-original-unfound` | A mapping of your own puts the result where the bridge does not find it again. The `AA` to that result had a warning. Correct the record by hand |
+| `correction-original-unfound` | A mapping of your own puts the result where the bridge does not find it again. The `AA` to that result had a warning. Correct the record by hand. A result of another patient or another time is not held up, and once a corrected mapping stores the result again, that one can be corrected |
 | `correction-in-part` | A mapping of your own gives the results of a report no node of their own, so one cannot be replaced. Correct the record by hand, or let the sender send the whole report |
 
 A correction of a result that the bridge never stored is stored as a result, with
 the status corrected. A result stored before this release is not found either, so
 its correction stands beside it: find the earlier one in the record and correct it
 in the CDR (#3073).
+
+When the bridge stops after it stored a correction and before it noted where the result
+stands, it refuses the next correction of that result. The same correction sent again
+writes the missing note, but only when its MSH-7 is later than that of the message it
+corrects. With the same MSH-7, or when one of the two messages has none, it is answered
+`AA` and writes no note, so the next correction is still refused with `AE`: correct the
+record by hand then.
 
 **A withdrawn result (`D` or `W`)** says that a result sent before is to be deleted
 or is wrong, for example because it was sent for the wrong patient. The bridge takes

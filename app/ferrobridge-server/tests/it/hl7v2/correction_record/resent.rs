@@ -7,9 +7,31 @@
 
 use std::error::Error;
 
-use ferrobridge_server::identity::result::Unfound;
-
+use super::apart::{END, POTASSIUM_ALONE, ending, potassium};
 use super::{CHLORIDE, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte, segments};
+
+/// What the sender is told of a result the bridge does not find again.
+const LOST: &str = "does not find it again";
+
+impl Laboratory {
+    /// Leaves the row as a mapping does that puts the first result of each report
+    /// elsewhere.
+    async fn first_lost(&self) -> Result<(), Box<dyn Error>> {
+        let (_, mut row) = self.row().await?;
+        for mut report in row.record.reports.clone() {
+            let lost = report.results.remove(0);
+            let one = (report.kind.as_str(), report.id.as_str());
+            (row.record).lose(one, (&report.test, report.frame.clone()), lost);
+            let mut held = row.record.reports.iter_mut();
+            let held = held.find(|held| held.id == report.id).ok_or("the report")?;
+            held.results = report.results;
+        }
+        row.record
+            .reports
+            .retain(|report| !report.results.is_empty());
+        self.put_row(&row.record).await
+    }
+}
 
 /// The potassium of the panel alone, without a time.
 const UNTIMED: Oru<'static> = Oru {
@@ -239,20 +261,152 @@ async fn a_correction_of_a_result_that_was_not_found_again_is_refused() -> Resul
     };
     laboratory.accepted(PANEL).await?;
     let before = laboratory.report().await?;
-    let (_, mut row) = laboratory.row().await?;
-    // What a mapping that puts the potassium elsewhere leaves of it.
-    for report in &mut row.record.reports {
-        let test = report.test.clone();
-        let lost = report.results.remove(0);
-        row.record.unfound.insert(Unfound {
-            test,
-            what: lost.what,
-        });
-    }
-    laboratory.put_row(&row.record).await?;
-    laboratory
-        .refused(CORRECTED, "does not find it again")
-        .await?;
+    laboratory.first_lost().await?;
+    laboratory.refused(CORRECTED, LOST).await?;
     assert_eq!(before, laboratory.report().await?, "one potassium stands");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_result_that_adds_nothing_beside_a_new_one_of_another_order_is_not_lost()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(POTASSIUM_ALONE).await?;
+    let second = "OBR|2|PLACED-2|FILLED-2|OTHER^Synthetic other^L|||20260925120000+0200|||||||||DR-1^Doctor^Dana^^^^^^NORTHLAB|||||||||F";
+    let observed = format!(
+        "{}{second}\rOBX|1|NM|{SODIUM}^Synthetic sodium^LN||140|mmol/L|||||F|||\r",
+        ending("||OBS-2^Synthetic^Olive")
+    );
+    let again = Oru {
+        control: "ORU-2",
+        minute: 15,
+        ..POTASSIUM_ALONE
+    };
+    let ack = laboratory
+        .accepted_edited(again, &[(END, &observed)])
+        .await?;
+    assert!(
+        ack.contains("not stored from this one: OBX 1"),
+        "the potassium adds nothing: {ack}"
+    );
+    assert!(!ack.contains(LOST), "and stands where it stood: {ack}");
+    assert!((laboratory.row().await?.1).record.unfound.is_empty());
+    laboratory
+        .accepted(Oru {
+            control: "ORU-3",
+            ..CORRECTED
+        })
+        .await?;
+    assert_eq!(
+        vec![
+            potassium("2", 4.5, "Corrected"),
+            (String::from("1"), vec![analyte(SODIUM, 140.0, "Final")]),
+        ],
+        laboratory.sorted().await?
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_lost_result_of_one_patient_holds_up_no_other() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(POTASSIUM_ALONE).await?;
+    laboratory.first_lost().await?;
+    let other = |control, minute, status, results| Oru {
+        control,
+        minute,
+        status,
+        results,
+        patient: "synthetic-subject-0002",
+        ..PANEL
+    };
+    laboratory
+        .accepted(other("ORU-2", 15, "F", &[(POTASSIUM, "6.1", "F")]))
+        .await?;
+    laboratory
+        .accepted(other("ORU-3", 20, "C", &[(POTASSIUM, "4.1", "C")]))
+        .await?;
+    let expected = vec![
+        potassium("2", 4.1, "Corrected"),
+        potassium("1", 5.4, "Final"),
+    ];
+    assert_eq!(expected, laboratory.sorted().await?);
+    let own = Oru {
+        control: "ORU-4",
+        ..CORRECTED
+    };
+    laboratory.refused(own, LOST).await?;
+    assert_eq!(expected, laboratory.sorted().await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_lost_result_holds_up_no_correction_of_another_time() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let point = |control, minute, status, results, collected| Oru {
+        control,
+        minute,
+        status,
+        results,
+        collected,
+        ..PANEL
+    };
+    laboratory
+        .accepted(point("ORU-1", 10, "F", &[(POTASSIUM, "5.4", "F")], "08"))
+        .await?;
+    laboratory.first_lost().await?;
+    laboratory
+        .accepted(point("ORU-2", 15, "F", &[(POTASSIUM, "6.1", "F")], "12"))
+        .await?;
+    laboratory
+        .accepted(point("ORU-3", 20, "C", &[(POTASSIUM, "4.1", "C")], "12"))
+        .await?;
+    let expected = vec![
+        potassium("2", 4.1, "Corrected"),
+        potassium("1", 5.4, "Final"),
+    ];
+    assert_eq!(expected, laboratory.sorted().await?);
+    for (control, collected) in [("ORU-4", "08"), ("ORU-5", "")] {
+        let lost = point(control, 25, "C", &[(POTASSIUM, "4.5", "C")], collected);
+        laboratory.refused(lost, LOST).await?;
+    }
+    assert_eq!(expected, laboratory.sorted().await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_lost_result_that_is_found_again_is_corrected() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(POTASSIUM_ALONE).await?;
+    laboratory.first_lost().await?;
+    laboratory
+        .accepted(Oru {
+            control: "ORU-2",
+            minute: 15,
+            ..POTASSIUM_ALONE
+        })
+        .await?;
+    laboratory
+        .accepted(Oru {
+            control: "ORU-3",
+            ..CORRECTED
+        })
+        .await?;
+    assert_eq!(
+        vec![
+            potassium("2", 4.5, "Corrected"),
+            potassium("1", 5.4, "Final"),
+        ],
+        laboratory.sorted().await?,
+        "the sender was told to correct the first by hand"
+    );
     Ok(())
 }

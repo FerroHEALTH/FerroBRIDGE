@@ -281,20 +281,10 @@ pub struct ResultRecord {
     /// the time of the message that took it back.
     #[serde(default)]
     pub withdrawn: Vec<Report>,
-    /// The results that were stored and not found again in their composition, so no
-    /// correction of them is told from a new result.
+    /// The results that were stored and not found again in their composition, each in
+    /// the report it was stored in, so no correction of them is told from a new result.
     #[serde(default)]
-    pub unfound: BTreeSet<Unfound>,
-}
-
-/// A result that was stored and not found again.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Unfound {
-    /// The test that was ordered (OBR-4).
-    pub test: Digest,
-    /// The test of the result and its sub-ID.
-    pub what: Digest,
+    pub unfound: Vec<Report>,
 }
 
 /// One result that is taken out of its report.
@@ -309,6 +299,49 @@ pub struct TakenOut {
 }
 
 impl ResultRecord {
+    /// Remembers that `result` of the ordered `test` was stored in the report `id` of the
+    /// type `kind` and not found again there. `frame` is what its message says of the
+    /// report, for one the row does not hold.
+    pub fn lose(
+        &mut self,
+        (kind, id): (&str, &str),
+        (test, frame): (&Digest, Frame),
+        mut result: Stored,
+    ) {
+        let lost = self.unfound.iter();
+        let before = lost
+            .filter(|report| report.kind == kind && report.id == id)
+            .flat_map(|report| &report.results)
+            .filter(|stored| stored.what == result.what);
+        // A message that is sent again does not make a later loss an earlier one.
+        result.at = before
+            .map(|stored| stored.at)
+            .max()
+            .max(Some(result.at))
+            .flatten();
+        self.find_again((kind, id), &result.what);
+        let mut reports = self.reports.iter();
+        let held = reports.find(|report| report.kind == kind && report.id == id);
+        self.unfound.push(Report {
+            test: test.clone(),
+            kind: kind.to_owned(),
+            id: id.to_owned(),
+            frame: held.map_or(frame, |report| report.frame.clone()),
+            version: None,
+            results: vec![result],
+            withdrawn_by: BTreeSet::new(),
+        });
+    }
+
+    /// Forgets that the result `what` of the report `id` of the type `kind` was not found
+    /// again.
+    pub fn find_again(&mut self, (kind, id): (&str, &str), what: &Digest) {
+        self.unfound.retain(|report| {
+            let is_one = report.kind == kind && report.id == id;
+            !(is_one && report.results.iter().any(|stored| stored.what == *what))
+        });
+    }
+
     /// Takes `results` out of the report that is stored as `id` of the type `kind`,
     /// and remembers them as taken back. A report with none left goes.
     pub fn take_out(&mut self, (kind, id): (&str, &str), results: &[TakenOut]) {
@@ -619,7 +652,7 @@ mod tests {
                 withdrawn_by: BTreeSet::new(),
             }],
             withdrawn: Vec::new(),
-            unfound: BTreeSet::new(),
+            unfound: Vec::new(),
         }
     }
 
@@ -645,6 +678,29 @@ mod tests {
             gone.iter()
                 .all(|one| one.at.is_some() && one.nodes.is_empty())
         );
+    }
+
+    #[test]
+    fn a_lost_result_is_remembered_in_its_report_until_it_is_found_there() {
+        let mut held = record(&["K", "Na"]);
+        let lost = |time: &str| Stored {
+            at: time.parse().ok(),
+            ..record(&["K"]).reports[0].results[0].clone()
+        };
+        let (one, test) = (("DiagnosticReport", "one"), Digest::of(b"panel"));
+        for time in ["2026-12-04T09:20:00Z", "2026-12-04T09:10:00Z"] {
+            held.lose(one, (&test, frame("", &[], "")), lost(time));
+        }
+        let [report] = held.unfound.as_slice() else {
+            panic!("it is lost once: {:?}", held.unfound);
+        };
+        assert_eq!(frame("08:00", &[], ""), report.frame, "as the row holds it");
+        assert_eq!(lost("2026-12-04T09:20:00Z").at, report.results[0].at);
+        let what = Digest::of(b"K");
+        held.find_again(("DiagnosticReport", "two"), &what);
+        assert_eq!(1, held.unfound.len(), "found in another report");
+        held.find_again(one, &what);
+        assert_eq!(Vec::<Report>::new(), held.unfound);
     }
 
     #[test]

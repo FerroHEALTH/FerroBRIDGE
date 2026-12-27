@@ -148,6 +148,36 @@ pub(super) fn about(
     Ok(About::Standing(place))
 }
 
+/// Whether the correction `one` of the ordered `test`, of whose report the message says
+/// `said`, can mean one of `lost`, the results of its patient that were stored and not
+/// found again. `held` is the report among `known` that holds the result it names.
+///
+/// A result of the same measurement that was found since takes the place of a lost one.
+/// Any other lost one is meant when no report holds the result, when the message fits
+/// the lost one, and when it does not fit the one that is held.
+pub(super) fn is_lost(
+    (lost, known): (&[Report], &[Report]),
+    held: Option<&Report>,
+    (test, said): (&Digest, &Frame),
+    one: &Sent<'_>,
+) -> bool {
+    let unit = &one.unit;
+    let is_found = |(_, report, stored): &Found<'_>| {
+        of_test(known, (test, unit)).any(|(_, other, found)| {
+            let is_older = matches!((found.at, stored.at), (Some(at), Some(lost)) if at < lost);
+            other.frame.takes(&report.frame)
+                && !report.frame.is_of_another_time(&other.frame)
+                && !stored.mark.is_of_another_device(&found.mark)
+                && !is_older
+        })
+    };
+    of_test(lost, (test, unit))
+        .filter(|stored| !is_found(stored))
+        .any(|(_, report, _)| {
+            held.is_none_or(|held| !held.frame.takes(said) || report.frame.takes(said))
+        })
+}
+
 /// Refuses the result `one` of the ordered `test`, of whose report the message
 /// says `said`, when it was taken back out of one of `gone` and its message is
 /// not dated after that. One of the same moment with another value takes its
@@ -176,7 +206,7 @@ pub(super) fn late(
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use super::{About, about, is_carried_out, late};
+    use super::{About, about, is_carried_out, is_lost, late};
     use crate::hl7v2::correction::fault::Fault;
     use crate::hl7v2::correction::plan::{Said, Status};
     use crate::hl7v2::correction::read::{Unit, Written};
@@ -260,6 +290,38 @@ mod tests {
     /// Returns what `unit` is about when `said` is said of it.
     fn found(known: &[Report], gone: &[Report], said: &Frame, unit: &Unit) -> Result<About, Fault> {
         about((known, gone), &Digest::of(b"panel"), (said, unit))
+    }
+
+    #[test]
+    fn a_correction_means_a_lost_result_unless_one_that_was_found_fits_it() {
+        let one = Sent {
+            unit: unit("4.1", 30, false),
+            entries: Vec::new(),
+        };
+        let lost = |time| [report(frame(time, ""), "5.4", 10)];
+        for (lost, found, said, is) in [
+            (lost("08"), None, "08", true),
+            (lost("08"), None, "09", true),
+            (lost("08"), Some(("09", 20)), "09", false),
+            (lost("08"), Some(("09", 20)), "08", true),
+            (lost("08"), Some(("09", 20)), "", true),
+            (lost("08"), Some(("08", 20)), "08", false),
+            (lost("08"), Some(("08", 5)), "08", true),
+            (lost(""), Some(("", 20)), "", false),
+        ] {
+            let known: Vec<Report> = found
+                .map(|(time, minute)| report(frame(time, ""), "6.1", minute))
+                .into_iter()
+                .collect();
+            let test = (&Digest::of(b"panel"), &frame(said, ""));
+            assert_eq!(
+                is,
+                is_lost((&lost, &known), known.first(), test, &one),
+                "{found:?} {said}"
+            );
+        }
+        let other = (&Digest::of(b"another panel"), &frame("08", ""));
+        assert!(!is_lost((&lost("08"), &[]), None, other, &one));
     }
 
     #[test]
