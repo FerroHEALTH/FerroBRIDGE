@@ -386,9 +386,14 @@ fn second_with_two_statuses(order: &mut serde_json::Value) -> Result<(), Box<dyn
         .find(|item| item["archetype_node_id"] == "at0113")
         .and_then(|details| details["items"].as_array_mut())
         .ok_or("the medicine has order details")?;
+    // The data of an ADL 2 template names the archetype with its full version.
+    let summary = "openEHR-EHR-CLUSTER.medication_order_summary.v0";
     let status = details
         .iter()
-        .find(|item| item["archetype_node_id"] == "openEHR-EHR-CLUSTER.medication_order_summary.v0")
+        .find(|item| {
+            let id = item["archetype_node_id"].as_str();
+            id.is_some_and(|id| id.starts_with(summary))
+        })
         .cloned()
         .ok_or("the medicine has a status")?;
     details.push(status);
@@ -455,7 +460,10 @@ async fn an_order_that_cannot_be_given_is_named_by_the_id_of_each_of_its_medicin
 
         let (status, read) = get(&harness, &named).await?;
         assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{dose}: {read}");
-        assert_eq!(one, &read["issue"][0]["diagnostics"], "{dose}: {read}");
+        let said = one
+            .strip_suffix(". The total of the search counts the entry as one")
+            .ok_or("the warning says how the total counts the entry")?;
+        assert_eq!(said, read["issue"][0]["diagnostics"], "{dose}: {read}");
     }
 
     let every: Vec<&str> = before.values().map(|(id, _)| id.as_str()).collect();

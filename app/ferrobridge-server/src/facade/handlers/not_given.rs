@@ -89,13 +89,14 @@ impl NotGiven {
         })
     }
 
-    /// Returns what is said of it, `issue` naming how much it weighs.
-    fn said(&self, issue: Issue) -> Issue {
+    /// Returns what is said of it, `issue` naming how much it weighs and `more` what
+    /// is said after it.
+    fn said(&self, issue: Issue, more: &str) -> Issue {
         let of = |before: &str, held: Option<&String>| {
             held.map_or_default(|held| format!(" {before} {held}"))
         };
         issue.diagnosing(format!(
-            "{} is not given, and no other {} of the same entry is: the entry {} of the composition {}{} holds several values where a resource takes one{}, and nothing says which one holds. Read the whole entry in the CDR",
+            "{} is not given, and no other {} of the same entry is: the entry {} of the composition {}{} holds several values where a resource takes one{}, and nothing says which one holds. Read the whole entry in the CDR{more}",
             self.named.join(", "),
             self.resource_type,
             self.entry,
@@ -109,7 +110,8 @@ impl NotGiven {
     // NOTE: R4 search.html §3.1.1.3: the outcome of a search holds "additional hints and warnings
     // about the search process", so this is a warning though a read answers an error.
     pub(crate) fn issue(&self) -> Issue {
-        self.said(Issue::warning(IssueType::Processing))
+        let counted = ". The total of the search counts the entry as one";
+        self.said(Issue::warning(IssueType::Processing), counted)
     }
 
     /// Returns the answer to a read of it: a `422`, since the server works and
@@ -118,7 +120,7 @@ impl NotGiven {
     pub(crate) fn refusal(&self) -> Refused {
         Refused::new(
             StatusCode::UNPROCESSABLE_ENTITY,
-            self.said(Issue::error(IssueType::Processing)),
+            self.said(Issue::error(IssueType::Processing), ""),
         )
     }
 }

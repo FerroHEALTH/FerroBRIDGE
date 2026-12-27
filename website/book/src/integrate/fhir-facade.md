@@ -377,14 +377,14 @@ and the facade never picks one unseen, so it gives no resource for such an entry
 | Interaction | Answer |
 |---|---|
 | search | the other matches, and an `OperationOutcome` entry (`search.mode` `outcome`) with one `warning` for each such entry of the page. `Bundle.total` counts the entry as one, since it matches |
-| read, vread, `$document` | `422` with the issue code `processing`, in the same words |
+| read, vread, `$document` | `422` with the issue code `processing`, in the same words, less the total |
 
 The words name the resource, the composition version with its day, the path of the entry and the
 path of the values, and never a value: **read that entry in the CDR**.
 
 **One such entry can hide several resources.** An order of three medicines is three
 `MedicationStatement`s. When one of the three holds two values where its resource takes one, none of
-the three is given. The total counts one for the entry, and the warning says that no other resource
+the three is given. The total counts one for the entry, and the warning says so and that no other resource
 of the entry is given. A search with the `_id` of any of the three names the entry too.
 
 An application that shows a list has to show this warning beside it, since the list lacks something

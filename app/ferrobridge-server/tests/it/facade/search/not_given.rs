@@ -19,10 +19,13 @@ use ferrobridge_server::identity::PersonId;
 use ferrobridge_server::identity::store::Store;
 use http::StatusCode;
 use serde_json::{Value, json};
+use wiremock::{Mock, MockServer, matchers};
 
 use super::super::stub::mount_read;
 use super::super::{EHR_ID, Harness, VERSION_ONE, harness_built, settings};
-use super::{PSEUDONYM, SUBJECT, get, matches, mount_count, mount_rows, row};
+use super::{
+    AQL, PSEUDONYM, SUBJECT, get, is_count, matches, mount_count, mount_rows, row, rows_answered,
+};
 use crate::operations::hl7v2_laboratory::{PROJECT, bundle, quantity, result, stored};
 
 /// The value of the result in each entry that is not given.
@@ -113,19 +116,39 @@ fn orders(composition: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Returns the composition of a report whose entry `crowd` crowds, with a whole
-/// entry behind it for each of `others`, or before it for the first of them.
-fn crowded(crowd: Crowd, others: &[f64]) -> Result<Value, Box<dyn Error>> {
+/// Returns the composition of a report whose entry `crowd` crowds.
+fn crowded(crowd: Crowd) -> Result<Value, Box<dyn Error>> {
     let mut whole = report(HIDDEN)?;
     crowd(&mut whole)?;
-    for (place, value) in others.iter().enumerate() {
-        let mut other = report(*value)?;
-        let entry = list(&mut other, "/content")?.remove(0);
-        let content = list(&mut whole, "/content")?;
-        let at = if place == 0 { 0 } else { content.len() };
-        content.insert(at, entry);
-    }
     Ok(whole)
+}
+
+/// Returns the version of the whole report at `place` of the record. The template
+/// takes one entry, so each report is a composition of its own.
+fn other(place: usize) -> String {
+    format!("a1d0c6e8-0000-4000-8000-0000000000c{place}::ferrobridge.test::1")
+}
+
+/// Answers every query for rows of `cdr` with the part of `rows` it asks for.
+async fn mount_paged(cdr: &MockServer, rows: Vec<Value>) {
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path(AQL))
+        .and(|request: &wiremock::Request| !is_count(request))
+        .respond_with(move |request: &wiremock::Request| {
+            let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+            let number = |name: &str| {
+                let number = body[name].as_u64();
+                number.and_then(|number| usize::try_from(number).ok())
+            };
+            let first = rows.iter().skip(number("offset").unwrap_or_default());
+            let asked: Vec<Value> = first
+                .take(number("fetch").unwrap_or(usize::MAX))
+                .cloned()
+                .collect();
+            rows_answered(&asked, request)
+        })
+        .mount(cdr)
+        .await;
 }
 
 /// Returns the issues of the outcome entries of `body`.
@@ -156,9 +179,9 @@ async fn one_entry_with_several_values_is_named_and_the_others_are_given()
     for (crowd, path) in crowds {
         let harness = laboratory().await?;
         // The entry that is given stands in the same record, behind the other one.
-        let mut whole = crowded(crowd, &[4.1])?;
-        list(&mut whole, "/content")?.reverse();
-        mount_rows(&harness.cdr, &[row(VERSION_ONE, &whole)]).await;
+        let whole = crowded(crowd)?;
+        let given = row(&other(1), &report(4.1)?);
+        mount_rows(&harness.cdr, &[row(VERSION_ONE, &whole), given]).await;
         let search = format!("DiagnosticReport?patient={SUBJECT}");
         let (status, body) = get(&harness, &search).await?;
         assert_eq!(StatusCode::OK, status, "{path}: {body}");
@@ -191,7 +214,10 @@ async fn one_entry_with_several_values_is_named_and_the_others_are_given()
         mount_read(&harness.cdr, VERSION_ONE, &whole).await;
         let (status, read) = get(&harness, named).await?;
         assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{path}: {read}");
-        assert_eq!(words, read["issue"][0]["diagnostics"], "{path}: {read}");
+        let said = words
+            .strip_suffix(". The total of the search counts the entry as one")
+            .ok_or("the warning says how the total counts the entry")?;
+        assert_eq!(said, read["issue"][0]["diagnostics"], "{path}: {read}");
         assert!(!read.to_string().contains("7.77"), "{path}: {read}");
     }
     Ok(())
@@ -235,9 +261,11 @@ async fn an_entry_that_is_not_given_takes_no_room_and_is_named_on_one_page()
 -> Result<(), Box<dyn Error>> {
     let harness = laboratory().await?;
     // The first entry is given, the second is not and the third is.
-    let whole = crowded(events, &[4.1, 4.2])?;
-    mount_rows(&harness.cdr, &[row(VERSION_ONE, &whole)]).await;
-    mount_count(&harness.cdr, std::slice::from_ref(&whole)).await;
+    let record = [report(4.1)?, crowded(events)?, report(4.2)?];
+    let rows = (0..).zip(&record);
+    let rows = rows.map(|(place, one)| row(&other(place), one)).collect();
+    mount_paged(&harness.cdr, rows).await;
+    mount_count(&harness.cdr, &record).await;
     let mut next = Some(format!(
         "DiagnosticReport?patient={SUBJECT}&_count=1&_total=accurate"
     ));
@@ -270,9 +298,10 @@ async fn an_entry_that_is_not_given_takes_no_room_and_is_named_on_one_page()
 #[tokio::test]
 async fn a_count_alone_counts_the_entry_that_is_not_given() -> Result<(), Box<dyn Error>> {
     let harness = laboratory().await?;
-    let whole = crowded(events, &[4.1])?;
-    mount_rows(&harness.cdr, &[row(VERSION_ONE, &whole)]).await;
-    mount_count(&harness.cdr, std::slice::from_ref(&whole)).await;
+    let record = [report(4.1)?, crowded(events)?];
+    let rows = [row(&other(0), &record[0]), row(&other(1), &record[1])];
+    mount_rows(&harness.cdr, &rows).await;
+    mount_count(&harness.cdr, &record).await;
     let search = format!("DiagnosticReport?patient={SUBJECT}&_summary=count");
     let (status, body) = get(&harness, &search).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
