@@ -33,7 +33,7 @@ use openehr_mapping_core::diagnostic::Diagnostic;
 use openehr_mapping_core::diagnostic::Severity;
 use openehr_mapping_core::index::WebTemplateIndex;
 
-use crate::facade::ingest::Refused;
+use crate::facade::ingest::{Cause, Refused};
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::mappings::compile::Refusal;
@@ -275,7 +275,8 @@ impl Programs {
                 Issue::error(IssueType::Transient).diagnosing(format!(
                     "the record system does not serve the template {template} yet, which this request needs; repeat the request later"
                 )),
-            )),
+            )
+            .with_cause(Cause::TemplateHeld)),
         }
     }
 

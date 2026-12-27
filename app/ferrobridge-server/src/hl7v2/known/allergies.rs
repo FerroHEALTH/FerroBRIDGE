@@ -12,6 +12,7 @@
 //! are read within one sender and one patient. No specification governs what a
 //! receiver does where the two leave a doubt: our own design is to tell it.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::map::carried::Carried;
@@ -19,12 +20,16 @@ use ferrobridge_hl7v2::parse::{Field, Message, Segment};
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::OriginalContent;
 
+use super::allergy_terms::{is_published, quoted};
+use super::allergy_words::Word;
+use crate::hl7v2::answer::Settled;
 use crate::hl7v2::beside::{FORMALISM, written};
 use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::said::{component, digest, named, number};
 use crate::identity::allergy::{Allergies, Allergy};
 use crate::identity::placed::{Digest, Key};
 use crate::identity::store::Store;
+use crate::terminology::Translator;
 
 /// The R4 type an allergy is mapped as.
 pub(super) const ALLERGY: &str = "AllergyIntolerance";
@@ -38,8 +43,14 @@ const ALLERGEN: &str = "placed.allergy.allergen";
 /// What the digest of all a message says of an allergy is taken for.
 const CONTENT: &str = "placed.allergy.content";
 
+/// What the digest of a field an AL1 and an IAM both have is taken for.
+const SHARED: &str = "placed.allergy.shared";
+
+/// The position of the type in an AL1 and an IAM.
+const TYPE: usize = 2;
+
 /// The position of the severity in an AL1 and an IAM.
-const SEVERITY: usize = 4;
+pub(super) const SEVERITY: usize = 4;
 
 /// The position of the reactions in an AL1 and an IAM.
 const REACTION: usize = 5;
@@ -51,93 +62,7 @@ const ACTION: usize = 6;
 const REASON: usize = 8;
 
 /// The position of the clinical status in an IAM.
-const STATUS: usize = 17;
-
-/// What a person or a sender is told of an allergy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Word {
-    /// The list no longer has an allergy that stands.
-    LeftOut,
-    /// The message asks to delete every allergy.
-    EveryOne,
-    /// It names no allergen.
-    Nameless,
-    /// It has no action code this receiver knows.
-    NoAction,
-    /// Nothing tells whether its words name an allergen or say that there is none.
-    Undecided,
-    /// The mapping stores no allergen of it.
-    NotTaken,
-    /// The sender calls it erroneous.
-    Erroneous,
-    /// It changes one the record does not hold.
-    UnknownUpdate,
-    /// It deletes one the record does not hold.
-    UnknownDelete,
-    /// Several that stand could be the one that is meant.
-    Unclear,
-    /// A later message said something else of it.
-    Late,
-    /// Somebody else changed or removed the one that stands.
-    Touched,
-}
-
-impl Word {
-    /// Returns the reason code and what is told.
-    #[must_use]
-    pub const fn told(self) -> (&'static str, &'static str) {
-        match self {
-            Self::LeftOut => (
-                "allergy-left-out",
-                "the record holds an allergy this sender stated before and this list leaves out: it stays in the record, so ask the sender whether it still holds, and correct the record by hand if it does not",
-            ),
-            Self::EveryOne => (
-                "allergies-deleted",
-                "this asks to delete every allergy sent before: nothing is deleted, so look which of them still hold, and correct the record by hand",
-            ),
-            Self::Nameless => (
-                "allergy-without-allergen",
-                "this allergy is not stored: it names no allergen",
-            ),
-            Self::NoAction => (
-                "allergy-action-unknown",
-                "this allergy is not stored: the action code (IAM-6) is not A, D, U or X, so nothing says what becomes of it",
-            ),
-            Self::Undecided => (
-                "allergy-in-words",
-                "this allergy is not stored: its allergen is in words or in a code of the sender's own, and without a severity or a reaction nothing shows that it is no statement such as 'no known allergies': send the code of a published coding system, the severity or the reaction",
-            ),
-            Self::NotTaken => (
-                "allergy-not-taken",
-                "this is not stored as an allergy: its code says that there is no allergy or that nothing is known of one, or the mapping has no place for it",
-            ),
-            Self::Erroneous => (
-                "allergy-erroneous",
-                "the sender calls this allergy erroneous (IAM-17): it is not stored, and one that stands is unchanged, so correct the record by hand",
-            ),
-            Self::UnknownUpdate => (
-                "allergy-update-unknown",
-                "this changes an allergy (IAM-6 U) this receiver never got: it is not stored, so ask the sender to add it (IAM-6 A)",
-            ),
-            Self::UnknownDelete => (
-                "allergy-delete-unknown",
-                "this deletes an allergy (IAM-6 D) this receiver never got from this sender: nothing is deleted",
-            ),
-            Self::Unclear => (
-                "allergy-unclear",
-                "this allergy is not stored, and the ones of the same allergen that stand are unchanged: nothing tells which of them it changes, so look at them by hand",
-            ),
-            Self::Late => (
-                "allergy-late",
-                "this is older than what a later message said of the same allergy, so it is not stored and the record is unchanged",
-            ),
-            Self::Touched => (
-                "allergy-changed-in-record",
-                "this allergy was changed or removed in the record since this sender's message was stored: the record is unchanged, so look which of the two holds",
-            ),
-        }
-    }
-}
+pub(super) const STATUS: usize = 17;
 
 /// An allergy a message brings, with its place in the message and the Bundle.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,6 +77,8 @@ pub(in crate::hl7v2) struct Place {
     pub(super) url: String,
     /// The segment as it was sent.
     text: String,
+    /// Whether a published coding system holds its allergen.
+    is_published: bool,
 }
 
 /// Returns the allergies of `message` that a mapping takes, by the elements its
@@ -159,20 +86,25 @@ pub(in crate::hl7v2) struct Place {
 /// maps have no element for: the severity and the clinical status, as sent.
 ///
 /// An entry that claims no profile goes to no mapping and is left out.
+///
+/// # Errors
+///
+/// Returns how the message settles when the terminology server does not answer.
 // NOTE: HL7 v2-to-FHIR, segment-al1-to-allergyintolerance: AL1-4 is a criticality or the severity
 // of the reaction, which no field says, and no published map takes table 0438 (IAM-17).
-pub(in crate::hl7v2) fn brought(
+pub(in crate::hl7v2) async fn brought(
     message: &Message,
     carried: &[Carried],
     bundle: &mut Value,
-) -> Vec<Place> {
+    translator: &Translator,
+) -> Result<Vec<Place>, Settled> {
     let entries: BTreeMap<String, usize> = of_kind(bundle, ALLERGY)
         .into_iter()
         .filter(|(_, _, resource)| resource.get("meta").is_some())
         .map(|(position, url, _)| (url.to_owned(), position))
         .collect();
     if entries.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let separator = message.delimiters().field;
     let mut found = Vec::new();
@@ -184,16 +116,24 @@ pub(in crate::hl7v2) fn brought(
         let Some((url, position)) = of_it else {
             continue;
         };
-        quote(bundle, *position, (segment, sent));
+        // What says that there is an allergy needs no server to say so.
+        let is_published = !is_stated(sent)
+            && match substance(bundle, *position) {
+                Some(code) => is_published(translator, code).await?,
+                None => false,
+            };
+        let quoted = quoted((segment, sent), translator).await;
+        write_note(bundle, *position, (segment, quoted));
         found.push(Place {
             segment,
             sequence,
             position: *position,
             url: url.clone(),
             text: written(sent, separator),
+            is_published,
         });
     }
-    found
+    Ok(found)
 }
 
 /// Returns the segments of each of `places` as the original content of its
@@ -221,10 +161,16 @@ fn stated(message: &Message) -> impl Iterator<Item = (&'static str, usize, &Segm
     of("AL1").chain(of("IAM"))
 }
 
-/// Writes what `sent` says of its severity and its clinical status in the note of
-/// the resource at `position`, and takes away the status the maps write from a
-/// code that is none of FHIR's.
-fn quote(bundle: &mut Value, position: usize, (id, sent): (&str, &Segment)) {
+/// Returns the allergen of the resource at `position`.
+fn substance(bundle: &Value, position: usize) -> Option<&Value> {
+    let entry = bundle.get("entry")?.as_array()?.get(position)?;
+    entry.get("resource")?.get("code")
+}
+
+/// Writes `quoted` in the note of the resource at `position`, which the segment
+/// `id` states, and takes away the status the maps write from a code that is none
+/// of FHIR's.
+fn write_note(bundle: &mut Value, position: usize, (id, quoted): (&str, String)) {
     let Value::Object(document) = bundle else {
         return;
     };
@@ -237,30 +183,16 @@ fn quote(bundle: &mut Value, position: usize, (id, sent): (&str, &Segment)) {
     let Some(Value::Object(resource)) = entry.get_mut("resource") else {
         return;
     };
-    let mut quoted = Vec::new();
-    let mut say = |name: &str, field: usize| {
-        let parts: Vec<&str> = [1, 2]
-            .into_iter()
-            .filter_map(|part| component(sent, field, part))
-            .filter(|part| *part != "\"\"")
-            .collect();
-        if !parts.is_empty() {
-            quoted.push(format!(
-                "{name} as sent ({id}-{field}): {}",
-                parts.join(", ")
-            ));
-        }
-    };
-    say("Severity", SEVERITY);
     if id == "IAM" {
-        say("Clinical status", STATUS);
         resource.remove("clinicalStatus");
     }
     if quoted.is_empty() {
         return;
     }
-    let text = Value::String(quoted.join(". "));
-    let note = Value::Object(BTreeMap::from([(String::from("text"), text)]));
+    let note = Value::Object(BTreeMap::from([(
+        String::from("text"),
+        Value::String(quoted),
+    )]));
     let notes = resource
         .entry(String::from("note"))
         .or_insert_with(|| Value::Array(Vec::new()));
@@ -270,7 +202,7 @@ fn quote(bundle: &mut Value, position: usize, (id, sent): (&str, &Segment)) {
 }
 
 /// What a message does with an allergy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Act {
     /// It states it, in a list (AL1) or as an addition (IAM-6 `A`).
     State,
@@ -289,6 +221,8 @@ pub(super) struct Said {
     pub(super) act: Result<Act, Word>,
     /// What tells it from another, with nothing of where it is stored.
     pub(super) allergy: Allergy,
+    /// The fields it states.
+    pub(super) fields: Vec<usize>,
 }
 
 /// Returns what `message` says of the allergy at `place`, `None` when the message
@@ -327,8 +261,10 @@ pub(super) fn said(
         number,
         allergen: allergen.map(|field| digest(store, ALLERGEN, [field.written()])),
         content: digest(store, CONTENT, content),
+        shared: shared(segment, is_change, store),
         at: None,
         listed: !is_change,
+        by_change: is_change,
     };
     let is_nothing = |field: Option<&Field>| field.is_some_and(|field| field.written() == "\"\"");
     let act = if !is_change && is_nothing(segment.field(3)) {
@@ -341,14 +277,20 @@ pub(super) fn said(
                 Ok(act)
             } else if is_change && component(segment, STATUS, 1) == Some("E") {
                 Err(Word::Erroneous)
-            } else if is_an_allergen(segment) {
+            } else if place.is_published || is_stated(segment) {
                 Ok(act)
             } else {
                 Err(Word::Undecided)
             }
         })
     };
-    Some(Said { act, allergy })
+    let fields = named(segment).map(|(position, _)| position);
+    let fields = fields.filter(|position| *position != 1).collect();
+    Some(Said {
+        act,
+        allergy,
+        fields,
+    })
 }
 
 /// Returns what `segment` does with its allergy.
@@ -366,23 +308,28 @@ fn action(segment: &Segment, is_change: bool) -> Result<Act, Word> {
     }
 }
 
-/// Whether `segment` shows that its allergen is one.
+/// Returns the digest of each field `segment` shares with the other segment of an
+/// allergy: the type, the severity, the reaction and the date. A code counts by
+/// itself, since its text and its system may come or not.
+fn shared(segment: &Segment, is_change: bool, store: &dyn Store) -> [Option<Digest>; 4] {
+    let onset = if is_change { 11 } else { 6 };
+    [TYPE, SEVERITY, REACTION, onset].map(|field| {
+        let written = segment.field(field).filter(|field| field.is_valued())?;
+        let code = component(segment, field, 1).filter(|_| [TYPE, SEVERITY].contains(&field));
+        let said = code.map_or_else(|| Cow::from(written.written()), Cow::from);
+        Some(digest(store, SHARED, [said]))
+    })
+}
+
+/// Whether `segment` has a severity or a reaction, which only an allergy has.
 ///
 /// A code of a published system is judged by the mapping, which refuses each that
 /// says "none known". Words and a code of the sender's own can say the same, and
-/// nobody can look them up. One that has a severity or a reaction says that there
-/// is an allergy.
-// NOTE: HL7 v2.5.1 table 0396: `L` and `99zzz` are local general codes; table 0128: `U` unknown.
-fn is_an_allergen(segment: &Segment) -> bool {
-    let published = |code: usize, system: usize| {
-        component(segment, 3, code).is_some_and(|code| code != "\"\"")
-            && component(segment, 3, system)
-                .is_some_and(|system| system != "L" && !system.starts_with("99"))
-    };
-    let stated = |field: usize| segment.field(field).is_some_and(Field::is_valued);
-    published(1, 3)
-        || published(4, 6)
-        || (stated(REACTION) && component(segment, REACTION, 1) != Some("\"\""))
+/// nobody can look them up.
+// NOTE: HL7 v2.5.1 table 0128: `U` is an unknown severity.
+fn is_stated(segment: &Segment) -> bool {
+    let is_valued = segment.field(REACTION).is_some_and(Field::is_valued);
+    (is_valued && component(segment, REACTION, 1) != Some("\"\""))
         || component(segment, SEVERITY, 1).is_some_and(|code| !matches!(code, "U" | "\"\""))
 }
 
@@ -397,8 +344,48 @@ pub(super) enum Found {
     Other(usize),
     /// Nothing tells which.
     Several,
-    /// The one another segment of the message means, in the same words.
+    /// The one another segment of the message means, which says all that this says.
     Twice,
+    /// One the message both deletes and states.
+    Contradicted,
+}
+
+/// Whether `one` and `other`, of one message, are about one allergy: the same
+/// number, or the same allergen with nothing in one that the other does not say.
+fn is_one(one: &Allergy, other: &Allergy) -> bool {
+    if one.number.is_some() && other.number.is_some() {
+        return one.number == other.number;
+    }
+    one.allergen.is_some()
+        && one.allergen == other.allergen
+        && (one.adds_nothing_to(other) || other.adds_nothing_to(one))
+}
+
+/// Returns what the other segments of the message make of the one at `index`.
+///
+/// Of several that say the same one counts: an IAM before an AL1, which has fewer
+/// fields, and one that adds the allergy before one that says it is unchanged.
+fn beside_others(said: &[&Said], index: usize) -> Option<Found> {
+    let one = said.get(index)?;
+    let act = one.act.ok()?;
+    let rank = |said: &Said, act: Act, index: usize| (said.allergy.listed, act, index);
+    let mut found = None;
+    for (at, other) in said.iter().enumerate().filter(|(at, _)| *at != index) {
+        let Ok(does) = other.act else { continue };
+        if !is_one(&one.allergy, &other.allergy) {
+            continue;
+        }
+        if (act == Act::Delete) != (does == Act::Delete) {
+            return Some(Found::Contradicted);
+        }
+        let is_said = one.allergy.content == other.allergy.content
+            || (one.allergy.listed && other.allergy.by_change)
+                && one.allergy.adds_nothing_to(&other.allergy);
+        if is_said && rank(other, does, at) < rank(one, act, index) {
+            found = Some(Found::Twice);
+        }
+    }
+    found
 }
 
 /// Whether an allergy of the message is one of the record.
@@ -411,9 +398,13 @@ type Rule<'r> = &'r dyn Fn(&Allergy, &Allergy) -> bool;
 /// |---|---|
 /// | has its number | always |
 /// | has its allergen and says the same | no two numbers tell them apart |
+/// | has its allergen, was stated by an IAM and an AL1 adds nothing to it | no two numbers tell them apart |
 /// | has its allergen | the record and the message have no second one left |
-pub(super) fn find(held: &[Allergy], said: &[&Allergy]) -> Vec<Found> {
-    let mut found: Vec<Option<Found>> = vec![None; said.len()];
+pub(super) fn find(held: &[Allergy], said: &[&Said]) -> Vec<Found> {
+    let mut found: Vec<Option<Found>> = (0..said.len())
+        .map(|index| beside_others(said, index))
+        .collect();
+    let said: Vec<&Allergy> = said.iter().map(|one| &one.allergy).collect();
     let mut met: BTreeSet<usize> = BTreeSet::new();
     let is_mine =
         |one: &Allergy, held: &Allergy| held.resource.is_some() && held.sender == one.sender;
@@ -421,19 +412,11 @@ pub(super) fn find(held: &[Allergy], said: &[&Allergy]) -> Vec<Found> {
     let is_of_it = |one: &Allergy, held: &Allergy| {
         is_mine(one, held) && one.allergen.is_some() && one.allergen == held.allergen
     };
-    for (index, one) in said.iter().enumerate() {
-        let mut before = said.iter().take(index);
-        if before.any(|other| other.content == one.content && other.number == one.number)
-            && let Some(slot) = found.get_mut(index)
-        {
-            *slot = Some(Found::Twice);
-        }
-    }
     let by_number = |one: &Allergy, held: &Allergy| {
         is_mine(one, held) && one.number.is_some() && one.number == held.number
     };
     let by_content = |one: &Allergy, held: &Allergy| {
-        is_of_it(one, held) && one.content == held.content && !is_apart(one, held)
+        is_of_it(one, held) && says_the_same(one, held) && !is_apart(one, held)
     };
     let rules: [Rule<'_>; 2] = [&by_number, &by_content];
     for rule in rules {
@@ -447,7 +430,7 @@ pub(super) fn find(held: &[Allergy], said: &[&Allergy]) -> Vec<Found> {
                 .find(|(place, held)| !met.contains(place) && rule(one, held));
             if let Some((place, stands)) = place {
                 met.insert(place);
-                *slot = Some(if stands.content == one.content {
+                *slot = Some(if says_the_same(one, stands) {
                     Found::Held(place)
                 } else {
                     Found::Other(place)
@@ -493,9 +476,21 @@ pub(super) fn find(held: &[Allergy], said: &[&Allergy]) -> Vec<Found> {
         .collect()
 }
 
-/// Returns the allergy among `held` that its sender deleted and `one` names.
-pub(super) fn deleted<'h>(held: &'h [Allergy], one: &Allergy) -> Option<&'h Allergy> {
-    held.iter().rev().find(|gone| {
+/// Whether `one`, which the message says, leaves nothing to write in `held`.
+///
+/// An AL1 has no field for a status, a number or a reporter, so it says nothing of
+/// those a message of changes stated.
+fn says_the_same(one: &Allergy, held: &Allergy) -> bool {
+    if held.by_change && !one.by_change {
+        one.adds_nothing_to(held)
+    } else {
+        one.content == held.content
+    }
+}
+
+/// Returns the place among `held` of the allergy its sender deleted and `one` names.
+pub(super) fn deleted(held: &[Allergy], one: &Allergy) -> Option<usize> {
+    held.iter().rposition(|gone| {
         gone.resource.is_none()
             && gone.sender == one.sender
             && if one.number.is_some() && gone.number.is_some() {
@@ -511,11 +506,18 @@ mod tests {
     use ferrobridge_hl7v2::decode::Charset;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use super::{Act, Allergy, Found, Place, Word, deleted, find, said};
+    use super::{Act, Allergy, Found, Place, Said, Word, deleted, find, said};
     use crate::identity::store::MemoryStore;
 
-    /// What the one `segment` of a message says.
+    /// What the one `segment` of a message says, whose allergen no published system
+    /// is known to hold.
     fn read(segment: &str) -> (Result<Act, Word>, Allergy) {
+        let said = read_as(segment, false);
+        (said.act, said.allergy)
+    }
+
+    /// What the one `segment` of a message says.
+    fn read_as(segment: &str, is_published: bool) -> Said {
         let text =
             format!("MSH|^~\\&|ADT|NORTHLAB|||20261204100000||ADT^A08|1|P|2.5.1\r{segment}\r");
         let message = lex(&text, Charset::Ascii)
@@ -531,10 +533,10 @@ mod tests {
             position: 0,
             url: String::new(),
             text: String::new(),
+            is_published,
         };
         let store = MemoryStore::default();
-        let found = said(&message, &place, ("ADT", "NORTHLAB"), &store).expect("an allergy");
-        (found.act, found.allergy)
+        said(&message, &place, ("ADT", "NORTHLAB"), &store).expect("an allergy")
     }
 
     /// The allergy `segment` states, as the record holds it.
@@ -547,7 +549,7 @@ mod tests {
 
     /// Which of `held` each of `segments` is.
     fn found(held: &[Allergy], segments: &[&str]) -> Vec<Found> {
-        let said: Vec<Allergy> = segments.iter().map(|one| read(one).1).collect();
+        let said: Vec<Said> = segments.iter().map(|one| read_as(one, true)).collect();
         find(held, &said.iter().collect::<Vec<_>>())
     }
 
@@ -612,6 +614,55 @@ mod tests {
     }
 
     #[test]
+    fn a_list_says_nothing_of_what_only_an_iam_has_a_field_for() {
+        let suspect = "IAM|1|DA|7980^Penicillin^RXNORM|SV^Severe^HL70128|Rash|A|77||||2019||||||S";
+        let held = [stands(suspect)];
+        for same in [PENICILLIN, "AL1|1|DA|7980^Penicillin^RXNORM|||2019"] {
+            assert_eq!(vec![Found::Held(0)], found(&held, &[same]), "{same}");
+        }
+        for other in [
+            PENICILLIN.replace("Rash", "Itch"),
+            PENICILLIN.replace("SV", "MO"),
+            format!("{PENICILLIN}|2020"),
+        ] {
+            assert_eq!(vec![Found::Other(0)], found(&held, &[&other]), "{other}");
+        }
+        assert_eq!(
+            vec![Found::Other(0)],
+            found(&[stands(PENICILLIN)], &[suspect]),
+            "an IAM says more than the list did"
+        );
+        assert_eq!(
+            vec![Found::Twice, Found::New],
+            found(&[], &[PENICILLIN, suspect])
+        );
+    }
+
+    #[test]
+    fn a_message_that_deletes_and_states_one_allergy_contradicts_itself() {
+        let add = "IAM|2|DA|7980^Penicillin^RXNORM|SV|Rash|A";
+        let delete = add.replace("|A", "|D");
+        let bare = "IAM|1|DA|7980^Penicillin^RXNORM|||D";
+        for held in [Vec::new(), vec![stands(PENICILLIN)]] {
+            for pair in [[delete.as_str(), add], [add, bare], [bare, PENICILLIN]] {
+                assert_eq!(
+                    vec![Found::Contradicted; 2],
+                    found(&held, &pair),
+                    "{pair:?}"
+                );
+            }
+        }
+        let itch = add.replace("Rash", "Itch");
+        assert_eq!(
+            vec![Found::Held(0), Found::New],
+            found(&[stands(PENICILLIN)], &[&delete, &itch]),
+            "another reaction is another one"
+        );
+        let same = add.replace("|A", "|X");
+        assert_eq!(vec![Found::Twice, Found::New], found(&[], &[&same, add]));
+    }
+
+    #[test]
     fn a_deleted_allergy_is_found_as_one_that_is_gone() {
         let gone = Allergy {
             resource: None,
@@ -663,13 +714,11 @@ mod tests {
         ] {
             assert_eq!(Err(Word::Undecided), read(alone).0, "{alone}");
         }
-        for allergy in [
-            "AL1|1||^Penicillin|SV",
-            "AL1|1||PEN^Penicillin^L||Rash",
-            "AL1|1||PEN^Penicillin^L^7980^Penicillin^RXNORM",
-        ] {
+        for allergy in ["AL1|1||^Penicillin|SV", "AL1|1||PEN^Penicillin^L||Rash"] {
             assert_eq!(Ok(Act::State), read(allergy).0, "{allergy}");
         }
+        let published = "AL1|1||PEN^Penicillin^L^7980^Penicillin^RXNORM";
+        assert_eq!(Ok(Act::State), read_as(published, true).act);
         assert_eq!(Err(Word::Nameless), read("AL1|1|DA||SV|Rash").0);
     }
 }

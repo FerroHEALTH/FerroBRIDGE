@@ -32,10 +32,36 @@ pub struct Allergy {
     pub allergen: Option<Digest>,
     /// All the message said of it.
     pub content: Digest,
-    /// When the message that said so was recorded.
+    /// What an AL1 and an IAM both have a field for: the type, the severity, the
+    /// reaction and the date, each `None` where it was not stated.
+    pub shared: [Option<Digest>; 4],
+    /// When the last message that stated it was recorded.
     pub at: Option<Timestamp>,
     /// Whether it stood in a list of every allergy (AL1).
     pub listed: bool,
+    /// Whether a message of changes (IAM) wrote the version that stands, so that it
+    /// can hold what an AL1 has no field for: a status, a number, who reported it.
+    pub by_change: bool,
+}
+
+impl Allergy {
+    /// Whether `other` says all that this states in the fields both segments have.
+    #[must_use]
+    pub fn adds_nothing_to(&self, other: &Self) -> bool {
+        (self.shared.iter().zip(&other.shared)).all(|(own, other)| own.is_none() || own == other)
+    }
+
+    /// Returns this allergy once its sender stated it `again` with nothing to write:
+    /// the later time counts, so an older message no longer changes it.
+    #[must_use]
+    pub fn stated(&self, again: &Self) -> Self {
+        Self {
+            number: self.number.clone().or_else(|| again.number.clone()),
+            at: self.at.max(again.at),
+            listed: self.listed || again.listed,
+            ..self.clone()
+        }
+    }
 }
 
 /// The allergies of one EHR.

@@ -174,8 +174,38 @@ const COMPLETIONS: [(&str, &str); 7] = [
     ("LA", "Legally authenticated"),
 ];
 
-/// A terminology server loaded with [`TRANSLATED`] and [`COMPLETIONS`], alone or in a
-/// `batch`. Every other translation states no match, and every other code is not found.
+/// Codes of HL7's own tables with the displays HL7 Terminology publishes: names of
+/// coding systems (0396), severities (0128) and clinical statuses (0438).
+const TABLED: [[&str; 3]; 5] = [
+    [
+        "http://terminology.hl7.org/CodeSystem/v2-0396",
+        "RXNORM",
+        "RxNorm",
+    ],
+    [
+        "http://terminology.hl7.org/CodeSystem/v2-0396",
+        "SCT",
+        "SNOMED Clinical Terms",
+    ],
+    [
+        "http://terminology.hl7.org/CodeSystem/v2-0128",
+        "SV",
+        "Severe",
+    ],
+    [
+        "http://terminology.hl7.org/CodeSystem/v2-0438",
+        "S",
+        "suspect",
+    ],
+    [
+        "http://terminology.hl7.org/CodeSystem/v2-0438",
+        "I",
+        "confirmed but inactive",
+    ],
+];
+
+/// A terminology server loaded with [`TRANSLATED`], [`COMPLETIONS`] and [`TABLED`],
+/// alone or in a `batch`. Every other translation states no match, and every other code is not found.
 #[derive(Debug, Clone, Copy)]
 struct Tables;
 
@@ -205,6 +235,7 @@ impl Respond for Tables {
                 let completions = COMPLETIONS.map(|(code, display)| [COMPLETION, code, display]);
                 let known = translated
                     .chain(completions)
+                    .chain(TABLED)
                     .find(|[of, name, _]| system == *of && code == *name);
                 let Some([of, _, display]) = known else {
                     let absent =

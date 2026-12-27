@@ -64,12 +64,12 @@ pub(super) const OF_A_RESULT: [(&str, &[usize]); 3] = [
 ];
 
 /// The fields of an allergy that are asked for one by one, by HL7 v2.5.1 §3.4.6 and
-/// §3.4.7: all but the place, the action, its reason and the number.
+/// §3.4.7: all but the place, the allergen and the action.
 pub(super) const OF_AN_ALLERGY: [(&str, &[usize]); 2] = [
     ("AL1", &[2, 4, 5, 6]),
     (
         "IAM",
-        &[2, 4, 5, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+        &[2, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
     ),
 ];
 

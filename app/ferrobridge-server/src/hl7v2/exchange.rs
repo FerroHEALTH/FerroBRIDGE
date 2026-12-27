@@ -731,7 +731,10 @@ impl Face {
             || tally.notices.iter().any(|(at, _)| {
                 at.segment == "PID" && matches!(at.field, Some(intake::PID_29 | intake::PID_30))
             });
-        let allergies = known::allergies::brought(message, &tally.about.carried, &mut bundle);
+        let translator = self.facade.translator();
+        let carried = &tally.about.carried;
+        let allergies = known::allergies::brought(message, carried, &mut bundle, translator);
+        let allergies = Box::pin(allergies).await?;
         let sending = origin::sending_system(message);
         let control_item =
             origin::control_item(control.as_str(), message_type.as_str(), sending.as_deref());

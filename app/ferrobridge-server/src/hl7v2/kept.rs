@@ -225,6 +225,9 @@ impl Face {
     /// Settles what the results of a message do and commits it, through an
     /// ingest `made` for each question.
     ///
+    /// Where the CDR refuses the content, the message is committed once more without
+    /// its allergies, so that one of them holds up nothing else.
+    ///
     /// # Errors
     ///
     /// Returns how the message settles when its results are refused.
@@ -234,19 +237,29 @@ impl Face {
         (message, ready): (&Message, &Ready),
         routed: &Routed,
     ) -> Result<Attempt<'_, 'i>, Settled> {
-        let (results, known) = self
+        let (results, mut known) = self
             .results(made, (message, ready), (routed, Run::Delivery))
             .await?;
-        let applied = || known.apply_to(results.apply_to(made()));
-        let ingest = applied();
         let unmapped = routed.mllp().unmapped_entries.into();
         let stated = results.stated(&ready.bundle);
         // A report reads its results through its references, so these say what is stated too.
         let references = references_of(&stated);
-        let outcome = applied()
-            .with_references(&references)
-            .ingest_bundle(&stated, unmapped, &ready.provenance)
-            .await;
+        let commit = |ingest: Ingest<'i>| {
+            let (references, stated) = (&references, &stated);
+            async move {
+                let ingest = ingest.with_references(references);
+                let committed = ingest.ingest_bundle(stated, unmapped, &ready.provenance);
+                Box::pin(committed).await
+            }
+        };
+        let mut outcome = commit(known.apply_to(results.apply_to(made()))).await;
+        if let Err(refused) = &outcome
+            && known.without_allergies(refused)
+        {
+            outcome = commit(known.apply_to(results.apply_to(made()))).await;
+        }
+        let applied = || known.apply_to(results.apply_to(made()));
+        let ingest = applied();
         let arrived = match &outcome {
             Ok(ingested) if !ingested.arrived().has_settled() => ingested.arrived().clone(),
             Err(_) if !(results.whole() || known.whole()) => Arrived::default(),

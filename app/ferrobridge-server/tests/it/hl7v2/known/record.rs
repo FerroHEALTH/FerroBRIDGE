@@ -79,8 +79,11 @@ impl Record {
     }
 
     /// Starts the same over the set `name` the server ships, whose templates the
-    /// bridge stores in the CDR itself.
-    pub(super) async fn shipping(name: &str) -> Result<Option<Self>, Box<dyn Error>> {
+    /// bridge stores in the CDR itself, with the failures `queue`.
+    pub(super) async fn shipping(
+        name: &str,
+        queue: Option<Arc<Queue>>,
+    ) -> Result<Option<Self>, Box<dyn Error>> {
         if !containers::e2e_enabled() {
             return Ok(None);
         }
@@ -93,7 +96,7 @@ impl Record {
         let library = Some(keeper.library());
         let templates = programs::fetch_templates(&sets, &client, library).await?;
         let compiled = programs::compile_sets(&sets, &templates)?;
-        Self::over((cdr, client), compiled, None).await.map(Some)
+        Self::over((cdr, client), compiled, queue).await.map(Some)
     }
 
     /// Starts the face over the mappings `compiled` and the CDR `client` calls.
@@ -479,7 +482,7 @@ async fn before_a_signature_the_newer_letter_holds() -> Result<(), Box<dyn Error
 }
 
 /// Returns what the failures `queue` lists.
-async fn listed(queue: &Queue) -> Result<Vec<FailureSummary>, Box<dyn Error>> {
+pub(super) async fn listed(queue: &Queue) -> Result<Vec<FailureSummary>, Box<dyn Error>> {
     let filter = Filter {
         limit: 50,
         ..Filter::default()

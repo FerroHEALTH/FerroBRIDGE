@@ -506,8 +506,14 @@ and the sender sends it again.
 An allergy of an HL7 v2 message (`AL1` or `IAM`) becomes a composition of its own, on the
 patient summary template `ferrobridge_patient_summary.v1.1.0`, as
 `EVALUATION.adverse_reaction_risk.v2`. A FHIR read or search gives it as an
-`AllergyIntolerance`, and the patient summary lists it. The set `hl7v2-allergy` does this
-when no mapping is named, and `annex-x` does it too.
+`AllergyIntolerance`. The set `hl7v2-allergy` does this when no mapping is named, and
+`annex-x` does it too.
+
+The patient summary lists an allergy of an `AL1` as an entry, with the clinical status
+active that HL7's own map gives it. FHIR R4 asks for a coded clinical status of every
+entry, and no published map takes the codes of IAM-17. So an allergy of an `IAM` stands in
+the text of the section instead, with its reactions and its Comment, which hold the
+severity and the clinical status as sent.
 
 | In the message | In the composition |
 |---|---|
@@ -515,7 +521,7 @@ when no mapping is named, and `annex-x` does it too.
 | The type (AL1-2, IAM-2) | Category, by HL7's own map on the terminology server |
 | The reaction (AL1-5, IAM-5) | Manifestation, in the words of the message |
 | The date (AL1-6, IAM-11, or the words of IAM-12) | Onset, as HL7's own map has it |
-| The severity (AL1-4, IAM-4) and the clinical status (IAM-17) | The Comment, as sent. HL7's map leaves open whether a severity is that of the reaction or of the risk, and has none for the status, so neither is stored as a code |
+| The severity (AL1-4, IAM-4) and the clinical status (IAM-17) | The Comment, as sent. HL7's map leaves open whether a severity is that of the reaction or of the risk, and has none for the status, so neither is stored as a code. A code that comes without a text gets HL7's own display from the terminology server, or the number of its table (0128, 0438) |
 | Who reported it and when (IAM-13 to IAM-15), and every other field | `feeder_audit/original_content`, with the whole segment as it was sent. No query finds it, and the `AA` names the fields |
 
 **An allergy is stored once.** It is told from another by its sender, its number (IAM-7) or,
@@ -525,9 +531,12 @@ time, and `IAM` a change of one (§2.10.4, §3.4.7):
 | What arrives | What happens |
 |---|---|
 | A new allergy, as `AL1` or with IAM-6 `A` or `X` | It is stored |
-| The same one again | Nothing. There is no new version |
+| The same one again | There is no new version. The later time counts, so an older message that arrives after it changes nothing |
+| An `AL1` for an allergy that an `IAM` stated | Nothing, since an `AL1` has no field for a clinical status, a number or a reporter. Where it differs in the type, the severity, the reaction or the date, the sender is told |
 | The same one with another reaction, severity or date, as `AL1` or with IAM-6 `A` or `U` | A new version of that one |
 | IAM-6 `D` | That one is deleted. Its earlier versions stay in the CDR |
+| IAM-6 `D` and another segment that states the same allergy, in one message | Nothing is stored or deleted, and the sender is told of both |
+| IAM-6 `X` with other content than the one that stands | Nothing, and the sender is told |
 | IAM-6 `U` or `D` for an allergy this sender never sent | Nothing is stored or deleted, and the sender is told |
 | A list that leaves an allergy out, or that asks to delete all (`""`) | **The allergy stays in the record.** The sender is told, and the failures queue lists it for a person |
 | One older than the last message about the same allergy | Nothing, and the sender is told |
@@ -537,12 +546,23 @@ These are not stored, and the sender is told which segment and why:
 
 - A code that says that there is no allergy, or that nothing is known of one, such as SNOMED
   CT 716186003.
-- An allergen in words, or in a code of the sender's own, that has neither a severity nor a
-  reaction. It can be "NKDA", and the bridge holds no list of such words. Send the code of a
-  published coding system, or the severity or the reaction.
+- An allergen in words, or in a code that no published coding system is known to hold, that
+  has neither a severity nor a reaction. It can be "NKDA", and the bridge holds no list of
+  such words. Send the code of a published coding system, or the severity or the reaction.
+  A system counts as published when the terminology server registers it or HL7 table 0396
+  names it, and it is not a local one (`L`, `99zzz`). Where the server holds the codes of the
+  system, the code has to be one of them.
 - An allergy the sender calls erroneous (IAM-17 `E`), and an `IAM` without a known action code.
+- An allergy whose template the CDR does not serve, and one of which the CDR refuses the
+  content (400 or 422).
 
-An allergy never refuses the visit it came with. Two senders that state one allergy give two
+An allergy never refuses the visit it came with: the rest of the message is stored and
+answered `AA`, and the failures queue lists the allergy by its fields and its MSH-10. The
+sender has to state it again in a new message, since the first one counts as received. A CDR
+that does not answer is another matter: the message is answered `AR` and sent again whole.
+
+A message without any `AL1` says nothing of the allergies sent before, so nothing is told
+of them. Two senders that state one allergy give two
 statements, each with its source. HL7 leaves it to the two parties whether a list replaces
 the one before it. That a left-out allergy stays is FerroBRIDGE's own design, since a missing
 allergy is the more dangerous mistake.
@@ -980,7 +1000,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | What is named | When |
 |---|---|
 | A whole segment, such as a diagnosis (`DG1`), a note (`NTE`) or a `Z` segment | No mapping stores anything of it |
-| The type, the severity, a date, who reported it and the other fields of an allergy (AL1-2, AL1-4 to AL1-6, IAM-2, IAM-4, IAM-5, IAM-9 to IAM-20) | The allergy is stored, and the record has no place for the field or no code for its value. [The segment is kept as it was sent](#allergies) |
+| The type, the severity, a date, who reported it and the other fields of an allergy (AL1-2, AL1-4 to AL1-6, IAM-2, IAM-4, IAM-5, IAM-7 to IAM-20) | The allergy is stored, and the record has no place for the field or no code for its value. [The segment is kept as it was sent](#allergies) |
 | A result line (`OBX`) | It is not stored, as for a line that states no result: OBX-11 `N` (not asked) or `O` (order detail), with an empty OBX-5 |
 | A reference range (OBX-7) | Its result is stored without it |
 | Fields of an order that change how its result is read: the volume (OBR-9), the danger code (OBR-12), the clinical information (OBR-13), the reason (OBR-31), the comment of the collector (OBR-39), the modifier of the procedure (OBR-45), and what the placer and the filler add to the test, such as its side or the position of the patient (OBR-46, OBR-47) | The record does not hold the field, also when the rest of the segment is stored |

@@ -15,6 +15,8 @@
 
 pub(in crate::hl7v2) mod allergies;
 mod allergy_rows;
+mod allergy_terms;
+pub(super) mod allergy_words;
 pub(super) mod answer;
 mod documents;
 pub mod doses;
@@ -27,8 +29,9 @@ use ferrobridge_hl7v2::parse::{Location, Message, Segment};
 use fhir_types::codec::Value;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
-use self::allergies::{Place, Word};
+use self::allergies::Place;
 use self::allergy_rows::Rows;
+use self::allergy_words::Word;
 use self::doses::{Doubt, Known, Said, Sign, judge};
 use self::open::{Changed, Open};
 use crate::cdr::ids::EhrId;

@@ -171,6 +171,8 @@ pub enum Cause {
     BeingWritten,
     /// An entry of the record holds several values where its resource takes one.
     SeveralValues,
+    /// The CDR does not serve the template the mapping stores its entry on.
+    TemplateHeld,
 }
 
 impl Refused {

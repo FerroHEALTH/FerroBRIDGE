@@ -7,7 +7,7 @@
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 
-use super::allergies::Word;
+use super::allergy_words::Word;
 use super::{Note, Refusal, Why};
 use crate::hl7v2::answer::left_aside;
 
