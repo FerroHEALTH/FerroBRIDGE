@@ -37,7 +37,7 @@ Knowledge Manager.
 | Its range (OBX-7) | The words of the sender, in a comment element named "Reference range". Beside a number, a range of numbers such as `3.5-5.6`, `<5` or `>60` is also the normal range of the value, and `<5` leaves 5 out where `<=5` counts it in |
 | The laboratory's comment on it (NTE) | Comment |
 | Its flag (OBX-8) | Reference range guidance, as the sender wrote it, and the normal status of the value for the flags openEHR has too (`HHH` to `LLL`, and `N`) |
-| Its status (OBX-11) | Result status |
+| Its status (OBX-11) | Result status. A test that is still pending (`I`) stands in the report as **Registered**, without a value, until its result comes |
 | Its method (OBX-17) | Test method |
 | The device that gave it (OBX-18) | Medical device, with that result |
 | When it was analysed (OBX-19) | Analysis performed time |
@@ -61,6 +61,11 @@ that HL7 v2 calls preliminary, not verified or partial is stored as **Partial**:
 FHIR says of such a result that its data "may be incomplete or unverified". The
 archetype's Preliminary says "Verified early results", which the message does not
 promise.
+
+The status of the report (OBR-25) is stored as sent, but for one case: a report that calls
+itself final and has a result that is not is stored as **Partial**
+([results that are not final](../operate/hl7v2-face.md#results-that-are-not-final)). So read
+the status of each result (`at0005`) when you query for values.
 
 ## Finding a result
 

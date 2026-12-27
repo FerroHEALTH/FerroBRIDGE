@@ -24,6 +24,13 @@ pub(super) const TAKEN_AS_EARLIER: &str = "an earlier message brought this resul
 /// What the sender is told of a result that stands beside the one without a time.
 pub(super) const STORED_BESIDE: &str = "an earlier message brought this result with the same value and no time. This message brings another result with it and leaves out a part of that report, so it is stored as a report of its own and the value stands twice: correct the record by hand when the two are one measurement";
 
+/// What the sender is told of a result that is not final and meets a final one.
+pub(super) const STILL_FINAL: &str = "this result is not final and the record holds a final one of this test, so the final result still stands: when it does not hold, send `C` (OBX-11) with the value that holds";
+
+/// What the sender is told of a result that is not final and meets one that cannot
+/// be obtained.
+pub(super) const STILL_UNOBTAINABLE: &str = "this result is not final and the record says that it cannot be obtained, which still stands: send the result with its value and OBX-11 `F` when there is one";
+
 /// Returns the reason code and the reason of results refused for `why`.
 pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str) {
     match why {
@@ -45,7 +52,7 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
         ),
         Why::StatusAlone => (
             "result-status-alone",
-            "this change was not made: the message says that a result sent before is final now (OBX-11 U) and does not send the result: let the laboratory send the result itself",
+            "this change was not made: the message says that a result sent before is final now (OBX-11 U) and nothing else is read from it: let the laboratory send the result with its value and OBX-11 `F`",
         ),
         Why::Unnumbered => (
             "correction-unnumbered",

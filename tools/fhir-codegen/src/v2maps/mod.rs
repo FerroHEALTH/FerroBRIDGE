@@ -12,11 +12,12 @@
 //! header is emitted, the id, the canonical url and each group's source and
 //! target system, which is what a translation names. FerroBRIDGE's structure
 //! corrections are `ConceptMap`s in the guide's shape under
-//! `overrides/hl7.fhir.uv.v2mappings/`. The two table maps it corrected are
-//! under `overrides/tables/` and are served by `FerroTERM`, whose image carries
-//! them. The maps it writes HL7 v2 through are the FHIR package under
-//! `terminology/hl7v2-values/`. All are emitted beside the guide's, never
-//! merged into them, so the crate can run the guide alone.
+//! `overrides/hl7.fhir.uv.v2mappings/`. The corrected table maps are under
+//! `overrides/tables/`, FerroBRIDGE's own and the ones `FerroTERM` publishes, and
+//! are served by `FerroTERM`, whose image carries them. The maps it writes
+//! HL7 v2 through are the FHIR package under `terminology/hl7v2-values/`. All
+//! are emitted beside the guide's, never merged into them, so the crate can run
+//! the guide alone.
 //!
 //! The pipeline is [`read`] (decode one directory), [`render`] (source text)
 //! and [`emit`] (write or check).

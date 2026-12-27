@@ -195,7 +195,8 @@ impl Face {
         let unmapped = routed.mllp().unmapped_entries.into();
         Box::pin(self.look(&mut known, made, (ready, unmapped, run))).await?;
         if repeated && changes {
-            return Ok((correction::stored::Settling::default(), known));
+            let first = correction::stored::Settling::repeated(&ready.bundle, settled.ok());
+            return Ok((first, known));
         }
         let mut settling = settled.map_err(|unsettled| match unsettled {
             correction::stored::Unsettled::Refused(refusal) => Settled::Results(refusal),

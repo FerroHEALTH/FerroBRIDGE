@@ -9,7 +9,9 @@
 //! (<https://ohdsi.github.io/Themis/multiple_drug_admin_actions.html>). No CDM
 //! column says whose entry a row is, that a value summarises a period, or that
 //! an action was not performed, so such a value writes no row and is counted by
-//! its reason. OMOCL is silent on all three: our own design.
+//! its reason. A laboratory result that is not verified, still to come or taken
+//! back is no finding either, and no column says so. OMOCL is silent on all four:
+//! our own design.
 
 #![expect(
     clippy::disallowed_types,
@@ -30,6 +32,15 @@ use serde_json::Value;
 /// The identifier of the openEHR terminology.
 const OPENEHR: &str = "openehr";
 
+/// The identifier of the codes an archetype defines itself.
+const LOCAL: &str = "local";
+
+/// The archetype of a laboratory report.
+const REPORT: &str = "openEHR-EHR-OBSERVATION.laboratory_test_result.v1";
+
+/// The archetype of one laboratory result.
+const ANALYTE: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1";
+
 /// Returns why a value below `nodes`, itself among them, writes no row; `None`
 /// when it says something that happened to the person.
 pub(crate) fn left_out<'a>(
@@ -41,6 +52,8 @@ pub(crate) fn left_out<'a>(
         .find_map(|(class, node)| {
             another(class, node).or_else(|| match class {
                 "ACTION" => unperformed(node),
+                "CLUSTER" => unfinished(node),
+                "OBSERVATION" => taken_back(node),
                 "INTERVAL_EVENT" => summary(node, zone),
                 _ => None,
             })
@@ -64,7 +77,7 @@ fn another(class: &str, entry: &Value) -> Option<&'static str> {
 /// The states are those of the instruction state machine (openEHR RM 1.1.0 ehr,
 /// "The Standard Instruction State Machine").
 fn unperformed(action: &Value) -> Option<&'static str> {
-    match code(action.pointer("/ism_transition/current_state")) {
+    match code_of(OPENEHR, action.pointer("/ism_transition/current_state")) {
         // active and completed
         Some("245" | "532") => None,
         // initial, planned, postponed, cancelled and scheduled
@@ -78,13 +91,61 @@ fn unperformed(action: &Value) -> Option<&'static str> {
     }
 }
 
+/// Returns the reason a value of a laboratory report that was taken back writes no
+/// row, whatever the status of the result itself is.
+// NOTE: openEHR CKM, laboratory_test_result.v1 at0073: the status "of the laboratory test result
+// as a whole".
+fn taken_back(observation: &Value) -> Option<&'static str> {
+    if !is_of(observation, REPORT) {
+        return None;
+    }
+    let events = observation.pointer("/data/events")?.as_array()?;
+    events
+        .iter()
+        .filter_map(|event| event.pointer("/data/items")?.as_array())
+        .flatten()
+        .filter(|item| item.get("archetype_node_id").and_then(Value::as_str) == Some("at0073"))
+        .any(|status| code_of(LOCAL, status.get("value")) == Some("at0116"))
+        .then_some("the laboratory report was entered in error")
+}
+
+/// Returns the reason a laboratory result in its status writes no row.
+///
+/// The FHIR route takes the same statuses (`final`, `amended`, `corrected`). A
+/// result that states none, or one of a site's own codes, is taken as it stands.
+// NOTE: openEHR CKM, laboratory_test_analyte.v1 at0005: Partial "may be incomplete or unverified",
+// and Final, Corrected and Amended are "complete and verified by an authorised person".
+fn unfinished(cluster: &Value) -> Option<&'static str> {
+    if !is_of(cluster, ANALYTE) {
+        return None;
+    }
+    let status = cluster
+        .get("items")?
+        .as_array()?
+        .iter()
+        .find(|item| item.get("archetype_node_id").and_then(Value::as_str) == Some("at0005"))?;
+    match code_of(LOCAL, status.get("value"))? {
+        "at0015" => Some("the laboratory result is still to come"),
+        "at0016" | "at0017" => Some("the laboratory result is not final"),
+        "at0022" => Some("the laboratory result was entered in error"),
+        "at0023" => Some("the laboratory test was cancelled"),
+        _ => None,
+    }
+}
+
+/// Whether `node` is of `archetype`, or of one that specialises it by name.
+fn is_of(node: &Value, archetype: &str) -> bool {
+    let id = node.get("archetype_node_id").and_then(Value::as_str);
+    id.is_some_and(|id| id.starts_with(archetype))
+}
+
 /// Returns the reason an `INTERVAL_EVENT` of its function writes no row.
 fn summary(event: &Value, zone: &TimeZone) -> Option<&'static str> {
     if occurred(event) {
         return (!within_a_day(event, zone))
             .then_some("a minimum, maximum or mode of an interval that spans several days");
     }
-    match code(event.get("math_function")) {
+    match code_of(OPENEHR, event.get("math_function")) {
         // NOTE: openEHR RM 1.1.0 data structures, INTERVAL_EVENT.math_function: "Default value
         // 640|actual|", a value as it was measured.
         None | Some("640") => None,
@@ -100,7 +161,7 @@ fn summary(event: &Value, zone: &TimeZone) -> Option<&'static str> {
 pub(crate) fn occurred(event: &Value) -> bool {
     event.get("_type").and_then(Value::as_str) == Some("INTERVAL_EVENT")
         && matches!(
-            code(event.get("math_function")),
+            code_of(OPENEHR, event.get("math_function")),
             Some("144" | "145" | "267")
         )
 }
@@ -132,11 +193,11 @@ fn at(text: &str, zone: &TimeZone) -> Option<ZonedDateTime> {
         .ok()
 }
 
-/// Returns the code of a `DV_CODED_TEXT` of the openEHR terminology.
-fn code(coded: Option<&Value>) -> Option<&str> {
+/// Returns the code of a `DV_CODED_TEXT` of `terminology`.
+fn code_of<'a>(terminology: &str, coded: Option<&'a Value>) -> Option<&'a str> {
     let code = coded?.get("defining_code")?;
-    let terminology = code.pointer("/terminology_id/value")?.as_str()?;
-    (terminology == OPENEHR).then(|| code.get("code_string")?.as_str())?
+    let named = code.pointer("/terminology_id/value")?.as_str()?;
+    (named == terminology).then(|| code.get("code_string")?.as_str())?
 }
 
 #[cfg(test)]
@@ -167,6 +228,42 @@ mod tests {
         for other in [term("openehr", "3"), term("local", "0"), json!({})] {
             assert!(why(&related(other.clone())).is_some(), "{other}");
         }
+    }
+
+    #[test]
+    fn a_result_that_is_not_final_is_no_finding() {
+        let result = |status: Value| {
+            json!({"_type": "CLUSTER",
+                   "archetype_node_id": "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1",
+                   "items": [{"_type": "ELEMENT", "archetype_node_id": "at0005", "value": status}]})
+        };
+        for open in ["at0015", "at0016", "at0017", "at0022", "at0023"] {
+            assert!(why(&result(term("local", open))).is_some(), "{open}");
+        }
+        for last in ["at0018", "at0019", "at0020", "at0021"] {
+            assert_eq!(None, why(&result(term("local", last))), "{last}");
+        }
+        let own = json!({"_type": "DV_TEXT", "value": "Authorised"});
+        assert_eq!(None, why(&result(own)), "a site's own status");
+        assert_eq!(None, why(&result(term("synthetic", "at0016"))));
+    }
+
+    #[test]
+    fn a_report_entered_in_error_takes_its_results_with_it() {
+        let report = |archetype: &str, status: &str| {
+            json!({"_type": "OBSERVATION", "archetype_node_id": archetype,
+                   "subject": {"_type": "PARTY_SELF"},
+                   "data": {"events": [{"data": {"items": [
+                       {"_type": "ELEMENT", "archetype_node_id": "at0073",
+                        "value": term("local", status)}]}}]}})
+        };
+        let laboratory = "openEHR-EHR-OBSERVATION.laboratory_test_result.v1";
+        assert!(why(&report(laboratory, "at0116")).is_some());
+        for status in ["at0037", "at0038", "at0040", "at0115"] {
+            assert_eq!(None, why(&report(laboratory, status)), "{status}");
+        }
+        let other = "openEHR-EHR-OBSERVATION.synthetic.v1";
+        assert_eq!(None, why(&report(other, "at0116")), "another archetype");
     }
 
     #[test]

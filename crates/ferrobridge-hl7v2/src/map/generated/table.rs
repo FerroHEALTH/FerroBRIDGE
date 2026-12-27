@@ -779,7 +779,7 @@ pub(crate) static GUIDE: [DeclaredTable; 70] = [
 ];
 
 /// Every table map of FerroBRIDGE's value package, in id order.
-pub(crate) static VALUES: [DeclaredTable; 7] = [
+pub(crate) static VALUES: [DeclaredTable; 8] = [
     DeclaredTable {
         id: "table-address-type-to-hl70190",
         url: "https://ferrobridge.eu/fhir/v2mappings/ConceptMap/table-address-type-to-hl70190",
@@ -814,6 +814,15 @@ pub(crate) static VALUES: [DeclaredTable; 7] = [
         groups: &[(
             Some("http://hl7.org/fhir/contact-point-system"),
             Some("http://terminology.hl7.org/CodeSystem/v2-0202"),
+        )],
+    },
+    DeclaredTable {
+        id: "table-hl70085-result-to-observation-status",
+        url: "https://ferroterm.eu/fhir/v2mappings/ConceptMap/table-hl70085-result-to-observation-status",
+        title: Some("FerroTERM correction: HL7 table 0085 to observation-status"),
+        groups: &[(
+            Some("http://terminology.hl7.org/CodeSystem/v2-0085"),
+            Some("http://hl7.org/fhir/observation-status"),
         )],
     },
     DeclaredTable {

@@ -381,7 +381,7 @@ pub(super) static MAP: Declared = Declared {
             target: Some("status"),
             target_type: Some("code"),
             assignment: None,
-            mapped_via: Some("ConceptMap/table-hl70085-to-observation-status"),
+            mapped_via: Some("ConceptMap/table-hl70085-result-to-observation-status"),
             depends_on: &[],
         },
         DeclaredRow {
