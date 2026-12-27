@@ -79,14 +79,19 @@ const ABOUT: [(&str, &[&str]); 16] = [
 /// The values of a modifier whose loss leaves the meaning a missing one has, by
 /// the type that holds it.
 ///
-/// Four definitions state that meaning: a patient is active, a request is a
-/// positive one and a dose is potent. `MedicationRequest.doNotPerform` states
-/// it in its `comment`, the others in `meaningWhenMissing`. `use` is a
-/// modifier "because applications should not mistake a temporary or old name
-/// etc. for a current/permanent one", so a current one is told from no `use`
-/// by its label alone.
-const AS_MISSING: [(&str, &str, &[&str]); 8] = [
+/// Definitions state that meaning: a patient, an organisation and a related
+/// person are active, a request is a positive one and a dose is potent.
+/// `MedicationRequest.doNotPerform` states it in its `comment`, the others in
+/// `meaningWhenMissing`. Of `Patient.deceased[x]` R4 says that most systems read
+/// its absence "as a sign of the person being alive", which `false` says too.
+/// `use` is a modifier "because applications should not mistake a temporary or
+/// old name etc. for a current/permanent one", so a current one is told from no
+/// `use` by its label alone.
+const AS_MISSING: [(&str, &str, &[&str]); 11] = [
     ("Patient", "active", &["true"]),
+    ("Patient", "deceased", &["false"]),
+    ("Organization", "active", &["true"]),
+    ("RelatedPerson", "active", &["true"]),
     ("MedicationRequest", "doNotPerform", &["false"]),
     ("ServiceRequest", "doNotPerform", &["false"]),
     ("Immunization", "isSubpotent", &["false"]),

@@ -15,6 +15,8 @@ and both language crates build on it:
   node carries its line and column, with anchors, aliases and merge keys
   resolved. A duplicate key, an alias with no anchor, and a tab used for
   indentation are refusals, never silent repairs.
+- **The merge:** an update of a record keeps what its sender was never shown, from
+  the standing version, the one shown and the one sent.
 - **The registry:** loaded files indexed by mapping name and by archetype id. A
   second file declaring a name already loaded is refused naming both files.
 - **The diagnostic:** file, position, mapping name, model path, severity, code

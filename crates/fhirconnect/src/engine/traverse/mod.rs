@@ -336,18 +336,9 @@ pub fn to_openehr<T: Table + ?Sized>(
     let built = run.amend_intervals(built)?;
     run.carried_whole(&built, &routed)?;
     let reached = run.reached(&built)?;
-    let (arrived, displaced) = run.arrivals.held(run.written.iter().flat_map(|written| {
-        let place = || Place::new(written.flat_id.clone(), written.positions.clone());
-        written.from.iter().map(move |&at| (at, place()))
-    }));
-    times::own(document, &arrived, &displaced)?;
-    Ok(Outcome::new(built, run.warnings)
-        .with_consumed(run.consumed)
-        .with_subject(run.subject)
-        .with_reads(run.reads)
-        .with_arrived(arrived)
-        .with_displaced(displaced)
-        .with_reached(reached))
+    let outcome = run.finished(built);
+    times::own(document, outcome.arrived(), outcome.displaced())?;
+    Ok(outcome.with_reached(reached))
 }
 
 /// Runs `program` over a composition, producing a FHIR resource.

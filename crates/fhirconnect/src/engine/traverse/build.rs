@@ -27,9 +27,11 @@ use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use openehr_rm::v1_2::support::terminology::openehr_terminology_group_identifiers::OpenehrTerminologyGroupIdentifiersData;
 
+use crate::engine::arrival::Place;
 use crate::engine::family;
 use crate::engine::outcome::Location;
 use crate::engine::outcome::Loss;
+use crate::engine::outcome::Outcome;
 use crate::engine::outcome::Warning;
 use crate::engine::rm;
 use crate::engine::rm::RmError;
@@ -444,6 +446,22 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
                 source: Box::new(source),
             }),
         }
+    }
+
+    /// Returns the outcome of the run that built `built`: its losses, what it read,
+    /// which elements reached a value that was written and which gave way.
+    pub(super) fn finished<B>(self, built: B) -> Outcome<B> {
+        let written = self.written.iter().flat_map(|written| {
+            let place = || Place::new(written.flat_id.clone(), written.positions.clone());
+            written.from.iter().map(move |&at| (at, place()))
+        });
+        let (arrived, displaced) = self.arrivals.held(written);
+        Outcome::new(built, self.warnings)
+            .with_consumed(self.consumed)
+            .with_subject(self.subject)
+            .with_reads(self.reads)
+            .with_arrived(arrived)
+            .with_displaced(displaced)
     }
 
     /// Returns the values the run produced, as the composition builder wants
