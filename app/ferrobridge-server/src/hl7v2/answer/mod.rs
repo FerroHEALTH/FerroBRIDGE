@@ -443,6 +443,7 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         Cause::WrittenSinceInPart => Some(("withdrawal-changed-since", CHANGED_AFTER_A_PART)),
         Cause::BeingWritten => Some(("draft-open", DRAFT_OPEN)),
         Cause::NothingMapped
+        | Cause::ConsumedInPart
         | Cause::TemplateHeld
         | Cause::InFlight
         | Cause::NoAcceptedIdentifier
