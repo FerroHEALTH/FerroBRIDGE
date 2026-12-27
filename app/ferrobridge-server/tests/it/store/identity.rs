@@ -11,6 +11,7 @@ use std::error::Error;
 use std::sync::Arc;
 
 use ferrobridge_server::cdr::ids::EhrId;
+use ferrobridge_server::identity::allergy::{Allergies, Allergy};
 use ferrobridge_server::identity::placed::{self, Digest, Issuer, Key};
 use ferrobridge_server::identity::record::{
     CompositionBinding, Identifier, IdentifierQuery, SourceVersion, SystemMatch,
@@ -588,6 +589,79 @@ async fn a_moved_vaccination_is_compared_in_the_record_it_went_to() -> Result<()
         let held = placed::read::<Vaccinations>(&map, &row(ehr)).await?;
         let held = held.ok_or("a row")?.record.doses;
         assert_eq!(vec![dose(expected)], held);
+    }
+    Ok(())
+}
+
+/// An allergy that is served as `resource`, at the `version` the bridge wrote.
+fn allergy(resource: &str, version: &str) -> Allergy {
+    Allergy {
+        resource: Some(String::from(resource)),
+        version: Some(String::from(version)),
+        sender: Digest::of(b"sender"),
+        number: None,
+        allergen: Some(Digest::of(b"allergen")),
+        content: Digest::of(b"content"),
+        shared: [None, None, None, None],
+        at: None,
+        listed: true,
+        by_change: false,
+    }
+}
+
+/// The copy is a version of its own, and what somebody else wrote stays theirs.
+#[tokio::test]
+async fn a_moved_allergy_is_known_in_the_record_it_went_to() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let map = StateStore::open(&super::open_sealed(postgres.url(), super::KEY_B).await?).await?;
+    let to = EhrId::new("bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f12")?;
+    let row = |ehr: &EhrId| Key::of_ehr::<Allergies>(&map, ehr);
+    let mut arrived = Vec::new();
+    for (index, is_changed) in [(1, false), (2, true)] {
+        let bound = CompositionBinding {
+            resource_type: String::from("AllergyIntolerance"),
+            ..binding(&format!("0b1e5a1c-0000-4000-8000-00000000001{index}"))
+        };
+        let from = EhrId::new(&bound.ehr_id)?;
+        let moved = format!("moved-{index}");
+        let id = FhirResourceId::new(&moved)?;
+        map.record_binding("AllergyIntolerance", &id, &bound)
+            .await?;
+        let first = format!("{}::ferrobridge.test::1", bound.versioned_object_uid);
+        let copied = if is_changed {
+            format!("{}::ferrobridge.test::2", bound.versioned_object_uid)
+        } else {
+            first.clone()
+        };
+        let after = placed::read::<Allergies>(&map, &row(&from)).await?;
+        let both = Allergies {
+            allergies: vec![allergy("stays", "own"), allergy(&moved, &first)],
+        };
+        let after = after.map(|held| held.revision);
+        assert!(placed::write(&map, &row(&from), &both, after).await?);
+        let underway = Underway {
+            container: bound.versioned_object_uid.clone(),
+            from: bound.ehr_id.clone(),
+            to: to.as_str().to_owned(),
+            contribution: format!("0b1e5a1c-0000-4000-8000-00000000002{index}"),
+            copied,
+            moved: None,
+        };
+        assert!(map.plan_move(&underway).await?);
+        let copy = HierObjectId::new(&format!("0b1e5a1c-0000-4000-8000-00000000003{index}"))?;
+        let version = format!("{}::ferrobridge.test::1", copy.value());
+        map.rebind(&underway, (&copy, &version)).await?;
+        let left = placed::read::<Allergies>(&map, &row(&from)).await?;
+        assert_eq!(
+            vec![allergy("stays", "own")],
+            left.ok_or("a row")?.record.allergies
+        );
+        arrived.push(allergy(&moved, if is_changed { &first } else { &version }));
+        let held = placed::read::<Allergies>(&map, &row(&to)).await?;
+        assert_eq!(arrived, held.ok_or("a row")?.record.allergies);
     }
     Ok(())
 }

@@ -43,6 +43,12 @@ pub enum Word {
     NoTemplate,
     /// The CDR refuses its content.
     Refused,
+    /// A person has to decide first in whose record the one that stands belongs.
+    Awaits,
+    /// The one that stands does so in the other record of a merged patient.
+    OtherRecord,
+    /// The one that stands could not be changed or deleted.
+    NotChanged,
 }
 
 impl Word {
@@ -134,6 +140,18 @@ impl Word {
             Self::Refused => (
                 "allergy-refused",
                 "this allergy is not stored, and the rest of the message is: the CDR refuses its content. The sender has to correct it and state it again in a new message, since this one counts as received",
+            ),
+            Self::Awaits => (
+                "allergy-awaits-decision",
+                "this allergy is not stored, changed or deleted, and the rest of the message is stored: two patients were separated again, and a person decides first in whose record the allergy of this allergen belongs: decide about it in the failures queue. Then the sender has to state this one again in a new message, since this one counts as received",
+            ),
+            Self::OtherRecord => (
+                "allergy-in-other-record",
+                "this changes or deletes an allergy that stands in the other record of a merged patient than the rest of the message goes into: that allergy is unchanged, and the rest of the message is stored, so correct it by hand",
+            ),
+            Self::NotChanged => (
+                "allergy-not-changed",
+                "this changes or deletes an allergy that stands, and the change was refused, since somebody else wrote it meanwhile or a message cannot replace what it holds: that allergy is unchanged, and the rest of the message is stored, so look which of the two holds and correct the record by hand",
             ),
         }
     }

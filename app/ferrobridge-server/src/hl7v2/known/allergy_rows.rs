@@ -19,12 +19,14 @@ use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
 use super::allergies::{ALLERGY, Act, Found, Place, Said, deleted, find, said};
+use super::allergy_apart;
 use super::allergy_words::Word;
 use super::open::{Changed, Open};
 use super::{About, Note, Settling, Stands, Unsettled, digest, ehrs_of, first, row, stands};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::{Cause, EntryOutcome, Ingest, Ingested, Refused, Update};
+use crate::facade::status::is_no_answer;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::times;
 use crate::identity::allergy::{Allergies, Allergy};
@@ -36,7 +38,11 @@ use crate::identity::store::StoreError;
 const PATIENT: &str = "placed.allergies.patient";
 
 /// The words that tell of an allergy kept out of the record for a reason that passes.
-const UNSTORED: [Word; 2] = [Word::NoTemplate, Word::Refused];
+const UNSTORED: [Word; 3] = [Word::NoTemplate, Word::Refused, Word::Awaits];
+
+/// The words that tell of a change that was not made to one that stands, each until the
+/// record says what the message says.
+const UNCHANGED: [Word; 2] = [Word::OtherRecord, Word::NotChanged];
 
 /// The allergies of one EHR of the patient, as the message leaves them.
 #[derive(Debug)]
@@ -53,7 +59,7 @@ struct Kept {
 
 /// An allergy of the message, held against the record.
 #[derive(Debug, Clone)]
-struct Step {
+pub(super) struct Step {
     /// Its segment and the place of that among those of its id.
     segment: (&'static str, usize),
     /// The place of its entry.
@@ -68,7 +74,7 @@ struct Step {
     /// one its sender deleted.
     known: Option<(Allergy, (usize, usize))>,
     /// The composition of the one that stands.
-    composition: Option<String>,
+    pub(super) composition: Option<String>,
     /// What the queue knows a thing about it by.
     key: String,
     /// What the queue knows it by while it is not stored, whatever stands of it.
@@ -92,7 +98,7 @@ impl Step {
 }
 
 /// What becomes of an allergy of the message.
-enum Fate {
+pub(super) enum Fate {
     /// It is stored: a new one, or the next version of the one that stands.
     Stored(Option<Box<Update>>),
     /// The one that stands says it already.
@@ -110,9 +116,9 @@ enum Fate {
 
 /// A composition that is deleted.
 #[derive(Debug, Clone)]
-struct Removal {
+pub(super) struct Removal {
     /// Its EHR.
-    ehr_id: EhrId,
+    pub(super) ehr_id: EhrId,
     /// Its container.
     container: HierObjectId,
     /// The version it has to stand at.
@@ -125,11 +131,11 @@ pub(super) struct Rows {
     /// The rows of the patient's EHRs.
     ehrs: Vec<Kept>,
     /// The allergies that are stored.
-    pending: Vec<Step>,
+    pub(super) pending: Vec<Step>,
     /// The entries that make a new version of one that stands.
-    updates: BTreeMap<usize, Update>,
-    /// The compositions that are deleted.
-    removals: Vec<Removal>,
+    pub(super) updates: BTreeMap<usize, Update>,
+    /// The compositions that are deleted, each with the allergy that says so.
+    pub(super) removals: Vec<(Step, Removal)>,
     /// What a changed allergy is remembered as once the record says the same, by
     /// what the queue knows it by.
     adopted: BTreeMap<String, ((usize, usize), Allergy)>,
@@ -147,7 +153,7 @@ impl Rows {
 
     /// Returns `ingest` deleting what the message deletes.
     pub(super) fn apply_to<'i>(&self, ingest: Ingest<'i>) -> Ingest<'i> {
-        self.removals.iter().fold(ingest, |ingest, one| {
+        self.removals.iter().fold(ingest, |ingest, (_, one)| {
             ingest
                 .with_withdrawals(one.ehr_id.clone(), vec![one.container.clone()])
                 .withdrawn_at([one.version.clone()])
@@ -164,9 +170,10 @@ impl Rows {
         };
         let stored = (self.pending.iter())
             .filter(is_stored)
-            .map(|step| &step.unstored);
+            .flat_map(|step| [&step.unstored, &step.key]);
+        let words = || UNSTORED.into_iter().chain(UNCHANGED);
         (self.held.iter().chain(stored))
-            .flat_map(|key| UNSTORED.map(|word| format!("{key}/{}", word.told().0)))
+            .flat_map(|key| words().map(move |word| format!("{key}/{}", word.told().0)))
             .collect()
     }
 
@@ -386,7 +393,8 @@ impl<'f> Settling<'f> {
             self.allergies.handled.push(segment);
         }
         if matches!(fate, Fate::Held) {
-            self.allergies.held.push(step.unstored.clone());
+            let keys = [step.unstored.clone(), step.key.clone()];
+            self.allergies.held.extend(keys);
         }
         if let Some((known, place)) = &step.known {
             let row = match &fate {
@@ -402,7 +410,10 @@ impl<'f> Settling<'f> {
         }
         let at = Location::segment(id, sequence);
         match fate {
-            Fate::Deleted(removal) => self.allergies.removals.extend(removal),
+            Fate::Deleted(removal) => {
+                let removal = removal.map(|removal| (step, removal));
+                self.allergies.removals.extend(removal);
+            }
             Fate::Told(word) => {
                 let (code, reason) = word.told();
                 self.notes
@@ -445,18 +456,52 @@ impl<'f> Settling<'f> {
         }
     }
 
-    /// Passes over every allergy of a message of which the CDR `refused` the content,
-    /// so that the rest is stored where the fault is theirs. Answers whether there
-    /// was one.
+    /// Passes over each changed and each deleted allergy that stands in an EHR of which
+    /// `is_kept_out` holds, tells `word` of it, and answers whether there was one.
+    pub(super) fn turn_away_changes(
+        &mut self,
+        word: Word,
+        is_kept_out: impl Fn(&str) -> bool,
+    ) -> bool {
+        let updates = self.allergies.updates.iter();
+        let changed: BTreeSet<usize> = updates
+            .filter(|(_, update)| is_kept_out(&update.binding.ehr_id))
+            .map(|(position, _)| *position)
+            .collect();
+        self.turn_away(word, |step| changed.contains(&step.position));
+        let removals = std::mem::take(&mut self.allergies.removals);
+        let (out, made): (Vec<_>, Vec<_>) = removals
+            .into_iter()
+            .partition(|(_, removal)| is_kept_out(removal.ehr_id.as_str()));
+        self.allergies.removals = made;
+        let is_any = !(changed.is_empty() && out.is_empty());
+        for (step, _) in out {
+            if let Some((known, place)) = step.known.clone() {
+                self.allergies.put(place, known);
+            }
+            self.end(step, Fate::Told(word));
+        }
+        is_any
+    }
+
+    /// Passes over the allergies of a message for which it was `refused`, so that the
+    /// rest is stored where the fault is theirs: every one that is stored where the CDR
+    /// refuses the content, and else each that changes one that stands. Answers whether
+    /// there was one.
     pub(in crate::hl7v2) fn without_allergies(&mut self, refused: &Refused) -> bool {
         const OF_CONTENT: [StatusCode; 2] =
             [StatusCode::BAD_REQUEST, StatusCode::UNPROCESSABLE_ENTITY];
         let is_of_content = (refused.upstream()).is_some_and(|one| OF_CONTENT.contains(&one));
-        if !is_of_content || self.allergies.pending.is_empty() {
-            return false;
+        if is_of_content && !self.allergies.pending.is_empty() {
+            self.turn_away(Word::Refused, |_| true);
+            return true;
         }
-        self.turn_away(Word::Refused, |_| true);
-        true
+        // Somebody wrote what stands meanwhile, or a message cannot replace what it holds.
+        let is_of_change = matches!(
+            refused.cause(),
+            None | Some(Cause::WrittenSince | Cause::BeingWritten)
+        ) && !is_no_answer(refused.upstream().unwrap_or(refused.status()));
+        is_of_change && self.turn_away_changes(Word::NotChanged, |_| true)
     }
 
     /// Returns the segments the answer names already or that ask for nothing more.
@@ -465,17 +510,26 @@ impl<'f> Settling<'f> {
     }
 
     /// Deletes through `ingest` what the message deletes, for one that stores
-    /// nothing else.
+    /// nothing else, and answers whether one was deleted.
     ///
     /// # Errors
     ///
     /// Returns the CDR's refusal.
-    pub(in crate::hl7v2) async fn delete(&self, ingest: &Ingest<'_>) -> Result<(), Refused> {
-        for one in &self.allergies.removals {
+    pub(in crate::hl7v2) async fn delete(&self, ingest: &Ingest<'_>) -> Result<bool, Refused> {
+        let mut is_gone = false;
+        for (_, one) in &self.allergies.removals {
             let container = std::slice::from_ref(&one.container);
-            ingest.withdraw(&one.ehr_id, container).await?;
+            let withdrawn = ingest.withdraw(&one.ehr_id, container).await;
+            let withdrawn = withdrawn.map_err(|refused| {
+                if is_gone {
+                    refused.after_a_part()
+                } else {
+                    refused
+                }
+            })?;
+            is_gone |= withdrawn.contribution.is_some();
         }
-        Ok(())
+        Ok(is_gone)
     }
 
     /// Holds each allergy of the message against those the record of the patient
@@ -528,7 +582,13 @@ impl<'f> Settling<'f> {
         let (held, at_row) = self.standing_allergies(facade, keys).await?;
         let named: Vec<&Said> = told.iter().map(|(_, one)| one).collect();
         let found = find(&held, &named);
-        for ((place, one), found) in told.iter().zip(&found) {
+        let left = if found.contains(&Found::New) {
+            allergy_apart::left_away(facade, ingest, (bundle, run), &ehrs).await?
+        } else {
+            Vec::new()
+        };
+        let away = find(&left, &named);
+        for (((place, one), found), away) in told.iter().zip(&found).zip(&away) {
             let index = match *found {
                 Found::Held(index) | Found::Other(index) => Some(index),
                 Found::New => deleted(&held, &one.allergy),
@@ -563,6 +623,8 @@ impl<'f> Settling<'f> {
                 composition: latest.as_ref().and_then(Latest::composition),
             };
             let fate = decide(&step, (one.act, *found), latest)?;
+            let is_away = *found == Found::New && *away != Found::New;
+            let fate = allergy_apart::unless_undecided(ingest, &step, (fate, is_away)).await?;
             self.end(step, fate);
         }
         self.left_out(facade, (&told, &ehrs), sender, &held, &found)

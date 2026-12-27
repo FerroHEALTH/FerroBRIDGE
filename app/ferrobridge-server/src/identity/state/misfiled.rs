@@ -17,8 +17,9 @@ use super::rows::checked;
 use super::{StateStore, numbers};
 use crate::cdr::ids::EhrId;
 use crate::failures::lane_name;
+use crate::identity::allergy::{Allergies, Allergy};
 use crate::identity::derive::{self, EntryKey};
-use crate::identity::placed::Key;
+use crate::identity::placed::{Key, Record};
 use crate::identity::record::CompositionBinding;
 use crate::identity::store::StoreError;
 use crate::identity::vaccination::{Dose, Vaccinations};
@@ -27,6 +28,45 @@ use ferrobridge_operator_api::failures::Lane;
 
 /// The R4 type a vaccination is served as.
 const VACCINATION: &str = "Immunization";
+
+/// The R4 type an allergy is served as.
+const ALLERGY: &str = "AllergyIntolerance";
+
+/// A row of what stands in one EHR, of which one thing goes along with its composition.
+trait Carried: Record + Send + Sync + Unpin + 'static {
+    /// The member of the row that lists the things.
+    const MEMBER: &'static str;
+
+    /// Takes the thing served as `id` out and returns a row of it alone, `None` when there
+    /// is none. Its composition was copied at the version `copied` and stands at `moved`.
+    fn leaving(&mut self, id: &str, versions: (&str, &str)) -> Option<Self>;
+}
+
+impl Carried for Vaccinations {
+    const MEMBER: &'static str = "doses";
+
+    fn leaving(&mut self, id: &str, _versions: (&str, &str)) -> Option<Self> {
+        let is_it = |dose: &mut Dose| dose.immunization == id;
+        let doses: Vec<Dose> = self.doses.extract_if(.., is_it).collect();
+        (!doses.is_empty()).then_some(Self { doses })
+    }
+}
+
+impl Carried for Allergies {
+    const MEMBER: &'static str = "allergies";
+
+    fn leaving(&mut self, id: &str, (copied, moved): (&str, &str)) -> Option<Self> {
+        let is_it = |one: &mut Allergy| one.resource.as_deref() == Some(id);
+        let mut allergies: Vec<Allergy> = self.allergies.extract_if(.., is_it).collect();
+        for one in &mut allergies {
+            // A version somebody else wrote stays another one than the bridge's.
+            if one.version.as_deref() == Some(copied) {
+                one.version = Some(moved.to_owned());
+            }
+        }
+        (!allergies.is_empty()).then_some(Self { allergies })
+    }
+}
 
 /// One composition, the record it stands in and one number it came in under.
 #[derive(Debug, Clone)]
@@ -299,8 +339,8 @@ impl StateStore {
     /// Records that the CDR holds the copy of `underway` as `version` in the
     /// container `to`, and makes every row that named the composition name the
     /// copy: the resources it is served as, the messages and sources it came
-    /// from and the numbers it came in under. What a sent vaccination is compared
-    /// with goes along.
+    /// from and the numbers it came in under. What a sent vaccination or allergy is
+    /// compared with goes along.
     ///
     /// A resource keeps its id, also for a later version of the copy.
     ///
@@ -345,9 +385,17 @@ impl StateStore {
             .bind(sqlx::types::Json(&binding))
             .execute(&mut *transaction)
             .await?;
-            if resource_type == VACCINATION {
-                self.carry_dose(&mut transaction, underway, &internal_id)
-                    .await?;
+            let one = (internal_id.as_str(), version);
+            match resource_type.as_str() {
+                VACCINATION => {
+                    self.carry::<Vaccinations>(&mut transaction, underway, one)
+                        .await?;
+                }
+                ALLERGY => {
+                    self.carry::<Allergies>(&mut transaction, underway, one)
+                        .await?;
+                }
+                _ => {}
             }
         }
         for table in [
@@ -378,43 +426,34 @@ impl StateStore {
         Ok(())
     }
 
-    /// Takes what the bridge knows of the vaccination `immunization` from the EHR
-    /// `underway` leaves to the one it goes to, so a list sent again finds it.
-    async fn carry_dose(
+    /// Takes what the bridge knows of the resource `id` from the EHR `underway` leaves to
+    /// the one it goes to, where its copy has the version `moved`, so a list sent again
+    /// finds it.
+    async fn carry<R: Carried>(
         &self,
         connection: &mut sqlx::PgConnection,
         underway: &Underway,
-        immunization: &str,
+        (id, moved): (&str, &str),
     ) -> Result<(), StoreError> {
         let of = |ehr: &str| {
-            let ehr = checked(immunization, "ehr_id", ehr.to_owned(), EhrId::new)?;
-            Ok::<_, StoreError>(Key::of_ehr::<Vaccinations>(self, &ehr))
+            let ehr = checked(id, "ehr_id", ehr.to_owned(), EhrId::new)?;
+            Ok::<_, StoreError>(Key::of_ehr::<R>(self, &ehr))
         };
         let (from, to) = (of(&underway.from)?, of(&underway.to)?);
-        let unreadable = |source| StoreError::Record {
-            key: format!("placed {}", from.kind()),
-            source: Box::new(source),
-        };
-        let left: Option<sqlx::types::Json<Vaccinations>> = sqlx::query_scalar(
+        let left: Option<sqlx::types::Json<R>> = sqlx::query_scalar(
             "SELECT state FROM placed WHERE kind = $1 AND number_hmac = $2 FOR UPDATE",
         )
         .bind(from.kind())
         .bind(from.digest())
         .fetch_optional(&mut *connection)
         .await?;
-        // NOTE: a vaccination that came as FHIR has no row, so there is legitimately nothing to take.
+        // NOTE: what came as FHIR has no row, so there is legitimately nothing to take.
         let Some(sqlx::types::Json(mut left)) = left else {
             return Ok(());
         };
-        let (gone, stay): (Vec<Dose>, Vec<Dose>) = left
-            .doses
-            .into_iter()
-            .partition(|dose| dose.immunization == immunization);
-        if gone.is_empty() {
+        let Some(gone) = left.leaving(id, (&underway.copied, moved)) else {
             return Ok(());
-        }
-        left.doses = stay;
-        let gone = serde_json::to_string(&gone).map_err(unreadable)?;
+        };
         sqlx::query(
             "UPDATE placed SET state = $3, revision = revision + 1, updated_at = now() \
              WHERE kind = $1 AND number_hmac = $2",
@@ -426,14 +465,16 @@ impl StateStore {
         .await?;
         sqlx::query(
             "INSERT INTO placed AS p (kind, number_hmac, state, revision) \
-             VALUES ($1, $2, jsonb_build_object('doses', $3::jsonb), 1) \
+             VALUES ($1, $2, $3, 1) \
              ON CONFLICT (kind, number_hmac) DO UPDATE SET revision = p.revision + 1, \
              updated_at = now(), \
-             state = jsonb_build_object('doses', p.state -> 'doses' || $3::jsonb)",
+             state = jsonb_build_object($4::text, \
+               (p.state -> $4::text) || (excluded.state -> $4::text))",
         )
         .bind(to.kind())
         .bind(to.digest())
-        .bind(&gone)
+        .bind(sqlx::types::Json(&gone))
+        .bind(R::MEMBER)
         .execute(&mut *connection)
         .await?;
         Ok(())

@@ -164,6 +164,8 @@ pub enum Cause {
     ResultUnclear,
     /// Somebody else wrote a version of the composition since it was checked.
     WrittenSince,
+    /// The same, after another part of the message was withdrawn already.
+    WrittenSinceInPart,
     /// A person has to decide first in whose record the composition belongs.
     AwaitsDecision,
     /// The patient was merged, has a record under the old number alone, and
@@ -231,6 +233,15 @@ impl Refused {
     #[must_use]
     pub const fn with_cause(mut self, cause: Cause) -> Self {
         self.cause = Some(cause);
+        self
+    }
+
+    /// Returns this refusal as one that comes after a part of the message was withdrawn.
+    #[must_use]
+    pub fn after_a_part(mut self) -> Self {
+        if self.cause == Some(Cause::WrittenSince) {
+            self.cause = Some(Cause::WrittenSinceInPart);
+        }
         self
     }
 

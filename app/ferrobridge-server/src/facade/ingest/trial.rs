@@ -217,6 +217,21 @@ impl Ingest<'_> {
         }
     }
 
+    /// Returns the EHR of the current pseudonym of `patient`, a FHIR `Patient`, `None` while
+    /// there is none. It asks for no pseudonym and creates nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`Ingest::ehrs_of_patient`].
+    pub async fn current_ehr(&self, patient: &Value) -> Result<Option<EhrId>, Refused> {
+        let subject = self.subject_of(patient)?;
+        let Asked::Held(person) = Known.resolve(self, subject).await?.person else {
+            return Ok(None);
+        };
+        let held = ehr::held(&self.client, self.store, person.current()).await;
+        held.map_err(|error| ehr_refusal(&error))
+    }
+
     /// Takes the mapped `partition` through the steps a delivery takes before
     /// it writes, noting in `trial` what each one found.
     async fn judge(

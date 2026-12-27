@@ -3,9 +3,7 @@
 
 //! What the sender is told of a result that is not final and meets one that is,
 //! what one that cannot be obtained keeps of the final one it replaces, and which
-//! let values: Vec<&str> = written().filter(|value| is_value(value)).collect();
-        let value = (!values.is_empty()).then(|| values.join(" and "));
-        let value = value.as_deref(); that was not final it ends.
+//! value that was not final it ends.
 //!
 //! The final one stands, so nothing of the message says that its status was not
 //! taken. A comparison of the compositions does not tell it either: it knows a
@@ -316,13 +314,13 @@ mod tests {
     const ROWS: [(&[Line], [Answer; 7]); 17] = [
         (
             &[("F", "5.4")],
-            [REPLACES, REPLACES, REPLACES, REPLACES, SAME, OTHER, REPLACES],
+            [
+                REPLACES, REPLACES, REPLACES, REPLACES, SAME, OTHER, REPLACES,
+            ],
         ),
         (
             &[("F", "4.5")],
-            [
-                REPLACES, REPLACES, OTHER, PART_GONE, OTHER, OTHER, REPLACES,
-            ],
+            [REPLACES, REPLACES, OTHER, PART_GONE, OTHER, OTHER, REPLACES],
         ),
         (&[("F", "")], [LEFT, REPLACES, LEFT, LEFT, LEFT, SAME, SAME]),
         (
@@ -340,10 +338,7 @@ mod tests {
             &[("P", "4.5")],
             [REPLACES, REPLACES, OTHER, OTHER, OTHER, OTHER, REPLACES],
         ),
-        (
-            &[("P", "")],
-            [SAME, SAME, FINAL, FINAL, FINAL, FINAL, NONE],
-        ),
+        (&[("P", "")], [SAME, SAME, FINAL, FINAL, FINAL, FINAL, NONE]),
         (
             &[("P", "\"\"")],
             [

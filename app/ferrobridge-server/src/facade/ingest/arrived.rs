@@ -90,6 +90,12 @@ impl Arrived {
         self
     }
 
+    /// Whether the record holds nothing of the Bundle.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.elements.is_empty() && self.settled.is_empty()
+    }
+
     /// Whether the record held an entry of the Bundle before.
     #[must_use]
     pub fn has_settled(&self) -> bool {

@@ -285,7 +285,8 @@ fn event_time(message: &Message, zones: &Zones<'_>) -> Result<Option<Edit>, Unre
     }
 }
 
-/// Returns the field [`event_time`] reads when it names its hour and no minute.
+/// Returns the field that says when the event happened (EVN-6, or EVN-2 without it) when it
+/// names its hour and no minute.
 #[must_use]
 pub fn event_hour(message: &Message) -> Option<Location> {
     let event = segment(message, "EVN")?;

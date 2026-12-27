@@ -440,6 +440,7 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         Cause::TwoRecords => Some(("patient-with-two-records", TWO_RECORDS)),
         Cause::ResultUnclear => Some(("correction-unclear", correction::answer::RESULT_UNCLEAR)),
         Cause::WrittenSince => Some(("withdrawal-changed-since", CHANGED_MEANWHILE)),
+        Cause::WrittenSinceInPart => Some(("withdrawal-changed-since", CHANGED_AFTER_A_PART)),
         Cause::BeingWritten => Some(("draft-open", DRAFT_OPEN)),
         Cause::NothingMapped
         | Cause::TemplateHeld
@@ -529,6 +530,9 @@ const DRAFT_OPEN: &str = "somebody has a draft of this composition open in the r
 
 /// What a person has to know of a message whose withdrawal another writer was ahead of.
 const CHANGED_MEANWHILE: &str = "nothing of the message is stored and nothing is withdrawn: somebody else changed the composition it withdraws while it was read: look at what stands there, and let the sender send the message again or correct the record by hand";
+
+/// What a person has to know of the same after the message withdrew something else.
+const CHANGED_AFTER_A_PART: &str = "a part of what the message takes back may be withdrawn already, and the rest is not: somebody else changed another composition it withdraws while it was read: look at what stands there, and let the sender send the message again or correct the record by hand";
 
 /// What a person has to know of a report whose groups would be lost.
 const GROUPED: &str = "the report has one test in two groups, such as an antibiotic for two organisms, and the record cannot say yet which result belongs to which, so nothing of the message is stored: read this report at the sender";
@@ -696,7 +700,11 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
         return (Code::Reject, errors);
     }
     let status = refused.upstream().unwrap_or(refused.status());
-    let code = if is_no_answer(status) { Code::Reject } else { Code::Error };
+    let code = if is_no_answer(status) {
+        Code::Reject
+    } else {
+        Code::Error
+    };
     let errors = refused.issues().iter().map(error_of).collect();
     (code, errors)
 }

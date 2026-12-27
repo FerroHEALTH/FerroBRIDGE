@@ -6,6 +6,7 @@
 //! when `FERROBRIDGE_E2E=1` admits the harness. HL7 v2.5.1 §2.10.4, §3.4.6 and
 //! §3.4.7 say what each segment does; every message here is invented.
 
+mod apart;
 mod kept_out;
 
 use std::error::Error;

@@ -116,6 +116,17 @@ fn unrecorded(recorded: Result<bool, StoreError>) -> Option<Settled> {
     Some(Settled::Unrecorded)
 }
 
+/// Returns `settled` as it is told once a part of the message was withdrawn.
+fn after_a_part(settled: Settled) -> Settled {
+    match settled {
+        Settled::Refused(refused) => Settled::Refused(refused.after_a_part()),
+        Settled::Visit(stored::Fault::Record(refused)) => {
+            Settled::Visit(stored::Fault::Record(refused.after_a_part()))
+        }
+        other => other,
+    }
+}
+
 /// Returns MSH-3 and MSH-4 of the sender, as its route names them.
 pub(super) fn sender_of(routed: &Routed) -> (&str, &str) {
     let route = &routed.route;
@@ -223,6 +234,13 @@ impl Face {
         })?;
         let unmapped = routed.mllp().unmapped_entries.into();
         Box::pin(self.look(&mut known, made, (ready, unmapped, run))).await?;
+        if let Ok(settling) = &settled {
+            let others = settling.apply_to(made()).uncounted();
+            let of_message = (&ready.bundle, unmapped, &ready.provenance);
+            Box::pin(known.in_one_record(others, of_message))
+                .await
+                .map_err(Settled::Refused)?;
+        }
         let is_done = matches!(&settled, Ok(settling) if settling.is_taken_back());
         if repeated && changes && !is_done {
             let first = correction::stored::Settling::repeated(&ready.bundle, settled);
@@ -308,16 +326,20 @@ impl Face {
             {
                 let (mut place, message, peer) = sent;
                 let mut settled = Settled::Repeated;
+                let mut is_part = false;
                 if results.whole() && results.takes_back() {
                     let sent = (place.take(), message, peer);
                     settled = self.taken_back(results, &ingest, sent).await;
                     if !matches!(settled, Settled::Registered { .. }) {
                         return settled;
                     }
+                    is_part = true;
                 }
                 tally.compare(message, &arrived);
-                if let Err(settled) = Box::pin(self.allergies_alone(&mut known, &ingest)).await {
-                    return settled;
+                match Box::pin(self.allergies_alone(&mut known, &ingest)).await {
+                    Ok(is_gone) => is_part |= is_gone,
+                    Err(settled) if is_part => return after_a_part(settled),
+                    Err(settled) => return settled,
                 }
                 if let Some(settled) = unrecorded(known.number(&self.facade).await) {
                     return settled;
@@ -327,7 +349,12 @@ impl Face {
                 match visit {
                     Some(visit) => {
                         let (stored, sent) = ((&ingest, &ready.bundle), (place, message, peer));
-                        self.visited(visit, stored, sent, &refused).await
+                        let settled = self.visited(visit, stored, sent, &refused).await;
+                        if is_part {
+                            after_a_part(settled)
+                        } else {
+                            settled
+                        }
                     }
                     None => settled,
                 }
@@ -356,8 +383,8 @@ impl Face {
     /// Settles what the results of a message do and commits it, through an
     /// ingest `made` for each question.
     ///
-    /// Where the CDR refuses the content, the message is committed once more without
-    /// its allergies, so that one of them holds up nothing else.
+    /// Where the CDR refuses the content, or the change of an allergy that stands, the
+    /// message is committed once more without it, so that an allergy holds up nothing else.
     ///
     /// # Errors
     ///
@@ -384,7 +411,7 @@ impl Face {
             }
         };
         let mut outcome = commit(known.apply_to(results.apply_to(made()))).await;
-        if let Err(refused) = &outcome
+        while let Err(refused) = &outcome
             && known.without_allergies(refused)
         {
             outcome = commit(known.apply_to(results.apply_to(made()))).await;
@@ -529,7 +556,8 @@ impl Face {
     }
 
     /// Deletes through `ingest` the allergies the message deletes, for one that
-    /// stores nothing else, and remembers what became of those of its patient.
+    /// stores nothing else, and remembers what became of those of its patient. Answers
+    /// whether one was deleted.
     ///
     /// # Errors
     ///
@@ -539,13 +567,13 @@ impl Face {
         &self,
         known: &mut known::Settling<'_>,
         ingest: &Ingest<'_>,
-    ) -> Result<(), Settled> {
-        known.delete(ingest).await.map_err(Settled::Refused)?;
+    ) -> Result<bool, Settled> {
+        let is_gone = known.delete(ingest).await.map_err(Settled::Refused)?;
         let settled = known.settled(None);
         match known.record_alone(&self.facade).await {
             Ok(true) => {
                 Box::pin(self.close(&settled, STORED)).await;
-                Ok(())
+                Ok(is_gone)
             }
             Ok(false) => Err(Settled::Unrecorded),
             Err(error) => {

@@ -14,6 +14,7 @@
 //! specification governs how a receiver finds something again: our own design.
 
 pub(in crate::hl7v2) mod allergies;
+mod allergy_apart;
 mod allergy_rows;
 mod allergy_terms;
 pub(super) mod allergy_words;
@@ -745,26 +746,8 @@ async fn left_away(
     (bundle, run): (&Value, Run),
     (ehrs, said): (&[EhrId], &[Said]),
 ) -> Result<BTreeMap<String, Stood>, Unsettled> {
-    let patients = of_kind(bundle, "Patient");
-    let Some((_, _, patient)) = patients.first().filter(|_| run == Run::Delivery) else {
-        return Ok(BTreeMap::new());
-    };
-    let mut away: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let came = match ingest.came_under(patient).await {
-        Ok(came) => came,
-        Err(refused) if is_unknown(&refused) => Vec::new(),
-        Err(refused) => return Err(Unsettled::Upstream(refused)),
-    };
-    for (ehr, container) in came {
-        if ehrs.iter().all(|own| own.as_str() != ehr) {
-            away.entry(ehr).or_default().insert(container);
-        }
-    }
     let mut left = BTreeMap::new();
-    for (ehr, containers) in away {
-        // NOTE: no specification governs this: our own design; a stored id that is none names no
-        // record, as one the map does not know.
-        let Ok(ehr) = EhrId::new(&ehr) else { continue };
+    for (ehr, containers) in away_from(ingest, (bundle, run), ehrs).await? {
         let key = Key::of_ehr::<Vaccinations>(facade.store(), &ehr);
         let held = standing(facade, &key, std::slice::from_ref(&ehr), said).await?;
         left.extend(
@@ -773,4 +756,33 @@ async fn left_away(
         );
     }
     Ok(left)
+}
+
+/// Returns the compositions that came in under the number of the patient of `bundle` and
+/// stand in none of their records `ehrs`, by the record of another person that holds them:
+/// a merge that was undone left them there.
+async fn away_from(
+    ingest: &Ingest<'_>,
+    (bundle, run): (&Value, Run),
+    ehrs: &[EhrId],
+) -> Result<BTreeMap<EhrId, BTreeSet<String>>, Unsettled> {
+    let mut away: BTreeMap<EhrId, BTreeSet<String>> = BTreeMap::new();
+    let patients = of_kind(bundle, "Patient");
+    let Some((_, _, patient)) = patients.first().filter(|_| run == Run::Delivery) else {
+        return Ok(away);
+    };
+    let came = match ingest.came_under(patient).await {
+        Ok(came) => came,
+        Err(refused) if is_unknown(&refused) => Vec::new(),
+        Err(refused) => return Err(Unsettled::Upstream(refused)),
+    };
+    for (ehr, container) in came {
+        // NOTE: no specification governs this: our own design; a stored id that is none names no
+        // record, as one the map does not know.
+        let Ok(ehr) = EhrId::new(&ehr) else { continue };
+        if !ehrs.contains(&ehr) {
+            away.entry(ehr).or_default().insert(container);
+        }
+    }
+    Ok(away)
 }
