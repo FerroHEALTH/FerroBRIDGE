@@ -343,7 +343,7 @@ impl Ingest<'_> {
         let (missing, unstored) = if matches!(*provenance, Provenance::Message { .. }) {
             let unstored = fhirconnect::engine::kept::missing(
                 program.program(),
-                inbound.document(),
+                (inbound.document(), self.references),
                 (built.arrived(), built.displaced()),
             );
             (Vec::new(), Some(unstored))
@@ -355,7 +355,7 @@ impl Ingest<'_> {
             let missing = super::meaning::not_kept(
                 (self.translator, self.demographics),
                 program,
-                inbound.document(),
+                (inbound.document(), self.references),
                 &built,
                 placed.as_ref().unwrap_or_else(|| built.value()),
                 order,

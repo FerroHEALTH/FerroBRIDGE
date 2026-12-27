@@ -529,3 +529,28 @@ fn nothing_the_record_says_of_the_site_of_a_device_goes_missing() -> Result<(), 
     }
     Ok(())
 }
+
+/// A type that says there is no device, or that nothing is known of one, is no device in
+/// use in any mapping that reads the type of a `Device` (#3416).
+#[test]
+fn no_mapping_takes_a_statement_of_no_device_as_a_device() {
+    for mapping in [
+        include_str!("../../mappings/annex-x/ferrobridge_device_summary.v0.DeviceUseStatement.yml"),
+        include_str!("../../mappings/eps/ferrobridge_device_summary.v0.DeviceUseStatement.yml"),
+        include_str!("../../mappings/eps/ferrobridge_eu_eps_devices_section.yml"),
+    ] {
+        let rows: Vec<&str> = mapping
+            .split("- name: \"")
+            .filter(|row| row.starts_with("deviceType\"") && row.contains("$fhirRoot.type"))
+            .collect();
+        assert_eq!(1, rows.len(), "one row reads the type");
+        for code in ["787483001", "no-device-info", "no-known-devices"] {
+            assert!(
+                rows.iter().all(|row| {
+                    row.contains("operator: \"not of\"") && row.contains(&format!("- \"{code}\""))
+                }),
+                "{code}"
+            );
+        }
+    }
+}

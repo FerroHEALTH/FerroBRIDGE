@@ -128,6 +128,7 @@ impl Ready {
         let ingest = facade
             .ingest_under(client, &self.settings)
             .with_references(references)
+            .with_hold(&self.underway)
             .with_original_contents(contents);
         let responsible = self.responsible.clone();
         attributed(ingest, message, responsible, (self.control.clone(), visit))
@@ -669,7 +670,10 @@ impl Face {
         settings.subject = settings.subject.accepting(mllp.domains());
         let ready = Ready {
             bundle,
-            underway: Held::new(key.contribution(self.facade.store())),
+            underway: Held::new(
+                key.contribution(self.facade.store()),
+                self.facade.store_handle(),
+            ),
             provenance: Provenance::Message {
                 item: SourceItem::message(control, message_type),
                 key,

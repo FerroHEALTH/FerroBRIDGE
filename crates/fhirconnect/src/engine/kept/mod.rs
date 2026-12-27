@@ -34,7 +34,9 @@ use fhir_types::schema::Member;
 use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::arrival::Arrival;
 use crate::engine::kept::excluded::Excluded;
+use crate::engine::seam::ReferenceSource;
 use crate::resolve::program::Program;
+use crate::resolve::program::binding::ResourceType;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::mapping::Method;
 
@@ -169,17 +171,22 @@ impl Missing {
 /// `program` built of it came from, `arrived` naming those one did, and
 /// `displaced` those whose value another one took the place of.
 ///
+/// `references` is what the run read a resource through that `document` does not
+/// hold: one that says there is none of what it is, or that nothing is known, is no
+/// entry either, and is missing at the reference that names it.
+///
 /// A mapping may still give such an element back, as `final` where the
 /// archetype has no status, which [`settled::settled`] tells from a run back out.
 #[must_use]
 pub fn missing(
     program: &Program,
-    document: &Value,
+    (document, references): (&Value, &dyn ReferenceSource),
     (arrived, displaced): (&[Arrival], &[Arrival]),
 ) -> Vec<Missing> {
     let mut entered = Vec::new();
     enters(program.mappings(), &mut entered);
-    let excluded = Excluded::of(program, contained(document));
+    let excluded =
+        Excluded::of(program, contained(document)).beyond(document, (references, &entered));
     let mut found = Vec::new();
     if let Value::Object(resource) = document {
         let reached: Vec<&str> = arrived.iter().filter_map(Arrival::reference).collect();
@@ -200,7 +207,7 @@ pub fn missing(
             let known = members
                 .get("resourceType")
                 .and_then(Value::as_str)
-                .is_some_and(|name| entered.contains(&name));
+                .is_some_and(|name| entered.iter().any(|entered| entered.as_str() == name));
             // A resource no mapping enters is left out whole, so nothing of it is stored under
             // another meaning.
             if held.is_empty() && !known {
@@ -261,7 +268,7 @@ fn local(resource: &Value) -> Option<String> {
 
 /// Collects the types of the resources a `reference` mapping of `mappings`
 /// enters.
-fn enters<'a>(mappings: &'a [Mapping], found: &mut Vec<&'a str>) {
+fn enters<'a>(mappings: &'a [Mapping], found: &mut Vec<&'a ResourceType>) {
     for mapping in mappings {
         enters(mapping.followed_by(), found);
         match mapping.method() {
@@ -269,7 +276,7 @@ fn enters<'a>(mappings: &'a [Mapping], found: &mut Vec<&'a str>) {
                 enters(mappings, found);
             }
             Method::Reference { resource, mappings } => {
-                found.push(resource.as_str());
+                found.push(resource);
                 enters(mappings, found);
             }
             Method::Value
@@ -389,6 +396,15 @@ impl Walk<'_> {
         path: &str,
         found: &mut Vec<Missing>,
     ) {
+        if self.excluded.is_elsewhere(value) {
+            found.push(Missing {
+                weight: Weight::Meaning,
+                path: path.to_owned(),
+                code: None,
+                excluded: true,
+            });
+            return;
+        }
         let arrived = |path: &str| self.held.iter().any(|held| covers(held, path));
         let followed = value
             .get("reference")

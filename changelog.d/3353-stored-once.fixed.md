@@ -4,4 +4,6 @@
   finished. While a document or the vaccinations of a patient are stored, every replica
   waits for it. Another message about the same thing is answered `AR` with
   `an-earlier-message-is-not-finished` when an earlier one is in the CDR and was never
-  acknowledged: send that one again first.
+  acknowledged: send that one again first. The bridge asks for it in the
+  record it was written to. `[cdr.endpoint] timeout` may be two minutes at most now, and the
+  server does not start with a longer one.

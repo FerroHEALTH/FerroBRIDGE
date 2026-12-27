@@ -94,6 +94,15 @@ pub enum Error {
         #[source]
         source: std::net::AddrParseError,
     },
+    /// One call to the CDR may take longer than a message is held for it.
+    #[error(
+        "cdr.endpoint.timeout is above {} seconds, the longest a call to the CDR may take: another message about the same document or patient waits for it",
+        limit.as_secs()
+    )]
+    CdrTimeout {
+        /// The longest it may be.
+        limit: std::time::Duration,
+    },
     /// An identity domain is no absolute URI.
     #[error("{key} holds `{value}`, which is no absolute URI")]
     IdentityDomain {

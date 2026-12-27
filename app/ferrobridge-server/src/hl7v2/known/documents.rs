@@ -198,8 +198,7 @@ impl<'f> Settling<'f> {
         };
         let key = Key::of::<Documents>(facade.store(), issuer, number);
         let claimed = BTreeSet::from([key.claim()]);
-        self.claim((facade, underway), claimed, (ingest, bundle, run), &at)
-            .await?;
+        self.claim((facade, underway), claimed, run, &at).await?;
         let mut record = said(facade.store(), message, zones);
         let (_, held) = row::<Documents>(facade, &key).await?;
         let mut elsewhere = false;

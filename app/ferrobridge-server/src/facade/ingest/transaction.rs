@@ -58,6 +58,7 @@ use super::binding::resource_source;
 use super::binding::strict_read;
 use super::claim::claim_keys;
 use super::claim::contended_entries;
+use super::claim::taken_over;
 use super::entries::Minted;
 use super::nodes;
 use super::order::identified;
@@ -379,6 +380,14 @@ impl Ingest<'_> {
             .flat_map(|mapped| mapped.offered.iter().cloned())
             .collect();
         Box::pin(self.write_subject(&ehr_id, &offered)).await?;
+        if let Some(hold) = self.hold
+            && !hold
+                .begin(&ehr_id)
+                .await
+                .map_err(|error| store_refusal(&error))?
+        {
+            return Err(taken_over());
+        }
         let (contribution, returned) = self
             .commit_all(
                 &ehr_id,

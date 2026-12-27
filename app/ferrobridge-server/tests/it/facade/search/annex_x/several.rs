@@ -343,7 +343,7 @@ async fn lost(context: &str, resource: serde_json::Value) -> Result<Vec<String>,
     )?;
     let missing = fhirconnect::engine::kept::missing(
         loaded.program(),
-        &document,
+        (&document, &fhirconnect::engine::seam::NoReferences),
         (built.arrived(), built.displaced()),
     );
     // An element no value came from may come back all the same, as the time of a result that is the

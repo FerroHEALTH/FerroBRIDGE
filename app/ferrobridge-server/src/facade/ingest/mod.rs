@@ -18,7 +18,7 @@
 
 pub mod arrived;
 pub(crate) mod binding;
-mod claim;
+pub(crate) mod claim;
 mod ehr_status;
 mod entries;
 mod held;
@@ -611,6 +611,8 @@ pub struct Ingest<'a> {
     corrections: BTreeMap<usize, nodes::Correction>,
     /// The compositions the Bundle's CONTRIBUTION withdraws.
     withdrawals: Vec<HierObjectId>,
+    /// What the face holds for a Bundle in every replica while it is committed.
+    hold: Option<&'a dyn claim::Hold>,
     /// The version a withdrawn composition has to stand at, when its caller
     /// names one.
     withdrawn_at: Option<String>,
@@ -662,6 +664,7 @@ impl<'a> Ingest<'a> {
             updates: BTreeMap::new(),
             corrections: BTreeMap::new(),
             withdrawals: Vec::new(),
+            hold: None,
             withdrawn_at: None,
             withdrawn_from: None,
         }
@@ -826,6 +829,14 @@ impl<'a> Ingest<'a> {
     #[must_use]
     pub fn with_references(mut self, references: &'a dyn ReferenceSource) -> Self {
         self.references = references;
+        self
+    }
+
+    /// Returns this ingest telling `hold` of each EHR it commits a Bundle in, before
+    /// it does.
+    #[must_use]
+    pub(crate) const fn with_hold(mut self, hold: &'a dyn claim::Hold) -> Self {
+        self.hold = Some(hold);
         self
     }
 

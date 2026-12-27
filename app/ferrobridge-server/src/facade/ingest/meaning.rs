@@ -23,6 +23,7 @@ use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::outcome::Warning;
+use fhirconnect::engine::seam::ReferenceSource;
 use fhirconnect::engine::seam::identity::DerivedIdentity;
 use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
@@ -43,7 +44,8 @@ use crate::terminology::Translator;
 /// An element no value came from may come back all the same, so the
 /// composition is mapped back out when the program writes one of them. A
 /// resource that is stored whole, or that lost only what no mapping knows,
-/// costs no second run. `order` is what became of the order it writes
+/// costs no second run. `references` is what the run read a resource through that
+/// `document` does not hold, and `order` what became of the order it writes
 /// ([`super::order`]).
 ///
 /// # Errors
@@ -53,14 +55,14 @@ use crate::terminology::Translator;
 pub(crate) async fn not_kept(
     (translator, demographics): (&Translator, &dyn Demographics),
     program: &Loaded,
-    document: &Value,
+    (document, references): (&Value, &dyn ReferenceSource),
     built: &Outcome<CanonicalComposition>,
     held: &CanonicalComposition,
     order: &Standing,
 ) -> Result<Vec<Missing>, EngineError> {
     let missing = missing(
         program.program(),
-        document,
+        (document, references),
         (built.arrived(), built.displaced()),
     );
     if !may_come_back(program.program(), document, &missing) {

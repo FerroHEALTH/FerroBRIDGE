@@ -127,20 +127,21 @@ fn status(value: &Value) -> Value {
            "name": {"_type": "DV_TEXT", "value": "Result status"}})
 }
 
-/// Gives the first laboratory result below `node` the one status `value`, none
-/// without it, and says whether there is such a result.
-fn restate(node: &mut Value, value: Option<&Value>) -> bool {
+/// Gives the first laboratory result below `node` the statuses `values` alone, and says whether there is such a result.
+fn restate<'v>(node: &mut Value, values: impl IntoIterator<Item = &'v Value> + Clone) -> bool {
     let is_analyte = node["archetype_node_id"]
         .as_str()
         .is_some_and(|id| id.starts_with("openEHR-EHR-CLUSTER.laboratory_test_analyte.v1"));
     if is_analyte && let Some(items) = node["items"].as_array_mut() {
         items.retain(|item| item["archetype_node_id"] != "at0005");
-        items.extend(value.map(status));
+        items.extend(values.into_iter().map(status));
         return true;
     }
     match node {
-        Value::Array(items) => items.iter_mut().any(|item| restate(item, value)),
-        Value::Object(members) => members.values_mut().any(|member| restate(member, value)),
+        Value::Array(items) => items.iter_mut().any(|item| restate(item, values.clone())),
+        Value::Object(members) => members
+            .values_mut()
+            .any(|member| restate(member, values.clone())),
         _ => false,
     }
 }
@@ -161,6 +162,43 @@ async fn a_result_that_is_not_final_writes_no_row_and_leaves_the_others()
     for open in ["at0015", "at0016", "at0017", "at0022", "at0023"] {
         assert_eq!(all - 1, rows_with(open).await?, "{open}");
     }
+    Ok(())
+}
+
+/// Gives the laboratory test of `composition` the overall status `code`.
+fn restate_test(composition: &mut Value, code: &str) {
+    let mut overall = status(&coded("local", code));
+    overall["archetype_node_id"] = json!("at0073");
+    let items = composition["content"][0]["data"]["events"][0]["data"]["items"].as_array_mut();
+    items.expect("the items of the event").push(overall);
+}
+
+#[tokio::test]
+async fn a_result_without_a_status_is_as_final_as_its_test() -> Result<(), Box<dyn Error>> {
+    let all = laboratory_rows(|_composition| {}).await?;
+    let rows_of = |code: &'static str| {
+        laboratory_rows(move |composition: &mut Value| {
+            assert!(restate(composition, None), "a result to restate");
+            restate_test(composition, code);
+        })
+    };
+    for last in ["at0038", "at0040", "at0115", "at0119"] {
+        assert_eq!(all, rows_of(last).await?, "{last}");
+    }
+    for open in ["at0107", "at0037", "at0120", "at0074"] {
+        assert_eq!(all - 1, rows_of(open).await?, "{open}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn words_beside_a_final_status_decide_nothing() -> Result<(), Box<dyn Error>> {
+    let all = laboratory_rows(|_composition| {}).await?;
+    let words = json!([coded("local", "at0018"), {"_type": "DV_TEXT", "value": "Authorised"}]);
+    let both = laboratory_rows(move |composition: &mut Value| {
+        assert!(restate(composition, words.as_array().into_iter().flatten()));
+    });
+    assert_eq!(all, both.await?);
     Ok(())
 }
 

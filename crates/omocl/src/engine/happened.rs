@@ -10,8 +10,8 @@
 //! column says whose entry a row is, that a value summarises a period, or that
 //! an action was not performed, so such a value writes no row and is counted by
 //! its reason. A laboratory result that is not verified, still to come or taken
-//! back is no finding either, nor is one that does not say which it is, and no
-//! column says so. OMOCL is silent on all four: our own design.
+//! back is no finding either, nor is one of which neither the result nor its test
+//! says which it is, and no column says so. OMOCL is silent on all four: our own design.
 
 #![expect(
     clippy::disallowed_types,
@@ -44,18 +44,23 @@ const ANALYTE: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1";
 /// The code of a laboratory result that is final.
 const FINAL: &str = "at0018";
 
+/// Why a result of a report that was entered in error writes no row.
+const REPORT_IN_ERROR: &str = "the laboratory report was entered in error";
+
 /// Returns why a value below `nodes`, itself among them, writes no row; `None`
 /// when it says something that happened to the person.
 pub(crate) fn left_out<'a>(
     nodes: impl Iterator<Item = &'a Value>,
     zone: &TimeZone,
 ) -> Option<&'static str> {
+    let nodes: Vec<&Value> = nodes.collect();
     nodes
-        .filter_map(|node| Some((node.get("_type")?.as_str()?, node)))
+        .iter()
+        .filter_map(|node| Some((node.get("_type")?.as_str()?, *node)))
         .find_map(|(class, node)| {
             another(class, node).or_else(|| match class {
                 "ACTION" => unperformed(node),
-                "CLUSTER" => unfinished(node),
+                "CLUSTER" => unfinished(node, &nodes),
                 "OBSERVATION" => taken_back(node),
                 "INTERVAL_EVENT" => summary(node, zone),
                 _ => None,
@@ -105,54 +110,120 @@ fn taken_back(observation: &Value) -> Option<&'static str> {
     let events = observation.pointer("/data/events")?.as_array()?;
     events
         .iter()
-        .filter_map(|event| event.pointer("/data/items")?.as_array())
-        .flatten()
-        .filter(|item| item.get("archetype_node_id").and_then(Value::as_str) == Some("at0073"))
-        .any(|status| code_of(LOCAL, status.get("value")) == Some("at0116"))
-        .then_some("the laboratory report was entered in error")
+        .flat_map(|event| stated(event.pointer("/data/items"), "at0073"))
+        .any(|status| code_of(LOCAL, Some(status)) == Some("at0116"))
+        .then_some(REPORT_IN_ERROR)
 }
 
-/// Returns the reason a laboratory result writes no row: each of its statuses has
-/// to say that it is finished, since the row reads as final.
+/// What one status says of a laboratory result.
+enum Stage {
+    /// It is complete and verified.
+    Finished,
+    /// It is no finding, and why.
+    Open(&'static str),
+    /// Nothing the archetype knows: words, or a code of another terminology.
+    Unknown,
+}
+
+/// Returns the reason a laboratory result in `cluster`, which stands below `nodes`,
+/// writes no row: the row reads as final, so a status has to say so.
 ///
-/// The FHIR route takes the same statuses (`final`, `amended`, `corrected`).
-// NOTE: openEHR CKM, laboratory_test_analyte.v1 at0005: Partial "may be incomplete or unverified",
-// and Final, Corrected and Amended are "complete and verified by an authorised person".
-fn unfinished(cluster: &Value) -> Option<&'static str> {
+/// Its own status counts, and that of its test where it states none. Several can
+/// stand beside each other: one finished status is enough, one that is open
+/// decides against it, and words decide nothing. The FHIR route takes the same
+/// statuses (`final`, `amended`, `corrected`).
+// NOTE: openEHR CKM, laboratory_test_analyte.v1 at0005 and laboratory_test_result.v1 at0073: each
+// may stand several times, and the latter is "the status of the laboratory test result as a whole".
+fn unfinished(cluster: &Value, nodes: &[&Value]) -> Option<&'static str> {
     if !is_of(cluster, ANALYTE) {
         return None;
     }
-    let mut statuses = cluster
-        .get("items")
+    let mut own = stated(cluster.get("items"), "at0005").peekable();
+    if own.peek().is_some() {
+        return open(own.map(of_the_result));
+    }
+    let mut whole = of_its_test(nodes).peekable();
+    if whole.peek().is_none() {
+        return Some("the laboratory result states no status");
+    }
+    open(whole.map(of_the_test))
+}
+
+/// Returns why the statuses `stages` of one result do not say that it is finished.
+fn open(stages: impl Iterator<Item = Stage>) -> Option<&'static str> {
+    let mut finished = false;
+    for stage in stages {
+        match stage {
+            Stage::Finished => finished = true,
+            Stage::Open(why) => return Some(why),
+            Stage::Unknown => {}
+        }
+    }
+    (!finished).then_some("the status of the laboratory result is not known")
+}
+
+/// Returns what `status` of a laboratory result itself says of it.
+fn of_the_result(status: &Value) -> Stage {
+    match code_of(LOCAL, Some(status)) {
+        Some(FINAL | "at0019" | "at0020" | "at0021") => Stage::Finished,
+        Some("at0015") => Stage::Open("the laboratory result is still to come"),
+        Some("at0016" | "at0017") => Stage::Open("the laboratory result is not final"),
+        Some("at0022") => Stage::Open("the laboratory result was entered in error"),
+        Some("at0023") => Stage::Open("the laboratory test was cancelled"),
+        _ => Stage::Unknown,
+    }
+}
+
+/// Returns what `status` of a laboratory test as a whole says of each result that
+/// states none itself.
+fn of_the_test(status: &Value) -> Stage {
+    match code_of(LOCAL, Some(status)) {
+        // final, amended, corrected and appended
+        Some("at0038" | "at0040" | "at0115" | "at0119") => Stage::Finished,
+        Some("at0107") => Stage::Open("the laboratory result is still to come"),
+        Some("at0037" | "at0120") => Stage::Open("the laboratory result is not final"),
+        Some("at0074") => Stage::Open("the laboratory test was cancelled"),
+        Some("at0116") => Stage::Open(REPORT_IN_ERROR),
+        _ => Stage::Unknown,
+    }
+}
+
+/// Returns the statuses of the laboratory test the result below `nodes` is of, in
+/// the event it stands in.
+fn of_its_test<'a>(nodes: &[&'a Value]) -> impl Iterator<Item = &'a Value> {
+    let class =
+        |node: &Value, class: &str| node.get("_type").and_then(Value::as_str) == Some(class);
+    let event = nodes
+        .iter()
+        .skip_while(|node| !is_of(node, REPORT))
+        .find(|node| class(node, "POINT_EVENT") || class(node, "INTERVAL_EVENT"));
+    stated(
+        event.and_then(|event| event.pointer("/data/items")),
+        "at0073",
+    )
+}
+
+/// Returns the value of each element `code` of `items` that has one.
+fn stated<'a>(items: Option<&'a Value>, code: &'static str) -> impl Iterator<Item = &'a Value> {
+    items
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter(|item| is_status(item))
-        .peekable();
-    if statuses.peek().is_none() {
-        return Some("the laboratory result states no status");
-    }
-    statuses.find_map(|status| match code_of(LOCAL, status.get("value")) {
-        Some(FINAL | "at0019" | "at0020" | "at0021") => None,
-        Some("at0015") => Some("the laboratory result is still to come"),
-        Some("at0016" | "at0017") => Some("the laboratory result is not final"),
-        Some("at0022") => Some("the laboratory result was entered in error"),
-        Some("at0023") => Some("the laboratory test was cancelled"),
-        _ => Some("the status of the laboratory result is not known"),
-    })
+        .filter(move |item| has_code(item, code))
+        .filter_map(|item| item.get("value"))
 }
 
 /// Whether `element`, in a node of the archetype `parent`, says that a laboratory
 /// result is final, which the row of the result says by being there.
 pub(crate) fn is_final(parent: Option<&str>, element: &Value) -> bool {
     parent.is_some_and(|parent| parent.starts_with(ANALYTE))
-        && is_status(element)
+        && has_code(element, "at0005")
         && code_of(LOCAL, element.get("value")) == Some(FINAL)
 }
 
-/// Whether `item` of a laboratory result is its status.
-fn is_status(item: &Value) -> bool {
-    item.get("archetype_node_id").and_then(Value::as_str) == Some("at0005")
+/// Whether `item` is the element `code` of its archetype.
+fn has_code(item: &Value, code: &str) -> bool {
+    item.get("archetype_node_id").and_then(Value::as_str) == Some(code)
 }
 
 /// Whether `node` is of `archetype`, or of one that specialises it by name.
@@ -271,23 +342,62 @@ mod tests {
         }
     }
 
-    #[test]
-    fn every_status_of_a_result_has_to_say_that_it_is_finished() {
-        let result = |codes: &[&str]| {
-            let statuses: Vec<Value> = codes
-                .iter()
-                .map(|code| {
-                    json!({"_type": "ELEMENT", "archetype_node_id": "at0005",
-                           "value": term("local", code)})
-                })
-                .collect();
-            json!({"_type": "CLUSTER",
-                   "archetype_node_id": "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1",
-                   "items": statuses})
+    /// Why a result with the statuses `own`, of a test with the statuses `whole`,
+    /// writes no row.
+    fn result_of(own: &[Value], whole: &[Value]) -> Option<&'static str> {
+        let elements = |node: &str, values: &[Value]| -> Vec<Value> {
+            let element = |value: &Value| json!({"_type": "ELEMENT", "archetype_node_id": node, "value": value});
+            values.iter().map(element).collect()
         };
-        assert!(why(&result(&[])).is_some(), "none is stated");
-        assert_eq!(None, why(&result(&["at0018", "at0019"])));
-        assert!(why(&result(&["at0018", "at0022"])).is_some());
+        let result = json!({"_type": "CLUSTER",
+            "archetype_node_id": "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1",
+            "items": elements("at0005", own)});
+        let event = json!({"_type": "POINT_EVENT", "data": {"items": elements("at0073", whole)}});
+        let test = json!({"_type": "OBSERVATION", "subject": {"_type": "PARTY_SELF"},
+            "archetype_node_id": "openEHR-EHR-OBSERVATION.laboratory_test_result.v1",
+            "data": {"events": [event]}});
+        let zone = TimeZone::fixed(Offset::constant(2));
+        left_out([&test, &event, &result].into_iter(), &zone)
+    }
+
+    #[test]
+    fn of_several_statuses_one_says_it_is_finished_and_none_that_it_is_open() {
+        let own = |code| term("local", code);
+        let words = json!({"_type": "DV_TEXT", "value": "Authorised"});
+        assert_eq!(None, result_of(&[own("at0018"), own("at0019")], &[]));
+        assert_eq!(None, result_of(&[own("at0018"), words.clone()], &[]));
+        assert_eq!(None, result_of(&[words.clone(), own("at0018")], &[]));
+        for open in ["at0015", "at0016", "at0017", "at0022", "at0023"] {
+            assert!(
+                result_of(&[own("at0018"), own(open)], &[]).is_some(),
+                "{open}"
+            );
+        }
+        assert!(result_of(&[words.clone(), words], &[]).is_some());
+    }
+
+    #[test]
+    fn a_result_without_a_status_takes_that_of_its_test() {
+        let of = |code| term("local", code);
+        assert!(result_of(&[], &[]).is_some(), "neither states one");
+        for last in ["at0038", "at0040", "at0115", "at0119"] {
+            assert_eq!(None, result_of(&[], &[of(last)]), "{last}");
+        }
+        for open in ["at0107", "at0037", "at0120", "at0074", "at0116"] {
+            assert!(result_of(&[], &[of(open)]).is_some(), "{open}");
+            assert!(
+                result_of(&[], &[of("at0038"), of(open)]).is_some(),
+                "{open}"
+            );
+        }
+        let words = json!({"_type": "DV_TEXT", "value": "Authorised"});
+        assert!(result_of(&[], std::slice::from_ref(&words)).is_some());
+        assert!(
+            result_of(&[words], &[of("at0038")]).is_some(),
+            "its own counts"
+        );
+        assert!(result_of(&[of("at0016")], &[of("at0038")]).is_some());
+        assert_eq!(None, result_of(&[of("at0018")], &[of("at0037")]));
     }
 
     #[test]

@@ -11,6 +11,7 @@
 )]
 
 use std::error::Error;
+use std::sync::Arc;
 
 use axum::body::Body;
 use fhirconnect::engine::demographics::IssuerDemographics;
@@ -21,10 +22,12 @@ use http::Request;
 use http::StatusCode;
 use http::header;
 use serde_json::json;
+use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
 use super::super::super::BASE_URL;
 use super::super::super::Harness;
 use super::super::super::call;
+use super::super::super::references::allowing;
 use super::BASE;
 use super::annex_x;
 use super::groups::group_allergy_intolerance;
@@ -352,6 +355,55 @@ async fn a_code_that_says_there_is_none_is_refused_and_never_an_entry() -> Resul
                 group.name
             );
         }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_fetched_device_that_says_there_is_none_is_refused() -> Result<(), Box<dyn Error>> {
+    // A `Device` the statement does not contain is read from its server (`fetch_bases`).
+    let sender = MockServer::start().await;
+    let base = format!("{}/fhir", sender.uri());
+    let harness = annex_x().await?;
+    let facade = Arc::into_inner(harness.facade).ok_or("the harness alone holds the facade")?;
+    let harness = Harness {
+        facade: Arc::new(facade.with_references(allowing(&base, 2))),
+        ..harness
+    };
+    let none = json!({ "coding": [{
+        "system": "http://hl7.org/fhir/uv/ips/CodeSystem/absent-unknown-uv-ips",
+        "code": "no-known-devices"
+    }]});
+    for (id, kind, expected) in [
+        ("none", &none, true),
+        (
+            "pacemaker",
+            &finding("14106009", "Cardiac pacemaker"),
+            false,
+        ),
+    ] {
+        // A name beside the code reaches the record, and makes it no device either.
+        let device = json!({
+            "resourceType": "Device", "id": id, "type": kind,
+            "deviceName": [{ "name": "Synthetic name", "type": "other" }]
+        });
+        Mock::given(matchers::method("GET"))
+            .and(matchers::path(format!("/fhir/Device/{id}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(device))
+            .mount(&sender)
+            .await;
+        let group = group_device_use();
+        let mut resource = group.resource;
+        resource["meta"] = json!({ "profile": [group.profile] });
+        resource
+            .as_object_mut()
+            .ok_or("the statement")?
+            .remove("contained");
+        resource["device"]["reference"] = format!("{base}/Device/{id}").into();
+        let body = told(&harness, &resource).await?;
+        assert_eq!(expected, refused(&body), "{id}: {body}");
+        let issue = "`DeviceUseStatement.device` states that there is none";
+        assert_eq!(expected, body.to_string().contains(issue), "{id}: {body}");
     }
     Ok(())
 }

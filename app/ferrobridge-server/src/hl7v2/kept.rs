@@ -25,6 +25,7 @@ use crate::hl7v2::known::underway::Ended;
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::{Face, Routed, origin, parties, sending_facility};
 use crate::identity::message::MessageKey;
+use crate::identity::store::StoreError;
 
 /// The place of one import record in the audit outbox, when it has one.
 pub(super) type Place = Option<Box<dyn ihe_atna::balp::Reserved>>;
@@ -95,6 +96,21 @@ pub(super) fn waits(tried: &Result<Attempt<'_, '_>, Settled>) -> bool {
         Err(_) => None,
     };
     refused.and_then(Refused::cause) == Some(Cause::PatientUnknown)
+}
+
+/// Returns how a message settles whose rows were not `recorded`, `None` when they
+/// were: its sender sends it again.
+fn unrecorded(recorded: Result<bool, StoreError>) -> Option<Settled> {
+    match recorded {
+        Ok(true) => return None,
+        Ok(false) => tracing::warn!(
+            "a message is not acknowledged: another replica stored something of the same order, document or patient meanwhile"
+        ),
+        Err(error) => {
+            tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a message is not acknowledged: where its content stands could not be stored");
+        }
+    }
+    Some(Settled::Unrecorded)
 }
 
 /// Returns MSH-3 and MSH-4 of the sender, as its route names them.
@@ -278,7 +294,7 @@ impl Face {
                     && refused.cause() == Some(Cause::NothingMapped) =>
             {
                 tally.compare(message, &arrived);
-                Settled::Repeated
+                unrecorded(known.number(&self.facade).await).unwrap_or(Settled::Repeated)
             }
             Err(refused) if let Some(refusal) = known.without_its_time(&refused) => {
                 Settled::Known(Box::new(refusal))
@@ -417,18 +433,8 @@ impl Face {
             Ok(true) => known.record(&self.facade, &ingested).await,
             other => other,
         };
-        match recorded {
-            Ok(true) => {}
-            Ok(false) => {
-                tracing::warn!(
-                    "a committed message is not acknowledged: another replica stored something of the same order, document or patient meanwhile"
-                );
-                return Settled::Unrecorded;
-            }
-            Err(error) => {
-                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a committed message is not acknowledged: where its content stands could not be stored");
-                return Settled::Unrecorded;
-            }
+        if let Some(settled) = unrecorded(recorded) {
+            return settled;
         }
         if let Some(visit) = visit
             && let Err(fault) = visit.remember(&self.facade, Some(&ingested)).await
