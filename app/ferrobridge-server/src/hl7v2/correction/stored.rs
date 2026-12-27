@@ -21,23 +21,23 @@ use fhir_types::codec::Value;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
-use super::answer::{Aside, STORED_BESIDE, TAKEN_AS_EARLIER};
+use super::answer::{Aside, NOT_FOUND_AGAIN, TAKEN_AS_EARLIER};
 use super::bundle::{
-    Entry, corrected, frame, is_called_final, is_open, listed, of_kind, open_results, paired,
-    report_of, restated, status_of_correction, unfinished, with_partial, without,
+    Entry, corrected, frame, is_called_final, is_open, listed, of_kind, paired, report_of,
+    restated, status_of_correction, unfinished, with_partial, without,
 };
 use super::changes::{Planned, Taken, alters, leaves_open, left_out, planned, restates, taken};
 use super::fault::Fault;
 use super::matching::{Again, gives_the_time, holding, of_another_device};
-use super::meant::late;
+use super::meant::{is_lost, late};
 use super::patient::{Patient, of_nobody_else};
 use super::plan::Plan;
 use super::read::{Order, STATUS_ALONE, Unit, orders};
 use super::recorded::{Row, Set};
 use super::refusal::{Refusal, Unsettled, Why};
 use super::sent::Sent;
-use super::standing::{Outranked, gives_none, outranked};
-use super::withdrawn::{Emptied, TakenBack, all_ordered, changed_before, message_of};
+use super::standing::{Outranked, gives_none, outranked, shown_at};
+use super::withdrawn::{Emptied, TakenAgain, TakenBack, all_ordered, changed_before, message_of};
 use crate::facade::Facade;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::nodes::Correction;
@@ -46,7 +46,6 @@ use crate::hl7v2::collection;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::origin;
-use crate::hl7v2::status::{CORRECTED_UNFINISHED, UNFINISHED};
 use crate::identity::FhirResourceId;
 use crate::identity::claims::Claim;
 use crate::identity::message::MessageKey;
@@ -55,7 +54,7 @@ use crate::identity::result::{Finality, Frame, Measured, Report, ResultRecord, S
 use crate::identity::store::StoreError;
 
 /// The R4 type a result is mapped as.
-const RESULT: &str = "Observation";
+pub(super) const RESULT: &str = "Observation";
 
 /// The R4 type a report is mapped as.
 pub(super) const REPORT: &str = "DiagnosticReport";
@@ -106,14 +105,14 @@ pub struct Settling<'f> {
     /// The entries of the results of the message.
     results: BTreeSet<usize>,
     /// What the message says that the record does not take in, each by its name.
-    left_out: BTreeSet<String>,
+    pub(super) left_out: BTreeSet<String>,
     /// Whether the message tells more of a specimen than the record takes in.
-    unkept: bool,
+    pub(super) unkept: bool,
     /// What became of the results that stood without a time and come again with one,
     /// with the places of them.
     pub(super) again: Vec<Aside>,
     /// The results that are not final and meet one that is.
-    outranked: Vec<Outranked>,
+    pub(super) outranked: Vec<Outranked>,
     /// The entries of the results the message takes back, and of the reports that hold
     /// nothing else, which are passed over.
     pub(super) dropped: BTreeSet<usize>,
@@ -131,6 +130,10 @@ pub struct Settling<'f> {
     pub(super) carriers: BTreeSet<usize>,
     /// The results that are taken back, to be remembered.
     pub(super) taken: Vec<TakenBack>,
+    /// The results the message takes back that were taken back before.
+    pub(super) taken_again: Vec<TakenAgain>,
+    /// Whether the message was stored before, and only what the rows lack of it is written.
+    pub(super) is_repeated: bool,
     /// Whether the message was stored before and a result of it was taken back since.
     taken_since: bool,
     /// The compositions with no result left.
@@ -145,10 +148,6 @@ pub struct Settling<'f> {
     /// The claim on the numbers, so no other message changes them meanwhile.
     pub(super) claim: Option<Claim<'f>>,
 }
-
-/// A report with a result that is not final: its `fullUrl`, its own and those of these
-/// results, and what its sender is told.
-pub type Unfinished<'b> = (&'b str, BTreeSet<&'b str>, &'static str);
 
 /// What a message adds to a report that stands.
 #[derive(Debug)]
@@ -325,6 +324,15 @@ impl<'f> Settling<'f> {
                 first.taken_since = true;
                 return first;
             }
+            // The correction is stored, and nothing finds its result again.
+            Err(Unsettled::Refused(Refusal {
+                why: Why::Unfound,
+                at: (segment, sequence, _),
+            })) => {
+                let at = Location::segment(segment, sequence);
+                first.told.push((vec![at], NOT_FOUND_AGAIN));
+                return first;
+            }
             Err(_) => return first,
         };
         first.finish_rows(&mut settled);
@@ -445,16 +453,21 @@ impl<'f> Settling<'f> {
             .get(row)
             .map_or_default(|row| row.record.reports.clone());
         known.retain(|report| !of_another(report));
-        let others = patient.others(facade, (ingest, bundle), &mut known).await?;
-        let mut gone = self
-            .rows
-            .get(row)
-            .map_or_default(|row| row.record.withdrawn.clone());
+        let mut others = patient.others(facade, (ingest, bundle), &mut known).await?;
+        let (mut gone, mut lost) = self.rows.get(row).map_or_default(|row| {
+            let record = &row.record;
+            (record.withdrawn.clone(), record.unfound.clone())
+        });
         patient.others(facade, (ingest, bundle), &mut gone).await?;
+        lost.retain(|report| !of_another(report));
+        others.extend(patient.others(facade, (ingest, bundle), &mut lost).await?);
         for one in sent {
             let said = frame_of(Some(&one));
             let report = holding(&known, (&order.test, &said), &one)?;
             let stands = report.and_then(|place| known.get(place));
+            if one.corrects() && is_lost((&lost, &known), stands, (&order.test, &said), &one.unit) {
+                return Err(one.refused(Why::Unfound));
+            }
             if !stands.is_some_and(|report| report.frame.takes(&said)) {
                 late(&gone, (&order.test, &said), &one)?;
             }
@@ -590,8 +603,8 @@ impl<'f> Settling<'f> {
         if correction.is_none() && (elsewhere || (apart && settled)) {
             // The same test on another specimen, at another time or by another device is a result
             // of its own.
-            if again == Again::Beside {
-                self.note(report, sent, STORED_BESIDE);
+            if let Some(why) = again.stands_twice() {
+                self.note(report, sent, why);
             }
             return Ok(all());
         }
@@ -614,7 +627,7 @@ impl<'f> Settling<'f> {
         let entries = sent.iter().flat_map(Sent::places).collect();
         self.unkept |= takes && adds;
         let done = taken((report, said), takes, &planned)
-            .map_err(|why| correction.unwrap_or(first).refused(why))?;
+            .map_err(|why| shown_at(&planned, why, correction.unwrap_or(first)).refused(why))?;
         let mut superseded = false;
         let (part, recorded) = match done {
             Taken::Nothing(part) => {
@@ -651,6 +664,7 @@ impl<'f> Settling<'f> {
         }
         if timed {
             self.note(report, sent, TAKEN_AS_EARLIER);
+            self.note_devices(report, sent);
         }
         let at = None;
         let change = Correction { corrects, part, at };
@@ -671,17 +685,6 @@ impl<'f> Settling<'f> {
         } else {
             self.unfinished.remove(&place);
         }
-    }
-
-    /// Notes `why` for the sender at those of the results `sent` that `report` has.
-    fn note(&mut self, report: &Report, sent: &[Sent<'_>], why: &'static str) {
-        let stands = |one: &&Sent<'_>| {
-            let mut results = report.results.iter();
-            results.any(|stored| stored.what == one.unit.said.what)
-        };
-        let again = sent.iter().filter(stands);
-        let places = again.map(|one| Location::segment("OBX", one.sequence()));
-        self.again.push((places.collect(), why));
     }
 
     /// Keeps the status of each corrected result that `planned` does not
@@ -790,10 +793,11 @@ impl<'f> Settling<'f> {
         self.is_gone_since(refused) || (is_whole && refused.cause() == Some(Cause::NothingMapped))
     }
 
-    /// Whether the message takes back a result that nothing took back before.
+    /// Whether the message takes back a result, and no earlier delivery of it is
+    /// remembered to have.
     #[must_use]
     pub const fn takes_back(&self) -> bool {
-        !self.taken.is_empty()
+        !(self.taken.is_empty() && self.taken_again.is_empty())
     }
 
     /// Returns the compositions with no result left.
@@ -885,71 +889,5 @@ impl<'f> Settling<'f> {
             }
         }
         Ok(())
-    }
-
-    /// Returns the name of each thing the message says that the record does not
-    /// take in: a segment of the message, or what it is in the record.
-    #[must_use]
-    pub const fn left_out(&self) -> &BTreeSet<String> {
-        &self.left_out
-    }
-
-    /// Returns what of the message is not kept, when a specimen of a report the
-    /// message is a part of is told more of.
-    #[must_use]
-    pub const fn unkept(&self) -> Option<&'static str> {
-        if self.unkept {
-            Some(
-                "the record holds this specimen from an earlier message and keeps it as it is: what this message adds to it is not stored",
-            )
-        } else {
-            None
-        }
-    }
-
-    /// Returns what the sender is told of the results that stood without a time and
-    /// come again with one, of those that are not final and meet one that is, and of
-    /// those that are taken back, each with the places of them.
-    #[must_use]
-    pub fn again(&self) -> Vec<Aside> {
-        let outranked = self.outranked.iter().map(|one| one.told.clone());
-        let told = self.told.iter().chain(&self.again).cloned();
-        told.chain(outranked).collect()
-    }
-
-    /// Returns the results of `bundle`, the message's, that are not final and meet no
-    /// final one, by their `fullUrl`.
-    fn open_results<'b>(&self, bundle: &'b Value) -> BTreeSet<&'b str> {
-        let mut open = open_results(bundle);
-        let outranked = self.outranked.iter().flat_map(|one| &one.places);
-        let outranked: BTreeSet<usize> = outranked.copied().collect();
-        for (place, url, _) in of_kind(bundle, RESULT) {
-            if outranked.contains(&place) {
-                open.remove(url);
-            }
-        }
-        open
-    }
-
-    /// Returns the `fullUrl` of each report of `bundle`, the message's, that is final or
-    /// corrected while a result is not final, each with its own and those of its
-    /// results that are stored as such, and what its sender is told.
-    #[must_use]
-    pub fn unfinished<'b>(&self, bundle: &'b Value) -> Vec<Unfinished<'b>> {
-        let open = self.open_results(bundle);
-        of_kind(bundle, REPORT)
-            .into_iter()
-            .filter(|(place, _, _)| self.unfinished.contains(place))
-            .map(|(place, url, report)| {
-                let results = listed(report).filter(|result| open.contains(result));
-                let stays = self.kept.contains_key(&place) || corrected(report).is_some();
-                let why = if stays {
-                    CORRECTED_UNFINISHED
-                } else {
-                    UNFINISHED
-                };
-                (url, results.chain([url]).collect(), why)
-            })
-            .collect()
     }
 }

@@ -290,6 +290,12 @@ async fn the_same_value_measured_after_the_first_message_is_a_result_of_its_own(
                     && one.contains(TAKEN)),
                 "{filler}: the sender hears that the first is replaced: {ack}"
             );
+        } else if measured == "|20260926|" {
+            assert!(
+                matches!(told.as_slice(), [one] if one.starts_with("ERR||OBX^1|207^")
+                    && one.contains("|W|") && one.contains(TWICE)),
+                "{filler}: a date alone can be the day of the first message: {ack}"
+            );
         } else {
             assert_eq!(Vec::<&str>::new(), told, "{filler}: {ack}");
         }

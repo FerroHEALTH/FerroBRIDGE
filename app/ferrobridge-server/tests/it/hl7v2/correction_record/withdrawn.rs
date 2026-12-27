@@ -36,7 +36,7 @@ fn sodium() -> Vec<Analyte> {
 impl Laboratory {
     /// Sends `oru`, which is accepted and tells its sender that a result is taken
     /// back.
-    async fn taken_back(&self, oru: Oru<'_>) -> Result<String, Box<dyn Error>> {
+    pub(super) async fn taken_back(&self, oru: Oru<'_>) -> Result<String, Box<dyn Error>> {
         let (code, ack) = self.send(oru).await?;
         assert_eq!("AA", code, "{ack}");
         assert!(ack.contains(GONE), "{ack}");
@@ -68,7 +68,7 @@ impl Laboratory {
     }
 
     /// Puts `record` in the row of the order of [`PANEL`].
-    async fn put_row(&self, record: &ResultRecord) -> Result<(), Box<dyn Error>> {
+    pub(super) async fn put_row(&self, record: &ResultRecord) -> Result<(), Box<dyn Error>> {
         let (key, stands) = self.row().await?;
         let after = Some(stands.revision);
         let written = placed::write(self.facade.store(), &key, record, after).await?;

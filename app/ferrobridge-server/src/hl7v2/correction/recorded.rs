@@ -15,7 +15,7 @@ use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::{Committed, Ingest, Ingested};
 use crate::identity::placed::{self, Digest, Key};
-use crate::identity::result::{Frame, Report, ResultRecord, Stored};
+use crate::identity::result::{Finality, Frame, Report, ResultRecord, Stored};
 use crate::identity::store::StoreError;
 
 /// The row of one order number.
@@ -66,15 +66,47 @@ fn stored<'i>(ingested: &'i Ingested, urls: &[String]) -> Option<(&'i Committed,
     })
 }
 
+/// Returns the committed entry of `ingested` that holds something of a result at `urls`
+/// of which no node is found again. A result that was passed over was not lost.
+pub(super) fn unfound<'i>(ingested: &'i Ingested, urls: &[String]) -> Option<&'i Committed> {
+    if stored(ingested, urls).is_some() {
+        return None;
+    }
+    let arrived = ingested.arrived();
+    let holder = urls.iter().find_map(|url| arrived.holder(url))?;
+    ingested.committed().find(|entry| entry.full_url == holder)
+}
+
+/// Whether `entry`, which an earlier delivery of a message stored, holds `result` of it
+/// and `record` does not say so yet. A later message that set the result is not undone.
+fn is_unnoted(record: &ResultRecord, entry: &Committed, result: &Stored) -> bool {
+    let mut reports = record.reports.iter();
+    let held =
+        reports.find(|report| report.kind == entry.resource_type && report.id == entry.id.as_str());
+    let Some(report) = held else {
+        return true;
+    };
+    let mut results = report.results.iter();
+    let stood = results.find(|stored| stored.what == result.what);
+    let is_newer = |stood: &Stored| {
+        stood
+            .at
+            .zip(result.at)
+            .is_some_and(|(set, made)| made > set)
+    };
+    report.version.as_deref() != Some(entry.version.value()) && stood.is_none_or(is_newer)
+}
+
 /// Puts `result` of the ordered `test`, which `entry` holds, in `record`. `frame`
 /// is what its message says of the report, the `whole` of it or a part.
 fn place(
     record: &mut ResultRecord,
     (entry, test): (&Committed, &Digest),
     (frame, whole): (Frame, bool),
-    result: Stored,
+    mut result: Stored,
 ) {
     let id = entry.id.as_str();
+    record.find_again((&entry.resource_type, id), &result.what);
     let held = record
         .reports
         .iter_mut()
@@ -87,7 +119,7 @@ fn place(
             frame,
             version: None,
             results: vec![result],
-            withdrawn_by: None,
+            withdrawn_by: BTreeSet::new(),
         });
         return;
     };
@@ -104,7 +136,12 @@ fn place(
         .iter_mut()
         .find(|stored| stored.what == result.what)
     {
-        Some(stood) => *stood = result,
+        Some(stood) => {
+            if stood.value == result.value && stood.finality == Finality::Final {
+                result.told = stood.told.or(stood.at);
+            }
+            *stood = result;
+        }
         None => report.results.push(result),
     }
 }
@@ -164,29 +201,50 @@ impl Settling<'_> {
         let mut rows = self.rows;
         let mut changed = BTreeSet::new();
         for set in self.set {
-            let Some((entry, nodes)) = ingested.and_then(|of| stored(of, &set.urls)) else {
+            let (Some(ingested), Some(row)) = (ingested, rows.get_mut(set.row)) else {
                 continue;
             };
-            let Some(row) = rows.get_mut(set.row) else {
+            let found = stored(ingested, &set.urls);
+            let mut result = Stored {
+                what: set.unit.said.what,
+                value: set.unit.said.value,
+                number: set.unit.said.number,
+                content: set.unit.said.content,
+                mark: set.unit.said.mark,
+                finality: set.unit.said.status.finality(),
+                corrected: set.corrected,
+                at: set.unit.said.at,
+                told: None,
+                nodes: Vec::new(),
+            };
+            let Some((entry, nodes)) = found else {
+                if let Some(entry) = unfound(ingested, &set.urls) {
+                    tracing::warn!(segments = ?set.unit.segments, "a stored result (OBX) is not found again in its composition, so no correction of it is taken");
+                    let report = (entry.resource_type.as_str(), entry.id.as_str());
+                    (row.record).lose(report, (&set.test, set.frame), result);
+                    changed.insert(set.row);
+                }
                 continue;
             };
+            result.nodes = nodes;
+            if self.is_repeated && !is_unnoted(&row.record, entry, &result) {
+                continue;
+            }
             changed.insert(set.row);
             place(
                 &mut row.record,
                 (entry, &set.test),
                 (set.frame, set.whole),
-                Stored {
-                    what: set.unit.said.what,
-                    value: set.unit.said.value,
-                    number: set.unit.said.number,
-                    content: set.unit.said.content,
-                    mark: set.unit.said.mark,
-                    finality: set.unit.said.status.finality(),
-                    corrected: set.corrected,
-                    at: set.unit.said.at,
-                    nodes,
-                },
+                result,
             );
+        }
+        for one in self.taken_again {
+            if let Some(row) = rows.get_mut(one.row) {
+                let (kind, id) = &one.report;
+                if row.record.taken_again((kind, id), &one.what, &one.by) {
+                    changed.insert(one.row);
+                }
+            }
         }
         for taken in self.taken {
             if let Some(row) = rows.get_mut(taken.row) {

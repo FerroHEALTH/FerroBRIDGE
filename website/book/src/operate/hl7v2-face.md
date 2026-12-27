@@ -954,7 +954,7 @@ ERR-8.
 | A report message (ORU, OUL) with an order without its status (OBR-25), when a mapping stores its reports | `AE` | `101` at each such OBR-25, and nothing is committed |
 | A result that is not final (OBX-11 `P`, `R`, `S`, `I`), and a mapping of your own that stores no status | `AE` | `207`, and nothing is committed: the value would read as final. Map `Observation.status` |
 | A report that calls itself final (OBR-25 `F`) with a result that is not | `AA` | `207` as a warning (`W`) at OBR-25 and each such OBX-11. The report is stored as partial |
-| A result that is not final (`P`, `R`, `S`, `I`) and meets a final one of the record | `AA` | `207` as a warning (`W`) at that OBX-11: the final result still stands. With another value it is `AE` |
+| A result that is not final (`P`, `R`, `S`, `I`) and meets a final one of the record | `AA` | `207` as a warning (`W`) at that OBX-11: the final result still stands. With another value it is `AE`. It is `AE` with `result-still-final` as well, and nothing of the message is stored, when the message also has a new result and the report has to be replaced as a whole: when the message states a time, specimen or conclusion the stored report lacks, and with a mapping of your own that gives results no place of their own |
 | MSH-11 names another processing id than `P` | `AR` | `202` at MSH^1^11 |
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
 | A specimen has a role other than `P`, or a place of `control_marks` says it is a control | `AE` | `207` at the field that says so |
@@ -1440,14 +1440,19 @@ do not name two specimens, devices or conclusions. A specimen, a device or a con
 that only one of the two names is no other. The report then takes the time when the second
 message holds all of it: each result, specimen and conclusion that stands, with the
 comments, ranges, flags and methods. The `AA` then carries a warning (`W`) at each of
-these results that it was taken as the earlier one. When a message has the value at several
+these results that it was taken as the earlier one, and one at OBX-18 when the first
+message named a device and the second names none: the new version names no device, and the
+version before still does. When a message has the value at several
 times, one takes the place of the report without a time and the others are reports of their
 own. Three cases differ:
 
 - **The stated time is more than 15 minutes later than the first message (MSH-7).** What was
   measured after a message cannot be in it, so this is another measurement and becomes a
   report of its own. A period counts by its end, and a date alone by its first moment in the
-  zone the message is read in. When the first message has no MSH-7, the bridge cannot tell,
+  zone the message is read in. A date alone that begins within a day of the first message
+  can still be the day of that message, so the `AA` then has a warning that the value stands
+  twice. The first message is the one that first told of the value, also when it came again
+  since without a time. When the first message has no MSH-7, the bridge cannot tell,
   and takes the result as the earlier one, with the warning.
 - **The second message leaves out a part of the first report and brings nothing new.** It is
   answered `AE` and the first report stays as it is, since nobody says the time of the rest:
@@ -1459,6 +1464,9 @@ own. Three cases differ:
 
 A second measurement with the same value from before the first message cannot be told from
 the first one sent again, so a laboratory that measures twice has to state the time of both.
+When the warning says that a result was taken as the earlier one and it is another
+measurement, send it under an order number of its own and correct the first with its own
+time (OBX-11 `C`).
 
 The other results of the report stay as they are, with their specimen and their time,
 and the versions before stay readable in the CDR. A message that corrects one result
@@ -1491,12 +1499,21 @@ it. The old value then still stands in the record, so act on each of these:
 | `correction-original-gone` | The bridge no longer knows where the result is. Look for it in the record, and correct it by hand |
 | `correction-other-collection` | The message corrects a part of the report and names another specimen, collection time or conclusion than the report. Ask the laboratory for the whole report, or correct the record by hand |
 | `correction-other-measurement` | The message names another specimen than the result, and not its time. Ask the laboratory which result it corrects |
+| `result-still-final` | The message calls a result not final of which the record holds a final one, and brings another result that needs the whole report. Let the laboratory send the first as `F`, or as `C` with the value that holds |
+| `correction-original-unfound` | A mapping of your own puts the result where the bridge does not find it again. The first `AA` to its message had a warning that names every such result at its OBX. When a correction that was stored is sent again, the warning names the first of them alone. Correct the record by hand. A result of another patient or another time is not held up, and once a corrected mapping stores the result again, that one can be corrected |
 | `correction-in-part` | A mapping of your own gives the results of a report no node of their own, so one cannot be replaced. Correct the record by hand, or let the sender send the whole report |
 
 A correction of a result that the bridge never stored is stored as a result, with
 the status corrected. A result stored before this release is not found either, so
 its correction stands beside it: find the earlier one in the record and correct it
 in the CDR (#3073).
+
+When the bridge stops after it stored a correction and before it noted where the result
+stands, it refuses the next correction of that result. The same correction sent again
+writes the missing note, but only when its MSH-7 is later than that of the message it
+corrects. With the same MSH-7, or when one of the two messages has none, it is answered
+`AA` and writes no note, so the next correction is still refused with `AE`: correct the
+record by hand then.
 
 **A withdrawn result (`D` or `W`)** says that a result sent before is to be deleted
 or is wrong, for example because it was sent for the wrong patient. The bridge takes
@@ -1536,6 +1553,7 @@ A withdrawal that is not made is refused with `AE`, nothing of the message is st
 |---|---|
 | `withdrawal-without-original` | The bridge knows no such result, for example because it was stored before the bridge kept its place. Look whether the record holds it, and correct it by hand. When the result still comes, it is stored, so let the laboratory take it back again |
 | `withdrawal-unclear` | The time, the specimen, the device or the value is another than what stands, or several results fit. Let the laboratory send the withdrawal as it sent the result |
+| `withdrawal-original-unfound` | The withdrawal can mean a result that a mapping of your own puts where the bridge does not find it again, so no other result is taken out for it, and it is not answered as done when another result was taken back before. The first `AA` to its message had a warning that names every such result at its OBX. Correct the record by hand, or let the laboratory send the withdrawal with the value and the time of the result it means |
 | `withdrawal-changed-since` | Somebody else, or an earlier release of the bridge, changed the composition in the CDR. Look at what stands there, and correct the record by hand |
 | `awaits-a-decision` | A person has to decide first in whose record the composition belongs. Decide about it in the failures queue, then send the message again |
 | `draft-open` | Somebody is still writing in the composition. Send the message again when they are done |

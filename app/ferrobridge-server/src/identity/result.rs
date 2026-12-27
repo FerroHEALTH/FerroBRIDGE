@@ -87,6 +87,10 @@ pub struct Stored {
     pub corrected: Option<String>,
     /// When the message that last set it was made (MSH-7), when it says.
     pub at: Option<Timestamp>,
+    /// When the first message that told of this final value was made, `None` when it is
+    /// the one of [`Stored::at`].
+    #[serde(default)]
+    pub told: Option<Timestamp>,
     /// The `uid` of each node of the composition that holds it; empty for a
     /// result that has a composition to itself.
     pub nodes: Vec<String>,
@@ -271,10 +275,11 @@ pub struct Report {
     pub version: Option<String>,
     /// Its results, in the order the bridge met them.
     pub results: Vec<Stored>,
-    /// The message that took these results back, by its sender, its MSH-10 and its
-    /// content; `None` for a report that stands.
+    /// The messages that took these results back, each by its sender, its MSH-10 and its
+    /// content: the one that did it, and those that found it done. Empty for a report
+    /// that stands.
     #[serde(default)]
-    pub withdrawn_by: Option<Digest>,
+    pub withdrawn_by: BTreeSet<Digest>,
 }
 
 /// What the bridge knows of the results one order number names.
@@ -287,6 +292,10 @@ pub struct ResultRecord {
     /// the time of the message that took it back.
     #[serde(default)]
     pub withdrawn: Vec<Report>,
+    /// The results that were stored and not found again in their composition, each in
+    /// the report it was stored in, so no correction of them is told from a new result.
+    #[serde(default)]
+    pub unfound: Vec<Report>,
 }
 
 /// One result that is taken out of its report.
@@ -301,6 +310,49 @@ pub struct TakenOut {
 }
 
 impl ResultRecord {
+    /// Remembers that `result` of the ordered `test` was stored in the report `id` of the
+    /// type `kind` and not found again there. `frame` is what its message says of the
+    /// report, for one the row does not hold.
+    pub fn lose(
+        &mut self,
+        (kind, id): (&str, &str),
+        (test, frame): (&Digest, Frame),
+        mut result: Stored,
+    ) {
+        let lost = self.unfound.iter();
+        let before = lost
+            .filter(|report| report.kind == kind && report.id == id)
+            .flat_map(|report| &report.results)
+            .filter(|stored| stored.what == result.what);
+        // A message that is sent again does not make a later loss an earlier one.
+        result.at = before
+            .map(|stored| stored.at)
+            .max()
+            .max(Some(result.at))
+            .flatten();
+        self.find_again((kind, id), &result.what);
+        let mut reports = self.reports.iter();
+        let held = reports.find(|report| report.kind == kind && report.id == id);
+        self.unfound.push(Report {
+            test: test.clone(),
+            kind: kind.to_owned(),
+            id: id.to_owned(),
+            frame: held.map_or(frame, |report| report.frame.clone()),
+            version: None,
+            results: vec![result],
+            withdrawn_by: BTreeSet::new(),
+        });
+    }
+
+    /// Forgets that the result `what` of the report `id` of the type `kind` was not found
+    /// again.
+    pub fn find_again(&mut self, (kind, id): (&str, &str), what: &Digest) {
+        self.unfound.retain(|report| {
+            let is_one = report.kind == kind && report.id == id;
+            !(is_one && report.results.iter().any(|stored| stored.what == *what))
+        });
+    }
+
     /// Takes `results` out of the report that is stored as `id` of the type `kind`,
     /// and remembers them as taken back. A report with none left goes.
     pub fn take_out(&mut self, (kind, id): (&str, &str), results: &[TakenOut]) {
@@ -323,12 +375,25 @@ impl ResultRecord {
         }
         self.withdrawn.push(Report {
             results: out,
-            withdrawn_by: results.iter().find_map(|one| one.by.clone()),
+            withdrawn_by: results.iter().filter_map(|one| one.by.clone()).collect(),
             ..report.clone()
         });
         report.frame.corrected = Some(String::from("corrected"));
         self.reports
             .retain(|report| !(is_one(report) && report.results.is_empty()));
+    }
+
+    /// Remembers that the message `by` takes back the result `what` of the report `id` of
+    /// the type `kind`, which was taken back before, and returns whether that is new.
+    pub fn taken_again(&mut self, (kind, id): (&str, &str), what: &Digest, by: &Digest) -> bool {
+        let mut is_new = false;
+        for report in &mut self.withdrawn {
+            let is_one = report.kind == kind && report.id == id;
+            if is_one && report.results.iter().any(|stored| stored.what == *what) {
+                is_new |= report.withdrawn_by.insert(by.clone());
+            }
+        }
+        is_new
     }
 
     /// Notes that the bridge wrote `version` of the composition of the report that
@@ -584,6 +649,7 @@ mod tests {
             finality: Finality::Final,
             corrected: None,
             at: None,
+            told: None,
             nodes: vec![(*test).to_owned()],
         };
         ResultRecord {
@@ -594,9 +660,10 @@ mod tests {
                 frame: frame("08:00", &[], ""),
                 version: None,
                 results: tests.iter().map(result).collect(),
-                withdrawn_by: None,
+                withdrawn_by: BTreeSet::new(),
             }],
             withdrawn: Vec::new(),
+            unfound: Vec::new(),
         }
     }
 
@@ -616,12 +683,35 @@ mod tests {
         assert_eq!(Vec::<Report>::new(), held.reports);
         let gone: Vec<&Stored> = held.withdrawn.iter().flat_map(|one| &one.results).collect();
         assert_eq!(2, gone.len());
-        let by = Some(Digest::of(b"message"));
+        let by = BTreeSet::from([Digest::of(b"message")]);
         assert!(held.withdrawn.iter().all(|one| one.withdrawn_by == by));
         assert!(
             gone.iter()
                 .all(|one| one.at.is_some() && one.nodes.is_empty())
         );
+    }
+
+    #[test]
+    fn a_lost_result_is_remembered_in_its_report_until_it_is_found_there() {
+        let mut held = record(&["K", "Na"]);
+        let lost = |time: &str| Stored {
+            at: time.parse().ok(),
+            ..record(&["K"]).reports[0].results[0].clone()
+        };
+        let (one, test) = (("DiagnosticReport", "one"), Digest::of(b"panel"));
+        for time in ["2026-12-04T09:20:00Z", "2026-12-04T09:10:00Z"] {
+            held.lose(one, (&test, frame("", &[], "")), lost(time));
+        }
+        let [report] = held.unfound.as_slice() else {
+            panic!("it is lost once: {:?}", held.unfound);
+        };
+        assert_eq!(frame("08:00", &[], ""), report.frame, "as the row holds it");
+        assert_eq!(lost("2026-12-04T09:20:00Z").at, report.results[0].at);
+        let what = Digest::of(b"K");
+        held.find_again(("DiagnosticReport", "two"), &what);
+        assert_eq!(1, held.unfound.len(), "found in another report");
+        held.find_again(one, &what);
+        assert_eq!(Vec::<Report>::new(), held.unfound);
     }
 
     #[test]
@@ -660,12 +750,21 @@ mod tests {
         let earlier = row
             .replace(r#","withdrawn":[]"#, "")
             .replace(r#","version":null"#, "")
-            .replace(r#","withdrawn_by":null"#, "")
+            .replace(r#","withdrawn_by":[]"#, "")
+            .replace(r#","unfound":[]"#, "")
+            .replace(r#","told":null"#, "")
             .replace(r#","number":null"#, "");
         assert!(
-            ["version", "withdrawn", "withdrawn_by", "number"]
-                .iter()
-                .all(|name| !earlier.contains(&format!("\"{name}\""))),
+            [
+                "version",
+                "withdrawn",
+                "withdrawn_by",
+                "unfound",
+                "told",
+                "number"
+            ]
+            .iter()
+            .all(|name| !earlier.contains(&format!("\"{name}\""))),
             "{earlier}"
         );
         let read: ResultRecord = serde_json::from_str(&earlier).expect("it reads");

@@ -19,7 +19,7 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 
 use super::bundle::{Entry, frame, listed, of_kind, report_of};
 use super::fault::Fault;
-use super::meant::{About, about, is_carried_out, of_test};
+use super::meant::{About, about, gone_from, is_carried_out, means_lost, of_test};
 use super::patient::Patient;
 use super::read::{Order, Unit};
 use super::refusal::{Refusal, Unsettled, Why};
@@ -77,6 +77,19 @@ pub(super) struct TakenBack {
     pub(super) results: Vec<TakenOut>,
     /// Whether the record shows them no longer and only the row is to be written.
     pub(super) is_made: bool,
+}
+
+/// A result that was taken back before and that another message takes back again.
+#[derive(Debug)]
+pub(super) struct TakenAgain {
+    /// The place of the row.
+    pub(super) row: usize,
+    /// The type and the id of the resource its report was stored as.
+    pub(super) report: (String, String),
+    /// The test and its sub-ID.
+    pub(super) what: Digest,
+    /// The message.
+    pub(super) by: Digest,
 }
 
 /// Returns the container of each composition an earlier delivery of the message
@@ -202,11 +215,20 @@ struct Leaving<'u> {
 
 impl Settling<'_> {
     /// Takes over what `settled`, the same message settled again, still has to write
-    /// in the rows, when the record shows already what it takes back.
+    /// in the rows, when the record shows already what it changes or takes back.
     pub(super) fn finish_rows(&mut self, settled: &mut Self) {
-        if !settled.taken.iter().any(|taken| taken.is_made) {
+        let is_made = settled.taken.iter().any(|taken| taken.is_made);
+        let is_unnoted = !(settled.set.is_empty() && settled.taken_again.is_empty());
+        if !(is_made || (settled.taken.is_empty() && is_unnoted)) {
             return;
         }
+        if !is_made {
+            self.is_repeated = true;
+            self.again = std::mem::take(&mut settled.again);
+            self.left_out = std::mem::take(&mut settled.left_out);
+            self.unkept = settled.unkept;
+        }
+        self.taken_again = std::mem::take(&mut settled.taken_again);
         self.taken = std::mem::take(&mut settled.taken);
         self.set = std::mem::take(&mut settled.set);
         self.rows = std::mem::take(&mut settled.rows);
@@ -263,6 +285,8 @@ impl Settling<'_> {
         let asked = (ingest, bundle);
         let others = patient.others(facade, asked, &mut known).await?;
         patient.others(facade, asked, &mut gone).await?;
+        let mut lost = record.unfound;
+        patient.others(facade, asked, &mut lost).await?;
         let reports = of_kind(bundle, REPORT);
         let is_repeated = is_carried_out(&gone, self.message.as_ref());
         let mut leaving: BTreeMap<usize, Leaving<'_>> = BTreeMap::new();
@@ -296,6 +320,11 @@ impl Settling<'_> {
             } else {
                 about((&known, &gone), &order.test, (&said, unit))
             };
+            // The same message sent again was held against them the first time.
+            let held = (known.as_slice(), gone.as_slice());
+            if !is_repeated && means_lost(&lost, held, &about, (&order.test, &said), unit) {
+                return Err(Fault::Unfound.of(unit));
+            }
             match about {
                 Ok(About::Standing(report)) => {
                     let one = leaving.entry(report).or_default();
@@ -303,6 +332,16 @@ impl Settling<'_> {
                     one.units.push(unit);
                 }
                 Ok(About::Done) => {
+                    if let Some(by) = self.message.clone().filter(|_| !is_repeated) {
+                        let held = gone_from(&gone, &order.test, (&said, unit));
+                        self.taken_again
+                            .extend(held.into_iter().map(|report| TakenAgain {
+                                row,
+                                report,
+                                what: unit.said.what.clone(),
+                                by: by.clone(),
+                            }));
+                    }
                     self.tell_taken(unit);
                     self.pass_emptied(&reports, place);
                 }

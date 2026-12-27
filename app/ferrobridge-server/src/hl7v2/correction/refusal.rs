@@ -47,6 +47,12 @@ pub enum Why {
     /// The message names another specimen, collection time or conclusion than
     /// the report that holds the result.
     OtherCollection,
+    /// The message holds the whole report, and calls a result not final of which the record
+    /// holds a final one, so the report cannot take the place of the one that stands.
+    StillFinal,
+    /// The result was stored and not found again in its composition, so nothing says
+    /// where the one it corrects stands.
+    Unfound,
     /// A correction names another specimen than the result, and not its time.
     OtherMeasurement,
     /// The mapping gives the results of a report no place of their own, so one

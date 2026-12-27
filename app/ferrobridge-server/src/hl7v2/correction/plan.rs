@@ -337,6 +337,7 @@ mod tests {
             finality: said.status.finality(),
             corrected: (said.status == Status::Corrects).then(|| String::from("corrected")),
             at: said.at,
+            told: None,
             nodes: Vec::new(),
         }
     }
