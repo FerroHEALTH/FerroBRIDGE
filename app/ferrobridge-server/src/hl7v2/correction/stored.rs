@@ -591,18 +591,21 @@ impl<'f> Settling<'f> {
         }
     }
 
-    /// Notes what `plan`, which `unit` does to the result `stood`, means for the text of
-    /// the one that is pending.
-    fn lists(&mut self, (unit, stood): (&Unit, &Stored), plan: Plan) {
-        match (plan, &stood.pending) {
-            (Plan::Replace { .. }, Some(key)) => self.listing.settled.push(key.clone()),
-            // The same text of the same result is one item, whatever message brings it.
-            (Plan::Same, Some(key)) if unit.pending.is_some() => {
-                let known = unit.segments.iter().map(|place| (*place, key.clone()));
-                self.listing.known.extend(known);
+    /// Notes what `planned` means for the texts of pending results the queue lists.
+    fn lists(&mut self, planned: &[Planned<'_, '_>]) {
+        for (one, stood, plan) in planned {
+            let unit = &one.unit;
+            let listed = stood.and_then(|stood| stood.pending.as_ref());
+            match (plan, listed) {
+                (Some(Plan::Replace { .. }), Some(key)) => self.listing.settled.push(key.clone()),
+                // The same text of the same result is one item, whatever message brings it.
+                (Some(Plan::Same), Some(key)) if unit.pending.is_some() => {
+                    let known = unit.segments.iter().map(|place| (*place, key.clone()));
+                    self.listing.known.extend(known);
+                }
+                (Some(Plan::Older), _) => self.listing.past.extend(&unit.segments),
+                _ => {}
             }
-            (Plan::Older, _) => self.listing.past.extend(&unit.segments),
-            _ => {}
         }
     }
 
@@ -689,11 +692,7 @@ impl<'f> Settling<'f> {
             Taken::Whole => (None, all()),
             Taken::Part(part, recorded) => (Some(part), (recorded, false)),
         };
-        for (one, stood, plan) in &planned {
-            if let (Some(stood), Some(plan)) = (stood, plan) {
-                self.lists((&one.unit, stood), *plan);
-            }
-        }
+        self.lists(&planned);
         self.finish(place, reports, leaves_open(report, &planned));
         if said.time.is_none() {
             self.untimed.insert(place);

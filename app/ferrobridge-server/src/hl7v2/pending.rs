@@ -306,6 +306,6 @@ mod tests {
             items.into_iter().map(|one| one.key).collect::<Vec<_>>()
         };
         assert_ne!(of("M-1"), of("M-2"), "each message is of another patient");
-        assert!(listed(&BTreeSet::new(), &alone, (sender, "M-3")).is_empty());
+        assert_eq!(0, listed(&BTreeSet::new(), &alone, (sender, "M-3")).len());
     }
 }
