@@ -252,6 +252,41 @@ async fn a_terminology_server_that_does_not_answer_is_no_unknown_code() -> Resul
     running.stop().await
 }
 
+/// A server that refuses the question did answer, and it does not say that it knows
+/// the code, so a person looks at the allergy and the visit is not held up.
+#[tokio::test]
+async fn a_terminology_server_that_refuses_the_question_does_not_know_the_code()
+-> Result<(), Box<dyn Error>> {
+    let outcome = json!({
+        "resourceType": "OperationOutcome",
+        "issue": [{"severity": "error", "code": "processing", "diagnostics": "no such code"}]
+    });
+    for (status, answer, visits) in [
+        (400, "AA", vec![1]),
+        (404, "AA", vec![1]),
+        (422, "AA", vec![1]),
+        (401, "AR", vec![]),
+    ] {
+        let (running, names) = start(None).await?;
+        Mock::given(matchers::method("POST"))
+            .and(matchers::path("/r4/CodeSystem/$lookup"))
+            .and(matchers::body_string_contains("NKDA"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(&outcome))
+            .with_priority(1)
+            .mount(&names)
+            .await;
+        let bare = admission("M-1", &["AL1|1|DA|NKDA^No Known Drug Allergies^RXNORM"]);
+        let (code, errors) = send(&running, &bare).await?;
+        assert_eq!(answer, code, "{status}: {errors:?}");
+        let is_told =
+            (errors.iter()).any(|one| one.contains("AL1^1^3") && one.contains("not stored"));
+        assert_eq!(answer == "AA", is_told, "{status}: {errors:?}");
+        assert_eq!(visits, stored(&running).await?, "{status}: the visit alone");
+        running.stop().await?;
+    }
+    Ok(())
+}
+
 /// IAM-17 `E` counts beside an AL1, which `ADT_A01` has no IAM for, and beside an IAM.
 #[tokio::test]
 async fn an_allergy_the_same_message_calls_erroneous_is_not_stored() -> Result<(), Box<dyn Error>> {

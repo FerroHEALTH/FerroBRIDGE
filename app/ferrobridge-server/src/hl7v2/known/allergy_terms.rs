@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! What the terminology server says of the codes of an allergy: whether it knows
-//! the allergen, and what HL7 calls a code of its own tables. No specification governs what a receiver takes for an allergen:
-//! our own design, which holds no list of codes or words.
+//! the allergen, and what HL7 calls a code of its own tables. No specification
+//! governs what a receiver takes for an allergen: our own design, which holds no
+//! list of codes or words.
 
 use ferrobridge_hl7v2::parse::Segment;
 use fhir_types::codec::Value;
@@ -12,7 +13,7 @@ use fhirconnect::engine::terminology::{TerminologyError, lookup_request};
 use super::allergies::{SEVERITY, STATUS};
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::said::component;
-use crate::terminology::{Direction, Translator};
+use crate::terminology::{Direction, Translator, refused_question};
 
 /// Returns what the server calls `code` of `system`, `None` for a code it does not
 /// know and with no server to ask.
@@ -73,15 +74,16 @@ pub(super) async fn quoted((id, sent): (&str, &Segment), translator: &Translator
 }
 
 /// Whether the terminology server knows one of the codings of `code`, the
-/// `CodeableConcept` of an allergen.
+/// `CodeableConcept` of an allergen. A server that refuses the question in another
+/// way than "not found" does not say that it knows the code.
 ///
 /// A name of a coding system that the registry did not settle is no address the
 /// server can be asked about, so its code is not known.
 ///
 /// # Errors
 ///
-/// Returns [`Settled::TableMaps`] when the server does not answer, so the sender
-/// sends the message again.
+/// Returns [`Settled::TableMaps`] when the server does not answer, fails or refuses
+/// the credentials of the bridge, so the sender sends the message again.
 pub(super) async fn is_known(translator: &Translator, code: &Value) -> Result<bool, Settled> {
     let codings = code.get("coding").and_then(Value::as_array);
     for coding in codings.unwrap_or_default() {
@@ -92,12 +94,16 @@ pub(super) async fn is_known(translator: &Translator, code: &Value) -> Result<bo
         if !system.contains(':') {
             continue;
         }
-        let known = display(translator, system, code).await.map_err(|error| {
-            tracing::warn!(error = %crate::indicators::reason(&error), "the terminology server did not say whether it knows the code of an allergen");
-            Settled::TableMaps
-        })?;
-        if known.is_some() {
-            return Ok(true);
+        match display(translator, system, code).await {
+            Ok(Some(_)) => return Ok(true),
+            Ok(None) => {}
+            Err(error) if refused_question(&error) => {
+                tracing::warn!(error = %crate::indicators::reason(&error), "the terminology server refused to say whether it knows the code of an allergen, so the code counts as not known");
+            }
+            Err(error) => {
+                tracing::warn!(error = %crate::indicators::reason(&error), "the terminology server did not say whether it knows the code of an allergen");
+                return Err(Settled::TableMaps);
+            }
         }
     }
     Ok(false)

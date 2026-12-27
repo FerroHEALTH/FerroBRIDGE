@@ -555,6 +555,8 @@ These are not stored, and the sender is told which segment and why:
   `7980^Penicillin^RXNORM` is not stored and goes to a person, also when it is right. With a
   severity or a reaction it is stored, whatever the server holds. A server that does not
   answer says nothing of the code: the message is answered `AR`, and the sender sends it again.
+  A server that answers and refuses the question does not say that it knows the code, so the
+  allergy goes to a person and the rest is stored.
 - An allergy the sender calls erroneous (IAM-17 `E`), also where another segment of the same
   message states it, and an `IAM` without a known action code.
 - An allergy whose template the CDR does not serve, and one of which the CDR refuses the
