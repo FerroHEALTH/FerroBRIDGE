@@ -311,7 +311,7 @@ impl Held {
                 Some(holder) if holder.contribution != self.contribution => return Ok(false),
                 holder => holder.is_some(),
             };
-            let ehrs = holder.map(|holder| holder.ehrs).unwrap_or_default();
+            let ehrs = holder.map_or_default(|holder| holder.ehrs);
             let mine = self.holding(ehrs.clone());
             if !placed::write(store, &key, &mine, after).await? {
                 return Ok(false);

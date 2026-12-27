@@ -63,6 +63,9 @@ struct Kept {
     changed: bool,
 }
 
+/// An allergy of a row, with its row and its place there.
+type InRow = (Allergy, (usize, usize));
+
 /// An allergy of the message, held against the record.
 #[derive(Debug, Clone)]
 pub(super) struct Step {
@@ -78,7 +81,7 @@ pub(super) struct Step {
     allergy: Allergy,
     /// The one of the row that it is, with its place: the one that stands, or the
     /// one its sender deleted.
-    known: Option<(Allergy, (usize, usize))>,
+    known: Option<InRow>,
     /// The composition of the one that stands.
     pub(super) composition: Option<String>,
     /// What the queue knows a thing about it by.
@@ -93,7 +96,7 @@ impl Step {
     fn of(
         (place, one): (&Place, &Said),
         (sender, patient): ((&str, &str), &Digest),
-        (known, composition): (Option<(Allergy, (usize, usize))>, Option<String>),
+        (known, composition): (Option<InRow>, Option<String>),
     ) -> Self {
         let Allergy {
             allergen, number, ..
