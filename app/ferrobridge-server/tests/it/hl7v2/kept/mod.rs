@@ -396,7 +396,7 @@ impl Keeping {
             .body(axum::body::Body::from(body))?;
         let surface = Surface::new(Some(&self.store)).await?;
         let response = surface.send(request).await?;
-        assert_eq!(http::StatusCode::OK, response.status());
+        assert_eq!(http::StatusCode::OK, response.status(), "{how}");
         let answered = crate::operator::bytes(response).await?;
         let answered = String::from_utf8_lossy(&answered).into_owned();
         assert!(answered.contains(r#""outcome":"done""#), "{answered}");
