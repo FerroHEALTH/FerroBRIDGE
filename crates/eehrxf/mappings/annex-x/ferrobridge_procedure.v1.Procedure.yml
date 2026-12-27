@@ -255,10 +255,20 @@ mappings:
       fhir: "$resource.performed.as(Period).end"
       openehr: "$archetype/time"
 
+  # NOTE: the IPS code system absent-unknown and SNOMED CT 787480003 say that there is no
+  # procedure, or that nothing is known of one, which is no procedure done (#3219).
   - name: "procedureName"
     with:
       fhir: "$resource.code"
       openehr: "$archetype/description[at0001]/items[at0002]"
+    fhirCondition:
+      targetRoot: "$resource.code"
+      targetAttribute: "coding.code"
+      operator: "not of"
+      criteria:
+        - "787480003"
+        - "no-procedure-info"
+        - "no-known-procedures"
 
   # A site recorded in parts holds the side of the body, left or right, which no coding of R4
   # bodySite takes beside the site, so every part is told in its text (#3310). A client's concept

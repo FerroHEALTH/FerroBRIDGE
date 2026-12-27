@@ -235,6 +235,33 @@ async fn a_created_resource_answers_a_read_of_its_own() -> Result<(), Box<dyn Er
 }
 
 #[tokio::test]
+async fn an_observation_only_a_draft_holds_is_preliminary() -> Result<(), Box<dyn Error>> {
+    // R4 observation-status: `preliminary`, "data may be incomplete or
+    // unverified" (#3248).
+    let harness = harness_over(CREATED, settings()).await;
+    let (id, parent) = created_observation(&harness).await?;
+    let stored =
+        harness.composition_under("ferrobridge_created_reference.context", &with_evidence());
+    harness.cdr.reset().await;
+    super::drafts::mount_draft(&harness, VERSION_ONE, super::stub::INCOMPLETE, &stored).await;
+    let (status, body) = call(
+        harness.app(),
+        Request::get(format!("/fhir/Observation/{id}")).body(Body::empty())?,
+    )
+    .await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(Some("preliminary"), body["status"].as_str(), "{body}");
+    let condition = parent["id"].as_str().ok_or("the parent's id")?;
+    let (status, body) = call(
+        harness.app(),
+        Request::get(format!("/fhir/Condition/{condition}")).body(Body::empty())?,
+    )
+    .await?;
+    assert_eq!(StatusCode::NOT_FOUND, status, "{body}");
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_re_run_derives_the_same_created_id() -> Result<(), Box<dyn Error>> {
     // The derivation is a digest over the parent's entry and the request, so
     // a fresh identity map over the same composition names the same id.

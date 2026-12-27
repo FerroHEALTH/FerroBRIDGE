@@ -99,9 +99,10 @@ async fn responder_over(fixtures: &str, context: &str) -> Result<Harness, Box<dy
                 {"name": "contribution", "path": "/contribution/id/value"},
                 {"name": "time_committed", "path": "/commit_audit/time_committed/value"},
                 {"name": "system_id", "path": "/commit_audit/system_id"},
-                {"name": "composition", "path": ""}
+                {"name": "composition", "path": ""},
+                {"name": "version_state", "path": "/lifecycle_state/defining_code/code_string"}
             ],
-            "rows": [[EHR_ID, VERSION_ONE, CONTRIBUTION, "2026-09-15T09:00:00Z", SYSTEM_ID, composition]]
+            "rows": [[EHR_ID, VERSION_ONE, CONTRIBUTION, "2026-09-15T09:00:00Z", SYSTEM_ID, composition, super::stub::COMPLETE]]
         })))
         .mount(&harness.cdr)
         .await;
@@ -487,6 +488,57 @@ async fn binary_read_is_neither_claimed_nor_served() -> Result<(), Box<dyn Error
     let (status, outcome) = get(&harness, "/fhir/Binary/any").await?;
     assert!(status.is_client_error(), "{status}: {outcome}");
     assert_eq!(Some("OperationOutcome"), outcome["resourceType"].as_str());
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_document_only_a_draft_holds_is_left_out_and_named() -> Result<(), Box<dyn Error>> {
+    // ITI TF-2: 3.67.4.2.2: the answer is 200 with the warnings in an
+    // OperationOutcome; that a draft is one of them is our own design (#3248).
+    let harness = responder().await?;
+    let (_, bundle) = get(
+        &harness,
+        &format!("/fhir/DocumentReference?patient={SUBJECT}"),
+    )
+    .await?;
+    let id = matched(&bundle)[0]["id"]
+        .as_str()
+        .ok_or("the description has an id")?
+        .to_owned();
+    let stored = composition(&harness, "ferrobridge_mhd.context");
+    harness.cdr.reset().await;
+    crate::support::mount_pseudonym(&harness.cdr, settings().subject.namespace()).await;
+    let drafted = serde_json::json!([
+        EHR_ID, VERSION_ONE, CONTRIBUTION, "2026-09-15T09:00:00Z", SYSTEM_ID,
+        {"_type": "COMPOSITION"}, super::stub::INCOMPLETE
+    ]);
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/query/aql"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({"q": "synthetic", "rows": [drafted]})),
+        )
+        .mount(&harness.cdr)
+        .await;
+    super::drafts::mount_draft(&harness, VERSION_ONE, super::stub::INCOMPLETE, &stored).await;
+    for kind in ["DocumentReference", "List"] {
+        let (status, body) = get(&harness, &format!("/fhir/{kind}?patient={SUBJECT}")).await?;
+        assert_eq!(StatusCode::OK, status, "{body}");
+        assert!(matched(&body).is_empty(), "{body}");
+        assert!(
+            body.to_string().contains("1 documents are not given"),
+            "{body}"
+        );
+    }
+    let sent = harness.received("POST", "/query/aql").await;
+    assert_eq!(2, sent, "one query for each of the two searches");
+    let (status, body) = get(&harness, &format!("/fhir/DocumentReference/{id}")).await?;
+    assert_eq!(StatusCode::NOT_FOUND, status, "{body}");
+    assert_eq!("suppressed", body["issue"][0]["code"], "{body}");
     Ok(())
 }
 

@@ -118,7 +118,8 @@ async fn laboratory_harness(year: &str) -> Result<LaboratoryHarness, Box<dyn Err
                 EHR,
                 uid,
                 format!("{uid}::ferrobridge.test::1"),
-                composition.clone()
+                composition.clone(),
+                "532"
             ])
         })
         .collect();

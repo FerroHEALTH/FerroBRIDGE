@@ -23,6 +23,7 @@ mod ehr_status;
 mod flags;
 mod joined;
 mod location;
+mod quoted;
 mod range;
 mod ratio;
 mod request;
@@ -140,6 +141,10 @@ fn the_library_registers_each_function_with_its_ports() {
             "joinedTexts",
             "oneIncludedStructure",
             "orderDirections",
+            "quotedClinicalStatus",
+            "quotedDiagnosticCertainty",
+            "quotedDiagnosticStatus",
+            "quotedVerificationStatus",
             "rangeToText",
             "ratio_to_dosage",
             "ratio_to_dosage_action",

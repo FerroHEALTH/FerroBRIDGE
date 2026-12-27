@@ -27,9 +27,11 @@ use serde_json::{Value, json};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
 use super::super::outbound::{put, sent};
+use super::super::stub::COMPLETE;
 use super::super::{EHR_ID, Harness, VERSION_ONE, call, client, harness_built, settings};
 use super::{
     AQL, OTHER_CONTAINER, PSEUDONYM, SUBJECT, get, matches, mount_rows, node_row, result_set, row,
+    stated_row,
 };
 use crate::operations::hl7v2_laboratory::{PROJECT, bundle, nodes, quantity, result, stored};
 use crate::support::{PIX_PATH, pseudonym_answer};
@@ -144,11 +146,12 @@ async fn the_results_of_a_merged_person_are_found_in_both_records() -> Result<()
         .mount(&harness.cdr)
         .await;
     let rows = [
-        row(VERSION_ONE, &potassium(5.4)?),
+        stated_row(VERSION_ONE, &potassium(5.4)?, COMPLETE),
         json!([
             current_ehr,
             format!("{OTHER_CONTAINER}::ferrobridge.test::1"),
-            potassium(6.1)?
+            potassium(6.1)?,
+            COMPLETE
         ]),
     ];
     // The CDR holds the reports under this template, and in these two records.

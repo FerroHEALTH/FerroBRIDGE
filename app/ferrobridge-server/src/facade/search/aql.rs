@@ -4,7 +4,8 @@
 //! The AQL a search runs, built from a declaration and checked at load.
 //!
 //! The facade writes the `SELECT`, the `FROM` and the template condition
-//! itself: the latest version of every composition of the context's template.
+//! itself: the latest version of every composition of the context's template
+//! that is no draft, those drafts beside it, or versions it names ([`drafts`]).
 //! A parameter read under a repeated node binds that node in the `FROM`, one
 //! alias per parameter occurrence, so the conditions of one occurrence read
 //! one node, and two occurrences (an `AND`) may each match a node of their
@@ -17,6 +18,8 @@
 //! (`query-codegen.openapi.yaml`, `components.parameters.offset`), which name
 //! row numbers, so every query carries the declaration's total order. No
 //! specification governs the shape: our own design.
+
+pub mod drafts;
 
 use openehr_its::rest::generated::query::AdhocQueryExecute;
 use openehr_its::rest::generated::query::QueryParameters;
@@ -179,6 +182,8 @@ pub struct Conditions {
     next: usize,
     /// The nodes the `FROM` binds below the composition, in alias order.
     nodes: Vec<Node>,
+    /// The versions the `FROM` reads.
+    versions: VersionPredicate,
 }
 
 impl Conditions {
@@ -199,6 +204,7 @@ impl Conditions {
             parameters,
             next: 0,
             nodes: Vec::new(),
+            versions: VersionPredicate::Latest,
         }
     }
 
@@ -280,7 +286,7 @@ impl Conditions {
             .enumerate()
             .map(|(index, node)| class(node, &format!("n{index}")))
             .reduce(|left, right| ContainsExpr::And(Box::new(left), Box::new(right)));
-        facade_from(bound)
+        facade_from(bound, self.versions.clone())
     }
 
     /// Returns the `WHERE` expression.
@@ -329,9 +335,9 @@ fn containing(operand: ClassExprOperand, inner: Option<ContainsExpr>) -> Contain
     }
 }
 
-/// Returns the `FROM` every search query reads, the latest version of every
+/// Returns the `FROM` every search query reads, the `versions` of every
 /// composition of every EHR, with `inner` contained in the composition.
-fn facade_from(inner: Option<ContainsExpr>) -> ContainsExpr {
+fn facade_from(inner: Option<ContainsExpr>, versions: VersionPredicate) -> ContainsExpr {
     let composition = containing(
         ClassExprOperand::Class {
             rm_type: String::from("COMPOSITION"),
@@ -343,7 +349,7 @@ fn facade_from(inner: Option<ContainsExpr>) -> ContainsExpr {
     let version = containing(
         ClassExprOperand::Version {
             variable: Some(String::from("v")),
-            predicate: Some(VersionPredicate::Latest),
+            predicate: Some(versions),
         },
         Some(composition),
     );
@@ -443,7 +449,7 @@ pub fn count_query(conditions: &Conditions, entry: Option<&Node>) -> SelectQuery
     let entry = entry.filter(|_| conditions.nodes.is_empty());
     let from = entry.map_or_else(
         || conditions.from(),
-        |entry| facade_from(Some(class(entry, ENTRY_ALIAS))),
+        |entry| facade_from(Some(class(entry, ENTRY_ALIAS)), conditions.versions.clone()),
     );
     let count = |path| {
         ColumnExpr::Aggregate(AggregateCall::Count {

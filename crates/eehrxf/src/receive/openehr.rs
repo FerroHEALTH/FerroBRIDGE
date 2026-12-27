@@ -40,6 +40,9 @@ use fhir_types::r4::operation_outcome::{OperationOutcome, OperationOutcomeIssue}
 use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::library::Library;
 use fhirconnect::engine::outcome::Location;
+use fhirconnect::engine::outcome::Loss;
+use fhirconnect::engine::outcome::SkipReason;
+use fhirconnect::engine::outcome::Warning;
 use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::operations::contract::ToOpenehrRequest;
@@ -251,7 +254,8 @@ impl Mapping {
             .map(|one| one.issue(self.note().is_some()))
             .chain(not_carried)
             .collect();
-        let lost = lost_paths(&not_carried);
+        let mut lost = self::left_out(transformed.warnings());
+        lost.extend(lost_paths(&not_carried));
         let response = transformed.into_response();
         let mut outcome = response.outcome().cloned();
         if !not_carried.is_empty() {
@@ -268,47 +272,7 @@ impl Mapping {
             .and_then(|details| details.template_id.as_ref())
             .map(|template| template.value.clone())
             .ok_or(ReceiveMappingError::Untemplated)?;
-        let audit = composition.feeder_audit.get_or_insert_with(|| {
-            Box::new(FeederAudit {
-                originating_system_item_ids: None,
-                feeder_system_item_ids: None,
-                original_content: None,
-                originating_system_audit: Box::new(FeederAuditDetails {
-                    system_id: settings.device().to_owned(),
-                    location: None,
-                    subject: None,
-                    provider: None,
-                    time: None,
-                    version_id: None,
-                    other_details: None,
-                }),
-                feeder_system_audit: None,
-            })
-        });
-        if audit.original_content.is_some() {
-            return Err(ReceiveMappingError::OriginalTaken);
-        }
-        if !lost.is_empty() {
-            let feeder = audit.feeder_system_audit.get_or_insert_with(|| {
-                Box::new(FeederAuditDetails {
-                    system_id: settings.device().to_owned(),
-                    location: None,
-                    subject: None,
-                    provider: None,
-                    time: None,
-                    version_id: None,
-                    other_details: None,
-                })
-            });
-            let filled = filled_values(feeder.other_details.take())?;
-            feeder.other_details = Some(Box::new(declaration(&lost, filled)?));
-        }
-        audit.original_content = Some(Box::new(DvEncapsulated::DvParsable(DvParsable {
-            charset: None,
-            language: None,
-            value: original.to_owned(),
-            formalism: FHIR_JSON.to_owned(),
-        })));
+        keep(&mut composition, original, &lost, settings.device())?;
         if let Some(note) = self.note()
             && !lost.is_empty()
         {
@@ -355,6 +319,96 @@ impl Mapping {
             }
         }
     }
+}
+
+/// Returns the FHIRPath of each entry of a document that `warnings` say was left
+/// out, in their order.
+///
+/// The record has no place for what the resource of such an entry states
+/// ([`SkipReason::NoPlace`]), such as that the patient has no allergy.
+#[must_use]
+pub fn left_out(warnings: &[Warning]) -> Vec<String> {
+    warnings
+        .iter()
+        .filter(|warning| {
+            matches!(
+                *warning.loss(),
+                Loss::Skipped {
+                    reason: SkipReason::NoPlace,
+                    ..
+                }
+            )
+        })
+        .filter_map(|warning| warning.location().fhir().map(str::to_owned))
+        .collect()
+}
+
+/// Returns `composition`, canonical JSON, with `original` as its
+/// `FEEDER_AUDIT.original_content` and each element of `lost` named beside it
+/// ([`DECLARATION`]), the audit of the system `system`.
+///
+/// # Errors
+///
+/// Returns [`ReceiveMappingError::Composition`] when the text is no RM canonical
+/// JSON, [`ReceiveMappingError::OriginalTaken`] and
+/// [`ReceiveMappingError::DeclarationTaken`] when the mapping already wrote in
+/// those places, and [`ReceiveMappingError::Encode`] when it cannot be written
+/// out.
+pub fn declared(
+    composition: &str,
+    original: &str,
+    lost: &[String],
+    system: &str,
+) -> Result<String, ReceiveMappingError> {
+    let mut composition: Composition = serde_json::from_str(composition)
+        .map_err(|source| ReceiveMappingError::Composition { source })?;
+    keep(&mut composition, original, lost, system)?;
+    serde_json::to_string(&composition).map_err(|source| ReceiveMappingError::Encode { source })
+}
+
+/// Writes `original` into `composition` as its original content, and the name of
+/// each element of `lost` into the other details of the audit of `system`.
+fn keep(
+    composition: &mut Composition,
+    original: &str,
+    lost: &[String],
+    system: &str,
+) -> Result<(), ReceiveMappingError> {
+    let details = || {
+        Box::new(FeederAuditDetails {
+            system_id: system.to_owned(),
+            location: None,
+            subject: None,
+            provider: None,
+            time: None,
+            version_id: None,
+            other_details: None,
+        })
+    };
+    let audit = composition.feeder_audit.get_or_insert_with(|| {
+        Box::new(FeederAudit {
+            originating_system_item_ids: None,
+            feeder_system_item_ids: None,
+            original_content: None,
+            originating_system_audit: details(),
+            feeder_system_audit: None,
+        })
+    });
+    if audit.original_content.is_some() {
+        return Err(ReceiveMappingError::OriginalTaken);
+    }
+    if !lost.is_empty() {
+        let feeder = audit.feeder_system_audit.get_or_insert_with(details);
+        let filled = filled_values(feeder.other_details.take())?;
+        feeder.other_details = Some(Box::new(declaration(lost, filled)?));
+    }
+    audit.original_content = Some(Box::new(DvEncapsulated::DvParsable(DvParsable {
+        charset: None,
+        language: None,
+        value: original.to_owned(),
+        formalism: FHIR_JSON.to_owned(),
+    })));
+    Ok(())
 }
 
 /// Checks that no element took the place of another in the composition, `gone`

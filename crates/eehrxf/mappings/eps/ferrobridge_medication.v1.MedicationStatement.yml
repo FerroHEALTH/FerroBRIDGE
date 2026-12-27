@@ -226,10 +226,20 @@ mappings:
             - "530"
             - "531"
 
+  # NOTE: the IPS code system absent-unknown and SNOMED CT 787481004 say that there is no
+  # medicine, or that nothing is known of one, which is no medicine taken (#3219).
   - name: "medicationCode"
     with:
       fhir: "$resource.medication.as(CodeableConcept)"
       openehr: "$archetype/description[at0017]/items[at0020]"
+    fhirCondition:
+      targetRoot: "$resource.medication.as(CodeableConcept)"
+      targetAttribute: "coding.code"
+      operator: "not of"
+      criteria:
+        - "787481004"
+        - "no-medication-info"
+        - "no-known-medications"
 
   # NOTE: MedicationStatement-eu-eps 1.0.0-ballot requires effective[x] and slices
   # effectiveDateTime; ACTION.time is when the recorded step happened (openEHR RM ehr §ACTION).

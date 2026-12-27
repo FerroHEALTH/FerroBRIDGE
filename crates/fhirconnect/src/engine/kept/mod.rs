@@ -18,6 +18,7 @@
 //! which [`settled::settled`] tells. No specification governs it: our own
 //! design.
 
+mod excluded;
 pub mod settled;
 pub mod told;
 pub mod turned;
@@ -31,6 +32,7 @@ use fhir_types::schema::Member;
 
 use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::arrival::Arrival;
+use crate::engine::kept::excluded::Excluded;
 use crate::resolve::program::Program;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::mapping::Method;
@@ -130,6 +132,7 @@ pub struct Missing {
     weight: Weight,
     path: String,
     code: Option<String>,
+    excluded: bool,
 }
 
 impl Missing {
@@ -151,6 +154,13 @@ impl Missing {
     pub fn code(&self) -> Option<&str> {
         self.code.as_deref()
     }
+
+    /// Whether it holds a code the mapping keeps out of the element, since it says
+    /// that there is none of what the element names, or that nothing is known.
+    #[must_use]
+    pub const fn is_excluded(&self) -> bool {
+        self.excluded
+    }
 }
 
 /// Returns each element of `document` that no value of the composition
@@ -167,6 +177,7 @@ pub fn missing(
 ) -> Vec<Missing> {
     let mut entered = Vec::new();
     enters(program.mappings(), &mut entered);
+    let excluded = Excluded::of(program, contained(document));
     let mut found = Vec::new();
     if let Value::Object(resource) = document {
         let reached: Vec<&str> = arrived.iter().filter_map(Arrival::reference).collect();
@@ -174,6 +185,7 @@ pub fn missing(
             held: paths_of(arrived, None),
             displaced: paths_of(displaced, None),
             reached: &reached,
+            excluded: &excluded,
         }
         .resource(resource, None, &mut found);
         for (index, inner) in contained(document).iter().enumerate() {
@@ -194,6 +206,7 @@ pub fn missing(
                     weight: Weight::Detail,
                     path: shown,
                     code: None,
+                    excluded: false,
                 });
                 continue;
             }
@@ -201,6 +214,7 @@ pub fn missing(
                 held,
                 displaced: paths_of(displaced, reference.as_deref()),
                 reached: &reached,
+                excluded: &excluded,
             }
             .resource(members, Some(&shown), &mut found);
         }
@@ -268,6 +282,8 @@ struct Walk<'a> {
     displaced: Vec<&'a str>,
     /// The literal references whose resources it holds something of.
     reached: &'a [&'a str],
+    /// What the mappings keep out of the elements they take.
+    excluded: &'a Excluded<'a>,
 }
 
 impl Walk<'_> {
@@ -348,6 +364,7 @@ impl Walk<'_> {
                 weight: Weight::Meaning,
                 path,
                 code: None,
+                excluded: false,
             });
         }
     }
@@ -382,6 +399,7 @@ impl Walk<'_> {
                 weight: Weight::Meaning,
                 path: path.to_owned(),
                 code: member.field.is_modifier.then(|| code_of(value)).flatten(),
+                excluded: self.excluded.holds(value),
             });
             return;
         }
@@ -419,6 +437,7 @@ impl Walk<'_> {
             },
             path: path.to_owned(),
             code: None,
+            excluded: false,
         });
     }
 }
@@ -559,6 +578,7 @@ fn primitives(value: &Value, kind: Kind, path: &str, found: &mut Vec<String>) {
 pub(super) mod tests {
     use fhir_types::codec::Value;
 
+    use super::excluded::Excluded;
     use super::{AS_MISSING, Missing, Walk, Weight, covers};
 
     /// Reads one JSON document.
@@ -582,6 +602,7 @@ pub(super) mod tests {
             held: held.to_vec(),
             displaced: displaced.to_vec(),
             reached: &["#medicine"],
+            excluded: &Excluded::default(),
         }
         .resource(&members, None, &mut found);
         found.sort_unstable();

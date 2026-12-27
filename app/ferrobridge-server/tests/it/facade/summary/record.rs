@@ -27,6 +27,11 @@ use super::of_kind;
 use super::section;
 use super::summary_app;
 use crate::facade::call;
+use crate::facade::stub::COMPLETE;
+use crate::facade::stub::INCOMPLETE;
+use crate::facade::stub::mount_drafts;
+use crate::facade::stub::mount_version_read;
+use crate::facade::stub::mount_versions;
 
 /// The entry of the archetype `archetype` the synthetic patient summary
 /// holds.
@@ -139,6 +144,108 @@ async fn a_diagnosis_sent_without_a_date_shows_none() -> Result<(), Box<dyn Erro
         "{narrative}"
     );
     assert!(!narrative.contains("2026-12-26"), "{narrative}");
+    Ok(())
+}
+
+/// A draft says nothing for its author yet: the summary lists the finished
+/// version below it, and names what only a draft holds (#3248).
+#[tokio::test]
+async fn a_draft_is_named_and_the_finished_version_below_one_is_listed()
+-> Result<(), Box<dyn Error>> {
+    let below = "5a1c3e20-0000-4000-8000-000000003248::ferrobridge.example::1";
+    let over = "5a1c3e20-0000-4000-8000-000000003248::ferrobridge.example::2";
+    let alone = "5a1c3e20-0000-4000-8000-000000003249::ferrobridge.example::1";
+    let term = MockServer::start().await;
+    let Some(harness) = harness(&term).await? else {
+        return Ok(());
+    };
+    mount_terminology(&term).await;
+    mount_record(&harness.cdr, &[]).await;
+    mount_drafts(&harness.cdr, &[over, alone], 1).await;
+    mount_versions(&harness.cdr, &[(below, COMPLETE), (over, INCOMPLETE)]).await;
+    let mut finished = consultation(&[entry(PROBLEM)?])?;
+    finished["uid"]["value"] = below.into();
+    mount_version_read(&harness.cdr, below, &finished).await;
+    let mut correction = consultation(&[entry(ALLERGY)?])?;
+    correction["uid"]["value"] = over.into();
+    mount_version_read(&harness.cdr, over, &correction).await;
+    let mut draft = consultation(&[entry(ALLERGY)?])?;
+    draft["uid"]["value"] = alone.into();
+    mount_version_read(&harness.cdr, alone, &draft).await;
+    let (status, body) = call(
+        summary_app(&harness.facade),
+        get(&format!("/fhir/Patient/{UID}/$summary"))?,
+    )
+    .await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(1, of_kind(&body, "Condition").len(), "{body}");
+    assert!(of_kind(&body, "AllergyIntolerance").is_empty(), "{body}");
+    let allergies = narrative(&body, "48765-2")?;
+    assert!(
+        allergies.contains("1 entry is in a draft its author has not finished"),
+        "{allergies}"
+    );
+    // The correction of the finished one is told of where the two hold an entry.
+    for held in [allergies, narrative(&body, "11450-4")?] {
+        assert!(
+            held.contains("1 document of the record has a newer version that is not finished"),
+            "{held}"
+        );
+    }
+    Ok(())
+}
+
+/// A status in words breaks the required binding of R4, and an allergy without a
+/// clinical status breaks `ait-1`: neither keeps the summary from being served,
+/// in FerroBRIDGE's own template and in another one.
+#[tokio::test]
+async fn a_status_in_words_never_keeps_the_summary_from_its_reader() -> Result<(), Box<dyn Error>> {
+    for (archetype, kind, code, node) in [
+        (ALLERGY, "AllergyIntolerance", "48765-2", "at0063"),
+        (ALLERGY, "AllergyIntolerance", "48765-2", "at0130"),
+        (PROBLEM, "Condition", "11450-4", "at0073"),
+    ] {
+        let words = serde_json::json!({
+            "_type": "ELEMENT",
+            "name": { "_type": "DV_TEXT", "value": "A synthetic name" },
+            "archetype_node_id": node,
+            "value": { "_type": "DV_TEXT", "value": "Refuted" }
+        });
+        let put = |held: &mut serde_json::Value| -> Result<(), Box<dyn Error>> {
+            let items = held["data"]["items"].as_array_mut().ok_or("the items")?;
+            items.retain(|item| item["archetype_node_id"] != node);
+            items.push(words.clone());
+            Ok(())
+        };
+        let mut elsewhere = entry(archetype)?;
+        put(&mut elsewhere)?;
+        let mut own = composition()?;
+        for held in own["content"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+            .filter_map(|section| section["items"].as_array_mut())
+            .flatten()
+            .filter(|held| held["archetype_node_id"] == archetype)
+        {
+            put(held)?;
+        }
+        for record in [consultation(&[elsewhere])?, own] {
+            let Some(body) = summary_of(&[record], "").await? else {
+                return Ok(());
+            };
+            let listed = of_kind(&body, kind);
+            let quoted = if node == "at0130" {
+                assert!(listed.is_empty(), "{node}: {body}");
+                narrative(&body, code)?.to_owned()
+            } else {
+                let resource = listed.first().ok_or("the entry is listed")?;
+                assert!(resource["verificationStatus"].is_null(), "{resource}");
+                resource["note"].to_string()
+            };
+            assert!(quoted.contains("Refuted"), "{node}: {quoted}");
+        }
+    }
     Ok(())
 }
 

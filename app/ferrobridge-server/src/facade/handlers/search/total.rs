@@ -24,6 +24,8 @@ use crate::facade::Facade;
 use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::search::Plan;
 use crate::facade::handlers::search::Row;
+use crate::facade::handlers::search::drafts;
+use crate::facade::handlers::search::drafts::Known;
 use crate::facade::handlers::search::entry::Read;
 use crate::facade::handlers::search::entry::entry_units;
 use crate::facade::handlers::search::entry::site_of;
@@ -67,9 +69,12 @@ pub(super) async fn total_of(
             Ok(Some(u64::try_from(answered).unwrap_or(u64::MAX)))
         }
         Some(Total::Accurate | Total::Estimate) => {
-            Ok(count_all(facade, client, plans, Accuracy::of(criteria))
-                .await?
-                .map(|counted| counted.saturating_add(lead_count)))
+            let mut budget = u64::from(facade.search_limits().max_total_rows);
+            Ok(
+                count_all(facade, client, plans, Accuracy::of(criteria), &mut budget)
+                    .await?
+                    .map(|counted| counted.saturating_add(lead_count)),
+            )
         }
         None => Ok(None),
     }
@@ -97,6 +102,28 @@ impl Accuracy {
     }
 }
 
+/// Returns the number of matches of `plans`, one for each declaration, and of
+/// what stands below the drafts among what they read ([`drafts::below`]), the
+/// two under one budget; or `None` as [`count_all`] does.
+pub(super) async fn count_below_drafts(
+    facade: &Facade,
+    client: &CdrClient,
+    plans: &[Plan<'_>],
+    accuracy: Accuracy,
+) -> Result<Option<u64>, Refusal> {
+    let mut budget = u64::from(facade.search_limits().max_total_rows);
+    let (counted, (named, _met)) = tokio::try_join!(
+        count_all(facade, client, plans, accuracy, &mut budget),
+        drafts::below(client, plans, Known::new()),
+    )?;
+    let Some(counted) = counted else {
+        return Ok(None);
+    };
+    Ok(count_all(facade, client, &named, accuracy, &mut budget)
+        .await?
+        .map(|below| below.saturating_add(counted)))
+}
+
 /// Returns the number of matches across every declaration, or `None` when
 /// counting them would read more rows than the budget allows.
 ///
@@ -104,16 +131,16 @@ impl Accuracy {
 /// declaration under [`Accuracy::Estimate`], costs one count query that reads
 /// no composition. Any other declaration reads its rows and counts the
 /// resources each entry [`matched`] answers once, and every declaration of
-/// the search shares one budget of `max_total_rows` rows. An AQL count tells no
+/// the search shares one `budget` of rows, `max_total_rows` at first. An AQL count tells no
 /// `PARTY_SELF` with an `external_ref` from a `PARTY_IDENTIFIED` that has
 /// nothing else, so a declaration with such an entry is counted by its rows.
-pub(super) async fn count_all(
+async fn count_all(
     facade: &Facade,
     client: &CdrClient,
     plans: &[Plan<'_>],
     accuracy: Accuracy,
+    budget: &mut u64,
 ) -> Result<Option<u64>, Refusal> {
-    let mut budget = u64::from(facade.search_limits().max_total_rows);
     let mut total: u64 = 0;
     for plan in plans {
         let Some(conditions) = plan.conditions.as_ref() else {
@@ -129,8 +156,7 @@ pub(super) async fn count_all(
         let counted = if let Some(counted) = by_query {
             counted
         } else {
-            let Some(entries) =
-                count_entries(facade, client, plan, conditions, &mut budget).await?
+            let Some(entries) = count_entries(facade, client, plan, conditions, budget).await?
             else {
                 tracing::info!(
                     budget = facade.search_limits().max_total_rows,

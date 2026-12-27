@@ -12,6 +12,7 @@
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 
+mod draft;
 mod untold;
 
 use std::error::Error;

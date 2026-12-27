@@ -204,10 +204,20 @@ mappings:
                 reference:
                   resourceType: "Condition"
                   mappings:
+                    # A code that says that there is none, or that nothing is known, is no entry of the record, so the
+                    # entry is left out and named, and the rest of the document is kept (#3219).
                     - name: "problemDiagnosis"
                       with:
                         fhir: "$fhirRoot"
                         openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "not of"
+                        criteria:
+                          - "160245001"
+                          - "no-problem-info"
+                          - "no-known-problems"
                       slotArchetype: "EVALUATION.problem_diagnosis.v1"
 
   - name: "significantProcedures"
@@ -273,10 +283,20 @@ mappings:
                 reference:
                   resourceType: "Procedure"
                   mappings:
+                    # A code that says that there is none, or that nothing is known, is no entry of the record, so the
+                    # entry is left out and named, and the rest of the document is kept (#3219).
                     - name: "procedure"
                       with:
                         fhir: "$fhirRoot"
                         openehr: "$openehrRoot"
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "code.coding.code"
+                        operator: "not of"
+                        criteria:
+                          - "787480003"
+                          - "no-procedure-info"
+                          - "no-known-procedures"
                       slotArchetype: "ACTION.procedure.v1"
 
   - name: "dischargeMedications"
@@ -332,8 +352,18 @@ mappings:
                 reference:
                   resourceType: "MedicationRequest"
                   mappings:
+                    # A code that says that there is none, or that nothing is known, is no entry of the record, so the
+                    # entry is left out and named, and the rest of the document is kept (#3219).
                     - name: "medicationOrder"
                       with:
                         fhir: "$fhirRoot"
                         openehr: "$openehrRoot/.."
+                      fhirCondition:
+                        targetRoot: "$fhirRoot"
+                        targetAttribute: "medication.as(CodeableConcept).coding.code"
+                        operator: "not of"
+                        criteria:
+                          - "787481004"
+                          - "no-medication-info"
+                          - "no-known-medications"
                       slotArchetype: "INSTRUCTION.medication_order.v3"

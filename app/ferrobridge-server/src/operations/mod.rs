@@ -52,10 +52,12 @@ use serde::Deserialize;
 
 use crate::operations::lane::OperationsLane;
 use crate::operations::lane::OperationsOff;
+use crate::operations::left_out::Mapped;
 use crate::terminology::Direction;
 use ferrohealth_usage_report::window::Window;
 
 pub mod lane;
+mod left_out;
 
 /// The FHIR JSON media type, the one both operations exchange.
 pub const FHIR_JSON: &str = "application/fhir+json";
@@ -226,13 +228,13 @@ async fn toopenehr_direct_answer(
     body: &str,
 ) -> Result<Response, OperationError> {
     let request = toopenehr_request(body, query)?;
-    let response = run_to_openehr(lane, settings, &request).await?;
-    Ok((
-        StatusCode::OK,
-        [(CONTENT_TYPE, OPENEHR_JSON)],
-        String::from(response.composition()),
-    )
-        .into_response())
+    let mapped = run_to_openehr(lane, settings, &request).await?;
+    Ok(match mapped.alone(&request, settings.device()) {
+        Ok(composition) => {
+            (StatusCode::OK, [(CONTENT_TYPE, OPENEHR_JSON)], composition).into_response()
+        }
+        Err(refusal) => *refusal,
+    })
 }
 
 /// Returns the seams a run maps through: the mapping library, `terminology`
@@ -290,12 +292,12 @@ async fn run_to_openehr(
     lane: &OperationsLane,
     settings: &run::Settings,
     request: &ToOpenehrRequest,
-) -> Result<fhirconnect::operations::contract::ToOpenehrResponse, OperationError> {
+) -> Result<Mapped, OperationError> {
     // One snapshot for every attempt, so a reload mid-request cannot mix sets.
     let programs = lane.programs();
     lane.translator()
         .run(Direction::ToOpenehr, |terminology| {
-            run::to_openehr(
+            run::to_openehr_with_warnings(
                 &programs,
                 &SCHEMAS,
                 &seams(lane, terminology),
@@ -304,14 +306,19 @@ async fn run_to_openehr(
             )
         })
         .await
-        .inspect(|answer| {
+        .map(|transformed| {
+            let (response, warnings) = transformed.into_parts();
             // NOTE: no specification governs this: our own design; a flat composition names
             // no template inline, so the template the call pinned classifies it instead.
             reached(request.template_id().cloned().or_else(|| {
-                CompositionPayload::parse(answer.composition())
+                CompositionPayload::parse(response.composition())
                     .ok()
                     .and_then(|payload| payload.template_id())
             }));
+            Mapped {
+                left_out: eehrxf::receive::openehr::left_out(&warnings),
+                response,
+            }
         })
 }
 
@@ -340,11 +347,14 @@ async fn toopenehr_answer(
     body: &str,
 ) -> Result<Response, OperationError> {
     let request = toopenehr_request(body, query)?;
-    let answer = run_to_openehr(lane, settings, &request).await?;
-    Ok(fhir_resource(
-        StatusCode::OK,
-        &Resource::Parameters(Box::new(answer.to_parameters())),
-    ))
+    let mapped = run_to_openehr(lane, settings, &request).await?;
+    Ok(match mapped.declared(&request, settings.device()) {
+        Ok(answer) => fhir_resource(
+            StatusCode::OK,
+            &Resource::Parameters(Box::new(answer.to_parameters())),
+        ),
+        Err(refusal) => *refusal,
+    })
 }
 
 /// Reads a `$toopenehr` request from a `Bundle` or a `Parameters` body.
@@ -520,8 +530,8 @@ pub(crate) async fn sample_to_openehr(
     sample: &str,
 ) -> Result<String, OperationError> {
     let request = toopenehr_request(sample, &pinned(template))?;
-    let response = run_to_openehr(lane, &lane.settings(), &request).await?;
-    Ok(String::from(response.composition()))
+    let mapped = run_to_openehr(lane, &lane.settings(), &request).await?;
+    Ok(String::from(mapped.response.composition()))
 }
 
 /// Returns the query that pins `template` and sets nothing else.
