@@ -18,6 +18,7 @@ use jiff::Timestamp;
 
 use super::plan::Refusal;
 use super::read::{Edit, Said, Trigger};
+use crate::identity::recorded::Recorded;
 use crate::identity::visit::{
     Arrival, CancelledMove, Move, Places, TimeSource, VisitField, VisitRecord,
 };
@@ -75,7 +76,7 @@ impl Places {
     }
 
     /// Returns what orders `one` among the moves.
-    fn rank(&self, one: &Move) -> (Timestamp, Timestamp) {
+    fn rank(&self, one: &Move) -> (Timestamp, Recorded) {
         let base = self.base(one).unwrap_or(one);
         (base.happened, one.at)
     }
@@ -209,13 +210,24 @@ impl Places {
                 .as_ref()
                 .is_some_and(|since| since.source == TimeSource::Occurred)
         };
+        // An admission entered twice took place once, when it was entered first.
+        let entered = |one: &Move| {
+            let since = one.since.as_ref();
+            one.by == Arrival::Admitted
+                && since.is_some_and(|since| since.source == TimeSource::Recorded)
+        };
+        let happened = if entered(held) && entered(&told) {
+            held.happened.min(told.happened)
+        } else {
+            held.happened.max(told.happened)
+        };
         let transferred = |one: &Move| one.by == Arrival::Transferred;
         if transferred(&told) && (!transferred(held) || occurred(&told) && told.at >= held.at) {
             held.since = told.since;
             held.by = told.by;
             held.at = told.at;
         }
-        held.happened = held.happened.max(told.happened);
+        held.happened = happened;
     }
 
     /// Takes back `cancelled`, as `said` asks, with every place a message recorded
@@ -253,6 +265,44 @@ impl Places {
         }
         Ok(Moved::Taken)
     }
+}
+
+/// What the sender is told of an admission sent again whose PV1-3 is not where the
+/// patient is.
+pub const ADMITTED_BEFORE: &str = "the patient was moved after this admission or arrival, and stays at the place of the transfer: if the patient is at the place this message names (PV1-3), send it in an A02";
+
+/// Whether the A01 or A04 `said` only sends the admission of the visit `record`
+/// again after a transfer took the patient elsewhere.
+///
+/// It names no other time that the patient was admitted (EVN-6 or a new PV1-44), so
+/// it moves nobody.
+#[must_use]
+pub fn admits_again(record: &VisitRecord, said: &Said) -> bool {
+    let places = &record.places;
+    let moved = places.last().and_then(|last| places.base(last));
+    let moved = moved.filter(|one| one.by == Arrival::Transferred);
+    let is_new = match said.edits.get(&VisitField::Start) {
+        Some(Edit::Time { text, source }) if *source == TimeSource::Stated => {
+            record.times.start().is_none_or(|start| start.text != *text)
+        }
+        _ => said
+            .event
+            .as_ref()
+            .is_some_and(|told| told.source == TimeSource::Occurred),
+    };
+    said.trigger == Trigger::Open
+        && !is_new
+        && moved.is_some_and(|transfer| transfer.happened <= said.happened())
+}
+
+/// Whether `said`, which only sends an admission again, names another place than the
+/// one the patient of `record` is at.
+#[must_use]
+pub fn admitted_elsewhere(record: &VisitRecord, said: &Said) -> bool {
+    let place = record.places.standing();
+    said.ward.is_some()
+        && place.is_some_and(|place| place.ward != said.ward)
+        && admits_again(record, said)
 }
 
 /// Why a person should look at an A12 whose PV1-3 is not where the patient stays.

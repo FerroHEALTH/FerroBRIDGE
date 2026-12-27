@@ -157,6 +157,9 @@ pub struct Due {
     /// Whether the message cancels a transfer and names another place than the one
     /// the patient stays at.
     elsewhere: bool,
+    /// Whether the message sends an admission again and names another place than the
+    /// one the patient was moved to.
+    admitted_elsewhere: bool,
     /// What the message does to the death of the patient.
     death: Outcome,
 }
@@ -178,6 +181,10 @@ impl Due {
                 reason: places::ELSEWHERE.1.into(),
                 composition: None,
             });
+        }
+        if self.admitted_elsewhere {
+            let at = Location::segment("PV1", 1).with_field(3);
+            tally.notices.push((at, places::ADMITTED_BEFORE));
         }
         self.death.tell(Some(&key), tally);
     }
@@ -416,6 +423,9 @@ pub async fn due(
             .as_ref()
             .and_then(|visit| plan::after_the_end(&visit.record, &said)),
         elsewhere: false,
+        admitted_elsewhere: held
+            .as_ref()
+            .is_some_and(|visit| places::admitted_elsewhere(&visit.record, &said)),
         death,
     };
     let written = held

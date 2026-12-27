@@ -6,13 +6,13 @@
 
 use std::error::Error;
 
-use ferrobridge_server::hl7v2::visit::places::{elsewhere, place_items};
+use ferrobridge_server::hl7v2::visit::places::{admitted_elsewhere, elsewhere, place_items};
 use ferrobridge_server::hl7v2::visit::plan::{Plan, Refusal, decide};
 use ferrobridge_server::hl7v2::visit::read::Said;
 use ferrobridge_server::identity::placed::Digest;
 use ferrobridge_server::identity::visit::VisitField;
 
-use super::visit::{ELEVEN, NINE, NOON, TEN, at, run};
+use super::visit::{Adt, ELEVEN, NINE, NOON, TEN, at, made_at, run};
 
 /// Returns a transfer to `ward` that happened at `occurred`, or its cancel.
 fn moved(
@@ -49,6 +49,57 @@ fn there(ward: &str, hour: &str, field: &str) -> (Option<Digest>, Vec<String>) {
 const ONE: &str = "20260301130000+0000";
 const THREE: &str = "20260301150000+0000";
 const FOUR: &str = "20260301160000+0000";
+
+/// Returns the message `event` of `adt`, whose place is `ward`.
+fn placed(event: &str, adt: Adt<'_>, ward: &str) -> Result<Said, Box<dyn Error>> {
+    let mut said = adt.said(event)?;
+    said.ward = Some(Digest::of(ward.as_bytes()));
+    Ok(said)
+}
+
+#[test]
+fn an_admission_sent_again_moves_nobody_back() -> Result<(), Box<dyn Error>> {
+    let admitted = moved("A01", ("", NINE), "W1")?;
+    let transfer = moved("A02", ("", TEN), "W3")?;
+    let again = moved("A01", ("", NOON), "W1")?;
+    for order in [
+        [admitted.clone(), transfer.clone(), again.clone()],
+        [admitted.clone(), again.clone(), transfer.clone()],
+    ] {
+        assert_eq!(there("W3", "10", "EVN-2"), stands(&order)?);
+    }
+    let (record, _) = run(&[admitted.clone(), transfer.clone()])?;
+    let record = record.ok_or("the visit")?;
+    assert!(admitted_elsewhere(&record, &again), "the sender is told");
+    let same = moved("A01", ("", NOON), "W3")?;
+    assert!(
+        !admitted_elsewhere(&record, &same),
+        "PV1-3 is where they are"
+    );
+    // An admission that says when it took place is a new one.
+    let new = moved("A01", (ELEVEN, NOON), "W1")?;
+    assert!(!admitted_elsewhere(&record, &new));
+    assert_eq!(
+        there("W1", "11", "EVN-6"),
+        stands(&[admitted, transfer, new])?
+    );
+    Ok(())
+}
+
+#[test]
+fn two_transfers_of_one_minute_are_ordered_by_when_their_messages_were_made()
+-> Result<(), Box<dyn Error>> {
+    let admitted = moved("A01", ("", NINE), "W1")?;
+    let first = placed("A02", made_at("20260301120010+0000", "W2"), "W2")?;
+    let second = placed("A02", made_at("20260301120020+0000", "W3"), "W3")?;
+    for order in [
+        [admitted.clone(), first.clone(), second.clone()],
+        [admitted, second, first],
+    ] {
+        assert_eq!(there("W3", "12", "EVN-2"), stands(&order)?);
+    }
+    Ok(())
+}
 
 #[test]
 fn a_transfer_entered_late_moves_nobody_back() -> Result<(), Box<dyn Error>> {

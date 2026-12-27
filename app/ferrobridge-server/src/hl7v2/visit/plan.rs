@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 
 use super::moments;
-use super::places::Moved;
+use super::places::{self, Moved};
 use super::read::{Edit, Said, Trigger};
 use crate::identity::visit::{
     Holds, Mark, Places, Standing, TimeSource, Times, Told, VisitField, VisitRecord, Written,
@@ -273,7 +273,11 @@ fn changed(record: &VisitRecord, said: &Said) -> Result<Plan, Refusal> {
     if next.times.backwards() {
         return Err(Refusal::EndsBeforeStart);
     }
-    let moved = next.places.take(said)?;
+    let moved = if places::admits_again(record, said) {
+        Moved::Stays
+    } else {
+        next.places.take(said)?
+    };
     if let (Moved::Taken, Some(edit)) = (moved, said.edits.get(&VisitField::Place)) {
         let stood = record.marks.get(&VisitField::Place);
         if *edit != Edit::Clear || stood.is_some_and(|mark| mark.holds != Holds::Nothing) {

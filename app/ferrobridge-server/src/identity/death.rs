@@ -14,10 +14,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::identity::placed::{Digest, Record};
+use crate::identity::recorded::Recorded;
 
 /// Who says that a patient died.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,7 +36,7 @@ pub enum By {
 #[serde(deny_unknown_fields)]
 pub struct Statement {
     /// When the newest message that makes it was recorded.
-    pub at: Timestamp,
+    pub at: Recorded,
     /// Whose it is.
     pub by: By,
     /// When the patient died, a FHIR `dateTime`, `None` when it does not say.
@@ -73,7 +73,7 @@ impl std::fmt::Debug for Death {
 #[serde(deny_unknown_fields)]
 pub struct InVisit {
     /// When the message was recorded.
-    pub at: Timestamp,
+    pub at: Recorded,
     /// Whether the visit holds a death since.
     pub dead: bool,
 }
@@ -100,12 +100,12 @@ pub struct DeathRecord {
     /// and one for every other message together.
     pub stated: Vec<Statement>,
     /// When the newest message that denied or deleted the death was recorded.
-    pub denied: Option<Timestamp>,
+    pub denied: Option<Recorded>,
     /// When the newest cancel that took the last statement back was recorded.
-    pub taken_back: Option<Timestamp>,
+    pub taken_back: Option<Recorded>,
     /// When the newest cancel of a discharge of each visit was recorded, so a
     /// discharge that arrives after its cancel states no death.
-    pub cancelled: BTreeMap<Digest, Timestamp>,
+    pub cancelled: BTreeMap<Digest, Recorded>,
     /// What each visit holds.
     pub visits: BTreeMap<Digest, InVisit>,
     /// The details the index was given and holds.

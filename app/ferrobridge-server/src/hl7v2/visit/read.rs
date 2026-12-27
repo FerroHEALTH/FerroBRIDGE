@@ -12,6 +12,7 @@ use jiff::Timestamp;
 
 use crate::hl7v2::times;
 use crate::identity::placed::{Digest, Issuer};
+use crate::identity::recorded::Recorded;
 use crate::identity::visit::{TimeSource, Told, VisitField};
 
 /// What an ADT trigger does to a visit (HL7 v2.4 §3.3).
@@ -55,7 +56,7 @@ pub struct Said {
     /// What the message does.
     pub trigger: Trigger,
     /// When its event was recorded, which orders the messages of one visit.
-    pub at: Timestamp,
+    pub at: Recorded,
     /// What it does to each part it names.
     pub edits: BTreeMap<VisitField, Edit>,
     /// When its event took place, `None` when EVN does not say it.
@@ -71,7 +72,7 @@ impl Said {
     pub fn happened(&self) -> Timestamp {
         let told = self.event.as_ref();
         told.and_then(|told| told.text.parse().ok())
-            .unwrap_or(self.at)
+            .unwrap_or(self.at.event())
     }
 
     /// Returns when the transfer an A12 cancels happened, `None` when EVN-6 does not
@@ -83,7 +84,7 @@ impl Said {
         let told = self.event.as_ref()?;
         // NOTE: a time that is no instant, such as a day alone, tells no transfer apart.
         let of = told.text.parse::<Timestamp>().ok()?;
-        (told.source == TimeSource::Occurred && of < self.at).then_some(of)
+        (told.source == TimeSource::Occurred && of < self.at.event()).then_some(of)
     }
 }
 
