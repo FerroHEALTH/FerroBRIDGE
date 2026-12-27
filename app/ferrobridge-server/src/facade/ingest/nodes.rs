@@ -46,6 +46,8 @@ pub struct Correction {
     /// What of the composition the message changes, `None` when it holds the
     /// whole of it.
     pub part: Option<Part>,
+    /// The version of the composition that was checked, when it changes no other.
+    pub at: Option<String>,
 }
 
 /// The part of a composition a message changes.

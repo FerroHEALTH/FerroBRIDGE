@@ -60,6 +60,10 @@ pub struct Stored {
     pub what: Digest,
     /// The value with its unit, `None` without a value.
     pub value: Option<Digest>,
+    /// The number without its unit, `None` for another value and in a row of an
+    /// earlier release.
+    #[serde(default)]
+    pub number: Option<Digest>,
     /// Each thing the message said of it but its status, so that a later one is
     /// seen to say less.
     pub content: BTreeSet<Digest>,
@@ -251,8 +255,15 @@ pub struct Report {
     pub id: String,
     /// What it says of all its results together.
     pub frame: Frame,
+    /// The last version of its composition up to which the bridge alone wrote it,
+    /// `None` when no row says so yet.
+    pub version: Option<String>,
     /// Its results, in the order the bridge met them.
     pub results: Vec<Stored>,
+    /// The message that took these results back, by its sender, its MSH-10 and its
+    /// content; `None` for a report that stands.
+    #[serde(default)]
+    pub withdrawn_by: Option<Digest>,
 }
 
 /// What the bridge knows of the results one order number names.
@@ -261,6 +272,83 @@ pub struct Report {
 pub struct ResultRecord {
     /// The reports, in the order the bridge met them.
     pub reports: Vec<Report>,
+    /// The results a laboratory took back, each with what was said of its report and
+    /// the time of the message that took it back.
+    #[serde(default)]
+    pub withdrawn: Vec<Report>,
+}
+
+/// One result that is taken out of its report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TakenOut {
+    /// The test and its sub-ID.
+    pub what: Digest,
+    /// When the message that takes it back was made (MSH-7), when it says.
+    pub at: Option<Timestamp>,
+    /// That message, as [`Report::withdrawn_by`] holds it.
+    pub by: Option<Digest>,
+}
+
+impl ResultRecord {
+    /// Takes `results` out of the report that is stored as `id` of the type `kind`,
+    /// and remembers them as taken back. A report with none left goes.
+    pub fn take_out(&mut self, (kind, id): (&str, &str), results: &[TakenOut]) {
+        let is_one = |report: &Report| report.kind == kind && report.id == id;
+        let Some(report) = self.reports.iter_mut().find(|report| is_one(report)) else {
+            return;
+        };
+        let mut out = Vec::new();
+        for one in results {
+            out.extend(
+                report
+                    .results
+                    .extract_if(.., |stored| stored.what == one.what)
+                    .map(|stored| Stored {
+                        at: one.at,
+                        nodes: Vec::new(),
+                        ..stored
+                    }),
+            );
+        }
+        self.withdrawn.push(Report {
+            results: out,
+            withdrawn_by: results.iter().find_map(|one| one.by.clone()),
+            ..report.clone()
+        });
+        report.frame.corrected = Some(String::from("corrected"));
+        self.reports
+            .retain(|report| !(is_one(report) && report.results.is_empty()));
+    }
+
+    /// Notes that the bridge wrote `version` of the composition of the report that
+    /// is stored as `id` of the type `kind`, and returns whether that is new. It is not
+    /// when a version between is of somebody else, whose words this one still holds.
+    ///
+    /// `begins_own` says whether the first version of a composition the row names no
+    /// version of holds only what the bridge wrote: one that was moved from another
+    /// record can be the copy of what a person wrote.
+    pub fn written(&mut self, (kind, id): (&str, &str), version: &str, begins_own: bool) -> bool {
+        let split = |uid: &str| -> Option<(String, u64)> {
+            let (object, number) = uid.rsplit_once("::")?;
+            Some((object.to_owned(), number.parse().ok()?))
+        };
+        let Some((object, number)) = split(version) else {
+            return false;
+        };
+        let mut reports = self.reports.iter_mut();
+        let Some(report) = reports.find(|report| report.kind == kind && report.id == id) else {
+            return false;
+        };
+        let stood = report.version.as_deref().and_then(split);
+        let stood = stood.filter(|(mine, _)| *mine == object);
+        let follows = stood.map_or(begins_own && number <= 2, |(_, last)| {
+            last.checked_add(1) == Some(number)
+        });
+        if follows {
+            report.version = Some(version.to_owned());
+        }
+        follows
+    }
 }
 
 impl Record for ResultRecord {
@@ -269,9 +357,9 @@ impl Record for ResultRecord {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
-    use super::{Frame, Measured};
+    use super::{Finality, Frame, Mark, Measured, Report, ResultRecord, Stored, TakenOut};
     use crate::identity::placed::Digest;
 
     /// The frame of the time, the specimens and the conclusion given, each empty
@@ -472,5 +560,104 @@ mod tests {
             !two.is_told_by(&frame("08:00", &["A"], "")),
             "B is left out, and nobody said that it goes"
         );
+    }
+
+    /// A record of one report with the results `tests`.
+    fn record(tests: &[&str]) -> ResultRecord {
+        let result = |test: &&str| Stored {
+            what: Digest::of(test.as_bytes()),
+            value: None,
+            number: None,
+            content: BTreeSet::new(),
+            mark: Mark::default(),
+            finality: Finality::Final,
+            corrected: None,
+            at: None,
+            nodes: vec![(*test).to_owned()],
+        };
+        ResultRecord {
+            reports: vec![Report {
+                test: Digest::of(b"panel"),
+                kind: String::from("DiagnosticReport"),
+                id: String::from("one"),
+                frame: frame("08:00", &[], ""),
+                version: None,
+                results: tests.iter().map(result).collect(),
+                withdrawn_by: None,
+            }],
+            withdrawn: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_result_taken_out_is_remembered_and_the_last_one_takes_its_report_along() {
+        let mut held = record(&["K", "Na"]);
+        let out = |test: &str| TakenOut {
+            what: Digest::of(test.as_bytes()),
+            at: "2026-12-04T09:20:00Z".parse().ok(),
+            by: Some(Digest::of(b"message")),
+        };
+        held.take_out(("DiagnosticReport", "one"), &[out("K")]);
+        let left = held.reports.first().expect("the sodium keeps its report");
+        assert_eq!(1, left.results.len());
+        assert_eq!(Some("corrected"), left.frame.corrected.as_deref());
+        held.take_out(("DiagnosticReport", "one"), &[out("Na")]);
+        assert_eq!(Vec::<Report>::new(), held.reports);
+        let gone: Vec<&Stored> = held.withdrawn.iter().flat_map(|one| &one.results).collect();
+        assert_eq!(2, gone.len());
+        let by = Some(Digest::of(b"message"));
+        assert!(held.withdrawn.iter().all(|one| one.withdrawn_by == by));
+        assert!(
+            gone.iter()
+                .all(|one| one.at.is_some() && one.nodes.is_empty())
+        );
+    }
+
+    #[test]
+    fn a_version_somebody_else_wrote_ends_what_the_bridge_alone_wrote() {
+        let mut held = record(&["K"]);
+        let report = ("DiagnosticReport", "one");
+        assert!(
+            !held.written(report, "a::cdr::3", true),
+            "who wrote the second?"
+        );
+        assert!(held.written(report, "a::cdr::1", true));
+        assert!(held.written(report, "a::cdr::2", true));
+        assert!(!held.written(report, "a::cdr::1", true), "sent again");
+        assert!(
+            !held.written(report, "a::cdr::4", true),
+            "somebody wrote the third"
+        );
+        assert!(
+            !held.written(report, "a::cdr::5", true),
+            "and it is still in there"
+        );
+        assert!(
+            !held.written(report, "b::cdr::2", false),
+            "it was moved to another record with what somebody wrote"
+        );
+        assert!(
+            held.written(report, "b::cdr::2", true),
+            "it was moved as the bridge wrote it"
+        );
+        assert!(held.written(report, "b::cdr::3", false), "and goes on");
+    }
+
+    #[test]
+    fn a_row_of_an_earlier_release_is_read() {
+        let row = serde_json::to_string(&record(&["K"])).expect("the record is JSON");
+        let earlier = row
+            .replace(r#","withdrawn":[]"#, "")
+            .replace(r#","version":null"#, "")
+            .replace(r#","withdrawn_by":null"#, "")
+            .replace(r#","number":null"#, "");
+        assert!(
+            ["version", "withdrawn", "withdrawn_by", "number"]
+                .iter()
+                .all(|name| !earlier.contains(&format!("\"{name}\""))),
+            "{earlier}"
+        );
+        let read: ResultRecord = serde_json::from_str(&earlier).expect("it reads");
+        assert_eq!(record(&["K"]), read);
     }
 }

@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 
-use super::stored::{Refusal, Why};
+use super::fault::Fault;
+use super::refusal::{Refusal, Why};
 
 /// What a person has to do about a result the composition no longer holds where
 /// the bridge left it.
@@ -34,6 +35,7 @@ pub(super) const STILL_UNOBTAINABLE: &str = "this result is not final and the re
 /// Returns the reason code and the reason of results refused for `why`.
 pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str) {
     match why {
+        Why::Withdrawal(fault) => fault.reason(),
         Why::AlreadyFinal => (
             "result-already-final",
             "this change was not made; the old value still stands: a final result came again with another value and does not say that it corrects the first (OBX-11 C): ask the laboratory which value holds, and let it send a correction",
@@ -102,7 +104,10 @@ pub(in crate::hl7v2) fn of_results(refusal: &Refusal) -> (Code, Vec<Error>) {
     } else {
         Code::Error
     };
-    let error = if refusal.why == Why::Unnumbered {
+    let error = if matches!(
+        refusal.why,
+        Why::Unnumbered | Why::Withdrawal(Fault::Unnumbered)
+    ) {
         ErrorCode::RequiredFieldMissing
     } else {
         ErrorCode::Application

@@ -63,6 +63,15 @@ impl Arrived {
             })
     }
 
+    /// Returns this without the resources at `dropped`, by their `fullUrl`, of which
+    /// the record holds nothing.
+    #[must_use]
+    pub fn without(mut self, dropped: &BTreeSet<String>) -> Self {
+        self.elements.retain(|url, _| !dropped.contains(url));
+        self.settled.retain(|url| !dropped.contains(url));
+        self
+    }
+
     /// Whether the record held an entry of the Bundle before.
     #[must_use]
     pub fn has_settled(&self) -> bool {

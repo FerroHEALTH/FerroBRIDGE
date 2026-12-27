@@ -120,9 +120,8 @@ async fn a_value_without_a_status_of_its_own_is_refused_at_its_status() -> Resul
 async fn a_withdrawn_result_is_never_stored_as_a_result() -> Result<(), Box<dyn Error>> {
     for (status, value) in [("D", "6.1"), ("W", "6.1"), ("D", ""), ("W", "\"\"")] {
         let running = Running::start(true, Duration::ZERO).await?;
-        let result = format!(
-            "OBX|2|NM|2345-7^Glucose^LN||{value}|mmol/L|||||{status}|||20260925130000+0200"
-        );
+        let result =
+            format!("OBX|2|NM|2951-2^Sodium^LN||{value}|mmol/L|||||{status}|||20260925130000+0200");
         let ack = running.send(&with_result(&result)).await?;
         assert_eq!(
             vec![format!("MSA|AE|{CONTROL_ID}")],
@@ -136,6 +135,30 @@ async fn a_withdrawn_result_is_never_stored_as_a_result() -> Result<(), Box<dyn 
             "{status}: {ack}"
         );
         assert_eq!(0, running.contributions().await, "{status}");
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+// The first OBX of the message is the same test at the same time, final and with its value.
+#[tokio::test]
+async fn a_withdrawn_result_beside_its_replacement_is_not_stored() -> Result<(), Box<dyn Error>> {
+    for status in ["D", "W"] {
+        let running = Running::start(true, Duration::ZERO).await?;
+        let result = format!(
+            "OBX|2|NM|2345-7^Glucose^LN^^^^^^Synthetic glucose||6.1|mmol/L|||||{status}|||20260925130000+0200"
+        );
+        let ack = running.send(&with_result(&result)).await?;
+        assert_eq!(
+            vec![format!("MSA|AA|{CONTROL_ID}")],
+            segments(&ack, "MSA"),
+            "{status}: {ack}"
+        );
+        assert_eq!(
+            1,
+            running.contributions().await,
+            "the replacement alone: {status}"
+        );
         running.stop().await?;
     }
     Ok(())

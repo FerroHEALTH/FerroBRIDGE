@@ -34,11 +34,11 @@ use openehr_term::codes::VersionLifecycleState;
 
 use super::judge::Verdict;
 use super::{CheckError, Misfiled, found_at};
-use crate::cdr::Prefer;
 use crate::cdr::drafts::is_draft;
 use crate::cdr::error::CdrError;
 use crate::cdr::held::Held;
 use crate::cdr::ids::{ContributionUid, EhrId};
+use crate::cdr::{CdrClient, Prefer};
 use crate::facade::commit::{self, Change, Committer};
 use crate::identity::PersonId;
 use crate::identity::ehr::{self, EhrError};
@@ -334,7 +334,7 @@ impl Misfiled {
             .items
             .iter()
             .rev()
-            .find_map(|item| Some((item.version_id.clone(), moved_to(item)?)))
+            .find_map(|item| Some((item.version_id.clone(), named_after(MOVED_TO, item)?)))
         else {
             return Err(CarryError::Gone);
         };
@@ -635,8 +635,31 @@ impl Misfiled {
     }
 }
 
-/// Returns the version the audit of `item` says the composition was moved to.
-fn moved_to(item: &RevisionHistoryItem) -> Option<ObjectVersionId> {
+/// Returns the version the last version `latest` of a composition in `ehr` is a copy
+/// of, `None` when its audit does not say that it was moved.
+///
+/// # Errors
+///
+/// Returns [`CdrError`] when the CDR gave no usable answer.
+pub(crate) async fn moved_from(
+    client: &CdrClient,
+    ehr: &EhrId,
+    latest: &ObjectVersionId,
+) -> Result<Option<ObjectVersionId>, CdrError> {
+    let container = latest.versioned_object_id();
+    let answered = client.revision_history(ehr, &container).await?;
+    // NOTE: a composition without a history legitimately says nothing of a move.
+    let VersionedCompositionRevisionHistoryOutcome::Ok { body, .. } = answered.outcome else {
+        return Ok(None);
+    };
+    let mut items = body.items.iter();
+    let item = items.find(|item| item.version_id.value() == latest.value());
+    Ok(item.and_then(|item| named_after(MOVED_FROM, item)))
+}
+
+/// Returns the version the audit of `item` names after `words`, [`MOVED_FROM`] or
+/// [`MOVED_TO`].
+fn named_after(words: &str, item: &RevisionHistoryItem) -> Option<ObjectVersionId> {
     item.audits.iter().find_map(|audit| {
         let description = match audit {
             AuditDetails::AuditDetails(audit) => audit.description.as_deref(),
@@ -646,7 +669,7 @@ fn moved_to(item: &RevisionHistoryItem) -> Option<ObjectVersionId> {
             DvText::DvText(text) => text.value.as_str(),
             DvText::DvCodedText(coded) => coded.value.as_str(),
         };
-        let version = text.strip_prefix(MOVED_TO)?.split_whitespace().next()?;
+        let version = text.strip_prefix(words)?.split_whitespace().next()?;
         // NOTE: text that names no version legitimately says nothing of a move.
         ObjectVersionId::new(version.trim_end_matches('.')).ok()
     })
