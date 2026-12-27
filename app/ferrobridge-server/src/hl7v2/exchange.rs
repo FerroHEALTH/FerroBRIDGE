@@ -154,6 +154,23 @@ struct Answered {
     patient: Vec<Open>,
 }
 
+impl Answered {
+    /// Returns the answer to a message that leaves nothing for a person to look at.
+    const fn alone(
+        code: Code,
+        reply: Vec<u8>,
+        reason: Option<(&'static str, &'static str)>,
+    ) -> Self {
+        Self {
+            code,
+            reply,
+            reason,
+            open: Vec::new(),
+            patient: Vec::new(),
+        }
+    }
+}
+
 impl Face {
     /// no header can be read to address one.
     ///
@@ -192,15 +209,14 @@ impl Face {
                     tracing::warn!("the message names no readable header and is not answered");
                     None
                 }
-                Received::Answered { code, reply, .. } => {
+                Received::Answered {
+                    code,
+                    errors,
+                    reply,
+                } => {
                     tracing::info!(ack = code.as_str(), "answered before mapping");
-                    Some(Answered {
-                        code,
-                        reply,
-                        reason: None,
-                        open: Vec::new(),
-                        patient: Vec::new(),
-                    })
+                    let reason = failed::before_mapping(&errors);
+                    Some(Answered::alone(code, reply, reason))
                 }
                 Received::Parsed(inbound) => {
                     if let Some(switches) = self.switches.as_ref()
@@ -300,7 +316,9 @@ impl Face {
         } else if self.translates().await {
             let (settled, mut tally) = Box::pin(self.ingest(inbound, stamped, peer, routed)).await;
             let control = inbound.parsed().message().control_id().unwrap_or_default();
-            (tally.open).extend(untold::listed(&tally.untold, sender_of(routed), control));
+            let about = (control, tally.composition.as_deref());
+            let listed = untold::listed(&tally.untold, sender_of(routed), about);
+            tally.open.extend(listed);
             (settled, tally)
         } else {
             (Settled::TableMaps, Tally::default())

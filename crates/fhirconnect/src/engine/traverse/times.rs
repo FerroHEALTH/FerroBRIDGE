@@ -17,18 +17,25 @@
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
 use openehr_mapping_core::composition::CanonicalComposition;
+use openehr_mapping_core::composition::RmPosition;
+use openehr_mapping_core::composition::audit::words_of;
 use openehr_mapping_core::index::ResolvedNode;
+use openehr_mapping_core::index::paths::FlatId;
 
 use crate::engine::absent::DATA_ABSENT_REASON;
 use crate::engine::absent::TIME_NOT_STATED;
 use crate::engine::arrival::Arrival;
 use crate::engine::outcome::Location;
+use crate::engine::outcome::Loss;
 use crate::engine::outcome::Outcome;
+use crate::engine::outcome::Warning;
+use crate::engine::traverse::Binding;
 use crate::engine::traverse::Run;
 use crate::engine::traverse::error::EngineError;
 use crate::resolve::program::mapping::Mapping;
 use crate::resolve::program::target::OpenehrTarget;
 use crate::tree::Occurrence;
+use crate::tree::element::Field;
 use crate::tree::element::Move;
 use crate::tree::element::Table;
 
@@ -276,7 +283,10 @@ fn absent() -> Value {
 
 /// Each profile that requires the time its element states (`min` 1), of the
 /// elements whose openEHR time is mandatory too.
-const REQUIRED: [(&str, &str); 6] = [
+///
+/// R4 itself has `Immunization.occurrence[x]` 1..1, so the definition of that type
+/// stands for every profile of it.
+const REQUIRED: [(&str, &str); 7] = [
     (
         "http://hl7.eu/fhir/mpd/StructureDefinition/MedicationRequest-eu-mpd",
         "MedicationRequest.authoredOn",
@@ -298,7 +308,11 @@ const REQUIRED: [(&str, &str); 6] = [
         "http://hl7.org/fhir/StructureDefinition/bodyweight",
         "Observation.effective[x]",
     ),
+    (IMMUNIZATION, "Immunization.occurrence[x]"),
 ];
+
+/// The definition of a vaccination.
+const IMMUNIZATION: &str = "http://hl7.org/fhir/StructureDefinition/Immunization";
 
 /// The profile of a stay that is sent as a resource of its own.
 ///
@@ -310,7 +324,8 @@ const STAY: &str = "http://hl7.eu/fhir/hdr/StructureDefinition/encounter-eu-hdr"
 /// requires, and that a stay with an end has a start.
 ///
 /// The element is there when it has a value or an extension, so a sender that
-/// says why it has no time (R4 data-absent-reason) meets the profile.
+/// says why it has no time (R4 data-absent-reason) meets the profile. An empty
+/// list of extensions says nothing, so it does not.
 ///
 /// # Errors
 ///
@@ -328,15 +343,23 @@ pub(super) fn required(profile: &str, document: &Value) -> Result<(), EngineErro
     {
         return Err(EngineError::EndWithoutStart);
     }
-    for (_, element) in REQUIRED.iter().filter(|(url, _)| *url == profile) {
+    for (_, element) in REQUIRED
+        .iter()
+        .filter(|(url, _)| *url == profile || *url == IMMUNIZATION)
+    {
         let Some((kind, name)) = element.split_once('.') else {
             continue;
         };
         let name = name.trim_end_matches("[x]");
+        let states = |(key, value): (&String, &Value)| match key.strip_prefix('_') {
+            Some(key) => {
+                let extensions = value.get("extension").and_then(Value::as_array);
+                key.starts_with(name) && extensions.is_some_and(|held| !held.is_empty())
+            }
+            None => key.starts_with(name),
+        };
         if members.get("resourceType").and_then(Value::as_str) == Some(kind)
-            && !members
-                .keys()
-                .any(|key| key.trim_start_matches('_').starts_with(name))
+            && !members.iter().any(states)
         {
             return Err(EngineError::NoTime {
                 element: (*element).to_owned(),
@@ -399,6 +422,31 @@ pub(super) fn latest<'a>(
         })
 }
 
+/// The path of the start of a composition, whose context has no audit of its own.
+const CONTEXT_START: &str = "/context/start_time";
+
+/// A mandatory time the document states in words.
+pub(super) struct Worded {
+    /// The node of the time.
+    pub(super) flat_id: FlatId,
+    /// Its instance.
+    pub(super) positions: Vec<RmPosition>,
+    /// The words.
+    pub(super) words: String,
+    /// The element that holds them.
+    location: Location,
+}
+
+/// Returns the member that holds the choice `element` is a part of in words,
+/// such as `occurrenceString`.
+fn in_words(element: &Field) -> Option<&str> {
+    element
+        .rivals()
+        .iter()
+        .map(String::as_str)
+        .find(|rival| rival.ends_with("String"))
+}
+
 /// Returns whether `node` is a time the RM makes mandatory: the start of a
 /// composition, the origin of a history, or the time of an event or an action.
 pub(super) fn is_mandatory(node: &ResolvedNode) -> bool {
@@ -424,7 +472,11 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// Notes the mandatory time `mapping` writes when the document states it in
     /// another type than the one the mapping reads, such as a `Period` for a
     /// `dateTime`: somebody stated that time, so it is none to fill.
-    pub(super) fn note_unread_time(&mut self, mapping: &Mapping) {
+    ///
+    /// One stated in words, such as `Immunization.occurrenceString`, is kept in the
+    /// audit of its node beside what it is filled with
+    /// ([`openehr_mapping_core::composition::audit`]).
+    pub(super) fn note_unread_time(&mut self, mapping: &Mapping, parent: &Binding) {
         let (Some(fhir), Some(openehr)) = (mapping.fhir(), mapping.openehr()) else {
             return;
         };
@@ -435,13 +487,79 @@ impl<T: Table + ?Sized> Run<'_, T> {
             return;
         };
         let document = self.document_for(fhir);
-        if element
+        if !element
             .rivals()
             .iter()
             .any(|rival| document.get(rival).is_some())
         {
-            self.unread_times.push(openehr.node().flat_id().clone());
+            return;
         }
+        let words = in_words(element)
+            .filter(|_| openehr.node().aql_path().as_str() != CONTEXT_START)
+            .and_then(|member| document.get(member)?.as_str())
+            .map(String::from);
+        self.unread_times.push(openehr.node().flat_id().clone());
+        if let Some(words) = words {
+            let location = self.locate(mapping, &parent.fhir);
+            self.arrives(mapping.name(), Some(fhir), (&parent.fhir, &[]));
+            self.arrivals.keep(None);
+            self.arrivals.end();
+            self.reads.push(location.clone());
+            self.worded_times.push(Worded {
+                flat_id: openehr.node().flat_id().clone(),
+                positions: self.bound_positions(openehr, parent),
+                words,
+                location,
+            });
+        }
+    }
+
+    /// Names each time the document states in words as lost, for a composition
+    /// that has no audit to keep them in.
+    pub(super) fn lose_worded_times(&mut self) {
+        for worded in core::mem::take(&mut self.worded_times) {
+            self.warnings
+                .push(Warning::new(Loss::NotStored, worded.location));
+        }
+    }
+
+    /// Writes the words the mandatory time `mapping` reads was stated in, when the
+    /// composition holds them in its place.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Template`] when the template cannot answer for the
+    /// node of the time.
+    pub(super) fn write_worded_time(
+        &mut self,
+        mapping: &Mapping,
+        parent: &Binding,
+    ) -> Result<(), EngineError> {
+        let (Some(fhir), Some(openehr), Some(composition)) =
+            (mapping.fhir(), mapping.openehr(), self.composition)
+        else {
+            return Ok(());
+        };
+        let [Move::Member(element)] = fhir.resolved().moves() else {
+            return Ok(());
+        };
+        let Some(member) = in_words(element).filter(|_| is_mandatory(openehr.node())) else {
+            return Ok(());
+        };
+        let positions = self.bound_positions(openehr, parent);
+        let words = self
+            .index
+            .entry_pointer(composition, openehr.node(), &positions)
+            .map_err(|source| EngineError::Template {
+                mapping: String::from(mapping.name()),
+                node: String::from(openehr.node().aql_path().as_str()),
+                source: Box::new(source),
+            })?
+            .and_then(|pointer| words_of(composition.document(), &pointer).map(String::from));
+        if let (Some(words), Value::Object(resource)) = (words, self.document_for_mut(fhir)) {
+            resource.insert(String::from(member), Value::String(words));
+        }
+        Ok(())
     }
 
     /// Returns whether `target`, which no mapping wrote, is a mandatory time
@@ -481,9 +599,36 @@ mod tests {
     fn a_date_and_the_reason_it_is_missing_both_meet_the_profile() {
         for members in [
             r#","authoredOn":"2019-03-01""#,
-            r#","_authoredOn":{"extension":[]}"#,
+            r#","_authoredOn":{"extension":[{"url":"http://hl7.org/fhir/StructureDefinition/data-absent-reason","valueCode":"unknown"}]}"#,
         ] {
             assert!(check(PRESCRIPTION, members).is_ok(), "{members}");
+        }
+    }
+
+    #[test]
+    fn a_vaccination_states_its_date_or_why_it_has_none_in_every_profile() {
+        let sent = |members: &str| {
+            let document = format!(r#"{{"resourceType":"Immunization"{members}}}"#);
+            let document: Value = serde_json::from_str(&document).expect("the document parses");
+            required("https://example.org/fhir/dose", &document)
+        };
+        for members in [
+            "",
+            r#","_occurrenceDateTime":{"extension":[]}"#,
+            r#","_occurrenceDateTime":{"id":"when"}"#,
+        ] {
+            let refused = sent(members).expect_err("R4 requires the date");
+            assert!(
+                refused.to_string().contains("Immunization.occurrence[x]"),
+                "{members}"
+            );
+        }
+        for members in [
+            r#","occurrenceDateTime":"2019-03-01""#,
+            r#","occurrenceString":"as a child""#,
+            r#","_occurrenceDateTime":{"extension":[{"url":"http://hl7.org/fhir/StructureDefinition/data-absent-reason","valueCode":"unknown"}]}"#,
+        ] {
+            assert!(sent(members).is_ok(), "{members}");
         }
     }
 

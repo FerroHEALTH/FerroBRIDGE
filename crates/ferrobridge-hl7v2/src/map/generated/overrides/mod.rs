@@ -14,6 +14,7 @@ mod datatype_hd_name_to_messageheader_destination;
 mod datatype_hd_name_to_messageheader_source;
 mod datatype_pl_to_location;
 mod datatype_xad_to_address;
+mod datatype_xpn_to_humanname;
 mod datatype_xpn_to_string;
 mod datatype_xtn_to_contactpoint;
 mod message_adt_a03_to_bundle;
@@ -51,7 +52,7 @@ mod segment_rxa_to_immunization;
 mod segment_sch_to_appointment;
 
 /// Every structure map of FerroBRIDGE's overrides, in id order.
-pub(crate) static MAPS: [&Declared; 43] = [
+pub(crate) static MAPS: [&Declared; 44] = [
     &datatype_ce_to_codeableconcept::MAP,
     &datatype_cf_to_codeableconcept::MAP,
     &datatype_cwe_to_codeableconcept::MAP,
@@ -60,6 +61,7 @@ pub(crate) static MAPS: [&Declared; 43] = [
     &datatype_hd_name_to_messageheader_source::MAP,
     &datatype_pl_to_location::MAP,
     &datatype_xad_to_address::MAP,
+    &datatype_xpn_to_humanname::MAP,
     &datatype_xpn_to_string::MAP,
     &datatype_xtn_to_contactpoint::MAP,
     &message_adt_a03_to_bundle::MAP,

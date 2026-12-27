@@ -175,3 +175,43 @@ fn a_vaccination_keeps_the_place_it_was_given_at() -> Result<(), Box<dyn Error>>
     }
     Ok(())
 }
+
+/// The composition the project stores `vaccination` in.
+fn composition(vaccination: &Value) -> Result<Value, Box<dyn Error>> {
+    let bundle = json!({"resourceType": "Bundle", "type": "collection", "entry": [
+        {"fullUrl": "urn:uuid:5b0c3f7e-0000-4000-8000-000000000000", "resource": vaccination},
+        {"fullUrl": "urn:uuid:5b0c3f7e-0000-4000-8000-000000000001",
+         "resource": {"resourceType": "Patient"}}]});
+    super::laboratory::map_in(PROJECT, TEMPLATES, (&bundle, "Immunization"))?
+        .map(|mapped| mapped.composition)
+        .map_err(|error| ferrohealth_server::run::chain(&error).into())
+}
+
+#[test]
+fn a_date_in_words_stands_beside_the_time_that_is_filled() -> Result<(), Box<dyn Error>> {
+    let mut sent = vaccination("completed", &json!({"occurrenceString": "as a child"}));
+    if let Some(members) = sent.as_object_mut() {
+        members.remove("occurrenceDateTime");
+    }
+    let stored = composition(&sent)?.to_string();
+    assert!(stored.contains("/time/stated_as"), "{stored}");
+    assert!(stored.contains("as a child"), "{stored}");
+    Ok(())
+}
+
+#[test]
+fn a_vaccination_without_a_date_is_refused_by_the_name_of_the_element() -> Result<(), Box<dyn Error>>
+{
+    let mut sent = vaccination("completed", &json!({}));
+    if let Some(members) = sent.as_object_mut() {
+        members.remove("occurrenceDateTime");
+    }
+    let refused = composition(&sent).err().ok_or("it is refused")?;
+    assert!(
+        refused
+            .to_string()
+            .contains("Bundle.entry[0].resource.occurrence"),
+        "{refused}"
+    );
+    Ok(())
+}

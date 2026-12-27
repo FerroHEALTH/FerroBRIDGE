@@ -33,6 +33,7 @@ use crate::composition::audit::forget;
 use crate::composition::audit::forget_handling;
 use crate::composition::audit::record_composer;
 use crate::composition::audit::record_time;
+use crate::composition::audit::record_words;
 use crate::composition::unstated;
 use crate::index::ResolvedNode;
 use crate::index::WebTemplateIndex;
@@ -52,6 +53,8 @@ pub struct MandatoryTime {
     attribute: &'static str,
     /// The JSON pointer of the history it stands in.
     history: Option<String>,
+    /// The words somebody stated it in, where no date can hold them.
+    words: Option<String>,
 }
 
 impl MandatoryTime {
@@ -61,8 +64,17 @@ impl MandatoryTime {
         &self.path
     }
 
+    /// Says that the time stands in `words` where it was stated, such as "as a
+    /// child", so its node holds them beside what it is filled with.
+    #[must_use]
+    pub fn stated_as(mut self, words: Option<&str>) -> Self {
+        self.words = words.map(String::from);
+        self
+    }
+
     /// Returns the JSON pointer of the time.
-    fn pointer(&self) -> String {
+    #[must_use]
+    pub fn pointer(&self) -> String {
         format!("{}/{}", self.holder, self.attribute)
     }
 
@@ -259,6 +271,9 @@ fn fill(
         let (node, name) = time.record();
         if let Some(node) = built.value.pointer_mut(node).and_then(Value::as_object_mut) {
             record_time(node, (&name, filled), handling, &originating);
+            if let Some(words) = time.words.as_deref() {
+                record_words(node, &name, words);
+            }
         }
     }
     record_composer(&mut built.value, handling);
@@ -413,6 +428,7 @@ fn visit(
             holder: at.pointer.clone(),
             attribute,
             history: history.map(String::from),
+            words: None,
         });
     }
     for (name, member) in members {

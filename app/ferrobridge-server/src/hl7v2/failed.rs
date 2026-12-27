@@ -5,7 +5,8 @@
 //! (`docs/architecture.md` §7, "The failures queue"). No specification
 //! governs a failures queue: our own design.
 
-use ferrobridge_hl7v2::ack::{Code, Header};
+use ferrobridge_hl7v2::ack::{Code, Error, Header};
+use ferrobridge_hl7v2::parse::ErrorCode;
 
 use super::known::open::Open;
 use super::route_of;
@@ -23,6 +24,18 @@ pub(super) fn named(
             "the face answered the message with an application error (AE)",
         ),
     })
+}
+
+/// Returns the reason a message that is answered before it is mapped, with
+/// `errors`, enters the queue with, when it has its own.
+pub(super) fn before_mapping(errors: &[Error]) -> Option<(&'static str, &'static str)> {
+    errors
+        .iter()
+        .any(|error| error.code == ErrorCode::UnsupportedVersion)
+        .then_some((
+            "version-not-read",
+            "MSH-12 names an HL7 version the face has no tables of (AR)",
+        ))
 }
 
 /// Keeps the message `bytes` the face answered `code` in the failures

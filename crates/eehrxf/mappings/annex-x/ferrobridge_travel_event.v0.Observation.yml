@@ -19,6 +19,16 @@ spec:
   fhirConfig:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/Observation
 
+# Each specific destination is an Observation of its own, since R4 holds one country in each.
+preprocessor:
+  hierarchy:
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/data[at0001]/items[at0010]"
+    split:
+      fhir:
+        create: "resource"
+
 mappings:
   - name: "statusCode"
     unidirectional: "openehr->fhir"
@@ -48,6 +58,12 @@ mappings:
       fhir: "$resource.effective.as(Period)"
       openehr: "$archetype/data[at0001]"
       type: "NONE"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttributes:
+        - "data[at0001]/items[at0010]/items[at0014]"
+        - "data[at0001]/items[at0010]/items[at0015]"
+      operator: "empty"
     followedBy:
       mappings:
         - name: "departure"
@@ -58,3 +74,21 @@ mappings:
           with:
             fhir: "end"
             openehr: "items[at0019]"
+
+  # A destination with dates of its own has those, and not the dates of the whole journey.
+  - name: "stay"
+    unidirectional: "openehr->fhir"
+    with:
+      fhir: "$resource.effective.as(Period)"
+      openehr: "$archetype/data[at0001]/items[at0010]"
+      type: "NONE"
+    followedBy:
+      mappings:
+        - name: "arrival"
+          with:
+            fhir: "start"
+            openehr: "items[at0014]"
+        - name: "onward"
+          with:
+            fhir: "end"
+            openehr: "items[at0015]"
