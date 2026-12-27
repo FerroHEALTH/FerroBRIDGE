@@ -1,1 +1,0 @@
-- With a mapping of your own that states the origin of a history and no time of its event, the event no longer reads back as measured at that origin. A period with a start and no end reads back without an end.

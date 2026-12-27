@@ -148,7 +148,7 @@ FHIR and HL7 v2 libraries on their own.
 
 Most lanes need something of yours before the first result, such as a mapping
 or a template in the CDR. The last column says what, for
-v0.0.44, the release you can download. The issues it names are planned for the
+v0.0.45, the release you can download. The issues it names are planned for the
 next release.
 
 | Lane | Specifications | What it does | Today |
@@ -156,7 +156,7 @@ next release.
 | [The FHIR facade](https://ferrobridge.eu/docs/integrate/fhir-facade.html) | FHIRconnect 1.0.0, HL7 FHIR R4, SMART App Launch 2 | A FHIR R4 server over the CDR: read, vread, create, update, search, transaction, batch, `$validate` and `Composition/$document`, every request driven by the mappings and every access token checked against the SMART v2 scope its interaction needs | Works with the shipped sets, named in the configuration, or with a mapping and a template of your own. The bridge stores the templates of its sets in the CDR when you allow it |
 | [The FHIRconnect operations](https://ferrobridge.eu/docs/integrate/operations.html) | FHIRconnect REST API | `$tofhir` and `$toopenehr`, which run a mapping as a pure transformation with no CDR | Works from the release |
 | [The OMOP ETL](https://ferrobridge.eu/docs/integrate/omop-etl.html) | OMOCL 1.0.0, OMOP CDM v5.4 | `cdm init` creates a CDM v5.4 database and `etl run` fills it from the CDR over AQL, with [concept resolution](https://ferrobridge.eu/docs/integrate/omop-etl.html#concept-resolution-is-sql-not-terminology) as SQL over the OHDSI vocabulary you load, and [FHIR R4 loaded with no CDR](https://ferrobridge.eu/docs/integrate/omop-fhir-load.html) through the R4 maps of the HL7 FHIR to OMOP guide 2.0.0 | Works once you bring OMOCL files and the vocabulary ([#3096](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3096)) |
-| [The HL7 v2 face](https://ferrobridge.eu/docs/operate/hl7v2-face.html) | HL7 v2 over MLLP, the HL7 v2-to-FHIR guide | An MLLP listener that maps each message through the guide's ConceptMaps and hands it to the facade's mappings, acknowledged once the CDR commits or refuses it | Registers patients in the patient index and stores laboratory results, visits, new documents and vaccinations in the CDR with the shipped mappings. No shipped mapping stores other clinical content yet (by message family in [#3085](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3085)) |
+| [The HL7 v2 face](https://ferrobridge.eu/docs/operate/hl7v2-face.html) | HL7 v2 over MLLP, the HL7 v2-to-FHIR guide | An MLLP listener that maps each message through the guide's ConceptMaps and hands it to the facade's mappings, acknowledged once the CDR commits or refuses it | Registers patients in the patient index and stores laboratory results, visits, allergies, new documents and vaccinations in the CDR with the shipped mappings. No shipped mapping stores other clinical content yet (by message family in [#3085](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3085)) |
 | [The change feed](https://ferrobridge.eu/docs/integrate/change-feed.html) | openEHR ITS-REST 1.1.0 | Hands each commit of the CDR to [the events lane](https://ferrobridge.eu/docs/integrate/events.html), the incremental OMOP load and [the outbound FHIR lane](https://ferrobridge.eu/docs/integrate/fhir-outbound.html), which posts one transaction Bundle per changed composition | Events and OMOP work once you bring the broker or the database. The outbound lane sends what your facade mappings cover |
 | [The interoperability component](https://ferrobridge.eu/docs/evaluate/interoperability-component.html) | Regulation (EU) 2025/327 | The `eehrxf` crate: the European exchange format in FHIR R4 for prescriptions and dispensations, laboratory, imaging and discharge reports, mapped from openEHR through FHIRconnect | Works as a library. The server writes a patient summary, and receives no document yet ([#3095](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3095)) |
 
@@ -233,8 +233,8 @@ Every release publishes, from one tag:
   `compose.yaml` on the [GitHub release](https://github.com/FerroHEALTH/FerroBRIDGE/releases);
 - the library crates whose version moved, on crates.io.
 
-The latest release is [v0.0.44](https://github.com/FerroHEALTH/FerroBRIDGE/releases/tag/v0.0.44), cut on 2026-12-27.
-Its image is `ghcr.io/ferrohealth/ferrobridge:0.0.44`.
+The latest release is [v0.0.45](https://github.com/FerroHEALTH/FerroBRIDGE/releases/tag/v0.0.45), cut on 2026-12-27.
+Its image is `ghcr.io/ferrohealth/ferrobridge:0.0.45`.
 The bridge runs beside an openEHR CDR over ITS-REST, a FHIR terminology
 server and, for the OMOP side, a CDM v5.4 database with the OHDSI vocabulary
 loaded ([What FerroBRIDGE runs beside](https://ferrobridge.eu/docs/operate/deployment-shape.html)).
