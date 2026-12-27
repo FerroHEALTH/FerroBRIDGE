@@ -861,3 +861,47 @@ async fn a_cdr_403_for_the_caller_is_a_403() -> Result<(), Box<dyn Error>> {
     assert_eq!(status, StatusCode::FORBIDDEN);
     Ok(())
 }
+
+/// An access directive goes in and is found in a batch as it is alone
+/// (<https://hl7.org/fhir/R4/http.html#transaction>, §3.1.0.11).
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_batch_creates_finds_and_reads_an_access_directive() -> Result<(), Box<dyn Error>> {
+    let exchange = Exchange::new(Vec::new()).await?;
+    let consent: Value = serde_json::from_slice(&crate::consent::fhir::vendored(
+        Release::R4,
+        "consent-example-notTime.json",
+    ))?;
+    let patient = consent["patient"]["reference"]
+        .as_str()
+        .ok_or("a patient")?;
+    let search = format!("Consent?patient={patient}");
+    let send = async |entries: &[Value]| {
+        let batch = super::batch::batch_of(entries);
+        let request = Request::post("/fhir")
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(batch.to_string()))?;
+        exchange.send(request).await
+    };
+    let created = super::batch::entry("POST", "Consent", Some(consent.clone()));
+    let (status, body) = send(&[created]).await?;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(super::batch::statuses(&body), vec!["201 Created"], "{body}");
+    exchange.committed().await?;
+    let (_, body) = send(&[super::batch::entry("GET", &search, None)]).await?;
+    assert_eq!(super::batch::statuses(&body), vec!["200 OK"], "{body}");
+    let found = &body["entry"][0]["resource"]["entry"][0]["resource"];
+    let id = found["id"].as_str().ok_or("the search finds it")?;
+    let read = super::batch::entry("GET", &format!("Consent/{id}"), None);
+    let (_, body) = send(&[read]).await?;
+    assert_eq!(super::batch::statuses(&body), vec!["200 OK"], "{body}");
+    assert_eq!(
+        body["entry"][0]["resource"]["id"],
+        Value::from(id),
+        "{body}"
+    );
+    Ok(())
+}

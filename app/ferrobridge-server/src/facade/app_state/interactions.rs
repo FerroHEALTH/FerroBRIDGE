@@ -15,7 +15,6 @@ use http::HeaderMap;
 use http::StatusCode;
 use http::header;
 
-use crate::facade::Facade;
 use crate::facade::app_state::BASIC;
 use crate::facade::app_state::CODE;
 use crate::facade::app_state::SUBJECT;

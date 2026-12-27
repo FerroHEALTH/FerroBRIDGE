@@ -369,15 +369,14 @@ async fn a_patient_vreads_one_version() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-#[tokio::test]
+/// Mounts the two versions of the person and the revision history that lists them.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn a_patient_lists_its_history() -> Result<(), Box<dyn Error>> {
-    let (cdr, facade) = harness().await?;
-    mount_person(&cdr, &version(1), &person(1), 1).await;
-    mount_person(&cdr, &version(2), &person(2), 2).await;
+pub(super) async fn mount_two_versions(cdr: &MockServer) {
+    mount_person(cdr, &version(1), &person(1), 1).await;
+    mount_person(cdr, &version(2), &person(2), 2).await;
     let audit = serde_json::json!({
         "_type": "AUDIT_DETAILS",
         "system_id": SYSTEM,
@@ -400,8 +399,14 @@ async fn a_patient_lists_its_history() -> Result<(), Box<dyn Error>> {
                     ]
                 })),
         )
-        .mount(&cdr)
+        .mount(cdr)
         .await;
+}
+
+#[tokio::test]
+async fn a_patient_lists_its_history() -> Result<(), Box<dyn Error>> {
+    let (cdr, facade) = harness().await?;
+    mount_two_versions(&cdr).await;
     let (status, body) = call(
         app_over(&facade),
         Request::get(format!("/fhir/Patient/{UID}/_history")).body(Body::empty())?,

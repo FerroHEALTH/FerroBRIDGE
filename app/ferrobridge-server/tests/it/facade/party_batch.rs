@@ -24,6 +24,7 @@ use super::call;
 use super::demographic::UID;
 use super::demographic::harness;
 use super::demographic::mount_person;
+use super::demographic::mount_two_versions;
 use super::demographic::patient;
 use super::demographic::person;
 use super::demographic::version;
@@ -118,5 +119,44 @@ async fn a_transaction_takes_no_party_and_writes_none() -> Result<(), Box<dyn Er
             .all(|request| !request.url.path().starts_with("/demographic/")),
         "no person is written"
     );
+    Ok(())
+}
+
+/// A person goes in a batch as it goes alone, the one a health record is about not at all
+/// (<https://hl7.org/fhir/R4/http.html#delete>), and the entries run in the order R4 gives,
+/// the deletion first.
+#[tokio::test]
+async fn a_batch_deletes_a_person_and_lists_a_history() -> Result<(), Box<dyn Error>> {
+    let (cdr, facade) = harness().await?;
+    mount_person(&cdr, UID, &person(2), 2).await;
+    mount_two_versions(&cdr).await;
+    Mock::given(matchers::method("DELETE"))
+        .and(matchers::path(format!(
+            "/demographic/person/{}",
+            version(2)
+        )))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&cdr)
+        .await;
+    let batch = batch_of(&[
+        entry("GET", &format!("Patient/{UID}/_history"), None),
+        entry("DELETE", &format!("Patient/{UID}"), None),
+        entry("DELETE", "Patient/no-uid", None),
+    ]);
+    let sent = with_body(Method::POST, "/fhir", &batch)?;
+    let (status, body) = call(app_over(&facade), sent).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(
+        vec!["200 OK", "204 No Content", "404 Not Found"],
+        statuses(&body),
+        "{body}"
+    );
+    let history = &body["entry"][0]["resource"];
+    assert_eq!(
+        json!(["history", 2]),
+        json!([history["type"], history["total"]])
+    );
+    assert!(body["entry"][1].get("resource").is_none(), "{body}");
     Ok(())
 }
