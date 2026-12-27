@@ -16,6 +16,7 @@ import {
     type Tone,
 } from '@ferrohealth/ui';
 
+import { Names } from '@/lib/names';
 import { useConsoleMessages } from '@/lang';
 import type { DiffLine } from '@/lib/diff';
 import type { Direction, DryRun, Outcome } from '@/types/test';
@@ -152,7 +153,9 @@ export function DryRunTables({ dryRun }: Readonly<{ dryRun: DryRun }>) {
                                 <TableBody>
                                     {Object.entries(row.cells).map(([column, cell]) => (
                                         <TableRow key={column}>
-                                            <TableCell className="font-mono text-xs">{column}</TableCell>
+                                            <TableCell className="font-mono text-xs">
+                                                <Names text={column} />
+                                            </TableCell>
                                             <TableCell>
                                                 {cell.kind === 'value' ? (
                                                     cell.value
