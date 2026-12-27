@@ -633,6 +633,14 @@ pub enum SkipReason {
     /// §2.3.0.4), so neither alone names a resource the mapping can fetch,
     /// and a `Reference` holding only those is skipped the same way.
     EmptyReference,
+    /// A condition of the mapping says that the resource a reference points at is
+    /// none the record has a place for, so none of its mappings ran for it.
+    ///
+    /// An allergy coded "No known allergy" states that there is none, and an
+    /// archetype of a risk that is there cannot hold it. No specification has the
+    /// run say so: our own design, since the rest of the document is stored
+    /// without it.
+    NoPlace,
     /// A `link` names a resource that no context mapping maps, so no linked
     /// composition is committed and no `LINK` is written.
     ///
@@ -742,6 +750,9 @@ impl fmt::Display for SkipReason {
                 write!(f, "the reference {reference} resolves to no resource")
             }
             Self::EmptyReference => f.write_str("the Reference names no resource"),
+            Self::NoPlace => f.write_str(
+                "the record has no place for what that resource states, such as that there is none, so it is left out and the rest is kept",
+            ),
             Self::UnmappedLink { ref reference } => {
                 write!(f, "no context mapping maps the resource {reference} links")
             }

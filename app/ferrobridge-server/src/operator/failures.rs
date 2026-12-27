@@ -360,6 +360,10 @@ const fn stopped(error: &CarryError) -> (Kind, &'static str) {
             Kind::NotMovable,
             "the composition and its copy were both changed in the CDR: compare them by hand",
         ),
+        CarryError::Draft => (
+            Kind::NotMovable,
+            "a draft of this composition is open: finish it, or store the last finished version again as complete, and ask again",
+        ),
         CarryError::Check(CheckError::Queue(_) | CheckError::Map(_)) | CarryError::Map(_) => (
             Kind::FailuresUnavailable,
             "the state store could not be read or written; ask for the move again",

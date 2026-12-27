@@ -118,6 +118,65 @@ pub mod its_rest {
         .to_string()
     }
 
+    /// Returns a canonical `ORIGINAL_VERSION`: the version `version` of a
+    /// composition in the lifecycle state `state`, committed at `committed`,
+    /// with the content `composition`, or none for a deletion.
+    ///
+    /// The `200` of `versioned_composition_version_get_at_time` and
+    /// `versioned_composition_version_get_by_id` carries a `VERSION`
+    /// (`ehr-codegen.openapi.yaml`, `200_VERSION_of_COMPOSITION_at_time`), whose
+    /// `data` is Void when it is a deletion (openEHR RM Common, `VERSION.data`).
+    #[must_use]
+    pub fn version_body(
+        version: &str,
+        state: &str,
+        committed: &str,
+        composition: Option<&serde_json::Value>,
+    ) -> String {
+        let coded = |code: &str| {
+            serde_json::json!({
+                "_type": "DV_CODED_TEXT",
+                "value": "synthetic",
+                "defining_code": {
+                    "_type": "CODE_PHRASE",
+                    "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "openehr" },
+                    "code_string": code
+                }
+            })
+        };
+        let mut body = serde_json::json!({
+            "_type": "ORIGINAL_VERSION",
+            "uid": { "_type": "OBJECT_VERSION_ID", "value": version },
+            "contribution": {
+                "_type": "OBJECT_REF",
+                "namespace": "local",
+                "type": "CONTRIBUTION",
+                "id": {
+                    "_type": "HIER_OBJECT_ID",
+                    "value": "0d4a3c52-5b51-4b4b-9e0e-000000000001"
+                }
+            },
+            "commit_audit": {
+                "_type": "AUDIT_DETAILS",
+                "system_id": "ferrobridge.test",
+                "time_committed": { "_type": "DV_DATE_TIME", "value": committed },
+                "change_type": coded(if composition.is_some() { "249" } else { "523" }),
+                "committer": { "_type": "PARTY_SELF" }
+            },
+            "lifecycle_state": coded(state)
+        });
+        if let (Some(content), Some(members)) = (composition, body.as_object_mut()) {
+            let mut content = content.clone();
+            if let Some(members) = content.as_object_mut() {
+                members
+                    .entry("_type")
+                    .or_insert_with(|| serde_json::json!("COMPOSITION"));
+            }
+            members.insert(String::from("data"), content);
+        }
+        body.to_string()
+    }
+
     /// Returns a canonical `REVISION_HISTORY` listing each `(version_uid,
     /// time_committed)` of `revisions` in order, each with one synthetic
     /// commit audit.

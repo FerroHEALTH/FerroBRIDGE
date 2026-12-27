@@ -27,6 +27,7 @@ mod narrative;
 pub(crate) mod read;
 pub(crate) mod render;
 pub(crate) mod search;
+mod subset;
 mod transaction;
 mod validate;
 pub(crate) mod write;

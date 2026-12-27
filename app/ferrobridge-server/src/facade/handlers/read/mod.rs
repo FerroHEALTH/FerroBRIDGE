@@ -9,7 +9,9 @@
 //! (no specification governs this: our own design). A vread does the same for the composition
 //! version whose version tree id is the `[vid]` a write's `Location` named
 //! (<https://hl7.org/fhir/R4/http.html#vread>). Both answer `Last-Modified`
-//! from the commit time the CDR's revision history records for the version.
+//! from the commit time the version carries. A read of a composition whose
+//! latest version is a draft gives the finished version below it
+//! ([`crate::cdr::drafts`]).
 
 use fhir_types::codec::Value;
 use http::HeaderMap;
@@ -17,21 +19,24 @@ use http::StatusCode;
 use http::Uri;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
-use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
 use openehr_base::v1_3::base_types::identification::version_tree_id::VersionTreeId;
 use openehr_its::rest::generated::ehr::client::VersionedCompositionRevisionHistoryOutcome;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_rm::v1_2::common::generic::audit_details::AuditDetails;
 use openehr_rm::v1_2::common::generic::revision_history::RevisionHistory;
-use openehr_rm::v1_2::common::generic::revision_history_item::RevisionHistoryItem;
+use openehr_term::codes::VersionLifecycleState;
 
 use crate::cdr::CdrClient;
+use crate::cdr::drafts::is_draft;
+use crate::cdr::held::Stored;
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
+use crate::facade::draft;
 use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::handlers::Body;
 use crate::facade::handlers::render;
+use crate::facade::handlers::subset;
 use crate::facade::handlers::write;
 use crate::facade::handlers::{readable, supported};
 use crate::facade::ingest::Refused;
@@ -50,7 +55,7 @@ use crate::identity::record::CompositionBinding;
 
 pub(crate) mod version;
 
-use version::{answered_version, canonical, fetch};
+use version::{canonical, given, stored};
 
 /// `GET [base]/{type}/{id}`.
 pub(crate) async fn read(
@@ -63,19 +68,12 @@ pub(crate) async fn read(
 ) -> Result<axum::response::Response, Refusal> {
     let (internal, binding) = bound(facade, (headers, uri), (resource_type, id), readable).await?;
     let placed = Placed::of(facade, &binding, &internal)?;
-    let (version, composition) = placed.fetch(facade, client, &binding).await?;
-    let history = history(client, &placed.ehr_id, &placed.container).await?;
-    let modified = last_modified(revision_of(&history, &version)?)?;
+    let read = placed.fetch(facade, client, &binding).await?;
+    let modified = last_modified(&read)?;
     let rendered = placed
-        .render(
-            facade,
-            client,
-            &composition,
-            (resource_type, &internal, &binding),
-            &version,
-        )
+        .render(facade, client, &read, (resource_type, &internal, &binding))
         .await?;
-    Ok(answer(&rendered, &version, modified))
+    Ok(answer(&rendered, &read.version, modified))
 }
 
 /// The document Bundle of one mapped Composition, with what it was
@@ -86,6 +84,8 @@ pub(crate) struct Assembled {
     pub(crate) bundle: fhir_types::codec::Object,
     /// The composition the document carries, canonical.
     pub(crate) composition: CanonicalComposition,
+    /// Whether that version is a draft, with no finished one below it.
+    pub(crate) draft: bool,
 }
 
 /// One bound Composition, at the version a document is assembled from.
@@ -103,9 +103,13 @@ pub(crate) struct Located<'a> {
     pub(crate) version: &'a ObjectVersionId,
     /// The composition at that version, canonical.
     pub(crate) composition: &'a CanonicalComposition,
+    /// Whether the version is a draft.
+    pub(crate) draft: bool,
+    /// Whether a draft stands over it as a later version.
+    pub(crate) later_draft: bool,
 }
 
-/// Returns the document of `Composition/[id]`, the latest version of the
+/// Returns the document of `Composition/[id]`, the version a read gives of the
 /// composition the identity map binds to `id`
 /// (<https://hl7.org/fhir/R4/composition-operation-document.html>).
 ///
@@ -134,7 +138,8 @@ pub(crate) async fn assembled(
         ));
     }
     let placed = Placed::of(facade, &binding, &internal)?;
-    let (version, composition) = placed.fetch(facade, client, &binding).await?;
+    let read = placed.fetch(facade, client, &binding).await?;
+    read.goes_out(COMPOSITION, &internal)?;
     let bundle = assemble(
         facade,
         access,
@@ -144,21 +149,27 @@ pub(crate) async fn assembled(
             ehr_id: &placed.ehr_id,
             id: &internal,
             binding: &binding,
-            version: &version,
-            composition: &composition,
+            version: &read.version,
+            composition: &read.composition,
+            draft: is_draft(read.state),
+            later_draft: read.later_draft,
         },
     )
     .await?;
     Ok(Assembled {
         bundle,
-        composition,
+        composition: read.composition,
+        draft: is_draft(read.state),
     })
 }
 
 /// Returns the document Bundle of the Composition `located` names.
 ///
 /// The caller needs read on every type the Bundle carries, as a read of
-/// each would (no specification governs this: our own design).
+/// each would. The status of the Composition speaks for the document, so the
+/// document of a draft is `preliminary` and holds every entry, and the
+/// Composition of a document with a later draft carries its mark (no
+/// specification governs this: our own design).
 pub(crate) async fn assemble(
     facade: &Facade,
     access: &ferrohealth_smart::resource::Access,
@@ -172,6 +183,8 @@ pub(crate) async fn assemble(
         binding,
         version,
         composition,
+        draft,
+        later_draft,
     } = located;
     let entry = entry_named(program, composition, binding, id)?;
     let order = orders::standing_of(
@@ -186,15 +199,20 @@ pub(crate) async fn assemble(
     let composition = entry.view(composition);
     let source = render::composition_url(client.base_url(), ehr_id, version)?;
     let subject = render::subject_of(facade, ehr_id).await?;
-    let (own, created) = render::render_document(
+    let (mut own, created) = render::render_document(
         program.program(),
         program.index(),
         &composition,
-        render::Origin::new(facade, id, version, &source, subject.as_ref()).ordered(&order),
+        render::Origin::new(facade, id, version, &source, subject.as_ref())
+            .ordered(&order)
+            .of_draft(draft),
         &facade.translator().session(),
     )
     .await?;
     render::log_outcome(&own);
+    if later_draft {
+        subset::mark_later_draft(&mut own.body);
+    }
     let kinds: std::collections::BTreeSet<&str> = created
         .iter()
         .filter_map(|rendered| rendered.body.get("resourceType").and_then(Value::as_str))
@@ -267,34 +285,21 @@ pub(crate) async fn vread(
         .find(|item| item.version_id.version_tree_id().value() == tree.value())
         .ok_or_else(|| unknown_version(resource_type, id, vid))?;
     let version = revision.version_id.clone();
-    let modified = last_modified(revision)?;
-    let (named, body) = answered_version(
-        client,
-        &placed.ehr_id,
-        &UidBasedId::ObjectVersionId(version.clone()),
-    )
-    .await?;
-    if let Some(named) = named
-        && named != version
-    {
+    let held = stored(client, &placed.ehr_id, &placed.container, Some(&version)).await?;
+    if held.uid != version {
         return Err(reply::refusal(
             StatusCode::BAD_GATEWAY,
             Issue::error(IssueType::Exception).diagnosing(format!(
                 "the CDR answered version {} where {} was asked for",
-                named.value(),
+                held.uid.value(),
                 version.value()
             )),
         ));
     }
-    let composition = canonical(facade, &placed.ehr_id, &body, &binding.template_id)?;
+    let read = placed.read(facade, held, &binding)?;
+    let modified = last_modified(&read)?;
     let rendered = placed
-        .render(
-            facade,
-            client,
-            &composition,
-            (resource_type, &internal, &binding),
-            &version,
-        )
+        .render(facade, client, &read, (resource_type, &internal, &binding))
         .await?;
     Ok(answer(&rendered, &version, modified))
 }
@@ -319,17 +324,39 @@ pub(crate) async fn current(
         return Ok(None);
     };
     let placed = Placed::of(facade, &binding, id)?;
-    let (version, composition) = placed.fetch(facade, client, &binding).await?;
+    let read = placed.fetch(facade, client, &binding).await?;
     let rendered = placed
-        .render(
-            facade,
-            client,
-            &composition,
-            (resource_type, id, &binding),
-            &version,
-        )
+        .render(facade, client, &read, (resource_type, id, &binding))
         .await?;
     Ok(Some(rendered.body))
+}
+
+/// The composition version a read answers from.
+struct Read {
+    /// The version.
+    version: ObjectVersionId,
+    /// Its commit audit.
+    audit: AuditDetails,
+    /// Its lifecycle state.
+    state: VersionLifecycleState,
+    /// Its content, canonical.
+    composition: CanonicalComposition,
+    /// Whether a draft stands over it as a later version.
+    later_draft: bool,
+}
+
+impl Read {
+    /// Refuses the resource `resource_type/id` of a draft that does not go out
+    /// as that type ([`draft`]).
+    fn goes_out(&self, resource_type: &str, id: &FhirResourceId) -> Result<(), Refused> {
+        if draft::goes_out(resource_type, self.state) {
+            return Ok(());
+        }
+        Err(draft::unfinished(&format!(
+            "{resource_type}/{}",
+            id.as_str()
+        )))
+    }
 }
 
 /// Where the identity map places one bound resource: the program that maps
@@ -359,56 +386,84 @@ impl Placed {
         })
     }
 
-    /// Returns the latest version of the placed composition, read against
-    /// the template `binding` names.
+    /// Returns the version of the placed composition a read gives, read
+    /// against the template `binding` names.
     async fn fetch(
         &self,
         facade: &Facade,
         client: &CdrClient,
         binding: &CompositionBinding,
-    ) -> Result<(ObjectVersionId, CanonicalComposition), Refusal> {
-        fetch(
-            facade,
-            client,
-            &self.ehr_id,
-            &self.container,
-            &binding.template_id,
-        )
-        .await
+    ) -> Result<Read, Refusal> {
+        let (held, later_draft) = given(client, &self.ehr_id, &self.container).await?;
+        Ok(Read {
+            later_draft,
+            ..self.read(facade, held, binding)?
+        })
     }
 
-    /// Renders the resource `bound` names from `composition`, version
-    /// `version` of the placed composition, as a read answers it.
+    /// Returns `held` read against the template `binding` names.
+    fn read(
+        &self,
+        facade: &Facade,
+        held: Stored,
+        binding: &CompositionBinding,
+    ) -> Result<Read, Refusal> {
+        Ok(Read {
+            composition: canonical(
+                facade,
+                &self.ehr_id,
+                &held.composition,
+                &binding.template_id,
+            )?,
+            version: held.uid,
+            audit: held.audit,
+            state: held.state,
+            later_draft: false,
+        })
+    }
+
+    /// Renders the resource `bound` names from `read`, a version of the
+    /// placed composition, as a read answers it.
+    ///
+    /// A draft answers a resource only as a type that has a word for it
+    /// ([`draft`]); any other is a `404` that says why.
     async fn render(
         &self,
         facade: &Facade,
         client: &CdrClient,
-        composition: &CanonicalComposition,
+        read: &Read,
         bound: (&str, &FhirResourceId, &CompositionBinding),
-        version: &ObjectVersionId,
     ) -> Result<render::Rendered, Refusal> {
-        let (_, id, binding) = bound;
-        let entry = entry_named(&self.program, composition, binding, id)?;
+        let (resource_type, id, binding) = bound;
+        read.goes_out(resource_type, id)?;
+        let version = &read.version;
+        let entry = entry_named(&self.program, &read.composition, binding, id)?;
         let order = orders::standing_of(
             facade,
             client,
             self.program.program(),
             (&self.ehr_id, version),
-            composition,
+            &read.composition,
             &entry,
         )
         .await;
-        let composition = entry.view(composition);
+        let composition = entry.view(&read.composition);
         let source = render::composition_url(client.base_url(), &self.ehr_id, version)?;
         let subject = render::subject_of(facade, &self.ehr_id).await?;
-        render_bound(
+        let mut rendered = render_bound(
             facade,
             &self.program,
             &composition,
             bound,
-            render::Origin::new(facade, id, version, &source, subject.as_ref()).ordered(&order),
+            render::Origin::new(facade, id, version, &source, subject.as_ref())
+                .ordered(&order)
+                .of_draft(is_draft(read.state)),
         )
-        .await
+        .await?;
+        if read.later_draft {
+            subset::mark_later_draft(&mut rendered.body);
+        }
+        Ok(rendered)
     }
 }
 
@@ -658,45 +713,23 @@ async fn history(
     }
 }
 
-/// Returns the history item of `version`, which the CDR has just answered and
-/// so must list.
-fn revision_of<'a>(
-    history: &'a RevisionHistory,
-    version: &ObjectVersionId,
-) -> Result<&'a RevisionHistoryItem, Refusal> {
-    history
-        .items
-        .iter()
-        .find(|item| item.version_id == *version)
-        .ok_or_else(|| {
-            reply::refusal(
-                StatusCode::BAD_GATEWAY,
-                Issue::error(IssueType::Exception).diagnosing(format!(
-                    "the CDR answered version {}, which its revision history does not list",
-                    version.value()
-                )),
-            )
-        })
-}
-
 /// Returns the `Last-Modified` value of one version: its commit time as an
 /// HTTP-date (<https://hl7.org/fhir/R4/http.html#read>).
 ///
-/// The commit audit is the first audit of the item (openEHR RM Common IM,
-/// `REVISION_HISTORY_ITEM.audits`). A commit time with no UTC offset names no
-/// instant, so the answer carries no `Last-Modified`; one that is no ISO 8601
-/// date-time at all is a CDR defect and answers `502`.
-fn last_modified(revision: &RevisionHistoryItem) -> Result<Option<String>, Refusal> {
-    let committed = match revision.audits.first() {
-        Some(AuditDetails::AuditDetails(audit)) => &audit.time_committed.value,
-        Some(AuditDetails::Attestation(attestation)) => &attestation.time_committed.value,
-        None => return Ok(None),
+/// The time is the one of the version's commit audit (openEHR RM Common IM,
+/// `VERSION.commit_audit`). A commit time with no UTC offset names no instant,
+/// so the answer carries no `Last-Modified`; one that is no ISO 8601 date-time
+/// at all is a CDR defect and answers `502`.
+fn last_modified(read: &Read) -> Result<Option<String>, Refusal> {
+    let committed = match &read.audit {
+        AuditDetails::AuditDetails(audit) => &audit.time_committed.value,
+        AuditDetails::Attestation(attestation) => &attestation.time_committed.value,
     };
     if let Ok(instant) = committed.parse::<jiff::Timestamp>() {
         return jiff::fmt::rfc2822::DateTimePrinter::new()
             .timestamp_to_rfc9110_string(&instant)
             .map(Some)
-            .map_err(|error| bad_commit_time(revision, committed, &error));
+            .map_err(|error| bad_commit_time(&read.version, committed, &error));
     }
     // NOTE: a parse failure IS the answer here: ISO 8601 lets a date-time omit
     // its offset (openEHR RM Data Types IM, `DV_DATE_TIME`), and a local time
@@ -704,20 +737,16 @@ fn last_modified(revision: &RevisionHistoryItem) -> Result<Option<String>, Refus
     committed
         .parse::<jiff::civil::DateTime>()
         .map(|_local| None)
-        .map_err(|error| bad_commit_time(revision, committed, &error))
+        .map_err(|error| bad_commit_time(&read.version, committed, &error))
 }
 
 /// Returns the `502` a commit time that is no ISO 8601 date-time answers.
-fn bad_commit_time(
-    revision: &RevisionHistoryItem,
-    committed: &str,
-    error: &jiff::Error,
-) -> Refusal {
+fn bad_commit_time(version: &ObjectVersionId, committed: &str, error: &jiff::Error) -> Refusal {
     reply::refusal(
         StatusCode::BAD_GATEWAY,
         Issue::error(IssueType::Exception).diagnosing(format!(
             "the CDR records version {} as committed at `{committed}`, which is no date-time: {error}",
-            revision.version_id.value()
+            version.value()
         )),
     )
 }

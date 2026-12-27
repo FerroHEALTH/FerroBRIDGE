@@ -23,7 +23,6 @@
 
 use fhirconnect::engine::library::request;
 use fhirconnect::engine::library::request::Standing;
-use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::steps::Later;
 use serde_json::Value;
@@ -165,13 +164,7 @@ impl Ingest<'_> {
         let container = binding
             .container(&update.id)
             .map_err(|error| stored_identifier(&error))?;
-        let (latest, standing) = self
-            .read(&ehr_id, &UidBasedId::HierObjectId(container.clone()))
-            .await?;
-        // NOTE: a version the CDR does not name is refused where the update follows it.
-        let Some(latest) = latest else {
-            return Ok(just_written());
-        };
+        let (latest, standing) = self.latest(&ehr_id, &container).await?;
         self.order_under(
             program,
             &Revision {

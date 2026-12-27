@@ -435,26 +435,31 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
                 ("vaccination-deleted", vaccinations::VACCINATION_DELETED)
             }
         }),
-        Settled::Refused(refused) => match refused.cause()? {
-            Cause::NumberReused => Some((
-                "message-number-reused",
-                "the sender used the MSH-10 of a committed message for another one, which is not stored",
-            )),
-            Cause::PatientUnknown => Some(("patient-unknown", UNKNOWN)),
-            Cause::DomainUnknown => Some(("patient-domain-unknown", DOMAIN_UNKNOWN)),
-            Cause::AwaitsDecision => Some(("awaits-a-decision", AWAITS_DECISION)),
-            Cause::MergedWithoutRecord => {
-                Some(("patient-merged-without-record", MERGED_WITHOUT_RECORD))
-            }
-            Cause::TwoRecords => Some(("patient-with-two-records", TWO_RECORDS)),
-            Cause::NothingMapped => None,
-            Cause::ResultUnclear => {
-                Some(("correction-unclear", correction::answer::RESULT_UNCLEAR))
-            }
-        },
+        Settled::Refused(refused) => reason_of_refusal(refused),
         Settled::Results(refusal) => Some(correction::answer::of_result(refusal.why)),
         Settled::Known(refusal) => Some(known::answer::of_known(refusal.why)),
         _ => None,
+    }
+}
+
+/// Returns the reason a person reads for the ingest's refusal `refused`, `None`
+/// for one that has no cause of its own.
+fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> {
+    match refused.cause()? {
+        Cause::NumberReused => Some((
+            "message-number-reused",
+            "the sender used the MSH-10 of a committed message for another one, which is not stored",
+        )),
+        Cause::PatientUnknown => Some(("patient-unknown", UNKNOWN)),
+        Cause::DomainUnknown => Some(("patient-domain-unknown", DOMAIN_UNKNOWN)),
+        Cause::AwaitsDecision => Some(("awaits-a-decision", AWAITS_DECISION)),
+        Cause::MergedWithoutRecord => {
+            Some(("patient-merged-without-record", MERGED_WITHOUT_RECORD))
+        }
+        Cause::TwoRecords => Some(("patient-with-two-records", TWO_RECORDS)),
+        Cause::ResultUnclear => Some(("correction-unclear", correction::answer::RESULT_UNCLEAR)),
+        Cause::BeingWritten => Some(("draft-open", DRAFT_OPEN)),
+        Cause::NothingMapped => None,
     }
 }
 
@@ -527,6 +532,9 @@ const MERGED_WITHOUT_RECORD: &str = "the patient was merged and has no record un
 /// What a sender has to do about a message that changes both records of a
 /// merged patient.
 const TWO_RECORDS: &str = "the patient was merged and has two records, and the message changes something in each, so nothing of it is stored: send each order in a message of its own";
+/// What a person has to do about a change of a composition somebody is still
+/// writing.
+const DRAFT_OPEN: &str = "somebody has a draft of this composition open in the record, and the message would store it as finished: finish the draft, or store the last finished version again as complete, then send the message again. Deleting the draft takes the whole composition away";
 
 /// What a person has to do about a withdrawn result.
 const WITHDRAWN: &str = "the sender withdraws a result it sent before as deleted or wrong, and the record still holds it: correct the record by hand";

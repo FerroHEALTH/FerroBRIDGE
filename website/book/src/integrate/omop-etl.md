@@ -318,6 +318,10 @@ something else writes no row, and the run report counts it under `left_out` by r
 
 - An entry about someone else, such as a foetus, a donor or a relative
   (`ENTRY.subject`).
+- A composition that is a [draft](fhir-facade.md#drafts) with no finished version
+  below it. It is counted once, as a whole. When a finished version stands below
+  the draft, that version is loaded. Rows an earlier release loaded from a draft go
+  under `[etl] deletions`.
 - A value that summarises an interval: a mean, a median, a total or a change. A
   minimum, maximum or mode did occur, so it is written with its day when the interval
   lies in one day, and left out otherwise.
@@ -470,6 +474,10 @@ Leave leaf paths through a repeated node, such as two values of one
 each of them comes from, and a CDR may pair values of two different nodes in
 one row.
 
+The bridge adds one column of its own to both queries,
+`v/lifecycle_state/defining_code/code_string`, and reads from it which rows come
+from a draft. You do not select it yourself.
+
 ## The incremental load
 
 `[omop_incremental]` ([configuration](../operate/configuration.md#omop_incremental))
@@ -479,10 +487,12 @@ and commits through the same per-composition step `etl run` uses: the
 template read from the CDR, the validation, the tie to a visit, the OMOCL
 mapping and the one-transaction commit. For each composition an event names,
 the load reads its latest version over ITS-REST 1.1.0 `GET
-/ehr/{ehr_id}/composition/{versioned_object_id}`:
+/ehr/{ehr_id}/versioned_composition/{versioned_object_uid}/version`:
 
-- `200`: the composition is committed as a batch run commits it;
-- `204`: the latest version is a deletion, and the composition's rows go
+- a finished version: the composition is committed as a batch run commits it;
+- a [draft](fhir-facade.md#drafts): the finished version below it is committed,
+  and with none the composition waits until its author finishes it;
+- a version without data: the latest version is a deletion, and the composition's rows go
   under `[etl] deletions`, as the batch run's [deletion
   sweep](#deleted-compositions) removes them;
 - `404`: the CDR does not know the composition, and the CDM keeps what it

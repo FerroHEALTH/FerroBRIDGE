@@ -93,6 +93,12 @@ FerroBRIDGE picks the mapping by the profiles the Bundle's resources claim in
 references more than one subject, or that carries more than one resource of the
 mapped type, is refused: one Bundle maps to one composition.
 
+An entry of a discharge report that says there is none ("No known problems", as the
+IPS guide asks for) has no place in the record yet. The composition holds the rest.
+The `outcome` names the entry left out, and a canonical composition names it in its
+`FEEDER_AUDIT` beside the original Bundle. Nothing in the record then says that the
+patient has none. A patient summary is not taken in at all, whatever it holds.
+
 ## Query parameters
 
 `templateId`, `format` and `ehr_id` may travel in the query instead of the
@@ -131,6 +137,9 @@ Content-Type: application/fhir+json
 answers the composition itself, with `Content-Type:
 application/openehr+json`. The media type is the one the chapter defines for
 openEHR canonical JSON, with the suffix ordering of RFC 6839 §4.
+
+The direct form has no `outcome`. When an entry has to be left out, a canonical
+composition names it itself; `format=flat` has no place for that and answers `422`.
 
 ## Discovering the operations
 

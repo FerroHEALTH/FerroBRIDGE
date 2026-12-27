@@ -71,10 +71,20 @@ mappings:
             openehr: "description[at0002]/items[at0113]/items[openEHR-EHR-CLUSTER.medication_order_summary.v0]"
           slotArchetype: "CLUSTER.medication_order_summary.v0.MedicationStatement"
 
+        # NOTE: the IPS code system absent-unknown and SNOMED CT 787481004 say that there is no
+        # medicine, or that nothing is known of one, which is no medicine taken (#3219).
         - name: "medicationCode"
           with:
             fhir: "medication.as(CodeableConcept)"
             openehr: "description[at0002]/items[at0070]"
+          fhirCondition:
+            targetRoot: "$fhirRoot.medication.as(CodeableConcept)"
+            targetAttribute: "coding.code"
+            operator: "not of"
+            criteria:
+              - "787481004"
+              - "no-medication-info"
+              - "no-known-medications"
 
         - name: "effectiveStart"
           with:
