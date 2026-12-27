@@ -1389,19 +1389,22 @@ it out of the record:
 | `D` or `W` beside corrections or new results | All of it in one change |
 | `D` or `W` with the same result as `F` or `C` in one message | The result is corrected |
 | The same withdrawal again | Nothing changes, and the answer is the same |
-| The withdrawn result in a message that is not dated (MSH-7) after the withdrawal | `AE`, as it may be the old one that comes late. A newer message stores it as a new result |
+| The withdrawn result in a message that is not dated (MSH-7) after the withdrawal | `AE`, as it may be the old one that comes late. A newer message stores it as a new result, and so does one of the same moment with another value |
 
 The versions before stay readable in the CDR. FHIR reads and searches no longer show the
 result, and the next OMOP run takes its rows out, unless `[etl] deletions` is `report`: a
 run then keeps the rows of a deleted composition. The `AA` says at the OBX that the result
-is taken back, and the failures queue lists it once as `result-taken-back`, so that a
-person can tell whoever acted on it.
+is taken back, and the failures queue lists it once as `result-taken-back` with the place of
+each OBX, so that a person can tell whoever acted on it. A comment under the withdrawn result
+(NTE), such as why it is wrong, is not stored, and the `AA` names its place.
 
 The bridge takes back the result of the patient, the order, the test, the time and the
 specimen the message names, and the device when it names one. A value in the message has to
-be the one that stands. When results of one test stand at several times, such as a glucose
-curve, the message has to name the time of the result itself (OBX-14) or its value: the
-time of the order (OBR-7) is that of the first. A result for the wrong patient leaves the
+be the one that stands. When one result is left by all the rest, words without a digit where a
+number stands, such as `withdrawn`, count as no value, and a number without its unit is
+compared as a number. When results of one test stand at several times, such as a glucose
+curve, the message has to name the time of the result itself (OBX-14), or a value with its unit
+that only one of them all has: the time of the order (OBR-7) is that of the first. A result for the wrong patient leaves the
 record of the patient the message names, and the result of the right one stays, whether it
 came before or after.
 
@@ -1412,7 +1415,8 @@ A withdrawal that is not made is refused with `AE`, nothing of the message is st
 |---|---|
 | `withdrawal-without-original` | The bridge knows no such result, for example because it was stored before the bridge kept its place. Look whether the record holds it, and correct it by hand. When the result still comes, it is stored, so let the laboratory take it back again |
 | `withdrawal-unclear` | The time, the specimen, the device or the value is another than what stands, or several results fit. Let the laboratory send the withdrawal as it sent the result |
-| `withdrawal-changed-since` | Somebody else changed the composition in the CDR. Look at what they wrote, and correct the record by hand |
+| `withdrawal-changed-since` | Somebody else, or an earlier release of the bridge, changed the composition in the CDR. Look at what stands there, and correct the record by hand |
+| `awaits-a-decision` | A person has to decide first in whose record the composition belongs. Decide about it in the failures queue, then send the message again |
 | `draft-open` | Somebody is still writing in the composition. Send the message again when they are done |
 | `withdrawal-older` | The message is dated before the one that set the result. Ask the laboratory whether it holds |
 | `withdrawal-other-patient` | The result is in the record of another patient. Ask the laboratory whose it is |
@@ -1420,7 +1424,8 @@ A withdrawal that is not made is refused with `AE`, nothing of the message is st
 | `withdrawal-in-part` | A mapping of your own gives the results no node of their own. Correct the record by hand |
 
 A report that an earlier release corrected or completed counts as changed by somebody else,
-since that release did not keep the version it wrote.
+since that release did not keep the version it wrote. A composition the bridge moved to the
+record of another person after an undone merge counts as its own.
 
 Check the failures queue for these reasons every day, since the sender's own screen
 may not show the refusal.

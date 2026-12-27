@@ -60,6 +60,10 @@ pub struct Stored {
     pub what: Digest,
     /// The value with its unit, `None` without a value.
     pub value: Option<Digest>,
+    /// The number without its unit, `None` for another value and in a row of an
+    /// earlier release.
+    #[serde(default)]
+    pub number: Option<Digest>,
     /// Each thing the message said of it but its status, so that a later one is
     /// seen to say less.
     pub content: BTreeSet<Digest>,
@@ -551,6 +555,7 @@ mod tests {
         let result = |test: &&str| Stored {
             what: Digest::of(test.as_bytes()),
             value: None,
+            number: None,
             content: BTreeSet::new(),
             mark: Mark::default(),
             finality: Finality::Final,
@@ -616,9 +621,12 @@ mod tests {
         let row = serde_json::to_string(&record(&["K"])).expect("the record is JSON");
         let earlier = row
             .replace(r#","withdrawn":[]"#, "")
-            .replace(r#","version":null"#, "");
+            .replace(r#","version":null"#, "")
+            .replace(r#","number":null"#, "");
         assert!(
-            !earlier.contains("version") && !earlier.contains("withdrawn"),
+            ["version", "withdrawn", "number"]
+                .iter()
+                .all(|name| !earlier.contains(&format!("\"{name}\""))),
             "{earlier}"
         );
         let read: ResultRecord = serde_json::from_str(&earlier).expect("it reads");

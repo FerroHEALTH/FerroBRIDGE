@@ -55,7 +55,7 @@ impl Fault {
             ),
             Self::Shared => (
                 "withdrawal-changed-since",
-                "the result was not taken back and still stands: somebody else changed its composition in the CDR since the bridge stored it: look at what they wrote, and correct the record by hand",
+                "the result was not taken back and still stands: somebody else, or an earlier release of the bridge, changed its composition in the CDR since the bridge stored it: look at what stands there, and correct the record by hand",
             ),
             Self::InPart => (
                 "withdrawal-in-part",

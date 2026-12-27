@@ -23,7 +23,7 @@ use crate::hl7v2::origin;
 use crate::hl7v2::said::{component, digest, named, number};
 use crate::hl7v2::times;
 use crate::identity::placed::{Digest, Issuer};
-use crate::identity::result::{Mark, Measured};
+use crate::identity::result::{Mark, Measured, Stored};
 use crate::identity::store::Store;
 
 /// What the digest of an ordered test is taken for.
@@ -34,6 +34,9 @@ const WHAT: &str = "placed.result.what";
 
 /// What the digest of a value is taken for.
 const VALUE: &str = "placed.result.value";
+
+/// What the digest of a number without its unit is taken for.
+const NUMBER: &str = "placed.result.number";
 
 /// What the digest of the device that measured a result is taken for.
 const DEVICE: &str = "placed.result.device";
@@ -72,8 +75,52 @@ pub struct Unit {
     pub withdraws: bool,
     /// Whether it names its own time (OBX-14).
     pub timed: bool,
+    /// How its value is written.
+    pub written: Written,
     /// What it says.
     pub said: Said,
+}
+
+/// How the value of a result is written, for one that is taken back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Written {
+    /// Words without a digit, such as `withdrawn`, where a number may stand.
+    Words,
+    /// A number without its unit (OBX-6).
+    Bare,
+    /// Anything else, or nothing.
+    Whole,
+}
+
+impl Unit {
+    /// Whether the value it names is the one of `stored`, or none.
+    ///
+    /// Words where a number stands name no value, and a number without a unit is
+    /// held against the number alone.
+    // NOTE: no specification governs this: our own design; HL7 table 0085 says nothing of what a
+    // result that is taken back holds in OBX-5.
+    pub(super) fn names(&self, stored: &Stored) -> bool {
+        let value = &self.said.value;
+        value.is_none()
+            || *value == stored.value
+            || match self.written {
+                Written::Words => stored.number.is_some(),
+                Written::Bare => is_one(self.said.number.as_ref(), stored.number.as_ref()),
+                Written::Whole => false,
+            }
+    }
+
+    /// Whether it names a value, and that can be the one of `stored`: the same, or
+    /// the same number.
+    pub(super) fn can_name(&self, stored: &Stored) -> bool {
+        is_one(self.said.value.as_ref(), stored.value.as_ref())
+            || is_one(self.said.number.as_ref(), stored.number.as_ref())
+    }
+}
+
+/// Whether both digests are there and the same.
+fn is_one(one: Option<&Digest>, other: Option<&Digest>) -> bool {
+    one.is_some() && one == other
 }
 
 /// One OBR of a message with its results.
@@ -193,6 +240,7 @@ fn add<'a>(
             OF_THE_VALUE.map(|field| written(segment, field)),
         )
     });
+    let (number, how) = number_of(store, segment);
     let comments: Vec<String> = comments
         .flat_map(|comment| named(comment).filter(|(position, _)| *position != 1))
         .map(|(_, text)| text)
@@ -226,10 +274,12 @@ fn add<'a>(
             code: code(segment).to_owned(),
             withdraws,
             timed: segment.field(14).is_some_and(Field::is_valued),
+            written: how,
             said: Said {
                 status,
                 what,
                 value,
+                number,
                 content: content(0),
                 mark: Mark {
                     device: device(),
@@ -247,6 +297,11 @@ fn add<'a>(
     mark.read.extend(read(part));
     mark.device = mark.device.take().or_else(device);
     unit.said.value = both(store, unit.said.value.take(), value);
+    // A value in parts is no number.
+    unit.said.number = None;
+    if unit.written != how {
+        unit.written = Written::Whole;
+    }
     // One part that corrects makes the unit a correction, and one that is open keeps it open.
     unit.said.status = match (unit.said.status, status) {
         (Status::Corrects, _) | (_, Status::Corrects) => Status::Corrects,
@@ -254,6 +309,47 @@ fn add<'a>(
         (Status::Absent, Status::Absent) => Status::Absent,
         (Status::Final | Status::Absent, Status::Final | Status::Absent) => Status::Final,
     };
+}
+
+/// Returns the digest of the number `result` holds without its unit, `None` for
+/// another value, and how the value is written.
+fn number_of(store: &dyn Store, result: &Segment) -> (Option<Digest>, Written) {
+    let kind = result.text(2).unwrap_or_default();
+    let value = written(result, 5);
+    let number = ["NM", "ST"].contains(&kind).then(|| canonical(value));
+    let number = number.flatten();
+    let is_text = ["NM", "ST", "TX", "FT"].contains(&kind);
+    let how = if number.is_some() && !result.field(6).is_some_and(Field::is_valued) {
+        Written::Bare
+    } else if is_text && !value.is_empty() && !value.contains(char::is_numeric) {
+        Written::Words
+    } else {
+        Written::Whole
+    };
+    (number.map(|number| digest(store, NUMBER, [number])), how)
+}
+
+/// Returns the number `text` writes in its one shortest form, `None` when it is
+/// none.
+// NOTE: HL7 v2.5.1 chapter 2A, `NM`: "Leading zeros, or trailing zeros after a decimal point, are
+// not significant."
+fn canonical(text: &str) -> Option<String> {
+    let (sign, digits) = match text.strip_prefix('-') {
+        Some(digits) => ("-", digits),
+        None => ("", text.strip_prefix('+').unwrap_or(text)),
+    };
+    let (whole, part) = digits.split_once('.').unwrap_or((digits, ""));
+    let is_number = |text: &str| text.bytes().all(|byte| byte.is_ascii_digit());
+    if (whole.is_empty() && part.is_empty()) || !is_number(whole) || !is_number(part) {
+        return None;
+    }
+    let (whole, part) = (whole.trim_start_matches('0'), part.trim_end_matches('0'));
+    let sign = if whole.is_empty() && part.is_empty() {
+        ""
+    } else {
+        sign
+    };
+    Some(format!("{sign}{whole}.{part}"))
 }
 
 /// Sets the results `order` takes back apart from those it brings.
@@ -362,7 +458,7 @@ mod tests {
     use ferrobridge_hl7v2::map::zone::Zones;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use super::orders;
+    use super::{canonical, orders};
     use crate::identity::store::MemoryStore;
 
     /// The number of each order of a message of `kind`, with its OBX segments.
@@ -382,6 +478,20 @@ mod tests {
                 (number, places.collect())
             })
             .collect()
+    }
+
+    #[test]
+    fn a_number_is_the_same_with_and_without_its_zeros() {
+        for text in ["5.4", "5.40", "05.4", "+5.4"] {
+            assert_eq!(canonical("5.4"), canonical(text), "{text}");
+        }
+        assert_eq!(canonical("0"), canonical("-0.0"));
+        for text in ["9.8", "-5.4", "54"] {
+            assert_ne!(canonical("5.4"), canonical(text), "{text}");
+        }
+        for text in ["", ".", "<5.4", "5,4", "withdrawn", "5.4.1"] {
+            assert_eq!(None, canonical(text), "{text}");
+        }
     }
 
     // NOTE: HL7 v2.5.1 §7.3: the ORC of OUL_R22 stands after its OBR, and the OBX segments behind an

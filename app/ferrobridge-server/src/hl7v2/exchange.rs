@@ -575,7 +575,11 @@ impl Face {
                     && refused.cause() == Some(Cause::NothingMapped) =>
             {
                 let kept = (place, message, peer);
-                (self.taken_back(results, &ingest, kept).await, tally)
+                let settled = self.taken_back(results, &ingest, kept).await;
+                if matches!(settled, Settled::Registered { .. }) {
+                    tally.compare(message, &arrived);
+                }
+                (settled, tally)
             }
             Err(refused)
                 if (results.whole() || known.whole())

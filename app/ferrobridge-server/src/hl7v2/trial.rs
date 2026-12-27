@@ -194,6 +194,8 @@ impl Face {
             let unmapped = routed.mllp().unmapped_entries.into();
             found.arrived = ingest.arrivals(&stated, unmapped, &ready.provenance).await;
         }
+        let dropped = results.dropped_in(&ready.bundle);
+        found.arrived = found.arrived.without(&dropped);
         tally.tried(message, &found);
         let Some(refused) = found.refused else {
             return Ok(None);

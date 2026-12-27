@@ -28,6 +28,7 @@ use super::bundle::{
 use super::changes::{Planned, Taken, alters, leaves_open, left_out, planned, restates, taken};
 use super::fault::Fault;
 use super::matching::{Again, gives_the_time, holding, of_another_device};
+use super::meant::late;
 use super::patient::{Patient, of_nobody_else};
 use super::plan::{Plan, Status};
 use super::read::{Order, STATUS_ALONE, Unit, orders};
@@ -35,7 +36,7 @@ use super::recorded::{Row, Set};
 use super::refusal::{Refusal, Unsettled, Why};
 use super::sent::Sent;
 use super::standing::{Outranked, outranked};
-use super::withdrawn::{Emptied, TakenBack, all_ordered, late};
+use super::withdrawn::{Emptied, TakenBack, all_ordered, changed_before};
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::Correction;
 use crate::facade::ingest::{Ingest, Provenance, Refused, UnmappedEntries, Update};
@@ -46,6 +47,7 @@ use crate::hl7v2::origin;
 use crate::hl7v2::status::{CORRECTED_UNFINISHED, UNFINISHED};
 use crate::identity::FhirResourceId;
 use crate::identity::claims::Claim;
+use crate::identity::message::MessageKey;
 use crate::identity::placed::{self, Digest, Key};
 use crate::identity::result::{Finality, Frame, Measured, Report, ResultRecord};
 use crate::identity::store::StoreError;
@@ -107,6 +109,11 @@ pub struct Settling<'f> {
     pub(super) dropped: BTreeSet<usize>,
     /// The `fullUrl` of each of these results.
     pub(super) dropped_urls: BTreeSet<String>,
+    /// The place of each of these results among the OBX segments, with an entry or
+    /// without one.
+    pub(super) dropped_results: BTreeSet<usize>,
+    /// The containers an earlier delivery of the same message changed.
+    pub(super) changed_before: BTreeSet<String>,
     /// The entries of the reports that only carry a version without a result that is
     /// taken back.
     pub(super) carriers: BTreeSet<usize>,
@@ -150,7 +157,8 @@ pub(in crate::hl7v2) fn status_alone(message: &Message) -> Option<Refusal> {
 /// Settles what the results of `message`, whose maps wrote `bundle`, do to the
 /// ones `facade` stored before, asking `ingest` whose record they stand in.
 ///
-/// `sender` is the sending application and facility of the message's route. A
+/// `sender` is the sending application and facility of the message's route, and
+/// `key` what an earlier delivery of the message is known by. A
 /// [`Run::Trial`] claims no order and asks for no pseudonym. A delivery waits
 /// for another message about the same order, [`ORDER_WAIT`] at most.
 ///
@@ -163,13 +171,16 @@ pub(in crate::hl7v2) async fn settle<'f>(
     facade: &'f Facade,
     ingest: &Ingest<'_>,
     (message, bundle, zones): (&Message, &Value, &Zones<'_>),
-    (sender, run): ((&str, &str), Run),
+    (sender, key, run): ((&str, &str), Option<&MessageKey>, Run),
 ) -> Result<Settling<'f>, Unsettled> {
     let mut settling = Settling::new(bundle);
     let found = orders(message, sender, facade.store(), zones);
     all_ordered(message, &found)?;
     if found.is_empty() {
         return Ok(settling);
+    }
+    if let Some(key) = key.filter(|_| found.iter().any(|order| !order.withdrawn.is_empty())) {
+        settling.changed_before = changed_before(facade.store(), bundle, key).await?;
     }
     let keys: Vec<Option<Key>> = found
         .iter()
@@ -286,15 +297,17 @@ impl<'f> Settling<'f> {
     #[must_use]
     pub fn repeated(bundle: &Value, settled: Option<Self>) -> Self {
         let mut first = Self::new(bundle);
-        let Some(settled) = settled else {
+        let Some(mut settled) = settled else {
             return first;
         };
+        first.finish_rows(&mut settled);
         first.outranked = settled.outranked;
         first.outranked.retain(|one| !one.is_older);
         first.told = settled.told;
         first.passed.clone_from(&settled.dropped);
         first.dropped = settled.dropped;
         first.dropped_urls = settled.dropped_urls;
+        first.dropped_results = settled.dropped_results;
         // A report that stays corrected is told as one.
         first.kept = settled.kept;
         first
@@ -729,9 +742,23 @@ impl<'f> Settling<'f> {
         &self.open
     }
 
-    /// Returns the places of the results that are taken back.
-    pub fn taken_places(&self) -> impl Iterator<Item = &Location> {
-        self.told.iter().flat_map(|(places, _)| places)
+    /// Returns the place of each result that is taken back among the OBX segments.
+    #[must_use]
+    pub const fn dropped_results(&self) -> &BTreeSet<usize> {
+        &self.dropped_results
+    }
+
+    /// Returns the `fullUrl` of each entry of `bundle`, the message's, that is a result
+    /// taken back or a report with no other one: the record holds nothing of them.
+    #[must_use]
+    pub fn dropped_in(&self, bundle: &Value) -> BTreeSet<String> {
+        let entries = bundle.get("entry").and_then(Value::as_array);
+        let entries = entries.unwrap_or_default();
+        let dropped = self.dropped.iter();
+        dropped
+            .filter_map(|place| entries.get(*place)?.get("fullUrl")?.as_str())
+            .map(str::to_owned)
+            .collect()
     }
 
     /// Lets go of the claim on the numbers, for a message that waits: another

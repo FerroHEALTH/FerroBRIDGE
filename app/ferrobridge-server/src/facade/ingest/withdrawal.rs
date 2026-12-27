@@ -26,11 +26,12 @@ use crate::facade::commit;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::identity::store::NumbersOf;
+use crate::misfiled::carry;
 
 use super::Cause;
 use super::Ingest;
 use super::Refused;
-use super::refusal::store_refusal;
+use super::refusal::{cdr_refusal, store_refusal};
 
 /// What withdrawing compositions committed.
 #[derive(Debug, Clone, PartialEq)]
@@ -157,6 +158,21 @@ impl Ingest<'_> {
     ) -> Result<Option<ObjectVersionId>, Refused> {
         let latest = self.finished(ehr_id, container).await?;
         Ok(latest.map(|latest| latest.uid))
+    }
+
+    /// Returns the version the last version `latest` of a composition in `ehr_id` is a
+    /// copy of, when it was moved from the record of another person.
+    ///
+    /// # Errors
+    ///
+    /// Returns the CDR's refusal of the read.
+    pub async fn moved_from(
+        &self,
+        ehr_id: &EhrId,
+        latest: &ObjectVersionId,
+    ) -> Result<Option<ObjectVersionId>, Refused> {
+        let moved = carry::moved_from(&self.client, ehr_id, latest).await;
+        moved.map_err(|error| cdr_refusal(&error))
     }
 
     /// Forgets under which patient number each withdrawn composition came in:

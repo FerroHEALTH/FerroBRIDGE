@@ -19,10 +19,10 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 
 use super::bundle::{Entry, frame, listed, of_kind, report_of};
 use super::fault::Fault;
+use super::meant::{About, about, of_test};
 use super::patient::Patient;
 use super::read::{Order, Unit};
 use super::refusal::{Refusal, Unsettled, Why};
-use super::sent::Sent;
 use super::stored::{REPORT, Settling};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
@@ -31,8 +31,9 @@ use crate::facade::ingest::{Ingest, Update};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::origin;
 use crate::identity::FhirResourceId;
-use crate::identity::placed::Digest;
+use crate::identity::message::MessageKey;
 use crate::identity::result::{Finality, Frame, Report, Stored, TakenOut};
+use crate::identity::store::{Store, StoreError};
 
 /// The status of a report a result was taken out of.
 // NOTE: FHIR R4, DiagnosticReportStatus, `corrected`: "modified to correct an error".
@@ -63,110 +64,24 @@ pub(super) struct TakenBack {
     pub(super) report: (String, String),
     /// The results.
     pub(super) results: Vec<TakenOut>,
+    /// Whether the record shows them no longer and only the row is to be written.
+    pub(super) is_made: bool,
 }
 
-/// What a result that is taken back is about.
-#[derive(Debug, PartialEq, Eq)]
-enum About {
-    /// The report at this place among the standing ones.
-    Standing(usize),
-    /// One that was taken back before, so nothing is left to do.
-    Done,
-}
-
-/// Whether `unit`, whose message says `said` of its report, can be the result
-/// `stored` of `report`: nothing both of them name is another.
-fn agrees(report: &Report, stored: &Stored, (said, unit): (&Frame, &Unit)) -> bool {
-    let specimen = report.frame.specimens.is_empty()
-        || said.specimens.is_empty()
-        || report.frame.is_of_one_specimen(said)
-        || said
-            .specimens
-            .keys()
-            .any(|id| report.frame.specimens.contains_key(id));
-    stored.what == unit.said.what
-        && specimen
-        && !report.frame.is_at_two_times(said)
-        && !stored.mark.is_of_another_device(&unit.said.mark)
-}
-
-/// Returns each result of `reports` of the ordered `test` that is of the test of
-/// `unit`, with its report and the place of that.
-fn of_test<'r>(
-    reports: &'r [Report],
-    (test, unit): (&'r Digest, &'r Unit),
-) -> impl Iterator<Item = (usize, &'r Report, &'r Stored)> {
-    let ordered = reports.iter().enumerate();
-    ordered
-        .filter(move |(_, report)| report.test == *test)
-        .flat_map(move |(place, report)| {
-            let results = report.results.iter();
-            results
-                .filter(move |stored| stored.what == unit.said.what)
-                .map(move |stored| (place, report, stored))
-        })
-}
-
-/// Returns which result the `unit` takes back, of whose report the message says
-/// `said`: one of those `known`, or one that is `gone`.
-///
-/// One result has to be meant and no other. A time the message names has to be
-/// that of the result, and a value it names the one that stands. Of a test with
-/// several results the time has to be the result's own (OBX-14) or the value
-/// named, since OBR-7 is the time of the first.
-fn about(
-    (known, gone): (&[Report], &[Report]),
-    test: &Digest,
-    (said, unit): (&Frame, &Unit),
-) -> Result<About, Fault> {
-    let standing: Vec<_> = of_test(known, (test, unit)).collect();
-    // Sent again, it changes nothing, also when a newer result came since.
-    let is_done = of_test(gone, (test, unit)).any(|(_, report, stored)| {
-        let again = matches!((stored.at, unit.said.at), (Some(taken), Some(at)) if at <= taken);
-        agrees(report, stored, (said, unit)) && (standing.is_empty() || again)
-    });
-    if is_done {
-        return Ok(About::Done);
+/// Returns the container of each composition an earlier delivery of the message
+/// `key` names changed, whose maps wrote `bundle`.
+pub(super) async fn changed_before(
+    store: &dyn Store,
+    bundle: &Value,
+    key: &MessageKey,
+) -> Result<BTreeSet<String>, StoreError> {
+    let entries = bundle.get("entry").and_then(Value::as_array);
+    let mut containers = BTreeSet::new();
+    for position in 0..entries.map_or(0, <[Value]>::len) {
+        let consumed = store.consumed(&key.entry(position)).await?;
+        containers.extend(consumed.map(|consumed| consumed.versioned_object_uid));
     }
-    let fits = |(_, report, stored): &&(usize, &Report, &Stored)| {
-        let another = report.frame.is_of_another_time(said)
-            || (report.frame.specimens.is_empty() && !said.specimens.is_empty());
-        let value = unit.said.value.is_none() || unit.said.value == stored.value;
-        agrees(report, stored, (said, unit)) && !another && value
-    };
-    let fitting: Vec<_> = standing.iter().filter(fits).collect();
-    match (fitting.as_slice(), standing.len()) {
-        (_, 0) => Err(Fault::Unknown),
-        ([(place, _, stored)], several) => {
-            if several > 1 && !unit.timed && unit.said.value.is_none() {
-                return Err(Fault::Unclear);
-            }
-            if matches!((stored.at, unit.said.at), (Some(set), Some(at)) if at < set) {
-                return Err(Fault::Older);
-            }
-            Ok(About::Standing(*place))
-        }
-        _ => Err(Fault::Unclear),
-    }
-}
-
-/// Refuses the result `one` of the ordered `test`, of whose report the message
-/// says `said`, when it was taken back out of one of `gone` and its message is
-/// not dated after that.
-pub(super) fn late(
-    gone: &[Report],
-    (test, said): (&Digest, &Frame),
-    one: &Sent<'_>,
-) -> Result<(), Unsettled> {
-    let unit = &one.unit;
-    let is_old = of_test(gone, (test, unit)).any(|(_, report, stored)| {
-        let newer = matches!((stored.at, unit.said.at), (Some(taken), Some(at)) if at > taken);
-        agrees(report, stored, (said, unit)) && !newer
-    });
-    if is_old {
-        return Err(Fault::Before.of(unit));
-    }
-    Ok(())
+    Ok(containers)
 }
 
 /// Refuses a `message` that takes back a result under none of its `orders`.
@@ -207,13 +122,43 @@ fn numbered<'r, 'b>(reports: &'r [Entry<'b>], number: &str) -> Option<&'r Entry<
     found.next().is_none().then_some(first)
 }
 
-/// Whether the bridge alone wrote `latest`, the last version of the composition
-/// of `report`. The first version is its own, also in a row that names none.
-fn is_own(report: &Report, latest: &ObjectVersionId) -> bool {
-    report.version.as_deref().map_or_else(
-        || latest.value().ends_with("::1"),
-        |version| version == latest.value(),
-    )
+/// Whether the bridge alone wrote what `latest` holds, the last version of the
+/// composition of `report` in `ehr_id`. The first version is its own, also in a row
+/// that names none, and so is the copy of such a version in another record.
+async fn is_own(
+    ingest: &Ingest<'_>,
+    (ehr_id, report): (&EhrId, &Report),
+    latest: &ObjectVersionId,
+) -> Result<bool, Unsettled> {
+    let is_first = |version: &str| version.ends_with("::1");
+    let is_ours = |version: &str| match report.version.as_deref() {
+        Some(own) => own == version,
+        None => is_first(version),
+    };
+    let object = latest.versioned_object_id();
+    let is_moved = report.version.as_deref().is_none_or(|own| {
+        let own = own.split_once("::").map(|(own, _)| own);
+        own != Some(object.value())
+    });
+    if !is_moved || (report.version.is_none() && !is_first(latest.value())) {
+        return Ok(is_ours(latest.value()));
+    }
+    let copied = ingest.moved_from(ehr_id, latest).await;
+    let copied = copied.map_err(Unsettled::Upstream)?;
+    Ok(copied.map_or_else(|| is_ours(latest.value()), |copied| is_ours(copied.value())))
+}
+
+/// Returns what a person is told of `units`, taken out of the composition that
+/// stood at the version `at`.
+fn told_of(units: &[&Unit], at: &str) -> Open {
+    let places = units.iter().flat_map(|unit| &unit.segments);
+    let places: Vec<String> = places.map(|sequence| format!("OBX {sequence}")).collect();
+    Open {
+        key: format!("result-taken-back/{at}"),
+        code: "result-taken-back",
+        reason: format!("{}: {TAKEN_BACK}", places.join(", ")).into(),
+        composition: Some(at.to_owned()),
+    }
 }
 
 /// Returns the change that takes each of `leaves` out of its composition.
@@ -241,6 +186,19 @@ struct Leaving<'u> {
 }
 
 impl Settling<'_> {
+    /// Takes over what `settled`, the same message settled again, still has to write
+    /// in the rows, when the record shows already what it takes back.
+    pub(super) fn finish_rows(&mut self, settled: &mut Self) {
+        if !settled.taken.iter().any(|taken| taken.is_made) {
+            return;
+        }
+        self.taken = std::mem::take(&mut settled.taken);
+        self.set = std::mem::take(&mut settled.set);
+        self.rows = std::mem::take(&mut settled.rows);
+        self.open = std::mem::take(&mut settled.open);
+        self.claim = settled.claim.take();
+    }
+
     /// Leaves the entries of what `order` takes back, which bring no result, out of
     /// what is stored. `pairs` are the entries of each OBX.
     ///
@@ -254,6 +212,7 @@ impl Settling<'_> {
     ) -> Result<(), Unsettled> {
         let units = order.withdrawn.iter().flat_map(|unit| &unit.segments);
         for sequence in units.chain(&order.replaced) {
+            self.dropped_results.insert(*sequence);
             let Some(pairs) = pairs else {
                 return Err(Unsettled::Refused(Refusal {
                     why: Why::Withdrawal(Fault::Unclear),
@@ -329,15 +288,15 @@ impl Settling<'_> {
                     self.pass_emptied(&reports, place);
                 }
                 Err(Fault::Unknown) => {
-                    let mut elsewhere = others
-                        .iter()
-                        .map(|(report, _)| std::slice::from_ref(report));
-                    let holds = |held| of_test(held, (&order.test, unit)).next().is_some();
-                    let fault = if elsewhere.any(holds) {
-                        Fault::OtherPatient
-                    } else {
-                        Fault::Unknown
-                    };
+                    let mut fault = Fault::Unknown;
+                    for (report, container) in &others {
+                        let held = std::slice::from_ref(report);
+                        if of_test(held, (&order.test, unit)).next().is_some() {
+                            let decided = ingest.decided(container).await;
+                            decided.map_err(Unsettled::Upstream)?;
+                            fault = Fault::OtherPatient;
+                        }
+                    }
                     return Err(fault.of(unit));
                 }
                 Err(fault) => return Err(fault.of(unit)),
@@ -374,6 +333,8 @@ impl Settling<'_> {
         let binding = facade.store().binding_of(&report.kind, &id).await?;
         let binding = binding.ok_or_else(|| gone(()))?;
         let (ehr_id, container) = (binding.ehr(&id)?, binding.container(&id)?);
+        let decided = ingest.decided(&container).await;
+        decided.map_err(Unsettled::Upstream)?;
         let latest = ingest
             .finished_version(&ehr_id, &container)
             .await
@@ -381,6 +342,12 @@ impl Settling<'_> {
         for unit in &units {
             self.tell_taken(unit);
         }
+        let is_own = match &latest {
+            Some(latest) => is_own(ingest, (&ehr_id, report), latest).await?,
+            None => false,
+        };
+        // The answer to the first delivery was lost before the row was written.
+        let is_repeated = !is_own && self.changed_before.contains(container.value());
         let results = units.iter().map(|unit| TakenOut {
             what: unit.said.what.clone(),
             at: unit.said.at,
@@ -389,7 +356,17 @@ impl Settling<'_> {
             row,
             report: (report.kind.clone(), report.id.clone()),
             results: results.collect(),
+            is_made: is_repeated || latest.is_none(),
         });
+        let latest_own = latest.as_ref().filter(|_| is_own);
+        let at = latest_own.map(ObjectVersionId::value);
+        let at = at.or(report.version.as_deref());
+        self.open
+            .push(told_of(&units, at.unwrap_or(container.value())));
+        if is_repeated {
+            self.pass_emptied(reports, place);
+            return Ok(());
+        }
         let changed = self
             .corrected
             .iter()
@@ -403,15 +380,9 @@ impl Settling<'_> {
             self.pass_emptied(reports, place);
             return Ok(());
         };
-        if !is_own(report, &latest) {
+        if !is_own {
             return Err(Fault::Shared.of(first));
         }
-        self.open.push(Open {
-            key: format!("result-taken-back/{}", latest.value()),
-            code: "result-taken-back",
-            reason: TAKEN_BACK.into(),
-            composition: Some(latest.value().to_owned()),
-        });
         let is_leaving = |stored: &&Stored| units.iter().any(|unit| unit.said.what == stored.what);
         let (leaves, stays): (Vec<&Stored>, Vec<&Stored>) =
             report.results.iter().partition(is_leaving);
@@ -528,173 +499,40 @@ impl Settling<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeSet;
 
-    use super::{About, about};
-    use crate::hl7v2::correction::fault::Fault;
+    use super::told_of;
     use crate::hl7v2::correction::plan::{Said, Status};
-    use crate::hl7v2::correction::read::Unit;
+    use crate::hl7v2::correction::read::{Unit, Written};
     use crate::identity::placed::Digest;
-    use crate::identity::result::{Finality, Frame, Mark, Measured, Report, Stored};
+    use crate::identity::result::Mark;
 
-    /// The digest of `text`, `None` for an empty one.
-    fn digest(text: &str) -> Option<Digest> {
-        (!text.is_empty()).then(|| Digest::of(text.as_bytes()))
-    }
-
-    /// What is said of a report measured at `time` on `specimen`, each empty for
-    /// none.
-    fn frame(time: &str, specimen: &str) -> Frame {
-        Frame {
-            time: digest(time).map(|time| Measured {
-                from: vec![time],
-                to: Vec::new(),
-            }),
-            specimens: digest(specimen)
-                .map(|id| (id, BTreeMap::new()))
-                .into_iter()
-                .collect(),
-            ..Frame::default()
-        }
-    }
-
-    /// The report of a potassium of `value`, set at `minute`.
-    fn report(frame: Frame, value: &str, minute: u8) -> Report {
-        Report {
-            test: Digest::of(b"panel"),
-            kind: String::from("DiagnosticReport"),
-            id: String::from("one"),
-            frame,
-            version: None,
-            results: vec![Stored {
-                what: Digest::of(b"potassium"),
-                value: digest(value),
-                content: BTreeSet::new(),
-                mark: Mark::default(),
-                finality: Finality::Final,
-                corrected: None,
-                at: at(minute),
-                nodes: Vec::new(),
-            }],
-        }
-    }
-
-    /// The `minute` a message is made.
-    fn at(minute: u8) -> Option<jiff::Timestamp> {
-        format!("2026-12-04T09:{minute:02}:00Z").parse().ok()
-    }
-
-    /// A potassium of `value` that a message of `minute` takes back, `timed` when
-    /// it names its own time.
-    fn unit(value: &str, minute: u8, timed: bool) -> Unit {
-        Unit {
-            segments: vec![1],
+    #[test]
+    fn the_queue_names_each_result_line_and_no_value() {
+        let unit = |segments: &[usize]| Unit {
+            segments: segments.to_vec(),
             measured: None,
             ended: None,
             code: String::from("K"),
             withdraws: true,
-            timed,
+            timed: false,
+            written: Written::Whole,
             said: Said {
                 status: Status::Final,
                 what: Digest::of(b"potassium"),
-                value: digest(value),
+                value: None,
+                number: None,
                 content: BTreeSet::new(),
                 mark: Mark::default(),
-                at: at(minute),
+                at: None,
             },
-        }
-    }
-
-    /// Returns what `unit` is about when `said` is said of it.
-    fn found(known: &[Report], gone: &[Report], said: &Frame, unit: &Unit) -> Result<About, Fault> {
-        about((known, gone), &Digest::of(b"panel"), (said, unit))
-    }
-
-    #[test]
-    fn the_one_result_is_found_with_or_without_its_value() {
-        let known = [report(frame("08", "A"), "5.4", 10)];
-        for value in ["5.4", ""] {
-            assert_eq!(
-                Ok(About::Standing(0)),
-                found(&known, &[], &frame("08", "A"), &unit(value, 20, false))
-            );
-        }
-    }
-
-    #[test]
-    fn what_the_message_says_otherwise_makes_it_unclear() {
-        let known = [report(frame("08", "A"), "5.4", 10)];
-        for (said, value) in [
-            (frame("08", "A"), "9.8"),
-            (frame("09", "A"), "5.4"),
-            (frame("08", "B"), "5.4"),
-        ] {
-            assert_eq!(
-                Err(Fault::Unclear),
-                found(&known, &[], &said, &unit(value, 20, true)),
-                "{said:?} {value}"
-            );
-        }
-    }
-
-    #[test]
-    fn one_of_several_times_is_named_by_its_own_time_or_its_value() {
-        let known = [
-            report(frame("08", ""), "5.1", 10),
-            report(frame("09", ""), "9.8", 10),
-        ];
-        let said = frame("08", "");
-        assert_eq!(
-            Err(Fault::Unclear),
-            found(&known, &[], &said, &unit("", 20, false)),
-            "the time of the order is that of the first"
+        };
+        let open = told_of(&[&unit(&[1, 2]), &unit(&[4])], "a::cdr::1");
+        assert!(
+            open.reason.starts_with("OBX 1, OBX 2, OBX 4: "),
+            "{}",
+            open.reason
         );
-        assert_eq!(
-            Err(Fault::Unclear),
-            found(&known, &[], &said, &unit("9.8", 20, false)),
-            "the value of the other"
-        );
-        assert_eq!(
-            Ok(About::Standing(0)),
-            found(&known, &[], &said, &unit("", 20, true))
-        );
-        assert_eq!(
-            Ok(About::Standing(0)),
-            found(&known, &[], &said, &unit("5.1", 20, false))
-        );
-    }
-
-    #[test]
-    fn an_older_message_and_an_unknown_result_take_nothing_back() {
-        let known = [report(frame("08", ""), "5.4", 10)];
-        let said = frame("08", "");
-        assert_eq!(
-            Err(Fault::Older),
-            found(&known, &[], &said, &unit("", 5, false))
-        );
-        assert_eq!(
-            Err(Fault::Unknown),
-            found(&[], &[], &said, &unit("", 20, false))
-        );
-    }
-
-    #[test]
-    fn a_withdrawal_sent_again_leaves_the_newer_result() {
-        let gone = [report(frame("08", ""), "5.4", 20)];
-        let known = [report(frame("08", ""), "4.5", 30)];
-        let said = frame("08", "");
-        assert_eq!(
-            Ok(About::Done),
-            found(&[], &gone, &said, &unit("", 20, false))
-        );
-        assert_eq!(
-            Ok(About::Done),
-            found(&known, &gone, &said, &unit("", 20, false))
-        );
-        assert_eq!(
-            Ok(About::Standing(0)),
-            found(&known, &gone, &said, &unit("", 40, false)),
-            "a later one is about the newer result"
-        );
+        assert_eq!(Some("a::cdr::1"), open.composition.as_deref());
     }
 }

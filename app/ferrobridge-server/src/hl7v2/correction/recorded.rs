@@ -137,6 +137,7 @@ impl Settling<'_> {
                 Stored {
                     what: set.unit.said.what,
                     value: set.unit.said.value,
+                    number: set.unit.said.number,
                     content: set.unit.said.content,
                     mark: set.unit.said.mark,
                     finality: set.unit.said.status.finality(),

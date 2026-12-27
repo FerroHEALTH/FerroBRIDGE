@@ -5,5 +5,6 @@
   which result it means and nobody else changed the composition: otherwise it answers `AE`,
   the result still stands, and the reason says what to do. The old message that comes late
   does not bring the result back. The `AA` and the failures queue (`result-taken-back`) say
-  what was done. **At the upgrade:** when your CDR has its sign-in on, give the bridge the
+  what was done, and a comment on such a result (`NTE`), which the record does not take in,
+  is named in the `AA`. **At the upgrade:** when your CDR has its sign-in on, give the bridge the
   right to delete a composition as well (`system/composition-*.crud`) (#3073)

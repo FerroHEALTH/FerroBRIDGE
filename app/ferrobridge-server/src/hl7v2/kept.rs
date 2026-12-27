@@ -144,11 +144,15 @@ impl Face {
         let zone = routed.mllp().zone();
         let zones = Zones::of(message, local(zone.as_ref()));
         let ingest = made();
+        let key = match &ready.provenance {
+            Provenance::Message { key, .. } => Some(key),
+            Provenance::EachResource => None,
+        };
         let settled = Box::pin(correction::stored::settle(
             &self.facade,
             &ingest,
             (message, &ready.bundle, &zones),
-            (sender_of(routed), run),
+            (sender_of(routed), key, run),
         ))
         .await;
         let known = known::settle(
@@ -173,7 +177,7 @@ impl Face {
         };
         let mut repeated = false;
         if (changes || meets)
-            && let Provenance::Message { key, .. } = &ready.provenance
+            && let Some(key) = key
         {
             // NOTE: no specification governs this: our own design; a message stored before is
             // answered as the first time, also when a later one changed its results since.
@@ -253,6 +257,8 @@ impl Face {
                 ingest.arrivals(&stated, unmapped, &ready.provenance).await
             }
         };
+        // What is said of a result that is taken back, such as why, is not in the record.
+        let arrived = arrived.without(&results.dropped_in(&ready.bundle));
         Ok(Attempt {
             results,
             known,
