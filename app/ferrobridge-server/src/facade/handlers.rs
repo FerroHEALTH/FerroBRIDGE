@@ -19,6 +19,7 @@
 //! reaches a handler without one never passed the layer, and the extractor
 //! refuses it with `500`.
 
+mod alert;
 mod batch;
 pub(crate) mod complete;
 mod conditional;

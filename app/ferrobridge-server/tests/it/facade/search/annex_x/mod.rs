@@ -151,6 +151,7 @@ struct Group {
 }
 
 mod admitted;
+mod alerts;
 mod allergies;
 mod another;
 mod asserted;

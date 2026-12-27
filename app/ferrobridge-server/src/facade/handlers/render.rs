@@ -34,6 +34,7 @@ use url::Url;
 
 use crate::facade::Facade;
 use crate::facade::engine;
+use crate::facade::handlers::alert;
 use crate::facade::handlers::complete;
 use crate::facade::handlers::narrative;
 use crate::facade::handlers::subset;
@@ -544,6 +545,7 @@ async fn produce(
     for resource in std::iter::once(&mut value).chain(&mut created) {
         if let Value::Object(body) = resource {
             unshown::fill(body, (index, composition), &warnings);
+            alert::settle(body, composition, &jiff::Timestamp::now());
         }
     }
     // NOTE: no specification governs this: our own design; a counting run answers no body.
