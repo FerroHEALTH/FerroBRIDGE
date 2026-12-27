@@ -7,8 +7,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ferrobridge_hl7v2::parse::Message;
 use fhir_types::codec::Value;
 
+use super::read::{codes, withdrawn_without_value};
 use crate::identity::placed::Digest;
 use crate::identity::result::Frame;
 use crate::identity::store::Store;
@@ -70,10 +72,7 @@ pub(super) fn report_of(reports: &[Entry<'_>], urls: &[String]) -> Option<usize>
 /// The maps keep the order, and leave out a result with nothing to say, such as
 /// one that was not asked for. The entries are lined up from the first and from
 /// the last, and only a pairing both agree on is certain.
-pub(in crate::hl7v2) fn aligned<'b>(
-    codes: &[&str],
-    results: &[Entry<'b>],
-) -> Option<Vec<Option<Entry<'b>>>> {
+fn aligned<'b>(codes: &[&str], results: &[Entry<'b>]) -> Option<Vec<Option<Entry<'b>>>> {
     let forward = matched(codes.iter(), results.iter())?;
     let mut backward = matched(codes.iter().rev(), results.iter().rev())?;
     backward.reverse();
@@ -81,6 +80,28 @@ pub(in crate::hl7v2) fn aligned<'b>(
         pairs.iter().map(|pair| pair.map(|entry| entry.0)).collect()
     };
     (places(&forward) == places(&backward)).then_some(forward)
+}
+
+/// The entry of each OBX of `message` among `results`; `None` for one the maps
+/// left out, and for all of them when the pairing is not certain.
+///
+/// The maps can write nothing for a result that is taken back without its value,
+/// so such a one is left out first when the pairing is not certain with it.
+pub(in crate::hl7v2) fn paired<'b>(
+    message: &Message,
+    results: &[Entry<'b>],
+) -> Option<Vec<Option<Entry<'b>>>> {
+    let codes = codes(message);
+    aligned(&codes, results).or_else(|| {
+        let silent = withdrawn_without_value(message);
+        let told = codes.iter().zip(&silent).filter(|(_, silent)| !**silent);
+        let told: Vec<&str> = told.map(|(code, _)| *code).collect();
+        let mut found = aligned(&told, results)?.into_iter();
+        let pairs = silent
+            .iter()
+            .map(|silent| if *silent { None } else { found.next()? });
+        Some(pairs.collect())
+    })
 }
 
 /// Gives each of `codes` the next of `results` when it is of that test; `None`
@@ -253,6 +274,41 @@ pub(super) fn restated(bundle: &Value, statuses: &BTreeMap<usize, String>) -> Va
             && let Some(Value::Object(resource)) = entry.get_mut("resource")
         {
             resource.insert(String::from("status"), Value::String(status.clone()));
+        }
+    }
+    bundle
+}
+
+/// Returns `bundle` whose reports list none of the results at `dropped`, by their
+/// `fullUrl`. One that lists nothing else names no result.
+pub(super) fn without(bundle: &Value, dropped: &BTreeSet<String>) -> Value {
+    let mut bundle = bundle.clone();
+    let Value::Object(document) = &mut bundle else {
+        return bundle;
+    };
+    let Some(Value::Array(entries)) = document.get_mut("entry") else {
+        return bundle;
+    };
+    for entry in entries {
+        let Value::Object(entry) = entry else {
+            continue;
+        };
+        let resource = entry.get_mut("resource");
+        let Some(resource) = resource.filter(|resource| {
+            resource.get("resourceType").and_then(Value::as_str) == Some("DiagnosticReport")
+        }) else {
+            continue;
+        };
+        if let Value::Object(report) = resource
+            && let Some(Value::Array(results)) = report.get_mut("result")
+        {
+            results.retain(|result| {
+                let url = result.get("reference").and_then(Value::as_str);
+                url.is_none_or(|url| !dropped.contains(url))
+            });
+            if results.is_empty() {
+                report.remove("result");
+            }
         }
     }
     bundle

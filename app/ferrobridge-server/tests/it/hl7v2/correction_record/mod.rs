@@ -20,11 +20,13 @@ mod doctors;
 mod ids;
 mod kept;
 mod merged;
+mod moved;
 mod specimens;
 mod statuses;
 mod times;
 mod tried;
 mod untold;
+mod withdrawn;
 
 use std::error::Error;
 use std::sync::Arc;
@@ -33,7 +35,7 @@ use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::{Facade, Settings, programs};
 use ferrobridge_server::identity::ehr::Policy;
-use ferrobridge_server::identity::store::MemoryStore;
+use ferrobridge_server::identity::store::{MemoryStore, Store};
 use ferrobridge_server::sources::Source;
 use ferrobridge_server::terminology::Translator;
 use ferrobridge_testkit::containers;
@@ -219,6 +221,14 @@ impl Laboratory {
 
     /// Starts what [`Laboratory::open`] starts, making EHRs as `ehr_policy` says.
     async fn open_under(ehr_policy: Policy) -> Result<Option<Self>, Box<dyn Error>> {
+        Self::open_over(ehr_policy, Arc::new(MemoryStore::default())).await
+    }
+
+    /// Starts what [`Laboratory::open_under`] starts, over the identity map `map`.
+    async fn open_over(
+        ehr_policy: Policy,
+        map: Arc<dyn Store>,
+    ) -> Result<Option<Self>, Box<dyn Error>> {
         if !containers::e2e_enabled() {
             return Ok(None);
         }
@@ -233,7 +243,7 @@ impl Laboratory {
         let (names, term) = super::terminology_stub().await;
         let facade = Facade::new(
             compiled,
-            Arc::new(MemoryStore::default()),
+            map,
             client,
             Settings {
                 base_url: String::from("http://ferrobridge.invalid/fhir"),

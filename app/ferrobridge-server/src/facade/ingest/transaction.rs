@@ -72,7 +72,7 @@ use super::replace::Sent;
 use super::single::writing_under;
 use super::standing::compared;
 use super::whose::in_another_ehr;
-use super::withdrawal::aggregate;
+use super::withdrawal::{aggregate, written_since};
 
 /// Returns the change the version of `entry` that follows `preceding` makes: a
 /// creation when it follows nothing, an amendment when it corrects a final
@@ -584,6 +584,12 @@ impl Ingest<'_> {
                 ));
             }
             let (latest, standing) = self.latest(ehr_id, &container).await?;
+            let correction = self.corrections.get(&entry.position);
+            if let Some(at) = correction.and_then(|correction| correction.at.as_ref())
+                && at != latest.value()
+            {
+                return Err(written_since().at(&entry.full_url));
+            }
             let revision = Revision {
                 ehr_id,
                 container: &container,
@@ -603,7 +609,6 @@ impl Ingest<'_> {
                 let order = self.order_under(&rooted, &revision).await?;
                 self.rebuild(entry, rooted, provenance, &order).await?;
             }
-            let correction = self.corrections.get(&entry.position);
             entry.corrects = correction.is_some_and(|correction| correction.corrects);
             let written =
                 |composition: &Composition, like: &Mapped| canonical_of(composition, &like.built);

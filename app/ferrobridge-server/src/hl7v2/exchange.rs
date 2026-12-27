@@ -407,7 +407,6 @@ impl Face {
     ///
     /// Returns [`Settled::Processing`] for an MSH-11 other than `P`,
     /// [`Settled::Specimen`] for a specimen that is not a patient's,
-    /// [`Settled::Withdrawn`] for a result that withdraws an earlier one,
     /// [`Settled::Results`] for a status that comes without its result,
     /// [`Settled::Status`] for a result that is still to come and holds a value,
     /// [`Settled::DocumentEvent`] for a document message that brings no new
@@ -436,9 +435,6 @@ impl Face {
         }
         if let Some(changed) = vaccination::changed(message) {
             return Err(Settled::Vaccination(changed));
-        }
-        if let Some(sequence) = origin::with_status(message, &origin::WITHDRAWN) {
-            return Err(Settled::Withdrawn(sequence));
         }
         if let Some(refusal) = correction::stored::status_alone(message) {
             return Err(Settled::Results(refusal));
