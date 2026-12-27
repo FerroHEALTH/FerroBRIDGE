@@ -832,14 +832,6 @@ impl<'a> Ingest<'a> {
         self
     }
 
-    /// Returns this ingest telling `hold` of each EHR it commits a Bundle in, before
-    /// it does.
-    #[must_use]
-    pub(crate) const fn with_hold(mut self, hold: &'a dyn claim::Hold) -> Self {
-        self.hold = Some(hold);
-        self
-    }
-
     /// Returns this ingest resolving every party reference through
     /// `demographics`.
     ///

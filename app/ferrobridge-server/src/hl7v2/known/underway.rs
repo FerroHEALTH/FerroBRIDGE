@@ -296,10 +296,8 @@ mod tests {
     #[tokio::test]
     async fn a_commit_names_its_ehr_first_and_is_not_begun_once_the_name_is_gone() {
         let store = Arc::new(MemoryStore::default());
-        let held = Held::new(
-            String::from("7b0a4c2e-0000-4000-8000-00000000000c"),
-            Arc::clone(&store) as Arc<dyn super::Store>,
-        );
+        let contribution = String::from("7b0a4c2e-0000-4000-8000-00000000000c");
+        let held = Held::new(contribution, Arc::<MemoryStore>::clone(&store));
         let ehr = EhrId::new("aaaaaaaa-0000-4000-8000-000000000001").expect("an EHR id");
         assert!(
             held.begin(&ehr).await.expect("the store answers"),

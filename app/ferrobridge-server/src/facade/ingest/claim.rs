@@ -108,6 +108,14 @@ pub(super) fn unclaimed() -> Refused {
 }
 
 impl<'a> Ingest<'a> {
+    /// Returns this ingest telling `hold` of each EHR it commits a Bundle in, before
+    /// it does.
+    #[must_use]
+    pub(crate) const fn with_hold(mut self, hold: &'a dyn Hold) -> Self {
+        self.hold = Some(hold);
+        self
+    }
+
     /// Claims the source keys of `inbound` for one delivery.
     ///
     /// The caller takes the claim before it reads the identity map and holds

@@ -165,21 +165,17 @@ async fn a_result_that_is_not_final_writes_no_row_and_leaves_the_others()
     Ok(())
 }
 
-/// Gives the laboratory test of `composition` the overall status `code`.
-fn restate_test(composition: &mut Value, code: &str) {
-    let mut overall = status(&coded("local", code));
-    overall["archetype_node_id"] = json!("at0073");
-    let items = composition["content"][0]["data"]["events"][0]["data"]["items"].as_array_mut();
-    items.expect("the items of the event").push(overall);
-}
-
 #[tokio::test]
 async fn a_result_without_a_status_is_as_final_as_its_test() -> Result<(), Box<dyn Error>> {
     let all = laboratory_rows(|_composition| {}).await?;
     let rows_of = |code: &'static str| {
         laboratory_rows(move |composition: &mut Value| {
             assert!(restate(composition, None), "a result to restate");
-            restate_test(composition, code);
+            let event = &mut composition["content"][0]["data"]["events"][0];
+            let items = event["data"]["items"].as_array_mut().expect("the items");
+            items.push(json!({"_type": "ELEMENT", "archetype_node_id": "at0073",
+                "name": {"_type": "DV_TEXT", "value": "Overall test status"},
+                "value": coded("local", code)}));
         })
     };
     for last in ["at0038", "at0040", "at0115", "at0119"] {
