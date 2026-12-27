@@ -11,6 +11,8 @@ repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
 publish.workspace = true
+autoexamples = false
+default-run = "ferrobridge"
 
 # A thin main.rs over a testable lib.rs (.claude/rules/testing.md).
 [lib]
@@ -19,6 +21,15 @@ path = "src/lib.rs"
 [[bin]]
 name = "ferrobridge"
 path = "src/main.rs"
+
+# What the callgrind lane counts (scripts/perf/instructions.sh). A binary, so
+# it links the crates of the release build and none of the dev-dependencies,
+# whose features would compile them all again (#3487). No release ships it.
+[[bin]]
+name = "hot_path_instructions"
+path = "examples/hot_path_instructions.rs"
+test = false
+doc = false
 
 [features]
 # The JSON Schema of the configuration tree, which tools/config-reference
