@@ -1,0 +1,1 @@
+- A procedure that is over and states a start but no end is no longer stored as if it was completed at its start. The start is kept, and stands in the record as the time of its completion, named as filled in. A procedure that is in progress is at its start.

@@ -137,6 +137,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 Direction::OpenehrToFhir => self.write_worded_time(mapping, parent)?,
             }
         }
+        if self.flags_another_value(mapping, parent, &admitted)? {
+            return Ok(Ran::Gated);
+        }
         let bindings = self.apply(mapping, parent, &admitted)?;
         for binding in &bindings {
             self.arrivals.enter(mapping.name(), &binding.fhir);

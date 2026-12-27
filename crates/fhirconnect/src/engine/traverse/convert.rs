@@ -114,8 +114,50 @@ impl<T: Table + ?Sized> Run<'_, T> {
         if let Some(openehr) = converted(mapping).filter(|target| target.ends_on_list()) {
             return Err(unsupported_tail(mapping, openehr));
         }
-        self.convert_each(mapping, inputs, &bindings)?;
+        let (inputs, bindings) = self.last_of_each(mapping, inputs, bindings)?;
+        self.convert_each(mapping, &inputs, &bindings)?;
         Ok(bindings)
+    }
+
+    /// Returns the inputs of a mapping out of openEHR with children, less each
+    /// one whose value another input takes the place of, with their bindings.
+    ///
+    /// "only the last entry of 0..n is mapped" (`TransformingList.adoc`), and it
+    /// is mapped whole: a range below a value that is not given out would stand
+    /// beside the value that is. An input that holds no value takes the place of
+    /// none that does.
+    fn last_of_each<'inputs>(
+        &self,
+        mapping: &Mapping,
+        inputs: &'inputs [Occurrence],
+        bindings: Vec<Binding>,
+    ) -> Result<(Cow<'inputs, [Occurrence]>, Vec<Binding>), EngineError> {
+        let several = self.direction == Direction::OpenehrToFhir
+            && inputs.len() > 1
+            && !mapping.followed_by().is_empty();
+        let Some(target) = mapping.fhir().filter(|_| several) else {
+            return Ok((Cow::Borrowed(inputs), bindings));
+        };
+        let mut given: Vec<(&Occurrence, Binding)> = Vec::with_capacity(inputs.len());
+        let mut empty: Vec<(&Occurrence, Binding)> = Vec::new();
+        for (input, binding) in inputs.iter().zip(bindings).rev() {
+            if given.iter().any(|(_, last)| last.fhir == binding.fhir) {
+                continue;
+            }
+            if self.output_source(mapping, target, input)?.is_some() {
+                given.push((input, binding));
+            } else {
+                empty.push((input, binding));
+            }
+        }
+        empty.retain(|(_, binding)| given.iter().all(|(_, last)| last.fhir != binding.fhir));
+        given.extend(empty);
+        given.sort_by_key(|(input, _)| inputs.iter().position(|held| held == *input));
+        let (inputs, bindings): (Vec<Occurrence>, Vec<Binding>) = given
+            .into_iter()
+            .map(|(input, binding)| (input.clone(), binding))
+            .unzip();
+        Ok((Cow::Owned(inputs), bindings))
     }
 
     /// Returns the inputs of a mapping out of openEHR that hold a value.
@@ -125,7 +167,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
     /// mapping onto the same repeating element then writes its first one.
     /// Every other mapping keeps every input, since its binding anchors its
     /// children or a `manual` writes without a source value.
-    fn held_inputs<'inputs>(
+    pub(super) fn held_inputs<'inputs>(
         &self,
         mapping: &Mapping,
         inputs: &'inputs [Occurrence],
@@ -266,7 +308,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 .push(Warning::new(loss, self.locate(mapping, input)));
         }
         self.warn_fallbacks(mapping, input, &produced.fallbacks);
-        let value = self.identified(mapping, &view, produced.value, Shape::at(node))?;
+        let value = self.identified((mapping, input), &view, produced.value, Shape::at(node))?;
         self.put_openehr_at(mapping.name(), openehr, (binding, value))?;
         Ok(())
     }

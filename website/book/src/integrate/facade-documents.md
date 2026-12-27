@@ -294,7 +294,9 @@ site, since it does not say which of its words is the side. A `Condition` and a
 `Procedure` have a list, and the sites with parts stand first in it. A
 `DeviceUseStatement` has one `bodySite`, so its text names every site the record
 holds, "Left hip; Hip" or "Hip, Left; Hip, Right", and more than one has no
-`coding`. The variant, the cause and the clinical
+`coding`. The record holds one name of a device and not whose name it is. Of several
+`deviceName` a client sends one is stored, the first by the order of R4's
+`device-nametype`, and the answer names the others. It reads back as `other`. The variant, the cause and the clinical
 description of a diagnosis have no place in the `Condition`; the summary and the
 discharge report name them as left out.
 
@@ -557,7 +559,12 @@ only a reason why it is not known.
 
 The CKM publishes no alert archetype, so the precaution
 (`EVALUATION.precaution.v1`), a warning to heed in the care of the patient,
-carries EHDSAlert: FerroBRIDGE's own choice. The facade serves the access
+carries EHDSAlert: FerroBRIDGE's own choice. An alert the record states no
+status for is given by a read and a search as `active`, or as `inactive` when its
+valid period has ended, and its narrative says that the record states none.
+`$tofhir` reads no clock: it gives such an alert as `active`, also when its
+`period.end` has passed, and says nothing of the missing status, so look at
+`period.end` yourself. The facade serves the access
 directives of the CDR as `Consent` too. A search returns every matching
 `Consent` (FHIR R4 search, §3.1.1), so a `Consent` search without `scope`
 answers the patient's access directives first and then the advance

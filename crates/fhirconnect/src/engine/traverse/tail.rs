@@ -95,7 +95,12 @@ impl<T: Table + ?Sized> Run<'_, T> {
         let produced = cell::put(view, leaf, None, self.binding_of(node).as_deref(), &[])
             .map_err(EngineError::cell(mapping, target))?;
         self.warn_fallbacks(mapping, &binding.fhir, &produced.fallbacks);
-        let value = self.identified(mapping, view, produced.value, Shape::Identifier)?;
+        let value = self.identified(
+            (mapping, &binding.fhir),
+            view,
+            produced.value,
+            Shape::Identifier,
+        )?;
         let under =
             rm::family_of(owner, &segments).ok_or_else(|| unsupported_tail(mapping, openehr))?;
         match value {
@@ -227,9 +232,14 @@ impl<T: Table + ?Sized> Run<'_, T> {
             )
             .map_err(EngineError::cell(mapping, target))?;
             self.warn_fallbacks(mapping, &binding.fhir, &produced.fallbacks);
-            self.identified(mapping, view, produced.value, Shape::Identifier)?
-                .to_canonical()
-                .map_err(refuse_rm)?
+            self.identified(
+                (mapping, &binding.fhir),
+                view,
+                produced.value,
+                Shape::Identifier,
+            )?
+            .to_canonical()
+            .map_err(refuse_rm)?
         } else {
             self.scalar_written(mapping, target, binding, view, (carried, class, node))?
         };

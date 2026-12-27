@@ -210,10 +210,13 @@ mappings:
                   fhir: "type"
                   openehr: "../items[at0020]"
 
+              # The archetype holds one name, "Identification of the specific device, by name", and no type
+              # of it, so of several one is stored and the others are named in the answer (#3365).
               - name: "deviceName"
                 with:
                   fhir: "deviceName"
                   openehr: "$openehrRoot"
+                mappingCode: "deviceName"
                 openehrCondition:
                   targetRoot: "$openehrRoot"
                   targetAttribute: "items[at0007]"
@@ -239,6 +242,7 @@ mappings:
                 with:
                   fhir: "note.text"
                   openehr: "items[at0014]"
+                mappingCode: "joinedTexts"
 
   - name: "comment"
     with:

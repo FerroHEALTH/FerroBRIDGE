@@ -21,6 +21,12 @@ pub const STUDY_INSTANCE_UID: &str = "studyInstanceUid";
 /// says several.
 pub const SINGLE_VALUE: &str = "singleValue";
 
+/// The function that takes the one name of a device that identifies it best.
+pub const DEVICE_NAME: &str = "deviceName";
+
+/// The function that takes the one person among the authors of a document.
+pub const PERSON_AUTHOR: &str = "personAuthor";
+
 /// Returns the places in the list of the entries a function takes.
 pub type Choice = fn(&[Value]) -> Vec<usize>;
 
@@ -29,7 +35,31 @@ pub const CHOICES: &[(&str, Choice)] = &[
     (CURRENT_IDENTIFIER, current),
     (STUDY_INSTANCE_UID, study_instance_uid),
     (SINGLE_VALUE, single_value),
+    (DEVICE_NAME, device_name),
+    (PERSON_AUTHOR, person_author),
 ];
+
+/// The types of a device's name, in the order R4 lists them
+/// (`valueset-device-nametype.html`), the name on its label first.
+const DEVICE_NAMES: [&str; 6] = [
+    "udi-label-name",
+    "user-friendly-name",
+    "patient-reported-name",
+    "manufacturer-name",
+    "model-name",
+    "other",
+];
+
+/// The types an author that is a person has (R4 `Composition.author`).
+const PERSONS: [&str; 4] = [
+    "Practitioner",
+    "PractitionerRole",
+    "Patient",
+    "RelatedPerson",
+];
+
+/// The type an author that is an organisation has.
+const ORGANIZATION: &str = "Organization";
 
 /// The uses of an identifier that is not the current one (R4 `Identifier.use`).
 const NOT_CURRENT: [&str; 2] = ["old", "temp"];
@@ -98,5 +128,47 @@ fn single_value(entries: &[Value]) -> Vec<usize> {
         (0..entries.len()).collect()
     } else {
         Vec::new()
+    }
+}
+
+/// Returns the place of the first name whose type stands first in
+/// [`DEVICE_NAMES`]: the archetype holds one name and no type, so a second one
+/// in the same text would read back as part of the first.
+fn device_name(entries: &[Value]) -> Vec<usize> {
+    let rank = |entry: &Value| {
+        DEVICE_NAMES
+            .iter()
+            .position(|kind| text(entry, "type") == Some(kind))
+            .unwrap_or(DEVICE_NAMES.len())
+    };
+    entries
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, entry)| rank(entry))
+        .map_or_default(|(place, _)| vec![place])
+}
+
+/// Returns the place of the one person when every other author is an
+/// organisation, and every place otherwise: `COMPOSITION.composer` is "the
+/// person primarily responsible for the content" (openEHR RM 1.1.0 ehr), and of
+/// two persons nothing says which one that is.
+///
+/// Each entry is a `Reference` whose `type` the engine states
+/// ([`crate::engine::traverse::functions::MappingFunctions::chosen`]).
+fn person_author(entries: &[Value]) -> Vec<usize> {
+    let of = |kinds: &[&str]| -> Vec<usize> {
+        entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| text(entry, "type").is_some_and(|kind| kinds.contains(&kind)))
+            .map(|(place, _)| place)
+            .collect()
+    };
+    let persons = of(&PERSONS);
+    let organisations = of(&[ORGANIZATION]).len();
+    if persons.len() == 1 && organisations.saturating_add(1) == entries.len() {
+        persons
+    } else {
+        (0..entries.len()).collect()
     }
 }

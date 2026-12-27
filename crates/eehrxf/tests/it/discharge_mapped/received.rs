@@ -314,3 +314,55 @@ fn a_stay_without_its_admission_reads_back_without_one() -> Result<(), Box<dyn E
     assert_eq!(encounter["period"]["end"], DISCHARGED);
     Ok(())
 }
+
+/// A received operation with a start and an end keeps both, and its step is at
+/// the end (#3318).
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn a_received_procedure_keeps_the_period_it_was_performed_in() -> Result<(), Box<dyn Error>> {
+    let period =
+        serde_json::json!({ "start": "2026-10-12T09:03:00Z", "end": "2026-10-12T10:48:00Z" });
+    let mapping = mapping()?;
+    let text = sent(
+        &mapping,
+        &full_report(),
+        "urn:uuid:5b0c3f7e-0000-4000-8000-00000000d131",
+    )?;
+    let mut document: Value = serde_json::from_str(&text)?;
+    for entry in document["entry"].as_array_mut().ok_or("the entries")? {
+        if entry["resource"]["resourceType"] == "Procedure" {
+            let procedure = entry["resource"].as_object_mut().ok_or("the procedure")?;
+            procedure
+                .remove("performedDateTime")
+                .ok_or("the time is sent")?;
+            procedure.insert(String::from("performedPeriod"), period.clone());
+        }
+    }
+    let received = ReceivedDocument::read(&document.to_string())?;
+    let stored = mapping.to_openehr(&received, &settings())?;
+    let mut canonical: Value = serde_json::from_str(stored.composition())?;
+    let content = canonical["content"].to_string();
+    for (time, places) in [("2026-10-12T09:03:00Z", 1), ("2026-10-12T10:48:00Z", 2)] {
+        assert_eq!(places, content.matches(time).count(), "{time}: {content}");
+    }
+    canonical["uid"] = serde_json::json!({
+        "_type": "OBJECT_VERSION_ID",
+        "value": "5b0c3f7e-0000-4000-8000-00000000d132::ferrobridge.example::1"
+    });
+    let run = mapping.to_fhir_with(
+        &canonical.to_string(),
+        &settings(),
+        CallContext::new()
+            .with_patient(reference("Patient/synthetic-patient"))
+            .with_who(reference("Device/gateway")),
+    )?;
+    assert_eq!(
+        period,
+        only(run.bundle(), "Procedure")?["performedPeriod"],
+        "the start and the end read back"
+    );
+    Ok(())
+}

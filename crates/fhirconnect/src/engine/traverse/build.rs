@@ -248,12 +248,20 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
                 words.insert(pointer, worded.words.as_str());
             }
         }
+        let mut starts = BTreeMap::new();
+        for begun in &self.begun_times {
+            let node = self.index.node_by_flat_id(&begun.flat_id)?;
+            if let Some(pointer) = self.index.entry_pointer(draft, node, &begun.positions)? {
+                starts.insert(pointer, begun.start.as_str());
+            }
+        }
         let filled: Vec<MandatoryTime> = draft
             .unstated_times(&stated)
             .into_iter()
             .map(|time| {
-                let words = words.get(&time.pointer()).copied();
-                time.stated_as(words)
+                let pointer = time.pointer();
+                time.stated_as(words.get(&pointer).copied())
+                    .filled_with(starts.get(&pointer).copied())
             })
             .collect();
         for time in &filled {

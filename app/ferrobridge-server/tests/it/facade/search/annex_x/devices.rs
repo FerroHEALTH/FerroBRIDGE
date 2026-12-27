@@ -16,6 +16,7 @@ use axum::body::Body;
 use http::Request;
 use http::StatusCode;
 use http::header;
+use openehr_mapping_core::composition::filled::Stated;
 use serde_json::json;
 use wiremock::Mock;
 use wiremock::matchers;
@@ -38,6 +39,7 @@ use super::groups::group_device_use;
 use super::groups::group_procedure;
 use super::node_of;
 use super::serve;
+use super::told::told;
 
 /// The details of a device named `name` with a start and maybe an end.
 fn details(name: &str, start: &str, end: Option<&str>) -> serde_json::Value {
@@ -491,5 +493,99 @@ async fn a_device_keeps_its_ids_when_the_one_before_it_is_removed() -> Result<()
             .all(|(held, named)| *held != id && *named != device),
         "the ids of the removed device name another: {after:?}"
     );
+    Ok(())
+}
+
+/// The archetype holds one name and one description of a device: of two names
+/// one is stored and the other is named in the answer, whichever is sent
+/// first, and both notes stand in the description (#3365).
+#[tokio::test]
+async fn a_device_with_two_names_and_two_notes_is_stored() -> Result<(), Box<dyn Error>> {
+    let label = json!({ "name": "Synthetic hip B", "type": "user-friendly-name" });
+    let model = json!({ "name": "SYN-HIP-2", "type": "model-name" });
+    for names in [json!([label, model]), json!([model, label])] {
+        let mut group = group_device_use();
+        group.resource["contained"][0]["deviceName"] = names;
+        group.resource["contained"][0]["note"] =
+            json!([{ "text": "Synthetic note one" }, { "text": "Synthetic note two" }]);
+        let told = told(&group).await?;
+        assert!(
+            told.iter().all(|issue| issue["severity"] == "warning"),
+            "{told:#?}"
+        );
+        assert!(
+            told.iter()
+                .any(|issue| issue.to_string().contains("Device.deviceName")),
+            "the name that is not stored is named: {told:#?}"
+        );
+        let harness = annex_x().await?;
+        let composition = composition_of(&harness, &group);
+        let body = searched(&harness, &composition).await?;
+        let found = matches(&body);
+        let [held] = found.as_slice() else {
+            return Err(format!("{} statements: {body}", found.len()).into());
+        };
+        let reference = held["resource"]["device"]["reference"]
+            .as_str()
+            .ok_or("the device")?;
+        let (answered, device) = get(&harness, reference).await?;
+        assert_eq!(StatusCode::OK, answered, "{device}");
+        assert_eq!(
+            json!([{ "name": "Synthetic hip B", "type": "other" }]),
+            device["deviceName"],
+            "{device}"
+        );
+        assert_eq!(
+            json!([{ "text": "Synthetic note one\nSynthetic note two" }]),
+            device["note"],
+            "{device}"
+        );
+    }
+    Ok(())
+}
+
+/// The time of a step is when it was reached: the end of a procedure that is
+/// over and the start of one that goes on. One that is over and states no end
+/// has none, so its time is filled, named as filled and read back by nobody
+/// (#3318).
+#[tokio::test]
+async fn the_step_of_a_procedure_is_never_at_a_time_nobody_stated() -> Result<(), Box<dyn Error>> {
+    const START: &str = "2026-02-01T08:15:00Z";
+    const END: &str = "2026-02-01T09:40:00Z";
+    let whole = json!({ "start": START, "end": END });
+    let open = json!({ "start": START });
+    for (status, period, time) in [
+        ("completed", &whole, Some(END)),
+        ("stopped", &whole, Some(END)),
+        ("in-progress", &open, Some(START)),
+        ("completed", &open, None),
+        ("stopped", &open, None),
+    ] {
+        let mut group = group_procedure();
+        group.resource["status"] = json!(status);
+        let members = group.resource.as_object_mut().ok_or("the resource")?;
+        members.remove("performedDateTime");
+        members.insert(String::from("performedPeriod"), period.clone());
+        let harness = annex_x().await?;
+        let composition = composition_of(&harness, &group);
+        let stated = Stated::of(&composition);
+        let entry = node_of(stated.value(), group.archetype).ok_or("the procedure")?;
+        assert_eq!(
+            time,
+            entry["time"]["value"].as_str(),
+            "{status} {period}: {entry}"
+        );
+        // Another application on the record reads the time itself, so a filled one is the start and
+        // never the day the resource came in.
+        let held = node_of(&composition, group.archetype).ok_or("the procedure")?;
+        assert_eq!(
+            Some(time.unwrap_or(START)),
+            held["time"]["value"].as_str(),
+            "{status} {period}: {held}"
+        );
+        let read = serve(&group).await?;
+        assert_eq!(*period, read["performedPeriod"], "{status}: {read}");
+        assert!(read["performedDateTime"].is_null(), "{status}: {read}");
+    }
     Ok(())
 }

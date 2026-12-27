@@ -61,6 +61,8 @@ pub mod library;
 
 pub mod linked;
 
+pub mod member;
+
 pub mod origin;
 
 pub mod outcome;

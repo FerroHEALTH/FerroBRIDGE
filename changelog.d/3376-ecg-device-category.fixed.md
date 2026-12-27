@@ -1,0 +1,1 @@
+- What a device read in an ECG leaves with the category `procedure`, under which HL7 puts electrodiagnostics, and with the code `OTH`, since no value set has a code for it. Its name stays in the text, so it still reads as the finding of the device and never as a doctor's.

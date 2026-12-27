@@ -163,10 +163,13 @@ mappings:
       fhir: "$resource.date"
       openehr: "$composition/context/start_time"
 
+  # The composer is one party, so of a person and an organisation the person is it and the other is named
+  # as not stored. Two persons are refused, since nothing says which of them it is (#3291).
   - name: "author"
     with:
       fhir: "$resource.author"
       openehr: "$composition/composer"
+    mappingCode: "personAuthor"
 
   - name: "type"
     unidirectional: "openEHR->fhir"

@@ -55,6 +55,8 @@ pub struct MandatoryTime {
     history: Option<String>,
     /// The words somebody stated it in, where no date can hold them.
     words: Option<String>,
+    /// The time it is filled with, where that is not the one of the build.
+    with: Option<String>,
 }
 
 impl MandatoryTime {
@@ -69,6 +71,14 @@ impl MandatoryTime {
     #[must_use]
     pub fn stated_as(mut self, words: Option<&str>) -> Self {
         self.words = words.map(String::from);
+        self
+    }
+
+    /// Says that the time is filled with `time`, such as the start of a procedure
+    /// whose end nobody stated, and not with the time the build fills the others with.
+    #[must_use]
+    pub fn filled_with(mut self, time: Option<&str>) -> Self {
+        self.with = time.map(String::from);
         self
     }
 
@@ -150,8 +160,10 @@ impl CanonicalComposition {
     /// the times that were written.
     ///
     /// The origin of a history that holds one stated event is the earliest of
-    /// its events (Simplified Formats master05 §OBSERVATION), and an event
-    /// beside a stated origin is at that origin, so neither is filled.
+    /// its events (Simplified Formats master05 §OBSERVATION), so it is not
+    /// filled. An event beside a stated origin is: `HISTORY.origin` is the time
+    /// the offsets are measured from (openEHR RM data structures), which is no
+    /// statement of when an event was.
     #[must_use]
     pub fn unstated_times(&self, stated: &BTreeSet<String>) -> Vec<MandatoryTime> {
         let within = |history: &str, below: &str| {
@@ -162,10 +174,11 @@ impl CanonicalComposition {
             .into_iter()
             .filter(|time| {
                 !stated.contains(&time.pointer())
-                    && time.history.as_deref().is_none_or(|history| {
-                        !within(history, "origin")
-                            && (time.attribute != "origin" || !within(history, "events/"))
-                    })
+                    && (time.attribute != "origin"
+                        || time
+                            .history
+                            .as_deref()
+                            .is_none_or(|history| !within(history, "events/")))
             })
             .collect()
     }
@@ -263,6 +276,7 @@ fn fill(
             .pointer_mut(&time.holder)
             .and_then(Value::as_object_mut)
         {
+            let filled = time.with.as_deref().unwrap_or(filled);
             holder.insert(String::from(time.attribute), date_time(filled));
         }
     }
@@ -270,6 +284,7 @@ fn fill(
     for time in unstated {
         let (node, name) = time.record();
         if let Some(node) = built.value.pointer_mut(node).and_then(Value::as_object_mut) {
+            let filled = time.with.as_deref().unwrap_or(filled);
             record_time(node, (&name, filled), handling, &originating);
             if let Some(words) = time.words.as_deref() {
                 record_words(node, &name, words);
@@ -429,6 +444,7 @@ fn visit(
             attribute,
             history: history.map(String::from),
             words: None,
+            with: None,
         });
     }
     for (name, member) in members {
@@ -583,6 +599,14 @@ mod tests {
         let filled = unstated(&["/content/2/data/events/0/time"]);
         assert!(!filled.contains(EVERY[2]), "{filled:?}");
         assert!(!filled.contains(EVERY[3]), "{filled:?}");
+        assert!(filled.contains(EVERY[4]), "{filled:?}");
+    }
+
+    #[test]
+    fn an_event_beside_a_stated_origin_is_filled() {
+        let filled = unstated(&["/content/2/data/origin"]);
+        assert!(!filled.contains(EVERY[2]), "{filled:?}");
+        assert!(filled.contains(EVERY[3]), "{filled:?}");
         assert!(filled.contains(EVERY[4]), "{filled:?}");
     }
 
