@@ -9,9 +9,9 @@
 //! suffixed member in place of any other alternative, and a primitive's extension becomes the sibling named with
 //! a leading underscore (<https://hl7.org/fhir/R4/json.html>).
 //!
-//! A write is all or nothing. It runs over a copy and replaces the document
-//! only when every step succeeded, so a refusal leaves no half-built element
-//! behind.
+//! A write is all or nothing. It runs over a copy of the members it touches and
+//! puts them back only when every step succeeded, so a refusal leaves no
+//! half-built element behind.
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
@@ -52,21 +52,42 @@ pub fn write<T: Table + ?Sized>(
     occurrence: &Occurrence,
     value: Value,
 ) -> Result<(), WriteError> {
-    if let Writability::ReadOnly { step, reason } = path.writability() {
-        return Err(WriteError::ReadOnly {
-            expression: String::from(path.as_str()),
-            step: step.clone(),
-            reason,
-        });
-    }
+    writable(path)?;
     let resource = document
         .get("resourceType")
         .and_then(Value::as_str)
         .ok_or(WriteError::NoResourceType)?;
     let resolved =
         resolve(table, resource, path).map_err(|source| WriteError::Resolve { source })?;
-    admit(&resolved, path, &value)?;
-    let mut draft = document.clone();
+    write_resolved(document, path, &resolved, occurrence, value)
+}
+
+/// Writes `value` at `path` in `document`, a FHIR resource in JSON, as
+/// [`write()`] does, where `resolved` is what [`resolve`] made of `path` under
+/// the document's resource type.
+///
+/// A caller that writes many values resolves each path once.
+///
+/// # Errors
+///
+/// Returns the [`WriteError`] of [`write()`], but for a document without a
+/// resource type and a path that does not resolve, which the caller settled.
+pub fn write_resolved(
+    document: &mut Value,
+    path: &FhirPath,
+    resolved: &Resolved,
+    occurrence: &Occurrence,
+    value: Value,
+) -> Result<(), WriteError> {
+    writable(path)?;
+    admit(resolved, path, &value)?;
+    let first = resolved.moves().first();
+    let touched = first.map_or_default(touched);
+    let item = first
+        .filter(|step| matches!(step, Move::Member(field) if field.repeats()))
+        .and_then(|_| occurrence.indices().first().copied());
+    let held = |key: &String| Some((key.clone(), copied(document.get(key)?, item)));
+    let mut draft = Value::Object(touched.iter().filter_map(held).collect());
     let mut node = &mut draft;
     let mut spent = 0usize;
     for step in resolved.moves() {
@@ -79,8 +100,80 @@ pub fn write<T: Table + ?Sized>(
         });
     }
     *node = value;
-    *document = draft;
+    match (document, draft) {
+        (Value::Object(members), Value::Object(mut written)) if !touched.is_empty() => {
+            for key in touched {
+                let Some(member) = written.remove(&key) else {
+                    members.remove(&key);
+                    continue;
+                };
+                match members.get_mut(&key) {
+                    Some(held) => put(held, member, item),
+                    None => drop(members.insert(key, member)),
+                }
+            }
+        }
+        (document, whole) => *document = whole,
+    }
     Ok(())
+}
+
+/// Returns a copy of `member` to write into. Of a list a write enters at `item`,
+/// the other items are left empty, since the write changes none of them.
+fn copied(member: &Value, item: Option<usize>) -> Value {
+    let (Value::Array(items), Some(item)) = (member, item) else {
+        return member.clone();
+    };
+    let copies = items.iter().enumerate().map(|(index, held)| {
+        if index == item {
+            held.clone()
+        } else {
+            Value::Null
+        }
+    });
+    Value::Array(copies.collect())
+}
+
+/// Puts `written`, the copy of `held` a write changed ([`copied`]), back in its
+/// place.
+fn put(held: &mut Value, written: Value, item: Option<usize>) {
+    match (held, written, item) {
+        (Value::Array(items), Value::Array(written), Some(item)) => {
+            let Some(new) = written.into_iter().nth(item) else {
+                return;
+            };
+            match items.get_mut(item) {
+                Some(old) => *old = new,
+                None => items.push(new),
+            }
+        }
+        (held, written, _) => *held = written,
+    }
+}
+
+/// Refuses a path that names no place a value can be written at.
+fn writable(path: &FhirPath) -> Result<(), WriteError> {
+    if let Writability::ReadOnly { step, reason } = path.writability() {
+        return Err(WriteError::ReadOnly {
+            expression: String::from(path.as_str()),
+            step: step.clone(),
+            reason,
+        });
+    }
+    Ok(())
+}
+
+/// Returns the members of the resource a write whose first step is `step` may
+/// change: the one it enters, and each other alternative of a choice.
+fn touched(step: &Move) -> Vec<String> {
+    let (Move::Member(field) | Move::Extension { field, .. }) = step else {
+        return Vec::new();
+    };
+    let rivals = field.rivals().iter();
+    let rivals = rivals.flat_map(|rival| [rival.clone(), format!("_{rival}")]);
+    core::iter::once(String::from(field.key()))
+        .chain(rivals)
+        .collect()
 }
 
 /// Refuses a value the element does not admit, before anything is written.

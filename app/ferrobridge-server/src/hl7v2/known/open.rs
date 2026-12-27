@@ -133,7 +133,7 @@ impl Face {
                 .compare(&ready.bundle, unmapped, &ready.provenance)
                 .await
             {
-                Ok(found)
+                Ok((found, _arrived))
                     if found.get(&changed.position).is_some_and(|one| {
                         let kept = one.original.as_ref();
                         one.same && ready.beside.stands_in(changed.position, kept)

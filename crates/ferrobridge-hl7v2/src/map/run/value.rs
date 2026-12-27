@@ -169,9 +169,9 @@ impl<'a> Run<'a> {
         let source_type = row.source_type.as_deref().filter(|name| !name.is_empty())?;
         // NOTE: no specification governs this: our own design; an element the table does not
         // resolve is counted by the ordinary path the row then takes.
-        let resolved = resolve_path(resource, &[step.name.as_str()]).ok()?;
+        let place = resolve_path(resource, &[step.name.as_str()]).ok()?;
         let reference = matches!(
-            resolved.location(),
+            place.resolved.location(),
             fhirconnect::tree::element::Location::Complex(schema) if schema.name == "Reference"
         );
         if !reference
@@ -274,11 +274,12 @@ impl<'a> Run<'a> {
         leaf: &Base,
     ) -> Result<(), MapError> {
         let at = &scope.at;
-        let Some(resolved) = self.resolve(leaf, at, reference) else {
+        let Some(place) = self.resolve(leaf, at, reference) else {
             return Ok(());
         };
+        let resolved = &place.resolved;
         if let Some(assignment) = &row.assignment {
-            self.assign(scope, assignment, &resolved, leaf, reference);
+            self.assign(scope, assignment, resolved, leaf, reference);
             return Ok(());
         }
         let source_type = row.source_type.clone().unwrap_or_default();
@@ -292,10 +293,10 @@ impl<'a> Run<'a> {
             if let Some(map) = named {
                 return self.datatype(scope, map, &source_type, datum, leaf, &BTreeSet::new());
             }
-            self.table(leaf, &resolved, mapped_via, datum, at, reference);
+            self.table(leaf, resolved, mapped_via, datum, at, reference);
             return Ok(());
         }
-        let Some(target_type) = self.target_type(&resolved, at, reference) else {
+        let Some(target_type) = self.target_type(resolved, at, reference) else {
             return Ok(());
         };
         let complex = matches!(
@@ -488,9 +489,9 @@ impl<'a> Run<'a> {
         let names: Vec<&str> = child.slots.iter().map(|slot| &*slot.name).collect();
         // NOTE: no specification governs this: our own design; a type with no `value` child has
         // no place for the text, so the row stays `no-datatype-map`.
-        let resolved = resolve_path(resource_type, &names).ok()?;
+        let place = resolve_path(resource_type, &names).ok()?;
         matches!(
-            resolved.location(),
+            place.resolved.location(),
             fhirconnect::tree::element::Location::Primitive(_)
         )
         .then_some(child)

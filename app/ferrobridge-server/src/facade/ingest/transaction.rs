@@ -15,6 +15,7 @@ use openehr_its::rest::generated::ehr::NewContribution;
 use openehr_its::rest::generated::ehr::Versionable;
 use openehr_its::rest::generated::ehr::client::ContributionCreateOutcome;
 use openehr_rm::v1_2::common::change_control::contribution::Contribution;
+use openehr_rm::v1_2::composition::composition::Composition;
 use openehr_term::codes::VersionLifecycleState;
 
 use crate::cdr::Prefer;
@@ -581,10 +582,12 @@ impl Ingest<'_> {
             }
             let correction = self.corrections.get(&entry.position);
             entry.corrects = correction.is_some_and(|correction| correction.corrects);
+            let written =
+                |composition: &Composition, like: &Mapped| canonical_of(composition, &like.built);
+            let before = correction.map(|_| written(&standing, entry)).transpose()?;
             let part = correction.and_then(|correction| correction.part.as_ref());
-            let spliced = if let Some(part) = part {
-                let standing = canonical_of(&standing, &entry.built)?;
-                nodes::corrected(&standing, entry, part)?
+            let spliced = if let Some((part, before)) = part.zip(before.as_ref()) {
+                nodes::corrected(before, entry, part)?
             } else {
                 let sent = Sent {
                     document: entry.inbound.document(),
@@ -600,10 +603,9 @@ impl Ingest<'_> {
                     .map_err(|refused| refused.located(&entry.full_url))?
             };
             let changed = strict_read(&spliced)?;
-            if correction.is_some() {
-                let written = |composition| canonical_of(composition, &entry.built);
-                let (before, after) = (written(&standing)?, written(&changed)?);
-                let said = written(&entry.composition)?;
+            if let Some(before) = before {
+                let after = written(&changed, entry)?;
+                let said = written(&entry.composition, entry)?;
                 entry.compared = Some(compared(
                     (before.value(), after.value()),
                     said.value(),
