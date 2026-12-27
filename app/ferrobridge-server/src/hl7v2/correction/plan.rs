@@ -104,6 +104,8 @@ pub enum Refusal {
     OtherDevice,
     /// A final result or a correction leaves out the value that stands.
     ValueLeftOut,
+    /// A test is said to give no result while a value of it stands.
+    ValueStands,
     /// A correction is dated before the message that set the result, and says
     /// something else.
     OlderCorrection,
@@ -143,6 +145,9 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
         // why a result stands without a value and takes none away.
         (Finality::Final, Status::Absent) if stored.value.is_none() && said.value.is_none() => {
             Ok(Plan::Replace { corrects: false })
+        }
+        (Finality::Final, Status::Absent) if stored.value.is_some() && said.value.is_none() => {
+            Err(Refusal::ValueStands)
         }
         // An open result without a value says nothing of the value that stands.
         (_, Status::Open) if said.value.is_none() && stored.value.is_some() => {
@@ -321,12 +326,18 @@ mod tests {
 
     #[test]
     fn a_final_result_with_another_value_has_to_say_that_it_corrects() {
-        for (before, after) in [("F", "F"), ("C", "F"), ("F", "P"), ("F", "X")] {
-            let value = if after == "X" { "" } else { "4.5" };
+        for (before, after) in [("F", "F"), ("C", "F"), ("F", "P")] {
             assert_eq!(
                 Err(Refusal::AlreadyFinal),
-                decide(&stored(&said(before, "5.4", 10)), &said(after, value, 20)),
+                decide(&stored(&said(before, "5.4", 10)), &said(after, "4.5", 20)),
                 "{after} after {before}"
+            );
+        }
+        for before in ["F", "C"] {
+            assert_eq!(
+                Err(Refusal::ValueStands),
+                decide(&stored(&said(before, "5.4", 10)), &said("X", "", 20)),
+                "X after {before}"
             );
         }
     }

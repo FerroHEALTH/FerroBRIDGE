@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 
 use super::matching::why;
 use super::plan::{Plan, decide};
-use super::standing::is_outranked;
+use super::standing::{gives_none, is_outranked};
 use super::stored::{Sent, Unsettled, Why};
 use crate::facade::ingest::nodes::{Change, Part};
 use crate::identity::placed::Digest;
@@ -156,9 +156,11 @@ pub(super) fn leaves_open(report: &Report, planned: &[Planned<'_, '_>]) -> bool 
     changed || untouched.any(is_open)
 }
 
-/// Whether a result leaves the one that stands as it is and says less than it.
-fn says_less((one, stood, plan): &Planned<'_, '_>) -> bool {
-    matches!(plan, Some(Plan::Same | Plan::Kept))
+/// Whether a result says less than the one that stands, which stays as it is or
+/// leaves it what stands beside its value.
+fn says_less(planned: &Planned<'_, '_>) -> bool {
+    let (one, stood, plan) = planned;
+    (matches!(plan, Some(Plan::Same | Plan::Kept)) || gives_none(planned))
         && stood.is_some_and(|stored| !stored.content.is_subset(&one.unit.said.content))
 }
 
@@ -186,9 +188,10 @@ fn part_of(report: &Report, planned: &[Planned<'_, '_>]) -> (Part, Vec<Digest>) 
             .flat_map(|stored| stored.nodes.iter().cloned())
             .collect(),
         changes: altered()
-            .map(|(one, stood, _)| Change {
+            .map(|planned @ (one, stood, _)| Change {
                 standing: stood.map_or_default(|stored| stored.nodes.clone()),
                 sent: one.urls(),
+                keeps_beside: gives_none(planned),
             })
             .collect(),
         restates: planned.iter().any(restates),

@@ -31,6 +31,10 @@ pub(super) const STILL_FINAL: &str = "this result is not final and the record ho
 /// be obtained.
 pub(super) const STILL_UNOBTAINABLE: &str = "this result is not final and the record says that it cannot be obtained, which still stands: send the result with its value and OBX-11 `F` when there is one";
 
+/// What the sender is told of a result that cannot be obtained and keeps what an
+/// earlier message said beside it.
+pub(super) const KEPT_BESIDE: &str = "this test gives no result (OBX-11 `X`) and stands as that. What the record holds of it from an earlier message beside a value, such as a comment (NTE), stays with it: a correction (OBX-11 `C`) can take it away";
+
 /// Returns the reason code and the reason of results refused for `why`.
 pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str) {
     match why {
@@ -49,6 +53,10 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
         Why::ValueLeftOut => (
             "result-value-left-out",
             "this change was not made; the old value still stands: a final or a corrected result came again without a value (OBX-5 is empty), which does not say that the value is wrong: ask the laboratory, and let it send the value that holds, or `\"\"` in OBX-5 of a correction (OBX-11 C) to take the value away",
+        ),
+        Why::ValueStands => (
+            "result-already-final",
+            "this change was not made; the old value still stands: the message says that this test gives no result (OBX-11 X), and the record holds a final value of it: when the value does not hold, let the laboratory first take it away with `\"\"` in OBX-5 of a correction (OBX-11 C), and then send OBX-11 X",
         ),
         Why::OlderCorrection => (
             "correction-older",

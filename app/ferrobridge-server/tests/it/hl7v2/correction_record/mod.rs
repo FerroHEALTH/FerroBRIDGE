@@ -284,7 +284,7 @@ impl Laboratory {
     /// Sends `oru`, which is refused with a text that holds `why`, once a trial
     /// said the same.
     async fn refused(&self, oru: Oru<'_>, why: &str) -> Result<(), Box<dyn Error>> {
-        let tried = self.tried(oru).await?;
+        let tried = Box::pin(self.tried(oru)).await?;
         let refused = tried.refused.ok_or("the trial refuses it")?;
         assert!(
             refused.errors.iter().any(|error| error.text.contains(why)),

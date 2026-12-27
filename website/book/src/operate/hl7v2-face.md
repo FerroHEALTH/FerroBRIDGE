@@ -985,9 +985,13 @@ the data another way. Four codes are the exception: under `death-not-in-record`,
 `restriction-not-kept`, `result-without-value` and `result-value-deleted` each message has an
 entry of its own. For the last two, ask the laboratory for the value and let it send a
 correction (OBX-11 `C`), or OBX-11 `X` when the test gave none. The results without a value
-that have a comment (`NTE`) are one entry for each sender under `result-without-value`, since
-the record holds the comment and some laboratories send the headings of a report as final
-results. Such an entry names no composition. Without a `[state]` database there is no queue, and only the sender
+that have a comment (`NTE`) are one entry for each sender and test (OBX-3) under
+`result-without-value`, since the record holds the comment and some laboratories send the
+headings of a report as final results. Such an entry names no composition. **Dismissing it covers
+that one test of that sender**, for every later patient: each later final result of the test that
+comes empty with a comment. Dismiss the entry of a heading, which leaves those of the
+other tests open, and leave the entry of a test such as potassium open. Look in the message by its control id which test
+it is. Without a `[state]` database there is no queue, and only the sender
 is told.
 
 ### Production messages alone
@@ -1296,7 +1300,8 @@ specification says how a receiver finds a result again: this is our own design.
 |---|---|
 | `C` or `A`: a correction | The result takes the place of the one it corrects, in a new version of the report with the change type amendment |
 | `F` after a result that was not final (`P`, `R`, `S`, `I`) or could not be obtained (`X`) | The result takes its place, in a new version |
-| `X` after a final result that has no value | The result becomes Cancelled, in a new version |
+| `X` after a final result that has no value | The result becomes Cancelled, in a new version, also when it was corrected. The comment that stands stays with it, beside one that the message brings, and the `AA` says so |
+| `X` after a final result that has a value | `AE`: the value still stands. Send `C` with `""` in OBX-5 first, which takes the value away, and then `X` |
 | A result that says what the record holds already, or less | Nothing is stored, and the message is answered `AA`. A comment that stands stays |
 | `F` after `F` with the same value and something new beside it, such as a first comment or another time of analysis | It is taken in, in a new version |
 | `F` after `F` with the same value and now a time (OBX-14, OBR-7, SPM-17), where the first stated none | It is the same result. The time takes its place in a new version, which has no mark of a time that is not stated. The text below the table says when |
@@ -1370,7 +1375,7 @@ it. The old value then still stands in the record, so act on each of these:
 
 | Reason | What to do |
 |---|---|
-| `result-already-final` | Ask the laboratory which result holds, and let it send a correction (OBX-11 `C`), or a second measurement under a number of its own |
+| `result-already-final` | Ask the laboratory which result holds, and let it send a correction (OBX-11 `C`), or a second measurement under a number of its own. For a test that is now said to give no result (OBX-11 `X`) while a value stands, let it first send `C` with `""` in OBX-5 |
 | `result-value-left-out` | The laboratory left the value out of a final or a corrected result. Ask it which value holds, and let it send that, or `""` in OBX-5 of a correction (OBX-11 `C`) to take the value away |
 | `correction-older` | The correction is dated before the message that set the result. Ask the laboratory which value holds, and look at the clock and the time zone of the sender |
 | `result-status-alone` | Let the laboratory send the result itself, with its final status |

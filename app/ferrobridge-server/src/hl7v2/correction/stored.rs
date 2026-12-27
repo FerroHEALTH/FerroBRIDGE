@@ -30,7 +30,7 @@ use super::patient::{Patient, of_nobody_else};
 use super::plan::{Plan, Status};
 use super::read::{Order, STATUS_ALONE, Unit, codes, orders};
 use super::recorded::{place, stored};
-use super::standing::{Outranked, outranked};
+use super::standing::{Outranked, gives_none, giving_none, kept_beside, outranked};
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::Correction;
 use crate::facade::ingest::{Ingest, Ingested, Provenance, Refused, UnmappedEntries, Update};
@@ -74,6 +74,8 @@ pub enum Why {
     OtherDevice,
     /// A final result or a correction leaves out the value that stands.
     ValueLeftOut,
+    /// A test is said to give no result while a value of it stands.
+    ValueStands,
     /// A correction is dated before the message that set the result, and says
     /// something else.
     OlderCorrection,
@@ -174,6 +176,9 @@ pub struct Settling<'f> {
     /// The status each entry keeps, since what it is about was corrected and
     /// the message does not correct it.
     kept: BTreeMap<usize, String>,
+    /// What each result that gives none takes over from the final one it replaces, by
+    /// the place of its entry.
+    replaced: BTreeMap<usize, Stored>,
     /// The entries of the reports that are final or corrected while a result of theirs
     /// is not final, in the message or in the record.
     unfinished: BTreeSet<usize>,
@@ -559,8 +564,9 @@ impl<'f> Settling<'f> {
         (frame, whole): (Frame, bool),
         sent: Vec<Sent<'_>>,
     ) {
-        for one in sent {
+        for mut one in sent {
             let first = one.entries.first();
+            let replaced = first.and_then(|(place, _, _)| self.replaced.remove(place));
             let corrected = if one.corrects() {
                 first.map(|(_, _, result)| status_of_correction(result))
             } else {
@@ -569,6 +575,13 @@ impl<'f> Settling<'f> {
                     kept.or_else(|| corrected(result))
                 })
             };
+            // An older message still finds that the result was corrected.
+            let was_corrected = replaced.as_ref().and_then(|stood| stood.corrected.clone());
+            let corrected = corrected.or(was_corrected);
+            if let Some(stood) = replaced {
+                one.unit.said.content.extend(stood.content);
+                one.unit.said.mark.read.extend(stood.mark.read);
+            }
             self.set.push(Set {
                 row,
                 test: test.clone(),
@@ -660,6 +673,7 @@ impl<'f> Settling<'f> {
             Taken::Whole => (None, all()),
             Taken::Part(part, recorded) => (Some(part), (recorded, false)),
         };
+        self.take_over(&planned, part.is_some());
         self.finish(place, reports, leaves_open(report, &planned));
         if said.time.is_none() {
             self.untimed.insert(place);
@@ -707,6 +721,23 @@ impl<'f> Settling<'f> {
         }
     }
 
+    /// Notes what each of `planned` that gives no result takes over from the final one
+    /// it replaces: what is said beside the value when the message changes a part of
+    /// the report, `is_part`, and whether it was corrected.
+    fn take_over(&mut self, planned: &[Planned<'_, '_>], is_part: bool) {
+        for (entry, stood) in giving_none(planned) {
+            let mut stood = stood.clone();
+            if !is_part {
+                stood.content.clear();
+                stood.mark.read.clear();
+            }
+            self.replaced.insert(entry, stood);
+        }
+        if is_part {
+            self.again.extend(kept_beside(planned));
+        }
+    }
+
     /// Notes `why` for the sender at those of the results `sent` that `report` has.
     fn note(&mut self, report: &Report, sent: &[Sent<'_>], why: &'static str) {
         let stands = |one: &&Sent<'_>| {
@@ -720,7 +751,8 @@ impl<'f> Settling<'f> {
 
     /// Keeps the status of each corrected result that `planned` does not
     /// correct, and of `report`, the entry at `place`, when it was corrected and
-    /// the message `said` nothing of a correction.
+    /// the message `said` nothing of a correction. One that gives no result says that
+    /// itself, and is no corrected value.
     // NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result."
     fn keep(
         &mut self,
@@ -731,7 +763,9 @@ impl<'f> Settling<'f> {
         if let (Some(status), None) = (&report.frame.corrected, &said.corrected) {
             self.kept.insert(place, status.clone());
         }
-        for (one, stood, _) in planned.iter().filter(|(one, ..)| !one.corrects()) {
+        let stays = |one: &&Planned<'_, '_>| !one.0.corrects() && !gives_none(one);
+        for (one, stood, _) in planned.iter().filter(stays) {
+            let stood = stood.filter(|stored| stored.finality != Finality::Absent);
             if let Some(status) = stood.and_then(|stored| stored.corrected.as_ref()) {
                 let places = one.entries.iter().map(|(place, _, _)| *place);
                 self.kept

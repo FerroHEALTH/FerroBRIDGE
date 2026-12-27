@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! What the sender is told of a result that is not final and meets one that is.
+//! What the sender is told of a result that is not final and meets one that is,
+//! and what one that cannot be obtained keeps of the final one it replaces.
 //!
 //! The final one stands, so nothing of the message says that its status was not
 //! taken. A comparison of the compositions does not tell it either: it knows a
@@ -10,10 +11,10 @@
 
 use ferrobridge_hl7v2::parse::Location;
 
-use super::answer::{Aside, STILL_FINAL, STILL_UNOBTAINABLE};
+use super::answer::{Aside, KEPT_BESIDE, STILL_FINAL, STILL_UNOBTAINABLE};
 use super::changes::Planned;
 use super::plan::{Plan, Status};
-use crate::identity::result::Finality;
+use crate::identity::result::{Finality, Stored};
 
 /// A result of a message that is not final and meets one that is.
 #[derive(Debug, Clone)]
@@ -53,4 +54,41 @@ pub(super) fn outranked(planned: &[Planned<'_, '_>]) -> Vec<Outranked> {
             }
         })
         .collect()
+}
+
+/// Whether a result says that the test gives none and takes the place of a final
+/// one.
+///
+/// It says why there is no value and corrects nothing else, so what stands beside
+/// the value stays, such as the comment that says what went wrong.
+// NOTE: HL7 table 0085, `X`: "Results cannot be obtained for this observation".
+pub(super) fn gives_none((one, stood, plan): &Planned<'_, '_>) -> bool {
+    one.unit.said.status == Status::Absent
+        && stood.is_some_and(|stored| stored.finality == Finality::Final)
+        && matches!(plan, Some(Plan::Replace { .. }))
+}
+
+/// Returns the results of `planned` that give none, each by the place of its first
+/// entry with the final one it takes the place of.
+pub(super) fn giving_none<'p>(
+    planned: &'p [Planned<'p, '_>],
+) -> impl Iterator<Item = (usize, &'p Stored)> {
+    planned
+        .iter()
+        .filter(|one| gives_none(one))
+        .filter_map(|(one, stood, _)| Some((one.places().next()?, (*stood)?)))
+}
+
+/// Returns what the sender is told of those of `planned` that keep what stands
+/// beside a value, `None` for none.
+pub(super) fn kept_beside(planned: &[Planned<'_, '_>]) -> Option<Aside> {
+    let keeps = |(one, stood, _): &&Planned<'_, '_>| {
+        let read = &one.unit.said.mark.read;
+        stood.is_some_and(|stored| !stored.mark.read.is_subset(read))
+    };
+    let keeping = planned.iter().filter(|one| gives_none(one)).filter(keeps);
+    let places: Vec<Location> = keeping
+        .map(|(one, ..)| Location::segment("OBX", one.sequence()).with_field(11))
+        .collect();
+    (!places.is_empty()).then_some((places, KEPT_BESIDE))
 }

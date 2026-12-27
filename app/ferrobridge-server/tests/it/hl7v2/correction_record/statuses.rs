@@ -520,6 +520,109 @@ async fn a_final_result_without_a_value_can_be_said_to_have_none() -> Result<(),
 }
 
 #[tokio::test]
+async fn a_final_result_that_is_said_to_have_none_keeps_its_comment() -> Result<(), Box<dyn Error>>
+{
+    const FIRST: &str = "Synthetic haemolysed sample";
+    const SECOND: &str = "Synthetic second sample asked";
+    for comment in ["", SECOND] {
+        let Some(laboratory) = Laboratory::open().await? else {
+            return Ok(());
+        };
+        laboratory
+            .accepted(Oru {
+                results: &[(SODIUM, "140", "F"), (POTASSIUM, "", "F")],
+                comment: FIRST,
+                ..PANEL
+            })
+            .await?;
+        let (code, ack) = laboratory
+            .send(Oru {
+                control: "ORU-2",
+                minute: 20,
+                results: &[(POTASSIUM, "", "X")],
+                comment,
+                ..PANEL
+            })
+            .await?;
+        assert_eq!("AA", code, "{ack}");
+        assert!(
+            told(&ack, "stays with it")?.contains("OBX^1^11"),
+            "the sender is told that the comment stays: {ack}"
+        );
+        // The same once more takes nothing of it away.
+        for (control, minute) in [("ORU-3", 30), ("ORU-4", 40)] {
+            laboratory
+                .accepted(Oru {
+                    control,
+                    minute,
+                    results: &[(POTASSIUM, "", "X")],
+                    ..PANEL
+                })
+                .await?;
+        }
+        assert_eq!(
+            vec![
+                line(POTASSIUM, false, "Cancelled"),
+                line(SODIUM, true, "Final")
+            ],
+            laboratory.lines().await?.1
+        );
+        let rows = laboratory
+            .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
+            .await?;
+        let held = rows.first().map_or_default(Value::to_string);
+        assert_eq!(1, held.matches(FIRST).count(), "it stands once: {held}");
+        assert!(held.contains(comment), "and so does the new one: {held}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_corrected_result_that_is_said_to_have_none_is_no_longer_corrected()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(PANEL).await?;
+    let cancelled = |control, minute| Oru {
+        control,
+        minute,
+        results: &[(POTASSIUM, "", "X")],
+        ..PANEL
+    };
+    laboratory
+        .refused(cancelled("ORU-2", 20), "first take it away")
+        .await?;
+    laboratory
+        .accepted(Oru {
+            control: "ORU-3",
+            minute: 30,
+            results: &[(POTASSIUM, "\"\"", "C")],
+            ..PANEL
+        })
+        .await?;
+    let lines = vec![
+        line(POTASSIUM, false, "Cancelled"),
+        line(SODIUM, true, "Final"),
+    ];
+    for (control, minute) in [("ORU-4", 40), ("ORU-5", 50)] {
+        laboratory.accepted(cancelled(control, minute)).await?;
+        assert_eq!(lines, laboratory.lines().await?.1, "{control}");
+    }
+    // The value that was taken away does not come back with a message that was held up.
+    laboratory
+        .accepted(Oru {
+            control: "ORU-6",
+            minute: 15,
+            results: &[(POTASSIUM, "5.4", "F")],
+            ..PANEL
+        })
+        .await?;
+    assert_eq!(lines, laboratory.lines().await?.1);
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_value_that_a_correction_leaves_out_still_stands_and_a_deleted_one_goes()
 -> Result<(), Box<dyn Error>> {
     let Some(laboratory) = Laboratory::open().await? else {

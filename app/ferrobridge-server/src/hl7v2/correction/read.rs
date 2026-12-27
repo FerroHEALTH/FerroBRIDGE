@@ -267,7 +267,7 @@ fn written(segment: &Segment, position: usize) -> &str {
 
 /// Returns what tells the test in the `field` of `segment` (OBR-4, OBX-3) from
 /// another: its code with the code's system, or its name without a code.
-fn identifier(segment: &Segment, field: usize) -> String {
+pub(in crate::hl7v2) fn identifier(segment: &Segment, field: usize) -> String {
     let part = |position| component(segment, field, position).unwrap_or_default();
     match part(1) {
         "" => format!("name:{}", part(2)),
