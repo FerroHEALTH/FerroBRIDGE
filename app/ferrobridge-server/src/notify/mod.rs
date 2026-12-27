@@ -7,7 +7,8 @@
 //! One replica at a time leads the notifier lane ([`LANE`]) and, every
 //! [`EVERY`], reads what happened ([`watch`]): records a mapping refused
 //! beyond [`REFUSALS_IN_AN_HOUR`] within an hour, each change-feed event or
-//! inbound item parked after its last try, each OMOP ETL run that ended with
+//! inbound item parked after its last try, the first HL7 v2 message that waits for
+//! a patient, each OMOP ETL run that ended with
 //! refusals, and each connection whose last [`DOWN_IN_A_ROW`] checks
 //! failed. A message names its event, the bridge, counts, lanes and ids,
 //! never a clinical value. A message reaches every destination before it is
@@ -82,7 +83,8 @@ pub enum SmtpTls {
 pub enum Event {
     /// A mapping refused more records within an hour than the bound.
     MappingRefusals,
-    /// An event or an item was parked after its last try.
+    /// An event or an item was parked after its last try, or an HL7 v2 message waits
+    /// for its patient.
     Parked,
     /// An OMOP ETL run ended with refusals.
     RunRefusals,

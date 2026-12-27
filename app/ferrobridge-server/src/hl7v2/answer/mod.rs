@@ -31,12 +31,11 @@ use crate::hl7v2::status;
 use crate::hl7v2::times;
 use crate::hl7v2::vaccination;
 use crate::hl7v2::visit::stored;
-use crate::hl7v2::waiting::{self, Unkept};
 
 pub mod tally;
 pub(super) mod vaccinations;
 mod visits;
-mod waits;
+pub mod waits;
 
 /// How one parsed message settled.
 #[derive(Debug)]
@@ -131,10 +130,8 @@ pub enum Settled {
     /// The patient is unknown and their registration failed for good, for this
     /// reason of the inbound intake.
     RegistrationParked(String),
-    /// The patient is not registered yet, so the message is kept, this long.
-    Kept(waiting::Why, std::time::Duration),
-    /// The message would be kept, and is not.
-    NotKept(Unkept),
+    /// The message is kept until its patient is registered, or is about a kept one.
+    Waits(waits::Waits),
     /// The visit of the message is not stored.
     Visit(stored::Fault),
     /// The patient event could not be stored in the inbound intake, so the
@@ -302,8 +299,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::Time(fault) => fault.answer(),
         Settled::Registering => of_registration(None),
         Settled::RegistrationParked(reason) => of_registration(Some(reason)),
-        Settled::Kept(why, retention) => waits::of_kept(*why, *retention),
-        Settled::NotKept(why) => waits::of_unkept(*why),
+        Settled::Waits(waits) => waits.answer(),
         Settled::Visit(fault) => visits::of_visit(fault),
         Settled::Unidentified(unidentified) => one(
             Code::Error,
@@ -422,8 +418,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         Settled::NoIntake => Some(("patient-not-registered", NO_INTAKE)),
         Settled::Registering => Some(("patient-being-registered", REGISTERING)),
         Settled::RegistrationParked(_) => Some(("registration-parked", PARKED)),
-        Settled::Kept(why, _) => Some(why.reason()),
-        Settled::NotKept(why) => Some(why.reason()),
+        Settled::Waits(waits) => waits.reason(),
         Settled::NoDeath => Some(("death-not-registered", NO_DEATH)),
         Settled::Withdrawn(_) => Some(("result-withdrawn", WITHDRAWN)),
         Settled::DocumentEvent(_) => Some((
@@ -463,7 +458,6 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         Cause::PatientUnknown => Some(("patient-unknown", UNKNOWN)),
         Cause::DomainUnknown => Some(("patient-domain-unknown", DOMAIN_UNKNOWN)),
         Cause::AwaitsDecision => Some(("awaits-a-decision", AWAITS_DECISION)),
-        Cause::WithoutRecord => Some(("patient-without-record", WITHOUT_RECORD)),
         Cause::MergedWithoutRecord => {
             Some(("patient-merged-without-record", MERGED_WITHOUT_RECORD))
         }
@@ -535,9 +529,6 @@ const DOMAIN_UNKNOWN: &str = "the identity source does not know the domain of th
 /// What has to happen before a composition that stands in the record of another
 /// person changes.
 const AWAITS_DECISION: &str = "two patients were separated again and this result stands in the record of the other one: a person decides about it in the failures queue of the bridge, then send the message again";
-
-/// What has to happen first for a patient without a record, where the bridge makes none.
-const WITHOUT_RECORD: &str = "the patient has no record in the CDR and the bridge makes none: create the EHR, then send the message again";
 
 /// What has to happen before anything is stored for a survivor without a
 /// record, where the bridge makes none.

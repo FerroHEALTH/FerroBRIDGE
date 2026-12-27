@@ -18,7 +18,7 @@
 //! design.
 
 pub mod misfiled;
-mod numbers;
+pub(crate) mod numbers;
 mod placed;
 mod rows;
 
@@ -79,7 +79,9 @@ impl StateStore {
     /// Returns [`StoreError::Unsealed`] when `[state.seal]` is absent,
     /// [`StoreError::Unnumbered`] when `[state.numbers]` is,
     /// [`StoreError::Derivation`] or [`StoreError::LookupKey`] when the store
-    /// was written by another derivation or under another lookup key, and
+    /// was written by another derivation or under another lookup key,
+    /// [`StoreError::KeptUnder`] when an HL7 v2 message is kept under a sealing key
+    /// `[state.seal]` does not list, and
     /// [`StoreError::Database`] when a statement fails.
     pub async fn open(store: &crate::store::Store) -> Result<Self, StoreError> {
         let keys = store.seal().cloned().ok_or(StoreError::Unsealed)?;
@@ -111,6 +113,19 @@ impl StateStore {
         let pinned: Vec<u8> = row.try_get("lookup_key")?;
         if pinned != fingerprint {
             return Err(StoreError::LookupKey);
+        }
+        // A kept message whose time is over needs no key: the sweep deletes it unopened.
+        let missing: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT key_id FROM hl7v2_waiting WHERE key_id <> ALL($1) \
+               AND expires_at > now() ORDER BY key_id",
+        )
+        .bind(keys.ids())
+        .fetch_all(&pool)
+        .await?;
+        if !missing.is_empty() {
+            return Err(StoreError::KeptUnder {
+                keys: missing.join(", "),
+            });
         }
         Ok(Self {
             pool,

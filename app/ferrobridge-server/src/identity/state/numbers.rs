@@ -41,7 +41,7 @@ fn context(system: &str, hmac: &[u8]) -> Vec<u8> {
 
 /// Returns the digest of `number` under the lookup key of `keys`, its system
 /// framed by its length.
-pub(super) fn digest(keys: &SealKeys, number: &SourceIdentifier) -> Vec<u8> {
+pub(crate) fn digest(keys: &SealKeys, number: &SourceIdentifier) -> Vec<u8> {
     let system = number.system();
     keys.lookup().digest(
         NUMBER,
@@ -149,7 +149,8 @@ pub(super) fn opened(
 }
 
 /// Forgets the numbers of what `of` names, and each number no composition
-/// names any more.
+/// names any more, and deletes the HL7 v2 messages kept for a patient or an EHR that is
+/// erased.
 ///
 /// The numbers are locked before they are looked at a second time. A commit that
 /// records one of them locks it too, so it either keeps the number or adds it anew.
@@ -192,6 +193,15 @@ pub(super) async fn forget(
     for row in &rows {
         systems.push(row.try_get("system")?);
         hmacs.push(row.try_get("number_hmac")?);
+    }
+    // The HL7 v2 messages kept for the same patient go too, and those of a number no
+    // composition came in under.
+    let mut kept = hmacs.clone();
+    if let NumbersOf::Number(number) = of {
+        kept.push(digest(keys, number));
+    }
+    if !matches!(of, NumbersOf::Composition(_)) {
+        crate::hl7v2::waiting::store::erased(&mut transaction, &kept).await?;
     }
     if !rows.is_empty() {
         sqlx::query(

@@ -83,11 +83,15 @@ pub struct Hl7v2Plain {
 #[serde(default, deny_unknown_fields)]
 pub struct Hl7v2Waiting {
     /// How long a message is kept; after that it is deleted, and the failures
-    /// queue says so. `0` keeps none, and deletes the ones that are kept.
+    /// queue says so. `0` keeps no more; the ones that are kept stay for the time
+    /// they came with.
     pub retention: Duration,
     /// How many messages are kept at most; one past it is answered `AR`, so its
-    /// sender sends it again.
+    /// sender sends it again. One sender takes at most a quarter of them.
     pub messages: u32,
+    /// How much room the kept messages take at most, and one sender a quarter of
+    /// it, as `messages` says.
+    pub size: ByteSize,
 }
 
 impl Default for Hl7v2Waiting {
@@ -95,6 +99,7 @@ impl Default for Hl7v2Waiting {
         Self {
             retention: Duration::from_secs(7 * 24 * 60 * 60),
             messages: 1_000,
+            size: ByteSize::from_mib(256),
         }
     }
 }

@@ -393,6 +393,7 @@ pub(crate) fn listeners() -> Hl7v2Settings {
         waiting: ferrobridge_server::hl7v2::waiting::store::Bounds {
             retention: Duration::ZERO,
             messages: 1,
+            bytes: 1,
         },
         tls: Some(Tls {
             acceptor: ferrobridge_hl7v2::mllp::tls::acceptor(

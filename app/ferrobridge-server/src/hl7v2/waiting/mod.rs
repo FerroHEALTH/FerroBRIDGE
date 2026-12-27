@@ -1,27 +1,34 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! A message whose patient is not registered yet is kept, and stored once the
-//! patient is.
+//! A message whose patient the index does not know is kept, and stored once
+//! the patient is registered.
 //!
 //! The sender is answered `AE` all the same: `AA` says that the receiver
 //! processed "the message successfully" (HL7 v2.5.1 §2.9.2.2), and "commits it
 //! to safe storage" has a code of its own, `CA`, in the enhanced mode alone
 //! (§2.9.3, §2.9.3.2), which the face does not speak. The text of the `ERR`
-//! says that the message is kept. One patient's messages are taken up in the
-//! order they were made ([`take`]), and no person is remembered while one
-//! waits: who the number names is asked when it is taken up.
+//! says that the message is kept.
+//!
+//! Nothing else is kept, and nothing waits behind a kept message: one for a
+//! patient the index knows is stored or refused as if none waited. A message
+//! that withdraws or corrects a kept one meets it first ([`Face::met`]). When a
+//! kept one is taken up ([`take`]), its patient is held against the one the
+//! index has by the number ([`person`]).
 //!
 //! An ADT message is not kept: it says how a patient or a visit stands at one
 //! moment, and a later one may have said more since. No specification governs
 //! what a receiver keeps: our own design.
 
+mod names;
+mod person;
 pub mod store;
 mod take;
 
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
+use ferrobridge_hl7v2::inbound::Inbound;
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::Message;
 use fhir_types::codec::Value;
@@ -29,123 +36,40 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 
 use crate::facade::ingest::{Cause, Provenance};
 use crate::hl7v2::answer::Settled;
-use crate::hl7v2::exchange::{Ready, local};
+use crate::hl7v2::answer::tally::Tally;
+use crate::hl7v2::answer::waits::Waits;
+use crate::hl7v2::exchange::{PRODUCTION, Ready, local};
+use crate::hl7v2::kept::sender_of;
+use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::wait::Arrival;
-use crate::hl7v2::{Face, Routed, times, wait};
+use crate::hl7v2::{Face, Routed, repeat, times, wait};
 use crate::identity::subject::Subject;
 
-use store::{Keeping, Waiting};
+use names::{Change, Names};
+use store::{Keeping, Met, Waiting};
 
-/// What the digest of a patient number is taken for, so it meets no other
-/// digest under the same key.
-const PATIENT: &str = "hl7v2-waiting.patient";
+/// What the entry of a kept message says.
+const WAITS: &str = "the patient index knows no patient by this number yet: the bridge keeps the message and stores it once the patient is registered";
 
-/// What a message waits for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Why {
-    /// The patient index knows no patient by the number.
-    Unknown,
-    /// The registration of the patient is on its way.
-    Registering,
-    /// The registration of the patient failed, and a person has to settle it.
-    RegistrationParked,
-    /// The patient has no record in the CDR, and the bridge makes none.
-    WithoutRecord,
-    /// Earlier messages of the patient wait.
-    Behind,
-}
+/// What it says when the registration needs a person.
+const WAITS_FOR_A_PERSON: &str = "the registration of this patient failed and is parked in the inbound intake: settle it there, and the bridge stores the message it keeps";
 
-impl Why {
-    /// Returns what a message that `settled` so waits for, `None` for one that
-    /// is stored or refused for another reason.
-    pub(super) fn of(settled: &Settled) -> Option<Self> {
-        match settled {
-            Settled::Registering => Some(Self::Registering),
-            Settled::RegistrationParked(_) => Some(Self::RegistrationParked),
-            Settled::Refused(refused) => match refused.cause()? {
-                Cause::PatientUnknown => Some(Self::Unknown),
-                Cause::WithoutRecord | Cause::MergedWithoutRecord => Some(Self::WithoutRecord),
-                _ => None,
-            },
-            _ => None,
+/// What the sender of a correction is told once the kept message is taken out.
+const REPLACED: &str = "the message this one corrects was still waiting for its patient: this one takes its place, and that one is in no record";
+
+/// What the sender is told when a person decides about the kept message.
+const LEFT_TO_A_PERSON: &str = "an earlier message this one may be about was still waiting for its patient: it is in no record and is no longer stored by itself, and a person decides about it";
+
+/// Returns the code and the words the entry of a message that `settled` so gets
+/// when it is kept, `None` for one the index knows the patient of.
+pub(super) fn reason_of(settled: &Settled) -> Option<(&'static str, &'static str)> {
+    match settled {
+        Settled::Registering => Some(("patient-being-registered", WAITS)),
+        Settled::RegistrationParked(_) => Some(("registration-parked", WAITS_FOR_A_PERSON)),
+        Settled::Refused(refused) if refused.cause() == Some(Cause::PatientUnknown) => {
+            Some(("patient-unknown", WAITS))
         }
-    }
-
-    /// Returns the reason code and the reason a person reads.
-    pub(super) const fn reason(self) -> (&'static str, &'static str) {
-        match self {
-            Self::Unknown => (
-                "patient-unknown",
-                "the patient index knows no patient by this number yet: the bridge keeps the message and stores it once the patient is registered",
-            ),
-            Self::Registering => (
-                "patient-being-registered",
-                "the patient is being registered: the bridge keeps the message and stores it after that",
-            ),
-            Self::RegistrationParked => (
-                "registration-parked",
-                "the registration of this patient failed and is parked in the inbound intake: settle it there, and the bridge stores the message it keeps",
-            ),
-            Self::WithoutRecord => (
-                "patient-without-record",
-                "the patient has no record in the CDR yet and the bridge makes none: create the EHR, and the bridge stores the message it keeps",
-            ),
-            Self::Behind => (
-                "behind-an-earlier-message",
-                "earlier messages of this patient wait: the bridge keeps this one and stores it after them",
-            ),
-        }
-    }
-
-    /// Returns what the sender reads of a message kept for `retention`.
-    pub(super) fn told(self, retention: Duration) -> String {
-        let why = match self {
-            Self::Unknown => "the receiver knows no patient by this number yet",
-            Self::Registering => "the patient is being registered",
-            Self::RegistrationParked => "the registration of this patient failed",
-            Self::WithoutRecord => "the patient has no record yet",
-            Self::Behind => "earlier messages of this patient wait to be stored",
-        };
-        format!(
-            "{why}: the message is not in the record. The receiver keeps it for {} and stores it by itself once it can",
-            span(retention)
-        )
-    }
-}
-
-/// Returns `period` in whole days, or in hours or minutes when it is none.
-fn span(period: Duration) -> String {
-    let seconds = period.as_secs();
-    let (length, unit) = [(86_400, "day"), (3_600, "hour"), (60, "minute")]
-        .into_iter()
-        .find(|(length, _)| seconds >= *length && seconds.is_multiple_of(*length))
-        .unwrap_or((1, "second"));
-    let count = seconds.checked_div(length).unwrap_or(seconds);
-    format!("{count} {unit}{}", if count == 1 { "" } else { "s" })
-}
-
-/// Why a message that would wait is not kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Unkept {
-    /// As many messages wait as the site keeps.
-    Full,
-    /// The state store did not take it.
-    Store,
-}
-
-impl Unkept {
-    /// Returns the reason code and the reason, for the sender and a person.
-    pub(super) const fn reason(self) -> (&'static str, &'static str) {
-        match self {
-            Self::Full => (
-                "waiting-full",
-                "the patient is not registered yet or earlier messages of the patient wait, and the receiver keeps no more messages ([hl7v2.waiting] messages): this one is not kept, send it again later",
-            ),
-            Self::Store => (
-                "waiting-unstored",
-                "the patient is not registered yet or earlier messages of the patient wait, and the receiver could not keep the message: send it again later",
-            ),
-        }
+        _ => None,
     }
 }
 
@@ -154,8 +78,9 @@ impl Unkept {
 pub(super) enum Turn<'a> {
     /// A sender delivers it, in these bytes.
     Delivered(&'a [u8]),
-    /// It waited and is taken up.
-    TakenUp,
+    /// It waited and is taken up for the patient of this number. A person may
+    /// have said that they are the one the index knows; otherwise it is `None`.
+    TakenUp(Option<&'a SourceIdentifier>),
 }
 
 /// What is kept of a message that has to wait.
@@ -170,8 +95,8 @@ pub(super) struct Held<'a> {
     bytes: &'a [u8],
     /// The number of the patient, as the index is asked for it.
     number: SourceIdentifier,
-    /// The digest of the number with its system.
-    patient: Vec<u8>,
+    /// What it is about.
+    names: Names,
     /// When the message was made, MSH-7.
     made: Option<jiff::Timestamp>,
     /// Where it came from.
@@ -183,9 +108,18 @@ fn is_kept(message: &Message) -> bool {
     message.message_type(1) != Some("ADT")
 }
 
+/// Returns the Patient of `bundle`, a message's.
+fn patient_of(bundle: &Value) -> Option<&Value> {
+    let entries = bundle.get("entry").and_then(Value::as_array)?;
+    entries
+        .iter()
+        .filter_map(|entry| entry.get("resource"))
+        .find(|resource| resource.get("resourceType").and_then(Value::as_str) == Some("Patient"))
+}
+
 impl Face {
-    /// Returns the face keeping in `waiting` the messages whose patient is not
-    /// registered yet, when the bridge has a state store.
+    /// Returns the face keeping in `waiting` the messages whose patient the index
+    /// does not know, when the bridge has a state store.
     #[must_use]
     pub fn with_waiting(mut self, waiting: Option<Waiting>) -> Self {
         self.waiting = waiting;
@@ -199,9 +133,20 @@ impl Face {
             .filter(|waiting| !waiting.bounds().retention.is_zero())
     }
 
-    /// Returns what would be kept of `message`, which is `ready`, when it has to
-    /// wait: `None` for a kind that never does, for one that waited already, and
-    /// when the site keeps none.
+    /// Returns what `message` from `routed` is about, and when it was made.
+    fn names_of(&self, message: &Message, routed: &Routed) -> (Names, Option<jiff::Timestamp>) {
+        let zone = routed.mllp().zone();
+        let zones = Zones::of(message, local(zone.as_ref()));
+        let made = message.header().and_then(|header| header.text(7));
+        (
+            Names::of(message, sender_of(routed), self.facade.store(), &zones),
+            made.and_then(|made| times::instant(made, &zones)),
+        )
+    }
+
+    /// Returns what would be kept of `message`, which is `ready`, when the index
+    /// does not know its patient: `None` for a kind that is never kept, for one
+    /// that waited already, and when the site keeps none.
     pub(super) fn held<'a>(
         &self,
         (message, ready): (&Message, &Ready),
@@ -218,21 +163,13 @@ impl Face {
         if !is_kept(message) {
             return None;
         }
-        let entries = ready.bundle.get("entry").and_then(Value::as_array)?;
-        let patient = entries
-            .iter()
-            .filter_map(|entry| entry.get("resource"))
-            .find(|resource| {
-                resource.get("resourceType").and_then(Value::as_str) == Some("Patient")
-            })?;
         // NOTE: a patient without a number the index can be asked by legitimately waits for
         // nobody; the ingest refuses the message for it.
-        let Ok(Subject::Identified(number)) = ready.settings.subject.patient(patient) else {
+        let patient = ready.settings.subject.patient(patient_of(&ready.bundle)?);
+        let Ok(Subject::Identified(number)) = patient else {
             return None;
         };
-        let zone = routed.mllp().zone();
-        let zones = Zones::of(message, local(zone.as_ref()));
-        let made = message.header().and_then(|header| header.text(7));
+        let (names, made) = self.names_of(message, routed);
         Some(Held {
             key: format!("waiting/{}/{}", key.id(), key.digest()),
             control: message.control_id().unwrap_or_default().to_owned(),
@@ -241,46 +178,122 @@ impl Face {
                 .collect::<Option<Vec<_>>>()
                 .map(|parts| parts.join("^")),
             bytes,
-            patient: self.digest_of(&number),
             number,
-            made: made.and_then(|made| times::instant(made, &zones)),
+            names,
+            made,
             peer,
         })
     }
 
-    /// Returns the digest the messages of the patient of `number` are found by.
-    fn digest_of(&self, number: &SourceIdentifier) -> Vec<u8> {
-        use secrecy::ExposeSecret as _;
-        let framed = format!(
-            "{}\u{1f}{}",
-            number.system(),
-            number.value().expose_secret()
-        );
-        self.facade.store().digest(PATIENT, &framed)
+    /// Runs one parsed message through the guide and the ingest service, once it
+    /// met the kept ones it is about.
+    pub(super) async fn ingest(
+        &self,
+        (inbound, turn): (&Inbound, Turn<'_>),
+        (stamped, peer): (&Stamped, Option<SocketAddr>),
+        routed: &Routed,
+    ) -> (Settled, Tally) {
+        let mut tally = Tally::default();
+        let met = match turn {
+            Turn::Delivered(_) => self.met(inbound.parsed().message(), routed).await,
+            Turn::TakenUp(_) => Ok(None),
+        };
+        let met = match met {
+            Ok(met) => met,
+            Err(settled) => return (settled, tally),
+        };
+        let of_sender = (stamped, peer);
+        let taken = self.taken_in((inbound, turn), of_sender, routed, &mut tally);
+        let settled = Box::pin(taken).await;
+        if let Some(met) = met {
+            tally.of_kept = Some(self.replaced(&met, &settled).await);
+        }
+        (settled, tally)
     }
 
-    /// Keeps `held` behind the earlier messages of its patient, `None` when none
-    /// waits, so a correction is never stored before what it corrects.
-    pub(super) async fn behind(&self, held: &Held<'_>) -> Option<Settled> {
-        match self.keeping()?.has_earlier(&held.patient).await {
-            Ok(false) => None,
-            Ok(true) => self.keep(held, Why::Behind).await,
+    /// Holds a delivered `message` that withdraws, cancels or corrects another
+    /// against the kept ones, so none of those is stored as if nothing had been
+    /// said of it. `None` for any other message, and for one no kept message is
+    /// about.
+    ///
+    /// # Errors
+    ///
+    /// Returns how a message settles that the face would refuse for what it does:
+    /// [`Waits::TakenOut`] once everything it names is taken out and
+    /// [`Waits::Undecided`] when a person decides. Any message that names a kept one
+    /// settles as [`Waits::Busy`] or [`Waits::Store`] when that cannot be reached.
+    async fn met(&self, message: &Message, routed: &Routed) -> Result<Option<Met>, Settled> {
+        let Some(waiting) = &self.waiting else {
+            return Ok(None);
+        };
+        // A message that is no production message is refused, so it says nothing of another.
+        let is_real = message.processing_id() == Some(PRODUCTION);
+        let Some(change) = Change::of(message).filter(|_| is_real && is_kept(message)) else {
+            return Ok(None);
+        };
+        let (names, made) = self.names_of(message, routed);
+        let digest = repeat::digest_of(message, self.facade.store());
+        let met = match waiting.meet(&names, change, (made, &digest)).await {
+            Ok(Some(met)) => met,
+            Ok(None) => return Err(Settled::Waits(Waits::Busy)),
             Err(error) => {
-                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "whether earlier messages of a patient wait could not be read");
-                Some(Settled::NotKept(Unkept::Store))
+                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the kept messages could not be read for one that changes another");
+                return Err(Settled::Waits(Waits::Store));
+            }
+        };
+        if met.surely.is_empty() && met.perhaps == 0 {
+            return Ok(None);
+        }
+        match (change.brings, met.is_all) {
+            (true, _) => Ok(Some(met)),
+            (false, true) => Err(Settled::Waits(Waits::TakenOut)),
+            (false, false) => Err(Settled::Waits(Waits::Undecided)),
+        }
+    }
+
+    /// Takes out the kept messages that one that `settled` corrects, once that is
+    /// in the record or kept itself, and returns what its sender is told of them.
+    async fn replaced(&self, met: &Met, settled: &Settled) -> &'static str {
+        let is_in = matches!(
+            settled,
+            Settled::Ingested(_) | Settled::Repeated | Settled::Waits(Waits::Kept(_))
+        );
+        if let Some(waiting) = self.waiting.as_ref().filter(|_| is_in) {
+            match waiting.replaced(&met.surely).await {
+                Ok(()) if met.perhaps == 0 => return REPLACED,
+                Ok(()) => {}
+                Err(error) => {
+                    tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a kept message that is corrected could not be taken out, so a person decides about it");
+                }
             }
         }
+        LEFT_TO_A_PERSON
     }
 
-    /// Keeps `held` when it `settled` for a patient who is not registered yet,
-    /// and returns how it settles then. One that is stored is kept no longer.
+    /// Keeps `held` when it `settled` for a patient the index does not know, and
+    /// returns how it settles then. One that is stored is kept no longer.
     pub(super) async fn kept_or(&self, held: &Held<'_>, settled: Settled) -> Settled {
-        if let Some(why) = Why::of(&settled) {
-            return self.keep(held, why).await.unwrap_or(settled);
+        let Some(waiting) = self.keeping() else {
+            return settled;
+        };
+        if let Some(reason) = reason_of(&settled) {
+            return match waiting.keep(held, reason).await {
+                Ok(Keeping::Kept) => Settled::Waits(Waits::Kept(waiting.bounds().retention)),
+                Ok(Keeping::Full) => {
+                    tracing::warn!(
+                        "a message whose patient is not registered is not kept: [hl7v2.waiting] allows no more in all or of its sender"
+                    );
+                    Settled::Waits(Waits::Full)
+                }
+                Ok(Keeping::Dismissed) => settled,
+                Err(error) => {
+                    tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a message whose patient is not registered could not be kept");
+                    Settled::Waits(Waits::Store)
+                }
+            };
         }
-        let is_stored = matches!(settled, Settled::Ingested(_) | Settled::Repeated);
-        if let Some(waiting) = self.keeping().filter(|_| is_stored)
-            && let Err(error) = waiting.deleted(&held.key, None).await
+        if matches!(settled, Settled::Ingested(_) | Settled::Repeated)
+            && let Err(error) = waiting.stored(&held.key, None).await
         {
             // NOTE: no specification governs this: our own design; the message is in the record,
             // and the kept one is found stored when it is taken up.
@@ -289,31 +302,12 @@ impl Face {
         settled
     }
 
-    /// Keeps `held`, which waits for `why`; `None` when a person dismissed it.
-    async fn keep(&self, held: &Held<'_>, why: Why) -> Option<Settled> {
-        let waiting = self.keeping()?;
-        match waiting.keep(held, why).await {
-            Ok(Keeping::Kept) => Some(Settled::Kept(why, waiting.bounds().retention)),
-            Ok(Keeping::Full) => {
-                tracing::warn!(
-                    "a message whose patient is not registered is not kept: as many wait as [hl7v2.waiting] messages allows"
-                );
-                Some(Settled::NotKept(Unkept::Full))
-            }
-            Ok(Keeping::Dismissed) => None,
-            Err(error) => {
-                tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a message whose patient is not registered could not be kept");
-                Some(Settled::NotKept(Unkept::Store))
-            }
-        }
-    }
-
     /// Returns how a delivery of `message` settles that a trial found `settled`:
     /// kept, when it would be.
     pub(super) fn as_kept(&self, message: &Message, settled: Settled) -> Settled {
-        match (self.keeping(), Why::of(&settled)) {
-            (Some(waiting), Some(why)) if is_kept(message) => {
-                Settled::Kept(why, waiting.bounds().retention)
+        match self.keeping() {
+            Some(waiting) if is_kept(message) && reason_of(&settled).is_some() => {
+                Settled::Waits(Waits::Kept(waiting.bounds().retention))
             }
             _ => settled,
         }
@@ -351,38 +345,6 @@ impl Face {
                 tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the inbound intake could not be read for the patient of a message");
                 Err(Settled::Registering)
             }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::{Why, span};
-
-    #[test]
-    fn a_period_is_told_in_its_largest_whole_unit() {
-        let told = |seconds| span(Duration::from_secs(seconds));
-        assert_eq!("7 days", told(7 * 86_400));
-        assert_eq!("1 day", told(86_400));
-        assert_eq!("36 hours", told(36 * 3_600));
-        assert_eq!("90 seconds", told(90));
-    }
-
-    #[test]
-    fn the_sender_reads_that_a_kept_message_is_not_in_the_record() {
-        for why in [
-            Why::Unknown,
-            Why::Registering,
-            Why::RegistrationParked,
-            Why::WithoutRecord,
-            Why::Behind,
-        ] {
-            let told = why.told(Duration::from_hours(24));
-            assert!(told.contains("the message is not in the record"), "{told}");
-            assert!(told.contains("keeps it for 1 day"), "{told}");
-            assert!(told.is_ascii(), "an ERR-8 encodes in every character set");
         }
     }
 }

@@ -68,6 +68,7 @@ impl Notifier {
         if notifications.has_destination() {
             if Event::Parked.is_on(notifications) {
                 due.extend(parked(&self.pool).await?);
+                due.extend(kept(&self.pool).await?);
             }
             if Event::RunRefusals.is_on(notifications) {
                 due.extend(runs(&self.pool).await?);
@@ -130,6 +131,41 @@ async fn parked(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
                 ("failure", id.to_string()),
                 ("lane", lane),
                 ("record", record),
+            ]),
+        })
+        .collect())
+}
+
+/// Returns a message for each patient for whom an HL7 v2 message was kept in the
+/// last hour and none before it still is, unless it was reported.
+async fn kept(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
+    let rows: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT w.failure_id, \
+           to_char(w.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI\"Z\"') \
+         FROM hl7v2_waiting w \
+         WHERE w.held_for IS NULL AND w.received_at > now() - interval '1 hour' \
+           AND NOT EXISTS (SELECT 1 FROM hl7v2_waiting e WHERE e.patient = w.patient \
+             AND (e.received_at, e.failure_id) < (w.received_at, w.failure_id)) \
+           AND NOT EXISTS (SELECT 1 FROM notification_sent s \
+             WHERE s.event = $1 AND s.key = 'kept/' || w.failure_id) \
+         ORDER BY w.failure_id LIMIT $2",
+    )
+    .bind(Event::Parked.name())
+    .bind(PARKED_MOST)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, since)| Due {
+            event: Event::Parked,
+            key: format!("kept/{id}"),
+            summary: format!(
+                "An HL7 v2 message waits since {since} for a patient the index does not know."
+            ),
+            facts: BTreeMap::from([
+                ("failure", id.to_string()),
+                ("lane", String::from("hl7v2")),
+                ("since", since),
             ]),
         })
         .collect())

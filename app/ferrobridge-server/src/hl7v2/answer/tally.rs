@@ -61,6 +61,8 @@ pub struct Tally {
     pub unfinished: Vec<(String, correction::answer::Aside)>,
     /// What the sender is told of a document or a vaccination that is stored.
     pub notes: Vec<(Location, known::Note)>,
+    /// What the sender is told of the kept messages this one corrects.
+    pub of_kept: Option<&'static str>,
     /// What of the message a person has to look at.
     pub open: Vec<Open>,
     /// What a person has to know of the patient, which stands when the rest of the

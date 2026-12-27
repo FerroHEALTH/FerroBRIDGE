@@ -28,6 +28,7 @@ use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
+use crate::hl7v2::answer::waits::Waits;
 use crate::hl7v2::beside::Beside;
 use crate::hl7v2::checked::{Checked, checked};
 use crate::hl7v2::kept::{Attempt, attributed, sender_of, waits};
@@ -36,7 +37,7 @@ use crate::hl7v2::patient::Admitted;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
-use crate::hl7v2::waiting::{Turn, Why};
+use crate::hl7v2::waiting::{Turn, reason_of};
 use crate::hl7v2::{
     Face, Routed, administered, answer, beside, control, correction, document, dry_run, edit,
     failed, groups, intake, known, origin, parties, repeat, route_of, status, untold, vaccination,
@@ -46,7 +47,7 @@ use crate::mappings::shipped::messages;
 use crate::sources::document::{Document, Mllp};
 
 /// The processing id (HL7 table 0103) of a production message.
-const PRODUCTION: &str = "P";
+pub(super) const PRODUCTION: &str = "P";
 
 /// Returns the span of the message `header` opens, which names its MSH-10, its
 /// type and how long it waited for its patient, and nothing else of it.
@@ -154,10 +155,12 @@ pub(super) struct Answered {
     pub(super) patient: Vec<Open>,
     /// Whether the message is kept until its patient is registered, with an entry of its own.
     is_kept: bool,
-    /// What the message waits for, when it is refused for a patient not registered yet.
-    pub(super) waits: Option<Why>,
+    /// Whether the index does not know the patient.
+    pub(super) waits: bool,
     /// The places the acknowledgment names.
     pub(super) places: Vec<String>,
+    /// Each warning it gives, with its place.
+    pub(super) told: Vec<String>,
 }
 
 impl Answered {
@@ -174,8 +177,9 @@ impl Answered {
             open: Vec::new(),
             patient: Vec::new(),
             is_kept: false,
-            waits: None,
+            waits: false,
             places: Vec::new(),
+            told: Vec::new(),
         }
     }
 }
@@ -330,7 +334,7 @@ impl Face {
             (Settled::Undomained, Tally::default())
         } else if self.translates().await {
             let (settled, mut tally) =
-                Box::pin(self.ingest((inbound, turn), stamped, peer, routed)).await;
+                Box::pin(self.ingest((inbound, turn), (stamped, peer), routed)).await;
             let control = inbound.parsed().message().control_id().unwrap_or_default();
             let about = (control, tally.composition.as_deref());
             let listed = untold::queue::listed(&tally.untold, sender_of(routed), about);
@@ -402,11 +406,19 @@ impl Face {
                 open,
                 patient: tally.patient.clone(),
                 reason,
-                is_kept: matches!(settled, Settled::Kept(..)),
-                waits: Why::of(settled),
+                is_kept: matches!(settled, Settled::Waits(Waits::Kept(_))),
+                waits: reason_of(settled).is_some(),
                 places: errors
                     .iter()
                     .filter_map(|error| dry_run::places(&error.locations))
+                    .collect(),
+                told: errors
+                    .iter()
+                    .filter(|error| error.severity == Severity::Warning)
+                    .map(|error| {
+                        let at = dry_run::places(&error.locations).unwrap_or_default();
+                        format!("{at}: {}", error.text)
+                    })
                     .collect(),
             }),
             Err(error) => {
@@ -530,41 +542,40 @@ impl Face {
         Ok((responsible, beside, places))
     }
 
-    /// Runs one parsed message through the guide and the ingest service.
-    async fn ingest(
+    /// Runs one parsed message through the guide and the ingest service, and keeps
+    /// it when the index does not know its patient.
+    pub(super) async fn taken_in(
         &self,
         (inbound, turn): (&Inbound, Turn<'_>),
-        stamped: &Stamped,
-        peer: Option<SocketAddr>,
+        (stamped, peer): (&Stamped, Option<SocketAddr>),
         routed: &Routed,
-    ) -> (Settled, Tally) {
+        tally: &mut Tally,
+    ) -> Settled {
         let mllp = routed.mllp();
-        let mut tally = Tally::default();
         let message = inbound.parsed().message();
         let guided = match self.guided(inbound, mllp).await {
             Ok(guided) => guided,
-            Err(settled) => return (settled, tally),
+            Err(settled) => return settled,
         };
         self.directory.served(guided.1.applied());
         let client = self.client(stamped);
         let run = (routed, Run::Delivery, &client);
-        let (ready, visit) = match Box::pin(self.ready(inbound, guided, run, &mut tally)).await {
+        let (ready, visit) = match Box::pin(self.ready(inbound, guided, run, tally)).await {
             Ok(ready) => ready,
-            Err(settled) => return (settled, tally),
+            Err(settled) => return settled,
         };
-        let held = self.held((message, &ready), (routed, peer), turn);
-        if let Some(held) = &held
-            && let Some(settled) = self.behind(held).await
+        if let Turn::TakenUp(Some(number)) = turn
+            && let Err(settled) = self.same_person(&ready, number).await
         {
-            return (settled, tally);
+            return settled;
         }
+        let held = self.held((message, &ready), (routed, peer), turn);
         let of_message = (message, visit, peer);
-        let settled = Box::pin(self.commit(ready, of_message, (routed, client), &mut tally)).await;
-        let settled = match &held {
+        let settled = Box::pin(self.commit(ready, of_message, (routed, client), tally)).await;
+        match &held {
             Some(held) => self.kept_or(held, settled).await,
             None => settled,
-        };
-        (settled, tally)
+        }
     }
 
     /// Commits a message that is `ready`, once its patient is registered.
@@ -892,6 +903,11 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
         let untold = tally.untold.iter().cloned();
         errors.extend(untold.map(|(at, why)| answer::left_aside(at, why.text())));
     }
+    let of_kept = tally.of_kept.map(|why| {
+        let at = Location::segment("MSH", 1).with_field(10);
+        answer::left_aside(vec![at], why)
+    });
+    errors.extend(of_kept);
     // What is said of the patient (PID) stands when the rest of the message is refused.
     let notices = tally.notices.iter().cloned();
     let notices = notices.filter(|(at, _)| code == Code::Accept || at.segment == "PID");

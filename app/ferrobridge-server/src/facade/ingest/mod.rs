@@ -161,8 +161,6 @@ pub enum Cause {
     ResultUnclear,
     /// A person has to decide first in whose record the composition belongs.
     AwaitsDecision,
-    /// The patient has no record in the CDR, and none is created.
-    WithoutRecord,
     /// The patient was merged, has a record under the old number alone, and
     /// none is created.
     MergedWithoutRecord,
