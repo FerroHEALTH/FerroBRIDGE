@@ -79,7 +79,7 @@ fn counted(
     let found = occurrences(mapping, &fhir_types::r4::schema::SCHEMAS, index, standing)?;
     let Some(own) = found
         .iter()
-        .find(|occurrence| occurrence.path() == entry.identity_path())
+        .find(|occurrence| occurrence.name() == entry.identity_path())
     else {
         return Ok(None);
     };
