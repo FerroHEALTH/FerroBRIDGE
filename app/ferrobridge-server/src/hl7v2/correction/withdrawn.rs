@@ -19,7 +19,7 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 
 use super::bundle::{Entry, frame, listed, of_kind, report_of};
 use super::fault::Fault;
-use super::meant::{About, about, is_carried_out, of_test};
+use super::meant::{About, about, gone_from, is_carried_out, means_lost, of_test};
 use super::patient::Patient;
 use super::read::{Order, Unit};
 use super::refusal::{Refusal, Unsettled, Why};
@@ -33,7 +33,7 @@ use crate::hl7v2::origin;
 use crate::identity::FhirResourceId;
 use crate::identity::message::MessageKey;
 use crate::identity::placed::Digest;
-use crate::identity::result::{Finality, Frame, Report, Stored, TakenOut};
+use crate::identity::result::{Frame, Report, Stored, TakenOut};
 use crate::identity::store::{Store, StoreError};
 
 /// The status of a report a result was taken out of.
@@ -77,6 +77,19 @@ pub(super) struct TakenBack {
     pub(super) results: Vec<TakenOut>,
     /// Whether the record shows them no longer and only the row is to be written.
     pub(super) is_made: bool,
+}
+
+/// A result that was taken back before and that another message takes back again.
+#[derive(Debug)]
+pub(super) struct TakenAgain {
+    /// The place of the row.
+    pub(super) row: usize,
+    /// The type and the id of the resource its report was stored as.
+    pub(super) report: (String, String),
+    /// The test and its sub-ID.
+    pub(super) what: Digest,
+    /// The message.
+    pub(super) by: Digest,
 }
 
 /// Returns the container of each composition an earlier delivery of the message
@@ -182,6 +195,7 @@ fn taken_out(leaves: &[&Stored]) -> Result<Vec<Change>, Fault> {
         (!standing.is_empty()).then_some(Change {
             standing,
             sent: Vec::new(),
+            keeps_beside: false,
         })
     };
     let changes: Option<Vec<Change>> = leaves.iter().map(change).collect();
@@ -199,13 +213,33 @@ struct Leaving<'u> {
     units: Vec<&'u Unit>,
 }
 
+/// What an order takes back, found before anything else of the order is judged.
+#[derive(Debug)]
+pub(super) struct Withdrawal<'u> {
+    /// The place of its row.
+    row: usize,
+    /// The reports of the patient that stand.
+    known: Vec<Report>,
+    /// The results, by the place of their report among these.
+    leaving: BTreeMap<usize, Leaving<'u>>,
+}
+
 impl Settling<'_> {
     /// Takes over what `settled`, the same message settled again, still has to write
-    /// in the rows, when the record shows already what it takes back.
+    /// in the rows, when the record shows already what it changes or takes back.
     pub(super) fn finish_rows(&mut self, settled: &mut Self) {
-        if !settled.taken.iter().any(|taken| taken.is_made) {
+        let is_made = settled.taken.iter().any(|taken| taken.is_made);
+        let is_unnoted = !(settled.set.is_empty() && settled.taken_again.is_empty());
+        if !(is_made || (settled.taken.is_empty() && is_unnoted)) {
             return;
         }
+        if !is_made {
+            self.is_repeated = true;
+            self.again = std::mem::take(&mut settled.again);
+            self.left_out = std::mem::take(&mut settled.left_out);
+            self.unkept = settled.unkept;
+        }
+        self.taken_again = std::mem::take(&mut settled.taken_again);
         self.taken = std::mem::take(&mut settled.taken);
         self.set = std::mem::take(&mut settled.set);
         self.rows = std::mem::take(&mut settled.rows);
@@ -243,28 +277,34 @@ impl Settling<'_> {
         Ok(())
     }
 
-    /// Takes the results `order` withdraws out of the reports of the row at `row`
-    /// they stand in.
+    /// Returns the results `report` holds that the message takes back.
+    pub(super) fn leaving_of(&self, report: &Report) -> &[Stored] {
+        let of = (report.kind.clone(), report.id.clone());
+        self.leaving.get(&of).map_or(&[], Vec::as_slice)
+    }
+
+    /// Finds the results `order` withdraws in the reports of the row at `row`.
     ///
     /// # Errors
     ///
-    /// Returns the refusal of a result that is not found for certain, or whose
-    /// composition somebody else wrote.
-    pub(super) async fn take_back(
+    /// Returns the refusal of a result that is not found for certain.
+    pub(super) async fn meant<'u>(
         &mut self,
         facade: &Facade,
         (ingest, bundle, patient): (&Ingest<'_>, &Value, &mut Patient),
-        (row, order): (usize, &Order<'_>),
+        (row, order): (usize, &'u Order<'_>),
         pairs: &[Option<Entry<'_>>],
-    ) -> Result<(), Unsettled> {
+    ) -> Result<Withdrawal<'u>, Unsettled> {
         let record = self.rows.get(row).map_or_default(|row| row.record.clone());
         let (mut known, mut gone) = (record.reports, record.withdrawn);
         let asked = (ingest, bundle);
         let others = patient.others(facade, asked, &mut known).await?;
         patient.others(facade, asked, &mut gone).await?;
+        let mut lost = record.unfound;
+        patient.others(facade, asked, &mut lost).await?;
         let reports = of_kind(bundle, REPORT);
         let is_repeated = is_carried_out(&gone, self.message.as_ref());
-        let mut leaving: BTreeMap<usize, Leaving<'_>> = BTreeMap::new();
+        let mut leaving: BTreeMap<usize, Leaving<'u>> = BTreeMap::new();
         for unit in &order.withdrawn {
             let entries: Vec<Entry<'_>> = unit
                 .segments
@@ -295,6 +335,11 @@ impl Settling<'_> {
             } else {
                 about((&known, &gone), &order.test, (&said, unit))
             };
+            // The same message sent again was held against them the first time.
+            let held = (known.as_slice(), gone.as_slice());
+            if !is_repeated && means_lost(&lost, held, &about, (&order.test, &said), unit) {
+                return Err(Fault::Unfound.of(unit));
+            }
             match about {
                 Ok(About::Standing(report)) => {
                     let one = leaving.entry(report).or_default();
@@ -302,6 +347,16 @@ impl Settling<'_> {
                     one.units.push(unit);
                 }
                 Ok(About::Done) => {
+                    if let Some(by) = self.message.clone().filter(|_| !is_repeated) {
+                        let held = gone_from(&gone, &order.test, (&said, unit));
+                        self.taken_again
+                            .extend(held.into_iter().map(|report| TakenAgain {
+                                row,
+                                report,
+                                what: unit.said.what.clone(),
+                                by: by.clone(),
+                            }));
+                    }
                     self.tell_taken(unit);
                     self.pass_emptied(&reports, place);
                 }
@@ -320,9 +375,39 @@ impl Settling<'_> {
                 Err(fault) => return Err(fault.of(unit)),
             }
         }
-        for (report, one) in leaving {
-            if let Some(report) = known.get(report) {
-                self.leave(facade, ingest, (row, report, &reports), one)
+        for (report, one) in &leaving {
+            let Some(report) = known.get(*report) else {
+                continue;
+            };
+            let is_leaving =
+                |stored: &&Stored| (one.units.iter()).any(|unit| unit.said.what == stored.what);
+            let results = report.results.iter().filter(is_leaving).cloned();
+            let of = (report.kind.clone(), report.id.clone());
+            self.leaving.entry(of).or_default().extend(results);
+        }
+        Ok(Withdrawal {
+            row,
+            known,
+            leaving,
+        })
+    }
+
+    /// Takes the results of `withdrawal` out of the reports they stand in. `reports` are
+    /// those of the message.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a result whose composition somebody else wrote.
+    pub(super) async fn take_back(
+        &mut self,
+        facade: &Facade,
+        ingest: &Ingest<'_>,
+        withdrawal: Withdrawal<'_>,
+        reports: &[Entry<'_>],
+    ) -> Result<(), Unsettled> {
+        for (report, one) in withdrawal.leaving {
+            if let Some(report) = withdrawal.known.get(report) {
+                self.leave(facade, ingest, (withdrawal.row, report, reports), one)
                     .await?;
             }
         }
@@ -418,7 +503,7 @@ impl Settling<'_> {
             });
             return Ok(());
         }
-        let is_open = stays.iter().any(|stored| stored.finality == Finality::Open);
+        let is_open = stays.iter().any(|stored| stored.finality.is_open());
         let at = latest.value().to_owned();
         let place = if let Some(place) = changed {
             self.leave_changed(place, &leaves, at)
@@ -467,6 +552,8 @@ impl Settling<'_> {
         let correction = self.corrected.get_mut(&place).map(|(_, one)| one);
         let correction = correction.ok_or(Fault::Unclear)?;
         let part = correction.part.as_mut().ok_or(Fault::Unclear)?;
+        let nodes = leaves.iter().flat_map(|stored| &stored.nodes);
+        part.nodes.extend(nodes.cloned());
         part.changes.extend(out);
         part.restates = true;
         correction.corrects = true;
@@ -553,6 +640,7 @@ mod tests {
                 what: Digest::of(b"potassium"),
                 value: None,
                 number: None,
+                clears: false,
                 content: BTreeSet::new(),
                 mark: Mark::default(),
                 at: None,

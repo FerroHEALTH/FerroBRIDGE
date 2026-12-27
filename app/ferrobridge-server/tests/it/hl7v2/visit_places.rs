@@ -6,13 +6,15 @@
 
 use std::error::Error;
 
-use ferrobridge_server::hl7v2::visit::places::{elsewhere, place_items};
+use ferrobridge_server::hl7v2::visit::places::{
+    admitted_elsewhere, differs, elsewhere, place_items,
+};
 use ferrobridge_server::hl7v2::visit::plan::{Plan, Refusal, decide};
 use ferrobridge_server::hl7v2::visit::read::Said;
 use ferrobridge_server::identity::placed::Digest;
-use ferrobridge_server::identity::visit::VisitField;
+use ferrobridge_server::identity::visit::{VisitField, VisitRecord};
 
-use super::visit::{ELEVEN, NINE, NOON, TEN, at, run};
+use super::visit::{Adt, ELEVEN, NINE, NOON, TEN, at, made_at, run};
 
 /// Returns a transfer to `ward` that happened at `occurred`, or its cancel.
 fn moved(
@@ -49,6 +51,163 @@ fn there(ward: &str, hour: &str, field: &str) -> (Option<Digest>, Vec<String>) {
 const ONE: &str = "20260301130000+0000";
 const THREE: &str = "20260301150000+0000";
 const FOUR: &str = "20260301160000+0000";
+
+/// Returns the message `event` of `adt`, whose place is `ward`.
+fn placed(event: &str, adt: Adt<'_>, ward: &str) -> Result<Said, Box<dyn Error>> {
+    let mut said = adt.said(event)?;
+    said.ward = Some(Digest::of(ward.as_bytes()));
+    Ok(said)
+}
+
+#[test]
+fn an_admission_sent_again_moves_nobody_back() -> Result<(), Box<dyn Error>> {
+    let admitted = moved("A01", ("", NINE), "W1")?;
+    let transfer = moved("A02", ("", TEN), "W3")?;
+    let again = moved("A01", ("", NOON), "W1")?;
+    for order in [
+        [admitted.clone(), transfer.clone(), again.clone()],
+        [admitted.clone(), again.clone(), transfer.clone()],
+    ] {
+        assert_eq!(there("W3", "10", "EVN-2"), stands(&order)?);
+    }
+    let (record, _) = run(&[admitted.clone(), transfer.clone()])?;
+    let record = record.ok_or("the visit")?;
+    assert!(admitted_elsewhere(&record, &again), "the sender is told");
+    let same = moved("A01", ("", NOON), "W3")?;
+    assert!(
+        !admitted_elsewhere(&record, &same),
+        "PV1-3 is where they are"
+    );
+    // An admission that says when it took place is a new one.
+    let new = moved("A01", (ELEVEN, NOON), "W1")?;
+    assert!(!admitted_elsewhere(&record, &new));
+    assert_eq!(
+        there("W1", "11", "EVN-6"),
+        stands(&[admitted, transfer, new])?
+    );
+    Ok(())
+}
+
+/// Returns the message `event` recorded at `recorded` that names `ward`, with
+/// `admitted` in PV1-44 and `occurred` in EVN-6.
+fn dated(
+    event: &str,
+    (recorded, occurred, admitted): (&str, &str, &str),
+    ward: &str,
+) -> Result<Said, Box<dyn Error>> {
+    let mut adt = at(recorded, ward);
+    adt.occurred = occurred;
+    adt.admitted = admitted;
+    placed(event, adt, ward)
+}
+
+/// Returns why a person should look at the place `last` names after `before`.
+fn told(before: &[Said], last: &Said) -> Result<Option<&'static str>, Box<dyn Error>> {
+    let (held, _) = run(before)?;
+    let messages = [before, std::slice::from_ref(last)].concat();
+    let (next, _) = run(&messages)?;
+    Ok(differs(held.as_ref(), last, next.as_ref()))
+}
+
+#[test]
+fn an_admission_that_says_when_it_took_place_moves_the_patient() -> Result<(), Box<dyn Error>> {
+    // EVN-6 counts, although PV1-44 is the one the visit has.
+    for first in ["A04", "A01"] {
+        let before = [
+            dated(first, (TEN, "", TEN), "ED")?,
+            dated("A02", (ELEVEN, "", ""), "ED-3")?,
+        ];
+        let admitted = dated("A01", (THREE, THREE, TEN), "W7")?;
+        let [arrived, moved] = before.clone();
+        assert_eq!(
+            there("W7", "15", "EVN-6"),
+            stands(&[arrived, moved, admitted.clone()])?,
+            "{first}"
+        );
+        assert_eq!(None, told(&before, &admitted)?, "{first}");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_first_admission_after_an_arrival_moves_the_patient() -> Result<(), Box<dyn Error>> {
+    let before = [
+        dated("A04", (TEN, "", TEN), "ED")?,
+        dated("A02", (ELEVEN, "", ""), "ED-3")?,
+    ];
+    let admitted = dated("A01", (THREE, "", TEN), "W7")?;
+    assert_eq!(None, told(&before, &admitted)?);
+    let mut messages = before.to_vec();
+    messages.push(admitted);
+    assert_eq!(there("W7", "15", "EVN-2"), stands(&messages)?);
+    // The same admission sent again after the next transfer moves nobody, and neither
+    // does the arrival: a person is asked to look.
+    messages.push(dated("A02", ("20260301153000+0000", "", ""), "W8")?);
+    for event in ["A01", "A04"] {
+        let again = dated(event, (FOUR, "", TEN), "W7")?;
+        assert!(told(&messages, &again)?.is_some(), "{event}");
+        let after = [messages.clone(), vec![again]].concat();
+        assert_eq!(Some(Digest::of(b"W8")), stands(&after)?.0, "{event}");
+    }
+    Ok(())
+}
+
+#[test]
+fn an_admission_corrected_to_before_the_transfer_moves_nobody() -> Result<(), Box<dyn Error>> {
+    let before = [
+        dated("A01", (NINE, "", NINE), "W1")?,
+        dated("A02", (TEN, "", ""), "W3")?,
+    ];
+    // A day alone can mean an hour before the transfer.
+    for (occurred, admitted) in [
+        ("", "20260301085000+0000"),
+        ("", "20260301"),
+        ("20260301", NINE),
+    ] {
+        let again = dated("A01", (THREE, occurred, admitted), "W1")?;
+        assert!(told(&before, &again)?.is_some(), "{occurred} {admitted}");
+        let after = [before.to_vec(), vec![again]].concat();
+        assert_eq!(
+            there("W3", "10", "EVN-2"),
+            stands(&after)?,
+            "{occurred} {admitted}"
+        );
+    }
+    // One after the transfer is another admission.
+    let new = dated("A01", (THREE, "", NOON), "W1")?;
+    assert_eq!(None, told(&before, &new)?);
+    let after = [before.to_vec(), vec![new]].concat();
+    assert_eq!(Some(Digest::of(b"W1")), stands(&after)?.0);
+    Ok(())
+}
+
+#[test]
+fn a_visit_remembered_by_an_earlier_release_counts_as_admitted() -> Result<(), Box<dyn Error>> {
+    let (arrived, _) = run(&[dated("A04", (TEN, "", TEN), "ED")?])?;
+    let arrived = arrived.ok_or("the visit")?;
+    assert!(arrived.is_unadmitted);
+    let row = serde_json::to_string(&arrived)?;
+    let earlier = row.replace("\"is_unadmitted\":true,", "");
+    assert_ne!(row, earlier);
+    let read: VisitRecord = serde_json::from_str(&earlier)?;
+    assert!(!read.is_unadmitted);
+    Ok(())
+}
+
+#[test]
+fn two_transfers_of_one_minute_are_ordered_by_when_their_messages_were_made()
+-> Result<(), Box<dyn Error>> {
+    let admitted = moved("A01", ("", NINE), "W1")?;
+    let first = placed("A02", made_at("20260301120010+0000", "W2"), "W2")?;
+    let second = placed("A02", made_at("20260301120020+0000", "W3"), "W3")?;
+    for order in [
+        [admitted.clone(), first.clone(), second.clone()],
+        [admitted, second, first],
+    ] {
+        assert_eq!(there("W3", "12", "EVN-2"), stands(&order)?);
+    }
+    Ok(())
+}
 
 #[test]
 fn a_transfer_entered_late_moves_nobody_back() -> Result<(), Box<dyn Error>> {
@@ -177,10 +336,11 @@ fn a_cancel_takes_back_the_transfer_its_evn_6_names() -> Result<(), Box<dyn Erro
         moved("A12", (TEN, ONE), "W1")?,
     ];
     assert_eq!(there("W3", "12", "EVN-6"), stands(&messages)?);
-    let [.., cancel] = &messages;
+    let [before @ .., cancel] = &messages;
     let (record, _) = run(&messages)?;
     let record = record.ok_or("the visit")?;
     assert!(elsewhere(&record, cancel), "PV1-3 names another place");
+    assert!(told(before, cancel)?.is_some_and(|why| why.contains("cancels a transfer")));
     // The cancel of the other transfer leaves the place of the admission.
     let mut both = messages.to_vec();
     both.push(moved("A12", (NOON, THREE), "W1")?);

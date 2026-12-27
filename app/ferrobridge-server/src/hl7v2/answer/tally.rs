@@ -13,7 +13,7 @@ use crate::facade::ingest::Ingested;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::trial::Trial;
 use crate::hl7v2::known::open::Open;
-use crate::hl7v2::{collection, correction, known, untold};
+use crate::hl7v2::{collection, correction, known, times, untold};
 
 /// What one settled message produced, for the log.
 #[derive(Debug, Default)]
@@ -31,10 +31,15 @@ pub struct Tally {
     pub beside: Vec<(usize, Location)>,
     /// The places of the amounts that are not known, and of the units beside them.
     pub unknown_amounts: Vec<Location>,
+    /// The date (RXA-3) of each vaccination told from history that cannot be, which
+    /// the message is read without.
+    pub undated: Vec<Location>,
     /// The places of what the record does not hold of where a vaccination was given.
     pub places: Vec<Location>,
     /// Why the visit the message tells of is not kept, when it is not.
     pub visit_unkept: Option<&'static str>,
+    /// Whether the message writes a visit and names no clinician by an identifier.
+    pub is_unattended: bool,
     /// Why a person should look at the visit or the death the message tells of,
     /// each with its place.
     pub notices: Vec<(Location, &'static str)>,
@@ -47,6 +52,13 @@ pub struct Tally {
     pub other_observers: Vec<Vec<Location>>,
     /// Each OBX-19 that holds something and is no time.
     pub unread_analyses: Vec<Location>,
+    /// What the sender is told of fields that are read otherwise than they were sent, or
+    /// whose text is not stored.
+    pub asides: Vec<correction::answer::Aside>,
+    /// Each time that names its hour and no minute, stored or not.
+    pub hours: Vec<Location>,
+    /// The OBX of each result that is still to come and holds a text, from one.
+    pub pending: BTreeSet<usize>,
     /// What the message says of a report that stands and the record does not
     /// take in, as its sender is told it.
     pub left_out: Option<String>,
@@ -96,7 +108,13 @@ impl Tally {
         let taken = results.dropped_results().iter();
         let taken = taken.map(|sequence| (String::from("OBX"), *sequence));
         self.about.told.extend(taken);
+        // A result that a newer message set is not stored without a value.
+        let passed = results.passed_over();
+        (self.about.valueless).retain(|sequence, _| !passed.contains(sequence));
         self.open.extend(results.open().iter().cloned());
+        // The date of these is told as one that cannot be, and not as one nobody states.
+        let undated = &self.undated;
+        (self.notes).retain(|(at, note)| *note != known::Note::Undated || !undated.contains(at));
         self.open.extend(known.open().iter().cloned());
     }
 
@@ -167,6 +185,11 @@ impl Tally {
         // A report no mapping takes is not stored, so nothing is said of its status.
         let partial = partial.filter(|(report, _)| arrived.holds(report));
         self.again.extend(partial.map(|(_, told)| told));
+        let hours = std::mem::take(&mut self.hours).into_iter();
+        let hours: Vec<Location> = hours.filter(|at| self.about.stores(at, arrived)).collect();
+        if !hours.is_empty() {
+            self.asides.push((hours, times::FULL_HOUR));
+        }
         self.untold = untold::untold(message, &self.about, arrived);
     }
 }

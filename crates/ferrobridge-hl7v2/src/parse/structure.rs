@@ -272,7 +272,7 @@ pub fn reads(version: &str) -> bool {
 
 /// The numeric components of a dotted version (`2.5.1` is `[2, 5, 1]`);
 /// `None` for any other text.
-fn version_key(version: &str) -> Option<Vec<u32>> {
+pub(super) fn version_key(version: &str) -> Option<Vec<u32>> {
     // NOTE: a version that is not dotted digits names no legacy tree, so the
     // parse failure is the answer and the message is refused with the versions.
     version

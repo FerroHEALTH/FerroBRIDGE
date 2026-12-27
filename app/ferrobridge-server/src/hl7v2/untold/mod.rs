@@ -20,7 +20,10 @@ use fhirconnect::engine::origin::OriginalContent;
 
 use crate::facade::ingest::arrived::Arrived;
 use crate::hl7v2::beside::{FORMALISM, written};
+use crate::hl7v2::disposition::Disposition;
 use crate::hl7v2::labels;
+use crate::hl7v2::status::Absence;
+use crate::hl7v2::times;
 use crate::hl7v2::untold::fields::{
     ADMINISTRATIVE, BILLING, CARE, ENVELOPE, OF_A_RESULT, OF_A_SOURCE, ORDER, READ, SOURCE, VISIT,
     is_ordinary, lists,
@@ -37,12 +40,20 @@ pub enum Why {
     Result,
     /// The reference range of a result that is stored.
     Range,
+    /// The value of a result that is final and stored, which the sender leaves out.
+    NoValue,
+    /// The value of such a result, which has a comment.
+    NoValueCommented,
+    /// The value of such a result, which the sender deletes.
+    ValueDeleted,
     /// A field without a place.
     Field,
     /// A field of a visit that is stored.
     AsSent,
-    /// A discharge disposition without a death.
+    /// A discharge disposition nobody knows the meaning of, without a death.
     Disposition,
+    /// A discharge disposition that says that the patient died, without a death.
+    DispositionOfDeath,
     /// A death outside a message about the patient.
     Death,
     /// A PID-30 that is neither `Y` nor `N`.
@@ -62,12 +73,24 @@ impl Why {
                 "this test is not in the record: it has no value, or a status that is not stored, so nothing shows that it was asked for"
             }
             Self::Range => "the reference range of this result is not in the record",
+            Self::NoValue => {
+                "this result says that it is final and has no value (OBX-5 is empty). It is stored without one, and a unit alone is not stored: send it again as a correction (OBX-11 `C`) with its value, or with OBX-11 `X` when there is none"
+            }
+            Self::NoValueCommented => {
+                "this result says that it is final, has no value (OBX-5 is empty) and has a comment (NTE). It is stored without a value and with its comment, and a unit alone is not stored: when it has a value, send it again as a correction (OBX-11 `C`) with it, and send a test that gave none with OBX-11 `X`"
+            }
+            Self::ValueDeleted => {
+                "this result says that it is final and deletes its value (OBX-5 `\"\"`). It is stored without one, and a unit alone is not stored: when there is a value, send the result as a correction (OBX-11 `C`), or with OBX-11 `X` when there is none"
+            }
             Self::Field => "these fields are not in the record as data",
             Self::AsSent => {
                 "these fields are not in the record as data: the visit keeps its PV1 and PV2 as they were sent, where no query finds them"
             }
             Self::Disposition => {
-                "the discharge disposition is not in the record as data. If it says that the patient died, the record does not show the death: state it in PID-29 and PID-30"
+                "the discharge disposition is not in the record as data. If it says that the patient died, the record does not show the death: state it in PID-29 and PID-30. The terminology server does not say what the code means: load a ConceptMap from http://terminology.hl7.org/CodeSystem/v2-0112 to http://terminology.hl7.org/CodeSystem/discharge-disposition"
+            }
+            Self::DispositionOfDeath => {
+                "this code says that the patient died, and the record does not show the death: state it in PID-29 and PID-30"
             }
             Self::Death => "that the patient died is not in the record: send it in an ADT message",
             Self::DeathUnread => {
@@ -87,8 +110,10 @@ impl Why {
             Self::Segment => Some("segment-not-in-record"),
             Self::Result => Some("result-not-in-record"),
             Self::Range => Some("range-not-in-record"),
+            Self::NoValue | Self::NoValueCommented => Some("result-without-value"),
+            Self::ValueDeleted => Some("result-value-deleted"),
             Self::Field => Some("field-not-in-record"),
-            Self::Disposition => Some("disposition-not-in-record"),
+            Self::Disposition | Self::DispositionOfDeath => Some("disposition-not-in-record"),
             Self::Death | Self::DeathUnread | Self::DeathOfAccident => Some("death-not-in-record"),
             Self::AsSent => None,
         }
@@ -116,9 +141,33 @@ pub struct About {
     pub visit: Visit,
     /// Whether the patient index or the visit is told of a death.
     pub is_death_told: bool,
+    /// What the discharge disposition (PV1-36) says of a death.
+    pub disposition: Disposition,
     /// The segments the answer names already, each with its place among those of
     /// its id.
     pub told: BTreeSet<(String, usize)>,
+    /// Each result that is final and holds no value, by its OBX from one, with why.
+    pub valueless: BTreeMap<usize, Absence>,
+}
+
+impl About {
+    /// Whether the time at `at` is stored: a composition holds it, or the visit or the
+    /// patient index does.
+    pub(in crate::hl7v2) fn stores(&self, at: &Location, arrived: &Arrived) -> bool {
+        match (&*at.segment, at.field) {
+            ("PV1", Some(44 | 45)) if self.visit == Visit::Written => true,
+            ("PID", Some(29)) if self.is_death_told => true,
+            (id, Some(field)) => (self.carried.iter())
+                .filter(|one| (&*one.segment, one.sequence) == (id, at.sequence))
+                .filter(|one| one.field == field)
+                .any(|one| {
+                    // The time of a measurement stands with its report, whatever wrote it there.
+                    let is_read = times::is_timed(id, field) && arrived.holds(&one.full_url);
+                    is_read || arrived.holds_element(&one.full_url, &one.path)
+                }),
+            (_, None) => false,
+        }
+    }
 }
 
 /// Places of the message that are not in the record, and why.
@@ -196,6 +245,8 @@ struct Asked<'a> {
     arrived: &'a Arrived,
     /// Whether the message tells the death of the patient.
     is_dead: bool,
+    /// Why the segment, a result that is final, has no value.
+    absence: Option<Absence>,
 }
 
 impl<'a> Asked<'a> {
@@ -296,8 +347,10 @@ impl<'a> Asked<'a> {
             })
             .filter(|field| !is_ordinary(self.segment, *field) && !self.holds(*field))
             .map(|field| {
-                let why = match (id, field) {
-                    ("PV1", 36) if !self.is_dead => Why::Disposition,
+                let is_asked = (id, field) == ("PV1", 36) && !self.is_dead;
+                let why = match self.about.disposition {
+                    Disposition::Unknown if is_asked => Why::Disposition,
+                    Disposition::Died if is_asked => Why::DispositionOfDeath,
                     _ if is_written => Why::AsSent,
                     _ => Why::Field,
                 };
@@ -333,6 +386,14 @@ impl<'a> Asked<'a> {
             return told;
         }
         told.extend(self.of_a_result());
+        if let Some(absence) = self.absence {
+            let why = match absence {
+                Absence::LeftOut => Why::NoValue,
+                Absence::Commented => Why::NoValueCommented,
+                Absence::Deleted => Why::ValueDeleted,
+            };
+            told.push((why, self.at(5)));
+        }
         if id == "OBX" && self.segment.field(7).is_some_and(Field::is_valued) {
             // The run says a range that every answer shares once, on the result itself.
             let is_stored = self.written().filter(|one| one.field == 7).any(|one| {
@@ -366,6 +427,10 @@ pub fn untold(message: &Message, about: &About, arrived: &Arrived) -> Vec<Aside>
             about,
             arrived,
             is_dead,
+            absence: (about.valueless)
+                .get(sequence)
+                .copied()
+                .filter(|_| id == "OBX"),
         };
         if let Some(field) = labels::restricting(segment) {
             let restricted = asides.entry(Why::Restriction).or_default();
@@ -401,7 +466,7 @@ mod tests {
     use ferrobridge_hl7v2::inbound::{Received, receive};
     use ferrobridge_hl7v2::parse::structure::structure_for;
 
-    use super::{About, Arrived, Visit, Why, untold};
+    use super::{About, Arrived, Disposition, Visit, Why, untold};
     use crate::hl7v2::stamped::Stamped;
 
     /// Returns the places of `segments` in a message of `event` that are told, with
@@ -503,6 +568,63 @@ mod tests {
     }
 
     #[test]
+    fn a_disposition_is_asked_about_unless_it_is_no_death_or_the_death_is_told() {
+        let of = |died: &str, disposition| {
+            let segments = format!(
+                "{PATIENT}{}{died}\rPV1|1|I{}SYNTHETIC-DISPOSITION",
+                "|".repeat(25),
+                "|".repeat(34)
+            );
+            let about = About {
+                visit: Visit::Written,
+                is_death_told: true,
+                disposition,
+                ..About::default()
+            };
+            told("ADT^A03^ADT_A03", &segments, &about)
+        };
+        let place = || at(&["PV1^1^36"]);
+        for (asked, why) in [
+            (Disposition::Unknown, Why::Disposition),
+            (Disposition::Died, Why::DispositionOfDeath),
+        ] {
+            assert_eq!(vec![(place(), why)], of("", asked));
+        }
+        assert!(Why::Disposition.text().contains("load a ConceptMap"));
+        let died = Why::DispositionOfDeath.text();
+        assert!(died.starts_with("this code says that the patient died"));
+        assert_eq!(
+            vec![(place(), Why::AsSent)],
+            of("", Disposition::Left),
+            "the patient left another way"
+        );
+        assert_eq!(
+            vec![(place(), Why::AsSent)],
+            of("Y", Disposition::Died),
+            "PID-30 tells the death"
+        );
+    }
+
+    #[test]
+    fn the_role_of_a_contact_is_told_unless_it_is_unknown() {
+        // NK1-7 is the contact role: C is the emergency contact and U is unknown (table 0131).
+        let contact = |role: &str| {
+            format!("{PATIENT}\rNK1|1|Synthetic^Kim|SPO^Spouse^HL70063||||{role}\rPV1|1|I")
+        };
+        for (role, expected) in [
+            (
+                "C^Emergency Contact^HL70131",
+                vec![(at(&["NK1^1^7"]), Why::Field)],
+            ),
+            ("U^Unknown^HL70131", Vec::new()),
+            ("", Vec::new()),
+        ] {
+            let found = told("ADT^A08^ADT_A01", &contact(role), &About::default());
+            assert_eq!(expected, found, "{role}");
+        }
+    }
+
+    #[test]
     fn a_death_in_an_accident_is_told() {
         let segments = format!("{PATIENT}\rPV1|1|I\rACC|20260925080000|||||Y");
         assert_eq!(
@@ -578,7 +700,7 @@ mod tests {
                 "SPM",
                 &[5, 6, 9, 10, 12, 14, 16, 20, 21, 22, 23, 24, 27, 28],
             ),
-            ("OBX", &[9, 20, 22]),
+            ("OBX", &[9, 10, 20, 22]),
         ];
         for (id, positions) in fields {
             for field in positions {
@@ -625,6 +747,7 @@ mod tests {
             ("SPM", 22, "G^Good^HL70491"),
             ("SPM", 22, "E"),
             ("SPM", 23, "A~P^Preferred^HL70492"),
+            ("OBX", 10, "N"),
             ("OBX", 22, "EVN"),
         ] {
             let found = read_with(&with(id, field, value));

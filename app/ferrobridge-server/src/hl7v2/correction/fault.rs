@@ -15,6 +15,8 @@ pub enum Fault {
     /// Results of the test stand, and the message does not say for certain which
     /// one it takes back.
     Unclear,
+    /// It can mean a result that was stored and not found again.
+    Unfound,
     /// Its order has no filler number (OBR-3), or it stands under no order.
     Unnumbered,
     /// The message is dated before the one that set the result.
@@ -40,6 +42,10 @@ impl Fault {
             Self::Unclear => (
                 "withdrawal-unclear",
                 "the result was not taken back and still stands: the message does not say for certain which one it means: let the laboratory send it with the value, the time (OBX-14), the specimen and the device the result was sent with, or correct the record by hand",
+            ),
+            Self::Unfound => (
+                "withdrawal-original-unfound",
+                "nothing was taken back: the bridge stored a result of this test that the message can mean, and the mapping of this source puts it where the bridge does not find it again: correct the record by hand. When another result is meant, let the laboratory send the withdrawal with its value and its time (OBX-14)",
             ),
             Self::Unnumbered => (
                 "withdrawal-unnumbered",

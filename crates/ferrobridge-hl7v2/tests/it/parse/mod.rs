@@ -7,6 +7,7 @@ mod beyond;
 mod legacy;
 mod lex;
 mod optionality;
+mod precision;
 mod selection;
 
 use ferrobridge_hl7v2::decode::Charset;

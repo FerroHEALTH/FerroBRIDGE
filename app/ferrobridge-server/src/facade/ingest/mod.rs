@@ -173,6 +173,8 @@ pub enum Cause {
     TwoRecords,
     /// The author of the composition is still writing its latest version.
     BeingWritten,
+    /// Another delivery of the same source is being stored.
+    InFlight,
     /// An entry of the record holds several values where its resource takes one.
     SeveralValues,
     /// The record holds a date of death and says that the person has not died.

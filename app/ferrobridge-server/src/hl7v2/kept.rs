@@ -292,6 +292,7 @@ impl Face {
             Ok(ingested) => {
                 tally.stored(&ingested);
                 tally.compare(message, &arrived);
+                tally.again.extend(results.unfound(&ingested));
                 self.kept((&ingest, ingested), (visit, results, known), sent)
                     .await
             }

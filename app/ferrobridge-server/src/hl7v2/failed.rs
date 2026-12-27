@@ -2,14 +2,49 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The HL7 v2 face's refused messages in the failures queue
-//! (`docs/architecture.md` §7, "The failures queue"). No specification
-//! governs a failures queue: our own design.
+//! (`docs/architecture.md` §7, "The failures queue").
+//!
+//! A message is known by its sender, its MSH-10 and a digest of its content, so
+//! the same message sent again and taken resolves its entry, and another one under
+//! the same number leaves it open. No specification governs a failures queue: our
+//! own design.
 
 use ferrobridge_hl7v2::ack::{Code, Error, Header};
 use ferrobridge_hl7v2::parse::ErrorCode;
 
 use super::known::open::Open;
-use super::route_of;
+use super::{repeat, route_of};
+use crate::failures::queue::Queue;
+use crate::identity::store::Store;
+
+/// What the queue shows for a message that has no number, or whose header does not
+/// read.
+const UNNUMBERED: &str = "a message without a readable number (MSH-10)";
+
+/// What the history of an entry says once its message is taken.
+const TAKEN: &str = "the sender sent the message again, and it was taken";
+
+/// Returns what the queue knows the message `bytes` by, whose number is `control`.
+/// It shows no value of the content.
+fn key_of(store: &dyn Store, bytes: &[u8], control: Option<&str>) -> String {
+    let sender = route_of(bytes).map_or_else(String::new, |(application, facility)| {
+        format!("{application}^{facility}")
+    });
+    let digest = repeat::digest_of(store, bytes);
+    format!("{sender}/{}/{digest}", control.unwrap_or_default())
+}
+
+/// Resolves the entry of the message `bytes` in the failures `queue`, which was
+/// refused before and is taken now.
+pub(super) async fn taken(queue: &Queue, store: &dyn Store, bytes: &[u8], header: Option<&Header>) {
+    let key = key_of(store, bytes, header.and_then(Header::control_id));
+    let lane = ferrobridge_operator_api::failures::Lane::Hl7v2;
+    if let Err(error) = queue.resolve(lane, &[key], TAKEN).await {
+        // NOTE: no specification governs this: our own design; the message is stored, so an entry
+        // that stays open is one a person closes.
+        tracing::warn!(reason = %crate::indicators::reason(&error), "the entry of a message that was taken could not be resolved in the failures queue");
+    }
+}
 
 /// Returns the reason code and the reason a message answered `code` enters
 /// the queue with: `reason`, or without one what the code says.
@@ -39,29 +74,21 @@ pub(super) fn before_mapping(errors: &[Error]) -> Option<(&'static str, &'static
 }
 
 /// Keeps the message `bytes` the face answered `code` in the failures
-/// `queue`, named by its sender and MSH-10, with `reason` or, without one,
-/// what its code says; a message without a control id names no record and is
-/// left out.
+/// `queue`, with `reason` or, without one, what its code says.
 pub(super) async fn queued(
-    queue: &crate::failures::queue::Queue,
+    (queue, store): (&Queue, &dyn Store),
     bytes: &[u8],
     header: Option<&Header>,
-    code: Code,
-    reason: Option<(&'static str, &'static str)>,
+    (code, reason): (Code, Option<(&'static str, &'static str)>),
 ) {
-    let Some(control_id) = header.and_then(Header::control_id) else {
-        return;
-    };
-    let sender = route_of(bytes).map_or_else(String::new, |(application, facility)| {
-        format!("{application}^{facility}")
-    });
-    let record_key = format!("{sender}/{control_id}");
+    let control_id = header.and_then(Header::control_id);
+    let record_key = key_of(store, bytes, control_id);
     let message_type = header.and_then(Header::type_code);
     let (reason_code, reason) = named(code, reason);
     let failed = crate::failures::Failed {
         lane: ferrobridge_operator_api::failures::Lane::Hl7v2,
         record_key: &record_key,
-        record: control_id,
+        record: control_id.unwrap_or(UNNUMBERED),
         reason_code,
         reason,
         mapping: message_type.as_deref(),
@@ -80,11 +107,7 @@ pub(super) async fn queued(
 
 /// Lists in the failures `queue` each of `open`, what of a message a person has
 /// to look at. Another message that brings the same one counts as one more try.
-pub(super) async fn listed(
-    queue: &crate::failures::queue::Queue,
-    header: Option<&Header>,
-    open: &[Open],
-) {
+pub(super) async fn listed(queue: &Queue, header: Option<&Header>, open: &[Open]) {
     let Some(control_id) = header.and_then(Header::control_id) else {
         return;
     };

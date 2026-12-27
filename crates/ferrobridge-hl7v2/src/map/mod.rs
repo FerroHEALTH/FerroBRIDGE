@@ -60,7 +60,7 @@ use crate::map::encapsulated::MediaTypes;
 use crate::map::maps::Maps;
 use crate::map::notation::NotationError;
 use crate::map::terminology::Terminology;
-use crate::map::zone::{Occurrence, Reading};
+use crate::map::zone::{ClockChange, Reading};
 use crate::parse::{Location, Unplaced};
 
 /// The row an outcome is about.
@@ -314,6 +314,14 @@ pub enum Outcome {
         row: RowRef,
         /// Why.
         error: ConvertError,
+    },
+    /// A time that names its hour and no minute, written as the full hour, since a
+    /// FHIR time of the day has its minutes.
+    HourAlone {
+        /// Where.
+        at: Location,
+        /// The row.
+        row: RowRef,
     },
     /// A target with no single FHIR type to render a value as: a choice
     /// element no alternative names, a resource or a deferred reference
@@ -637,6 +645,7 @@ impl Outcome {
             | Self::FinestSibling { at, .. }
             | Self::GroupPath { at, .. }
             | Self::GroupRenamed { at, .. }
+            | Self::HourAlone { at, .. }
             | Self::InvalidValue { at, .. }
             | Self::NarrativeCondition { at, .. }
             | Self::NoDatatypeMap { at, .. }
@@ -694,6 +703,7 @@ impl Outcome {
                     | Unplaced::MissingRequiredField { .. }
                     | Unplaced::OtherStructure { .. }
                     | Unplaced::WithdrawnStructure { .. }
+                    | Unplaced::UnreadPrecision { .. }
             ) | Self::Supplemented { .. }
                 | Self::DatatypeHalf { .. }
                 | Self::ReferenceRoot { .. }
@@ -704,6 +714,7 @@ impl Outcome {
                 | Self::BaseTyped { .. }
                 | Self::GroupPath { .. }
                 | Self::GroupRenamed { .. }
+                | Self::HourAlone { .. }
                 | Self::Untranslated { .. }
                 | Self::CodeSystemUnresolved { .. }
                 | Self::TextRange { .. }
@@ -740,6 +751,7 @@ impl Outcome {
             Self::Untranslated { .. } => "untranslated",
             Self::CodeNeeded { .. } => "code-needed",
             Self::Unconvertible { .. } => "unconvertible",
+            Self::HourAlone { .. } => "hour-alone",
             Self::UntypedTarget { .. } => "untyped-target",
             Self::RepetitionDropped { .. } => "repetition-dropped",
             Self::UnplacedInstance { .. } => "unplaced-instance",
@@ -841,15 +853,6 @@ pub enum ElementError {
     /// The element table does not resolve the path.
     #[error("the element table does not resolve the target path")]
     Resolve(#[from] ResolveError),
-}
-
-/// A local time the clock of its zone was changed over.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ClockChange {
-    /// Where the time stands.
-    pub at: Location,
-    /// Whether it occurs twice or never.
-    pub occurrence: Occurrence,
 }
 
 /// A mapped message.

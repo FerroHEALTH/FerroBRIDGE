@@ -339,6 +339,7 @@ const fn defective(unplaced: &Unplaced) -> bool {
         | Unplaced::ExtraRepetition { .. }
         | Unplaced::ExtraComponent { .. }
         | Unplaced::ExtraSubcomponent { .. }
+        | Unplaced::UnreadPrecision { .. }
         | Unplaced::MissingRequiredField { .. } => true,
         Unplaced::EarlierVersion { .. }
         | Unplaced::VersionSelected { .. }

@@ -7,8 +7,9 @@ The HL7 v2 face is a second listener in the `ferrobridge serve` process. It
 accepts HL7 v2 messages over MLLP, turns each one into an R4 message Bundle
 with the ConceptMaps of the HL7 v2-to-FHIR implementation guide, and writes the
 Bundle's resources into the CDR through the same ingest service the FHIR
-facade's transaction uses. It answers each message with an original-mode
-acknowledgment once the CDR has committed or refused it.
+facade's transaction uses. It answers each message once the CDR has committed or
+refused it, with an application acknowledgment or, for a sender that asks for
+one, a [commit acknowledgment](#a-commit-acknowledgment).
 
 No specification governs the hand-off from a message Bundle to the CDR. It is
 FerroBRIDGE's own design, and this page states it.
@@ -79,7 +80,7 @@ read and committed. Its document:
 
 | Field | Default | Meaning |
 |---|---|---|
-| `routes` | none, at least one | Each sender: `sending_application` (MSH-3) and `sending_facility` (MSH-4), each a namespace id (HD.1) or `^<universal id>^<type>` (HD.2 and HD.3), bound to the `certificate_subject` its client certificate carries in its subject alternative name, to `source_cidrs` (networks in CIDR notation) for a device on the plain listener, or to both, in which case a connection must prove both. A sender is routed by one source at a time; a facility a composition names is one of the routes' facilities |
+| `routes` | none, at least one | Each sender: `sending_application` (MSH-3) and `sending_facility` (MSH-4), each a namespace id (HD.1) or `^<universal id>^<type>` (HD.2 and HD.3), bound to the `certificate_subject` its client certificate carries in its subject alternative name, to `source_cidrs` (networks in CIDR notation) for a device on the plain listener, or to both, in which case a connection must prove both. Leave `sending_facility` out for a sender that sends MSH-4 empty, as many analysers do: the route then takes the messages with an empty MSH-4 and no other. A sender is routed by one source at a time; a facility a composition names is one of the routes' facilities |
 | `origin` | `clinician` | `device` for an analyser feed with no human, whose results commit as acts of the device |
 | `device_identifier_issuer` | none | The namespace of the device identifiers, one of the CDR client's `device_identifier_issuers`; named with `origin = "device"` and only then |
 | `profiles` | `{}` | Each R4 resource type to the profile a resource of that type claims in `meta.profile` when the guide's maps wrote none. Empty, the resources go to the [shipped HL7 v2 sets](#what-a-site-needs-before-a-message-is-stored) this bridge runs |
@@ -145,7 +146,14 @@ route's `source_cidrs`. The TLS listener takes only a route with a
 A message no enabled route takes, or one whose connection fails a proof of
 its route, is answered `AR`; on the plain listener the connection also
 closes. While the routes
-cannot be read the message is answered `AE`, so the sender sends it again.
+cannot be read the message is answered `AR`, so the sender sends it again.
+
+A source you switch off (`enabled` false) is paused. Each of its messages is
+answered `AR` with the words that the source is paused, and the failures queue
+lists it as `source-paused`, so the sender keeps the message and sends it again.
+A message that is sent again once the source is served resolves its entry. Only a
+connection that proves the route reads that the source is paused; any other is
+answered as one of a sender no route takes.
 
 ```mermaid
 sequenceDiagram
@@ -163,8 +171,10 @@ sequenceDiagram
 
 The TLS listener requires a client certificate that chains to
 `tls.client_ca_file`; a peer without one never completes the handshake. The
-authorities file is read again when its modification time changes, so a
-rotated file is in force for the next handshake without a restart.
+certificate, the key and the authorities are read again when one of the files
+changes, so a renewed certificate is shown to the next connection without a
+restart. While the files do not read or do not fit together, as between the
+certificate and its key, the ones read last stay in force and the log says so.
 
 The TLS listener speaks TLS 1.3 alone, as the bridge's HTTP listener does.
 Many HL7 v2 senders speak only TLS 1.2, and such a sender's handshake fails
@@ -253,6 +263,15 @@ one. The bridge reads each time in the first of these that is there:
 
 A date without a time needs no zone.
 
+**How precise a time is.** Up to HL7 v2.5.1 a time can carry its degree of precision
+in a second component: `Y`, `L` (month), `D`, `H`, `M` or `S`. It "is either the same as
+or overrides the precision indicated by the first component" (v2.5.1 §2.A.77.2), so
+`19500101^Y` in PID-7 is read as born in 1950, on no day. The same holds for every time
+of a message, and for both ends of a range (SPM-17). A degree that is none of these
+letters, or one that is finer than the time, which HL7 does not allow, is not read: the
+digits of the time say how precise it is, and the `AA` has a warning (`W`) at that
+component.
+
 **When the clock changes,** one hour of the night occurs twice or not at all. A
 time in the hour that occurs twice is read as the first of the two. A time in the
 hour that does not occur takes the offset from before the change. That is the rule
@@ -267,19 +286,23 @@ counts each such time as `clock-change`.
 | RXA-3 of a vaccination lies after MSH-7 | `AE` at that field, and nothing of the message is stored: nobody gave it yet | `vaccination-time-after-message` |
 | TXA-4 of a document lies after MSH-7 | `AE` at that field, and nothing of the message is stored | `document-time-after-message` |
 | RXA-3 lies more than one day before the patient was born (PID-7), such as `19000101` for no date | `AE` at that field, and nothing of the message is stored. One of the two dates is wrong | `vaccination-before-birth` |
+| RXA-3 of a vaccination that is told from history (RXA-9 is a code of `NIP001` other than `00`) is any of the three above: no date that exists, after MSH-7, or before the birth | `AA` with a warning (`W`) at each such RXA-3. The vaccination is stored as one whose date nobody states, and the rest of the list is stored as it is. The failures queue lists the message as `vaccination-date-left-out`, so that a person compares the birth date and these dates. Nobody can correct a date that was copied from paper; a vaccination that was given now keeps the `AE` | |
+| Every such vaccination with a date lies before the birth | `AE`, and nothing of the message is stored. The birth date (PID-7) is most likely the wrong one, and the good dates would be lost | `vaccination-before-birth` |
+| A time names its hour and no minute (`2026092514`, or `^H` beside it), and the record holds it | `AA` with a warning (`W`) at that field. The time is stored as the full hour, since FHIR has no time of the day without its minutes | |
+| OBR-22 of a report or TXA-6 of a document names a day and no hour | `AA` with a warning (`W`) at that field. The record takes a time of the day there, so the field is not stored | |
 | OBX-19 holds something that is no date or time that exists | `AA` with a warning (`W`) at each such field. The result is stored without the time of its analysis | |
 
 A message can say who may see its content: a confidentiality (ORC-28 or MSH-26
-above `N`), a protection indicator (PD1-12 or PV2-22 other than `N`) or an ARV segment. A
-field with a text and no code counts too. The record has no place for it, since openEHR keeps
+above `N`, TXA-18 other than `U`), a protection indicator (PD1-12 or PV2-22 other than `N`) or an ARV segment. A
+field with a text and no code counts too. The record does not act on it, since openEHR keeps
 access outside the content. The content is stored, the `AA` has a warning (`W`) that names each
 such field, and the failures queue lists the message as `restriction-not-kept`, with the
 fields and the composition. A message of several orders is stored as several compositions and the entry names one: every
 composition of the message is meant, and you find the others by the message number in their
 `feeder_audit`. **Let somebody at your site read that entry at once and restrict
 the access in the record itself**: until then everybody who can open the record sees the
-content. The confidentiality of a document (TXA-18) is
-[kept with it](../evaluate/hl7v2-document-mapping.md).
+content. The confidentiality of a document (TXA-18) is also
+[kept with it](../evaluate/hl7v2-document-mapping.md), which closes no access either.
 
 A time of the day is after its message when it is more than 15 minutes later than MSH-7,
 so the clocks of the devices and the systems that send may differ by that much. A date
@@ -345,7 +368,8 @@ the patient with the identity source and ensure its one EHR
   dead nor alive, and the A13 is listed as `death-taken-back`. While another stands,
   such as an A08 that repeats PID-29 and PID-30, the patient stays dead and the A13 is
   listed as `death-still-stated`. Both are answered `AA` with a warning at PID-30. A
-  PID-30 in the A13 itself decides.
+  PID-30 in the A13 itself decides. An A13 without a visit number (PV1-19) names no
+  discharge, so it takes no death back, and is listed as `death-still-stated`.
 - **PID-30 `N` in a message that names no visit** (A28, A31), or another one, ends the
   death in the identity source and leaves the visit that holds it as it is. It is
   answered `AA` with a warning at PID-30 and listed as `death-in-visit`: send the `N`
@@ -356,6 +380,12 @@ the patient with the identity source and ensure its one EHR
   and PID-30 now.
 - **A field that is left out takes nothing away in the patient index** (HL7 v2.4
   §2.7), although the index is updated as a whole:
+  - With one instance of FerroBRIDGE, two messages about one patient are read one after
+    the other. With two or more, an A03 with the death and an A08 without it that arrive at
+    the same moment at different instances can both be read before either is written. The
+    index can then miss the death until the next message about the patient
+    ([#3427](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3427)). Send all messages
+    of one sender to one instance to rule it out.
   - A death that stands goes along with a message that does not name it. An A01, A04,
     A05, A08, A28 or A31 that leaves it out is answered with a warning at PID-30 that
     the patient stays recorded as dead. If the patient lives, send `N` or `""` in
@@ -439,7 +469,9 @@ visit, with the time it ended in PV1-45.
   takes a value away (HL7 v2.4 §2.7).
 - **The order of arrival does not matter.** The bridge remembers when the message
   that last set each part was recorded (EVN-2, or MSH-7 without it). An older
-  message changes nothing a newer one set, and is answered `AA`.
+  message changes nothing a newer one set, and is answered `AA`. Of two messages with
+  the same EVN-2 the one that was made last (MSH-7) counts as the newer one. When those
+  are the same too, the order of arrival decides.
 - **The place** is ordered by when each event happened (EVN-6, or EVN-2 without it), so
   a transfer entered late moves nobody back to a ward they left. Only an admission and
   a transfer have a time here: an A08 that names the ward again does not hide a
@@ -447,7 +479,14 @@ visit, with the time it ended in PV1-45.
   cancelled. The record holds one
   place, and its `FEEDER_AUDIT` says since when the patient is there
   (`visit-place-since`) and which field said so. The places before it are in the
-  earlier versions of the composition.
+  earlier versions of the composition. An A01 or A04 that arrives after a transfer
+  moves the patient when it is another admission: it says in EVN-6, or in a PV1-44 the
+  visit does not have, that it took place after the transfer, or it is the first A01 of a
+  patient who only arrived (A04). Any other one is the admission sent again or its time
+  corrected, so the patient stays where the transfer brought them. When it names another
+  place, the `AA` has a warning at PV1-3 and the message is listed as
+  `visit-place-differs`: if the patient is there, send an A02. A day without an hour, in
+  EVN-6 or PV1-44, does not say that it was after a transfer of that day.
 - **The start** is PV1-44. Without it the event's own time stands in: EVN-6, or else
   EVN-2. The composition says in its `FEEDER_AUDIT` which one it was, so nobody
   takes the time of entry for a stated admission. The end (PV1-45) works the same.
@@ -484,7 +523,7 @@ A message that does not fit its visit is refused, and is listed under **Failures
 | `visit-ended` | An admission or arrival after the end of the visit |
 | `visit-shared` | A cancel of a visit into which another application wrote |
 | `visit-place-unnamed` | A cancelled transfer that does not say where the patient is |
-| `visit-place-differs` | A cancelled transfer whose PV1-3 is another place than the one the patient stays at. The message itself is taken |
+| `visit-place-differs` | A cancelled transfer, or an admission sent again after a transfer, whose PV1-3 is another place than the one the patient stays at. The message itself is taken |
 | `death-still-stated` | A cancelled discharge or admission of a patient who stays recorded as dead. |
 | `death-taken-back` | A cancelled discharge that alone stated the death, which is gone with it. |
 | `death-in-visit` | A patient who is not dead, while another visit holds the death. |
@@ -499,6 +538,33 @@ What the rows of a death and of the patient index say of the patient holds when 
 
 When two messages about one visit arrive at the same moment, one is answered `AR`
 and the sender sends it again.
+
+### A visit that names no clinician
+
+HL7 makes the operator (EVN-5) and the doctors of a visit (PV1-7, PV1-8, PV1-9) optional.
+A CDR can ask for one: FerroEHR stores what a system relays only when it names a
+professional by a number. Ask the sender before you connect it to fill in EVN-5 or PV1-7,
+each with the number (XCN.1) and the authority that gave it (XCN.9). When the CDR refuses
+a visit without one, the message is answered `AE` with code `101` at EVN-5 and PV1-7,
+followed by what the CDR said. A death the message tells still reaches the patient index.
+
+### Which discharge disposition is a death
+
+The discharge disposition (PV1-36) is of HL7 table 0112, which each site fills with codes of
+its own, so the bridge asks the terminology server what a code means. HL7 publishes no map
+for it. Load a `ConceptMap` of your own into the terminology server:
+
+- its source is the table, `http://terminology.hl7.org/CodeSystem/v2-0112`,
+- its target is `http://terminology.hl7.org/CodeSystem/discharge-disposition`,
+- each code you use maps to one of the target with the equivalence `equivalent`: to `exp`
+  when the patient died, and to another one, such as `home`, when not. Do not map a code
+  to `oth` (Other): it does not say that the patient lives, so the code counts as unknown.
+
+A discharge with a code that is no death then has the plain warning of a field without a
+place. For a code that is a death the warning says that the patient died and that the
+record does not show it. A code without a translation keeps the warning that a death may
+be stated there, which names the map to load, and so does every code while the terminology
+server does not answer.
 
 ## Devices without TLS
 
@@ -859,7 +925,7 @@ reference a labelled instance of the resource type they fill:
 
 ## The acknowledgment
 
-The codes are HL7 table 0008 in original mode (HL7 v2.5.1 chapter 2
+The codes are those of HL7 table 0008 in original mode (HL7 v2.5.1 chapter 2
 §2.9.2.2). MSA-2 echoes MSH-10, and each `ERR` carries its places in ERR-2, which
 repeats when one thing is said of several, its table 0357 code in ERR-3 and the text in
 ERR-8.
@@ -882,10 +948,12 @@ ERR-8.
 | One test in two groups of results that belong together (OBX-4, OBR-26) | `AE` | `207` at the first such OBX-4 or OBR-26, and nothing is committed |
 | A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) that states no result, such as `N` | `AE` | `207` at each OBX-5, and nothing is committed |
 | A result with a value and no status (OBX-11 empty) | `AE` | `101` at that OBX-11, and nothing is committed |
-| A result that is still to come (OBX-11 `I`) and holds a value | `AE` | `207` at that OBX-11, and nothing is committed |
+| A result that is still to come (OBX-11 `I`) and holds a number, a code or a text with a digit in it | `AE` | `207` at that OBX-11, and nothing is committed |
+| A result that is still to come (OBX-11 `I`) and holds a text without a digit, such as "pending" | `AA` | `207` as a warning (`W`) at that OBX-5. The test is stored as Registered, without a value. The failures queue lists each such message as `pending-text-not-stored`, since a text such as "positive" can be the result all the same |
+| A report message (ORU, OUL) with an order without its status (OBR-25), when a mapping stores its reports | `AE` | `101` at each such OBR-25, and nothing is committed |
 | A result that is not final (OBX-11 `P`, `R`, `S`, `I`), and a mapping of your own that stores no status | `AE` | `207`, and nothing is committed: the value would read as final. Map `Observation.status` |
 | A report that calls itself final (OBR-25 `F`) with a result that is not | `AA` | `207` as a warning (`W`) at OBR-25 and each such OBX-11. The report is stored as partial |
-| A result that is not final (`P`, `R`, `S`, `I`) and meets a final one of the record | `AA` | `207` as a warning (`W`) at that OBX-11: the final result still stands. With another value it is `AE` |
+| A result that is not final (`P`, `R`, `S`, `I`) and meets a final one of the record | `AA` | `207` as a warning (`W`) at that OBX-11: the final result still stands. With another value it is `AE`. It is `AE` with `result-still-final` as well, and nothing of the message is stored, when the message also has a new result and the report has to be replaced as a whole: when the message states a time, specimen or conclusion the stored report lacks, and with a mapping of your own that gives results no place of their own |
 | MSH-11 names another processing id than `P` | `AR` | `202` at MSH^1^11 |
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
 | A specimen has a role other than `P`, or a place of `control_marks` says it is a control | `AE` | `207` at the field that says so |
@@ -900,10 +968,13 @@ ERR-8.
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
 | A required field or segment missing, an RXA without a place of its own ([vaccinations](#vaccinations)), an undecoded escape | `AE` | `101`, `100` or `102`, located |
 | MSH-3 and MSH-4 name a sender no enabled route takes | `AR` | `207` at MSH^1^4 |
+| The source of the sender is paused, and the connection proves its route | `AR` | `207` |
 | The connection's client certificate does not carry the `certificate_subject` of the message's route | `AR` | `207` at MSH^1^4 |
 | The message's route holds no network the peer address lies in, or, on the plain listener, names no network; on the plain listener the connection then closes | `AR` | `207` at MSH^1^4 |
-| The routes cannot be read | `AE` | `207` |
-| A patient trigger's event cannot be stored in the inbound intake | `AE` | `207` |
+| The routes cannot be read | `AR` | `207` |
+| A patient trigger's event cannot be stored in the inbound intake, or the state store does not say what was stored before | `AR` | `207` |
+| Another delivery of the same message is still being stored | `AR` | `207`, naming the entries |
+| Somebody has a draft of the composition open that the message would change | `AE` | `207`. Nothing is wrong with the message, but a draft can stay open for days, and a sender that repeats would hold up its other messages |
 | A patient trigger names no identifier its event can be keyed by, or MRG-1 names another assigning authority than PID-3 | `AE` | `101` at PID-3 or MRG-1 |
 | MSH-10 empty | `AE` | `101` at MSH-10 |
 | A result whose message names no clinician, from a sender that is no device | `AE` | `101` at OBX^1^16 |
@@ -918,10 +989,34 @@ ERR-8.
 | The CDR failed, was unreachable, timed out, or refused the bridge's credentials (`5xx`, `401`, `403`, `407`, `408`, `429`) | `AR` | `207` |
 
 An `AR` asks the sender to resend later; an `AE` says the message itself cannot
-be taken as it is. A message that arrives while another delivery of the same
-message is still in flight is `AE` naming the entries, and commits nothing.
-Resend it after the first delivery answered. The ERR-8 text is printable ASCII,
+be taken as it is. The ERR-8 text is printable ASCII,
 so it encodes in every character set a message can declare.
+
+### A commit acknowledgment
+
+A sender that fills MSH-15 or MSH-16 asks for the enhanced mode of HL7 v2.4
+§2.13.1, and each of the two fields says when it wants its acknowledgment (table
+0155): always (`AL`), never (`NE`), on an error alone (`ER`) or on success alone
+(`SU`).
+
+| MSH-15 | MSH-16 | The answer |
+|---|---|---|
+| empty | empty | `AA`, `AE` or `AR`, as in the table above |
+| wants one | anything | One commit acknowledgment: `CA`, `CR` or `CE` |
+| wants none, or empty | wants one | One application acknowledgment: `AA`, `AE` or `AR` |
+| wants none, or empty | wants none, or empty | None. The connection stays open, and a refused message is in the failures queue |
+
+**A sender that is not told of a refusal needs the failures queue.** With nothing
+but `NE` and `SU` in the two fields, a refused message gets no answer. The queue lists it, and only a bridge with a [`[state]`](configuration.md) database has one: without
+it a result that is not stored is told to nobody and stands in the log alone. Set `[state]`
+and let somebody read the queue, or have the sender ask for `AL` or `ER` in MSH-15.
+
+`CA` stands where the table above has `AA`, so the CDR holds the message. `CR`
+says that the message type, the version (MSH-12) or the processing id (MSH-11) is
+not taken, and `CE` stands for every other `AE` and `AR`. The `ERR` segments are the
+same. **A message gets one answer.** Where both fields want one, it is the commit
+acknowledgment: FerroBRIDGE stores or refuses the message before it answers, so a
+second message would say the same, and it does not send one.
 
 ### What the record does not hold
 
@@ -934,15 +1029,17 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 |---|---|
 | A whole segment, such as an allergy (`AL1`), a diagnosis (`DG1`), a note (`NTE`) or a `Z` segment | No mapping stores anything of it |
 | A result line (`OBX`) | It is not stored, as for a line that states no result: OBX-11 `N` (not asked) or `O` (order detail), with an empty OBX-5 |
+| The value of a result that says it is final (OBX-11 `F`, `C`, `A`, `B` or `V`), at its OBX-5 | OBX-5 is empty, or `""`, which deletes the value. The result is stored without a value, with the status it has, and a unit alone (OBX-6) is not stored. The warning says which of the two it is. An empty line of a text whose other lines hold something is not named, and neither is a result that is passed over because a newer message set it |
 | A reference range (OBX-7) | Its result is stored without it |
 | Fields of an order that change how its result is read: the volume (OBR-9), the danger code (OBR-12), the clinical information (OBR-13), the reason (OBR-31), the comment of the collector (OBR-39), the modifier of the procedure (OBR-45), and what the placer and the filler add to the test, such as its side or the position of the patient (OBR-46, OBR-47) | The record does not hold the field, also when the rest of the segment is stored |
 | The additives, the modifier of the body site, such as the side, and the modifier of the collection method in the specimen source of an order (OBR-15.2, OBR-15.5, OBR-15.6) | As above. The warning names the component |
-| Fields of a result that change how it is read: its probability (OBX-9), the site that was observed (OBX-20) and its mood, such as a goal (OBX-22) | As above |
+| Fields of a result that change how it is read: its probability (OBX-9), the kind of normal range it is held against, such as one of an age or a sex (OBX-10), the site that was observed (OBX-20) and its mood, such as a goal (OBX-22) | As above |
 | Fields of a specimen that change how its results are read: the modifier of its type (SPM-5), the additives (SPM-6), the modifier of the source site, such as the side (SPM-9), the collection site (SPM-10), the amount (SPM-12), the description (SPM-14), the risk (SPM-16), the availability (SPM-20), the reject reason (SPM-21), the quality (SPM-22), the appropriateness (SPM-23), the condition (SPM-24), and the type and the condition of the container (SPM-27, SPM-28) | As above |
 | Each other field of PV1 and PV2 | The message writes the visit, and the visit has no place for the field. The composition keeps both segments as they were sent, in `FEEDER_AUDIT.original_content` |
-| The discharge disposition (PV1-36) | As above. Without PID-29 and PID-30 the warning adds that a death may be stated there alone, so have a person look |
+| The discharge disposition (PV1-36) | As above. Without PID-29 and PID-30 the warning adds that a death may be stated there alone, so have a person look, unless the terminology server says that the code is no death ([how](#which-discharge-disposition-is-a-death)) |
 | The fields of PV1, PV2, PD1, NK1 and IN1 about care or privacy, such as a living will, an advance directive, precautions or the diet | In any message |
-| What says who may see the content: ORC-28, MSH-26, PD1-12, PV2-22 and `ARV` | In any message, unless the value asks for no more than the usual care (ORC-28 `U`, MSH-26 `U`, `L`, `M` or `N`, PD1-12 and PV2-22 `N`) |
+| The role of a contact, such as the emergency contact (NK1-7) | In any message, unless it is `U`, unknown (table 0131) |
+| What says who may see the content: ORC-28, TXA-18, MSH-26, PD1-12, PV2-22 and `ARV` | In any message, unless the value asks for no more than the usual care (TXA-18 `U`, ORC-28 and MSH-26 `U`, `L`, `M` or `N`, PD1-12 and PV2-22 `N`) |
 | A death (PID-29, PID-30) | In a message that is no ADT message |
 | A death indicator (PID-30) other than `Y`, `N` and the explicit null | Beside a PID-29, which is read. Without a PID-29 the message is refused with `AE`, since the terminology server has no translation for the code |
 | A death in an accident (ACC-6 `Y`) | PID-29 and PID-30 do not tell the death |
@@ -957,7 +1054,7 @@ These are not named, so that a sender does not get a warning for each message:
 | Beds, accounts and bills in a visit: PV1-20 to PV1-35, PV1-40, PV1-41, PV1-46 to PV1-49, PV1-51, PV2-1, PV2-16, PV2-18, PV2-19, PV2-30 and PV2-32 | They say nothing of the patient's care |
 | PD1-12 and PV2-22 with the value `N` | HL7 table 0136 reads it there as normal access |
 | SPM-20 with the value `Y` | The specimen is there |
-| SPM-6 `NONE`, SPM-22 `E` or `G`, SPM-23 `A` or `P`, and OBX-22 `EVN`, alone or as a code of their HL7 table | There is no additive, the specimen is of excellent or good quality and is appropriate or preferred, and the observation was made. The same code of another coding system is named |
+| SPM-6 `NONE`, SPM-22 `E` or `G`, SPM-23 `A` or `P`, OBX-10 `N`, and OBX-22 `EVN`, alone or as a code of their HL7 table | There is no additive, the specimen is of excellent or good quality and is appropriate or preferred, the normal range is the generic one, and the observation was made. The same code of another coding system is named |
 | The set id of a segment, its first field, such as OBX-1 | It numbers the segment. A first field that is no set id, such as PD1-1, is compared as any other |
 | The other fields of `ORC` | Its numbers are in the `FEEDER_AUDIT` |
 | An `OBR` with result lines | Its numbers are in the `FEEDER_AUDIT`, and each line is named by itself |
@@ -972,14 +1069,24 @@ The failures queue lists what is named too, so that a person at your site sees i
 one entry for each sender, segment and reason code, and one for each field under
 `field-not-in-record`, with the number of messages that brought
 it and the control id of the newest. An entry names the fields and never a value. The codes
-are `segment-not-in-record`, `result-not-in-record`, `range-not-in-record`,
+are `segment-not-in-record`, `result-not-in-record`, `result-without-value`,
+`result-value-deleted`, `range-not-in-record`,
 `field-not-in-record`, `disposition-not-in-record`, `death-not-in-record` and
 `restriction-not-kept`. The fields
 that a visit keeps as they were sent are not listed. **An entry you dismiss stays
 dismissed**, and later messages only count in it, for every later patient of that sender, so
 dismiss one only when your site gets
-the data another way. Two codes are the exception: under `death-not-in-record` and
-`restriction-not-kept` each message has an entry of its own. Without a `[state]` database there is no queue, and only the sender
+the data another way. Four codes are the exception: under `death-not-in-record`,
+`restriction-not-kept`, `result-without-value` and `result-value-deleted` each message has an
+entry of its own. For the last two, ask the laboratory for the value and let it send a
+correction (OBX-11 `C`), or OBX-11 `X` when the test gave none. The results without a value
+that have a comment (`NTE`) are one entry for each sender and test (OBX-3) under
+`result-without-value`, since the record holds the comment and some laboratories send the
+headings of a report as final results. Such an entry names no composition. **Dismissing it covers
+that one test of that sender**, for every later patient: each later final result of the test that
+comes empty with a comment. Dismiss the entry of a heading, which leaves those of the
+other tests open, and leave the entry of a test such as potassium open. Look in the message by its control id which test
+it is. Without a `[state]` database there is no queue, and only the sender
 is told.
 
 ### Production messages alone
@@ -1288,6 +1395,10 @@ is. The shipped laboratory mapping stores it with the result:
   A report that its sender calls preliminary stays so, also when each result in it is final,
   and one that was corrected stays corrected. The sender of an open result in such a
   report is told so (`W` at OBR-25 and that OBX-11).
+- **A result in several OBX is as final as its parts.** When one part corrects (`C`) and
+  another is not verified (`R`), the whole takes the place of the result it corrects and is
+  not final, so its final value needs no `C`. A value that is not verified never takes the
+  place of a whole with a verified part: it is refused as `result-already-final`.
 - **The final result takes the place of the earlier one,** in a new version, as the next
   section says. A result that is not final never takes the place of a final one. The sender
   is told that the final result still stands (`W` at that OBX-11), also when the value is the
@@ -1301,7 +1412,7 @@ our own design.
 HL7 v2 corrects a result by sending it again (HL7 v2.5.1 §7.4.2.11, OBX-11). The
 bridge finds the result it stored by four things of the message: the filler order
 number (OBR-3) with who gave it, the test that was ordered (OBR-4), the result's own
-test and sub-ID (OBX-3, OBX-4), and the device that measured it when it names one
+test and sub-ID (OBX-3, OBX-4; the alternate code when OBX-3 has nothing else), and the device that measured it when it names one
 (OBX-18). Of a test that was measured at several times, it takes the result of the
 time the message names. A number without an assigning authority is the sender's own
 (MSH-3 and MSH-4). It changes nothing in the record of another patient than the
@@ -1312,6 +1423,12 @@ specification says how a receiver finds a result again: this is our own design.
 |---|---|
 | `C` or `A`: a correction | The result takes the place of the one it corrects, in a new version of the report with the change type amendment |
 | `F` after a result that was not final (`P`, `R`, `S`, `I`) or could not be obtained (`X`) | The result takes its place, in a new version |
+| `X` after a final result that has no value | The result becomes Cancelled, in a new version, also when it was corrected. The comment that stands stays with it, beside one that the message brings, and the `AA` says so |
+| `X` with an empty OBX-5, after a value that is not final (`P`, `R` or `S`) | The result becomes Cancelled without a value, in a new version, with the comment that the message brings. The version before keeps the value, and the `AA` says at OBX-11 that it no longer stands. An older message (MSH-7) changes nothing |
+| `X` with something in OBX-5, after a value that is not final | `AE`: the value still stands. Leave OBX-5 empty and send the words as a comment (NTE) |
+| `X` after a result that has a value and is final, corrected or verified in part, also when `X` brings a value or a comment itself | `AE`: the value still stands. Send `C` with `""` in OBX-5 first, which takes the value away, and then `X` |
+| `X` with something in OBX-5, after a final result that has no value | `AE`: leave OBX-5 empty and send the words as a comment (NTE) |
+| `X` after `X` with another comment, reference range, flag or method | `AE`: send the comment that holds with `C` first, and then `X` |
 | A result that says what the record holds already, or less | Nothing is stored, and the message is answered `AA`. A comment that stands stays |
 | `F` after `F` with the same value and something new beside it, such as a first comment or another time of analysis | It is taken in, in a new version |
 | `F` after `F` with the same value and now a time (OBX-14, OBR-7, SPM-17), where the first stated none | It is the same result. The time takes its place in a new version, which has no mark of a time that is not stated. The text below the table says when |
@@ -1321,6 +1438,9 @@ specification says how a receiver finds a result again: this is our own design.
 | A new result of an order the record holds a report of | It joins that report, in a new version. On another specimen (SPM-2), at another time (OBX-14, OBR-7) or with another conclusion it becomes a report of its own |
 | A result on another specimen or at another time than a preliminary one (`P`, `R`, `S`, `I`) | A report of its own. The preliminary one stays as it is, at its own time, until its final result comes |
 | `F` after a final result, with another value | `AE`: the message does not say that it corrects the first |
+| `F`, `V`, `B`, `C` or `A` without a value (OBX-5 empty), after a result with one | `AE`: an empty field does not say that the value is wrong, so it still stands. A line that is not verified (`R`) and has no value either, beside it for the same result, changes nothing of that |
+| `C` or `A` that deletes the value (OBX-5 `""`) | The result stands without a value, in a new version, and the `AA` names it |
+| `D` or `W` beside another line of the same test, such as `I` with "pending", `X` or `P` | The old value is taken out first, and the other line is held against what stands then. With `I` the test stands as Registered without a value. With `F` or `C` and a value it is a correction |
 | `F` after a correction, with something new beside the same value | The new is taken in, and the result, its report and its status stay corrected |
 | A message older (MSH-7) than the one that set the result | Nothing is stored for that result: the newer one holds, and the `AA` names the result. An older correction that says something else is refused with `AE`, and so is an older final result with another value when nobody corrected the one that stands |
 | `C` that names another time than the result, and the same specimen or none | It corrects the time as well, when the message holds the whole report |
@@ -1344,14 +1464,19 @@ do not name two specimens, devices or conclusions. A specimen, a device or a con
 that only one of the two names is no other. The report then takes the time when the second
 message holds all of it: each result, specimen and conclusion that stands, with the
 comments, ranges, flags and methods. The `AA` then carries a warning (`W`) at each of
-these results that it was taken as the earlier one. When a message has the value at several
+these results that it was taken as the earlier one, and one at OBX-18 when the first
+message named a device and the second names none: the new version names no device, and the
+version before still does. When a message has the value at several
 times, one takes the place of the report without a time and the others are reports of their
 own. Three cases differ:
 
 - **The stated time is more than 15 minutes later than the first message (MSH-7).** What was
   measured after a message cannot be in it, so this is another measurement and becomes a
   report of its own. A period counts by its end, and a date alone by its first moment in the
-  zone the message is read in. When the first message has no MSH-7, the bridge cannot tell,
+  zone the message is read in. A date alone that begins within a day of the first message
+  can still be the day of that message, so the `AA` then has a warning that the value stands
+  twice. The first message is the one that first told of the value, also when it came again
+  since without a time. When the first message has no MSH-7, the bridge cannot tell,
   and takes the result as the earlier one, with the warning.
 - **The second message leaves out a part of the first report and brings nothing new.** It is
   answered `AE` and the first report stays as it is, since nobody says the time of the rest:
@@ -1363,6 +1488,9 @@ own. Three cases differ:
 
 A second measurement with the same value from before the first message cannot be told from
 the first one sent again, so a laboratory that measures twice has to state the time of both.
+When the warning says that a result was taken as the earlier one and it is another
+measurement, send it under an order number of its own and correct the first with its own
+time (OBX-11 `C`).
 
 The other results of the report stay as they are, with their specimen and their time,
 and the versions before stay readable in the CDR. A message that corrects one result
@@ -1383,7 +1511,8 @@ it. The old value then still stands in the record, so act on each of these:
 
 | Reason | What to do |
 |---|---|
-| `result-already-final` | Ask the laboratory which result holds, and let it send a correction (OBX-11 `C`), or a second measurement under a number of its own |
+| `result-already-final` | Ask the laboratory which result holds, and let it send a correction (OBX-11 `C`), or a second measurement under a number of its own. For a test that is now said to give no result (OBX-11 `X`) while a final value stands, let it first send `C` with `""` in OBX-5. The reason says so too when `X` comes with something in OBX-5 or with another comment than the record holds |
+| `result-value-left-out` | The laboratory left the value out of a final or a corrected result. Ask it which value holds, and let it send that, or `""` in OBX-5 of a correction (OBX-11 `C`) to take the value away |
 | `correction-older` | The correction is dated before the message that set the result. Ask the laboratory which value holds, and look at the clock and the time zone of the sender |
 | `result-status-alone` | Let the laboratory send the result itself, with its final status |
 | `correction-unnumbered` | The order has no filler number. Correct the record by hand, and ask the laboratory to fill OBR-3 |
@@ -1394,12 +1523,21 @@ it. The old value then still stands in the record, so act on each of these:
 | `correction-original-gone` | The bridge no longer knows where the result is. Look for it in the record, and correct it by hand |
 | `correction-other-collection` | The message corrects a part of the report and names another specimen, collection time or conclusion than the report. Ask the laboratory for the whole report, or correct the record by hand |
 | `correction-other-measurement` | The message names another specimen than the result, and not its time. Ask the laboratory which result it corrects |
+| `result-still-final` | The message calls a result not final of which the record holds a final one, and brings another result that needs the whole report. Let the laboratory send the first as `F`, or as `C` with the value that holds |
+| `correction-original-unfound` | A mapping of your own puts the result where the bridge does not find it again. The first `AA` to its message had a warning that names every such result at its OBX. When a correction that was stored is sent again, the warning names the first of them alone. Correct the record by hand. A result of another patient or another time is not held up, and once a corrected mapping stores the result again, that one can be corrected |
 | `correction-in-part` | A mapping of your own gives the results of a report no node of their own, so one cannot be replaced. Correct the record by hand, or let the sender send the whole report |
 
 A correction of a result that the bridge never stored is stored as a result, with
 the status corrected. A result stored before this release is not found either, so
 its correction stands beside it: find the earlier one in the record and correct it
 in the CDR (#3073).
+
+When the bridge stops after it stored a correction and before it noted where the result
+stands, it refuses the next correction of that result. The same correction sent again
+writes the missing note, but only when its MSH-7 is later than that of the message it
+corrects. With the same MSH-7, or when one of the two messages has none, it is answered
+`AA` and writes no note, so the next correction is still refused with `AE`: correct the
+record by hand then.
 
 **A withdrawn result (`D` or `W`)** says that a result sent before is to be deleted
 or is wrong, for example because it was sent for the wrong patient. The bridge takes
@@ -1439,6 +1577,7 @@ A withdrawal that is not made is refused with `AE`, nothing of the message is st
 |---|---|
 | `withdrawal-without-original` | The bridge knows no such result, for example because it was stored before the bridge kept its place. Look whether the record holds it, and correct it by hand. When the result still comes, it is stored, so let the laboratory take it back again |
 | `withdrawal-unclear` | The time, the specimen, the device or the value is another than what stands, or several results fit. Let the laboratory send the withdrawal as it sent the result |
+| `withdrawal-original-unfound` | The withdrawal can mean a result that a mapping of your own puts where the bridge does not find it again, so no other result is taken out for it, and it is not answered as done when another result was taken back before. The first `AA` to its message had a warning that names every such result at its OBX. Correct the record by hand, or let the laboratory send the withdrawal with the value and the time of the result it means |
 | `withdrawal-changed-since` | Somebody else, or an earlier release of the bridge, changed the composition in the CDR. Look at what stands there, and correct the record by hand |
 | `awaits-a-decision` | A person has to decide first in whose record the composition belongs. Decide about it in the failures queue, then send the message again |
 | `draft-open` | Somebody is still writing in the composition. Send the message again when they are done |
@@ -1534,8 +1673,9 @@ acknowledged, and the connection closes, within the same
 - The claims that hold a message in flight live in one process, so point
   every sender of a feed at one replica. The identity map that recognises a
   resent message is shared through the state store.
-- MLLP Release 2's commit acknowledgment is not spoken, and enhanced-mode
-  acknowledgments are not sent.
+- MLLP Release 2's commit acknowledgment is not spoken. A sender that asks for
+  both acknowledgments of the enhanced mode gets the
+  [commit acknowledgment](#a-commit-acknowledgment) alone.
 - The allow list matches MSH-4, tied to the client certificate of the
   connection, or for a plain device to the network address it connects
   from; the sending application (MSH-3) is not checked.

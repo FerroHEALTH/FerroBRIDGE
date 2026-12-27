@@ -349,10 +349,15 @@ async fn a_silent_cancel_takes_the_death_back_without_the_birth_date() -> Result
     let Some(desk) = Desk::open().await? else {
         return Ok(());
     };
-    desk.send(discharge(&format!("{DIED}|Y"))).await?;
+    desk.send(Adt {
+        visit: "VISIT-1",
+        ..discharge(&format!("{DIED}|Y"))
+    })
+    .await?;
     let cancel = Adt {
         event: "A13",
         born: UNBORN,
+        visit: "VISIT-1",
         ..UPDATE
     };
     desk.send(cancel).await?;
@@ -438,6 +443,43 @@ async fn a_death_older_than_its_denial_is_told_and_not_taken() -> Result<(), Box
         let (events, patient) = desk.handed().await?;
         assert_eq!(1, events, "{event} {visit}: the denial stands");
         assert_eq!(json!(false), patient["deceasedBoolean"], "{patient}");
+        desk.running.stop().await?;
+    }
+    Ok(())
+}
+
+/// Whichever is read first, the index holds the death, or a person is asked for it.
+#[tokio::test]
+async fn a_death_and_an_update_without_it_at_one_moment_lose_no_death() -> Result<(), Box<dyn Error>>
+{
+    let died = format!("{DIED}|Y");
+    for is_death_first in [true, false] {
+        let Some(desk) = Desk::open().await? else {
+            return Ok(());
+        };
+        let (first, second) = if is_death_first {
+            (discharge(&died), UPDATE)
+        } else {
+            (UPDATE, discharge(&died))
+        };
+        let (one, other) = tokio::join!(desk.send(first), desk.send(second));
+        let acks = [one?, other?];
+        // This face stores no visit, so the discharge itself is answered `AE`, and its
+        // death reaches the index. An `AR` would say that one of them was not taken.
+        assert!(
+            acks.iter().any(|ack| ack.contains("MSA|AA|MSG-20")),
+            "the update is taken: {acks:?}"
+        );
+        assert!(
+            acks.iter().any(|ack| ack.contains("MSA|AE|MSG-10")),
+            "the discharge is read: {acks:?}"
+        );
+        let (_, patient) = desk.handed().await?;
+        assert!(
+            patient["deceasedDateTime"] == json!(DIED_AT)
+                || desk.listed("death-not-in-index").await?,
+            "{patient}"
+        );
         desk.running.stop().await?;
     }
     Ok(())

@@ -17,6 +17,7 @@ use crate::identity::claims::Contended;
 use crate::identity::record::SourceVersion;
 use crate::identity::store::StoreError;
 
+use super::Cause;
 use super::Ingest;
 use super::Mapped;
 use super::Refused;
@@ -83,7 +84,7 @@ fn in_flight(at: impl IntoIterator<Item = String>) -> Refused {
             .diagnosing("another in-flight delivery holds this entry")
             .at(place)
     }));
-    Refused::of(StatusCode::CONFLICT, issues)
+    Refused::of(StatusCode::CONFLICT, issues).with_cause(Cause::InFlight)
 }
 
 /// Returns the refusal of a delivery whose hold another replica has taken over: a
