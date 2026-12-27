@@ -16,7 +16,7 @@ use std::error::Error;
 
 use serde_json::{Value, json};
 
-use super::reports::{nodes, order, stored};
+use super::reports::{message, nodes, order, started, stored};
 
 /// The laboratory's comment beside every result.
 const REMARK: &str = "Sample slightly haemolytic";
@@ -193,5 +193,48 @@ async fn every_number_of_one_result_has_the_limits_and_an_interval_has_none()
         )
     );
     assert!(interval.get("normal_range").is_none(), "{interval}");
+
+    let numbers: Vec<Value> = values
+        .iter()
+        .map(|value| &value["value"])
+        .filter(|value| value.get("magnitude").is_some())
+        .map(|value| {
+            let range = &value["normal_range"];
+            json!([
+                value["magnitude"],
+                range["lower"]["magnitude"],
+                range["upper"]["magnitude"]
+            ])
+        })
+        .collect();
+    assert_eq!(vec![json!([5.0, 3.0, 25.0])], numbers, "{mixed}");
+    let mut texts = Vec::new();
+    nodes(mixed, "at0003", &mut texts);
+    let words: Vec<&Value> = texts
+        .iter()
+        .filter(|text| text["name"]["value"] == "Reference range")
+        .map(|text| &text["value"]["value"])
+        .collect();
+    assert_eq!(vec!["3-25"], words, "the words stand once: {mixed}");
     Ok(())
+}
+
+/// HL7 v2.5.1 §7.4.2.5 has one type for every value of an OBX, so a text beside a number is a number the
+/// sender qualifies (`2+`). The guide has no value for one, so nothing of it is stored in part.
+#[tokio::test]
+async fn a_number_beside_a_text_in_one_result_is_refused_and_not_stored_in_part()
+-> Result<(), Box<dyn Error>> {
+    let (running, _) = started().await?;
+    let sent = message(
+        "2.5.1",
+        &[
+            order("FILLED-1"),
+            String::from("OBX|1|SN|2222-2^Synthetic 2^LN||^5~^2^+|mg/L|3-25||||F"),
+        ],
+    );
+    let ack = running.send(&sent).await?;
+    assert!(ack.contains("MSA|AE|"), "{ack}");
+    assert!(ack.contains("OBX^1^5"), "the value is named: {ack}");
+    assert_eq!(0, running.contributions().await);
+    running.stop().await
 }
