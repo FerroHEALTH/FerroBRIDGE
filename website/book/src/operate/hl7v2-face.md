@@ -1301,7 +1301,9 @@ specification says how a receiver finds a result again: this is our own design.
 | `C` or `A`: a correction | The result takes the place of the one it corrects, in a new version of the report with the change type amendment |
 | `F` after a result that was not final (`P`, `R`, `S`, `I`) or could not be obtained (`X`) | The result takes its place, in a new version |
 | `X` after a final result that has no value | The result becomes Cancelled, in a new version, also when it was corrected. The comment that stands stays with it, beside one that the message brings, and the `AA` says so |
-| `X` after a final result that has a value | `AE`: the value still stands. Send `C` with `""` in OBX-5 first, which takes the value away, and then `X` |
+| `X` after a result that has a value, final or not, also when `X` brings a value or a comment itself | `AE`: the value still stands. Send `C` with `""` in OBX-5 first, which takes the value away, and then `X` |
+| `X` with something in OBX-5, after a final result that has no value | `AE`: leave OBX-5 empty and send the words as a comment (NTE) |
+| `X` after `X` with another comment, reference range, flag or method | `AE`: send the comment that holds with `C` first, and then `X` |
 | A result that says what the record holds already, or less | Nothing is stored, and the message is answered `AA`. A comment that stands stays |
 | `F` after `F` with the same value and something new beside it, such as a first comment or another time of analysis | It is taken in, in a new version |
 | `F` after `F` with the same value and now a time (OBX-14, OBR-7, SPM-17), where the first stated none | It is the same result. The time takes its place in a new version, which has no mark of a time that is not stated. The text below the table says when |
@@ -1375,7 +1377,7 @@ it. The old value then still stands in the record, so act on each of these:
 
 | Reason | What to do |
 |---|---|
-| `result-already-final` | Ask the laboratory which result holds, and let it send a correction (OBX-11 `C`), or a second measurement under a number of its own. For a test that is now said to give no result (OBX-11 `X`) while a value stands, let it first send `C` with `""` in OBX-5 |
+| `result-already-final` | Ask the laboratory which result holds, and let it send a correction (OBX-11 `C`), or a second measurement under a number of its own. For a test that is now said to give no result (OBX-11 `X`) while a value stands, let it first send `C` with `""` in OBX-5. The reason says so too when `X` comes with something in OBX-5 or with another comment than the record holds |
 | `result-value-left-out` | The laboratory left the value out of a final or a corrected result. Ask it which value holds, and let it send that, or `""` in OBX-5 of a correction (OBX-11 `C`) to take the value away |
 | `correction-older` | The correction is dated before the message that set the result. Ask the laboratory which value holds, and look at the clock and the time zone of the sender |
 | `result-status-alone` | Let the laboratory send the result itself, with its final status |

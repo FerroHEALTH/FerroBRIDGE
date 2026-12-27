@@ -56,7 +56,15 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
         ),
         Why::ValueStands => (
             "result-already-final",
-            "this change was not made; the old value still stands: the message says that this test gives no result (OBX-11 X), and the record holds a final value of it: when the value does not hold, let the laboratory first take it away with `\"\"` in OBX-5 of a correction (OBX-11 C), and then send OBX-11 X",
+            "this change was not made; the old value still stands: the message says that this test gives no result (OBX-11 X), and the record holds a value of it: when the value does not hold, let the laboratory first take it away with `\"\"` in OBX-5 of a correction (OBX-11 C), and then send OBX-11 X",
+        ),
+        Why::AbsentWithValue => (
+            "result-already-final",
+            "this change was not made; the old result still stands without a value: the message says that this test gives no result (OBX-11 X) and has something in OBX-5: let the laboratory send OBX-11 X with an empty OBX-5, and what it says of the test as a comment (NTE)",
+        ),
+        Why::AbsentReadsOtherwise => (
+            "result-already-final",
+            "this change was not made; the old result still stands without a value: the message says once more that this test gives no result (OBX-11 X), with another comment, reference range, flag or method than the record holds: let the laboratory first send the comment that holds with a correction (OBX-11 C), and then OBX-11 X",
         ),
         Why::OlderCorrection => (
             "correction-older",

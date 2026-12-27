@@ -659,3 +659,95 @@ async fn a_value_that_a_correction_leaves_out_still_stands_and_a_deleted_one_goe
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn a_result_that_is_said_to_have_none_and_brings_a_value_takes_none_away()
+-> Result<(), Box<dyn Error>> {
+    for before in ["F", "P"] {
+        let Some(laboratory) = Laboratory::open().await? else {
+            return Ok(());
+        };
+        laboratory
+            .accepted(Oru {
+                results: &[(POTASSIUM, "5.4", before), (SODIUM, "140", "F")],
+                ..PANEL
+            })
+            .await?;
+        let stands = laboratory.lines().await?;
+        for (control, minute, value, comment) in [
+            ("ORU-2", 20, "5.4", ""),
+            ("ORU-3", 30, "5.4", "Synthetic haemolysed sample"),
+            ("ORU-4", 40, "", ""),
+        ] {
+            let cancelled = Oru {
+                control,
+                minute,
+                results: &[(POTASSIUM, value, "X")],
+                comment,
+                ..PANEL
+            };
+            laboratory.refused(cancelled, "first take it away").await?;
+            assert_eq!(
+                stands,
+                laboratory.lines().await?,
+                "{control} after {before}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_result_that_is_said_to_have_none_is_refused_for_what_it_brings()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory
+        .accepted(Oru {
+            results: &[(POTASSIUM, "", "X")],
+            comment: "Synthetic haemolysed sample",
+            ..PANEL
+        })
+        .await?;
+    laboratory
+        .refused(
+            Oru {
+                control: "ORU-2",
+                minute: 20,
+                results: &[(POTASSIUM, "", "X")],
+                comment: "Synthetic second sample asked",
+                ..PANEL
+            },
+            "once more that this test gives no result",
+        )
+        .await?;
+    let (code, ack) = laboratory
+        .send(Oru {
+            control: "ORU-3",
+            minute: 30,
+            results: &[(SODIUM, "", "F")],
+            ..PANEL
+        })
+        .await?;
+    assert_eq!("AA", code, "{ack}");
+    laboratory
+        .refused(
+            Oru {
+                control: "ORU-4",
+                minute: 40,
+                results: &[(SODIUM, "140", "X")],
+                ..PANEL
+            },
+            "has something in OBX-5",
+        )
+        .await?;
+    assert_eq!(
+        vec![
+            line(POTASSIUM, false, "Cancelled"),
+            line(SODIUM, false, "Final")
+        ],
+        laboratory.lines().await?.1
+    );
+    Ok(())
+}

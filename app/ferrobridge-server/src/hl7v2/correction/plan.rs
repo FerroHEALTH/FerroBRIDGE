@@ -106,6 +106,11 @@ pub enum Refusal {
     ValueLeftOut,
     /// A test is said to give no result while a value of it stands.
     ValueStands,
+    /// A test that is said to give no result comes with something in its value.
+    AbsentWithValue,
+    /// A test that gave no result is said to give none again, with another comment,
+    /// reference range, flag or method.
+    AbsentReadsOtherwise,
     /// A correction is dated before the message that set the result, and says
     /// something else.
     OlderCorrection,
@@ -146,9 +151,10 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
         (Finality::Final, Status::Absent) if stored.value.is_none() && said.value.is_none() => {
             Ok(Plan::Replace { corrects: false })
         }
-        (Finality::Final, Status::Absent) if stored.value.is_some() && said.value.is_none() => {
+        (Finality::Final | Finality::Open, Status::Absent) if stored.value.is_some() => {
             Err(Refusal::ValueStands)
         }
+        (Finality::Final, Status::Absent) => Err(Refusal::AbsentWithValue),
         // An open result without a value says nothing of the value that stands.
         (_, Status::Open) if said.value.is_none() && stored.value.is_some() => {
             Ok(if adds { Plan::Kept } else { Plan::Same })
@@ -187,6 +193,7 @@ fn beside_the_value(
     let new = !said.mark.read.is_subset(&stored.mark.read);
     let gone = !stored.mark.read.is_subset(&said.mark.read);
     match (new, gone) {
+        (true, true) if said.status == Status::Absent => Err(Refusal::AbsentReadsOtherwise),
         (true, true) => Err(Refusal::ReadsOtherwise),
         (false, true) => Ok(Plan::Kept),
         (false, false) if older => Ok(Plan::Kept),
@@ -429,6 +436,43 @@ mod tests {
         }
         let absent = stored(&said("X", "", 10));
         assert_eq!(Ok(Plan::Same), decide(&absent, &said("X", "", 20)));
+    }
+
+    #[test]
+    fn a_test_that_gives_no_result_takes_no_value_away_whatever_it_brings() {
+        for before in ["F", "C", "P", "R"] {
+            let stands = stored(&said(before, "5.4", 10));
+            for value in ["", "5.4", "4.5", "HAEMOLYSED"] {
+                for comments in [&[][..], &["haemolytic"]] {
+                    assert_eq!(
+                        Err(Refusal::ValueStands),
+                        decide(&stands, &commented("X", (value, comments), 20)),
+                        "X {value} {comments:?} after {before}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_test_that_gives_no_result_is_answered_by_what_it_brings() {
+        let words = said("X", "HAEMOLYSED", 20);
+        assert_eq!(
+            Err(Refusal::AbsentWithValue),
+            decide(&stored(&said("F", "", 10)), &words),
+            "words in the value of an empty final result"
+        );
+        let absent = stored(&commented("X", ("", &["haemolytic"]), 10));
+        assert_eq!(
+            Err(Refusal::AbsentReadsOtherwise),
+            decide(&absent, &commented("X", ("", &["checked"]), 20))
+        );
+        let same = stored(&said("X", "HAEMOLYSED", 10));
+        assert_ne!(
+            Err(Refusal::ValueStands),
+            decide(&same, &words),
+            "the same line once more is no value that stands"
+        );
     }
 
     #[test]
