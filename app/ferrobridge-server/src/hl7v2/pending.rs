@@ -14,7 +14,7 @@
 //! message too.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::map::carried::Carried;
 use ferrobridge_hl7v2::map::zone::Zones;
@@ -26,6 +26,7 @@ use crate::hl7v2::correction::read::lines;
 use crate::hl7v2::edit::{entries_of, resource_of};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::origin;
+use crate::identity::placed::Digest;
 
 /// The field of the value.
 const VALUE: usize = 5;
@@ -114,23 +115,69 @@ fn places(texts: &BTreeSet<usize>) -> impl Iterator<Item = Location> {
     texts.iter().map(at)
 }
 
+/// Returns what the failures queue knows the text by that the message `control` (MSH-10)
+/// of a sender (MSH-3 and MSH-4) has in its OBX number `sequence`.
+pub(super) fn key((application, facility): (&str, &str), control: &str, sequence: usize) -> String {
+    format!("pending-text/{application}^{facility}/{control}/{sequence}")
+}
+
+/// What the results the bridge knows say of the texts of a message.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Listing {
+    /// What the queue knows the text of an OBX by, when it is not by itself.
+    pub(super) known: BTreeMap<usize, String>,
+    /// The texts the queue still lists of the result whose first OBX this is, each with
+    /// what it is known by.
+    pub(super) held: BTreeMap<usize, BTreeMap<Digest, String>>,
+    /// The OBX that say less than a newer message did.
+    pub(super) past: BTreeSet<usize>,
+    /// What the queue knows the texts by whose result this message brings.
+    pub(super) settled: Vec<String>,
+}
+
+impl Listing {
+    /// Returns the texts the queue lists of the result at the OBX `first` once its
+    /// message is stored: those it still lists, and the one with the digest `own`.
+    pub(super) fn texts_of(
+        &self,
+        first: Option<&usize>,
+        own: Option<Digest>,
+    ) -> BTreeMap<Digest, String> {
+        let held = first.and_then(|place| self.held.get(place));
+        let mut texts = held.cloned().unwrap_or_default();
+        let key = first.and_then(|place| self.known.get(place)).cloned();
+        texts.extend(own.zip(key));
+        texts
+    }
+}
+
 /// Returns what the failures queue lists of `texts` in the message `control` (MSH-10)
-/// of a sender (MSH-3 and MSH-4).
+/// of `sender`, as `listing` says.
 ///
-/// Each message is an item of its own, so closing one hides no text of another
-/// patient. It names the places and no text.
+/// Each result of a message is an item of its own, so closing one hides no text of
+/// another patient, and the result that comes closes no other. It names the places and
+/// no text.
 pub(super) fn listed(
     texts: &BTreeSet<usize>,
-    (application, facility): (&str, &str),
-    control: &str,
-) -> Option<Open> {
-    let places: Vec<String> = places(texts).map(|at| at.to_string()).collect();
-    (!places.is_empty()).then(|| Open {
-        key: format!("pending-text/{application}^{facility}/{control}"),
-        code: "pending-text-not-stored",
-        reason: Cow::Owned(format!("{}: {NOT_STORED}. {ASK}", places.join(", "))),
-        composition: None,
-    })
+    listing: &Listing,
+    (sender, control): ((&str, &str), &str),
+) -> Vec<Open> {
+    let mut items: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
+    for sequence in texts.difference(&listing.past) {
+        let known = listing.known.get(sequence).cloned();
+        let key = known.unwrap_or_else(|| key(sender, control, *sequence));
+        items.entry(key).or_default().insert(*sequence);
+    }
+    let item = |(key, texts): (String, BTreeSet<usize>)| {
+        let places: Vec<String> = places(&texts).map(|at| at.to_string()).collect();
+        Open {
+            key,
+            code: "pending-text-not-stored",
+            reason: Cow::Owned(format!("{}: {NOT_STORED}. {ASK}", places.join(", "))),
+            composition: None,
+        }
+    };
+    items.into_iter().map(item).collect()
 }
 
 #[cfg(test)]
@@ -139,9 +186,9 @@ mod tests {
     use ferrobridge_hl7v2::map::zone::Zones;
     use ferrobridge_hl7v2::parse::lex::lex;
 
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
 
-    use super::{listed, texts};
+    use super::{Listing, key, listed, texts};
     use crate::hl7v2::status::{Fault, pending_with_value};
 
     /// The place of each pending text among `lines`, each a type, a test, a value and
@@ -230,13 +277,40 @@ mod tests {
     }
 
     #[test]
-    fn the_queue_lists_each_message_by_the_places_of_its_texts() {
-        let texts = BTreeSet::from([2, 4]);
+    fn the_queue_lists_the_text_of_each_result_by_its_places() {
+        let texts = BTreeSet::from([2, 4, 5, 6]);
         let sender = ("LAB", "NORTHLAB");
-        let one = listed(&texts, sender, "M-1").expect("two texts are not stored");
-        assert!(one.reason.starts_with("OBX[2]-5, OBX[4]-5: "), "{one:?}");
-        let another = listed(&texts, sender, "M-2").expect("two texts are not stored");
-        assert_ne!(one.key, another.key, "each message is of another patient");
-        assert_eq!(None, listed(&BTreeSet::new(), sender, "M-3"));
+        // Two lines are one result, an earlier message told the third, and the last is past.
+        let listing = Listing {
+            known: BTreeMap::from([
+                (2, key(sender, "M-1", 2)),
+                (4, key(sender, "M-1", 2)),
+                (5, key(sender, "M-0", 1)),
+            ]),
+            held: BTreeMap::new(),
+            past: BTreeSet::from([6]),
+            settled: Vec::new(),
+        };
+        let items: Vec<(String, String)> = listed(&texts, &listing, (sender, "M-1"))
+            .into_iter()
+            .map(|one| {
+                let places = one.reason.split(": ").next().unwrap_or_default();
+                (one.key, places.to_owned())
+            })
+            .collect();
+        assert_eq!(
+            vec![
+                (key(sender, "M-0", 1), String::from("OBX[5]-5")),
+                (key(sender, "M-1", 2), String::from("OBX[2]-5, OBX[4]-5")),
+            ],
+            items
+        );
+        let alone = Listing::default();
+        let of = |control| {
+            let items = listed(&BTreeSet::from([2]), &alone, (sender, control));
+            items.into_iter().map(|one| one.key).collect::<Vec<_>>()
+        };
+        assert_ne!(of("M-1"), of("M-2"), "each message is of another patient");
+        assert_eq!(0, listed(&BTreeSet::new(), &alone, (sender, "M-3")).len());
     }
 }

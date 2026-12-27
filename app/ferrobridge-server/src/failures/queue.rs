@@ -69,11 +69,12 @@ macro_rules! listed {
 }
 
 /// The condition of the failures a [`Filter`] selects, over its states,
-/// lane and mapping as `$1`, `$2` and `$3`.
+/// lane, mapping and reason code as `$1`, `$2`, `$3` and `$4`.
 macro_rules! selected {
     () => {
         "(cardinality($1::text[]) = 0 OR state = ANY($1)) \
-         AND ($2::text IS NULL OR lane = $2) AND ($3::text IS NULL OR mapping = $3)"
+         AND ($2::text IS NULL OR lane = $2) AND ($3::text IS NULL OR mapping = $3) \
+         AND ($4::text IS NULL OR reason_code = $4)"
     };
 }
 
@@ -89,6 +90,8 @@ pub struct Filter {
     pub lane: Option<Lane>,
     /// The mapping, when one.
     pub mapping: Option<String>,
+    /// The reason code, when one.
+    pub reason_code: Option<String>,
     /// How many failures the page skips.
     pub offset: u32,
     /// How many failures the page holds at most.
@@ -182,11 +185,12 @@ impl Queue {
             listed!(),
             " WHERE ",
             selected!(),
-            " ORDER BY last_seen DESC, id DESC LIMIT $4 OFFSET $5"
+            " ORDER BY last_seen DESC, id DESC LIMIT $5 OFFSET $6"
         ))
         .bind(&states)
         .bind(lane)
         .bind(filter.mapping.as_deref())
+        .bind(filter.reason_code.as_deref())
         .bind(i64::from(filter.limit))
         .bind(i64::from(filter.offset))
         .fetch_all(&self.pool)
@@ -196,10 +200,11 @@ impl Queue {
                 .bind(&states)
                 .bind(lane)
                 .bind(filter.mapping.as_deref())
+                .bind(filter.reason_code.as_deref())
                 .fetch_one(&self.pool)
                 .await?;
         // The mapping filter leaves the mappings out, so a facet keeps offering
-        // every mapping of the states and lane while one is picked.
+        // every mapping of the states, lane and reason while one is picked.
         let mappings: Vec<String> = sqlx::query_scalar(concat!(
             "SELECT DISTINCT mapping FROM failure WHERE mapping IS NOT NULL AND ",
             selected!(),
@@ -208,6 +213,7 @@ impl Queue {
         .bind(&states)
         .bind(lane)
         .bind(None::<&str>)
+        .bind(filter.reason_code.as_deref())
         .fetch_all(&self.pool)
         .await?;
         let (open, resolved, dismissed): (i64, i64, i64) = sqlx::query_as(

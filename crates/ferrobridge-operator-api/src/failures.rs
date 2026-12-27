@@ -59,7 +59,7 @@ pub struct Page {
     pub total: u64,
     /// How many failures each group of states holds, over every lane.
     pub counts: Counts,
-    /// The mappings that hold a failure in the selected states and lane,
+    /// The mappings that hold a failure in the selected states, lane and reason,
     /// in name order.
     pub mappings: Vec<String>,
 }

@@ -78,6 +78,14 @@ pub struct Stored {
     /// Each thing the message said of it but its status, so that a later one is
     /// seen to say less.
     pub content: BTreeSet<Digest>,
+    /// The value of each of its parts that is verified, with the field and the message it
+    /// came in. A row of an earlier release holds none.
+    #[serde(default)]
+    pub verified: BTreeMap<Digest, String>,
+    /// Each text that came with it while it is pending, with what the failures queue knows
+    /// that by. It goes once a value comes or an `X`.
+    #[serde(default)]
+    pub pending: BTreeMap<Digest, String>,
     /// What tells it from another, and what a reader judges it by.
     pub mark: Mark,
     /// Whether it is final.
@@ -665,6 +673,8 @@ mod tests {
         let result = |test: &&str| Stored {
             what: Digest::of(test.as_bytes()),
             value: None,
+            verified: BTreeMap::new(),
+            pending: BTreeMap::new(),
             number: None,
             content: BTreeSet::new(),
             mark: Mark::default(),

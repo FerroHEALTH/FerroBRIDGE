@@ -10,10 +10,12 @@ use fhir_types::codec::Value;
 
 use super::answer::{Aside, DEVICE_LEFT_OUT, NOT_FOUND_AGAIN};
 use super::bundle::{corrected, listed, of_kind, open_results};
+use super::listed::Replaced;
 use super::recorded::unfound;
 use super::sent::Sent;
 use super::stored::{REPORT, RESULT, Settling};
 use crate::facade::ingest::Ingested;
+use crate::hl7v2::pending::Listing;
 use crate::hl7v2::status::{CORRECTED_UNFINISHED, UNFINISHED};
 use crate::identity::result::Report;
 
@@ -93,13 +95,25 @@ impl Settling<'_> {
     }
 
     /// Returns what the sender is told of the results that stood without a time and
-    /// come again with one, of those that are not final and meet one that is, and of
-    /// those that are taken back, each with the places of them.
+    /// come again with one, of those that are not final and meet one that is, of those
+    /// that are taken back, and of those that take a verified part away, each with the
+    /// places of them.
     #[must_use]
     pub fn again(&self) -> Vec<Aside> {
         let outranked = self.outranked.iter().map(|one| one.told.clone());
         let told = self.told.iter().chain(&self.again).cloned();
-        told.chain(outranked).collect()
+        let gone = self.parts_gone.iter().map(Replaced::told);
+        told.chain(outranked).chain(gone).collect()
+    }
+
+    /// Returns what the message means for the texts of pending results the queue lists.
+    pub(in crate::hl7v2) const fn listing(&self) -> &Listing {
+        &self.listing
+    }
+
+    /// Returns the final values that take a verified part away.
+    pub(in crate::hl7v2) fn parts_gone(&self) -> &[Replaced] {
+        &self.parts_gone
     }
 
     /// Returns the results of `bundle`, the message's, that are not final and meet no

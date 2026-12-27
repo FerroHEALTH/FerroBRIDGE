@@ -11,7 +11,7 @@
 //! corrects it. No specification governs how a receiver decides it: our own
 //! design.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Timestamp;
 
@@ -58,6 +58,12 @@ impl Status {
         }
     }
 
+    /// Whether a value with this status is verified.
+    #[must_use]
+    pub const fn is_verified(self) -> bool {
+        matches!(self, Self::Final | Self::Corrects)
+    }
+
     /// Whether it corrects one sent before.
     #[must_use]
     pub const fn corrects(self) -> bool {
@@ -96,6 +102,10 @@ pub struct Said {
     pub what: Digest,
     /// The value with its unit, `None` without a value.
     pub value: Option<Digest>,
+    /// The value of each of its parts.
+    pub values: BTreeSet<Digest>,
+    /// Those of them that are verified, each with where it came from.
+    pub verified: BTreeMap<Digest, String>,
     /// The number without its unit, `None` for another value.
     pub number: Option<Digest>,
     /// Whether it takes the value away (OBX-5 `""`) and does not only leave it out.
@@ -190,6 +200,10 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
         {
             Ok(Plan::Same)
         }
+        // The part that is verified has no value either, so nothing verified goes with it.
+        (Finality::Partly, Status::Open) if stored.value.is_none() && said.value.is_some() => {
+            Ok(Plan::Replace { corrects: false })
+        }
         // NOTE: HL7 table 0085, `X`: "Results cannot be obtained for this observation", which says
         // why a result stands without a value and takes none away.
         (Finality::Final | Finality::Partly, Status::Absent) if stored.value.is_none() => {
@@ -212,6 +226,9 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
             Err(Refusal::AbsentWithValue)
         }
         (Finality::Partly, Status::Open) => beside_the_value(stored, said, adds, older),
+        (Finality::Partly, _) if changes_a_verified_part(stored, said) => {
+            Err(Refusal::AlreadyFinal)
+        }
         (Finality::Open | Finality::Partly, _) => Ok(Plan::Replace { corrects: false }),
         (Finality::Absent, _) if said.value.is_some() => Ok(Plan::Replace { corrects: false }),
         // NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result."
@@ -220,6 +237,23 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
         }
         (Finality::Final | Finality::Absent, _) => beside_the_value(stored, said, adds, older),
     }
+}
+
+/// Whether `said` leaves out the value of a verified part of `stored`, and is not one
+/// final value in one part. That one is of the whole, and what goes with it is told
+/// ([`verified_gone`]).
+// NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result."
+fn changes_a_verified_part(stored: &Stored, said: &Said) -> bool {
+    let is_whole = said.values.len() == 1 && said.status != Status::FinalOpen;
+    !is_whole && verified_gone(stored, said).next().is_some()
+}
+
+/// Returns where each verified part of `stored` came from whose value `said` does not
+/// have.
+pub fn verified_gone<'s>(stored: &'s Stored, said: &Said) -> impl Iterator<Item = &'s str> {
+    let parts = stored.verified.iter();
+    let gone = parts.filter(|(value, _)| !said.values.contains(value));
+    gone.map(|(_, came)| came.as_str())
 }
 
 /// Returns what `said` does to the final result `stored` of the same value.
@@ -288,7 +322,9 @@ pub fn is_apart(stored: &Stored, said: &Said) -> Result<bool, Refusal> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Plan, Refusal, Said, Status, decide, is_apart};
+    use std::collections::BTreeMap;
+
+    use super::{Plan, Refusal, Said, Status, decide, is_apart, verified_gone};
     use crate::identity::placed::Digest;
     use crate::identity::result::{Finality, Mark, Stored};
 
@@ -312,6 +348,8 @@ mod tests {
             },
             status: Status::of(Some(status)),
             what: Digest::of(b"potassium"),
+            values: value.iter().cloned().collect(),
+            verified: BTreeMap::new(),
             content: comments
                 .iter()
                 .map(|comment| Digest::of(comment.as_bytes()))
@@ -332,6 +370,8 @@ mod tests {
             number: said.number.clone(),
             content: said.content.clone(),
             mark: said.mark.clone(),
+            verified: said.verified.clone(),
+            pending: BTreeMap::new(),
             finality: said.status.finality(),
             corrected: (said.status == Status::Corrects).then(|| String::from("corrected")),
             at: said.at,
@@ -719,6 +759,79 @@ mod tests {
             ..said("F", "4.5 and 4.6", 10)
         };
         assert_eq!(REPLACES, decide(&stored(&first), &next));
+    }
+
+    /// What a message of `minute` says of one result in `parts`, each a status and a
+    /// value.
+    fn in_parts(parts: &[(&str, &str)], minute: u8) -> Said {
+        let value = |text: &str| Digest::of(text.as_bytes());
+        let of = |status: &str| Status::of(Some(status));
+        let valued = || parts.iter().filter(|(_, text)| !text.is_empty());
+        let texts: Vec<&str> = valued().map(|(_, text)| *text).collect();
+        let whole = said("F", &texts.join(" and "), minute);
+        Said {
+            status: parts
+                .iter()
+                .map(|(status, _)| of(status))
+                .reduce(Status::with)
+                .unwrap_or(whole.status),
+            values: valued().map(|(_, text)| value(text)).collect(),
+            verified: valued()
+                .filter(|(status, _)| of(status).is_verified())
+                .map(|(_, text)| (value(text), (*text).to_owned()))
+                .collect(),
+            ..whole
+        }
+    }
+
+    #[test]
+    fn a_verified_part_changes_with_a_correction_alone() {
+        let stands = stored(&in_parts(&[("F", "4.5"), ("R", "4.6")], 10));
+        for second in ["R", "F"] {
+            assert_eq!(
+                Err(Refusal::AlreadyFinal),
+                decide(&stands, &in_parts(&[("F", "5.5"), (second, "4.6")], 20)),
+                "{second}: 4.5 was verified"
+            );
+            assert_eq!(
+                REPLACES,
+                decide(&stands, &in_parts(&[("F", "4.5"), (second, "4.7")], 20)),
+                "{second}: the other part was not"
+            );
+            assert_eq!(
+                CORRECTS,
+                decide(&stands, &in_parts(&[("C", "5.5"), (second, "4.6")], 20)),
+                "{second}"
+            );
+        }
+        let whole = in_parts(&[("F", "4.6")], 20);
+        assert_eq!(REPLACES, decide(&stands, &whole));
+        let gone: Vec<&str> = verified_gone(&stands, &whole).collect();
+        assert_eq!(vec!["4.5"], gone, "a person is told of it");
+        let empty = in_parts(&[("F", "")], 20);
+        assert_eq!(Err(Refusal::ValueLeftOut), decide(&stands, &empty));
+        let clears = Said {
+            clears: true,
+            ..empty
+        };
+        assert_eq!(
+            Err(Refusal::AlreadyFinal),
+            decide(&stands, &clears),
+            "it takes a verified value away without a correction"
+        );
+    }
+
+    #[test]
+    fn a_verified_part_without_a_value_keeps_no_value_out() {
+        let stands = stored(&in_parts(&[("F", ""), ("I", "")], 10));
+        assert_eq!(Finality::Partly, stands.finality);
+        for status in ["P", "R", "F"] {
+            assert_eq!(
+                REPLACES,
+                decide(&stands, &said(status, "5.4", 20)),
+                "{status}"
+            );
+        }
     }
 
     #[test]

@@ -218,7 +218,7 @@ fn part_of(report: &Report, planned: &[Planned<'_, '_>]) -> (Part, Vec<Digest>) 
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use super::{Taken, planned, taken};
     use crate::hl7v2::correction::plan::{Said, Status};
@@ -237,6 +237,7 @@ mod tests {
                 measured: None,
                 ended: None,
                 code: test.to_owned(),
+                pending: None,
                 withdraws: false,
                 timed: false,
                 written: Written::Whole,
@@ -244,6 +245,8 @@ mod tests {
                     status: Status::of(Some(status)),
                     what: Digest::of(test.as_bytes()),
                     value: Some(value.clone()),
+                    values: BTreeSet::from([value.clone()]),
+                    verified: BTreeMap::new(),
                     number: None,
                     clears: false,
                     content: BTreeSet::from([value]),
@@ -260,6 +263,8 @@ mod tests {
         let stored = |one: Sent<'_>| Stored {
             what: one.unit.said.what,
             value: one.unit.said.value,
+            verified: one.unit.said.verified,
+            pending: BTreeMap::new(),
             number: None,
             content: one.unit.said.content,
             mark: Mark::default(),

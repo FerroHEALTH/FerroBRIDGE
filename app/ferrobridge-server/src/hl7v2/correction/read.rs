@@ -10,10 +10,10 @@
 //! time (OBX-14) is another result. In a report by specimen the OBX segments
 //! between a specimen and its first OBR are of the specimen, and of no order.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::map::zone::Zones;
-use ferrobridge_hl7v2::parse::{Field, Message, Segment};
+use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 use jiff::Timestamp;
 
 use super::plan::{Said, Status};
@@ -73,6 +73,9 @@ pub struct Unit {
     pub ended: Option<Timestamp>,
     /// The code of the test (OBX-3), or its name without one.
     pub code: String,
+    /// The digest of its text and what the failures queue knows that by, when it is
+    /// pending with one.
+    pub pending: Option<(Digest, String)>,
     /// Whether the message takes it back (OBX-11 `D`, `W`).
     pub withdraws: bool,
     /// Whether it names its own time (OBX-14).
@@ -158,6 +161,7 @@ pub fn orders<'a>(
         .header()
         .and_then(|header| header.text(7))
         .and_then(|made| times::instant(made, zones));
+    let control_id = message.control_id().unwrap_or_default();
     let segments = message.segments();
     let mut orders: Vec<Order<'a>> = Vec::new();
     let mut control: Option<&'a Segment> = None;
@@ -206,7 +210,13 @@ pub fn orders<'a>(
                 let time = results
                     .checked_sub(1)
                     .and_then(|place| measured.get(place)?.as_ref());
-                add(order, store, (segment, comments), (results, time, at));
+                let of_message = (at, control_id);
+                add(
+                    order,
+                    store,
+                    (segment, comments),
+                    (results, time, of_message),
+                );
             }
             _ => {}
         }
@@ -214,8 +224,10 @@ pub fn orders<'a>(
     // The text of a pending result is no value of it.
     let texts = pending::texts(message, zones);
     for unit in orders.iter_mut().flat_map(|order| &mut order.units) {
-        if unit.segments.iter().any(|place| texts.contains(place)) {
-            unit.said.value = None;
+        if let Some(first) = unit.segments.iter().find(|place| texts.contains(place)) {
+            let text = unit.said.value.take();
+            unit.said.values.clear();
+            unit.pending = text.map(|text| (text, pending::key(sender, control_id, *first)));
         }
     }
     for order in &mut orders {
@@ -233,7 +245,7 @@ fn add<'a>(
     order: &mut Order<'_>,
     store: &dyn Store,
     (segment, comments): (&'a Segment, impl Iterator<Item = &'a Segment>),
-    (sequence, time, at): (usize, Option<&Stated>, Option<Timestamp>),
+    (sequence, time, (at, control_id)): (usize, Option<&Stated>, (Option<Timestamp>, &str)),
 ) {
     let measured = time.map(|time| measured_at(store, time));
     let what = digest(store, WHAT, test_of(segment));
@@ -270,18 +282,30 @@ fn add<'a>(
     let same = |unit: &&mut Unit| {
         unit.said.what == what && unit.measured == measured && unit.withdraws == withdraws
     };
+    let came = || {
+        let at = Location::segment("OBX", sequence).with_field(5);
+        format!("{at} of the message {control_id}")
+    };
+    let verified: BTreeMap<Digest, String> = value
+        .iter()
+        .filter(|_| status.is_verified())
+        .map(|value| (value.clone(), came()))
+        .collect();
     let Some(unit) = order.units.iter_mut().find(same) else {
         order.units.push(Unit {
             segments: vec![sequence],
             measured,
             ended: time.and_then(|time| time.ended),
             code: code(segment).to_owned(),
+            pending: None,
             withdraws,
             timed: segment.field(14).is_some_and(Field::is_valued),
             written: how,
             said: Said {
                 status,
                 what,
+                values: value.iter().cloned().collect(),
+                verified,
                 value,
                 number,
                 clears,
@@ -301,6 +325,8 @@ fn add<'a>(
     let mark = &mut unit.said.mark;
     mark.read.extend(read(part));
     mark.device = mark.device.take().or_else(device);
+    unit.said.values.extend(value.clone());
+    unit.said.verified.extend(verified);
     unit.said.value = both(store, unit.said.value.take(), value);
     // A value in parts is no number.
     unit.said.number = None;

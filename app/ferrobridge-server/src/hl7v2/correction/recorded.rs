@@ -214,11 +214,15 @@ impl Settling<'_> {
                 continue;
             };
             let found = stored(ingested, &set.urls);
+            let own = set.unit.pending.map(|(text, _)| text);
+            let pending = self.listing.texts_of(set.unit.segments.first(), own);
             let mut result = Stored {
                 what: set.unit.said.what,
                 value: set.unit.said.value,
                 number: set.unit.said.number,
                 content: set.unit.said.content,
+                verified: set.unit.said.verified,
+                pending,
                 mark: set.unit.said.mark,
                 finality: set.unit.said.status.finality(),
                 corrected: set.corrected,

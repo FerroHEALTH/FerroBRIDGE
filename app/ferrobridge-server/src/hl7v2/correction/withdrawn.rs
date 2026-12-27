@@ -617,7 +617,7 @@ impl Settling<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use super::told_of;
     use crate::hl7v2::correction::plan::{Said, Status};
@@ -632,6 +632,7 @@ mod tests {
             measured: None,
             ended: None,
             code: String::from("K"),
+            pending: None,
             withdraws: true,
             timed: false,
             written: Written::Whole,
@@ -639,6 +640,8 @@ mod tests {
                 status: Status::Final,
                 what: Digest::of(b"potassium"),
                 value: None,
+                values: BTreeSet::new(),
+                verified: BTreeMap::new(),
                 number: None,
                 clears: false,
                 content: BTreeSet::new(),

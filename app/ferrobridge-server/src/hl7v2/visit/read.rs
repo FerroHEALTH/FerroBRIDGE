@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::map::convert;
 use ferrobridge_hl7v2::map::zone::Zones;
-use ferrobridge_hl7v2::parse::{Field, Message, Segment};
+use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 use jiff::Timestamp;
 
 use crate::hl7v2::times;
@@ -283,6 +283,15 @@ fn event_time(message: &Message, zones: &Zones<'_>) -> Result<Option<Edit>, Unre
         (None, Some(recorded)) => time(recorded, TimeSource::Recorded, ("EVN", 2), zones).map(Some),
         (None, None) => Ok(None),
     }
+}
+
+/// Returns the field [`event_time`] reads when it names its hour and no minute.
+#[must_use]
+pub fn event_hour(message: &Message) -> Option<Location> {
+    let event = segment(message, "EVN")?;
+    let field = if event.text(6).is_some() { 6 } else { 2 };
+    let text = event.text(field)?;
+    convert::is_hour_alone("dateTime", text).then(|| Location::segment("EVN", 1).with_field(field))
 }
 
 /// Returns what `message` says of the death of the patient: its time, that it

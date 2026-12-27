@@ -28,6 +28,7 @@ use super::bundle::{
 };
 use super::changes::{Planned, Taken, alters, leaves_open, left_out, planned, restates, taken};
 use super::fault::Fault;
+use super::listed::Replaced;
 use super::matching::{Again, gives_the_time, holding, of_another_device};
 use super::meant::{is_lost, late};
 use super::patient::{Patient, of_nobody_else};
@@ -46,6 +47,7 @@ use crate::hl7v2::collection;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::origin;
+use crate::hl7v2::pending::Listing;
 use crate::identity::FhirResourceId;
 use crate::identity::claims::Claim;
 use crate::identity::message::MessageKey;
@@ -148,6 +150,10 @@ pub struct Settling<'f> {
     pub(super) told: Vec<Aside>,
     /// What a person is told of them.
     pub(super) open: Vec<Open>,
+    /// What the message means for the texts of pending results the queue lists.
+    pub(super) listing: Listing,
+    /// The final values that take a verified part of the result they replace away.
+    pub(super) parts_gone: Vec<Replaced>,
     /// What the compositions of the message hold of it, once each is mapped as at its
     /// first delivery ([`Settling::compare`]).
     arrived: Option<Arrived>,
@@ -345,6 +351,8 @@ impl<'f> Settling<'f> {
         first.finish_rows(&mut settled);
         first.outranked = settled.outranked;
         first.outranked.retain(|one| !one.is_older);
+        first.listing = settled.listing;
+        first.parts_gone = settled.parts_gone;
         first.told = settled.told;
         first.passed.clone_from(&settled.dropped);
         first.dropped = settled.dropped;
@@ -543,6 +551,12 @@ impl<'f> Settling<'f> {
         sent: Vec<Sent<'_>>,
     ) {
         for mut one in sent {
+            if let Some((_, key)) = &one.unit.pending {
+                for place in &one.unit.segments {
+                    let known = self.listing.known.entry(*place);
+                    known.or_insert_with(|| key.clone());
+                }
+            }
             let first = one.entries.first();
             let replaced = first.and_then(|(place, _, _)| self.replaced.remove(place));
             let corrected = if one.corrects() {
@@ -652,6 +666,7 @@ impl<'f> Settling<'f> {
             Taken::Whole => (None, all()),
             Taken::Part(part, recorded) => (Some(part), (recorded, false)),
         };
+        self.lists(&planned);
         self.take_over(&planned, part.is_some());
         self.finish(place, reports, leaves_open(report, &planned));
         if said.time.is_none() {

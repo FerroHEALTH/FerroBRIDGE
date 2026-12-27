@@ -25,7 +25,6 @@ use tracing::Instrument;
 
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
-use crate::failures::queue::Queue;
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::beside::Beside;
@@ -44,7 +43,6 @@ use crate::hl7v2::{
     vaccination, wait,
 };
 use crate::identity::message::MessageKey;
-use crate::identity::store::Store;
 use crate::mappings::shipped::messages;
 use crate::sources::document::Mllp;
 
@@ -146,18 +144,20 @@ pub(super) fn references_of(bundle: &Value) -> BundleReferences<'static> {
 }
 
 /// What the face answers one message.
-struct Answered {
+pub(super) struct Answered {
     /// The acknowledgment code.
-    code: Code,
+    pub(super) code: Code,
     /// The acknowledgment's bytes.
-    reply: Vec<u8>,
+    pub(super) reply: Vec<u8>,
     /// The reason code and the reason a refusal enters the failures queue
     /// with, when it has its own.
-    reason: Option<(&'static str, &'static str)>,
+    pub(super) reason: Option<(&'static str, &'static str)>,
     /// What of the message the queue lists for a person, whatever its code.
-    open: Vec<Open>,
+    pub(super) open: Vec<Open>,
+    /// What the queue lists of earlier messages that this one settles.
+    pub(super) settled: Vec<String>,
     /// What it lists of the patient, beside the message itself when that is refused.
-    patient: Vec<Open>,
+    pub(super) patient: Vec<Open>,
 }
 
 impl Answered {
@@ -172,6 +172,7 @@ impl Answered {
             reply,
             reason,
             open: Vec::new(),
+            settled: Vec::new(),
             patient: Vec::new(),
         }
     }
@@ -249,7 +250,7 @@ impl Face {
         }
         if let (Some(answered), Some(queue)) = (answered.as_ref(), self.failures.as_deref()) {
             let queue = (queue, self.facade.store());
-            noted(queue, message, header.as_ref(), answered).await;
+            failed::noted(queue, message, header.as_ref(), answered).await;
         }
         let answered = answered?;
         if header.is_some_and(|header| header.reply_to(answered.code) == Reply::Nothing) {
@@ -276,8 +277,13 @@ impl Face {
             let about = (message, tally.composition.as_deref());
             let listed = untold::queue::listed(&tally.untold, sender_of(routed), about);
             tally.open.extend(listed);
-            let texts = pending::listed(&tally.pending, sender_of(routed), control);
+            let texts =
+                pending::listed(&tally.pending, &tally.listing, (sender_of(routed), control));
             tally.open.extend(texts);
+            let about = (control, tally.composition.as_deref());
+            let gone = tally.parts_gone.iter();
+            let gone = gone.map(|one| one.open(sender_of(routed), about));
+            tally.open.extend(gone);
             let undated = undated::listed(&tally.undated, sender_of(routed), control);
             tally.open.extend(undated);
             (settled, tally)
@@ -340,11 +346,17 @@ impl Face {
             _ if code == Code::Accept => tally.open.clone(),
             _ => Vec::new(),
         };
+        let brought = &tally.listing.settled;
         match inbound.answer(code, &errors, stamped.stamp()) {
             Ok(reply) => Some(Answered {
                 code,
                 reply,
                 open,
+                settled: brought
+                    .iter()
+                    .filter(|_| code == Code::Accept)
+                    .cloned()
+                    .collect(),
                 patient: tally.patient.clone(),
                 reason,
             }),
@@ -722,28 +734,6 @@ impl Handler for Face {
             self.count(Code::Reject);
         }
         reply
-    }
-}
-
-/// Lists in `queue` what a person has to look at of the `message` that is `answered`:
-/// the message itself when it is refused, and what stands of its patient.
-async fn noted(
-    (queue, store): (&Queue, &dyn Store),
-    message: &[u8],
-    header: Option<&Header>,
-    answered: &Answered,
-) {
-    if !answered.open.is_empty() {
-        failed::listed(queue, header, &answered.open).await;
-    }
-    if answered.code == Code::Accept {
-        failed::taken(queue, store, message, header).await;
-    } else if answered.open.is_empty() {
-        let refusal = (answered.code, answered.reason);
-        failed::queued((queue, store), message, header, refusal).await;
-    }
-    if !answered.patient.is_empty() {
-        failed::listed(queue, header, &answered.patient).await;
     }
 }
 
