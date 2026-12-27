@@ -695,7 +695,7 @@ fn entry_named(
         reply::refusal(
             StatusCode::NOT_FOUND,
             Issue::error(IssueType::NotFound).diagnosing(format!(
-                "{}/{} names an entry the composition version no longer holds",
+                "{}/{} names an entry the composition version does not hold under this id; search for the resource again",
                 binding.resource_type,
                 id.as_str()
             )),

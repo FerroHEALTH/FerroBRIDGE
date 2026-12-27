@@ -203,6 +203,9 @@ lowercase base32 characters. `meta.versionId` carries the openEHR
 composition reads back under the same id with a new `meta.versionId`.
 `meta.source` names the openEHR version uid the answer was read from.
 
+A laboratory result and a specimen are parts of a report, and their place moves when one before
+them is removed. Their id is made of [what identifies them](#laboratory-results-and-specimens).
+
 The identity map lives in the state store ([`[state]`](../operate/configuration.md#state)),
 which every replica shares, in eight tables: a patient identifier to its
 `ehr_id` and each `ehr_id` back to the first person recorded for it, an
@@ -228,6 +231,55 @@ ignored; the server generates an id"
 new composition, and a client that must not duplicate a record sends
 `If-None-Exist`, or `request.ifNoneExist` on a transaction entry. The Operate page on failure and identity states the
 full rule.
+
+### Laboratory results and specimens
+
+The id of one result (an analyte) and of one specimen of a report is made of the composition uid
+and of what identifies it, however you reach it: with its report or by a search of its own.
+
+| Resource | What its id is made of |
+|---|---|
+| A result | Its code, or its name where it has no code, and its specimen: the one the result names, or else the specimens of its event |
+| A specimen | The identifiers it carries, or its type, the site it was taken from and the time it was collected where it carries none |
+| One that states none of these | All it holds |
+
+Of several results of one code and one specimen, such as three glucose values of one
+test, nothing in the record says which one a later version holds. So the id of each of them is made
+of all it holds, with the time it is of. The same goes for several specimens identified alike.
+
+- **A corrected value, unit, status or comment** keeps the id of a result that is the only one of its
+  code and specimen. Of several, the corrected one gets another id and the others keep theirs.
+- **A report that sends its results in another order** changes no id.
+- **Another result that is added or removed** changes no id of a result of another code or specimen.
+  When a result was the only one of its code and specimen, a second one gives both new ids, and one
+  that is left alone gets the id of a result that stands alone.
+- **A corrected code or specimen** gives another id. So does a collection time or a site that is corrected or
+  first stated, of a specimen without an identifier: that specimen, and each result that is told by it, answers `404`
+  under the id of before.
+- **An id that is no longer given** answers `404`, and a search gives the resource under its id of
+  now.
+- **An update** that would change what the id is made of is refused with `422`. Send the whole report
+  with the change.
+
+An id never comes to name a result of another code, or of a specimen with another identifier, or
+with another type, site or collection time where it has no identifier. **Two exceptions hold**, where an
+id can come to name another result of the same code and specimen, or another specimen identified
+alike:
+
+- **A result that stands alone** has the id of its code and specimen, and the record does not say
+  whether the value in its place is a correction or another measurement. A report holds glucose 5.1,
+  a later version 5.1 and 9.9, and the one after that only 9.9: the id that 5.1 had in the first
+  version names 9.9 in the last. In the version between, it answers `404`. The same holds for a
+  specimen that stands alone and has neither an identifier nor a collection time: its id names
+  whichever specimen of its type and site the report holds, and the ids of its results go with it.
+- **A composition with several reports:** the id of a result or a specimen that is reached with its
+  report also holds the place of that report in the composition. When a report before it is removed,
+  the next report takes over its id, and its results and specimens those of the same code, specimen
+  or identifier. A search for the results themselves gives ids without this place.
+
+So read `effective`, `code` and `value` each time, and never keep a value under an id alone.
+
+No specification governs this: it is FerroBRIDGE's own design.
 
 ### Resources the mapping creates
 
