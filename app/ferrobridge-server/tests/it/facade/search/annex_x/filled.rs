@@ -117,7 +117,7 @@ async fn a_stay_with_an_end_and_no_start_is_refused_by_name() -> Result<(), Box<
 #[tokio::test]
 async fn a_refusal_for_a_missing_date_says_how_to_say_why_it_is_missing()
 -> Result<(), Box<dyn Error>> {
-    let mut group = group_laboratory_observation();
+    let mut group = diagnostic_report();
     group
         .resource
         .as_object_mut()

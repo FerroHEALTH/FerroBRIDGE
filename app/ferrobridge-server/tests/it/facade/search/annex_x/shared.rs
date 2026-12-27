@@ -219,6 +219,10 @@ pub(super) async fn sent_over(
         .to_owned();
 
     let mut resource = group.resource;
+    // A resource that names no profile goes to no mapping.
+    if resource.get("meta").is_none() {
+        resource["meta"] = serde_json::json!({ "profile": [group.profile] });
+    }
     change(&mut resource);
     resource["id"] = serde_json::json!(id);
     let request = Request::put(format!("/fhir/{kind}/{id}"))
@@ -671,10 +675,11 @@ async fn a_specimen_or_an_analyte_in_a_transaction_is_replaced_as_it_is_alone()
     ] {
         let harness = annex_x().await?;
         mount_ehr(&harness.cdr).await;
-        mount_echo(&harness.cdr, &[CONTAINER], Echo::Sent).await;
         let stood = stored(&harness, &diagnostic_report(), Holds::Alone)?;
         mount_rows(&harness.cdr, &[entry_row(&stood, group.archetype)?]).await;
+        // The first stub that matches answers, and the echo knows nothing of what stood.
         mount_read(&harness.cdr, VERSION_ONE, &stood).await;
+        mount_echo(&harness.cdr, &[CONTAINER], Echo::Sent).await;
         let kind = group.resource_type;
         let search = group.searches.first().ok_or("a search")?;
         let (_, found) = get(&harness, &format!("{kind}?{search}")).await?;

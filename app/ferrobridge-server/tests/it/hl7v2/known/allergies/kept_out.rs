@@ -32,7 +32,7 @@ use crate::hl7v2::{
 };
 
 /// The template an allergy is stored on.
-const SUMMARY: &str = "ferrobridge_patient_summary.v1.1.0";
+const SUMMARY: &str = "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0";
 
 /// The archetype of an allergy.
 const ALLERGY: &str = "adverse_reaction_risk";

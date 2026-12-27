@@ -12,7 +12,7 @@ use axum::body::Body;
 use ferrobridge_operator_api::failures::{FailureSummary, State};
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
-use ferrobridge_server::facade::{Facade, Settings, programs};
+use ferrobridge_server::facade::{Facade, Settings, programs, search};
 use ferrobridge_server::failures;
 use ferrobridge_server::failures::queue::{Filter, Queue};
 use ferrobridge_server::identity::document::Documents;
@@ -76,7 +76,8 @@ impl Record {
         let templates = programs::fetch_templates(sets, &client, None).await?;
         let compiled = programs::compile_sets(sets, &templates)?;
         let (lane, store) = (super::lane(), Arc::new(MemoryStore::default()));
-        let started = Self::over((cdr, client), compiled, (lane, queue), store).await;
+        let searched = (compiled, search::Catalog::default());
+        let started = Self::over((cdr, client), searched, (lane, queue), store).await;
         started.map(Some)
     }
 
@@ -111,14 +112,15 @@ impl Record {
         let library = Some(keeper.library());
         let templates = programs::fetch_templates(&sets, &client, library).await?;
         let compiled = programs::compile_sets(&sets, &templates)?;
-        let started = Self::over((cdr, client), compiled, (lane, queue), store).await;
+        let catalog = search::load_sets(&shipped, None, &compiled)?;
+        let started = Self::over((cdr, client), (compiled, catalog), (lane, queue), store).await;
         started.map(Some)
     }
 
     /// Starts the face over the mappings `compiled` and the CDR `client` calls.
     async fn over(
         (cdr, client): (containers::Cdr, CdrClient),
-        compiled: programs::Programs,
+        (compiled, catalog): (programs::Programs, search::Catalog),
         (mut lane, queue): (Lane, Option<Arc<Queue>>),
         store: Arc<dyn Store>,
     ) -> Result<Self, Box<dyn Error>> {
@@ -134,7 +136,8 @@ impl Record {
             ehr_status_system: None,
             custodian: crate::facade::custodian(),
         };
-        let facade = Facade::new(compiled, store, client, settings);
+        let facade = Facade::new(compiled, store, client, settings)
+            .with_search(catalog, search::Limits::default());
         let facade = Arc::new(facade.with_translator(Translator::new(Some(term))));
         lane.failures = queue;
         let source = crate::hl7v2::trial::source(&lane, true)?;
