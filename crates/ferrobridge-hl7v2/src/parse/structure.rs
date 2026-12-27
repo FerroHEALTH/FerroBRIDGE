@@ -3,8 +3,6 @@
 
 //! The selection of the message structure a lexed message is grouped by.
 
-use std::sync::LazyLock;
-
 use hl7v2_types::model::{Node, Segment, Structure};
 
 use crate::parse::{Message, base_name};
@@ -242,22 +240,15 @@ fn legacy_tree(
 }
 
 /// The HL7 versions the legacy tables carry, in order.
-static LEGACY_VERSIONS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
-    let mut versions: Vec<&'static str> = hl7v2_types::legacy::STRUCTURES
-        .iter()
-        .map(|structure| structure.version)
-        .collect();
-    versions.sort_by_key(|version| version_key(version));
-    versions.dedup();
-    versions
-});
+const LEGACY_VERSIONS: [&str; 11] = [
+    "2.3", "2.3.1", "2.4", "2.5", "2.5.1", "2.6", "2.7", "2.7.1", "2.8", "2.8.1", "2.8.2",
+];
 
 /// Returns the HL7 versions the tables carry, in order: those of the legacy
 /// tables, then the one of the definitions.
 pub fn read_versions() -> impl Iterator<Item = &'static str> {
     LEGACY_VERSIONS
-        .iter()
-        .copied()
+        .into_iter()
         .chain([crate::DEFINITIONS_VERSION])
 }
 

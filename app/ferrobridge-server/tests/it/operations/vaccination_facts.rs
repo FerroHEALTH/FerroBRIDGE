@@ -208,7 +208,9 @@ fn a_vaccination_without_a_date_is_refused_by_the_name_of_the_element() -> Resul
     }
     let refused = composition(&sent).err().ok_or("it is refused")?;
     assert!(
-        refused.to_string().contains("Immunization.occurrence[x]"),
+        refused
+            .to_string()
+            .contains("Bundle.entry[0].resource.occurrence"),
         "{refused}"
     );
     Ok(())

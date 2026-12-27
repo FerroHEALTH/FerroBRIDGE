@@ -4,12 +4,12 @@
 //! The per-version structures of the legacy tables, the vendored ORM^O01
 //! messages and the structures v2.9.1 withdrew.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::decode::Charset;
 use ferrobridge_hl7v2::parse::Unplaced;
 use ferrobridge_hl7v2::parse::lex::lex;
-use ferrobridge_hl7v2::parse::structure::{StructureError, structure_for};
+use ferrobridge_hl7v2::parse::structure::{StructureError, read_versions, structure_for};
 
 use super::{required_missing, select, with_type_at};
 use crate::{fixtures, support};
@@ -229,4 +229,21 @@ fn a_structure_neither_the_definitions_nor_the_legacy_tables_carry_is_unknown() 
             name: String::from("ORM_Z99"),
         })
     );
+}
+
+#[test]
+fn the_versions_that_are_read_are_those_the_tables_carry() {
+    let carried: BTreeSet<&str> = hl7v2_types::legacy::STRUCTURES
+        .iter()
+        .map(|structure| structure.version)
+        .chain([ferrobridge_hl7v2::DEFINITIONS_VERSION])
+        .collect();
+    let read: Vec<&str> = read_versions().collect();
+    assert_eq!(
+        carried,
+        read.iter().copied().collect(),
+        "a table was added or taken away"
+    );
+    assert_eq!(carried.len(), read.len(), "each version once: {read:?}");
+    assert!(read.is_sorted(), "in order: {read:?}");
 }
