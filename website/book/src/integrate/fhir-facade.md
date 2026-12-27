@@ -353,7 +353,7 @@ same EHR, so you can send a read body back as an update unchanged. A subject
 the mapping wrote is kept. The log line of the request counts the elements the
 facade filled and names their paths, never a value. When a required element
 stays absent, the facade answers `500 exception` with the element path in
-`issue.location` rather than an invalid resource. No specification governs the
+`issue.expression` rather than an invalid resource. No specification governs the
 fill: it is FerroBRIDGE's own design.
 
 ## Entries about somebody else

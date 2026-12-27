@@ -351,7 +351,7 @@ async fn a_transaction_entry_whose_if_none_exist_matches_several_refuses_the_bun
     assert_eq!(Some("duplicate"), first_issue(&body)["code"].as_str());
     assert_eq!(
         Some("Bundle.entry[0].request.ifNoneExist"),
-        first_issue(&body)["location"][0].as_str(),
+        first_issue(&body)["expression"][0].as_str(),
         "{body}"
     );
     assert_eq!(0, contributions(&harness).await, "nothing is committed");

@@ -120,7 +120,7 @@ async fn a_read_whose_ehr_has_no_recorded_person_is_refused_naming_the_element()
     assert_eq!(Some("exception"), issue["code"].as_str());
     assert_eq!(
         Some("Condition.subject"),
-        issue["location"][0].as_str(),
+        issue["expression"][0].as_str(),
         "{body}"
     );
     assert!(

@@ -485,7 +485,7 @@ async fn a_patient_identifier_without_a_type_is_refused() -> Result<(), Box<dyn 
     assert_eq!(Some("required"), issue["code"].as_str(), "{body}");
     assert_eq!(
         Some("Patient.identifier[1].type"),
-        issue["location"][0].as_str(),
+        issue["expression"][0].as_str(),
         "{body}"
     );
     Ok(())

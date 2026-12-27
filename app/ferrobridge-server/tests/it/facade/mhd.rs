@@ -268,7 +268,7 @@ async fn an_unsupported_parameter_is_ignored_and_named_unless_strict_handling_as
         .ok_or_else(|| format!("no outcome entry in {bundle}"))?;
     assert_eq!(
         Some("_sort"),
-        outcome["resource"]["issue"][0]["expression"][0].as_str(),
+        outcome["resource"]["issue"][0]["location"][0].as_str(),
         "{bundle}"
     );
     let (status, refused) = call(

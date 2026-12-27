@@ -175,7 +175,7 @@ async fn an_update_whose_body_names_no_id_is_four_hundred_and_commits_nothing()
     assert_eq!(Some("invalid"), first_issue(&body)["code"].as_str());
     assert_eq!(
         Some("Condition.id"),
-        first_issue(&body)["location"][0].as_str(),
+        first_issue(&body)["expression"][0].as_str(),
         "{body}"
     );
     assert_eq!(0, writes(&harness).await.1, "no update reached the CDR");

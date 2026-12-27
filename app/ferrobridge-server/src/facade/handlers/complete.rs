@@ -474,7 +474,7 @@ mod tests {
         let outcome: serde_json::Value = serde_json::from_str(&text).expect("an outcome");
         assert_eq!(
             Some("Condition.subject"),
-            outcome["issue"][0]["location"][0].as_str(),
+            outcome["issue"][0]["expression"][0].as_str(),
             "{text}"
         );
         assert!(!text.contains(MARKER), "the body reached the wire: {text}");

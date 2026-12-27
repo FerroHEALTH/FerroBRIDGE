@@ -89,7 +89,7 @@ impl Answered {
         let issue = &body["issue"][0];
         assert_eq!(Some("not-supported"), issue["code"].as_str(), "{body}");
         assert!(
-            issue["location"][0]
+            issue["expression"][0]
                 .as_str()
                 .is_some_and(|named| named.starts_with(element)),
             "{element} is named: {body}"
@@ -738,7 +738,7 @@ async fn an_analyte_with_another_time_than_its_result_is_refused_and_named()
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, answered.status, "{body}");
     assert_eq!(
         Some("Observation.effective"),
-        body["issue"][0]["location"][0].as_str(),
+        body["issue"][0]["expression"][0].as_str(),
         "the time belongs to the result: {body}"
     );
     assert!(
