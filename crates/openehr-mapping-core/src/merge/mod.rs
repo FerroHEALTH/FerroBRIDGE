@@ -16,6 +16,8 @@
 //! - What differs was changed. A structure is merged node by node, and a data
 //!   value is taken as built: a term mapping of the old code says nothing of the
 //!   new one.
+//! - What the base has and the standing one never held is what a run made of other
+//!   values, so it is no change until those values change.
 //!
 //! The nodes of a list carry no key a mapping keeps, so they are told apart by
 //! what they hold, and [`Unclear`] says when that does not tell. No
@@ -238,8 +240,11 @@ fn lined_up(
     }
     let mut new = Vec::new();
     for (at, sent) in built.iter().enumerate() {
-        if pairs.get(at).is_some_and(Option::is_some) {
-            continue;
+        if let Some(shown_at) = pairs.get(at).copied().flatten() {
+            let unchanged = base.get(shown_at).is_some_and(|shown| same(shown, sent));
+            if unchanged || stands_as.contains(&Some(shown_at)) {
+                continue;
+            }
         }
         let empty = stay.iter().position(|stands| {
             stands
@@ -494,6 +499,32 @@ mod tests {
         let expected = person(&[element("id5", "female"), number], &[]);
         assert_eq!(Ok(expected), merged(&standing, &base, &built));
         assert_eq!(Ok(standing.clone()), merged(&standing, &base, &base));
+    }
+
+    #[test]
+    fn what_a_run_makes_of_other_values_is_written_when_they_change() {
+        let name = |items: &[Value]| {
+            json!({"_type": "PERSON", "archetype_node_id": "patient", "identities": [
+                {"_type": "PARTY_IDENTITY", "archetype_node_id": "id6", "details":
+                    {"_type": "ITEM_TREE", "archetype_node_id": "id7", "items": items}},
+                {"_type": "PARTY_IDENTITY", "archetype_node_id": "id6", "details":
+                    {"_type": "ITEM_TREE", "archetype_node_id": "id7",
+                     "items": [element("id8", "S. Bos"), element("id99", "hidden")]}},
+            ]})
+        };
+        let family = |family: &str| element("id10", family);
+        let whole = |whole: &str| element("id8", whole);
+        let standing = name(&[family("Wolderink")]);
+        let mut base = name(&[whole("Wolderink"), family("Wolderink")]);
+        let mut built = name(&[whole("Bos"), family("Bos")]);
+        for shown in [&mut base, &mut built] {
+            shown["identities"][1]["details"]["items"] = json!([whole("S. Bos")]);
+        }
+        assert_eq!(Ok(standing.clone()), merged(&standing, &base, &base));
+        assert_eq!(
+            Ok(name(&[family("Bos"), whole("Bos")])),
+            merged(&standing, &base, &built)
+        );
     }
 
     #[test]

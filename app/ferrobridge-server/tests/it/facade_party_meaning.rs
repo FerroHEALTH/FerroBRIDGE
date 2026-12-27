@@ -213,3 +213,49 @@ async fn what_every_client_sends_refuses_nothing() -> Result<(), Box<dyn Error>>
     }
     Ok(())
 }
+
+/// The FHIRPath each warning of `outcome` names.
+#[expect(clippy::disallowed_types, reason = "the wire assertions are JSON")]
+fn told(outcome: &serde_json::Value) -> Vec<String> {
+    outcome["issue"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|issue| issue["severity"] == "warning")
+        .filter_map(|issue| issue["expression"][0].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// What a professional's definition has no place for is named by the create and by
+/// `$validate`, and a professional stored whole gets no such word (#3288).
+#[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+async fn a_party_write_names_what_it_left_out() -> Result<(), Box<dyn Error>> {
+    let (facade, cdr) = facade().await?;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path("/demographic/person"))
+        .respond_with(
+            wiremock::ResponseTemplate::new(204)
+                .insert_header("ETag", format!("\"{PARTY}::ferrobridge.test::1\"")),
+        )
+        .mount(&cdr)
+        .await;
+    for (more, left_out) in [
+        (json!({"gender": "female"}), vec!["Practitioner.gender"]),
+        (json!({}), Vec::new()),
+    ] {
+        let body = party("Practitioner", &more);
+        let mut create = with_body(Method::POST, "/fhir/Practitioner", &body, None)?;
+        create.headers_mut().insert(
+            "Prefer",
+            http::HeaderValue::from_static("return=OperationOutcome"),
+        );
+        let (status, answer) = call(app(&facade), create).await?;
+        assert_eq!(StatusCode::CREATED, status, "{answer}");
+        assert_eq!(left_out, told(&answer), "{answer}");
+        let at = "/fhir/Practitioner/$validate";
+        let (_, judged) = call(app(&facade), with_body(Method::POST, at, &body, None)?).await?;
+        assert_eq!(left_out, told(&judged), "{judged}");
+    }
+    Ok(())
+}
