@@ -428,7 +428,7 @@ fn a_report_of_one_event_maps_back_and_one_with_panel_events_is_refused()
     let error = to_fhir(&paneled)?
         .err()
         .ok_or("the paneled report is refused")?;
-    let OperationError::Mapping { ref source } = error else {
+    let OperationError::Mapping { ref source, .. } = error else {
         return Err(format!("a mapping refusal: {error:?}").into());
     };
     assert!(
@@ -713,6 +713,55 @@ fn several_panels_of_one_report_each_keep_their_members() -> Result<(), Box<dyn 
             analytes,
             "the report's event, then each panel's"
         );
+    }
+    Ok(())
+}
+
+/// The document `bundle` with one section that lists its report, as the set
+/// `laboratory` writes a document.
+fn listing_its_report(mut bundle: Value) -> Result<Value, Box<dyn Error>> {
+    let entries = bundle["entry"].as_array_mut().ok_or("the entries")?;
+    let report = entries
+        .iter()
+        .find(|entry| entry["resource"]["resourceType"] == "DiagnosticReport")
+        .ok_or("the document carries its report")?["fullUrl"]
+        .clone();
+    let composition = &mut entries
+        .iter_mut()
+        .find(|entry| entry["resource"]["resourceType"] == "Composition")
+        .ok_or("the document carries its composition")?["resource"];
+    composition["identifier"] = serde_json::json!({ "value": "synthetic-report-3402" });
+    composition["author"] = serde_json::json!([{ "display": "Synthetic Laboratory" }]);
+    // A day of its own, so no time of a result can come from it.
+    composition["date"] = serde_json::json!("2026-03-02T09:30:00+01:00");
+    composition["section"] = serde_json::json!([{ "entry": [{ "reference": report }] }]);
+    Ok(bundle)
+}
+
+// The document's context and the report's hold the same rows for the time, the results and the
+// panels (#3402), so a document stores what its report alone does.
+#[test]
+fn a_document_stores_the_panels_and_the_time_its_report_alone_does() -> Result<(), Box<dyn Error>> {
+    for (name, analytes) in [
+        ("Bundle-BundleHepatitisPanel.json", vec![0, 5]),
+        // The report states no time of its own, and its one result does.
+        (
+            "Bundle-IT-CDA2FHIR-17e2cad1-c3e3-4901-adb1-c35a0b82b883.json",
+            vec![1],
+        ),
+    ] {
+        let bundle = listing_its_report(example(name)?)?;
+        let alone = map_report(&bundle)??.composition;
+        let document = map_in(PROJECT, PROJECT, (&bundle, "Composition"))??.composition;
+        let events = events_of(&document);
+        assert_eq!(
+            analytes,
+            events.iter().map(|event| event.1).collect::<Vec<_>>(),
+            "{name}: {events:?}"
+        );
+        assert_eq!(events_of(&alone), events, "{name}");
+        assert!(event_time(&document).is_some(), "{name}");
+        assert_eq!(event_time(&alone), event_time(&document), "{name}");
     }
     Ok(())
 }

@@ -1,0 +1,1 @@
+- A laboratory document that comes in stores the panels of its report, and takes the time of the report from its results when the report states none, as the same report sent by itself does. Both were left out before (#3402).
