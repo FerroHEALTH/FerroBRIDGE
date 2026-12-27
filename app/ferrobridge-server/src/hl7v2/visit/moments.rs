@@ -31,6 +31,15 @@ use crate::identity::visit::{TimeSource, Times, Told, VisitField, VisitRecord};
 const AHEAD: i64 = 14;
 const BEHIND: i64 = 12;
 
+/// Whether `event`, when the event of a message took place, is the start or the end of
+/// the visit `record`, or since when the patient is at its place.
+#[must_use]
+pub fn takes(record: &VisitRecord, event: &Told) -> bool {
+    let place = record.places.standing();
+    let since = place.and_then(|place| place.since.as_ref());
+    [record.times.start(), record.times.end(), since].contains(&Some(event))
+}
+
 impl Times {
     /// Returns the start that stands.
     #[must_use]

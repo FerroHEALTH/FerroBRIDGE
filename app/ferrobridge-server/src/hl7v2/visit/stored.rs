@@ -34,6 +34,7 @@ use crate::facade::ingest::{EntryOutcome, Ingest, Ingested, Refused, Update};
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::death::Outcome;
 use crate::hl7v2::known::open::Open;
+use crate::hl7v2::times;
 use crate::identity::FhirResourceId;
 use crate::identity::placed::{self, Digest, Issuer, Key};
 use crate::identity::record::CompositionBinding;
@@ -156,7 +157,9 @@ pub struct Due {
     notice: Option<&'static str>,
     /// Why a person should look at the place the message names, when the patient stays
     /// at another.
-    elsewhere: Option<&'static str>,
+    elsewhere: Option<places::Differs>,
+    /// The time of the event that names its hour and no minute, when the visit takes it.
+    hour: Option<Location>,
     /// What the message does to the death of the patient.
     death: Outcome,
 }
@@ -169,13 +172,16 @@ impl Due {
             tally.notices.push((at, why));
         }
         let key = self.key.claim();
-        if let Some(why) = self.elsewhere {
+        if let Some(at) = &self.hour {
+            tally.notices.push((at.clone(), times::FULL_HOUR));
+        }
+        if let Some(differs) = self.elsewhere {
             let at = Location::segment("PV1", 1).with_field(3);
-            tally.notices.push((at, why));
+            tally.notices.push((at, differs.why()));
             tally.open.push(Open {
-                key: format!("{key}/place"),
+                key: format!("{key}/{}", differs.key()),
                 code: places::DIFFERS,
-                reason: why.into(),
+                reason: differs.why().into(),
                 composition: None,
             });
         }
@@ -416,6 +422,7 @@ pub async fn due(
             .as_ref()
             .and_then(|visit| plan::after_the_end(&visit.record, &said)),
         elsewhere: None,
+        hour: None,
         death,
     };
     let written = held
@@ -453,6 +460,10 @@ pub async fn due(
         Plan::Superseded => replace(bundle, position, unclaimed(told)),
     }
     due.elsewhere = places::differs(held.as_ref(), &said, due.next.as_ref());
+    let is_taken = due.next.as_ref().zip(said.event.as_ref());
+    due.hour = is_taken
+        .filter(|(next, event)| moments::takes(next, event))
+        .and_then(|_taken| read::event_hour(message));
     Ok(Some(due))
 }
 

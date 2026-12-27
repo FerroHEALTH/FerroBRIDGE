@@ -38,6 +38,7 @@ use crate::facade::ingest::{Ingest, Ingested, Provenance, Refused, UnmappedEntri
 use crate::hl7v2::collection;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::origin;
+use crate::hl7v2::pending::Listing;
 use crate::hl7v2::status::{CORRECTED_UNFINISHED, UNFINISHED};
 use crate::identity::FhirResourceId;
 use crate::identity::claims::Claim;
@@ -194,6 +195,8 @@ pub struct Settling<'f> {
     again: Vec<Aside>,
     /// The results that are not final and meet one that is.
     outranked: Vec<Outranked>,
+    /// What the message means for the texts of pending results the queue lists.
+    listing: Listing,
     /// What the compositions of the message hold of it, once each is mapped as at its
     /// first delivery ([`Settling::compare`]).
     arrived: Option<Arrived>,
@@ -398,6 +401,8 @@ impl<'f> Settling<'f> {
         };
         first.outranked = settled.outranked;
         first.outranked.retain(|one| !one.is_older);
+        first.listing = settled.listing;
+        first.listing.settled.clear();
         // A report that stays corrected is told as one.
         first.kept = settled.kept;
         first
@@ -559,6 +564,12 @@ impl<'f> Settling<'f> {
         sent: Vec<Sent<'_>>,
     ) {
         for one in sent {
+            if let Some(key) = &one.unit.pending {
+                for place in &one.unit.segments {
+                    let known = self.listing.known.entry(*place);
+                    known.or_insert_with(|| key.clone());
+                }
+            }
             let first = one.entries.first();
             let corrected = if one.corrects() {
                 first.map(|(_, _, result)| status_of_correction(result))
@@ -578,6 +589,26 @@ impl<'f> Settling<'f> {
                 whole,
             });
         }
+    }
+
+    /// Notes what `plan`, which `unit` does to the result `stood`, means for the text of
+    /// the one that is pending.
+    fn lists(&mut self, (unit, stood): (&Unit, &Stored), plan: Plan) {
+        match (plan, &stood.pending) {
+            (Plan::Replace { .. }, Some(key)) => self.listing.settled.push(key.clone()),
+            // The same text of the same result is one item, whatever message brings it.
+            (Plan::Same, Some(key)) if unit.pending.is_some() => {
+                let known = unit.segments.iter().map(|place| (*place, key.clone()));
+                self.listing.known.extend(known);
+            }
+            (Plan::Older, _) => self.listing.past.extend(&unit.segments),
+            _ => {}
+        }
+    }
+
+    /// Returns what the message means for the texts of pending results the queue lists.
+    pub(in crate::hl7v2) const fn listing(&self) -> &Listing {
+        &self.listing
     }
 
     /// Plans what the results `sent` do to `report`, and returns the tests whose
@@ -658,6 +689,11 @@ impl<'f> Settling<'f> {
             Taken::Whole => (None, all()),
             Taken::Part(part, recorded) => (Some(part), (recorded, false)),
         };
+        for (one, stood, plan) in &planned {
+            if let (Some(stood), Some(plan)) = (stood, plan) {
+                self.lists((&one.unit, stood), *plan);
+            }
+        }
         self.finish(place, reports, leaves_open(report, &planned));
         if said.time.is_none() {
             self.untimed.insert(place);
@@ -915,6 +951,9 @@ impl<'f> Settling<'f> {
                 continue;
             };
             changed.insert(set.row);
+            let first = set.unit.segments.first();
+            let known = first.and_then(|place| self.listing.known.get(place));
+            let pending = set.unit.pending.and(known.cloned());
             place(
                 &mut row.record,
                 (entry, &set.test),
@@ -923,6 +962,8 @@ impl<'f> Settling<'f> {
                     what: set.unit.said.what,
                     value: set.unit.said.value,
                     content: set.unit.said.content,
+                    verified: set.unit.said.verified,
+                    pending,
                     mark: set.unit.said.mark,
                     finality: set.unit.said.status.finality(),
                     corrected: set.corrected,

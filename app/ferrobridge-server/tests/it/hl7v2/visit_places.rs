@@ -7,7 +7,7 @@
 use std::error::Error;
 
 use ferrobridge_server::hl7v2::visit::places::{
-    admitted_elsewhere, differs, elsewhere, place_items,
+    Differs, admitted_elsewhere, differs, elsewhere, place_items,
 };
 use ferrobridge_server::hl7v2::visit::plan::{Plan, Refusal, decide};
 use ferrobridge_server::hl7v2::visit::read::Said;
@@ -106,7 +106,7 @@ fn told(before: &[Said], last: &Said) -> Result<Option<&'static str>, Box<dyn Er
     let (held, _) = run(before)?;
     let messages = [before, std::slice::from_ref(last)].concat();
     let (next, _) = run(&messages)?;
-    Ok(differs(held.as_ref(), last, next.as_ref()))
+    Ok(differs(held.as_ref(), last, next.as_ref()).map(Differs::why))
 }
 
 #[test]
@@ -373,4 +373,50 @@ fn a_message_that_names_the_same_place_again_moves_no_time() -> Result<(), Box<d
     updated.push(moved("A08", ("", ONE), "W5")?);
     assert_eq!((Some(Digest::of(b"W5")), Vec::new()), stands(&updated)?);
     Ok(())
+}
+
+#[test]
+fn an_admission_sent_again_after_an_update_moves_nobody_back() -> Result<(), Box<dyn Error>> {
+    let before = [
+        dated("A01", (NINE, "", NINE), "W1")?,
+        dated("A08", (NOON, "", ""), "W5")?,
+    ];
+    for event in ["A01", "A04"] {
+        let again = dated(event, (THREE, "", NINE), "W1")?;
+        assert!(told(&before, &again)?.is_some(), "{event}: they are told");
+        let after = [before.to_vec(), vec![again]].concat();
+        assert_eq!(Some(Digest::of(b"W5")), stands(&after)?.0, "{event}");
+    }
+    let same = dated("A01", (THREE, "", NINE), "W5")?;
+    assert_eq!(None, told(&before, &same)?);
+    // One that took place after the A08 is another admission.
+    let new = dated("A01", (THREE, ONE, NINE), "W1")?;
+    assert_eq!(None, told(&before, &new)?);
+    let after = [before.to_vec(), vec![new]].concat();
+    assert_eq!(there("W1", "13", "EVN-6"), stands(&after)?);
+    Ok(())
+}
+
+#[test]
+fn a_late_transfer_from_before_the_first_admission_moves_nobody() -> Result<(), Box<dyn Error>> {
+    let arrived = dated("A04", (TEN, "", ""), "ED")?;
+    let admitted = dated("A01", (THREE, "", ""), "ED")?;
+    assert_eq!(
+        there("ED", "10", "EVN-2"),
+        stands(&[arrived.clone(), admitted.clone()])?,
+        "nobody says that they left"
+    );
+    let late = dated("A02", (ELEVEN, "", ""), "ED-3")?;
+    for order in [
+        [arrived.clone(), admitted.clone(), late.clone()],
+        [arrived, late, admitted],
+    ] {
+        assert_eq!(there("ED", "15", "EVN-2"), stands(&order)?);
+    }
+    Ok(())
+}
+
+#[test]
+fn each_cause_of_another_place_has_its_own_entry_in_the_queue() {
+    assert_ne!(Differs::AdmittedAgain.key(), Differs::Cancelled.key());
 }

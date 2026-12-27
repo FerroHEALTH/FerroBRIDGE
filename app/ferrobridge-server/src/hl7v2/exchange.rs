@@ -142,18 +142,20 @@ pub(super) fn references_of(bundle: &Value) -> BundleReferences<'static> {
 }
 
 /// What the face answers one message.
-struct Answered {
+pub(super) struct Answered {
     /// The acknowledgment code.
-    code: Code,
+    pub(super) code: Code,
     /// The acknowledgment's bytes.
-    reply: Vec<u8>,
+    pub(super) reply: Vec<u8>,
     /// The reason code and the reason a refusal enters the failures queue
     /// with, when it has its own.
-    reason: Option<(&'static str, &'static str)>,
+    pub(super) reason: Option<(&'static str, &'static str)>,
     /// What of the message the queue lists for a person, whatever its code.
-    open: Vec<Open>,
+    pub(super) open: Vec<Open>,
+    /// What the queue lists of earlier messages that this one settles.
+    pub(super) settled: Vec<String>,
     /// What it lists of the patient, beside the message itself when that is refused.
-    patient: Vec<Open>,
+    pub(super) patient: Vec<Open>,
 }
 
 impl Answered {
@@ -168,6 +170,7 @@ impl Answered {
             reply,
             reason,
             open: Vec::new(),
+            settled: Vec::new(),
             patient: Vec::new(),
         }
     }
@@ -281,7 +284,7 @@ impl Face {
             );
         }
         if let (Some(answered), Some(queue)) = (answered.as_ref(), self.failures.as_deref()) {
-            noted(queue, message, header.as_ref(), answered).await;
+            failed::noted(queue, message, header.as_ref(), answered).await;
         }
         answered.map(|answered| answered.reply)
     }
@@ -321,7 +324,8 @@ impl Face {
             let about = (control, tally.composition.as_deref());
             let listed = untold::queue::listed(&tally.untold, sender_of(routed), about);
             tally.open.extend(listed);
-            let texts = pending::listed(&tally.pending, sender_of(routed), control);
+            let texts =
+                pending::listed(&tally.pending, &tally.listing, (sender_of(routed), control));
             tally.open.extend(texts);
             (settled, tally)
         } else {
@@ -383,11 +387,17 @@ impl Face {
             _ if code == Code::Accept => tally.open.clone(),
             _ => Vec::new(),
         };
+        let brought = &tally.listing.settled;
         match inbound.answer(code, &errors, stamped.stamp()) {
             Ok(reply) => Some(Answered {
                 code,
                 reply,
                 open,
+                settled: brought
+                    .iter()
+                    .filter(|_| code == Code::Accept)
+                    .cloned()
+                    .collect(),
                 patient: tally.patient.clone(),
                 reason,
             }),
@@ -820,24 +830,6 @@ impl Handler for Face {
             self.count(Code::Reject);
         }
         reply
-    }
-}
-
-/// Lists in `queue` what a person has to look at of the `message` that is `answered`:
-/// the message itself when it is refused, and what stands of its patient.
-async fn noted(
-    queue: &crate::failures::queue::Queue,
-    message: &[u8],
-    header: Option<&Header>,
-    answered: &Answered,
-) {
-    if !answered.open.is_empty() {
-        failed::listed(queue, header, &answered.open).await;
-    } else if answered.code != Code::Accept {
-        failed::queued(queue, message, header, answered.code, answered.reason).await;
-    }
-    if !answered.patient.is_empty() {
-        failed::listed(queue, header, &answered.patient).await;
     }
 }
 

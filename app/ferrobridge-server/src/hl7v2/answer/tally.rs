@@ -13,6 +13,7 @@ use crate::facade::ingest::Ingested;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::trial::Trial;
 use crate::hl7v2::known::open::Open;
+use crate::hl7v2::pending::Listing;
 use crate::hl7v2::{collection, correction, known, times, untold};
 
 /// What one settled message produced, for the log.
@@ -56,6 +57,8 @@ pub struct Tally {
     pub hours: Vec<Location>,
     /// The OBX of each result that is still to come and holds a text, from one.
     pub pending: BTreeSet<usize>,
+    /// What the results the bridge knows say of those texts, and of the ones listed before.
+    pub(in crate::hl7v2) listing: Listing,
     /// What the message says of a report that stands and the record does not
     /// take in, as its sender is told it.
     pub left_out: Option<String>,
@@ -91,6 +94,7 @@ impl Tally {
         known: &known::Settling<'_>,
         bundle: &Value,
     ) {
+        self.listing = results.listing().clone();
         self.specimen_unkept = results.unkept();
         self.left_out = correction::answer::left_out(results.left_out());
         self.again = results.again();

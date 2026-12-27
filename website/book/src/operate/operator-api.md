@@ -323,10 +323,11 @@ store, so a bridge without `[state]` answers `404`.
 
 The query takes `state` (`open`, the default, for `needs-mapping-change`,
 `waiting-to-retry`, `parked` and `needs-decision`, or one of those or `resolved` or
-`dismissed`), `lane`, `mapping`, `offset` and `limit` (50 by default, 200
+`dismissed`), `lane`, `mapping`, `reason_code` (one of those above, such as
+`visit-place-differs`), `offset` and `limit` (50 by default, 200
 at most). The answer holds the page, the `total` the filters select and the
 `counts` of open, resolved and dismissed failures over every lane, and the
-`mappings` that hold a failure in the selected states and lane, whatever
+`mappings` that hold a failure in the selected states, lane and reason, whatever
 `mapping` picks. A state
 or a lane the queue does not know answers `400`
 ([`bad-failures-request`](problems.md#bad-failures-request)).

@@ -68,6 +68,8 @@ pub struct Unit {
     pub ended: Option<Timestamp>,
     /// The code of the test (OBX-3.1), or its name without one.
     pub code: String,
+    /// What the failures queue knows its text by, when it is pending with one.
+    pub pending: Option<String>,
     /// What it says.
     pub said: Said,
 }
@@ -154,8 +156,11 @@ pub fn orders<'a>(
     // The text of a pending result is no value of it.
     let texts = pending::texts(message, zones);
     for unit in orders.iter_mut().flat_map(|order| &mut order.units) {
-        if unit.segments.iter().any(|place| texts.contains(place)) {
+        if let Some(first) = unit.segments.iter().find(|place| texts.contains(place)) {
             unit.said.value = None;
+            unit.said.values.clear();
+            let control = message.control_id().unwrap_or_default();
+            unit.pending = Some(pending::key(sender, control, *first));
         }
     }
     orders.retain(|order| !order.units.is_empty());
@@ -200,15 +205,23 @@ fn add<'a>(
     };
     let status = Status::of(segment.text(11));
     let same = |unit: &&mut Unit| unit.said.what == what && unit.measured == measured;
+    let verified: BTreeSet<Digest> = value
+        .iter()
+        .filter(|_| status.is_verified())
+        .cloned()
+        .collect();
     let Some(unit) = order.units.iter_mut().find(same) else {
         order.units.push(Unit {
             segments: vec![sequence],
             measured,
             ended: time.and_then(|time| time.ended),
             code: code(segment).to_owned(),
+            pending: None,
             said: Said {
                 status,
                 what,
+                values: value.iter().cloned().collect(),
+                verified,
                 value,
                 content: content(0),
                 mark: Mark {
@@ -226,6 +239,8 @@ fn add<'a>(
     let mark = &mut unit.said.mark;
     mark.read.extend(read(part));
     mark.device = mark.device.take().or_else(device);
+    unit.said.values.extend(value.clone());
+    unit.said.verified.extend(verified);
     unit.said.value = both(store, unit.said.value.take(), value);
     // One part that corrects makes the unit a correction, and one that is open keeps it open.
     unit.said.status = unit.said.status.with(status);

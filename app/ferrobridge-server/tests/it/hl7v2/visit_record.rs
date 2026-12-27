@@ -13,6 +13,7 @@
 )]
 
 mod draft;
+mod told;
 mod untold;
 
 use std::error::Error;
@@ -24,6 +25,7 @@ use ferrobridge_operator_api::trial::{Tried, Visit};
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::{Facade, Settings, programs};
+use ferrobridge_server::failures::queue::Queue;
 use ferrobridge_server::hl7v2::visit::encounter::DEATH;
 use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::placed::{self, Issuer, Key};
@@ -51,6 +53,8 @@ const TEMPLATE: &str =
 struct Hospital {
     /// The CDR, held so it keeps running.
     cdr: containers::Cdr,
+    /// The failures queue in the state store.
+    queue: Arc<Queue>,
     /// The state store and its secrets, held so they stay.
     _state: Box<dyn std::any::Any + Send>,
     /// The identity source and the terminology server, held so they keep answering.
@@ -196,10 +200,17 @@ impl Hospital {
         .await?;
         let inbox = InboxStore::new(store.pool().clone()).with_seal(store.seal().cloned());
         let routes: Arc<dyn Routes> = sources;
-        let wiring = (lane.listeners, routes, Some(inbox), None);
+        let queue = Arc::new(Queue::new(store.pool().clone()));
+        let wiring = (
+            lane.listeners,
+            routes,
+            Some(inbox),
+            Some(Arc::clone(&queue)),
+        );
         let serving = Serving::start_routed(Arc::clone(&facade), wiring, None).await?;
         Ok(Some(Self {
             cdr,
+            queue,
             _state: Box::new((postgres, store, secrets)),
             _answering: (pix, names),
             facade,

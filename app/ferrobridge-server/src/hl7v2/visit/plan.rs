@@ -204,7 +204,7 @@ fn opened(said: &Said, unstarted: Refusal) -> Result<Plan, Refusal> {
         return Err(Refusal::EndsBeforeStart);
     }
     let mut places = Places::default();
-    places.take(said)?;
+    places.take(said, false)?;
     let marks = said
         .edits
         .iter()
@@ -279,7 +279,7 @@ fn changed(record: &VisitRecord, said: &Said) -> Result<Plan, Refusal> {
     let moved = if places::admits_again(record, said) {
         Moved::Stays
     } else {
-        next.places.take(said)?
+        next.places.take(said, places::is_first(record, said))?
     };
     if let (Moved::Taken, Some(edit)) = (moved, said.edits.get(&VisitField::Place)) {
         let stood = record.marks.get(&VisitField::Place);

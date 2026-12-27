@@ -468,14 +468,15 @@ visit, with the time it ended in PV1-45.
   cancelled. The record holds one
   place, and its `FEEDER_AUDIT` says since when the patient is there
   (`visit-place-since`) and which field said so. The places before it are in the
-  earlier versions of the composition. An A01 or A04 that arrives after a transfer
-  moves the patient when it is another admission: it says in EVN-6, or in a PV1-44 the
-  visit does not have, that it took place after the transfer, or it is the first A01 of a
+  earlier versions of the composition. An A01 or A04 that arrives after a transfer,
+  or after an A08 or another message that named a new place, moves the patient when it is
+  another admission: it says in EVN-6, or in a PV1-44 the
+  visit does not have, that it took place after that, or it is the first A01 of a
   patient who only arrived (A04). Any other one is the admission sent again or its time
-  corrected, so the patient stays where the transfer brought them. When it names another
+  corrected, so the patient stays where the later message put them. When it names another
   place, the `AA` has a warning at PV1-3 and the message is listed as
   `visit-place-differs`: if the patient is there, send an A02. A day without an hour, in
-  EVN-6 or PV1-44, does not say that it was after a transfer of that day.
+  EVN-6 or PV1-44, does not say that it was after a move of that day.
 - **The start** is PV1-44. Without it the event's own time stands in: EVN-6, or else
   EVN-2. The composition says in its `FEEDER_AUDIT` which one it was, so nobody
   takes the time of entry for a stated admission. The end (PV1-45) works the same.
@@ -512,7 +513,7 @@ A message that does not fit its visit is refused, and is listed under **Failures
 | `visit-ended` | An admission or arrival after the end of the visit |
 | `visit-shared` | A cancel of a visit into which another application wrote |
 | `visit-place-unnamed` | A cancelled transfer that does not say where the patient is |
-| `visit-place-differs` | A cancelled transfer, or an admission sent again after a transfer, whose PV1-3 is another place than the one the patient stays at. The message itself is taken |
+| `visit-place-differs` | A cancelled transfer, or an admission sent again after the patient was moved, whose PV1-3 is another place than the one the patient stays at. The message itself is taken |
 | `death-still-stated` | A cancelled discharge or admission of a patient who stays recorded as dead. |
 | `death-taken-back` | A cancelled discharge that alone stated the death, which is gone with it. |
 | `death-in-visit` | A patient who is not dead, while another visit holds the death. |
@@ -938,7 +939,7 @@ ERR-8.
 | A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) that states no result, such as `N` | `AE` | `207` at each OBX-5, and nothing is committed |
 | A result with a value and no status (OBX-11 empty) | `AE` | `101` at that OBX-11, and nothing is committed |
 | A result that is still to come (OBX-11 `I`) and holds a number, a code or a text with a digit in it | `AE` | `207` at that OBX-11, and nothing is committed |
-| A result that is still to come (OBX-11 `I`) and holds a text without a digit, such as "pending" | `AA` | `207` as a warning (`W`) at that OBX-5. The test is stored as Registered, without a value. The failures queue lists each such message as `pending-text-not-stored`, since a text such as "positive" can be the result all the same |
+| A result that is still to come (OBX-11 `I`) and holds a text without a digit, such as "pending" | `AA` | `207` as a warning (`W`) at that OBX-5. The test is stored as Registered, without a value. The failures queue lists the text of each such result as `pending-text-not-stored`, since a text such as "positive" can be the result all the same. The entry closes when a later message brings that result under the same filler order number (OBR-3) |
 | A report message (ORU, OUL) with an order without its status (OBR-25), when a mapping stores its reports | `AE` | `101` at each such OBR-25, and nothing is committed |
 | A result that is not final (OBX-11 `P`, `R`, `S`, `I`), and a mapping of your own that stores no status | `AE` | `207`, and nothing is committed: the value would read as final. Map `Observation.status` |
 | A report that calls itself final (OBR-25 `F`) with a result that is not | `AA` | `207` as a warning (`W`) at OBR-25 and each such OBX-11. The report is stored as partial |

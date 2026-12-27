@@ -8,6 +8,7 @@
 use ferrobridge_hl7v2::ack::{Code, Error, Header};
 use ferrobridge_hl7v2::parse::ErrorCode;
 
+use super::exchange::Answered;
 use super::known::open::Open;
 use super::route_of;
 
@@ -108,5 +109,37 @@ pub(super) async fn listed(
             // was answered with, so a queue that cannot keep it is logged.
             tracing::warn!(reason = %crate::indicators::reason(&error), "what a person has to look at could not be kept in the failures queue");
         }
+    }
+}
+
+/// Lists in `queue` what a person has to look at of the `message` that is `answered`:
+/// the message itself when it is refused, and what stands of its patient. What it
+/// settles of earlier messages is closed.
+pub(super) async fn noted(
+    queue: &crate::failures::queue::Queue,
+    message: &[u8],
+    header: Option<&Header>,
+    answered: &Answered,
+) {
+    let lane = ferrobridge_operator_api::failures::Lane::Hl7v2;
+    if let Err(error) = queue
+        .resolve(
+            lane,
+            &answered.settled,
+            "a later message brought the result",
+        )
+        .await
+    {
+        // NOTE: no specification governs this: our own design; an entry that stays open asks a
+        // person once too often, which loses nothing.
+        tracing::warn!(reason = %crate::indicators::reason(&error), "what a message settled could not be closed in the failures queue");
+    }
+    if !answered.open.is_empty() {
+        listed(queue, header, &answered.open).await;
+    } else if answered.code != Code::Accept {
+        queued(queue, message, header, answered.code, answered.reason).await;
+    }
+    if !answered.patient.is_empty() {
+        listed(queue, header, &answered.patient).await;
     }
 }

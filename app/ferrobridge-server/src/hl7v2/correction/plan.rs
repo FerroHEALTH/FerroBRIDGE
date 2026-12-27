@@ -58,6 +58,12 @@ impl Status {
         }
     }
 
+    /// Whether a value with this status is verified.
+    #[must_use]
+    pub const fn is_verified(self) -> bool {
+        matches!(self, Self::Final | Self::Corrects)
+    }
+
     /// Whether it corrects one sent before.
     #[must_use]
     pub const fn corrects(self) -> bool {
@@ -96,6 +102,10 @@ pub struct Said {
     pub what: Digest,
     /// The value with its unit, `None` without a value.
     pub value: Option<Digest>,
+    /// The value of each of its parts.
+    pub values: BTreeSet<Digest>,
+    /// Those of them that are verified.
+    pub verified: BTreeSet<Digest>,
     /// Each thing it says but the status.
     pub content: BTreeSet<Digest>,
     /// The device that measured it, and what a reader judges it by.
@@ -172,12 +182,19 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
         {
             Ok(Plan::Same)
         }
+        // The part that is verified has no value either, so nothing verified goes with it.
+        (Finality::Partly, Status::Open) if stored.value.is_none() && said.value.is_some() => {
+            Ok(Plan::Replace { corrects: false })
+        }
         // A part of what stands is verified, so no result without a verified part replaces it.
         (Finality::Partly, Status::Open | Status::Absent) if stored.value != said.value => {
             Err(Refusal::AlreadyFinal)
         }
         (Finality::Partly, Status::Open | Status::Absent) => {
             beside_the_value(stored, said, adds, older)
+        }
+        (Finality::Partly, _) if changes_a_verified_part(stored, said) => {
+            Err(Refusal::AlreadyFinal)
         }
         (Finality::Open | Finality::Partly, _) => Ok(Plan::Replace { corrects: false }),
         (Finality::Absent, _) if said.value.is_some() => Ok(Plan::Replace { corrects: false }),
@@ -187,6 +204,14 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
         }
         (Finality::Final | Finality::Absent, _) => beside_the_value(stored, said, adds, older),
     }
+}
+
+/// Whether `said`, which comes in parts again, leaves out the value of a verified part
+/// of `stored`. One final value in one part is that of the whole.
+// NOTE: HL7 table 0085, `F`: "Can only be changed with a corrected result."
+fn changes_a_verified_part(stored: &Stored, said: &Said) -> bool {
+    let in_parts = said.values.len() > 1 || said.status == Status::FinalOpen;
+    in_parts && !stored.verified.is_subset(&said.values)
 }
 
 /// Returns what `said` does to the final result `stored` of the same value.
@@ -254,6 +279,8 @@ pub fn is_apart(stored: &Stored, said: &Said) -> Result<bool, Refusal> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::{Plan, Refusal, Said, Status, decide, is_apart};
     use crate::identity::placed::Digest;
     use crate::identity::result::{Finality, Mark, Stored};
@@ -278,6 +305,8 @@ mod tests {
             },
             status: Status::of(Some(status)),
             what: Digest::of(b"potassium"),
+            values: value.iter().cloned().collect(),
+            verified: BTreeSet::new(),
             content: comments
                 .iter()
                 .map(|comment| Digest::of(comment.as_bytes()))
@@ -295,6 +324,8 @@ mod tests {
             value: said.value.clone(),
             content: said.content.clone(),
             mark: said.mark.clone(),
+            verified: said.verified.clone(),
+            pending: None,
             finality: said.status.finality(),
             corrected: (said.status == Status::Corrects).then(|| String::from("corrected")),
             at: said.at,
@@ -571,6 +602,65 @@ mod tests {
             ..said("F", "4.5 and 4.6", 10)
         };
         assert_eq!(REPLACES, decide(&stored(&first), &next));
+    }
+
+    /// What a message of `minute` says of one result in `parts`, each a status and a
+    /// value.
+    fn in_parts(parts: &[(&str, &str)], minute: u8) -> Said {
+        let value = |text: &str| Digest::of(text.as_bytes());
+        let of = |status: &str| Status::of(Some(status));
+        let valued = || parts.iter().filter(|(_, text)| !text.is_empty());
+        let texts: Vec<&str> = valued().map(|(_, text)| *text).collect();
+        let whole = said("F", &texts.join(" and "), minute);
+        Said {
+            status: parts
+                .iter()
+                .map(|(status, _)| of(status))
+                .reduce(Status::with)
+                .unwrap_or(whole.status),
+            values: valued().map(|(_, text)| value(text)).collect(),
+            verified: valued()
+                .filter(|(status, _)| of(status).is_verified())
+                .map(|(_, text)| value(text))
+                .collect(),
+            ..whole
+        }
+    }
+
+    #[test]
+    fn a_verified_part_changes_with_a_correction_alone() {
+        let stands = stored(&in_parts(&[("F", "4.5"), ("R", "4.6")], 10));
+        for second in ["R", "F"] {
+            assert_eq!(
+                Err(Refusal::AlreadyFinal),
+                decide(&stands, &in_parts(&[("F", "5.5"), (second, "4.6")], 20)),
+                "{second}: 4.5 was verified"
+            );
+            assert_eq!(
+                REPLACES,
+                decide(&stands, &in_parts(&[("F", "4.5"), (second, "4.7")], 20)),
+                "{second}: the other part was not"
+            );
+            assert_eq!(
+                CORRECTS,
+                decide(&stands, &in_parts(&[("C", "5.5"), (second, "4.6")], 20)),
+                "{second}"
+            );
+        }
+        assert_eq!(REPLACES, decide(&stands, &in_parts(&[("F", "4.6")], 20)));
+    }
+
+    #[test]
+    fn a_verified_part_without_a_value_keeps_no_value_out() {
+        let stands = stored(&in_parts(&[("F", ""), ("I", "")], 10));
+        assert_eq!(Finality::Partly, stands.finality);
+        for status in ["P", "R", "F"] {
+            assert_eq!(
+                REPLACES,
+                decide(&stands, &said(status, "5.4", 20)),
+                "{status}"
+            );
+        }
     }
 
     #[test]

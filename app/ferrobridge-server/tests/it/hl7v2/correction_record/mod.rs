@@ -19,6 +19,7 @@ mod apart;
 mod doctors;
 mod kept;
 mod merged;
+mod pending;
 mod specimens;
 mod statuses;
 mod times;
@@ -31,6 +32,7 @@ use std::sync::Arc;
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::{Facade, Settings, programs};
+use ferrobridge_server::failures::queue::Queue;
 use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::store::MemoryStore;
 use ferrobridge_server::sources::Source;
@@ -218,6 +220,14 @@ impl Laboratory {
 
     /// Starts what [`Laboratory::open`] starts, making EHRs as `ehr_policy` says.
     async fn open_under(ehr_policy: Policy) -> Result<Option<Self>, Box<dyn Error>> {
+        Self::open_listing(ehr_policy, None).await
+    }
+
+    /// Starts what [`Laboratory::open_under`] starts, with `failures` as the queue.
+    async fn open_listing(
+        ehr_policy: Policy,
+        failures: Option<Arc<Queue>>,
+    ) -> Result<Option<Self>, Box<dyn Error>> {
         if !containers::e2e_enabled() {
             return Ok(None);
         }
@@ -250,7 +260,7 @@ impl Laboratory {
         lane.source()["profiles"] = json!({ "DiagnosticReport": PROFILE });
         let source = super::trial::source(&lane, true)?;
         let routes = lane.routes()?;
-        let wiring = (lane.listeners, routes, lane.inbox, lane.failures);
+        let wiring = (lane.listeners, routes, lane.inbox, failures);
         let serving = Serving::start_routed(Arc::clone(&facade), wiring, None).await?;
         Ok(Some(Self {
             cdr,

@@ -74,6 +74,14 @@ pub struct Stored {
     /// Each thing the message said of it but its status, so that a later one is
     /// seen to say less.
     pub content: BTreeSet<Digest>,
+    /// The value of each of its parts that is verified. A row of an earlier release holds
+    /// none.
+    #[serde(default)]
+    pub verified: BTreeSet<Digest>,
+    /// What the failures queue knows the text by that came with it while it is pending,
+    /// `None` without one.
+    #[serde(default)]
+    pub pending: Option<String>,
     /// What tells it from another, and what a reader judges it by.
     pub mark: Mark,
     /// Whether it is final.

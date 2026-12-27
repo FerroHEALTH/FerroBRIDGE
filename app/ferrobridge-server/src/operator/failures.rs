@@ -5,7 +5,7 @@
 //! failures queue").
 //!
 //! `GET /operator/failures` lists one page of the queue, filtered by state,
-//! lane and mapping, and `GET /operator/failures/{id}` answers one failure
+//! lane, mapping and reason code, and `GET /operator/failures/{id}` answers one failure
 //! with its history and the similar open ones. `POST /operator/failures/retry`
 //! and `/dismiss` settle a selection through each failure's lane: an OMOP
 //! ETL failure by a retry run of its composition, when a run can read it
@@ -108,6 +108,8 @@ struct Asked {
     lane: Option<String>,
     /// The mapping.
     mapping: Option<String>,
+    /// The reason code.
+    reason_code: Option<String>,
     /// How many failures the page skips.
     offset: u32,
     /// How many failures the page holds.
@@ -142,6 +144,7 @@ async fn page(Lane(queue): Lane<Queue>, Query(asked): Query<Asked>) -> Result<Re
         states,
         lane,
         mapping: asked.mapping,
+        reason_code: asked.reason_code,
         offset: asked.offset,
         limit: asked.limit.unwrap_or(50).clamp(1, MAX_PAGE),
     };
