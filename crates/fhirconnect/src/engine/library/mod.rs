@@ -330,6 +330,24 @@ const FUNCTIONS: &[Function] = &[
     quoting(quoted::DIAGNOSTIC_STATUS, |ports| {
         quoted::to_fhir(quoted::DIAGNOSTIC_STATUS, "diagnostic status", ports)
     }),
+    quoting(quoted::CURRENT_OR_PAST, |ports| {
+        quoted::to_fhir(quoted::CURRENT_OR_PAST, "current or past", ports)
+    }),
+    quoting(quoted::ACTIVE_OR_INACTIVE, |ports| {
+        quoted::to_fhir(quoted::ACTIVE_OR_INACTIVE, "active or inactive", ports)
+    }),
+    quoting(quoted::RESOLUTION_PHASE, |ports| {
+        quoted::to_fhir(quoted::RESOLUTION_PHASE, "resolution phase", ports)
+    }),
+    quoting(quoted::REMISSION_STATUS, |ports| {
+        quoted::to_fhir(quoted::REMISSION_STATUS, "remission status", ports)
+    }),
+    quoting(quoted::EPISODICITY, |ports| {
+        quoted::to_fhir(quoted::EPISODICITY, "episodicity", ports)
+    }),
+    quoting(quoted::OCCURRENCE, |ports| {
+        quoted::to_fhir(quoted::OCCURRENCE, "occurrence", ports)
+    }),
 ];
 
 /// A function of [`quoted`], which writes nothing into openEHR.
@@ -409,6 +427,18 @@ impl MappingFunctions for Library {
 
     fn to_openehr(&self, code: &str, element: &Value) -> Result<Ports, MappingCodeError> {
         (function(code)?.to_openehr)(element)
+    }
+
+    fn among(
+        &self,
+        code: &str,
+        element: &Value,
+        others: &[&Value],
+    ) -> Result<Option<Value>, MappingCodeError> {
+        if code == directions::DIRECTIONS {
+            return directions::among(element, others);
+        }
+        Ok(None)
     }
 
     fn writes_subject(&self, code: &str) -> bool {

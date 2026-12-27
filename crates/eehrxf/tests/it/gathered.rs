@@ -799,3 +799,95 @@ fn a_document_with_a_newer_draft_is_counted_where_either_holds_an_entry()
     assert_eq!(None, gathered.rewritten_line("sectionMedications"));
     Ok(())
 }
+
+/// A problem called "Resolved" in words stands among the current ones, so its
+/// entry says it, and no code is made of it.
+#[test]
+fn how_an_illness_stands_in_words_is_quoted() -> Result<(), Box<dyn Error>> {
+    let mapping = summary()?;
+    let elsewhere = json!({
+        "_type": "DV_CODED_TEXT", "value": "Gone",
+        "defining_code": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "synthetic" },
+            "code_string": "gone"
+        }
+    });
+    for (node, about) in [
+        ("at0060", "current or past"),
+        ("at0003", "active or inactive"),
+        ("at0083", "resolution phase"),
+        ("at0089", "remission status"),
+        ("at0001", "episodicity"),
+        ("at0071", "occurrence"),
+    ] {
+        for (held, said) in [(words("Resolved"), "Resolved"), (elsewhere.clone(), "Gone")] {
+            let qualifier = "openEHR-EHR-CLUSTER.problem_qualifier.v2";
+            let mut entry = parsed(&problem(HYPERTENSION))?;
+            entry["data"]["items"]
+                .as_array_mut()
+                .ok_or("the items")?
+                .push(json!({
+                    "_type": "CLUSTER", "name": words("Status"),
+                    "archetype_node_id": qualifier,
+                    "archetype_details": {
+                        "_type": "ARCHETYPED",
+                        "archetype_id": { "_type": "ARCHETYPE_ID", "value": qualifier },
+                        "rm_version": "1.1.0"
+                    },
+                    "items": [{
+                        "_type": "ELEMENT", "name": words("How it stands"),
+                        "archetype_node_id": node, "value": held
+                    }]
+                }));
+            let entries = listed_by(&mapping, &gather(&[consultation(&[entry])?]), PROBLEMS_CODE)?;
+            let [condition] = entries.as_slice() else {
+                return Err(format!("{node}: {} conditions", entries.len()).into());
+            };
+            assert!(condition["clinicalStatus"].is_null(), "{node}: {condition}");
+            assert_eq!(
+                json!([{ "text": format!("{about} in the record: {said}") }]),
+                condition["note"],
+                "{node}: {condition}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// An interval states the class of its bounds and not its own parameter
+/// (openEHR ITS-JSON).
+#[test]
+fn an_onset_held_as_an_interval_of_dates_is_a_period() -> Result<(), Box<dyn Error>> {
+    let mapping = summary()?;
+    let interval = |class: &str, lower: &str, upper: &str| {
+        json!({
+            "_type": "DV_INTERVAL",
+            "lower": { "_type": class, "value": lower },
+            "upper": { "_type": class, "value": upper },
+            "lower_included": true, "upper_included": true,
+            "lower_unbounded": false, "upper_unbounded": false
+        })
+    };
+    let (from, until) = ("2019-03-01T00:00:00Z", "2019-04-01T00:00:00Z");
+    for (onset, period) in [
+        (
+            interval("DV_DATE_TIME", from, until),
+            json!({ "start": from, "end": until }),
+        ),
+        (interval("DV_DURATION", "P3Y", "P5Y"), Value::Null),
+    ] {
+        let entry = holding(parsed(&allergy(PENICILLIN))?, "at0133", &onset)?;
+        let entries = listed_by(
+            &mapping,
+            &gather(&[consultation(&[entry])?]),
+            ALLERGIES_CODE,
+        )?;
+        let [allergy] = entries.as_slice() else {
+            return Err(format!("{onset}: {} allergies", entries.len()).into());
+        };
+        assert_eq!(period, allergy["onsetPeriod"], "{allergy}");
+        assert!(allergy["onsetRange"].is_null(), "{allergy}");
+    }
+    Ok(())
+}

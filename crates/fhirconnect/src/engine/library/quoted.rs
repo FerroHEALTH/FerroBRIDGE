@@ -31,6 +31,24 @@ pub const DIAGNOSTIC_CERTAINTY: &str = "quotedDiagnosticCertainty";
 /// Quotes the diagnostic status of a problem.
 pub const DIAGNOSTIC_STATUS: &str = "quotedDiagnosticStatus";
 
+/// Quotes whether a problem is a current or a past one.
+pub const CURRENT_OR_PAST: &str = "quotedCurrentOrPast";
+
+/// Quotes whether a problem is active.
+pub const ACTIVE_OR_INACTIVE: &str = "quotedActiveOrInactive";
+
+/// Quotes the resolution phase of a problem.
+pub const RESOLUTION_PHASE: &str = "quotedResolutionPhase";
+
+/// Quotes the remission status of a problem.
+pub const REMISSION_STATUS: &str = "quotedRemissionStatus";
+
+/// Quotes the episodicity of a problem.
+pub const EPISODICITY: &str = "quotedEpisodicity";
+
+/// Quotes the occurrence of a problem.
+pub const OCCURRENCE: &str = "quotedOccurrence";
+
 /// The node the mapping itself names.
 const SELF_PORT: &str = "";
 

@@ -525,6 +525,8 @@ mappings:
       operator: "type"
       criteria: "DV_DURATION"
 
+  # An onset held as an interval of ages has no row: a bound such as P1Y10D is no quantity of one unit,
+  # and a refusal would take the whole allergy with it. The run names it as not carried.
   - name: "onsetIntervalPeriod"
     with:
       fhir: "$resource.onset.ofType(Period)"
@@ -534,16 +536,6 @@ mappings:
       targetAttribute: "data[at0001]/items[at0133]"
       operator: "type"
       criteria: "DV_INTERVAL<DV_DATE_TIME>"
-
-  - name: "onsetIntervalRange"
-    with:
-      fhir: "$resource.onset.ofType(Range)"
-      openehr: "$archetype/data[at0001]/items[at0133]"
-    openehrCondition:
-      targetRoot: "$archetype"
-      targetAttribute: "data[at0001]/items[at0133]"
-      operator: "type"
-      criteria: "DV_INTERVAL<DV_DURATION>"
 
   - name: "onsetString"
     with:

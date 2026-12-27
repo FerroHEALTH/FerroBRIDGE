@@ -11,6 +11,7 @@
 //! whole FHIR element going in and the values at its ports coming out, and
 //! the engine writes what it returns where the binding places it.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
@@ -105,13 +106,42 @@ impl<T: Table + ?Sized> Run<'_, T> {
                 self.arrives(mapping.name(), Some(target), (input, &binding.elements));
                 self.arrivals.narrow(member);
             }
-            let wrote = self.programmed_in(mapping, code, ports, &element, binding)?;
+            let taken = self.among(mapping, target, input, (code, &element))?;
+            let wrote = self.programmed_in(mapping, code, ports, &taken, binding)?;
             if wrote && (members.is_empty() || !held.is_empty()) {
                 self.takes(mapping, input, &held);
             }
             self.arrivals.end();
         }
         Ok(bindings)
+    }
+
+    /// Returns `element`, the one `input` names, as the function takes it beside
+    /// the other entries of its list.
+    fn among<'element>(
+        &self,
+        mapping: &Mapping,
+        target: &FhirTarget,
+        input: &Occurrence,
+        (code, element): (&str, &'element Value),
+    ) -> Result<Cow<'element, Value>, EngineError> {
+        let above = |indices: &[usize]| indices.split_last().map(|(_, above)| above.to_vec());
+        let list = above(input.indices());
+        let matches = self.matches_of(mapping.name(), target)?;
+        let others: Vec<&Value> = matches
+            .iter()
+            .filter(|other| {
+                let at = other.occurrence();
+                at != input && list.is_some() && above(at.indices()) == list
+            })
+            .filter_map(Match::value)
+            .collect();
+        let taken = self
+            .seams
+            .functions()
+            .among(code, element, &others)
+            .map_err(|source| refusal(mapping, code, source))?;
+        Ok(taken.map_or(Cow::Borrowed(element), Cow::Owned))
     }
 
     /// Runs the function over every input going out of openEHR and writes the

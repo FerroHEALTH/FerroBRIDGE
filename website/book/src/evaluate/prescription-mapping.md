@@ -65,9 +65,11 @@ The order holds the route and the maximum dose for all its dosages:
 
 - A prescription whose dosages have different routes, or a route on one of them
   only, is refused. Send one prescription per route.
-- A prescription whose dosages have different maximum doses, or a maximum on one
-  of them only, is refused: the order would give it to all of them. For a fixed
-  dose with an extra one when needed, send one prescription for each.
+- A maximum dose (`maxDosePerPeriod`) that every dosage states alike is stored on
+  the order and goes out again as `maxDosePerPeriod`.
+- A maximum on some of the dosages only, or a different one on each, is stored in
+  the text of the dosage it belongs to, as "at most 30 mg per 1 d", and comes back
+  there. The usual case is a fixed dose with an extra one when needed.
 - An order with several routes or maximum doses goes out with none of them
   picked. The text of the dosage names them all.
 
@@ -77,13 +79,18 @@ hold two numbers. One orders the directions in time
 direction within the day (`CLUSTER.dosage.v2` `at0164`), such as 1 tablet in the
 morning and 2 at 14:00.
 
-- A numbered direction gives its number to `sequence` on each of its dosages.
-- Without it, the number of a dosage is its `sequence` only when it is the one
-  dosage of its direction. That is how a prescription you send is stored.
+- A `sequence` you send is stored as the number of the direction, one direction to
+  a dosage. A numbered direction gives its number to `sequence` on each of its
+  dosages.
+- FerroBRIDGE up to v0.0.44 stored a `sequence` as the number of the dosage. Such an
+  order still goes out with the same numbers, unless every number in it is 1: that
+  is how any application numbers a lone dosage, so it does not say that the
+  dosages are taken together.
 - Any other number of a dosage goes into its text, as "dosage 2 within the day" or
   "dosage 2 within the day, of direction 1 of the order".
-- A dosage among several of one direction says "the order of the directions is not
-  stated" when the order holds several directions and its own has no number.
+- When the order holds several directions and one of them has no number, the text
+  of each dosage says "the order of the directions is not stated". A dosage without
+  a numbered direction then has no `sequence`.
 
 Every `MedicationRequest` the mapping serves carries the status `unknown`.
 The order keeps its status in the CKM order summary cluster, which the

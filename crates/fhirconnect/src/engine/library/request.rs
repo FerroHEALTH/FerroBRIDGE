@@ -90,6 +90,15 @@ impl MappingFunctions for Following<'_> {
         Library.to_openehr(code, element)
     }
 
+    fn among(
+        &self,
+        code: &str,
+        element: &Value,
+        others: &[&Value],
+    ) -> Result<Option<Value>, MappingCodeError> {
+        Library.among(code, element, others)
+    }
+
     fn writes_subject(&self, code: &str) -> bool {
         Library.writes_subject(code)
     }

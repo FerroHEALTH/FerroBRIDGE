@@ -617,13 +617,11 @@ fn each_of_two_dosages_keeps_its_own_directions() -> Result<(), Box<dyn Error>> 
     Ok(())
 }
 
-/// The order holds the routes and the maximum doses, and nothing in it says
-/// which dosage one belongs to.
+/// The order holds the routes, and nothing in it says which dosage one belongs
+/// to.
 #[test]
 fn dosages_that_differ_in_what_the_order_holds_are_refused() -> Result<(), Box<dyn Error>> {
     let way = Way::new()?;
-    let limit =
-        |grams: u32| json!({ "numerator": quantity(grams, "g"), "denominator": quantity(1, "d") });
     for (first, second) in [
         (
             json!({ "route": { "text": "Synthetic intravenous route" } }),
@@ -637,22 +635,48 @@ fn dosages_that_differ_in_what_the_order_holds_are_refused() -> Result<(), Box<d
             json!({}),
             json!({ "route": { "text": "Synthetic oral route" } }),
         ),
-        (
-            json!({ "maxDosePerPeriod": limit(2) }),
-            json!({ "maxDosePerPeriod": limit(4) }),
-        ),
-        (
-            json!({}),
-            json!({ "asNeededBoolean": true, "maxDosePerPeriod": limit(4) }),
-        ),
-        (
-            json!({ "asNeededBoolean": true, "maxDosePerPeriod": limit(4) }),
-            json!({}),
-        ),
     ] {
         let dosages = json!([dosed(first)?, dosed(second)?]);
         let refused = way.stored(prescription(dosages.clone())?);
         assert!(refused.is_err(), "{dosages}: {refused:?}");
+    }
+    Ok(())
+}
+
+/// The order holds its maximum dose for all its dosages, so one that is not
+/// theirs together stays with its own dosage, in words.
+#[test]
+fn a_maximum_that_is_not_of_every_dosage_stays_with_its_own() -> Result<(), Box<dyn Error>> {
+    let way = Way::new()?;
+    let limit = |milligrams: u32| json!({ "numerator": quantity(milligrams, "mg"), "denominator": quantity(1, "d") });
+    let needed = |milligrams: u32| {
+        json!({
+            "sequence": 1, "text": "Extra", "asNeededBoolean": true,
+            "maxDosePerPeriod": limit(milligrams)
+        })
+    };
+    let fixed = json!({ "sequence": 1, "text": "Fixed" });
+    let own = "Extra; at most 30 mg per 1 d";
+    for (first, second, texts) in [
+        (fixed.clone(), needed(30), ["Fixed", own]),
+        (needed(30), fixed, [own, "Fixed"]),
+        (
+            needed(30),
+            needed(40),
+            [own, "Extra; at most 40 mg per 1 d"],
+        ),
+    ] {
+        let record = way.stored(prescription(json!([dosed(first)?, dosed(second)?]))?)?;
+        let stored = record.to_string();
+        assert!(!stored.contains("\"at0051\""), "{stored}");
+        let read = way.read(record)?;
+        for (dosage, text) in dosages_of(&read).iter().zip(texts) {
+            assert_eq!(text, dosage["text"], "{read}");
+            assert!(dosage["maxDosePerPeriod"].is_null(), "{read}");
+        }
+        assert_eq!(2, dosages_of(&read).len(), "{read}");
+        let again = way.read(way.stored(read.clone())?)?;
+        assert_eq!(read, again);
     }
     Ok(())
 }

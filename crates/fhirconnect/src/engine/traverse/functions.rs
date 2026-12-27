@@ -185,6 +185,22 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
     /// the function refuses its input.
     fn to_openehr(&self, code: &str, element: &Value) -> Result<Ports, MappingCodeError>;
 
+    /// Returns `element` as the function `code` names takes it beside `others`,
+    /// the other entries of its list, and `None` when it takes it as it stands.
+    ///
+    /// What one entry states may depend on the rest: a value the record holds
+    /// once for all of them is one entry's own when the others state another.
+    ///
+    /// # Errors
+    ///
+    /// Returns the function's refusal of an entry.
+    fn among(
+        &self,
+        code: &str,
+        element: &Value,
+        others: &[&Value],
+    ) -> Result<Option<Value>, MappingCodeError>;
+
     /// Returns whether the function `code` names writes the subject
     /// reference of the EHR rather than template nodes
     /// ([`crate::engine::subject`]).
@@ -275,6 +291,15 @@ impl MappingFunctions for NoMappingFunctions {
         Err(MappingCodeError::Unknown {
             code: String::from(code),
         })
+    }
+
+    fn among(
+        &self,
+        _code: &str,
+        _element: &Value,
+        _others: &[&Value],
+    ) -> Result<Option<Value>, MappingCodeError> {
+        Ok(None)
     }
 
     fn writes_subject(&self, _code: &str) -> bool {

@@ -11,10 +11,14 @@
 //! days"), and `openEHR-EHR-CLUSTER.dosage.v2` `at0164` the dosages of one
 //! direction within the day ("(1) 1 tab in the morning, (2) 2 tab at 2pm").
 //!
-//! So `sequence` is the number of the direction. A direction without one that
-//! holds one dosage gives the number of that dosage, where [`to_openehr`]
-//! stores a sequence. Any other number of a dosage is said in words. No
-//! specification defines the pairing: our own design.
+//! So `sequence` is the number of the direction, where [`to_openehr`] stores it.
+//! Releases up to v0.0.44 stored it as the number of the dosage, one dosage to
+//! a direction, and such a record gives the same `sequence`. The first dosage
+//! of a direction is number 1, so directions that hold one dosage each, all of
+//! them numbered 1 or not at all, do not say that they are taken together: no
+//! `sequence` goes out, and the text says that their order is not stated. Any
+//! other number of a dosage is said in words. No specification defines the
+//! pairing: our own design.
 
 use fhir_types::r4::primitives::Integer;
 use openehr_rm::v1_2::data_types::quantity::dv_count::DvCount;
@@ -30,6 +34,7 @@ use crate::engine::library::directions::DIRECTION;
 use crate::engine::library::directions::DIRECTION_SEQUENCE;
 use crate::engine::library::directions::DIRECTIONS;
 use crate::engine::library::directions::DOSAGE_SEQUENCE;
+use crate::engine::library::directions::rhythm::child;
 use crate::engine::library::directions::rhythm::node_id;
 use crate::engine::library::directions::rhythm::nodes;
 use crate::engine::traverse::functions::Datum;
@@ -55,7 +60,8 @@ pub(super) fn to_openehr(number: &Integer) -> Result<Datum, MappingCodeError> {
 }
 
 /// Reads the sequence of a dosage, and says in `beside` the number of the
-/// dosage that is none.
+/// dosage that is none, and that the order of the directions is not stated
+/// when it is not.
 ///
 /// # Errors
 ///
@@ -67,27 +73,66 @@ pub(super) fn to_fhir(
 ) -> Result<Option<Integer>, MappingCodeError> {
     let direction = number(ports, DIRECTION_SEQUENCE)?;
     let dosage = number(ports, DOSAGE_SEQUENCE)?;
-    let dosages = ports
-        .get(DIRECTION)
-        .map_or(0, |held| count(held.value(), DOSAGE_ARCHETYPE));
-    let Some((sequence, order)) = direction else {
-        if dosages <= 1 {
-            return Ok(dosage.map(|(sequence, _)| sequence));
+    let own = ports.get(DIRECTION).map(|held| Direction::of(held.value()));
+    let all: Vec<Direction> = ports
+        .get(ACTIVITY)
+        .and_then(|held| held.value().get("description"))
+        .map_or_default(|held| {
+            nodes(held)
+                .filter(|node| is_of(node, DIRECTION_ARCHETYPE))
+                .map(Direction::of)
+                .collect()
+        });
+    let alone = all.len() <= 1 && own.is_none_or(|own| own.places.len() <= 1);
+    if direction.is_none() && (alone || numbered_by_dosage(&all)) {
+        return Ok(dosage.map(|(sequence, _)| sequence));
+    }
+    beside.extend(dosage.map(|(_, place)| match direction {
+        Some((_, order)) => {
+            format!("dosage {place} within the day, of direction {order} of the order")
         }
-        beside.extend(dosage.map(|(_, place)| format!("dosage {place} within the day")));
-        let directions = ports
-            .get(ACTIVITY)
-            .and_then(|held| held.value().get("description"))
-            .map_or(0, |held| count(held, DIRECTION_ARCHETYPE));
-        if directions > 1 {
-            beside.push(String::from("the order of the directions is not stated"));
-        }
-        return Ok(None);
-    };
-    beside.extend(dosage.map(|(_, place)| {
-        format!("dosage {place} within the day, of direction {order} of the order")
+        None => format!("dosage {place} within the day"),
     }));
-    Ok(Some(sequence))
+    if all.len() > 1 && all.iter().any(|one| !one.numbered) {
+        beside.push(String::from("the order of the directions is not stated"));
+    }
+    Ok(direction.map(|(sequence, _)| sequence))
+}
+
+/// What a direction says of the order.
+struct Direction {
+    /// Whether it has a number among the directions.
+    numbered: bool,
+    /// The number of each of its dosages.
+    places: Vec<Option<i64>>,
+}
+
+impl Direction {
+    /// Reads the direction `cluster`.
+    fn of(cluster: &Value) -> Self {
+        Self {
+            numbered: child(cluster, "at0057").is_some(),
+            places: nodes(cluster)
+                .filter(|node| is_of(node, DOSAGE_ARCHETYPE))
+                .map(|dosage| child(dosage, "at0164")?.get("magnitude")?.as_i64())
+                .collect(),
+        }
+    }
+}
+
+/// Whether the dosages of `directions` carry the order of the directions, as
+/// FerroBRIDGE stored a sequence up to v0.0.44.
+///
+/// A dosage that stands alone in its direction is number 1 there, so another
+/// number is the place of its direction.
+fn numbered_by_dosage(directions: &[Direction]) -> bool {
+    directions
+        .iter()
+        .all(|one| !one.numbered && one.places.len() <= 1)
+        && directions
+            .iter()
+            .flat_map(|one| &one.places)
+            .any(|place| place.is_some_and(|place| place > 1))
 }
 
 /// Returns the number at `port`, as R4 holds it and as it is said.
@@ -102,14 +147,9 @@ fn number(ports: &Ports, port: &str) -> Result<Option<(Integer, i64)>, MappingCo
     Ok(Some((sequence, count.magnitude)))
 }
 
-/// Returns how many clusters of `archetype` stand in `structure`, a
-/// specialisation of it counted as well.
-fn count(structure: &Value, archetype: &str) -> usize {
-    nodes(structure)
-        .filter(|node| {
-            node_id(node)
-                .strip_prefix(archetype)
-                .is_some_and(|rest| rest.starts_with(['.', '-']))
-        })
-        .count()
+/// Whether `node` is a cluster of `archetype` or of a specialisation of it.
+fn is_of(node: &Value, archetype: &str) -> bool {
+    node_id(node)
+        .strip_prefix(archetype)
+        .is_some_and(|rest| rest.starts_with(['.', '-']))
 }

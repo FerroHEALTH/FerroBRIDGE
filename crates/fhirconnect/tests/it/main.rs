@@ -28,6 +28,18 @@ macro_rules! nothing_special {
             false
         }
 
+        fn among(
+            &self,
+            _code: &str,
+            _element: &fhir_types::codec::Value,
+            _others: &[&fhir_types::codec::Value],
+        ) -> Result<
+            Option<fhir_types::codec::Value>,
+            fhirconnect::engine::traverse::functions::MappingCodeError,
+        > {
+            Ok(None)
+        }
+
         fn joins(&self, _code: &str) -> bool {
             false
         }

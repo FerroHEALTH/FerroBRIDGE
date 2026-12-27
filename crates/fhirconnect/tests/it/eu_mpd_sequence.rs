@@ -141,7 +141,7 @@ fn a_course_of_directions_with_one_dosage_each_keeps_its_order() -> Result<(), B
     assert_eq!(
         course,
         sent(&[(None, &[Some(1)]), (None, &[Some(2)]), (None, &[Some(3)])])?,
-        "a received course is stored so"
+        "releases up to v0.0.44 stored a received course so"
     );
     assert_eq!(
         vec![says(
@@ -192,5 +192,54 @@ fn directions_of_several_dosages_follow_each_other_only_when_numbered() -> Resul
         [unordered.clone(), unordered].concat(),
         sent(&[(None, &day), (None, &day)])?
     );
+    Ok(())
+}
+
+/// The 1 of a lone dosage is its place in its own direction, so a course of
+/// 30, 20 and 10 mg never reads as 60 mg a day.
+#[test]
+fn directions_with_no_stated_order_say_so() -> Result<(), Box<dyn Error>> {
+    let unstated = "the order of the directions is not stated";
+    let first = says(None, &format!("dosage 1 within the day; {unstated}"));
+    let one: Numbered<'_> = (None, &[Some(1)]);
+    assert_eq!(vec![first.clone(); 3], sent(&[one, one, one])?);
+    assert_eq!(
+        vec![says(None, unstated); 2],
+        sent(&[(None, &[None]), (None, &[None])])?
+    );
+    assert_eq!(
+        vec![says(Some(1), unstated), first],
+        sent(&[(Some(1), &[None]), one])?,
+        "one of them is numbered"
+    );
+    assert_eq!(vec![(Some(1), None)], sent(&[one])?, "one direction alone");
+    Ok(())
+}
+
+/// Releases up to v0.0.44 stored the numbers 1, 1 and 2 in the dosages.
+#[test]
+fn a_course_an_earlier_release_stored_keeps_its_numbers() -> Result<(), Box<dyn Error>> {
+    assert_eq!(
+        vec![(Some(1), None), (Some(1), None), (Some(2), None)],
+        sent(&[(None, &[Some(1)]), (None, &[Some(1)]), (None, &[Some(2)])])?
+    );
+    Ok(())
+}
+
+/// `Dosage.sequence` is an order in time, as `at0057` is.
+#[test]
+fn a_received_sequence_is_the_number_of_the_direction() -> Result<(), Box<dyn Error>> {
+    let way = Way::new()?;
+    for numbers in [[1, 2, 3], [1, 1, 2], [1, 1, 1]] {
+        let dosages = numbers
+            .iter()
+            .map(|number| dosed(json!({ "sequence": number })))
+            .collect::<Result<Vec<Value>, _>>()?;
+        let record = way.stored(prescription(Value::Array(dosages.clone()))?)?;
+        let stored = record.to_string();
+        assert_eq!(3, stored.matches("\"at0057\"").count(), "{stored}");
+        assert_eq!(0, stored.matches("\"at0164\"").count(), "{stored}");
+        assert_eq!(dosages, dosages_of(&way.read(record)?));
+    }
     Ok(())
 }
