@@ -181,7 +181,9 @@ An organism and its results belong together inside one event only. Ask for both 
 ```sql
 SELECT organism/items[at0001]/value/value AS organism,
        antibiotic/items[at0024]/value/value AS antibiotic,
-       antibiotic/items[at0001]/value/value AS result
+       antibiotic/items[at0001]/value AS result,
+       antibiotic/items[at0004]/value/value AS interpretation,
+       antibiotic/items[at0005]/value AS status
 FROM EHR e CONTAINS COMPOSITION c
   CONTAINS OBSERVATION o[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]
   CONTAINS EVENT v[at0002]
@@ -195,6 +197,9 @@ WHERE e/ehr_id/value = $ehr_id
 `$organism_test` is the code the sender names the organism's own result by. It is the code of the
 event's test name (`at0005`) too. A query that asks for the two clusters under the
 `OBSERVATION`, without the `EVENT`, pairs one organism with the result of another.
+
+The result is asked for whole, since it is a quantity, an ordinal or a text. Read it with its status:
+a withdrawn result keeps its value.
 
 A FHIR search for one antibiotic with the set `annex-x`, such as `Observation?code=`, gives each
 result by itself, and the answer does not name its organism. Two organisms with opposite results
