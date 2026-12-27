@@ -28,6 +28,7 @@ pub mod guard;
 pub mod joined;
 pub mod location;
 pub mod names;
+pub mod onset;
 pub mod quoted;
 pub mod range;
 pub mod ratio;
@@ -319,6 +320,30 @@ const FUNCTIONS: &[Function] = &[
         reads: names::READS,
         standing: None,
     },
+    Function {
+        code: onset::QUOTED_DURATION,
+        ports: onset::PORTS,
+        repeating: &[],
+        to_fhir: onset::duration_to_fhir,
+        to_openehr: |_element| Ok(Ports::new()),
+        subject: None,
+        join: None,
+        whole_list: false,
+        reads: &[],
+        standing: None,
+    },
+    Function {
+        code: onset::AGE_TO_TEXT,
+        ports: onset::PORTS,
+        repeating: &[],
+        to_fhir: |_ports| Ok(None),
+        to_openehr: onset::age_to_openehr,
+        subject: None,
+        join: None,
+        whole_list: false,
+        reads: &[],
+        standing: None,
+    },
     quoting(quoted::CLINICAL_STATUS, |ports| {
         quoted::to_fhir(quoted::CLINICAL_STATUS, "clinicalStatus", ports)
     }),
@@ -343,6 +368,13 @@ const FUNCTIONS: &[Function] = &[
     quoting(quoted::OCCURRENCE, |ports| {
         quoted::to_fhir(quoted::OCCURRENCE, "occurrence", ports)
     }),
+    quoting(quoted::CURRENT_OR_PAST, |ports| {
+        quoted::to_fhir(quoted::CURRENT_OR_PAST, "current or past", ports)
+    }),
+    quoting(quoted::ACTIVE_OR_INACTIVE, |ports| {
+        quoted::to_fhir(quoted::ACTIVE_OR_INACTIVE, "active or inactive", ports)
+    }),
+    quoting(quoted::RESOLUTION_DATE, quoted::resolution_date),
 ];
 
 /// A function of [`quoted`], which writes nothing into openEHR.

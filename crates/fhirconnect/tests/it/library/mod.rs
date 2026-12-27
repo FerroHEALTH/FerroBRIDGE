@@ -24,6 +24,7 @@ mod flags;
 mod guard;
 mod joined;
 mod location;
+mod onset;
 mod quoted;
 mod range;
 mod ratio;
@@ -129,6 +130,7 @@ fn the_library_registers_each_function_with_its_ports() {
     assert_eq!(
         Library::codes().collect::<Vec<_>>(),
         [
+            "ageToText",
             "anatomicalLocationToBodySite",
             "carePlanStatus",
             "currentIdentifier",
@@ -142,6 +144,7 @@ fn the_library_registers_each_function_with_its_ports() {
             "joinedTexts",
             "oneIncludedStructure",
             "orderDirections",
+            "periodWithItsBounds",
             "quotedActiveOrInactive",
             "quotedClinicalStatus",
             "quotedCurrentOrPast",
@@ -149,13 +152,17 @@ fn the_library_registers_each_function_with_its_ports() {
             "quotedDiagnosticStatus",
             "quotedEpisodicity",
             "quotedOccurrence",
+            "quotedOnsetDuration",
             "quotedRemissionStatus",
+            "quotedResolutionDate",
             "quotedResolutionPhase",
             "quotedVerificationStatus",
             "rangeToText",
             "ratio_to_dosage",
             "ratio_to_dosage_action",
             "singleValue",
+            "stageInCodes",
+            "stageInWords",
             "studyInstanceUid",
             NON_DAILY,
             "timingToDaily",

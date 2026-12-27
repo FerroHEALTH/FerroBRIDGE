@@ -870,6 +870,9 @@ fn an_onset_goes_out_in_the_form_fhir_has_for_it_or_is_left_out() -> Result<(), 
     let age = |value: &str| json!({ "_type": "DV_DURATION", "value": value });
     let (from, until) = ("2019-03-01T00:00:00Z", "2019-04-01T00:00:00Z");
     let ages = ("P3Y", "P5Y");
+    // CKM adverse_reaction_risk.v2 at0133: a duration is an age or the time since.
+    let either = "in the record, which does not say whether this is the age at the onset or the \
+                  time since the onset";
     for (onset, member, told) in [
         (
             interval("DV_DATE_TIME", (from, until), true),
@@ -878,17 +881,21 @@ fn an_onset_goes_out_in_the_form_fhir_has_for_it_or_is_left_out() -> Result<(), 
         ),
         (
             age("P5Y"),
-            "onsetAge",
-            json!({ "value": 5, "system": "http://unitsofmeasure.org", "code": "a" }),
+            "onsetString",
+            json!(format!("5 years {either}")),
         ),
-        // Up to a date and not with it, an interval of ages, and an age of two units.
+        (
+            age("P1Y10D"),
+            "onsetString",
+            json!(format!("1 year 10 days {either}")),
+        ),
+        // Up to a date and not with it, and an interval of ages.
         (
             interval("DV_DATE_TIME", (from, until), false),
             "",
             Value::Null,
         ),
         (interval("DV_DURATION", ages, true), "", Value::Null),
-        (age("P1Y10D"), "", Value::Null),
     ] {
         let entry = holding(parsed(&allergy(PENICILLIN))?, "at0133", &onset)?;
         let entries = listed_by(

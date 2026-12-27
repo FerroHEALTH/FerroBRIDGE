@@ -11,12 +11,10 @@
 //! specification defines the functions: our own design.
 
 use openehr_rm::v1_2::data_types::quantity::date_time::dv_date_time::DvDateTime;
-use openehr_rm::v1_2::data_types::quantity::date_time::dv_duration::DvDuration;
 use openehr_rm::v1_2::data_types::quantity::dv_interval::DvInterval;
 use openehr_rm::v1_2::data_types::text::dv_text::DvText;
 
 use crate::engine::lens::Lens as _;
-use crate::engine::lens::duration::AgeLens;
 use crate::engine::lens::interval::DateTimeIntervalLens;
 use crate::engine::library::port_value;
 use crate::engine::traverse::functions::MappingCodeError;
@@ -26,11 +24,11 @@ use crate::engine::traverse::functions::SELF_PORT;
 /// The guard of an interval of dates that goes out as a `Period`.
 pub const PERIOD_WITH_ITS_BOUNDS: &str = "periodWithItsBounds";
 
-/// The guard of a duration that goes out as an `Age`.
-pub const AGE_IN_ONE_UNIT: &str = "ageInOneUnit";
-
 /// The guard of a row that says that an illness is over, or quiet.
 pub const STAGE_IN_CODES: &str = "stageInCodes";
+
+/// The guard of a row that quotes what [`STAGE_IN_CODES`] holds back.
+pub const STAGE_IN_WORDS: &str = "stageInWords";
 
 /// The terminology of a code an archetype defines itself.
 const LOCAL: &str = "local";
@@ -63,14 +61,14 @@ pub const GUARDS: &[Guard] = &[
         admits: period_with_its_bounds,
     },
     Guard {
-        code: AGE_IN_ONE_UNIT,
-        ports: &[SELF_PORT],
-        admits: age_in_one_unit,
-    },
-    Guard {
         code: STAGE_IN_CODES,
         ports: STAGES,
         admits: stage_in_codes,
+    },
+    Guard {
+        code: STAGE_IN_WORDS,
+        ports: STAGES,
+        admits: |ports| stage_in_codes(ports).map(|in_codes| !in_codes),
     },
 ];
 
@@ -85,12 +83,6 @@ pub fn of(code: &str) -> Option<&'static Guard> {
 fn period_with_its_bounds(ports: &Ports) -> Result<bool, MappingCodeError> {
     let held = port_value::<DvInterval<DvDateTime>>(PERIOD_WITH_ITS_BOUNDS, ports, SELF_PORT)?;
     Ok(held.is_none_or(|interval| DateTimeIntervalLens.get(&interval).is_ok()))
-}
-
-/// Whether an `Age` states the duration: a positive amount of one UCUM unit.
-fn age_in_one_unit(ports: &Ports) -> Result<bool, MappingCodeError> {
-    let held = port_value::<DvDuration>(AGE_IN_ONE_UNIT, ports, SELF_PORT)?;
-    Ok(held.is_none_or(|age| AgeLens.get(&age).is_ok()))
 }
 
 /// Whether each part that is there is a code of the archetype itself. Words, or a

@@ -11,9 +11,9 @@
 use core::error::Error;
 
 use fhirconnect::engine::library::Library;
-use fhirconnect::engine::library::guard::AGE_IN_ONE_UNIT;
 use fhirconnect::engine::library::guard::PERIOD_WITH_ITS_BOUNDS;
 use fhirconnect::engine::library::guard::STAGE_IN_CODES;
+use fhirconnect::engine::library::guard::STAGE_IN_WORDS;
 use fhirconnect::engine::traverse::functions::MappingFunctions as _;
 use fhirconnect::engine::traverse::functions::Ports;
 use serde_json::json;
@@ -53,25 +53,6 @@ fn a_period_states_an_interval_that_includes_the_bounds_it_has() -> Result<(), B
 }
 
 #[test]
-fn an_age_states_a_duration_of_one_unit() -> Result<(), Box<dyn Error>> {
-    for (age, runs) in [
-        ("P5Y", true),
-        ("P18M", true),
-        ("P1Y10D", false),
-        ("P0D", false),
-    ] {
-        let held = json!({ "_type": "DV_DURATION", "value": age });
-        let ports = holding("", "DV_DURATION", held);
-        assert_eq!(
-            Some(runs),
-            Library.admits(AGE_IN_ONE_UNIT, &ports)?,
-            "{age}"
-        );
-    }
-    Ok(())
-}
-
-#[test]
 fn a_stage_in_words_or_in_another_terminology_closes_the_row() -> Result<(), Box<dyn Error>> {
     let coded = |terminology: &str| {
         json!({
@@ -98,9 +79,15 @@ fn a_stage_in_words_or_in_another_terminology_closes_the_row() -> Result<(), Box
                 Library.admits(STAGE_IN_CODES, &ports)?,
                 "{node}: {held}"
             );
+            assert_eq!(
+                Some(!runs),
+                Library.admits(STAGE_IN_WORDS, &ports)?,
+                "the row that quotes it, {node}: {held}"
+            );
         }
     }
     assert_eq!(Some(true), Library.admits(STAGE_IN_CODES, &Ports::new())?);
+    assert_eq!(Some(false), Library.admits(STAGE_IN_WORDS, &Ports::new())?);
     assert_eq!(None, Library.admits("quotedOccurrence", &Ports::new())?);
     Ok(())
 }

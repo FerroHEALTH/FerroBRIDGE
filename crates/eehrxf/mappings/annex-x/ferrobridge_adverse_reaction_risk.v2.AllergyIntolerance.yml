@@ -515,22 +515,37 @@ mappings:
       operator: "type"
       criteria: "DV_DATE_TIME"
 
-  # An age of several units, such as P1Y10D, is no Age, and a refusal would take the whole allergy
-  # with it. The guard leaves the onset out and the run names it as not carried.
+  # NOTE: CKM adverse_reaction_risk.v2 at0133 is "the age of the individual at the time of the onset; or the
+  # duration of time since the onset occurred", so a duration is no Age: the text quotes it and says so.
   - name: "onsetDuration"
+    unidirectional: "openEHR->fhir"
     with:
-      fhir: "$resource.onset.ofType(Age)"
+      fhir: "$resource.onset.ofType(string)"
       openehr: "$archetype/data[at0001]/items[at0133]"
-    mappingCode: "ageInOneUnit"
+    mappingCode: "quotedOnsetDuration"
     openehrCondition:
       targetRoot: "$archetype"
       targetAttribute: "data[at0001]/items[at0133]"
       operator: "type"
       criteria: "DV_DURATION"
 
-  # An onset held as an interval of ages has no row: a bound such as P1Y10D is no quantity of one unit,
-  # and a refusal would take the whole allergy with it. The run names it as not carried, and so it does
-  # an interval of dates that leaves out one of its bounds, since a Period includes both.
+  # A received age is stored in words, "age at onset: 5 years": as a bare duration nothing would say that it
+  # is an age. Closed on the way out, where the text goes out by "onsetString": at0000 is the code of the
+  # entry and no status, so this never holds.
+  - name: "onsetAge"
+    with:
+      fhir: "$resource.onset.ofType(Age)"
+      openehr: "$archetype/data[at0001]/items[at0133]"
+    mappingCode: "ageToText"
+    openehrCondition:
+      targetRoot: "$archetype"
+      targetAttribute: "data[at0001]/items[at0130]/defining_code/code_string"
+      operator: "one of"
+      criteria: "at0000"
+
+  # An onset held as an interval of durations has no row, since it does not say of what either: the run names
+  # it as not carried, and so it does an interval of dates that leaves out one of its bounds, since a Period
+  # includes both.
   - name: "onsetIntervalPeriod"
     with:
       fhir: "$resource.onset.ofType(Period)"

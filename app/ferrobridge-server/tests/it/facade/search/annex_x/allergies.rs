@@ -536,3 +536,27 @@ async fn a_coded_status_has_no_words_beside_it() -> Result<(), Box<dyn Error>> {
     assert!(back["_lastOccurrence"].is_null(), "{back}");
     Ok(())
 }
+
+/// CKM `adverse_reaction_risk.v2` `at0133` takes a duration that is an age or the time
+/// since, so a received age is stored in words that keep which it is.
+#[tokio::test]
+async fn an_age_at_onset_is_stored_as_one_and_comes_back_in_words() -> Result<(), Box<dyn Error>> {
+    let harness = annex_x().await?;
+    let sent = allergy(json!({ "onsetAge": {
+        "value": 5, "unit": "a", "system": "http://unitsofmeasure.org", "code": "a"
+    }}));
+    let stored = harness.composition_under(CONTEXT, &sent);
+    let risk = node_of(&stored, RISK).ok_or("the risk")?;
+    let onset = risk["data"]["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|item| item["archetype_node_id"] == "at0133")
+        .ok_or("the onset")?;
+    assert_eq!("DV_TEXT", onset["value"]["_type"], "{onset}");
+    assert_eq!("age at onset: 5 years", onset["value"]["value"], "{onset}");
+    let back = read_back(&harness, stored)?;
+    assert_eq!("age at onset: 5 years", back["onsetString"], "{back}");
+    assert!(back["onsetAge"].is_null(), "{back}");
+    Ok(())
+}
