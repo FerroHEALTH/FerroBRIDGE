@@ -348,7 +348,13 @@ async fn a_message_sent_again_once_the_template_came_is_told_what_happened()
 
     let (code, errors) = send(&running, &admission("M-2", &[PENICILLIN])).await?;
     assert_eq!("AA", code, "{errors:?}");
-    assert_eq!(vec![1, 1], stored(&running).await?, "the allergy alone");
+    // M-2 is another message about the visit, and each one that is no older writes a version
+    // of it (`hl7v2::visit::plan`), so the allergy stands beside the visit.
+    assert_eq!(
+        vec![1, 2],
+        stored(&running).await?,
+        "the visit and the allergy"
+    );
     assert!(last(&running).await?.to_string().contains(ALLERGY));
 
     let (code, errors) = send(&running, &admission("M-2", &[PEANUT])).await?;
