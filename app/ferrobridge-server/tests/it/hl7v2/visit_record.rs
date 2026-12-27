@@ -196,7 +196,7 @@ impl Hospital {
         .await?;
         let inbox = InboxStore::new(store.pool().clone()).with_seal(store.seal().cloned());
         let routes: Arc<dyn Routes> = sources;
-        let wiring = (lane.listeners, routes, Some(inbox), None);
+        let wiring = (lane.listeners, routes, Some(inbox), None, None);
         let serving = Serving::start_routed(Arc::clone(&facade), wiring, None).await?;
         Ok(Some(Self {
             cdr,
