@@ -23,6 +23,9 @@
 # release records them, and the guard is red until it has. No specification
 # governs the guard: our own design.
 #
+# The list begins with v0.0.44, the first release that stores its templates in
+# the CDR, and holds the ids only v0.0.43 had beside it.
+#
 #   scripts/checks/published-templates.sh                     check the tree
 #   scripts/checks/published-templates.sh --digests [ROOT]    print each digest
 #   scripts/checks/published-templates.sh --record            record the version
