@@ -61,7 +61,8 @@ impl Laboratory {
                 analyte(POTASSIUM, 5.4, "Final"),
                 analyte(POTASSIUM, 5.6, "Final")
             ],
-            laboratory.values().await?
+            laboratory.values().await?,
+            "each device has its own result"
         );
         Ok(Some(laboratory))
     }
