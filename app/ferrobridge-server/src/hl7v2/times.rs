@@ -326,29 +326,31 @@ pub fn ahead(message: &Message, zones: &Zones<'_>) -> Option<Location> {
 /// nothing.
 #[must_use]
 pub fn before_birth(message: &Message) -> Option<Location> {
-    let born = birth(message)?;
     counted(message)
         .filter(|(_, segment)| segment.id() == "RXA")
-        .find(|(_, given)| {
-            given
-                .text(3)
-                .is_some_and(|given| is_days_after(born, given))
-        })
+        .find(|(_, given)| is_unborn(message, given))
         .map(|(sequence, _)| Location::segment("RXA", sequence).with_field(3))
 }
 
-/// Whether the date of the vaccination `given` (RXA-3), one of `message`, is one that
-/// refuses it: it does not exist, lies after the message, or lies before the birth of
-/// the patient.
-pub(super) fn cannot_be(message: &Message, given: &Segment, zones: &Zones<'_>) -> bool {
+/// Whether the date of the vaccination `given` (RXA-3), one of `message`, is none a
+/// dose can have: it does not exist, or lies after the message.
+pub(super) fn is_no_date(message: &Message, given: &Segment, zones: &Zones<'_>) -> bool {
     if given.field(3).is_some_and(|date| !is_readable(date, &[1])) {
         return true;
     }
     let made = message.header().and_then(|header| header.text(7));
-    given.text(3).is_some_and(|date| {
-        made.is_some_and(|made| after(date, made, zones))
-            || birth(message).is_some_and(|born| is_days_after(born, date))
-    })
+    given
+        .text(3)
+        .zip(made)
+        .is_some_and(|(date, made)| after(date, made, zones))
+}
+
+/// Whether the date of the vaccination `given` (RXA-3), one of `message`, lies more
+/// than one day before the birth of the patient.
+pub(super) fn is_unborn(message: &Message, given: &Segment) -> bool {
+    let born = birth(message);
+    born.zip(given.text(3))
+        .is_some_and(|(born, date)| is_days_after(born, date))
 }
 
 /// Returns the birth date of the patient of `message` (PID-7), `None` for none or one

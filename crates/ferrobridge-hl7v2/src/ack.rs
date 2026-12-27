@@ -251,18 +251,12 @@ impl Header {
     /// MSA-1 and MSH-10 of the message, as written, in MSA-2 (§2.14.8.2).
     #[must_use]
     pub fn msa(&self, code: Code) -> Segment {
-        self.msa_of(code.as_str())
+        Segment::new("MSA", [Field::from(code.as_str()), self.numbered()])
     }
 
-    /// Returns the `MSA` segment with `code` in MSA-1.
-    fn msa_of(&self, code: &str) -> Segment {
-        Segment::new(
-            "MSA",
-            [
-                Field::from(code),
-                Field::written(self.control_id().unwrap_or_default()),
-            ],
-        )
+    /// Returns MSA-2 of a reply to this message, its MSH-10 as written.
+    fn numbered(&self) -> Field {
+        Field::written(self.control_id().unwrap_or_default())
     }
 
     /// Returns a writer in the delimiters of this message.
@@ -396,7 +390,10 @@ pub fn render(header: &Header, code: Code, errors: &[Error], stamp: Stamp<'_>) -
     let message_type =
         Repetition::from_iter([Component::from("ACK"), event, Component::from("ACK")]);
     let msa = match header.reply_to(code) {
-        Reply::Accept => header.msa_of(accept_code(code, errors)),
+        Reply::Accept => {
+            let accepted = Field::from(accept_code(code, errors));
+            Segment::new("MSA", [accepted, header.numbered()])
+        }
         Reply::Application | Reply::Nothing => header.msa(code),
     };
     let mut segments = vec![header.reply(Field::from(message_type), stamp), msa];

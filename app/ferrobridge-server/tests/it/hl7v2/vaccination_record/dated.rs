@@ -5,8 +5,12 @@
 //! of its patient (#3385).
 
 use std::error::Error;
+use std::sync::Arc;
 
-use super::{answered, given, refused, segments, started, taken};
+use ferrobridge_operator_api::failures::State;
+use ferrobridge_server::failures::queue::{Filter, Queue};
+
+use super::{answered, given, listing, refused, segments, started, taken};
 
 /// The time [`given`] has in RXA-3.
 const GIVEN: &str = "20261204080000+0100";
@@ -244,5 +248,76 @@ async fn a_list_with_such_a_date_stores_nothing_twice() -> Result<(), Box<dyn Er
         );
     }
     assert_eq!(1, running.contributions().await);
+    running.stop().await
+}
+
+/// A wrong birth date makes every good date of the list one from before the birth. It is refused,
+/// so the sender corrects the birth and no dose is stored without its date.
+#[tokio::test]
+async fn a_list_from_before_the_birth_as_a_whole_is_refused() -> Result<(), Box<dyn Error>> {
+    let told = given("01^Historical information - source unspecified^NIP001");
+    let doses = ["19860412", "1990", "20000105"].map(|date| told.replace(GIVEN, date));
+    let list = [
+        "ORC|RE||V-1",
+        &doses[0],
+        "ORC|RE||V-2",
+        &doses[1],
+        "ORC|RE||V-3",
+        &doses[2],
+    ];
+    let (running, message) = started(&list).await?;
+    let born = |date: &str, control: &str| -> Result<String, Box<dyn Error>> {
+        Ok(String::from_utf8(message.clone())?
+            .replacen("|19800101|", &format!("|{date}|"), 1)
+            .replacen("|VAX-1|", &format!("|{control}|"), 1))
+    };
+    let ack = running.send(born("20250310", "VAX-1")?.as_bytes()).await?;
+    assert_eq!(vec!["MSA|AE|VAX-1"], segments(&ack, "MSA"), "{ack}");
+    assert!(
+        matches!(segments(&ack, "ERR").as_slice(), [one] if one.starts_with("ERR||RXA^1^3|207|E|")),
+        "{ack}"
+    );
+    assert_eq!(0, running.contributions().await, "nothing is stored");
+
+    // Sent again with the right birth, every dose has its date.
+    let ack = running.send(born("19850310", "VAX-2")?.as_bytes()).await?;
+    assert_eq!(vec!["MSA|AA|VAX-2"], segments(&ack, "MSA"), "{ack}");
+    assert!(!ack.contains("cannot be"), "{ack}");
+    assert_eq!(1, running.contributions().await);
+    running.stop().await
+}
+
+/// One date from before the birth beside a good one is left out, and a person is asked to look
+/// which of the two is wrong.
+#[tokio::test]
+async fn a_date_that_is_left_out_is_listed_in_the_queue() -> Result<(), Box<dyn Error>> {
+    if !ferrobridge_testkit::containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = ferrobridge_testkit::containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let told = given("01^Historical information - source unspecified^NIP001");
+    let good = told.replace(GIVEN, "20190310");
+    let wrong = told.replace(GIVEN, "19000101");
+    let list = ["ORC|RE||V-1", &good, "ORC|RE||V-2", &wrong];
+    let (running, message) = listing(&list, Some(Arc::clone(&queue))).await?;
+    let ack = running.send(&message).await?;
+    assert_eq!(vec!["MSA|AA|VAX-1"], segments(&ack, "MSA"), "{ack}");
+    let page = queue
+        .page(&Filter {
+            limit: 50,
+            ..Filter::default()
+        })
+        .await?;
+    let left_out: Vec<_> = (page.failures.iter())
+        .filter(|failure| failure.reason_code == "vaccination-date-left-out")
+        .collect();
+    let [one] = left_out.as_slice() else {
+        return Err(format!("{} entries, not one", left_out.len()).into());
+    };
+    assert_eq!(State::NeedsDecision, one.state);
+    assert!(one.reason.starts_with("RXA[2]-3: "), "{}", one.reason);
+    assert!(!one.reason.contains("1900"), "{}", one.reason);
     running.stop().await
 }

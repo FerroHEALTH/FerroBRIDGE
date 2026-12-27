@@ -278,11 +278,12 @@ counts each such time as `clock-change`.
 | RXA-3 of a vaccination lies after MSH-7 | `AE` at that field, and nothing of the message is stored: nobody gave it yet | `vaccination-time-after-message` |
 | TXA-4 of a document lies after MSH-7 | `AE` at that field, and nothing of the message is stored | `document-time-after-message` |
 | RXA-3 lies more than one day before the patient was born (PID-7), such as `19000101` for no date | `AE` at that field, and nothing of the message is stored. One of the two dates is wrong | `vaccination-before-birth` |
-| RXA-3 of a vaccination that is told from history (RXA-9 is a code of `NIP001` other than `00`) is any of the three above: no date that exists, after MSH-7, or before the birth | `AA` with a warning (`W`) at each such RXA-3. The vaccination is stored as one whose date nobody states, and so is the rest of the list. Nobody can correct a date that was copied from paper; a vaccination that was given now keeps the `AE` | |
+| RXA-3 of a vaccination that is told from history (RXA-9 is a code of `NIP001` other than `00`) is any of the three above: no date that exists, after MSH-7, or before the birth | `AA` with a warning (`W`) at each such RXA-3. The vaccination is stored as one whose date nobody states, and the rest of the list is stored as it is. The failures queue lists the message as `vaccination-date-left-out`, so that a person compares the birth date and these dates. Nobody can correct a date that was copied from paper; a vaccination that was given now keeps the `AE` | |
+| Every such vaccination with a date lies before the birth | `AE`, and nothing of the message is stored. The birth date (PID-7) is most likely the wrong one, and the good dates would be lost | `vaccination-before-birth` |
 | OBX-19 holds something that is no date or time that exists | `AA` with a warning (`W`) at each such field. The result is stored without the time of its analysis | |
 
-A message can say who may see its content: a confidentiality (ORC-28, TXA-18 or MSH-26
-above `N`), a protection indicator (PD1-12 or PV2-22 other than `N`) or an ARV segment. A
+A message can say who may see its content: a confidentiality (ORC-28 or MSH-26
+above `N`, TXA-18 other than `U`), a protection indicator (PD1-12 or PV2-22 other than `N`) or an ARV segment. A
 field with a text and no code counts too. The record does not act on it, since openEHR keeps
 access outside the content. The content is stored, the `AA` has a warning (`W`) that names each
 such field, and the failures queue lists the message as `restriction-not-kept`, with the
@@ -950,6 +951,11 @@ A sender that fills MSH-15 or MSH-16 asks for the enhanced mode of HL7 v2.4
 | wants none, or empty | wants one | One application acknowledgment: `AA`, `AE` or `AR` |
 | wants none, or empty | wants none, or empty | None. The connection stays open, and a refused message is in the failures queue |
 
+**A sender that is not told of a refusal needs the failures queue.** With nothing
+but `NE` and `SU` in the two fields, a refused message gets no answer. The queue lists it, and only a bridge with a [`[state]`](configuration.md) database has one: without
+it a result that is not stored is told to nobody and stands in the log alone. Set `[state]`
+and let somebody read the queue, or have the sender ask for `AL` or `ER` in MSH-15.
+
 `CA` stands where the table above has `AA`, so the CDR holds the message. `CR`
 says that the message type, the version (MSH-12) or the processing id (MSH-11) is
 not taken, and `CE` stands for every other `AE` and `AR`. The `ERR` segments are the
@@ -977,7 +983,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | The discharge disposition (PV1-36) | As above. Without PID-29 and PID-30 the warning adds that a death may be stated there alone, so have a person look |
 | The fields of PV1, PV2, PD1, NK1 and IN1 about care or privacy, such as a living will, an advance directive, precautions or the diet | In any message |
 | The role of a contact, such as the emergency contact (NK1-7) | In any message, unless it is `U`, unknown (table 0131) |
-| What says who may see the content: ORC-28, TXA-18, MSH-26, PD1-12, PV2-22 and `ARV` | In any message, unless the value asks for no more than the usual care (ORC-28 and TXA-18 `U`, MSH-26 `U`, `L`, `M` or `N`, PD1-12 and PV2-22 `N`) |
+| What says who may see the content: ORC-28, TXA-18, MSH-26, PD1-12, PV2-22 and `ARV` | In any message, unless the value asks for no more than the usual care (TXA-18 `U`, ORC-28 and MSH-26 `U`, `L`, `M` or `N`, PD1-12 and PV2-22 `N`) |
 | A death (PID-29, PID-30) | In a message that is no ADT message |
 | A death indicator (PID-30) other than `Y`, `N` and the explicit null | Beside a PID-29, which is read. Without a PID-29 the message is refused with `AE`, since the terminology server has no translation for the code |
 | A death in an accident (ACC-6 `Y`) | PID-29 and PID-30 do not tell the death |

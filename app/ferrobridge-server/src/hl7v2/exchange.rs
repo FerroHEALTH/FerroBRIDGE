@@ -270,6 +270,8 @@ impl Face {
             let about = (control, tally.composition.as_deref());
             let listed = untold::queue::listed(&tally.untold, sender_of(routed), about);
             tally.open.extend(listed);
+            let undated = undated::listed(&tally.undated, sender_of(routed), control);
+            tally.open.extend(undated);
             (settled, tally)
         } else {
             (Settled::TableMaps, Tally::default())

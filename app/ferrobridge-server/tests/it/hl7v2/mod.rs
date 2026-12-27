@@ -704,11 +704,7 @@ impl Running {
         log: Option<Arc<AccessLog>>,
         opt: &str,
     ) -> Result<Self, Box<dyn Error>> {
-        let set = (
-            Path::new(FIXTURES),
-            "ferrobridge.diagnose.v1",
-            opt,
-        );
+        let set = (Path::new(FIXTURES), "ferrobridge.diagnose.v1", opt);
         Box::pin(Self::start_set(wiring, lookup, log, set)).await
     }
 
