@@ -19,7 +19,7 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 
 use super::bundle::{Entry, frame, listed, of_kind, report_of};
 use super::fault::Fault;
-use super::meant::{About, about, gone_from, is_carried_out, of_test};
+use super::meant::{About, about, gone_from, is_carried_out, is_lost, of_test};
 use super::patient::Patient;
 use super::read::{Order, Unit};
 use super::refusal::{Refusal, Unsettled, Why};
