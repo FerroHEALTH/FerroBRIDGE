@@ -185,6 +185,22 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
     /// the function refuses its input.
     fn to_openehr(&self, code: &str, element: &Value) -> Result<Ports, MappingCodeError>;
 
+    /// Returns `element` as the function `code` names takes it beside `others`,
+    /// the other entries of its list, and `None` when it takes it as it stands.
+    ///
+    /// What one entry states may depend on the rest: a value the record holds
+    /// once for all of them is one entry's own when the others state another.
+    ///
+    /// # Errors
+    ///
+    /// Returns the function's refusal of an entry.
+    fn among(
+        &self,
+        code: &str,
+        element: &Value,
+        others: &[&Value],
+    ) -> Result<Option<Value>, MappingCodeError>;
+
     /// Returns whether the function `code` names writes the subject
     /// reference of the EHR rather than template nodes
     /// ([`crate::engine::subject`]).
@@ -232,6 +248,18 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
     /// `type`, where the reference or the resource it names says one.
     fn chosen(&self, code: &str, entries: &[Value]) -> Option<Vec<usize>>;
 
+    /// Returns whether the row of a guard, the function `code` names, runs over the
+    /// values its ports hold, `None` for a function that is no guard.
+    ///
+    /// Such a function converts nothing itself: the row runs as one with no
+    /// `mappingCode` does, or not at all, and then the run names what the row would
+    /// have carried as left out. Into openEHR the row always runs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MappingCodeError`] when a port holds a value of another class.
+    fn admits(&self, code: &str, ports: &Ports) -> Result<Option<bool>, MappingCodeError>;
+
     /// Returns whether a whole-list function leaves a list of one entry to the
     /// data-type cell of the row, so that entry is stored as a row with no
     /// `mappingCode` stores it.
@@ -278,6 +306,15 @@ impl MappingFunctions for NoMappingFunctions {
         })
     }
 
+    fn among(
+        &self,
+        _code: &str,
+        _element: &Value,
+        _others: &[&Value],
+    ) -> Result<Option<Value>, MappingCodeError> {
+        Ok(None)
+    }
+
     fn writes_subject(&self, _code: &str) -> bool {
         false
     }
@@ -303,6 +340,10 @@ impl MappingFunctions for NoMappingFunctions {
 
     fn chosen(&self, _code: &str, _entries: &[Value]) -> Option<Vec<usize>> {
         None
+    }
+
+    fn admits(&self, _code: &str, _ports: &Ports) -> Result<Option<bool>, MappingCodeError> {
+        Ok(None)
     }
 
     fn leaves_one_to_the_cell(&self, _code: &str) -> bool {

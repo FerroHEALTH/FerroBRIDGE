@@ -30,6 +30,7 @@ use crate::engine::lens::date_time::DateTimeLens;
 use crate::engine::lens::date_time::DayLens;
 use crate::engine::lens::date_time::InstantLens;
 use crate::engine::lens::date_time::PeriodStartLens;
+use crate::engine::lens::duration::AgeLens;
 use crate::engine::lens::duration::DurationLens;
 use crate::engine::lens::encapsulated::EncapsulatedLens;
 use crate::engine::lens::interval::DateTimeIntervalLens;
@@ -174,6 +175,9 @@ pub fn get(
         (RmValue::Duration(duration), FhirKind::Duration) => DurationLens
             .get(duration.as_ref())
             .map(|duration| FhirValue::Duration(Box::new(duration))),
+        (RmValue::Duration(duration), FhirKind::Age) => AgeLens
+            .get(duration.as_ref())
+            .map(|age| FhirValue::Age(Box::new(age))),
         (RmValue::Uri(uri), FhirKind::Url) => UriLens.get(uri).map(FhirValue::Url),
         (RmValue::QuantityInterval(interval), FhirKind::Range) => QuantityIntervalLens
             .get(interval.as_ref())
@@ -333,6 +337,9 @@ pub fn put(
         ("DV_DURATION", FhirValue::Duration(duration)) => DurationLens
             .put(duration.as_ref(), held_duration(existing))
             .map(|duration| RmValue::Duration(Box::new(duration))),
+        ("DV_DURATION", FhirValue::Age(age)) => AgeLens
+            .put(age.as_ref(), held_duration(existing))
+            .map(|duration| RmValue::Duration(Box::new(duration))),
         ("DV_URI", FhirValue::Url(url)) => UriLens.put(url, held_uri(existing)).map(RmValue::Uri),
         ("DV_INTERVAL", FhirValue::Range(range)) if bounded_by(rm_type, QUANTITY) => {
             QuantityIntervalLens
@@ -391,6 +398,7 @@ fn fallbacks(
     match (base_name(rm_type), view) {
         ("DV_QUANTITY", FhirValue::Quantity(quantity)) => QuantityLens.fallbacks(quantity.as_ref()),
         ("DV_DURATION", FhirValue::Duration(duration)) => DurationLens.fallbacks(duration.as_ref()),
+        ("DV_DURATION", FhirValue::Age(age)) => AgeLens.fallbacks(age.as_ref()),
         ("DV_INTERVAL", FhirValue::Range(range)) if bounded_by(rm_type, QUANTITY) => {
             QuantityIntervalLens.fallbacks(range.as_ref())
         }

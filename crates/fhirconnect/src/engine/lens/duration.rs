@@ -24,6 +24,7 @@
 //! (<https://hl7.org/fhir/R4/datatypes.html#Duration>), so any other is
 //! refused too.
 
+use fhir_types::r4::age::Age;
 use fhir_types::r4::duration::Duration;
 use fhir_types::r4::primitives::Code;
 use fhir_types::r4::primitives::Decimal;
@@ -44,6 +45,9 @@ use crate::model::ast::keyword::Direction;
 
 /// The name the `Duration` cell carries in a diagnostic.
 pub const CELL: &str = "DV_DURATION against Duration";
+
+/// The name the `Age` cell carries in a diagnostic.
+pub const AGE_CELL: &str = "DV_DURATION against Age";
 
 /// Returns the next smaller designator and how many of it make one of
 /// `designator`, `None` for the smallest of its group.
@@ -179,6 +183,73 @@ impl Lens<DvDuration, Duration> for DurationLens {
     }
 }
 
+/// `DV_DURATION` against `Age`, a `Duration` that is how long somebody had lived.
+///
+/// `DV_DURATION.adoc` names `Duration` alone, and both are a `Quantity` of a UCUM
+/// unit of time (<https://hl7.org/fhir/R4/datatypes.html#Age>), so the rows are those of
+/// [`DurationLens`]. No specification governs the pair: our own design.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AgeLens;
+
+impl Lens<DvDuration, Age> for AgeLens {
+    fn cell(&self) -> &'static str {
+        AGE_CELL
+    }
+
+    fn get(&self, source: &DvDuration) -> Result<Age, LensError> {
+        let Duration {
+            id,
+            extension,
+            value,
+            comparator,
+            unit,
+            system,
+            code,
+        } = DurationLens.get(source)?;
+        // NOTE: R4 datatypes.html#Age, `age-1`: "If value is present, it SHALL be positive."
+        let amount = text_of(value.as_ref().map(|value| &value.value)).unwrap_or_default();
+        if !amount.contains(|digit: char| ('1'..='9').contains(&digit)) {
+            return Err(LensError::Shape {
+                cell: AGE_CELL,
+                attribute: "DV_DURATION.value",
+                found: source.value.clone(),
+                reason: "an Age is positive",
+                direction: Direction::OpenehrToFhir,
+            });
+        }
+        Ok(Age {
+            id,
+            extension,
+            value,
+            comparator,
+            unit,
+            system,
+            code,
+        })
+    }
+
+    fn put(&self, view: &Age, existing: Option<&DvDuration>) -> Result<DvDuration, LensError> {
+        DurationLens.put(&as_duration(view), existing)
+    }
+
+    fn fallbacks(&self, view: &Age) -> Vec<Fallback> {
+        DurationLens.fallbacks(&as_duration(view))
+    }
+}
+
+/// Returns the `Duration` that says what `age` says.
+fn as_duration(age: &Age) -> Duration {
+    Duration {
+        id: age.id.clone(),
+        extension: age.extension.clone(),
+        value: age.value.clone(),
+        comparator: age.comparator.clone(),
+        unit: age.unit.clone(),
+        system: age.system.clone(),
+        code: age.code.clone(),
+    }
+}
+
 /// Returns the value and the UCUM code an ISO 8601 duration reads as, `None`
 /// when no single code of [`BRIDGE`] states it.
 #[must_use]
@@ -273,6 +344,7 @@ fn iso(amount: &str, designator: Designator) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::AgeLens;
     use super::BRIDGE;
     use super::DurationLens;
     use super::reading;
@@ -309,6 +381,24 @@ mod tests {
             system: Some(Uri::from(UCUM)),
             code: Some(Code::from(code)),
             ..Duration::default()
+        }
+    }
+
+    #[test]
+    fn an_age_is_a_positive_amount_of_one_unit_and_reads_back() {
+        for (iso, value, code) in [("P5Y", "5", "a"), ("P18M", "18", "mo")] {
+            let held = duration(iso);
+            let age = AgeLens.get(&held).expect("an age of one unit");
+            assert_eq!(
+                fhir(value, code),
+                super::as_duration(&age),
+                "{iso} keeps its unit"
+            );
+            assert_eq!(held, AgeLens.put(&age, None).expect("the age travels"));
+        }
+        // Years with days have no UCUM unit, and an Age is positive (R4 `age-1`).
+        for iso in ["P1Y10D", "P0D"] {
+            assert!(AgeLens.get(&duration(iso)).is_err(), "{iso}");
         }
     }
 

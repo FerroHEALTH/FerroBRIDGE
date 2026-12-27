@@ -121,6 +121,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             | FhirValue::Count(_)
             | FhirValue::Time(_)
             | FhirValue::Duration(_)
+            | FhirValue::Age(_)
             | FhirValue::Url(_)
             | FhirValue::Attachment(_)
             | FhirValue::Range(_)) => return Ok(Some(other)),

@@ -198,6 +198,36 @@ pub const MEMBERS: &[&str] = &[
     "maxDosePerLifetime",
 ];
 
+/// Returns `element`, a `Dosage`, with its maximum dose in its text when one of
+/// `others` states another one or none, and `None` when it stands as sent.
+///
+/// The order holds a maximum dose for all its dosages, so one that is not
+/// theirs together is kept with the dosage it belongs to.
+///
+/// # Errors
+///
+/// Returns [`MappingCodeError`] when an entry is no `Dosage` or states a
+/// maximum dose the record cannot keep.
+pub fn among(element: &Value, others: &[&Value]) -> Result<Option<Value>, MappingCodeError> {
+    let mut dosage: Dosage = decode(DIRECTIONS, "Dosage", element)?;
+    let Some(own) = limits::over_a_period(&dosage)? else {
+        return Ok(None);
+    };
+    let mut alike = true;
+    for other in others {
+        let other: Dosage = decode(DIRECTIONS, "Dosage", other)?;
+        alike &= limits::over_a_period(&other)?.as_ref() == Some(&own);
+    }
+    if alike {
+        return Ok(None);
+    }
+    let said = limits::said(&own);
+    dosage.max_dose_per_period = None;
+    let text = dosage.text.take().and_then(|held| held.value);
+    dosage.text = words::beside(text, vec![said]).map(primitives::String::from);
+    encode(DIRECTIONS, &dosage).map(Some)
+}
+
 /// Writes how the medicine of a `Dosage` is to be taken.
 ///
 /// # Errors
@@ -225,7 +255,7 @@ pub fn to_openehr(element: &Value) -> Result<Ports, MappingCodeError> {
         None => Ports::new(),
     };
     if let Some(ref number) = dosage.sequence {
-        ports = ports.with(DOSAGE_SEQUENCE, sequence::to_openehr(number)?);
+        ports = ports.with(DIRECTION_SEQUENCE, sequence::to_openehr(number)?);
     }
     ports = match dosage.as_needed {
         Some(DosageAsNeeded::Boolean(ref needed)) if needed.value == Some(true) => {

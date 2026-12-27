@@ -21,11 +21,23 @@ macro_rules! json_snapshot {
 }
 
 /// The answers of a test registry whose functions take one entry at a time,
-/// join nothing, choose nothing and write no subject.
+/// join nothing, choose nothing, guard nothing and write no subject.
 macro_rules! nothing_special {
     () => {
         fn writes_subject(&self, _code: &str) -> bool {
             false
+        }
+
+        fn among(
+            &self,
+            _code: &str,
+            _element: &fhir_types::codec::Value,
+            _others: &[&fhir_types::codec::Value],
+        ) -> Result<
+            Option<fhir_types::codec::Value>,
+            fhirconnect::engine::traverse::functions::MappingCodeError,
+        > {
+            Ok(None)
         }
 
         fn joins(&self, _code: &str) -> bool {
@@ -54,6 +66,14 @@ macro_rules! nothing_special {
 
         fn chosen(&self, _code: &str, _entries: &[fhir_types::codec::Value]) -> Option<Vec<usize>> {
             None
+        }
+
+        fn admits(
+            &self,
+            _code: &str,
+            _ports: &fhirconnect::engine::traverse::functions::Ports,
+        ) -> Result<Option<bool>, fhirconnect::engine::traverse::functions::MappingCodeError> {
+            Ok(None)
         }
 
         fn leaves_one_to_the_cell(&self, _code: &str) -> bool {

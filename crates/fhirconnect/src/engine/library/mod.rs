@@ -24,9 +24,11 @@ pub mod dosage;
 pub mod duration;
 pub mod ehr_status;
 pub mod flags;
+pub mod guard;
 pub mod joined;
 pub mod location;
 pub mod names;
+pub mod onset;
 pub mod quoted;
 pub mod range;
 pub mod ratio;
@@ -318,6 +320,30 @@ const FUNCTIONS: &[Function] = &[
         reads: names::READS,
         standing: None,
     },
+    Function {
+        code: onset::QUOTED_DURATION,
+        ports: onset::PORTS,
+        repeating: &[],
+        to_fhir: onset::duration_to_fhir,
+        to_openehr: |_element| Ok(Ports::new()),
+        subject: None,
+        join: None,
+        whole_list: false,
+        reads: &[],
+        standing: None,
+    },
+    Function {
+        code: onset::AGE_TO_TEXT,
+        ports: onset::PORTS,
+        repeating: &[],
+        to_fhir: |_ports| Ok(None),
+        to_openehr: onset::age_to_openehr,
+        subject: None,
+        join: None,
+        whole_list: false,
+        reads: &[],
+        standing: None,
+    },
     quoting(quoted::CLINICAL_STATUS, |ports| {
         quoted::to_fhir(quoted::CLINICAL_STATUS, "clinicalStatus", ports)
     }),
@@ -330,6 +356,25 @@ const FUNCTIONS: &[Function] = &[
     quoting(quoted::DIAGNOSTIC_STATUS, |ports| {
         quoted::to_fhir(quoted::DIAGNOSTIC_STATUS, "diagnostic status", ports)
     }),
+    quoting(quoted::RESOLUTION_PHASE, |ports| {
+        quoted::to_fhir(quoted::RESOLUTION_PHASE, "resolution phase", ports)
+    }),
+    quoting(quoted::REMISSION_STATUS, |ports| {
+        quoted::to_fhir(quoted::REMISSION_STATUS, "remission status", ports)
+    }),
+    quoting(quoted::EPISODICITY, |ports| {
+        quoted::to_fhir(quoted::EPISODICITY, "episodicity", ports)
+    }),
+    quoting(quoted::OCCURRENCE, |ports| {
+        quoted::to_fhir(quoted::OCCURRENCE, "occurrence", ports)
+    }),
+    quoting(quoted::CURRENT_OR_PAST, |ports| {
+        quoted::to_fhir(quoted::CURRENT_OR_PAST, "current or past", ports)
+    }),
+    quoting(quoted::ACTIVE_OR_INACTIVE, |ports| {
+        quoted::to_fhir(quoted::ACTIVE_OR_INACTIVE, "active or inactive", ports)
+    }),
+    quoting(quoted::RESOLUTION_DATE, quoted::resolution_date),
 ];
 
 /// A function of [`quoted`], which writes nothing into openEHR.
@@ -368,6 +413,7 @@ impl Library {
             .iter()
             .map(|function| function.code)
             .chain(choice::CHOICES.iter().map(|(code, _)| *code))
+            .chain(guard::GUARDS.iter().map(|guard| guard.code))
             .collect();
         codes.sort_unstable();
         codes.into_iter()
@@ -390,11 +436,12 @@ impl MappingCodeRegistry for Library {
     }
 
     fn chooses(&self, code: &str) -> bool {
-        choice::CHOICES.iter().any(|(name, _)| *name == code)
+        choice::CHOICES.iter().any(|(name, _)| *name == code) || guard::of(code).is_some()
     }
 
     fn ports(&self, code: &str) -> Option<&'static [&'static str]> {
-        function(code).ok().map(|function| function.ports)
+        let guard = guard::of(code).map(|guard| guard.ports);
+        guard.or_else(|| function(code).ok().map(|function| function.ports))
     }
 
     fn repeating(&self, code: &str, port: &str) -> bool {
@@ -409,6 +456,18 @@ impl MappingFunctions for Library {
 
     fn to_openehr(&self, code: &str, element: &Value) -> Result<Ports, MappingCodeError> {
         (function(code)?.to_openehr)(element)
+    }
+
+    fn among(
+        &self,
+        code: &str,
+        element: &Value,
+        others: &[&Value],
+    ) -> Result<Option<Value>, MappingCodeError> {
+        if code == directions::DIRECTIONS {
+            return directions::among(element, others);
+        }
+        Ok(None)
     }
 
     fn writes_subject(&self, code: &str) -> bool {
@@ -442,6 +501,12 @@ impl MappingFunctions for Library {
             .iter()
             .find(|(name, _)| *name == code)
             .map(|(_, choose)| choose(entries))
+    }
+
+    fn admits(&self, code: &str, ports: &Ports) -> Result<Option<bool>, MappingCodeError> {
+        guard::of(code)
+            .map(|guard| (guard.admits)(ports))
+            .transpose()
     }
 
     fn leaves_one_to_the_cell(&self, code: &str) -> bool {

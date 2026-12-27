@@ -691,8 +691,8 @@ fn is_refuted(entry: &Value) -> bool {
 /// A stated status wins over a date, since `problem_diagnosis.v1` `at0030` is
 /// the date "of resolution or remission": an illness that relapsed after it is
 /// a current one. An illness in remission stays among the current ones, as it
-/// can return. No specification says which list a problem belongs in: our own
-/// design.
+/// can return, and so does one of which a part in words may say that it did. No
+/// specification says which list a problem belongs in: our own design.
 fn is_past(entry: &Value) -> bool {
     /// Resolved, and Past.
     const OVER: [&str; 2] = ["at0084", "at0061"];
@@ -705,7 +705,9 @@ fn is_past(entry: &Value) -> bool {
     const PRESENT: [&str; 6] = ["at0026", "at0062", "at0086", "at0085", "at0092", "at0035"];
     let codes = qualifiers(entry);
     let states = |wanted: &[&str]| wanted.iter().any(|code| codes.contains(code));
-    if states(&OVER) {
+    if is_staged_in_words(entry) {
+        false
+    } else if states(&OVER) {
         true
     } else if states(&RETURNING) {
         false
@@ -725,12 +727,35 @@ fn is_dated(entry: &Value) -> bool {
     })
 }
 
-/// The codes the qualifier of the problem `entry` holds, each of which stands
-/// for one value of one of its elements.
-fn qualifiers(entry: &Value) -> Vec<&str> {
+/// Whether the problem `entry` says in words, or in a code of another terminology,
+/// how the illness stands: its resolution phase, its remission status or its
+/// episodicity (`problem_qualifier.v2` `at0083`, `at0089` and `at0001`).
+///
+/// The mapping sends no `clinicalStatus` that ends the illness then
+/// ([`fhirconnect::engine::library::guard::STAGE_IN_CODES`]).
+fn is_staged_in_words(entry: &Value) -> bool {
+    /// The parts that say whether the illness is still there.
+    const STAGES: [&str; 3] = ["at0083", "at0089", "at0001"];
+    qualified(entry).any(|element| {
+        let node = element.get("archetype_node_id").and_then(Value::as_str);
+        let terminology = element.pointer("/value/defining_code/terminology_id/value");
+        node.is_some_and(|node| STAGES.contains(&node))
+            && element.get("value").is_some()
+            && terminology.and_then(Value::as_str) != Some("local")
+    })
+}
+
+/// The elements of the qualifier of the problem `entry`.
+fn qualified(entry: &Value) -> impl Iterator<Item = &Value> {
     details(entry)
         .filter(|item| archetype_of(item).is_some_and(|id| exact(QUALIFIER, id)))
         .flat_map(|cluster| items(cluster, "items"))
+}
+
+/// The codes the qualifier of the problem `entry` holds, each of which stands
+/// for one value of one of its elements.
+fn qualifiers(entry: &Value) -> Vec<&str> {
+    qualified(entry)
         .filter_map(|element| {
             element
                 .pointer("/value/defining_code/code_string")?

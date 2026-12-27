@@ -377,6 +377,31 @@ To find an entry that is no longer in the latest version of its composition, wri
 FHIRconnect 1.0.0 does not mention the subject of an entry, so what each way out
 answers is FerroBRIDGE's own design.
 
+## Medicine entries at another step
+
+One `ACTION.medication.v1` records one step of a medicine's course, and only a
+step at which a dose was given, withheld or broken off is a
+`MedicationAdministration` or an `Immunization`. No specification maps the steps:
+our own design, on the CKM archetype and the R4 definitions of the two resources.
+
+| Step of the record | In FHIR |
+|---|---|
+| Dose administered (`at0006`) | `status` `completed` |
+| Dose administration omitted (`at0018`) | `status` `not-done` |
+| Dose administration aborted (`at0158`) | `MedicationAdministration.status` `stopped`; an `Immunization` is `completed` and says that the dose was a partial one |
+| Course commenced, reassessed, postponed, cancelled, stopped or completed; start date set; minor or major change to the order (`at0004`, `at0005`, `at0013`, `at0012`, `at0015`, `at0007`, `at0016`, `at0041`, `at0039`) | neither: the step is about the course and names no dose that was given |
+| Dose administration deferred (`at0044`) | neither: the dose is put off and not given yet |
+| Administrations suspended (`at0009`) | neither: no further doses should be given until the date or the conditions of a restart are met |
+| Medicine recommended, authorised, prepared or double checked (`at0109`, `at0153`, `at0148`, `at0157`) | neither: it comes before a dose |
+| Every step of the prescription itself, from awaiting authorisation to fulfilled (`at0145`, `at0150`, `at0002`, `at0003`, `at0106`, `at0010`, `at0008`, `at0011`, `at0151`, `at0152`) | neither: it is about the prescription or its supply |
+| No step | neither: the record does not say that a dose was given |
+
+A search leaves such an entry out and says so in a warning with the code
+`suppressed`: the record holds entries at another step, and how many this page
+left out. So "none found" beside that warning does not mean that the record holds
+nothing about the medicine. The server writes a log line with the type and the
+number. A read of such an entry answers `404`.
+
 ## When the record holds more
 
 A record can hold what a resource has no place for. The resource then has the tag
@@ -414,7 +439,9 @@ A status in words is no code, and FHIR R4 takes nothing but its own codes for
 `clinicalStatus` and `verificationStatus`. So the element is left out and a `note`
 quotes the record: "verificationStatus in the record: Refuted". For a diagnosis the
 note names both parts that speak of its certainty, and it is not `confirmed` as long
-as one of the two is in words. Where FHIR takes a code or a date alone, as for
+as one of the two is in words. A problem whose stage is in words has no
+`clinicalStatus` that ends it
+([what a reader is told of a problem](facade-documents.md)). Where FHIR takes a code or a date alone, as for
 `criticality` and `lastOccurrence`, the element has a data-absent-reason, the words
 stand in the extension
 `https://ferrobridge.eu/fhir/StructureDefinition/recorded-value`, and a `note` quotes

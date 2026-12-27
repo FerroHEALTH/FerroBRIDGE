@@ -457,6 +457,190 @@ mappings:
                               openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]"
                             mappingCode: "quotedDiagnosticStatus"
 
+        # R4 binds clinicalStatus as required too, so a part that says how the illness stands in words, or
+        # in a code of another terminology, is quoted in a note under its name in the archetype (#3417).
+        # CKM problem_qualifier.v2 holds at0060 and at0003 as its own codes alone.
+        - name: "resolutionPhaseRecorded"
+          with:
+            fhir: "$resource"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]"
+            operator: "not empty"
+          followedBy:
+            mappings:
+              - name: "resolutionPhaseNotKnown"
+                with:
+                  fhir: "$resource"
+                  openehr: "$archetype"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]/defining_code/code_string"
+                  operator: "not of"
+                  criterias:
+                    - "at0086"
+                    - "at0085"
+                    - "at0084"
+                    - "at0087"
+                    - "at0097"
+                followedBy:
+                  mappings:
+                    - name: "resolutionPhaseQuoted"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]"
+                      mappingCode: "quotedResolutionPhase"
+
+        - name: "remissionStatusRecorded"
+          with:
+            fhir: "$resource"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]"
+            operator: "not empty"
+          followedBy:
+            mappings:
+              - name: "remissionStatusNotKnown"
+                with:
+                  fhir: "$resource"
+                  openehr: "$archetype"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]/defining_code/code_string"
+                  operator: "not of"
+                  criterias:
+                    - "at0090"
+                    - "at0092"
+                    - "at0093"
+                followedBy:
+                  mappings:
+                    - name: "remissionStatusQuoted"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]"
+                      mappingCode: "quotedRemissionStatus"
+
+        - name: "episodicityRecorded"
+          with:
+            fhir: "$resource"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0001]"
+            operator: "not empty"
+          followedBy:
+            mappings:
+              - name: "episodicityNotKnown"
+                with:
+                  fhir: "$resource"
+                  openehr: "$archetype"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0001]/defining_code/code_string"
+                  operator: "not of"
+                  criterias:
+                    - "at0034"
+                    - "at0035"
+                    - "at0070"
+                followedBy:
+                  mappings:
+                    - name: "episodicityQuoted"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0001]"
+                      mappingCode: "quotedEpisodicity"
+
+        - name: "occurrenceRecorded"
+          with:
+            fhir: "$resource"
+            openehr: "$archetype"
+          openehrCondition:
+            targetRoot: "$archetype"
+            targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0071]"
+            operator: "not empty"
+          followedBy:
+            mappings:
+              - name: "occurrenceNotKnown"
+                with:
+                  fhir: "$resource"
+                  openehr: "$archetype"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0071]/defining_code/code_string"
+                  operator: "not of"
+                  criterias:
+                    - "at0095"
+                    - "at0096"
+                followedBy:
+                  mappings:
+                    - name: "occurrenceQuoted"
+                      with:
+                        fhir: "note.text"
+                        openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0071]"
+                      mappingCode: "quotedOccurrence"
+
+        # Beside such words the rows below tell no end of the illness ("stageInCodes"), so each code that says
+        # it is over or quiet, and the date of its end, is quoted too: "First episode" in words stands beside
+        # Resolved in 2004, and a reader has to see both.
+        - name: "endHeldBack"
+          with:
+            fhir: "$resource"
+            openehr: "$archetype"
+          mappingCode: "stageInWords"
+          followedBy:
+            mappings:
+              - name: "resolvedQuoted"
+                with:
+                  fhir: "note.text"
+                  openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0083]/defining_code/code_string"
+                  operator: "one of"
+                  criteria: "at0084"
+                mappingCode: "quotedResolutionPhase"
+
+              - name: "remissionQuoted"
+                with:
+                  fhir: "note.text"
+                  openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0089]/defining_code/code_string"
+                  operator: "one of"
+                  criteria: "at0090"
+                mappingCode: "quotedRemissionStatus"
+
+              - name: "pastQuoted"
+                with:
+                  fhir: "note.text"
+                  openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0060]/defining_code/code_string"
+                  operator: "one of"
+                  criteria: "at0061"
+                mappingCode: "quotedCurrentOrPast"
+
+              - name: "inactiveQuoted"
+                with:
+                  fhir: "note.text"
+                  openehr: "$archetype/data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]"
+                openehrCondition:
+                  targetRoot: "$archetype"
+                  targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0003]/defining_code/code_string"
+                  operator: "one of"
+                  criteria: "at0027"
+                mappingCode: "quotedActiveOrInactive"
+
+              - name: "resolutionDateQuoted"
+                with:
+                  fhir: "note.text"
+                  openehr: "$archetype/data[at0001]/items[at0030]"
+                mappingCode: "quotedResolutionDate"
+
         # The clinical status, the first of these rows that holds. A stated status wins over a date, since
         # CKM problem_diagnosis.v1 at0030 is the date "of resolution or remission": a cancer that relapsed
         # after a dated remission is a current one. FHIR R4 makes recurrence and relapse children of
@@ -464,12 +648,16 @@ mappings:
         # say whether the illness can return, are inactive. at0096 says which occurrence this is and not
         # that it lasts, so it only refines active. Not resolving, Resolving, Not in remission and Ongoing
         # each say that the illness is still there, so they are active too. A refuted diagnosis has none.
+        # Words, or a code of another terminology, in the resolution phase, the remission status or the
+        # episodicity can say that it came back, so beside them none of the rows that end it runs, and the
+        # date is not told as one either ("stageInCodes"). The note quotes the words, the codes and the date.
         # No specification settles two parts that contradict each other: our own design, on the side
         # where no illness is hidden.
         - name: "clinicalResolved"
           with:
             fhir: "clinicalStatus"
             openehr: "$archetype"
+          mappingCode: "stageInCodes"
           openehrCondition:
             targetRoot: "$archetype"
             targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
@@ -492,6 +680,7 @@ mappings:
           with:
             fhir: "clinicalStatus"
             openehr: "$archetype"
+          mappingCode: "stageInCodes"
           openehrCondition:
             targetRoot: "$archetype"
             targetAttributes:
@@ -544,6 +733,7 @@ mappings:
           with:
             fhir: "clinicalStatus"
             openehr: "$archetype"
+          mappingCode: "stageInCodes"
           openehrCondition:
             targetRoot: "$archetype"
             targetAttributes:
@@ -573,6 +763,7 @@ mappings:
           with:
             fhir: "clinicalStatus"
             openehr: "$archetype"
+          mappingCode: "stageInCodes"
           openehrCondition:
             targetRoot: "$archetype"
             targetAttributes:
@@ -755,6 +946,7 @@ mappings:
           with:
             fhir: "$fhirRoot"
             openehr: "$archetype"
+          mappingCode: "stageInCodes"
           openehrCondition:
             targetRoot: "$archetype"
             targetAttributes:
@@ -802,6 +994,7 @@ mappings:
           with:
             fhir: "$fhirRoot"
             openehr: "$archetype"
+          mappingCode: "stageInCodes"
           openehrCondition:
             targetRoot: "$archetype"
             targetAttribute: "data[at0001]/items[openEHR-EHR-CLUSTER.problem_qualifier.v2]/items[at0004]/defining_code/code_string"
@@ -827,6 +1020,7 @@ mappings:
           with:
             fhir: "$fhirRoot"
             openehr: "$archetype"
+          mappingCode: "stageInCodes"
           openehrCondition:
             targetRoot: "$archetype"
             targetAttributes:
@@ -859,6 +1053,7 @@ mappings:
           with:
             fhir: "$fhirRoot"
             openehr: "$archetype"
+          mappingCode: "stageInCodes"
           openehrCondition:
             targetRoot: "$archetype"
             targetAttributes:

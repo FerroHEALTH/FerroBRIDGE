@@ -91,6 +91,24 @@ async fn an_entry_its_context_does_not_admit_fails_no_search_and_no_read()
             body.to_string().contains("\"suppressed\""),
             "{name} says what it left out: {body}"
         );
+        let told = body["entry"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry["resource"]["issue"].as_array())
+            .flatten()
+            .find(|issue| issue["code"] == "suppressed")
+            .ok_or_else(|| format!("{name}: {body}"))?;
+        let by_step = kind != "Consent";
+        assert_eq!(by_step, told["severity"] == "warning", "{name}: {told}");
+        assert_eq!(
+            by_step,
+            told["diagnostics"].as_str().is_some_and(|said| {
+                said.starts_with("the record holds 1 matching entries at another step")
+                    && said.contains("a dose that was deferred or suspended")
+            }),
+            "{name}: {told}"
+        );
         let (status, body) = get(&harness, &format!("{kind}/{id}")).await?;
         assert_eq!(StatusCode::NOT_FOUND, status, "{name}: {body}");
     }

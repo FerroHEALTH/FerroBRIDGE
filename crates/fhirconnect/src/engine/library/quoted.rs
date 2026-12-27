@@ -13,6 +13,7 @@
 //! design.
 
 use fhir_types::codec::Value;
+use openehr_rm::v1_2::data_types::quantity::date_time::dv_date_time::DvDateTime;
 use openehr_rm::v1_2::data_types::text::dv_text::DvText;
 
 use crate::engine::library::port_value;
@@ -31,6 +32,27 @@ pub const DIAGNOSTIC_CERTAINTY: &str = "quotedDiagnosticCertainty";
 /// Quotes the diagnostic status of a problem.
 pub const DIAGNOSTIC_STATUS: &str = "quotedDiagnosticStatus";
 
+/// Quotes the resolution phase of a problem.
+pub const RESOLUTION_PHASE: &str = "quotedResolutionPhase";
+
+/// Quotes the remission status of a problem.
+pub const REMISSION_STATUS: &str = "quotedRemissionStatus";
+
+/// Quotes the episodicity of a problem.
+pub const EPISODICITY: &str = "quotedEpisodicity";
+
+/// Quotes the occurrence of a problem.
+pub const OCCURRENCE: &str = "quotedOccurrence";
+
+/// Quotes whether a problem is current or past.
+pub const CURRENT_OR_PAST: &str = "quotedCurrentOrPast";
+
+/// Quotes whether a problem is active or inactive.
+pub const ACTIVE_OR_INACTIVE: &str = "quotedActiveOrInactive";
+
+/// Quotes the date a problem was resolved, or in remission.
+pub const RESOLUTION_DATE: &str = "quotedResolutionDate";
+
 /// The node the mapping itself names.
 const SELF_PORT: &str = "";
 
@@ -46,13 +68,27 @@ pub const PORTS: &[&str] = &[SELF_PORT];
 /// text.
 pub fn to_fhir(code: &str, about: &str, ports: &Ports) -> Result<Option<Value>, MappingCodeError> {
     let held: Option<DvText> = port_value(code, ports, SELF_PORT)?;
-    Ok(held.map(|text| {
-        let words = match text {
-            DvText::DvText(text) => text.value,
-            DvText::DvCodedText(coded) => coded.value,
-        };
-        Value::Array(vec![Value::String(format!(
-            "{about} in the record: {words}"
-        ))])
+    Ok(held.map(|text| match text {
+        DvText::DvText(text) => quote(about, &text.value),
+        DvText::DvCodedText(coded) => quote(about, &coded.value),
     }))
+}
+
+/// Returns the one entry of the list that quotes the date the node holds, as the
+/// record writes it.
+///
+/// # Errors
+///
+/// Returns [`MappingCodeError::RmDecode`] when the node holds a value that is no
+/// date.
+pub fn resolution_date(ports: &Ports) -> Result<Option<Value>, MappingCodeError> {
+    let held: Option<DvDateTime> = port_value(RESOLUTION_DATE, ports, SELF_PORT)?;
+    Ok(held.map(|date| quote("date of resolution", &date.value)))
+}
+
+/// The list of one entry that says what the record holds of `about`.
+fn quote(about: &str, words: &str) -> Value {
+    Value::Array(vec![Value::String(format!(
+        "{about} in the record: {words}"
+    ))])
 }
