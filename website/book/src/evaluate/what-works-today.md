@@ -29,7 +29,7 @@ v0.0.45.
 | [HL7 v2](../operate/hl7v2-face.md), documents | A new letter, report or scan (MDM^T02) is stored in the CDR with the shipped mapping. Its replacement or cancellation is refused ([#3087](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3087)) | As for laboratory results | With the released FerroEHR, FerroPIX, FerroTERM and FerroSMART: one letter sent and found by a query |
 | [HL7 v2](../operate/hl7v2-face.md), vaccinations | A VXU^V04 is stored in the CDR with the shipped mapping, the observations beside a vaccination as text | As for laboratory results | With the released FerroEHR, FerroPIX, FerroTERM and FerroSMART: one vaccination sent and found by a query |
 | [HL7 v2](../operate/hl7v2-face.md), visits | An ADT message opens, changes, ends or withdraws the visit in the CDR with the shipped mapping | As for a laboratory result | A stay with a transfer, a discharge and its cancel, a death and a cancelled admission against the real CDR with a stand-in for the patient index, and a stay with the released products in the family demo |
-| [HL7 v2](../operate/hl7v2-face.md), other clinical content | Read, checked and answered. No shipped mapping stores one in the CDR (by message family in [#3085](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3085)) | A mapping and a template of your own | Against a real CDR with a mapping of the test |
+| [HL7 v2](../operate/hl7v2-face.md), other clinical content | Read, checked and answered. No shipped mapping stores one in the CDR ([by message family](#hl7-v2-by-message-family)) | A mapping and a template of your own | Against a real CDR with a mapping of the test |
 | [HL7 v2](../operate/hl7v2-face.md), patients | A registration reaches the patient index, gets its EHR and is answered `AA` | `[inbound]`, a patient index, a sender declared through the operator API | With the released FerroEHR, FerroPIX, FerroTERM and FerroSMART: a registration sent, and the patient found in the index and in the CDR |
 | [The change feed](../integrate/change-feed.md) to a broker or to OMOP | Works after set-up | A PostgreSQL database for `[state]`; RabbitMQ, or the OMOP database | From a real CDR into OMOP. A real broker with a stand-in for the CDR |
 | [The outbound FHIR lane](../integrate/fhir-outbound.md) | Sends what the facade can map | As for the facade, and a FHIR server that receives | With a stand-in for the CDR and for the receiving server |
@@ -37,6 +37,45 @@ v0.0.45.
 
 A stand-in is a small server the test writes itself. It answers as the real
 one is specified to, and it proves less than the real one does.
+
+## HL7 v2, by message family
+
+What a message of each family leaves in the CDR or in the patient index, with the
+shipped sets that run when [no mapping is named](../operate/hl7v2-face.md#what-a-site-needs-before-a-message-is-stored).
+A mapping of your own can store more. The bridge asks the terminology server for
+every translation of a code, over published maps.
+
+| Family | What it carries | What is stored | The answer when nothing is |
+|---|---|---|---|
+| ADT A01, A04, A08 | An admission, an arrival, a change | The patient in the index and one EHR, with `[inbound]` on. The visit, as an encounter ([`hl7v2-visit`](hl7v2-visit-mapping.md)) | `AA` with a warning when the patient is registered and the visit is not stored |
+| ADT A05, A28, A31 | A planned admission, a person without a visit | The patient in the index and one EHR, with `[inbound]` on. No visit | `AE` with `[inbound]` off |
+| ADT A02, A03, A11, A12, A13 | A transfer, a discharge, and what cancels one | The same visit, changed, ended or withdrawn. A death reaches the patient index too | `AE` |
+| ADT A40, A47 | Two numbers of one person | The merge in the patient index, with `[inbound]` on. It has no clinical content | `AE` |
+| Every other ADT event, such as A06 and A07 (inpatient to outpatient and back) | Another change of the visit or the person | Nothing | `AE` |
+| ORU R01 | Results | One composition for each report ([`hl7v2-laboratory`](hl7v2-laboratory-mapping.md)), whatever kind of result it is | `AE` |
+| OUL R22, R23, R24 | Results by specimen or container | The same laboratory report. No test sends one the whole way to a CDR | `AE` |
+| MDM T02 | A new document with its content | The document unchanged, with its type, author, time and state ([`hl7v2-document`](hl7v2-document-mapping.md)) | `AE` |
+| MDM of another event | A document that is announced, changed, replaced or cancelled | Nothing ([#3087](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3087)) | `AR` |
+| VXU V04 | Vaccinations, given or not | Each vaccination as an action ([`hl7v2-vaccination`](hl7v2-vaccination-mapping.md)) | `AE` |
+| ORM O01, OML O21, OMG O19, RDE O11 | An order | Nothing. The numbers of an order reach the record with its result | `AE` |
+| ORL O22 | The answer to a laboratory order | Nothing. It changes the state of an order | `AE` |
+| SIU S12 | An appointment | Nothing | `AE` |
+| BAR P01, P02, P12, DFT P03, P11 | Billing | Nothing | `AE` |
+| REF I12, PPR PC1 | A referral, a problem of the patient | Nothing of the referral or the problem | `AE` |
+
+- **An `AE` or an `AR` is listed under Failures**, with a `[state]` database. For a family that no mapping
+  stores the entry says `message-refused`, and it does not yet name the family as the
+  reason ([#3085](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3085)).
+- **Part of a message can stay out while the rest is stored.** The `AA` then names it
+  in a warning ([what the record does not hold](../operate/hl7v2-face.md#what-the-record-does-not-hold)).
+- **An order is not stored on purpose.** It belongs in a record where the CDR is where
+  an order is made or followed. A copy of an order that lives in another system would
+  be a second truth that nobody closes.
+- **An appointment and a bill do not belong in the record.** An appointment is a plan,
+  which changes or lapses without anybody receiving care. What took place comes with
+  ADT.
+
+No specification governs which family is stored: it is FerroBRIDGE's own design.
 
 ## The shipped FHIR sets
 
