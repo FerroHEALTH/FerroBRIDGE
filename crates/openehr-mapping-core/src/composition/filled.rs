@@ -150,8 +150,10 @@ impl CanonicalComposition {
     /// the times that were written.
     ///
     /// The origin of a history that holds one stated event is the earliest of
-    /// its events (Simplified Formats master05 §OBSERVATION), and an event
-    /// beside a stated origin is at that origin, so neither is filled.
+    /// its events (Simplified Formats master05 §OBSERVATION), so it is not
+    /// filled. An event beside a stated origin is: `HISTORY.origin` is the time
+    /// the offsets are measured from (openEHR RM data structures), which is no
+    /// statement of when an event was.
     #[must_use]
     pub fn unstated_times(&self, stated: &BTreeSet<String>) -> Vec<MandatoryTime> {
         let within = |history: &str, below: &str| {
@@ -162,10 +164,11 @@ impl CanonicalComposition {
             .into_iter()
             .filter(|time| {
                 !stated.contains(&time.pointer())
-                    && time.history.as_deref().is_none_or(|history| {
-                        !within(history, "origin")
-                            && (time.attribute != "origin" || !within(history, "events/"))
-                    })
+                    && (time.attribute != "origin"
+                        || time
+                            .history
+                            .as_deref()
+                            .is_none_or(|history| !within(history, "events/")))
             })
             .collect()
     }
@@ -583,6 +586,14 @@ mod tests {
         let filled = unstated(&["/content/2/data/events/0/time"]);
         assert!(!filled.contains(EVERY[2]), "{filled:?}");
         assert!(!filled.contains(EVERY[3]), "{filled:?}");
+        assert!(filled.contains(EVERY[4]), "{filled:?}");
+    }
+
+    #[test]
+    fn an_event_beside_a_stated_origin_is_filled() {
+        let filled = unstated(&["/content/2/data/origin"]);
+        assert!(!filled.contains(EVERY[2]), "{filled:?}");
+        assert!(filled.contains(EVERY[3]), "{filled:?}");
         assert!(filled.contains(EVERY[4]), "{filled:?}");
     }
 
