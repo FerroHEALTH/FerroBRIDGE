@@ -560,13 +560,13 @@ impl Face {
             Err(settled) => return (settled, tally),
         };
         tally.settled(&results, &known, &ready.bundle);
+        let sent = (place, message, peer);
         match outcome {
             Ok(ingested) => {
                 tally.stored(&ingested);
                 tally.compare(message, &arrived);
-                let settled = self
-                    .kept(ingested, (visit, results, known), (place, message, peer))
-                    .await;
+                let settled = (visit, results, known);
+                let settled = self.kept((&ingest, ingested), settled, sent).await;
                 (settled, tally)
             }
             Err(refused)
@@ -574,8 +574,7 @@ impl Face {
                     && results.takes_back()
                     && refused.cause() == Some(Cause::NothingMapped) =>
             {
-                let kept = (place, message, peer);
-                let settled = self.taken_back(results, &ingest, kept).await;
+                let settled = self.taken_back(results, &ingest, sent).await;
                 if matches!(settled, Settled::Registered { .. }) {
                     tally.compare(message, &arrived);
                 }
@@ -588,6 +587,7 @@ impl Face {
                 tally.compare(message, &arrived);
                 (Settled::Repeated, tally)
             }
+            Err(refused) if results.is_gone_since(&refused) => (Settled::Repeated, tally),
             Err(refused) if let Some(refusal) = known.without_its_time(&refused) => {
                 (Settled::Known(Box::new(refusal)), tally)
             }
@@ -595,8 +595,7 @@ impl Face {
                 let settled = match visit.filter(|_| alone(&refused, message)) {
                     Some(visit) => {
                         let stored = (&ingest, &ready.bundle);
-                        self.visited(visit, stored, (place, message, peer), &refused)
-                            .await
+                        self.visited(visit, stored, sent, &refused).await
                     }
                     None => registered(refused, message, ready.event),
                 };

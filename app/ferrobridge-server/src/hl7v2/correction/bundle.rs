@@ -280,7 +280,7 @@ pub(super) fn restated(bundle: &Value, statuses: &BTreeMap<usize, String>) -> Va
 }
 
 /// Returns `bundle` whose reports list none of the results at `dropped`, by their
-/// `fullUrl`. One that lists nothing else keeps them.
+/// `fullUrl`. One that lists nothing else names no result.
 pub(super) fn without(bundle: &Value, dropped: &BTreeSet<String>) -> Value {
     let mut bundle = bundle.clone();
     let Value::Object(document) = &mut bundle else {
@@ -296,7 +296,6 @@ pub(super) fn without(bundle: &Value, dropped: &BTreeSet<String>) -> Value {
         let resource = entry.get_mut("resource");
         let Some(resource) = resource.filter(|resource| {
             resource.get("resourceType").and_then(Value::as_str) == Some("DiagnosticReport")
-                && listed(resource).any(|url| !dropped.contains(url))
         }) else {
             continue;
         };
@@ -307,6 +306,9 @@ pub(super) fn without(bundle: &Value, dropped: &BTreeSet<String>) -> Value {
                 let url = result.get("reference").and_then(Value::as_str);
                 url.is_none_or(|url| !dropped.contains(url))
             });
+            if results.is_empty() {
+                report.remove("result");
+            }
         }
     }
     bundle

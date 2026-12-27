@@ -60,6 +60,15 @@ pub(super) fn of_test<'r>(
         })
 }
 
+/// Whether `message` took one of `gone` back, so that all it does to this order is
+/// done, whatever came since.
+pub(super) fn is_carried_out(gone: &[Report], message: Option<&Digest>) -> bool {
+    message.is_some()
+        && gone
+            .iter()
+            .any(|report| report.withdrawn_by.as_ref() == message)
+}
+
 /// Whether one of `gone` is what `unit` takes back, while `standing` stand.
 ///
 /// Sent again it changes nothing, also when a newer result came since. The
@@ -152,7 +161,7 @@ pub(super) fn late(
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use super::{About, about, late};
+    use super::{About, about, is_carried_out, late};
     use crate::hl7v2::correction::fault::Fault;
     use crate::hl7v2::correction::plan::{Said, Status};
     use crate::hl7v2::correction::read::{Unit, Written};
@@ -189,6 +198,7 @@ mod tests {
             id: String::from("one"),
             frame,
             version: None,
+            withdrawn_by: None,
             results: vec![Stored {
                 what: Digest::of(b"potassium"),
                 value: digest(value),
@@ -397,6 +407,21 @@ mod tests {
             Err(Fault::Unknown),
             found(&[], &[], &said, &unit("", 20, false))
         );
+    }
+
+    #[test]
+    fn only_the_message_itself_was_carried_out() {
+        let by = |text: &str| Some(Digest::of(text.as_bytes()));
+        let gone = [Report {
+            withdrawn_by: by("one"),
+            ..report(frame("08", ""), "5.4", 20)
+        }];
+        assert!(is_carried_out(&gone, by("one").as_ref()));
+        assert!(!is_carried_out(&gone, by("another").as_ref()));
+        let earlier = [report(frame("08", ""), "5.4", 20)];
+        for message in [None, by("one")] {
+            assert!(!is_carried_out(&earlier, message.as_ref()), "{message:?}");
+        }
     }
 
     #[test]

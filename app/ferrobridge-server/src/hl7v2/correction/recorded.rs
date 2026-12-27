@@ -6,10 +6,14 @@
 
 use std::collections::BTreeSet;
 
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+
 use super::read::Unit;
 use super::stored::Settling;
+use super::withdrawn::is_own;
+use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
-use crate::facade::ingest::{Committed, Ingested};
+use crate::facade::ingest::{Committed, Ingest, Ingested};
 use crate::identity::placed::{self, Digest, Key};
 use crate::identity::result::{Frame, Report, ResultRecord, Stored};
 use crate::identity::store::StoreError;
@@ -83,6 +87,7 @@ fn place(
             frame,
             version: None,
             results: vec![result],
+            withdrawn_by: None,
         });
         return;
     };
@@ -104,9 +109,45 @@ fn place(
     }
 }
 
+/// Whether the first version of the composition of `entry` in `ehr_id`, which holds
+/// `report`, has only what the bridge wrote. The row is asked first, and the CDR only
+/// for a composition the row names no version of.
+async fn begins_own(
+    ingest: &Ingest<'_>,
+    (ehr_id, report): (&EhrId, &Report),
+    entry: &Committed,
+) -> bool {
+    let object = entry.version.versioned_object_id();
+    let named = report
+        .version
+        .as_deref()
+        .and_then(|own| own.split_once("::"));
+    if named.is_some_and(|(own, _)| own == object.value()) {
+        return true;
+    }
+    let first = match entry.version.value().rsplit_once("::") {
+        Some((_, "1")) if entry.change.is_some() => return true,
+        Some((of, "1" | "2")) => ObjectVersionId::new(format!("{of}::1")),
+        _ => return false,
+    };
+    // NOTE: no specification governs this: our own design; what is not known to be the bridge's own
+    // is for a person, so an id that names no version legitimately is not.
+    let Ok(first) = first else {
+        return false;
+    };
+    match is_own(ingest, (ehr_id, report), &first).await {
+        Ok(is_own) => is_own,
+        Err(refused) => {
+            tracing::warn!(status = %refused.status(), "who wrote the first version of a composition could not be read, so its results are taken back by a person only");
+            false
+        }
+    }
+}
+
 impl Settling<'_> {
     /// Records where `ingested` stored the results of the message, and which were taken
-    /// back. It is `None` when nothing but a deletion was committed.
+    /// back, asking `ingest` who wrote a composition that was moved. It is `None` when
+    /// nothing but a deletion was committed.
     ///
     /// Answers `false` when another replica changed one of the rows meanwhile.
     ///
@@ -115,7 +156,7 @@ impl Settling<'_> {
     /// Returns [`StoreError`] when a row cannot be written.
     pub async fn record(
         self,
-        facade: &Facade,
+        (facade, ingest): (&Facade, &Ingest<'_>),
         ingested: Option<&Ingested>,
     ) -> Result<bool, StoreError> {
         // The claim is held until the rows are written.
@@ -154,11 +195,22 @@ impl Settling<'_> {
                 changed.insert(taken.row);
             }
         }
-        for entry in ingested.into_iter().flat_map(Ingested::committed) {
-            for (index, row) in rows.iter_mut().enumerate() {
-                let report = (entry.resource_type.as_str(), entry.id.as_str());
-                if row.record.written(report, entry.version.value()) {
-                    changed.insert(index);
+        if let Some(ingested) = ingested {
+            for entry in ingested.committed() {
+                let (kind, id) = (entry.resource_type.as_str(), entry.id.as_str());
+                for (index, row) in rows.iter_mut().enumerate() {
+                    let mut reports = row.record.reports.iter();
+                    let held = reports.find(|report| report.kind == kind && report.id == id);
+                    let Some(report) = held else {
+                        continue;
+                    };
+                    let begins = begins_own(ingest, (ingested.ehr_id(), report), entry).await;
+                    if row
+                        .record
+                        .written((kind, id), entry.version.value(), begins)
+                    {
+                        changed.insert(index);
+                    }
                 }
             }
         }

@@ -200,7 +200,7 @@ impl Face {
         Box::pin(self.look(&mut known, made, (ready, unmapped, run))).await?;
         let is_done = matches!(&settled, Ok(settling) if settling.is_taken_back());
         if repeated && changes && !is_done {
-            let first = correction::stored::Settling::repeated(&ready.bundle, settled.ok());
+            let first = correction::stored::Settling::repeated(&ready.bundle, settled);
             return Ok((first, known));
         }
         let mut settling = settled.map_err(|unsettled| match unsettled {
@@ -318,10 +318,10 @@ impl Face {
         })
     }
 
-    /// Records what `ingested` committed, and what it did to the visit.
+    /// Records what `ingested` committed through `ingest`, and what it did to the visit.
     pub(super) async fn kept(
         &self,
-        ingested: Ingested,
+        (ingest, ingested): (&Ingest<'_>, Ingested),
         (visit, results, known): (
             Option<stored::Due>,
             correction::stored::Settling<'_>,
@@ -334,7 +334,10 @@ impl Face {
             tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a committed message is not acknowledged: its import record could not be stored");
             return Settled::Unrecorded;
         }
-        let recorded = match results.record(&self.facade, Some(&ingested)).await {
+        let recorded = match results
+            .record((&self.facade, ingest), Some(&ingested))
+            .await
+        {
             Ok(true) => known.record(&self.facade, &ingested).await,
             other => other,
         };
@@ -420,7 +423,7 @@ impl Face {
             tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a withdrawn result is not acknowledged: its import record could not be stored");
             return Settled::Unrecorded;
         }
-        match results.record(&self.facade, None).await {
+        match results.record((&self.facade, ingest), None).await {
             Ok(true) => Settled::Registered { untaken: 0 },
             Ok(false) => Settled::Unrecorded,
             Err(error) => {

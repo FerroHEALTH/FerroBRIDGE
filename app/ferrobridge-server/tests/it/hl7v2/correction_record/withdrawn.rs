@@ -6,12 +6,13 @@
 
 use std::error::Error;
 
+use ferrobridge_server::identity::FhirResourceId;
 use ferrobridge_server::identity::placed::{self, Issuer, Key};
 use ferrobridge_server::identity::result::ResultRecord;
 use serde_json::Value;
 
 use super::super::segments;
-use super::{Analyte, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte};
+use super::{Analyte, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte, analytes};
 
 /// The potassium of [`PANEL`] taken back alone.
 const TAKEN: Oru<'static> = Oru {
@@ -117,12 +118,12 @@ impl Laboratory {
 
 #[tokio::test]
 async fn a_result_taken_back_leaves_its_report_and_the_others_stay() -> Result<(), Box<dyn Error>> {
-    for status in ["D", "W"] {
+    for (status, value) in [("D", "5.4"), ("W", "5.4"), ("W", "")] {
         let Some(laboratory) = Laboratory::open().await? else {
             return Ok(());
         };
         laboratory.accepted(PANEL).await?;
-        let results = [(POTASSIUM, "5.4", status)];
+        let results = [(POTASSIUM, value, status)];
         let taken = Oru {
             results: &results,
             ..TAKEN
@@ -165,7 +166,11 @@ async fn a_report_with_no_result_left_is_withdrawn_as_a_whole() -> Result<(), Bo
     assert_eq!(0, laboratory.reports().await?.len());
     laboratory.taken_back(last).await?;
     assert_eq!(0, laboratory.reports().await?.len(), "sent again");
-    laboratory.accepted(PANEL).await?;
+    let tried = laboratory.tried(PANEL).await?;
+    assert!(tried.refused.is_none() && tried.repeated, "{tried:?}");
+    let (code, ack) = laboratory.send(PANEL).await?;
+    assert_eq!("AA", code, "{ack}");
+    assert!(ack.contains("back after this message"), "{ack}");
     assert_eq!(
         0,
         laboratory.reports().await?.len(),
@@ -528,6 +533,41 @@ async fn a_second_withdrawal_of_the_same_minute_is_no_repetition() -> Result<(),
 }
 
 #[tokio::test]
+async fn a_withdrawal_sent_again_leaves_an_older_result_that_came_late()
+-> Result<(), Box<dyn Error>> {
+    let point = |control, minute, value, hour| Oru {
+        control,
+        minute,
+        results: value,
+        measured: hour,
+        collected: "",
+        ..PANEL
+    };
+    let taken = Oru {
+        status: "C",
+        ..point("ORU-2", 20, &[(POTASSIUM, "", "W")], &[])
+    };
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory
+        .accepted(point("ORU-1", 10, &[(POTASSIUM, "5.4", "F")], &["08"]))
+        .await?;
+    laboratory.taken_back(taken).await?;
+    assert_eq!(0, laboratory.reports().await?.len());
+    laboratory
+        .accepted(point("ORU-3", 15, &[(POTASSIUM, "9.8", "F")], &["09"]))
+        .await?;
+    laboratory.taken_back(taken).await?;
+    assert_eq!(
+        (String::from("1"), vec![analyte(POTASSIUM, 9.8, "Final")]),
+        laboratory.report().await?,
+        "the message took back the one of 08:00 and no other"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn why_a_result_is_taken_back_is_told_as_not_stored() -> Result<(), Box<dyn Error>> {
     let whole: &[(&str, &str, &str)] = &[(SODIUM, "140", "W"), (POTASSIUM, "5.4", "W")];
     for results in [whole, TAKEN.results] {
@@ -653,6 +693,84 @@ async fn a_composition_the_bridge_moved_is_its_own() -> Result<(), Box<dyn Error
         laboratory.put_row(&row.record).await?;
         let (answered, ack) = laboratory.send(TAKEN).await?;
         assert_eq!(code, answered, "copied from {copied}: {ack}");
+    }
+    Ok(())
+}
+
+impl Laboratory {
+    /// Stores the one report in a composition of its own, as the bridge moves it,
+    /// and has the bridge find it there. Returns the container of the copy.
+    async fn moved(&self) -> Result<String, Box<dyn Error>> {
+        let rows = self
+            .rows("SELECT e/ehr_id/value, c/uid/value, c FROM EHR e CONTAINS COMPOSITION c")
+            .await?;
+        let ehr = rows[0][0].as_str().ok_or("an EHR")?;
+        let uid = rows[0][1].as_str().ok_or("a uid")?;
+        let mut body: Value = rows[0][2].clone();
+        body.as_object_mut().ok_or("a composition")?.remove("uid");
+        let copy: Value = reqwest::Client::new()
+            .post(format!("{}/ehr/{ehr}/composition", self.cdr.base_url()))
+            .header("Prefer", "return=representation")
+            .header("Accept", "application/json")
+            .header(
+                "openehr-audit-details",
+                format!(
+                    "description.value=\"Moved after an undone merge from {uid}. Synthetic reason\""
+                ),
+            )
+            .json(&body)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        let copy = copy["uid"]["value"].as_str().ok_or("the uid of the copy")?;
+        let container = copy.split("::").next().ok_or("a container")?.to_owned();
+
+        let store = self.facade.store();
+        let (_, mut row) = self.row().await?;
+        let report = row.record.reports.first_mut().ok_or("the report")?;
+        let stood = FhirResourceId::new(&report.id)?;
+        let binding = store.binding_of(&report.kind, &stood).await?;
+        let mut binding = binding.ok_or("where the report stands")?;
+        binding.versioned_object_uid.clone_from(&container);
+        let moved = FhirResourceId::new("moved")?;
+        store.record_binding(&report.kind, &moved, &binding).await?;
+        report.id = String::from(moved.as_str());
+        self.put_row(&row.record).await?;
+        Ok(container)
+    }
+}
+
+#[tokio::test]
+async fn what_a_person_wrote_before_the_move_is_never_deleted() -> Result<(), Box<dyn Error>> {
+    let last = Oru {
+        control: "ORU-3",
+        minute: 30,
+        results: &[(POTASSIUM, "4.5", "W"), (SODIUM, "140", "W")],
+        ..TAKEN
+    };
+    for (is_edited, code, left) in [(false, "AA", 0), (true, "AE", 2)] {
+        let Some(laboratory) = Laboratory::open().await? else {
+            return Ok(());
+        };
+        laboratory.accepted(PANEL).await?;
+        if is_edited {
+            laboratory.written_by_hand("532").await?;
+        }
+        let container = laboratory.moved().await?;
+        laboratory.accepted(CORRECTED).await?;
+        let (answered, ack) = laboratory.send(last).await?;
+        assert_eq!(code, answered, "edited by a person {is_edited}: {ack}");
+        let rows = laboratory
+            .rows("SELECT c/uid/value, c FROM EHR e CONTAINS COMPOSITION c")
+            .await?;
+        let copy = rows.iter().find(|row| {
+            let uid = row[0].as_str();
+            uid.is_some_and(|uid| uid.starts_with(&container))
+        });
+        let found = copy.map_or(Ok(Vec::new()), |row| analytes(&row[1]))?;
+        assert_eq!(left, found.len(), "edited by a person {is_edited}");
     }
     Ok(())
 }

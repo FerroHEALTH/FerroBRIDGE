@@ -200,7 +200,7 @@ impl Face {
         let Some(refused) = found.refused else {
             return Ok(None);
         };
-        if (results.whole() || known.whole()) && refused.cause() == Some(Cause::NothingMapped) {
+        if results.is_held(known.whole(), &refused) {
             tried.repeated = !results.takes_back();
             return Ok(None);
         }

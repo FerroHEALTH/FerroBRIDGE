@@ -260,6 +260,10 @@ pub struct Report {
     pub version: Option<String>,
     /// Its results, in the order the bridge met them.
     pub results: Vec<Stored>,
+    /// The message that took these results back, by its sender, its MSH-10 and its
+    /// content; `None` for a report that stands.
+    #[serde(default)]
+    pub withdrawn_by: Option<Digest>,
 }
 
 /// What the bridge knows of the results one order number names.
@@ -281,6 +285,8 @@ pub struct TakenOut {
     pub what: Digest,
     /// When the message that takes it back was made (MSH-7), when it says.
     pub at: Option<Timestamp>,
+    /// That message, as [`Report::withdrawn_by`] holds it.
+    pub by: Option<Digest>,
 }
 
 impl ResultRecord {
@@ -306,6 +312,7 @@ impl ResultRecord {
         }
         self.withdrawn.push(Report {
             results: out,
+            withdrawn_by: results.iter().find_map(|one| one.by.clone()),
             ..report.clone()
         });
         report.frame.corrected = Some(String::from("corrected"));
@@ -316,7 +323,11 @@ impl ResultRecord {
     /// Notes that the bridge wrote `version` of the composition of the report that
     /// is stored as `id` of the type `kind`, and returns whether that is new. It is not
     /// when a version between is of somebody else, whose words this one still holds.
-    pub fn written(&mut self, (kind, id): (&str, &str), version: &str) -> bool {
+    ///
+    /// `begins_own` says whether the first version of a composition the row names no
+    /// version of holds only what the bridge wrote: one that was moved from another
+    /// record can be the copy of what a person wrote.
+    pub fn written(&mut self, (kind, id): (&str, &str), version: &str, begins_own: bool) -> bool {
         let split = |uid: &str| -> Option<(String, u64)> {
             let (object, number) = uid.rsplit_once("::")?;
             Some((object.to_owned(), number.parse().ok()?))
@@ -328,10 +339,11 @@ impl ResultRecord {
         let Some(report) = reports.find(|report| report.kind == kind && report.id == id) else {
             return false;
         };
-        // The bridge made the first version of a composition it kept no version of.
         let stood = report.version.as_deref().and_then(split);
         let stood = stood.filter(|(mine, _)| *mine == object);
-        let follows = stood.map_or(number <= 2, |(_, last)| last.checked_add(1) == Some(number));
+        let follows = stood.map_or(begins_own && number <= 2, |(_, last)| {
+            last.checked_add(1) == Some(number)
+        });
         if follows {
             report.version = Some(version.to_owned());
         }
@@ -571,6 +583,7 @@ mod tests {
                 frame: frame("08:00", &[], ""),
                 version: None,
                 results: tests.iter().map(result).collect(),
+                withdrawn_by: None,
             }],
             withdrawn: Vec::new(),
         }
@@ -582,6 +595,7 @@ mod tests {
         let out = |test: &str| TakenOut {
             what: Digest::of(test.as_bytes()),
             at: "2026-12-04T09:20:00Z".parse().ok(),
+            by: Some(Digest::of(b"message")),
         };
         held.take_out(("DiagnosticReport", "one"), &[out("K")]);
         let left = held.reports.first().expect("the sodium keeps its report");
@@ -591,6 +605,8 @@ mod tests {
         assert_eq!(Vec::<Report>::new(), held.reports);
         let gone: Vec<&Stored> = held.withdrawn.iter().flat_map(|one| &one.results).collect();
         assert_eq!(2, gone.len());
+        let by = Some(Digest::of(b"message"));
+        assert!(held.withdrawn.iter().all(|one| one.withdrawn_by == by));
         assert!(
             gone.iter()
                 .all(|one| one.at.is_some() && one.nodes.is_empty())
@@ -601,19 +617,30 @@ mod tests {
     fn a_version_somebody_else_wrote_ends_what_the_bridge_alone_wrote() {
         let mut held = record(&["K"]);
         let report = ("DiagnosticReport", "one");
-        assert!(!held.written(report, "a::cdr::3"), "who wrote the second?");
-        assert!(held.written(report, "a::cdr::1"));
-        assert!(held.written(report, "a::cdr::2"));
-        assert!(!held.written(report, "a::cdr::1"), "sent again");
         assert!(
-            !held.written(report, "a::cdr::4"),
+            !held.written(report, "a::cdr::3", true),
+            "who wrote the second?"
+        );
+        assert!(held.written(report, "a::cdr::1", true));
+        assert!(held.written(report, "a::cdr::2", true));
+        assert!(!held.written(report, "a::cdr::1", true), "sent again");
+        assert!(
+            !held.written(report, "a::cdr::4", true),
             "somebody wrote the third"
         );
         assert!(
-            !held.written(report, "a::cdr::5"),
+            !held.written(report, "a::cdr::5", true),
             "and it is still in there"
         );
-        assert!(held.written(report, "b::cdr::1"), "moved to another record");
+        assert!(
+            !held.written(report, "b::cdr::2", false),
+            "it was moved to another record with what somebody wrote"
+        );
+        assert!(
+            held.written(report, "b::cdr::2", true),
+            "it was moved as the bridge wrote it"
+        );
+        assert!(held.written(report, "b::cdr::3", false), "and goes on");
     }
 
     #[test]
@@ -622,9 +649,10 @@ mod tests {
         let earlier = row
             .replace(r#","withdrawn":[]"#, "")
             .replace(r#","version":null"#, "")
+            .replace(r#","withdrawn_by":null"#, "")
             .replace(r#","number":null"#, "");
         assert!(
-            ["version", "withdrawn", "number"]
+            ["version", "withdrawn", "withdrawn_by", "number"]
                 .iter()
                 .all(|name| !earlier.contains(&format!("\"{name}\""))),
             "{earlier}"

@@ -1388,7 +1388,8 @@ it out of the record:
 | `D` or `W` for the last result of a report | The composition is deleted |
 | `D` or `W` beside corrections or new results | All of it in one change |
 | `D` or `W` with the same result as `F` or `C` in one message | The result is corrected |
-| The same withdrawal again | Nothing changes, and the answer is the same |
+| The same withdrawal again | Nothing changes, also when another result came since, and the answer is the same |
+| The message that brought the result, again | Nothing is stored, and the `AA` says that the result was taken back |
 | The withdrawn result in a message that is not dated (MSH-7) after the withdrawal | `AE`, as it may be the old one that comes late. A newer message stores it as a new result, and so does one of the same moment with another value |
 
 The versions before stay readable in the CDR. FHIR reads and searches no longer show the
@@ -1425,7 +1426,8 @@ A withdrawal that is not made is refused with `AE`, nothing of the message is st
 
 A report that an earlier release corrected or completed counts as changed by somebody else,
 since that release did not keep the version it wrote. A composition the bridge moved to the
-record of another person after an undone merge counts as its own.
+record of another person after an undone merge counts as its own when the version it copied
+did.
 
 Check the failures queue for these reasons every day, since the sender's own screen
 may not show the refusal.

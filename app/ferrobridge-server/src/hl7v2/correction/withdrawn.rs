@@ -19,7 +19,7 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 
 use super::bundle::{Entry, frame, listed, of_kind, report_of};
 use super::fault::Fault;
-use super::meant::{About, about, of_test};
+use super::meant::{About, about, is_carried_out, of_test};
 use super::patient::Patient;
 use super::read::{Order, Unit};
 use super::refusal::{Refusal, Unsettled, Why};
@@ -27,11 +27,12 @@ use super::stored::{REPORT, Settling};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::{Change, Correction, Part};
-use crate::facade::ingest::{Ingest, Update};
+use crate::facade::ingest::{Ingest, Refused, Update};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::origin;
 use crate::identity::FhirResourceId;
 use crate::identity::message::MessageKey;
+use crate::identity::placed::Digest;
 use crate::identity::result::{Finality, Frame, Report, Stored, TakenOut};
 use crate::identity::store::{Store, StoreError};
 
@@ -41,6 +42,16 @@ const CORRECTED: &str = "corrected";
 
 /// What the sender and the failures queue are told of a result that is taken back.
 const TAKEN_BACK: &str = "this result is taken back: the record no longer shows it, and the versions before stay readable in the CDR";
+
+/// What the digest of a message that takes results back is taken for.
+const MESSAGE: &str = "placed.result.message";
+
+/// Returns what tells the message of `key` from every other: its sender with its
+/// MSH-10, and its content.
+pub(super) fn message_of(store: &dyn Store, key: &MessageKey) -> Digest {
+    let text = format!("{}:{}", key.digest(), key.id());
+    Digest::of(&store.digest(MESSAGE, &text))
+}
 
 /// A composition none of whose results stands any more.
 #[derive(Debug, Clone, PartialEq)]
@@ -125,11 +136,15 @@ fn numbered<'r, 'b>(reports: &'r [Entry<'b>], number: &str) -> Option<&'r Entry<
 /// Whether the bridge alone wrote what `latest` holds, the last version of the
 /// composition of `report` in `ehr_id`. The first version is its own, also in a row
 /// that names none, and so is the copy of such a version in another record.
-async fn is_own(
+///
+/// # Errors
+///
+/// Returns the CDR's refusal of the read.
+pub(super) async fn is_own(
     ingest: &Ingest<'_>,
     (ehr_id, report): (&EhrId, &Report),
     latest: &ObjectVersionId,
-) -> Result<bool, Unsettled> {
+) -> Result<bool, Refused> {
     let is_first = |version: &str| version.ends_with("::1");
     let is_ours = |version: &str| match report.version.as_deref() {
         Some(own) => own == version,
@@ -143,8 +158,7 @@ async fn is_own(
     if !is_moved || (report.version.is_none() && !is_first(latest.value())) {
         return Ok(is_ours(latest.value()));
     }
-    let copied = ingest.moved_from(ehr_id, latest).await;
-    let copied = copied.map_err(Unsettled::Upstream)?;
+    let copied = ingest.moved_from(ehr_id, latest).await?;
     Ok(copied.map_or_else(|| is_ours(latest.value()), |copied| is_ours(copied.value())))
 }
 
@@ -224,8 +238,6 @@ impl Settling<'_> {
                 self.dropped.insert(place);
                 self.passed.insert(place);
                 self.dropped_urls.insert(url.to_owned());
-                // A report that is carried by it alone is mapped, and the result is left out.
-                self.kept.insert(place, CORRECTED.to_owned());
             }
         }
         Ok(())
@@ -251,6 +263,7 @@ impl Settling<'_> {
         let others = patient.others(facade, asked, &mut known).await?;
         patient.others(facade, asked, &mut gone).await?;
         let reports = of_kind(bundle, REPORT);
+        let is_repeated = is_carried_out(&gone, self.message.as_ref());
         let mut leaving: BTreeMap<usize, Leaving<'_>> = BTreeMap::new();
         for unit in &order.withdrawn {
             let entries: Vec<Entry<'_>> = unit
@@ -277,7 +290,12 @@ impl Settling<'_> {
                 ..said
             };
             let place = own.map(|(place, _, _)| *place);
-            match about((&known, &gone), &order.test, (&said, unit)) {
+            let about = if is_repeated {
+                Ok(About::Done)
+            } else {
+                about((&known, &gone), &order.test, (&said, unit))
+            };
+            match about {
                 Ok(About::Standing(report)) => {
                     let one = leaving.entry(report).or_default();
                     (one.place, one.said) = (place, said);
@@ -335,15 +353,15 @@ impl Settling<'_> {
         let (ehr_id, container) = (binding.ehr(&id)?, binding.container(&id)?);
         let decided = ingest.decided(&container).await;
         decided.map_err(Unsettled::Upstream)?;
-        let latest = ingest
-            .finished_version(&ehr_id, &container)
-            .await
-            .map_err(Unsettled::Upstream)?;
+        let latest = ingest.finished_version(&ehr_id, &container).await;
+        let latest = latest.map_err(Unsettled::Upstream)?;
         for unit in &units {
             self.tell_taken(unit);
         }
         let is_own = match &latest {
-            Some(latest) => is_own(ingest, (&ehr_id, report), latest).await?,
+            Some(latest) => is_own(ingest, (&ehr_id, report), latest)
+                .await
+                .map_err(Unsettled::Upstream)?,
             None => false,
         };
         // The answer to the first delivery was lost before the row was written.
@@ -351,6 +369,7 @@ impl Settling<'_> {
         let results = units.iter().map(|unit| TakenOut {
             what: unit.said.what.clone(),
             at: unit.said.at,
+            by: self.message.clone(),
         });
         self.taken.push(TakenBack {
             row,
@@ -364,7 +383,7 @@ impl Settling<'_> {
         self.open
             .push(told_of(&units, at.unwrap_or(container.value())));
         if is_repeated {
-            self.pass_emptied(reports, place);
+            self.leave_again(reports, place, latest.is_some());
             return Ok(());
         }
         let changed = self
@@ -418,6 +437,18 @@ impl Settling<'_> {
         let still_open = changed.is_some() && self.unfinished.contains(&place);
         self.finish(place, reports, is_open || still_open);
         Ok(())
+    }
+
+    /// Leaves the report at `place` among `reports`, which holds nothing but what an
+    /// earlier delivery of the message took back, to be found again when its composition
+    /// `stands`: it carried the version without that, and the row has to name it.
+    fn leave_again(&mut self, reports: &[Entry<'_>], place: Option<usize>, stands: bool) {
+        if !stands {
+            self.pass_emptied(reports, place);
+        } else if let Some(place) = place.filter(|place| self.is_emptied(reports, *place)) {
+            self.carriers.insert(place);
+            self.kept.insert(place, CORRECTED.to_owned());
+        }
     }
 
     /// Takes the results `leaves` out of the report that the message changes with its

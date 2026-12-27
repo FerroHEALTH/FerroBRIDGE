@@ -18,6 +18,7 @@ use std::time::Duration;
 use ferrobridge_hl7v2::map::zone::Zones;
 use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
+use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
 use super::answer::{Aside, STORED_BESIDE, TAKEN_AS_EARLIER};
@@ -36,10 +37,10 @@ use super::recorded::{Row, Set};
 use super::refusal::{Refusal, Unsettled, Why};
 use super::sent::Sent;
 use super::standing::{Outranked, outranked};
-use super::withdrawn::{Emptied, TakenBack, all_ordered, changed_before};
+use super::withdrawn::{Emptied, TakenBack, all_ordered, changed_before, message_of};
 use crate::facade::Facade;
 use crate::facade::ingest::nodes::Correction;
-use crate::facade::ingest::{Ingest, Provenance, Refused, UnmappedEntries, Update};
+use crate::facade::ingest::{Cause, Ingest, Provenance, Refused, UnmappedEntries, Update};
 use crate::hl7v2::collection;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::known::open::Open;
@@ -57,6 +58,11 @@ const RESULT: &str = "Observation";
 
 /// The R4 type a report is mapped as.
 pub(super) const REPORT: &str = "DiagnosticReport";
+
+/// What the sender of a message sent again is told of a result that was taken back
+/// after it.
+const TAKEN_SINCE: &str =
+    "the laboratory took this result back after this message, so it is not stored again";
 
 /// What holds the time of a report in the record. The sender is not told that
 /// the one that stands for a time nobody states is not stored.
@@ -112,6 +118,8 @@ pub struct Settling<'f> {
     /// The place of each of these results among the OBX segments, with an entry or
     /// without one.
     pub(super) dropped_results: BTreeSet<usize>,
+    /// What tells the message from every other, when it takes results back.
+    pub(super) message: Option<Digest>,
     /// The containers an earlier delivery of the same message changed.
     pub(super) changed_before: BTreeSet<String>,
     /// The entries of the reports that only carry a version without a result that is
@@ -119,6 +127,8 @@ pub struct Settling<'f> {
     pub(super) carriers: BTreeSet<usize>,
     /// The results that are taken back, to be remembered.
     pub(super) taken: Vec<TakenBack>,
+    /// Whether the message was stored before and a result of it was taken back since.
+    taken_since: bool,
     /// The compositions with no result left.
     pub(super) emptied: Vec<Emptied>,
     /// What the sender is told of the results that are taken back.
@@ -181,6 +191,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
     }
     if let Some(key) = key.filter(|_| found.iter().any(|order| !order.withdrawn.is_empty())) {
         settling.changed_before = changed_before(facade.store(), bundle, key).await?;
+        settling.message = Some(message_of(facade.store(), key));
     }
     let keys: Vec<Option<Key>> = found
         .iter()
@@ -206,6 +217,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
     for (order, key) in found.into_iter().zip(keys) {
         settling.drop_entries(&order, pairs.as_deref())?;
         if let Some((sent, key)) = readable(&order, key.clone(), pairs.as_deref())? {
+            settling.restate(&sent);
             let row = settling.row(facade, key).await?;
             Box::pin(settling.apply(facade, (ingest, bundle, &mut patient), (row, &order), sent))
                 .await?;
@@ -293,12 +305,23 @@ impl<'f> Settling<'f> {
 
     /// Returns what a message does that is stored already and whose maps wrote
     /// `bundle`: nothing, and its sender is told what the first time was. `settled` is
-    /// what it would do now, and what a later message set is no part of that.
+    /// what it would do now, and what a later message set is no part of that but that a
+    /// result was taken back.
     #[must_use]
-    pub fn repeated(bundle: &Value, settled: Option<Self>) -> Self {
+    pub fn repeated(bundle: &Value, settled: Result<Self, Unsettled>) -> Self {
         let mut first = Self::new(bundle);
-        let Some(mut settled) = settled else {
-            return first;
+        let mut settled = match settled {
+            Ok(settled) => settled,
+            Err(Unsettled::Refused(Refusal {
+                why: Why::Withdrawal(Fault::Before),
+                at: (segment, sequence, field),
+            })) => {
+                let at = Location::segment(segment, sequence).with_field(field);
+                first.told.push((vec![at], TAKEN_SINCE));
+                first.taken_since = true;
+                return first;
+            }
+            Err(_) => return first,
         };
         first.finish_rows(&mut settled);
         first.outranked = settled.outranked;
@@ -310,9 +333,10 @@ impl<'f> Settling<'f> {
         first.dropped_results = settled.dropped_results;
         // A report that stays corrected is told as one.
         first.kept = settled.kept;
+        let carriers = settled.carriers;
         first
             .kept
-            .retain(|place, _| settled.unfinished.contains(place));
+            .retain(|place, _| settled.unfinished.contains(place) || carriers.contains(place));
         let stored = first.open_results(bundle);
         let reports = of_kind(bundle, REPORT).into_iter();
         let holds_none = reports.filter(|(place, _, report)| {
@@ -322,6 +346,17 @@ impl<'f> Settling<'f> {
             first.unfinished.remove(&place);
         }
         first
+    }
+
+    /// Has each of `sent` that corrects a result say so in the record as well: one that
+    /// comes with the withdrawal of the old value (OBX-11 `D`, `W`) can call itself final.
+    fn restate(&mut self, sent: &[Sent<'_>]) {
+        let corrections = sent.iter().filter(|one| one.corrects());
+        for (place, _, result) in corrections.flat_map(|one| &one.entries) {
+            if corrected(result).is_none() {
+                self.kept.insert(*place, status_of_correction(result));
+            }
+        }
     }
 
     /// Returns the place of the row `key` names, read once.
@@ -700,7 +735,9 @@ impl<'f> Settling<'f> {
     /// Whether the record holds every result of the message already.
     #[must_use]
     pub fn whole(&self) -> bool {
-        !self.results.is_empty() && self.results.is_subset(&self.passed)
+        // The maps can write no entry for a result that is taken back.
+        let has_results = !(self.results.is_empty() && self.dropped_results.is_empty());
+        has_results && self.results.is_subset(&self.passed)
     }
 
     /// Whether the message is about a result the bridge stored before.
@@ -713,6 +750,21 @@ impl<'f> Settling<'f> {
     #[must_use]
     pub fn is_taken_back(&self) -> bool {
         !self.told.is_empty() && self.whole() && self.taken.is_empty() && self.corrected.is_empty()
+    }
+
+    /// Whether the message is `refused` only since its composition went when its results
+    /// were taken back, after it was stored.
+    #[must_use]
+    pub fn is_gone_since(&self, refused: &Refused) -> bool {
+        self.taken_since && refused.status() == StatusCode::GONE
+    }
+
+    /// Whether the message is `refused` only since the record holds or held all of it.
+    /// `is_known` says that of its documents and vaccinations.
+    #[must_use]
+    pub fn is_held(&self, is_known: bool, refused: &Refused) -> bool {
+        let is_whole = self.whole() || is_known;
+        self.is_gone_since(refused) || (is_whole && refused.cause() == Some(Cause::NothingMapped))
     }
 
     /// Whether the message takes back a result that nothing took back before.
