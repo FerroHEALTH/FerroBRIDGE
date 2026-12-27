@@ -295,7 +295,7 @@ pub const FERROBRIDGE_MEDICATION_TEMPLATE: &str =
 
 /// The template identifier [`FERROBRIDGE_MEDICATION_TEMPLATE`] declares.
 pub const FERROBRIDGE_MEDICATION_TEMPLATE_ID: &str =
-    "openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.0.0";
+    "openEHR-EHR-COMPOSITION.ferrobridge_medication.v1.1.0";
 
 /// FerroBRIDGE's ADL 2 patient summary template, with its template
 /// overlays.
@@ -331,7 +331,7 @@ pub const FERROBRIDGE_PATIENT_SUMMARY_TEMPLATE_ID: &str =
 /// `scripts/vendor/ckm-medication.sh` fetches them at the CKM mirror commit
 /// `docs/VERSIONS.md` pins, and `PROVENANCE.md` beside them records their
 /// source and licence.
-pub const CKM_MEDICATION_ARCHETYPES: [(&str, &str); 13] = [
+pub const CKM_MEDICATION_ARCHETYPES: [(&str, &str); 14] = [
     ckm_medication!("openEHR-EHR-COMPOSITION.encounter.v1.adl"),
     ckm_medication!("openEHR-EHR-INSTRUCTION.medication_order.v3.adl"),
     ckm_medication!("openEHR-EHR-ACTION.medication.v1.adl"),
@@ -339,6 +339,7 @@ pub const CKM_MEDICATION_ARCHETYPES: [(&str, &str); 13] = [
     ckm_medication!("openEHR-EHR-CLUSTER.therapeutic_direction.v1.adl"),
     ckm_medication!("openEHR-EHR-CLUSTER.dosage.v2.adl"),
     ckm_medication!("openEHR-EHR-CLUSTER.timing_daily.v1.adl"),
+    ckm_library!("openEHR-EHR-CLUSTER.timing_nondaily.v1.adl"),
     ckm_medication!("openEHR-EHR-CLUSTER.medication_authorisation.v0.adl"),
     ckm_medication!("openEHR-EHR-CLUSTER.medication_order_summary.v0.adl"),
     ckm_medication!("openEHR-EHR-CLUSTER.medication_supply_amount.v0.adl"),

@@ -9,6 +9,7 @@
     reason = "the tests' fixtures and wire assertions are JSON"
 )]
 
+use std::collections::BTreeMap;
 use std::error::Error;
 
 use axum::body::Body;
@@ -267,15 +268,12 @@ async fn an_update_of_one_of_two_devices_is_refused_and_writes_nothing()
         .iter()
         .filter_map(|held| held["resource"]["id"].as_str().map(str::to_owned))
         .collect();
-    // The second is a resource the split creates, which the identity map binds to the first.
-    let refusals = [
-        StatusCode::UNPROCESSABLE_ENTITY,
-        StatusCode::METHOD_NOT_ALLOWED,
-    ];
-    assert_eq!(refusals.len(), ids.len(), "{body}");
-    for (id, refusal) in ids.iter().zip(refusals) {
+    // Each of the two has an id of its own, made of what it holds, which the identity map binds
+    // to the entry.
+    assert_eq!(2, ids.len(), "{body}");
+    for id in &ids {
         let (status, answer) = sent(&harness, &corrected(id)).await?;
-        assert_eq!(refusal, status, "{answer}");
+        assert_eq!(StatusCode::METHOD_NOT_ALLOWED, status, "{answer}");
         let why = answer["issue"][0]["diagnostics"].as_str();
         assert!(
             why.is_some_and(|why| why.contains("nothing is changed")),
@@ -439,5 +437,59 @@ async fn what_became_of_a_procedure_goes_in_and_comes_back() -> Result<(), Box<d
     }
     let read = serve(&group).await?;
     assert_eq!(period, read["performedPeriod"], "{read}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_device_keeps_its_ids_when_the_one_before_it_is_removed() -> Result<(), Box<dyn Error>> {
+    const DEVICES: [(&str, &str); 3] = [
+        ("Synthetic hip A", "2015-05-04T09:00:00Z"),
+        ("Synthetic hip B", "2018-05-04T09:00:00Z"),
+        ("Synthetic hip C", "2021-05-04T09:00:00Z"),
+    ];
+    // The ids of each statement and its device, by the start of the device.
+    let mut found: Vec<BTreeMap<String, (String, String)>> = Vec::new();
+    for removed in [0, 1] {
+        let harness = annex_x().await?;
+        let mut composition = composition_of(&harness, &group_device_use());
+        let entry = composition
+            .pointer_mut("/content/0/items/0")
+            .ok_or("the summary")?;
+        let devices = DEVICES
+            .into_iter()
+            .skip(removed)
+            .map(|(name, start)| details(name, start, None))
+            .collect();
+        holding(entry, devices)?;
+        let body = searched(&harness, &composition).await?;
+        let text = |value: &serde_json::Value| value.as_str().unwrap_or_default().to_owned();
+        found.push(
+            matches(&body)
+                .iter()
+                .map(|held| {
+                    let statement = &held["resource"];
+                    (
+                        text(&statement["timingPeriod"]["start"]),
+                        (
+                            text(&statement["id"]),
+                            text(&statement["device"]["reference"]),
+                        ),
+                    )
+                })
+                .collect(),
+        );
+    }
+    let [before, after] = found.as_mut_slice() else {
+        return Err("two versions".into());
+    };
+    assert_eq!(3, before.len(), "{before:?}");
+    let (id, device) = before.remove(DEVICES[0].1).ok_or("the first device")?;
+    assert_eq!(before, after, "each device that stays keeps its ids");
+    assert!(
+        after
+            .values()
+            .all(|(held, named)| *held != id && *named != device),
+        "the ids of the removed device name another: {after:?}"
+    );
     Ok(())
 }

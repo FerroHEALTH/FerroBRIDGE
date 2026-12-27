@@ -270,6 +270,18 @@ counts each such time as `clock-change`.
 | RXA-3 lies more than one day before the patient was born (PID-7), such as `19000101` for no date | `AE` at that field, and nothing of the message is stored. One of the two dates is wrong | `vaccination-before-birth` |
 | OBX-19 holds something that is no date or time that exists | `AA` with a warning (`W`) at each such field. The result is stored without the time of its analysis | |
 
+A message can say who may see its content: a confidentiality (ORC-28 or MSH-26
+above `N`), a protection indicator (PD1-12 or PV2-22 other than `N`) or an ARV segment. A
+field with a text and no code counts too. The record has no place for it, since openEHR keeps
+access outside the content. The content is stored, the `AA` has a warning (`W`) that names each
+such field, and the failures queue lists the message as `restriction-not-kept`, with the
+fields and the composition. A message of several orders is stored as several compositions and the entry names one: every
+composition of the message is meant, and you find the others by the message number in their
+`feeder_audit`. **Let somebody at your site read that entry at once and restrict
+the access in the record itself**: until then everybody who can open the record sees the
+content. The confidentiality of a document (TXA-18) is
+[kept with it](../evaluate/hl7v2-document-mapping.md).
+
 A time of the day is after its message when it is more than 15 minutes later than MSH-7,
 so the clocks of the devices and the systems that send may differ by that much. A date
 alone names no zone, so it is after its message only when it is more than one day after
@@ -561,7 +573,8 @@ accepts again; it never stops the bridge.
    counted outcome, and every correction the run used is counted once as
    `supplemented`. A result is held apart from the rest: when a valued OBX-5
    reaches no value in the Bundle, the whole message is refused and the
-   failures queue lists it as `value-lost`, so no `AA` hides a lost result.
+   failures queue lists it as `value-lost`, or as `result-status-missing` when
+   it has no status, so no `AA` hides a lost result.
 4. Every entry whose resource type the source lists under `profiles` and that claims
    no profile gets that profile in `meta.profile`. For a source that lists none, the
    profiles are those of the shipped HL7 v2 sets this bridge runs. Then every entry with a
@@ -717,7 +730,7 @@ code without a translation: this is FerroBRIDGE's own design.
 ### Loading the value maps
 
 The terminology server needs HL7's version 2 tables, the guide's table maps and
-the corrections of both. FerroTERM 0.8.2 and later carries them in its image, so
+the corrections of both. FerroTERM 0.8.5 and later carries them in its image, so
 one line of FerroTERM's own configuration loads everything the face reads
 through:
 
@@ -745,6 +758,7 @@ repository. The corrections are:
 | Resource | What it corrects, and why |
 |---|---|
 | `table-hl70202-equipment-to-contact-point-system` | The guide's `table-hl70202-to-contact-point-system`: its system group with CP as `phone`. The guide's second group maps CP to the contact-point-use code `mobile`, which the required binding of `ContactPoint.system` does not hold; the XTN override names this map in place of the guide's (#1762) |
+| `table-hl70085-result-to-observation-status` | The guide's `table-hl70085-to-observation-status`, which gives eight result statuses no FHIR status. FerroTERM adds five: `R` and `S` as `preliminary`, `I` as `registered`, `V` as `final` and `B` as `amended`. The five are FerroTERM's reading and not HL7's. With a server that does not hold this map, the face reads the other statuses, `F` among them, through the guide's (#3074) |
 | `table-hl70202-to-contact-point-use` | CP to `mobile`, the use the guide's second group meant, which the XTN override writes into `ContactPoint.use` (#1762) |
 | `NamingSystem` of LOINC, UCUM and SNOMED CT | HL7's own entries with the short name of table 0396 (`LN`, `UCUM`, `SCT`) added (#3083) |
 
@@ -775,6 +789,7 @@ The structure corrections built into the bridge:
 | `datatype-cwe-to-quantity` | override | Names the targets `code`, `unit` and `system`, where the guide writes `Quantity.code` and so on, which the element table cannot find under the Quantity the row fills; OBX-6 units are kept (#332) |
 | `datatype-hd-name-to-messageheader-source` | override | Drops the row that writes HD.2, a universal ID, into `MessageHeader.source.software`, which R4 defines as the software's name (#324) |
 | `datatype-hd-name-to-messageheader-destination` | override | Writes HD.1 into `destination.name`, as the endpoint map does, where the guide writes HD.2 and the two maps disagree (#332) |
+| `datatype-xpn-to-humanname` | override | Writes `use` `old` for a name of the type `NOUSE` (XPN.7, table 0200), "No Longer To Be Used", for which the guide's table has no target, so the name read as a current one. `A`, `B`, `C`, `F`, `I`, `K`, `NB`, `P`, `REL`, `S`, `T` and `U` have no target either: such a name has no `use`, and the code stands beside it in the extension `alternate-codes` (#3297) |
 | `datatype-xtn-to-contactpoint` | override | Writes XTN.3 into `use` through `table-hl70202-to-contact-point-use` when XTN.2 is empty, so a cell phone is a phone in mobile use, and writes a `system` with no XTN.3 and no XTN.4 as the R4 data-absent-reason extension in the two-row form the MSH-24 rows use, so the ContactPoint keeps `cpt-2` (#1762, #1763) |
 | `datatype-pl-to-location` | override | Links the six Locations of a PL (bed, room, point of care, floor, building, facility) into one `partOf` chain in the order the guide's PL.10 rows give the finest level, where the guide's `partOf` rows disagree with it and the building's names itself; writes the point of care's `mode` and `physicalType` (`wa`, the code the guide repository's MDM^T02 sample gives PL.1) at elements Location has; names the point of care and the building in the PL.10 rows as their second set does; and writes PL.9 into the finest valued level (#342, #332) |
 | `segment-msh-to-messageheader` | override | With both MSH-3 and MSH-24 valued, MSH-3 names the source and MSH-24 gives its endpoint; with one of them empty, the other runs as the guide writes it (#311) |
@@ -866,7 +881,12 @@ ERR-8.
 | A document that names a parent (TXA-13), has no number or has the number of another patient's, names several writers (TXA-9), or a vaccination that may correct one that stands or cannot be told from it | `AA` | `207` as a warning (`W`) at the field, and it is stored |
 | A document message (MDM) of another event than T02, a new document with its content ([documents](../evaluate/hl7v2-document-mapping.md#which-messages-it-takes)) | `AR` | `201` at MSH^1^9, and nothing is committed |
 | One test in two groups of results that belong together (OBX-4, OBR-26) | `AE` | `207` at the first such OBX-4 or OBR-26, and nothing is committed |
-| A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) with no R4 code, such as `R` | `AE` | `207` at each OBX-5, and nothing is committed |
+| A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) that states no result, such as `N` | `AE` | `207` at each OBX-5, and nothing is committed |
+| A result with a value and no status (OBX-11 empty) | `AE` | `101` at that OBX-11, and nothing is committed |
+| A result that is still to come (OBX-11 `I`) and holds a value | `AE` | `207` at that OBX-11, and nothing is committed |
+| A result that is not final (OBX-11 `P`, `R`, `S`, `I`), and a mapping of your own that stores no status | `AE` | `207`, and nothing is committed: the value would read as final. Map `Observation.status` |
+| A report that calls itself final (OBR-25 `F`) with a result that is not | `AA` | `207` as a warning (`W`) at OBR-25 and each such OBX-11. The report is stored as partial |
+| A result that is not final (`P`, `R`, `S`, `I`) and meets a final one of the record | `AA` | `207` as a warning (`W`) at that OBX-11: the final result still stands. With another value it is `AE` |
 | MSH-11 names another processing id than `P` | `AR` | `202` at MSH^1^11 |
 | MSH-11 empty | `AR` | `101` at MSH^1^11 |
 | A specimen has a role other than `P`, or a place of `control_marks` says it is a control | `AE` | `207` at the field that says so |
@@ -876,7 +896,8 @@ ERR-8.
 | The registration of the patient failed and is parked in the inbound intake | `AE` | `204` at PID-3 |
 | A vaccination sent before is changed or deleted (RXA-21 `U` or `D`) | `AE` | `207` at the RXA-21 that says so |
 | No header can be read at all | none | the connection closes unanswered |
-| Delimiters that do not declare themselves, a byte outside the declared character set, a version outside 2.x | `AR` | `207` or `203` |
+| Delimiters that do not declare themselves, a byte outside the declared character set | `AR` | `207` |
+| MSH-12 is empty or names a version of HL7 the face has no tables of, such as 2.1 or 2.2, where a field can mean something else. The face reads 2.3, 2.3.1, 2.4, 2.5, 2.5.1, 2.6, 2.7, 2.7.1, 2.8, 2.8.1, 2.8.2, 2.9, 2.9.1 and later ones, the later ones with the tables of 2.9.1 | `AR` | `203` at MSH^1^12 |
 | A message structure the definitions or the guide do not carry | `AR` | `200` |
 | A required field or segment missing, an RXA without a place of its own ([vaccinations](#vaccinations)), an undecoded escape | `AE` | `101`, `100` or `102`, located |
 | MSH-3 and MSH-4 name a sender no enabled route takes | `AR` | `207` at MSH^1^4 |
@@ -913,12 +934,16 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | What is named | When |
 |---|---|
 | A whole segment, such as an allergy (`AL1`), a diagnosis (`DG1`), a note (`NTE`) or a `Z` segment | No mapping stores anything of it |
-| A result line (`OBX`) | It is not stored, as for a test that is still pending (OBX-11 `I`, with an empty OBX-5) |
+| A result line (`OBX`) | It is not stored, as for a line that states no result: OBX-11 `N` (not asked) or `O` (order detail), with an empty OBX-5 |
 | A reference range (OBX-7) | Its result is stored without it |
-| Fields that change how a result is read: the danger code, the clinical information, the reason and the comment of the collector (OBR-12, OBR-13, OBR-31, OBR-39), and the description, the risk, the availability, the reject reason and the condition of the specimen (SPM-14, SPM-16, SPM-20, SPM-21, SPM-24) | The record does not hold the field, also when the rest of the segment is stored |
+| Fields of an order that change how its result is read: the volume (OBR-9), the danger code (OBR-12), the clinical information (OBR-13), the reason (OBR-31), the comment of the collector (OBR-39), the modifier of the procedure (OBR-45), and what the placer and the filler add to the test, such as its side or the position of the patient (OBR-46, OBR-47) | The record does not hold the field, also when the rest of the segment is stored |
+| The additives, the modifier of the body site, such as the side, and the modifier of the collection method in the specimen source of an order (OBR-15.2, OBR-15.5, OBR-15.6) | As above. The warning names the component |
+| Fields of a result that change how it is read: its probability (OBX-9), the site that was observed (OBX-20) and its mood, such as a goal (OBX-22) | As above |
+| Fields of a specimen that change how its results are read: the modifier of its type (SPM-5), the additives (SPM-6), the modifier of the source site, such as the side (SPM-9), the collection site (SPM-10), the amount (SPM-12), the description (SPM-14), the risk (SPM-16), the availability (SPM-20), the reject reason (SPM-21), the quality (SPM-22), the appropriateness (SPM-23), the condition (SPM-24), and the type and the condition of the container (SPM-27, SPM-28) | As above |
 | Each other field of PV1 and PV2 | The message writes the visit, and the visit has no place for the field. The composition keeps both segments as they were sent, in `FEEDER_AUDIT.original_content` |
 | The discharge disposition (PV1-36) | As above. Without PID-29 and PID-30 the warning adds that a death may be stated there alone, so have a person look |
 | The fields of PV1, PV2, PD1, NK1 and IN1 about care or privacy, such as a living will, an advance directive, precautions or the diet | In any message |
+| What says who may see the content: ORC-28, MSH-26, PD1-12, PV2-22 and `ARV` | In any message, unless the value asks for no more than the usual care (ORC-28 `U`, MSH-26 `U`, `L`, `M` or `N`, PD1-12 and PV2-22 `N`) |
 | A death (PID-29, PID-30) | In a message that is no ADT message |
 | A death indicator (PID-30) other than `Y`, `N` and the explicit null | Beside a PID-29, which is read. Without a PID-29 the message is refused with `AE`, since the terminology server has no translation for the code |
 | A death in an accident (ACC-6 `Y`) | PID-29 and PID-30 do not tell the death |
@@ -933,27 +958,29 @@ These are not named, so that a sender does not get a warning for each message:
 | Beds, accounts and bills in a visit: PV1-20 to PV1-35, PV1-40, PV1-41, PV1-46 to PV1-49, PV1-51, PV2-1, PV2-16, PV2-18, PV2-19, PV2-30 and PV2-32 | They say nothing of the patient's care |
 | PD1-12 and PV2-22 with the value `N` | HL7 table 0136 reads it there as normal access |
 | SPM-20 with the value `Y` | The specimen is there |
+| SPM-6 `NONE`, SPM-22 `E` or `G`, SPM-23 `A` or `P`, and OBX-22 `EVN`, alone or as a code of their HL7 table | There is no additive, the specimen is of excellent or good quality and is appropriate or preferred, and the observation was made. The same code of another coding system is named |
 | The set id of a segment, its first field, such as OBX-1 | It numbers the segment. A first field that is no set id, such as PD1-1, is compared as any other |
-| `ORC` | Its numbers are in the `FEEDER_AUDIT` |
+| The other fields of `ORC` | Its numbers are in the `FEEDER_AUDIT` |
 | An `OBR` with result lines | Its numbers are in the `FEEDER_AUDIT`, and each line is named by itself |
 | Any other field of a segment that is stored in part | FerroBRIDGE does not compare these yet |
 
 A message that is sent again gets the same warnings of this section each time, since the
 first answer can be an `AR` that named nothing, as when the import record failed after the
 commit. The same holds for a message whose results are all in the record already and that
-brings something new beside them, such as a pending test.
+brings something new beside them, such as an allergy.
 
 The failures queue lists what is named too, so that a person at your site sees it. There is
 one entry for each sender, segment and reason code, and one for each field under
 `field-not-in-record`, with the number of messages that brought
 it and the control id of the newest. An entry names the fields and never a value. The codes
 are `segment-not-in-record`, `result-not-in-record`, `range-not-in-record`,
-`field-not-in-record`, `disposition-not-in-record` and `death-not-in-record`. The fields
+`field-not-in-record`, `disposition-not-in-record`, `death-not-in-record` and
+`restriction-not-kept`. The fields
 that a visit keeps as they were sent are not listed. **An entry you dismiss stays
 dismissed**, and later messages only count in it, for every later patient of that sender, so
 dismiss one only when your site gets
-the data another way. A death is the exception: under `death-not-in-record` each message has
-an entry of its own. Without a `[state]` database there is no queue, and only the sender
+the data another way. Two codes are the exception: under `death-not-in-record` and
+`restriction-not-kept` each message has an entry of its own. Without a `[state]` database there is no queue, and only the sender
 is told.
 
 ### Production messages alone
@@ -1215,6 +1242,37 @@ component for each answer, and the laboratory mapping FerroBRIDGE ships stores e
 of them. With a mapping of your own that stores values and reads no
 components, such a message is refused and nothing of it is stored.
 
+### Results that are not final
+
+A result is stored with the status its sender gives it (OBX-11, HL7 table 0085), and one
+that is not final never reads as final. The terminology server says which FHIR status a code
+is. The shipped laboratory mapping stores it with the result:
+
+| OBX-11 | In FHIR | In the record (Result status) |
+|---|---|---|
+| `F` final, `V` final and confirmed | `final` | Final |
+| `P` preliminary, `R` entered and not verified, `S` partial | `preliminary` | Partial: the data "may be incomplete or unverified" |
+| `I` pending, without a value | `registered` | Registered, without a value |
+| `C` corrected | `corrected` | Corrected |
+| `A`, and `B` final with information added | `amended` | Amended |
+| `X` cannot be obtained | `cancelled` | Cancelled |
+
+- **One result that is not final holds back no final one.** A report of three final results
+  and one that is not verified is stored whole.
+- **The report is as final as its results.** When OBR-25 says `F` and a result of the report
+  is not final, in the message or in the record, the report is stored as `partial`, and the
+  sender is told. It becomes final with the message that makes its last open result final.
+  A report that its sender calls preliminary stays so, also when each result in it is final,
+  and one that was corrected stays corrected. The sender of an open result in such a
+  report is told so (`W` at OBR-25 and that OBX-11).
+- **The final result takes the place of the earlier one,** in a new version, as the next
+  section says. A result that is not final never takes the place of a final one. The sender
+  is told that the final result still stands (`W` at that OBX-11), also when the value is the
+  same: when it does not hold, `C` with the value that holds replaces it.
+
+No specification says how a receiver sets the status of a report over its results: this is
+our own design.
+
 ### Corrected and withdrawn results
 
 HL7 v2 corrects a result by sending it again (HL7 v2.5.1 §7.4.2.11, OBX-11). The
@@ -1244,7 +1302,7 @@ specification says how a receiver finds a result again: this is our own design.
 | A message older (MSH-7) than the one that set the result | Nothing is stored for that result: the newer one holds, and the `AA` names the result. An older correction that says something else is refused with `AE`, and so is an older final result with another value when nobody corrected the one that stands |
 | `C` that names another time than the result, and the same specimen or none | It corrects the time as well, when the message holds the whole report |
 | `C` that names another specimen than the result, and not its time | `AE`: it may be about another measurement |
-| `U`: a status that changes, without the result | `AE` |
+| `U`: a status that changes, without the result | `AE`, also with a value beside it |
 
 **Two final results of one test can stand under one order number.** The bridge
 compares a second `F` with the first only when nothing says that it is another

@@ -6,8 +6,8 @@
 //!
 //! A message that cannot be read as HL7 v2 at all (no MSH, delimiters that do
 //! not declare themselves, a character set outside the one declared, a
-//! structure the definitions do not carry, a version outside 2.x) is refused
-//! with `AR`, since the refusal is "for reasons unrelated to content" (HL7
+//! structure the definitions do not carry, a version there are no tables of) is
+//! refused with `AR`, since the refusal is "for reasons unrelated to content" (HL7
 //! v2.5.1 chapter 2 §2.9.2.2). A message that parses but carries a refusal
 //! (a missing required field or segment, an undecoded escape) is answered
 //! `AE` with an `ERR` per refusal. Anything else is handed to the caller to
@@ -22,7 +22,7 @@ use crate::ack::{self, Code, Error, Header, Severity, Stamp};
 use crate::decode::{self, Charset, DecodeError};
 use crate::parse::profile::Profile;
 use crate::parse::structure::StructureError;
-use crate::parse::{self, ErrorCode, Message, Parsed};
+use crate::parse::{self, ErrorCode, Location, Message, Parsed};
 
 /// A parsed message and what its answer is built from.
 #[derive(Debug, Clone)]
@@ -150,13 +150,19 @@ pub fn receive(
         }
     };
     let version = lexed.message.version().unwrap_or_default();
-    if !version.starts_with("2.") {
+    if !parse::structure::reads(version) {
+        let text = format!(
+            "MSH-12 names no HL7 version this server has the tables of: it reads {} and later",
+            parse::structure::read_versions()
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
         return answer(
             Code::Reject,
-            &[error_of(
-                ErrorCode::UnsupportedVersion,
-                "MSH-12 names no HL7 version 2.x",
-            )],
+            &[Error {
+                locations: vec![Location::segment("MSH", 1).with_field(12)],
+                ..error_of(ErrorCode::UnsupportedVersion, &text)
+            }],
         );
     }
     let structure = match select(&lexed.message) {

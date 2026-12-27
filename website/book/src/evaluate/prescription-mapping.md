@@ -55,6 +55,36 @@ is the overall amount whatever the number of repeats. So the prescription
 record of the `medication` module, which keeps only the Xt-EHR elements,
 carries no per-fill amount.
 
+Each `Dosage` keeps how the medicine is to be taken: how often and when, when
+needed and what for, how long, the dose and the rate. A rhythm that one side
+has no field for goes whole into words, in `timing.code.text` or in the timing
+description of the record, because R4 lets a reader use the words or the
+structure alone.
+
+The order holds the route and the maximum dose for all its dosages:
+
+- A prescription whose dosages have different routes, or a route on one of them
+  only, is refused. Send one prescription per route.
+- A prescription whose dosages have different maximum doses, or a maximum on one
+  of them only, is refused: the order would give it to all of them. For a fixed
+  dose with an extra one when needed, send one prescription for each.
+- An order with several routes or maximum doses goes out with none of them
+  picked. The text of the dosage names them all.
+
+`Dosage.sequence` says which instructions follow each other in time. A record may
+hold two numbers. One orders the directions in time
+(`CLUSTER.therapeutic_direction.v1` `at0057`), the other the dosages of one
+direction within the day (`CLUSTER.dosage.v2` `at0164`), such as 1 tablet in the
+morning and 2 at 14:00.
+
+- A numbered direction gives its number to `sequence` on each of its dosages.
+- Without it, the number of a dosage is its `sequence` only when it is the one
+  dosage of its direction. That is how a prescription you send is stored.
+- Any other number of a dosage goes into its text, as "dosage 2 within the day" or
+  "dosage 2 within the day, of direction 1 of the order".
+- A dosage among several of one direction says "the order of the directions is not
+  stated" when the order holds several directions and its own has no number.
+
 Every `MedicationRequest` the mapping serves carries the status `unknown`.
 The order keeps its status in the CKM order summary cluster, which the
 archetype says is "generally used in non-prescription contexts". No

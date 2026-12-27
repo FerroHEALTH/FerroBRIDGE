@@ -1,0 +1,2 @@
+- **A vaccination whose date is stated in words keeps the words.** `Immunization.occurrenceString`, such as "as a child", was dropped, and the write did not say so by default. The words now stand in the `feeder_audit` of the action, beside the time openEHR requires, which is filled in and named as filled, and the resource reads back with its `occurrenceString` and no date.
+  - An `Immunization` with neither a date nor the reason it has none (`data-absent-reason`) is refused, and the refusal names `Immunization.occurrence[x]`, which R4 requires.

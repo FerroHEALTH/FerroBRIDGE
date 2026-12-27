@@ -115,7 +115,7 @@ pub(crate) struct Tables {
 }
 
 impl Tables {
-    /// Adds the answer to `code` through the guide's table map `id`.
+    /// Adds the answer to `code` through the shipped table map `id`.
     pub(crate) fn answer(
         self,
         id: &str,
@@ -124,13 +124,8 @@ impl Tables {
         target: &str,
         display: &str,
     ) -> Self {
-        self.answer_at(
-            &format!("http://hl7.org/fhir/uv/v2mappings/ConceptMap/{id}"),
-            code,
-            system,
-            target,
-            display,
-        )
+        let map = shipped().get(id).expect("the bridge asks for this map");
+        self.answer_at(&map.url, code, system, target, display)
     }
 
     /// Adds the answer to `code` through the table map at `url`, a map the

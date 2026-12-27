@@ -19,8 +19,10 @@
 //! design.
 
 mod excluded;
+pub mod labels;
 pub mod settled;
 pub mod told;
+pub mod turned;
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
@@ -77,13 +79,15 @@ const ABOUT: [(&str, &[&str]); 16] = [
 /// The values of a modifier whose loss leaves the meaning a missing one has, by
 /// the type that holds it.
 ///
-/// Three definitions state that meaning (`meaningWhenMissing`): a patient is
-/// active, a request is a positive one and a dose is potent. `use` is a
+/// Four definitions state that meaning: a patient is active, a request is a
+/// positive one and a dose is potent. `MedicationRequest.doNotPerform` states
+/// it in its `comment`, the others in `meaningWhenMissing`. `use` is a
 /// modifier "because applications should not mistake a temporary or old name
 /// etc. for a current/permanent one", so a current one is told from no `use`
 /// by its label alone.
-const AS_MISSING: [(&str, &str, &[&str]); 7] = [
+const AS_MISSING: [(&str, &str, &[&str]); 8] = [
     ("Patient", "active", &["true"]),
+    ("MedicationRequest", "doNotPerform", &["false"]),
     ("ServiceRequest", "doNotPerform", &["false"]),
     ("Immunization", "isSubpotent", &["false"]),
     ("HumanName", "use", &["usual", "official"]),
@@ -94,7 +98,8 @@ const AS_MISSING: [(&str, &str, &[&str]); 7] = [
 
 /// The members of a resource that say nothing about the patient: what it is,
 /// where it came from, its rendering for a reader, and the patient, whom the
-/// caller resolves before a run.
+/// caller resolves before a run. The security labels in `meta` are judged on
+/// their own ([`labels`]).
 const APART: [&str; 8] = [
     "resourceType",
     "id",
@@ -216,6 +221,16 @@ pub fn missing(
             .resource(members, Some(&shown), &mut found);
         }
     }
+    found.extend(labels::of(document).into_iter().map(|label| Missing {
+        excluded: false,
+        weight: if label.restricts() {
+            Weight::Meaning
+        } else {
+            Weight::Detail
+        },
+        path: String::from(label.path()),
+        code: None,
+    }));
     found.sort_unstable();
     found.dedup();
     found
@@ -864,8 +879,16 @@ pub(super) mod tests {
                     "{kind}"
                 );
             } else {
+                // R4 4.0.1 says it of MedicationRequest.doNotPerform in the `comment` alone.
+                let commented =
+                    found
+                        .get("comment")
+                        .and_then(Value::as_str)
+                        .is_some_and(|comment| {
+                            comment.contains("is not specified, the request is a positive request")
+                        });
                 assert!(
-                    found.get("meaningWhenMissing").is_some(),
+                    found.get("meaningWhenMissing").is_some() || commented,
                     "{kind}.{element}"
                 );
             }

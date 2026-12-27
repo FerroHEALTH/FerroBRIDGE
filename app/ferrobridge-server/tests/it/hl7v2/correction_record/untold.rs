@@ -7,6 +7,8 @@
 
 use std::error::Error;
 
+use ihe_atna::user::OnBehalfOf;
+
 use super::{CHLORIDE, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, segments};
 
 /// The panel with its specimen.
@@ -28,12 +30,22 @@ fn told<'a>(ack: &'a str, place: &str) -> Vec<&'a str> {
 }
 
 #[tokio::test]
-async fn a_pending_test_beside_a_known_result_is_told_each_time() -> Result<(), Box<dyn Error>> {
+async fn a_pending_test_beside_a_known_result_joins_its_report_once() -> Result<(), Box<dyn Error>>
+{
     let Some(laboratory) = Laboratory::open().await? else {
         return Ok(());
     };
     laboratory.accepted(PANEL).await?;
-    let before = laboratory.report().await?;
+    let of =
+        |code: &str, has_value: bool, status: &str| (code.to_owned(), has_value, status.to_owned());
+    let expected = (
+        String::from("Partial"),
+        vec![
+            of(CHLORIDE, false, "Registered"),
+            of(POTASSIUM, true, "Final"),
+            of(SODIUM, true, "Final"),
+        ],
+    );
     for (control, minute) in [("ORU-2", 20), ("ORU-2", 20), ("ORU-3", 30)] {
         let (code, ack) = laboratory
             .send(Oru {
@@ -48,13 +60,17 @@ async fn a_pending_test_beside_a_known_result_is_told_each_time() -> Result<(), 
             })
             .await?;
         assert_eq!("AA", code, "{ack}");
-        let pending = told(&ack, "OBX^3");
+        for place in ["OBX^1", "OBX^3"] {
+            assert_eq!(0, told(&ack, place).len(), "{control}, {place}: {ack}");
+        }
+        let partial = told(&ack, "OBX^3^11");
         assert!(
-            matches!(pending.as_slice(), [one] if one.contains("it has no value yet")),
-            "{control}: the pending chloride is told once: {ack}"
+            matches!(partial.as_slice(), [one] if one.contains("stored as partial")),
+            "{control}: the report is not final: {ack}"
         );
-        assert_eq!(0, told(&ack, "OBX^1").len(), "the potassium stands: {ack}");
-        assert_eq!(before, laboratory.report().await?);
+        assert_eq!(expected, laboratory.lines().await?, "{control}");
+        let versions = laboratory.first_version().await?.1.len();
+        assert_eq!(2, versions, "{control}: one change of the report");
     }
     Ok(())
 }
@@ -84,5 +100,99 @@ async fn the_condition_of_a_specimen_is_told_beside_the_stored_result() -> Resul
     }
     let (_, results) = laboratory.report().await?;
     assert_eq!(2, results.len(), "both results are stored");
+    Ok(())
+}
+
+/// Returns `message` with `value` in the field at `position` of the segment that
+/// opens with `opening`.
+fn filled(message: &str, opening: &str, position: usize, value: &str) -> String {
+    let lines = message.trim_end_matches('\r').split('\r').map(|line| {
+        if !line.starts_with(opening) {
+            return line.to_owned();
+        }
+        let mut fields: Vec<&str> = line.split('|').collect();
+        if fields.len() <= position {
+            fields.resize(position + 1, "");
+        }
+        fields[position] = value;
+        fields.join("|")
+    });
+    lines.collect::<Vec<_>>().join("\r") + "\r"
+}
+
+#[tokio::test]
+async fn the_side_of_a_specimen_and_the_site_of_a_result_are_told_beside_the_stored_result()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    // The sites, their modifiers and the modifier of the type have no place in the report.
+    let lost = [
+        ("SPM|1|", 5, "SPM^1^5", "SPM[1]-5"),
+        ("SPM|1|", 9, "SPM^1^9", "SPM[1]-9"),
+        ("SPM|1|", 10, "SPM^1^10", "SPM[1]-10"),
+        ("OBX|1|", 20, "OBX^1^20", "OBX[1]-20"),
+    ];
+    let plain = Oru {
+        site: "FOOT",
+        ..WITH_SPECIMEN
+    }
+    .message();
+    let message = lost.iter().fold(plain, |message, (opening, position, ..)| {
+        filled(&message, opening, *position, "SYNTHETIC-SIDE")
+    });
+
+    let tried = laboratory
+        .serving
+        .face
+        .try_message(&laboratory.source, message.as_bytes(), &OnBehalfOf::System)
+        .await?;
+    assert!(tried.refused.is_none(), "{tried:?}");
+    for delivery in ["first", "again"] {
+        let ack = laboratory.serving.send(message.as_bytes()).await?;
+        assert!(ack.contains("MSA|AA|ORU-1"), "{delivery}: {ack}");
+        for (_, _, place, tried_place) in lost {
+            let warned = told(&ack, place);
+            let [warning] = warned.as_slice() else {
+                return Err(format!("{delivery}: {place} is told once: {ack}").into());
+            };
+            // A trial says what the delivery is answered with.
+            assert!(
+                tried.losses.iter().any(|loss| {
+                    loss.at.split(", ").any(|at| at == tried_place) && warning.contains(&loss.what)
+                }),
+                "{tried_place}: {tried:?}"
+            );
+        }
+        assert_eq!(0, told(&ack, "SPM^1^8").len(), "the site is stored: {ack}");
+        assert!(!ack.contains("SYNTHETIC-SIDE"), "{delivery}: {ack}");
+    }
+    let (_, results) = laboratory.report().await?;
+    assert_eq!(2, results.len(), "both results are stored");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_ordinary_specimen_brings_no_warning() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    let plain = Oru {
+        site: "FOOT",
+        ..WITH_SPECIMEN
+    }
+    .message();
+    // SPM-20 is the availability, SPM-22 the quality and SPM-23 the appropriateness.
+    let message = [(20, "Y"), (22, "G^Good^HL70491"), (23, "A")]
+        .into_iter()
+        .fold(plain, |message, (position, value)| {
+            filled(&message, "SPM|1|", position, value)
+        });
+    let ack = laboratory.serving.send(message.as_bytes()).await?;
+    assert!(ack.contains("MSA|AA|ORU-1"), "{ack}");
+    let named: Vec<_> = (segments(&ack, "ERR").into_iter())
+        .filter(|error| error.contains("SPM^1") || error.contains("OBX^"))
+        .collect();
+    assert_eq!(0, named.len(), "{ack}");
     Ok(())
 }

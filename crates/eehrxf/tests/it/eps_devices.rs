@@ -189,6 +189,30 @@ fn two_devices_that_look_alike_stay_two() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn a_device_keeps_its_ids_when_the_one_before_it_is_removed() -> Result<(), Box<dyn Error>> {
+    let other = details(&[("at0007", "Device name", "Synthetic hip C")]);
+    let ids = |devices: &[Value]| -> Result<Vec<(Value, Value)>, Box<dyn Error>> {
+        Ok(listed(&[summary_of(CURRENT, devices)?])?
+            .into_iter()
+            .map(|(statement, device)| (statement["id"].clone(), device["id"].clone()))
+            .collect())
+    };
+    let before = ids(&[right(), left(), other.clone()])?;
+    let after = ids(&[left(), other])?;
+    assert_eq!(before.get(1..), Some(after.as_slice()));
+    let Some((removed, device)) = before.first() else {
+        return Err("no device".into());
+    };
+    assert!(
+        after
+            .iter()
+            .all(|(id, named)| id != removed && named != device),
+        "the ids of a removed device name another: {after:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_device_without_a_date_or_details_is_listed() -> Result<(), Box<dyn Error>> {
     let unknown = json!({ "extension": [{
         "url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason",

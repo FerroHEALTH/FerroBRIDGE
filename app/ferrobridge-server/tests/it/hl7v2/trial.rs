@@ -348,12 +348,14 @@ async fn a_message_refused_on_delivery_is_refused_in_the_trial_in_the_same_words
         assert!(original.contains(from), "the fixture has {from}");
         original.replacen(from, to, 1).into_bytes()
     };
-    let lost = "OBX|2|NM|2345-7^Glucose^LN||6.1|mmol/L|||||R|||20260925130000+0200\r";
+    let lost = "OBX|2|NM|2345-7^Glucose^LN||6.1|mmol/L|||||N|||20260925130000+0200\r";
+    let pending = "OBX|2|NM|2345-7^Glucose^LN||6.1|mmol/L|||||I|||20260925130000+0200\r";
     for (claim, message) in [
         (true, edited("|P|2.5.1", "|T|2.5.1")),
         (true, edited("&2.999.1&ISO", "&2.999.88&ISO")),
         (true, edited("&2.999.1&ISO", "SOUTHHOSP")),
         (true, format!("{original}{lost}").into_bytes()),
+        (true, format!("{original}{pending}").into_bytes()),
         (true, original.replace("+0200", "").into_bytes()),
         (
             true,

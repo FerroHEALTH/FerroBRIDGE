@@ -69,8 +69,9 @@ pub fn deterministic_id(versioned_object_uid: &str, entry_path: &str) -> String 
 ///
 /// The id hashes the occurrence the parent maps, as [`deterministic_id`]
 /// does, with what names the created resource within it: its type, the
-/// parent's type, the creating mapping, its openEHR positions and a split's
-/// `unique` values. The composition's version never enters it, so a new
+/// parent's type, the creating mapping, its openEHR positions, a split's
+/// `unique` values and, for one part of an entry that has several, the digest
+/// of what the part holds. The composition's version never enters it, so a new
 /// version keeps every created id, as `engine/id-management.adoc`
 /// §Deterministic IDs asks of every exported resource. Every field is framed
 /// with its byte length and every list with its count, behind a `created`
@@ -105,6 +106,10 @@ pub fn created_id(
     );
     for value in request.unique() {
         frame(value.as_bytes());
+    }
+    if let Some(part) = request.part() {
+        frame(b"part");
+        frame(part.as_bytes());
     }
     base32(&digest.finish())
 }

@@ -21,6 +21,18 @@ spec:
   fhirConfig:
     structureDefinition: http://hl7.org/fhir/StructureDefinition/MedicationStatement
 
+# NOTE: CKM INSTRUCTION.medication_order.v3: "Multiple orders can be represented as separate
+# activities within this single archetype instance", so each activity is a resource of its own
+# (FHIRconnect HierarchyMappings.adoc, §split).
+preprocessor:
+  hierarchy:
+    with:
+      fhir: "$resource"
+      openehr: "$archetype/activities[at0001]"
+    split:
+      fhir:
+        create: "resource"
+
 mappings:
   # NOTE: CKM INSTRUCTION.medication_order.v3 at0112 holds the order status, for "representing a
   # FHIR Medication statement"; R4 requires a status, so an order without one is `unknown`.
@@ -147,13 +159,12 @@ mappings:
             type: "NONE"
           followedBy:
             mappings:
-              - name: "text"
-                unidirectional: "openEHR->fhir"
+              # The order holds its routes and maximum doses for all its dosages, so several of them
+              # are named in the text and none is given to a dosage. It only reads: going in, the words
+              # of the dosages and their one route are written together above (no specification defines
+              # the function: our own design).
+              - name: "orderDirections"
                 with:
-                  fhir: "text"
-                  openehr: "items[at0009]"
-
-              - name: "route"
-                with:
-                  fhir: "route"
-                  openehr: "items[at0091]"
+                  fhir: "$fhirRoot"
+                  openehr: "$openehrRoot"
+                mappingCode: "orderDirections"

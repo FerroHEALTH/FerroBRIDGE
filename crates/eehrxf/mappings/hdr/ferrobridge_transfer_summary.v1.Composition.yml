@@ -336,10 +336,13 @@ mappings:
                 - path: "code"
                   value: "75311-1"
 
+        # NOTE: CKM INSTRUCTION.medication_order.v3: "Multiple orders can be represented as separate
+        # activities within this single archetype instance", so each activity is an entry of its own.
         - name: "entries"
           with:
             fhir: "entry"
-            openehr: "items[openEHR-EHR-INSTRUCTION.medication_order.v3]"
+            openehr: "items[openEHR-EHR-INSTRUCTION.medication_order.v3]/activities[at0001]"
+            type: "NONE"
           followedBy:
             mappings:
               - name: "entry"
@@ -354,7 +357,7 @@ mappings:
                     - name: "medicationOrder"
                       with:
                         fhir: "$fhirRoot"
-                        openehr: "$openehrRoot"
+                        openehr: "$openehrRoot/.."
                       fhirCondition:
                         targetRoot: "$fhirRoot"
                         targetAttribute: "medication.as(CodeableConcept).coding.code"

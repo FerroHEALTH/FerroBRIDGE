@@ -333,7 +333,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
             && self.direction == Direction::OpenehrToFhir
             && mapping
                 .fhir()
-                .is_some_and(|target| target.level() == 0 && target.resolved().moves().is_empty())
+                .is_some_and(|target| target.resolved().moves().is_empty())
         {
             return Err(EngineError::SeveralForResource {
                 mapping: String::from(mapping.name()),

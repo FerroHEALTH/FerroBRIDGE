@@ -67,7 +67,7 @@ const PROJECT: &[&str] = &[
 ];
 
 /// The request context this crate authored.
-const REQUEST: &str = "ferrobridge_eu_mpd_request.context";
+pub(crate) const REQUEST: &str = "ferrobridge_eu_mpd_request.context";
 
 /// The dispense context this crate authored.
 const DISPENSE: &str = "ferrobridge_eu_mpd_dispense.context";
@@ -84,24 +84,38 @@ const MEDICATION_REQUEST_EU_MPD: &str =
 const MEDICATION_EU_MPD: &str = "http://hl7.eu/fhir/mpd/StructureDefinition/Medication-eu-mpd";
 
 /// Builds the index over the ADL 2 operational template of FerroBRIDGE's
-/// medication template, compiled from the vendored CKM archetypes.
+/// medication template.
 pub(crate) fn medication_template() -> Result<WebTemplateIndex, Box<dyn Error>> {
+    Ok(WebTemplateIndex::build(&medication_source()?)?)
+}
+
+/// Compiles FerroBRIDGE's medication template from the vendored CKM
+/// archetypes.
+pub(crate) fn medication_source() -> Result<TemplateSource, Box<dyn Error>> {
+    source_of(
+        FERROBRIDGE_MEDICATION_TEMPLATE,
+        FERROBRIDGE_MEDICATION_TEMPLATE_ID,
+    )
+}
+
+/// Compiles the medication template `text`, whose id is `id`, from the
+/// vendored CKM archetypes.
+pub(crate) fn source_of(text: &str, id: &str) -> Result<TemplateSource, Box<dyn Error>> {
     let mut repository = ArchetypeRepository::default();
     for (file, source) in CKM_MEDICATION_ARCHETYPES {
         let archetype = openehr_adl::assemble::parse_artefact(source, Dialect::Adl14)
             .map_err(|errors| format!("{file}: {errors:?}"))?;
         repository.insert(archetype);
     }
-    let template =
-        openehr_adl::assemble::parse_artefact(FERROBRIDGE_MEDICATION_TEMPLATE, Dialect::Adl2)
-            .map_err(|errors| format!("the template: {errors:?}"))?;
+    let template = openehr_adl::assemble::parse_artefact(text, Dialect::Adl2)
+        .map_err(|errors| format!("the template: {errors:?}"))?;
     let raw = openehr_adl::opt::create_opt(&template, &repository)
         .map_err(|errors| format!("the operational template: {errors:?}"))?;
-    Ok(WebTemplateIndex::build(&TemplateSource::Opt2 {
+    Ok(TemplateSource::Opt2 {
         template: Box::new(raw.template),
         prohibited_attributes: raw.prohibited_attributes,
-        resolved_id: String::from(FERROBRIDGE_MEDICATION_TEMPLATE_ID),
-    })?)
+        resolved_id: String::from(id),
+    })
 }
 
 #[test]
@@ -120,7 +134,7 @@ fn a_node_under_an_overlay_carries_the_published_archetype() -> Result<(), Box<d
 }
 
 /// Compiles the context `context` against the medication template.
-fn program(context: &str) -> Result<(Arc<Program>, WebTemplateIndex), Box<dyn Error>> {
+pub(crate) fn program(context: &str) -> Result<(Arc<Program>, WebTemplateIndex), Box<dyn Error>> {
     let index = medication_template()?;
     let files: Vec<String> = PROJECT
         .iter()
@@ -191,7 +205,7 @@ fn medication() -> serde_json::Value {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn request() -> serde_json::Value {
+pub(crate) fn request() -> serde_json::Value {
     serde_json::json!({
         "resourceType": "MedicationRequest",
         "meta": {"profile": [MEDICATION_REQUEST_EU_MPD]},
@@ -258,9 +272,9 @@ fn request() -> serde_json::Value {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-struct Outbound {
+pub(crate) struct Outbound {
     /// The resource the context names.
-    resource: serde_json::Value,
+    pub(crate) resource: serde_json::Value,
     /// The resources it created.
     created: Vec<serde_json::Value>,
 }
@@ -271,7 +285,7 @@ struct Outbound {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn round_trip(
+pub(crate) fn round_trip(
     program: &Program,
     index: &WebTemplateIndex,
     input: serde_json::Value,
@@ -603,6 +617,88 @@ fn the_dispense_is_recorded_at_the_dispensed_careflow_step() -> Result<(), Box<d
         transition.pointer("/current_state/defining_code/code_string"),
         Some(&serde_json::json!("245"))
     );
+    Ok(())
+}
+
+#[test]
+fn each_medicine_of_an_order_is_a_request_of_its_own() -> Result<(), Box<dyn Error>> {
+    // CKM INSTRUCTION.medication_order.v3: "Multiple orders can be represented
+    // as separate activities within this single archetype instance".
+    const NOTES: [&str; 3] = ["The first medicine", "The second", "The third"];
+    let (program, index) = program(REQUEST)?;
+    let bundle = BundleReferences::new(
+        vec![(
+            Some(String::from("Medication/synthetic-product")),
+            Value::from_serde_json(medication()),
+        )],
+        &NoReferences,
+    );
+    let order = to_openehr(
+        &program,
+        &SCHEMAS,
+        &index,
+        &Value::from_serde_json(request()),
+        &Seams::default()
+            .with_functions(&Library)
+            .with_references(&bundle),
+        &laws::defaults(),
+        &CallContext::new(),
+    )?;
+    let mut composition = order.value().value().clone();
+    let instruction = composition["content"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .find(|entry| entry["_type"] == "INSTRUCTION")
+        .ok_or("the composition holds the order")?;
+    let one = instruction["activities"][0].clone();
+    let mut activities = Vec::new();
+    for note in NOTES {
+        let mut activity = one.clone();
+        let comment = activity["description"]["items"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+            .find(|item| item["archetype_node_id"] == "at0167")
+            .ok_or("the order holds its comment")?;
+        comment["value"]["value"] = serde_json::json!(note);
+        activities.push(activity);
+    }
+    instruction["activities"] = serde_json::json!(activities);
+    let composition = openehr_mapping_core::composition::CanonicalComposition::new(
+        composition,
+        order.value().template_id(),
+        order.value().generation(),
+    );
+    let back = to_fhir(
+        &program,
+        &SCHEMAS,
+        &index,
+        &composition,
+        &Seams::default().with_functions(&Library),
+        &CallContext::new(),
+    )?;
+    let mut found = Vec::new();
+    for resource in std::iter::once(back.value()).chain(back.created()) {
+        let resource = resource.to_serde_json(&mut fhir_types::codec::Path::root("Resource"))?;
+        if resource["resourceType"] != "MedicationRequest" {
+            continue;
+        }
+        for element in ["note", "dosageInstruction"] {
+            assert_eq!(
+                Some(1),
+                resource[element].as_array().map(Vec::len),
+                "nothing of another medicine: {resource}"
+            );
+        }
+        found.push(
+            resource["note"][0]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+        );
+    }
+    assert_eq!(NOTES.to_vec(), found);
     Ok(())
 }
 

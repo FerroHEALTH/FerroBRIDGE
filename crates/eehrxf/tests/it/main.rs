@@ -72,6 +72,9 @@ mod eps_mapped;
 mod eps_medicine;
 #[cfg(test)]
 #[cfg(all(feature = "openehr", feature = "patient-summary"))]
+mod eps_orders;
+#[cfg(test)]
+#[cfg(all(feature = "openehr", feature = "patient-summary"))]
 mod eps_procedures;
 #[cfg(test)]
 #[cfg(all(feature = "openehr", feature = "patient-summary"))]
@@ -192,3 +195,9 @@ mod test_report;
 #[cfg(test)]
 #[cfg(all(feature = "openehr", feature = "patient-summary"))]
 mod transformation;
+#[cfg(test)]
+#[cfg(all(
+    feature = "openehr",
+    any(feature = "discharge", feature = "patient-summary")
+))]
+mod triple_order;

@@ -6,7 +6,8 @@
 //!
 //! The route is an `ELEMENT` of its own per dosage (`items[at0091]` of
 //! `medication_order.v3` occurs 0..*), so it does not say which dosage it is of.
-//! No specification governs the refusal: our own design.
+//! An order in words names each route in them, and one in structure is refused
+//! (no specification governs either: our own design).
 
 #![expect(clippy::disallowed_types, reason = "the tests' fixtures are JSON")]
 
@@ -24,6 +25,7 @@ use fhirconnect::engine::seam::NoReferences;
 use fhirconnect::engine::seam::Seams;
 use fhirconnect::engine::traverse::defaults::Defaults;
 use fhirconnect::engine::traverse::error::EngineError;
+use fhirconnect::engine::traverse::functions::MappingCodeError;
 use fhirconnect::engine::traverse::to_openehr;
 use fhirconnect::operations::contract::ToOpenehrRequest;
 use fhirconnect::operations::error::OperationError;
@@ -48,8 +50,8 @@ struct Case {
     /// The LOINC code of the document section that lists the medicine, `None`
     /// where the context maps the medicine itself.
     section: Option<&'static str>,
-    /// Whether the words of every dosage become one text, which asks words of
-    /// each.
+    /// Whether the words of every dosage become one text, which names their
+    /// routes where they differ.
     joined: bool,
 }
 
@@ -79,13 +81,17 @@ const CASES: [Case; 3] = [
 /// The context of a patient summary, which writes nothing into openEHR.
 const SUMMARY: &str = "ferrobridge_eu_eps.context";
 
+/// The paths of what another value took the place of, and the composition.
+type Stored = (Vec<String>, String);
+
 /// Runs a synthetic medicine with `dosages` through the context of `case`, and
-/// returns the paths of what another value took the place of.
+/// returns the paths of what another value took the place of, and the
+/// composition.
 fn run(
     programs: &ProgramSet,
     case: &Case,
     dosages: [&serde_json::Value; 2],
-) -> Result<Result<Vec<String>, EngineError>, Box<dyn Error>> {
+) -> Result<Result<Stored, EngineError>, Box<dyn Error>> {
     let (kind, element) = case.carried;
     let mut medicine = json!({
         "resourceType": kind,
@@ -142,12 +148,23 @@ fn run(
         &CallContext::new(),
     )
     .map(|built| {
-        built
+        let displaced = built
             .displaced()
             .iter()
             .filter_map(|lost| lost.location().fhir().map(String::from))
-            .collect()
+            .collect();
+        (displaced, built.value().value().to_string())
     }))
+}
+
+/// Whether `ran` was refused because two dosages state what one place of the
+/// order holds for both.
+fn shared<T>(ran: &Result<T, EngineError>) -> bool {
+    matches!(
+        ran,
+        Err(EngineError::MappingCode { source, .. })
+            if matches!(**source, MappingCodeError::Shared { .. })
+    )
 }
 
 #[tokio::test]
@@ -158,40 +175,44 @@ async fn a_route_of_one_dosage_never_stands_beside_the_words_of_another()
     let oral = json!({ "text": "1 tablet", "route": { "text": "Oral" } });
     let words = json!({ "text": "Apply at night" });
     for case in &CASES {
-        let (kind, element) = case.carried;
         let first = if case.joined { &oral } else { &route };
         for dosages in [[first, &words], [&words, first]] {
             let ran = run(&programs, case, dosages)?;
-            let Err(EngineError::SeveralInOne { elements, .. }) = ran else {
-                return Err(format!("{}, {dosages:?}: {ran:?}", case.context).into());
-            };
-            assert_eq!(
-                format!("{kind}.{element}[0] and {kind}.{element}[1]"),
-                elements,
-                "{}",
-                case.context
-            );
+            if case.joined {
+                let (displaced, record) = ran?;
+                assert!(displaced.is_empty(), "{}: {displaced:?}", case.context);
+                assert!(
+                    record.contains("1 tablet, route: Oral")
+                        && record.contains("Apply at night, route not stated")
+                        && !record.contains("\"at0091\""),
+                    "{}: {record}",
+                    case.context
+                );
+                continue;
+            }
+            assert!(shared(&ran), "{}, {dosages:?}: {ran:?}", case.context);
         }
     }
     Ok(())
 }
 
 #[tokio::test]
-async fn a_tablet_by_mouth_and_an_ointment_at_night_are_never_stored() -> Result<(), Box<dyn Error>>
-{
+async fn a_tablet_by_mouth_and_an_ointment_at_night_never_share_a_route()
+-> Result<(), Box<dyn Error>> {
     let programs = shipped_but("laboratory").await?;
     let oral = json!({ "text": "1 tablet", "route": { "text": "Oral" } });
     let bare = json!({ "text": "Apply at night" });
     for case in &CASES {
         for dosages in [[&oral, &bare], [&bare, &oral]] {
-            // A caller that stores the composition refuses one that displaced a value.
+            // The words name each route, or the order is refused.
             let ran = run(&programs, case, dosages)?;
-            let refused = match ran {
-                Err(EngineError::SeveralInOne { .. }) => true,
-                Ok(ref displaced) => !displaced.is_empty(),
-                Err(_) => false,
+            let apart = match ran {
+                Ok((ref displaced, ref record)) => {
+                    case.joined && displaced.is_empty() && !record.contains("\"at0091\"")
+                }
+                Err(_) => !case.joined && shared(&ran),
             };
-            assert!(refused, "{}, {dosages:?}: {ran:?}", case.context);
+            assert!(apart, "{}, {dosages:?}: {ran:?}", case.context);
         }
     }
     Ok(())
@@ -204,12 +225,8 @@ async fn dosages_that_agree_on_the_route_are_no_mixture() -> Result<(), Box<dyn 
     for case in &CASES {
         let ran = run(&programs, case, [&step, &step])?;
         assert!(
-            !matches!(ran, Err(EngineError::SeveralInOne { .. })),
-            "{}: {ran:?}",
-            case.context
-        );
-        assert!(
-            ran.as_ref().ok().is_none_or(Vec::is_empty),
+            ran.as_ref()
+                .is_ok_and(|(displaced, _)| displaced.is_empty()),
             "{}: {ran:?}",
             case.context
         );

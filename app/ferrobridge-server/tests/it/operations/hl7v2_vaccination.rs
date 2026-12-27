@@ -220,7 +220,12 @@ fn a_vaccine_without_a_code_is_a_text() -> Result<(), Box<dyn Error>> {
 
 /// The vaccination with `more`, stored and read back as FHIR.
 fn read_back(more: Value) -> Result<Value, Box<dyn Error>> {
-    let composition = stored(&bundle(more))?;
+    read_back_of(&bundle(more))
+}
+
+/// The vaccination of `bundle`, stored and read back as FHIR.
+fn read_back_of(bundle: &Value) -> Result<Value, Box<dyn Error>> {
+    let composition = stored(bundle)?;
     let answer = super::laboratory::to_fhir_in(
         (PROJECT, TEMPLATES, "ferrobridge_vaccination.opt"),
         "ferrobridge_hl7v2_vaccination.context",
@@ -415,5 +420,19 @@ fn a_reason_beside_a_dose_that_was_given_reads_as_no_refusal() -> Result<(), Box
     let read = read_back(json!({"statusReason": {"text": "A synthetic reason"}}))?;
     assert_eq!("completed", read["status"], "{read}");
     assert!(read.get("statusReason").is_none(), "{read}");
+    Ok(())
+}
+
+#[test]
+fn a_date_in_words_comes_back_as_the_words_and_as_no_date() -> Result<(), Box<dyn Error>> {
+    let mut sent = bundle(json!({"occurrenceString": "as a child"}));
+    if let Some(members) = sent["entry"][0]["resource"].as_object_mut() {
+        members.remove("occurrenceDateTime");
+    }
+    let read = read_back_of(&sent)?;
+    assert_eq!("as a child", read["occurrenceString"], "{read}");
+    for member in ["occurrenceDateTime", "_occurrenceDateTime"] {
+        assert!(read.get(member).is_none(), "{read}");
+    }
     Ok(())
 }

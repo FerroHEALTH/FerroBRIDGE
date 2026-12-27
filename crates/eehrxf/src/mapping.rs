@@ -83,9 +83,9 @@ impl Mapping {
     /// `files`, against the OPT 1.4 operational template `opt`.
     ///
     /// Every file is loaded, checked against the FHIRconnect schemas and the
-    /// semantic rules, and every context compiled, before the mapping exists;
-    /// no mapping function is registered, so a file that calls one is
-    /// refused.
+    /// semantic rules, and every context compiled, before the mapping exists.
+    /// A file may call the functions `fhirconnect` ships
+    /// ([`Library`]); one that calls any other is refused.
     ///
     /// # Errors
     ///

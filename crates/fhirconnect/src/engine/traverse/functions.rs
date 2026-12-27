@@ -102,6 +102,16 @@ impl Ports {
         self
     }
 
+    /// Returns these ports with `port` stated to hold nothing.
+    ///
+    /// It writes no value. At a node above the mapping's `with.openehr`, which
+    /// several elements share, it refuses beside an element that states one.
+    #[must_use]
+    pub fn with_none(mut self, port: impl Into<String>) -> Self {
+        self.0.insert(port.into(), Vec::new());
+        self
+    }
+
     /// Returns the first value at `port`, `None` when the composition holds
     /// none.
     #[must_use]
@@ -119,7 +129,7 @@ impl Ports {
     /// Returns whether no port holds a value.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.0.values().all(Vec::is_empty)
     }
 
     /// Returns every port and its value, in port order and each port's
@@ -226,8 +236,9 @@ pub trait MappingFunctions: fmt::Debug + Send + Sync {
     /// `mappingCode` stores it.
     fn leaves_one_to_the_cell(&self, code: &str) -> bool;
 
-    /// Returns the members of each entry of the list a whole-list function
-    /// reads, none when it reads the entry itself. The run then says of those
+    /// Returns the members the function reads of its element, or of each entry
+    /// of the list it takes whole, a choice by its name without the type, and
+    /// none when it reads the element itself. The run then says of those
     /// members alone that they reached the composition, so any other is still
     /// named as left out.
     fn reads(&self, code: &str) -> &'static [&'static str];
@@ -409,5 +420,17 @@ pub enum MappingCodeError {
         port: String,
         /// How many values it wrote there.
         count: usize,
+    },
+    /// Two elements of one resource state different values for the one node
+    /// they share.
+    #[error(
+        "the function {code} writes the port `{port}` for every element at once, and two of them \
+         state different values, so the record could not say which belongs to which"
+    )]
+    Shared {
+        /// The name the mapping wrote.
+        code: String,
+        /// The port both elements write.
+        port: String,
     },
 }

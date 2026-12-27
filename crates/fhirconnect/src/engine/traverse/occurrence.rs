@@ -27,6 +27,7 @@ use crate::engine::traverse::others::Others;
 use crate::engine::traverse::times;
 use crate::model::ast::keyword::Direction;
 use crate::resolve::program::Program;
+use crate::resolve::program::hierarchy::Hierarchy;
 use crate::resolve::program::root::Root;
 use crate::tree::element::Table;
 
@@ -180,6 +181,40 @@ pub(super) fn about_another(root: &Root, others: &Others, instance: &[RmPosition
     root.node().is_some_and(|node| others.own(node, instance))
 }
 
+/// Returns how many resources of its own type `program` gives for the entry
+/// `composition` is narrowed to.
+///
+/// That is one, or one for each instance of the node its start file splits by
+/// (`types-of-mappings/concept-type/HierarchyMappings.adoc`, §split).
+///
+/// A caller that writes one resource back into the entry asks this first, since
+/// the resource says nothing of the other instances. Values a split keeps
+/// together by `unique` are counted apart, so the count is never too low.
+///
+/// # Errors
+///
+/// Returns [`EngineError::Template`] or [`EngineError::Position`] when the
+/// template cannot answer for the instances.
+pub fn split_into(
+    program: &Program,
+    index: &WebTemplateIndex,
+    composition: &CanonicalComposition,
+) -> Result<usize, EngineError> {
+    let Some(node) = program
+        .hierarchy()
+        .filter(|hierarchy| hierarchy.split_fhir().is_some())
+        .and_then(Hierarchy::openehr)
+    else {
+        return Ok(1);
+    };
+    let context = program.context().as_str();
+    Ok(
+        instances_of(context, node.occurrences(), index, composition)?
+            .len()
+            .max(1),
+    )
+}
+
 /// Runs `program` over the one occurrence `occurrence` names, producing its
 /// resource, as [`super::to_fhir_each`] runs each occurrence.
 ///
@@ -249,9 +284,10 @@ pub(super) fn root_instances<'p>(
     index: &WebTemplateIndex,
     composition: &CanonicalComposition,
 ) -> Result<Vec<RootInstance<'p>>, EngineError> {
+    let context = program.context().as_str();
     let mut all = Vec::new();
     for (place, root) in program.roots().enumerate() {
-        for instance in instances_of(program.context().as_str(), root.axes(), index, composition)? {
+        for instance in instances_of(context, root.axes(), index, composition)? {
             all.push((place, root, instance));
         }
     }

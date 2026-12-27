@@ -57,7 +57,9 @@ async fn a_course_that_is_reduced_keeps_every_step() -> Result<(), Box<dyn Error
     )?;
     let read = serve(&group).await?;
     assert_eq!(
-        serde_json::json!([{ "text": "40 mg once a day for 5 days\nthen 20 mg once a day" }]),
+        serde_json::json!([{
+            "text": "step 1: 40 mg once a day for 5 days\nstep 2: then 20 mg once a day"
+        }]),
         read["dosage"],
         "{read}"
     );
@@ -70,20 +72,23 @@ async fn a_course_that_is_reduced_keeps_every_step() -> Result<(), Box<dyn Error
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 async fn a_route_of_one_dosage_is_never_the_route_of_both() -> Result<(), Box<dyn Error>> {
-    // The order has one text and one route for all its dosages, so "apply at
-    // night" would read as oral.
+    // The order has one text and one route for all its dosages, so each dosage
+    // names its own route in the text and the order holds none.
     let oral = serde_json::json!({ "text": "1 tablet", "route": { "text": "Oral" } });
     let bare = serde_json::json!({ "text": "Apply at night" });
-    for dosages in [[oral.clone(), bare.clone()], [bare, oral]] {
-        let group = with("EHDSMedicationUse", &[("dosage", dosages.into())])?;
-        let refused = lost(group.context, group.resource).await;
-        let error = refused.err().ok_or("the write is refused")?;
-        assert!(
-            matches!(
-                error.downcast_ref(),
-                Some(fhirconnect::engine::traverse::error::EngineError::SeveralInOne { .. })
-            ),
-            "{error}"
+    let (tablet, ointment) = ("1 tablet, route: Oral", "Apply at night, route not stated");
+    for (dosages, text) in [
+        (
+            [oral.clone(), bare.clone()],
+            format!("{tablet}\n{ointment}"),
+        ),
+        ([bare, oral], format!("{ointment}\n{tablet}")),
+    ] {
+        let read = serve(&with("EHDSMedicationUse", &[("dosage", dosages.into())])?).await?;
+        assert_eq!(
+            serde_json::json!([{ "text": text }]),
+            read["dosage"],
+            "{read}"
         );
     }
     Ok(())

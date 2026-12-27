@@ -27,6 +27,7 @@ use crate::hl7v2::intake::PID_30;
 use crate::hl7v2::known;
 use crate::hl7v2::number::{self, Why};
 use crate::hl7v2::origin::OtherSpecimen;
+use crate::hl7v2::status;
 use crate::hl7v2::times;
 use crate::hl7v2::vaccination;
 use crate::hl7v2::visit::stored;
@@ -112,6 +113,8 @@ pub enum Settled {
     /// Results of two groups that could be taken for one another's, the first at
     /// this place.
     Grouped(Location),
+    /// The results are refused for their status (OBX-11).
+    Status(status::Fault),
     /// The value of each result named reached no value of the Bundle, so an
     /// accepted message would lose it.
     Lost(Vec<Location>),
@@ -287,6 +290,7 @@ pub fn acknowledgment(settled: &Settled) -> (Code, Vec<Error>) {
         Settled::Withdrawn(sequence) => withdrawn(*sequence),
         Settled::DocumentEvent(event) => other_event(event),
         Settled::Grouped(at) => (Code::Error, vec![grouped(at)]),
+        Settled::Status(fault) => fault.answer(),
         Settled::Lost(results) => (Code::Error, results.iter().map(value_lost).collect()),
         Settled::PatientNumber(refusal) => refused_number(refusal),
         Settled::Time(fault) => fault.answer(),
@@ -418,6 +422,7 @@ pub fn reason(settled: &Settled) -> Option<(&'static str, &'static str)> {
         )),
         Settled::Grouped(_) => Some(("result-group-unstored", GROUPED)),
         Settled::Visit(fault) => visits::reason_of_visit(fault),
+        Settled::Status(fault) => Some(fault.reason()),
         Settled::Lost(_) => Some((
             "value-lost",
             "the message holds a value or a code this receiver cannot store, so none of it is in the record. The patient index may hold what it says of the patient",

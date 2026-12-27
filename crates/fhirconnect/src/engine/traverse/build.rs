@@ -8,6 +8,7 @@
     reason = "the FHIRconnect engine reads and writes openEHR canonical JSON, the value seam of openehr-mapping-core"
 )]
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use fhir_types::codec::Value;
@@ -240,7 +241,21 @@ impl<'a, T: Table + ?Sized> Run<'a, T> {
             let entry = self.index.entry_pointer(draft, entry, positions)?;
             stated.extend(entry.map(|entry| format!("{entry}/{attribute}")));
         }
-        let filled = draft.unstated_times(&stated);
+        let mut words = BTreeMap::new();
+        for worded in &self.worded_times {
+            let node = self.index.node_by_flat_id(&worded.flat_id)?;
+            if let Some(pointer) = self.index.entry_pointer(draft, node, &worded.positions)? {
+                words.insert(pointer, worded.words.as_str());
+            }
+        }
+        let filled: Vec<MandatoryTime> = draft
+            .unstated_times(&stated)
+            .into_iter()
+            .map(|time| {
+                let words = words.get(&time.pointer()).copied();
+                time.stated_as(words)
+            })
+            .collect();
         for time in &filled {
             if !defaulted.iter().any(|known| known == time.path()) {
                 self.defaulted(defaulted, time.path());

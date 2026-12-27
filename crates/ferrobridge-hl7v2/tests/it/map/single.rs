@@ -247,3 +247,59 @@ async fn a_refused_translation_fails_the_segment_with_the_upstream_status() {
         "{refused:?}"
     );
 }
+
+// NOTE: HL7 table 0200 `NOUSE`, "No Longer To Be Used"; R4 `name-use` `old` is "no longer in use
+// (or was never correct, but retained for records)".
+#[tokio::test]
+async fn a_name_no_longer_to_be_used_goes_out_as_an_old_one_beside_the_current() {
+    let (_server, terminology) = support::terminology().await;
+    let parsed = support::parsed(&fixtures::message(&[
+        b"MSH|^~\\&|ADT|EAST|PIX|NORTH|20261025100000||ADT^A01^ADT_A01|M-1|P|2.5",
+        b"EVN||20261025100000",
+        b"PID|1||PAT-1^^^EAST^MR||Roe^Ann^^^^^NOUSE~Doe^Ann^^^^^L~Poe^Ann^^^^^NB",
+        b"PV1|1|O",
+    ]));
+    let mapped = segment(
+        &parsed,
+        PID,
+        "Patient",
+        support::shipped(),
+        Some(&terminology),
+    )
+    .await
+    .expect("the PID maps");
+    let built = &mapped.resource().expect("a Patient").resource;
+    let names = built
+        .get("name")
+        .and_then(Value::as_array)
+        .expect("the names");
+    let used = |name: &Value| {
+        (
+            name.get("family").and_then(Value::as_str).map(String::from),
+            name.get("use").and_then(Value::as_str).map(String::from),
+        )
+    };
+    let word = |text: &str| Some(String::from(text));
+    assert_eq!(
+        vec![
+            (word("Roe"), word("old")),
+            (word("Doe"), word("official")),
+            (word("Poe"), None),
+        ],
+        names.iter().map(used).collect::<Vec<_>>()
+    );
+    let beside = names.last().and_then(|name| {
+        name.get("_use")?
+            .get("extension")?
+            .as_array()?
+            .first()?
+            .get("valueCodeableConcept")?
+            .get("text")?
+            .as_str()
+    });
+    assert_eq!(
+        Some("NB"),
+        beside,
+        "the sender's code stands beside the use"
+    );
+}

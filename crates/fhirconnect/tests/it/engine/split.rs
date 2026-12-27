@@ -176,14 +176,17 @@ fn a_split_out_of_openehr_creates_one_resource_per_cluster() -> Result<(), Box<d
         );
     }
     let seen = identities.seen.lock().expect("the stub lock holds");
-    let [ref request] = *seen.as_slice() else {
-        return Err(Box::from("one identity was asked for"));
+    // Each of several resources is named by what its cluster holds, the first one too, and never
+    // by its place: with the first cluster gone, the place would come to name the second (#3210).
+    let [ref left, ref right] = *seen.as_slice() else {
+        return Err(Box::from("an identity was asked for each of the two"));
     };
-    assert_eq!(
-        request.occurrence(),
-        [2],
-        "the split occurrence travels in the identity request"
-    );
+    assert!(left.part().is_some(), "{left:?}");
+    assert!(right.part().is_some(), "{right:?}");
+    assert_ne!(left.part(), right.part(), "each cluster holds its own");
+    for request in [left, right] {
+        assert_eq!(request.occurrence(), [1], "no other cluster is alike");
+    }
     Ok(())
 }
 
@@ -267,9 +270,10 @@ fn a_split_groups_occurrences_by_their_unique_tuple() -> Result<(), Box<dyn Erro
     )?;
     assert_eq!(outbound.created().len(), 1);
     let seen = identities.seen.lock().expect("the stub lock holds");
+    // The first of several resources asks for an identity as well, made of its own cluster (#3210).
     assert_eq!(
-        seen.first().map(IdentityRequest::unique),
-        Some([String::from("Right knee")].as_slice()),
+        seen.iter().map(IdentityRequest::unique).collect::<Vec<_>>(),
+        [[String::from("Left knee")], [String::from("Right knee")]],
         "the unique tuple travels in the identity request"
     );
     Ok(())

@@ -19,6 +19,7 @@
 
 pub mod choice;
 pub mod daily;
+pub mod directions;
 pub mod dosage;
 pub mod duration;
 pub mod ehr_status;
@@ -90,7 +91,8 @@ struct Function {
     join: Option<Join>,
     /// Whether the function takes every entry of the FHIR list at once.
     whole_list: bool,
-    /// The members of each entry it reads, none for the entry itself.
+    /// The members it reads of its element, or of each entry of the list it
+    /// takes whole, none for the element itself.
     reads: &'static [&'static str],
     /// The direction out of openEHR of a function that reads what became of the
     /// order, `None` for one the composition alone answers.
@@ -153,6 +155,31 @@ const FUNCTIONS: &[Function] = &[
         repeating: &[],
         to_fhir: |_ports| Ok(None),
         to_openehr: location::one_structure,
+        subject: None,
+        join: None,
+        whole_list: false,
+        reads: &[],
+        standing: None,
+    },
+    Function {
+        code: directions::DIRECTIONS,
+        ports: directions::PORTS,
+        repeating: directions::REPEATING_PORTS,
+        to_fhir: directions::to_fhir,
+        to_openehr: directions::to_openehr,
+        subject: None,
+        join: None,
+        whole_list: false,
+        reads: directions::MEMBERS,
+        standing: None,
+    },
+    Function {
+        code: directions::overall::ORDER_DIRECTIONS,
+        ports: directions::overall::PORTS,
+        repeating: directions::overall::REPEATING_PORTS,
+        to_fhir: directions::overall::to_fhir,
+        // The function of the steps writes the route, which it alone sees of every dosage.
+        to_openehr: |_element| Ok(Ports::new()),
         subject: None,
         join: None,
         whole_list: false,
@@ -233,8 +260,8 @@ const FUNCTIONS: &[Function] = &[
     },
     Function {
         code: steps::DOSAGE_TEXTS,
-        ports: joined::PORTS,
-        repeating: &[],
+        ports: steps::PORTS,
+        repeating: steps::REPEATING_PORTS,
         to_fhir: steps::to_fhir,
         to_openehr: steps::to_openehr,
         subject: None,

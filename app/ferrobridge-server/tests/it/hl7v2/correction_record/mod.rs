@@ -20,6 +20,7 @@ mod doctors;
 mod kept;
 mod merged;
 mod specimens;
+mod statuses;
 mod times;
 mod tried;
 mod untold;

@@ -59,6 +59,9 @@ impl<T: Table + ?Sized> Run<'_, T> {
         {
             request = request.with_composition(uid);
         }
+        if let Some(part) = self.part_digest() {
+            request = request.with_part(part);
+        }
         request
     }
 
@@ -318,6 +321,22 @@ impl<T: Table + ?Sized> Run<'_, T> {
         mappings: &[Mapping],
         binding: &Binding,
     ) -> Result<(), EngineError> {
+        let part = self.climbed_from(mapping.name(), mappings, binding)?;
+        let above = self.part.clone();
+        self.part = part.or_else(|| above.clone());
+        let created = self.create_part(mapping, resource, mappings, binding);
+        self.part = above;
+        created
+    }
+
+    /// Creates one referenced resource of the part the run stands at.
+    fn create_part(
+        &mut self,
+        mapping: &Mapping,
+        resource: &ResourceType,
+        mappings: &[Mapping],
+        binding: &Binding,
+    ) -> Result<(), EngineError> {
         let outer = self.linked_to.take();
         let level = self.enter_frame(empty_resource(resource.as_str()), binding);
         let inner = binding.entering(Occurrence::default(), Vec::new(), level);
@@ -346,13 +365,7 @@ impl<T: Table + ?Sized> Run<'_, T> {
         }
         let request = self
             .identity_request(resource.as_str(), mapping.name())
-            .with_occurrence(
-                binding
-                    .openehr
-                    .iter()
-                    .map(|position| position.get())
-                    .collect(),
-            );
+            .with_occurrence(self.places(binding));
         let id = self.identify(mapping.name(), &mut created, &request)?;
         self.created.push(created);
         self.write_reference(
