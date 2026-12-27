@@ -120,8 +120,9 @@ maps it. Each lane then reads one output:
 | `omop-cdm-codegen-drift` | `omop-cdm-codegen` is reached (its sources or `omop-cdm`) |
 | `sqlx-offline` | `omop-cdm` is reached |
 | `console` | `ferrobridge-console` is reached: the Node lane (Vite Plus lint and format, the type check, the bundle, `npm audit`) and the Playwright screens of every page on a desktop and a phone, each held to WCAG 2.2 AA by axe, against the console over invented data; the `console-screens` artifact holds the captures. Then the quickstart behind Caddy (`scripts/quickstart/caddy.sh`): the console image of the tree with the newest published bridge, an operator's sign-in over HTTPS and every plain port closed |
-| `perf` | something `ferrobridge-server` is built or measured from changed (next section): the performance gate of `perf.yml`, `ferrohealth-perf`'s A/B mode judging the release build of the head against its base on the same runner, each over its own pinned FerroEHR CDR, the head's idle transactions judged as what the bridge adds over its CDR measured alone in the same run (#2755), both arms built once, in two build jobs on two runners at once (#2468), and measured by each attempt on a fresh runner, retried after a run that could not be judged on any CPU model, and after a breach only on a CPU model listed as stall-prone, on which only the last attempt measures (the book's Contribute page "The performance gate") |
-| `hot path instructions (callgrind)` | the same, or something the testkit its example links is built from (next section) |
+| `perf` | something `ferrobridge-server` is built or measured from changed (next section): the performance gate of `perf.yml`, `ferrohealth-perf`'s A/B mode judging the release build of the head against its base on the same runner, each over its own pinned FerroEHR CDR, the head's idle transactions judged as what the bridge adds over its CDR measured alone in the same run (#2755), both arms built once, in two build jobs on two runners at once (#2468), a base that `main` built before taken from that run (section "One build of each kind"), and measured by each attempt on a fresh runner, retried after a run that could not be judged on any CPU model, and after a breach only on a CPU model listed as stall-prone, on which only the last attempt measures (the book's Contribute page "The performance gate") |
+| `perf / hot path instructions (callgrind)` | the same, in the same call of `perf.yml` |
+| `build tests` | `conformance` or `e2e` runs: it archives the test binaries both run |
 | `family demo` | `ferrobridge-server` is built anew, or a file of the demo, of the HL7 v2 quickstart or of the image recipe changed |
 | `perf base` | a push to `main` that reaches `ferrobridge-server`: names the gate's base, the newest commit of `main` whose own push run passed the gate (`scripts/perf/last-measured.sh`, #2313). GitHub keeps one pending run per concurrency group and cancels the run it replaces, so many commits on `main` get no run of their own; measured from the last commit that passed, every change on `main` falls inside some push run's measurement, and a breach fails every later push until it is fixed. With no such run among the 50 newest the gate takes the previous release, and a failure to read the API fails `conclusion` |
 | `conformance` | a package `conformance.sh` runs is reached |
@@ -132,8 +133,9 @@ maps it. Each lane then reads one output:
 lane and the family demo cost about 100 job minutes together, and a change of
 tests, of a guard or of the book gives them the same server as before.
 `affected.sh` decides them apart from the rest (#3350): each runs when the
-change builds `ferrobridge-server` anew. The gate also runs for a file its
-scripts or the callgrind example name (the fixtures they seed with lie among
+change builds `ferrobridge-server` anew. The gate and the callgrind lane
+measure one release build and share one decision. The gate also runs for a file its
+scripts or the callgrind binary name (the fixtures they seed with lie among
 the tests), for a moved row of `docs/VERSIONS.md` that `gate.sh` reads, and for
 an edit of `ci.yml` to its own jobs, to `detect` or to anything outside the
 jobs. A path without a known reader counts as changed, and a push to `main`
@@ -170,13 +172,42 @@ the `clippy` lane compiles every target with it, the tests of
 shard fails when the feature gates anything else. The merge group still
 compiles the server's test targets in its `test` shard.
 
+**One build of each kind** (#3487). A job that runs what another job built
+downloads it, and fails when it is not there.
+
+| Build | Built by | Run by |
+|---|---|---|
+| The test binaries of the container packages and of the corpus packages, one nextest archive | `build tests` | `e2e (containers N/3)`, `conformance` |
+| The release binary of the head | `perf / perf build (head)` | every attempt of the gate; on `main`, for seven days, also the base of a later run |
+| The callgrind binary | `perf / perf build (head)`, linked from the crates it just built | `perf / hot path instructions (callgrind)` |
+| The release binary of the base | the push run of `main` for that commit, or `perf / perf build (base)` when no such run holds it | every attempt of the gate |
+
+`gate.sh take-base` asks for push runs of `ci.yml` on `main` with the base's
+commit alone, so nothing a pull request built becomes a base. The release lane
+passes `cache: false`, takes no binary from another run and builds both arms.
+The callgrind target is a binary because an example links the
+dev-dependencies: `testcontainers`, `rcgen` and `wiremock` turn on features of
+`tokio`, `rustls` and `hyper`, and every crate above them compiled a second
+time.
+
+The callgrind count holds the C library's own `malloc` and `memcpy`, so the
+lane runs on `ubuntu-latest`, the image its ceilings hold on, and not on the
+gate's `ubuntu-24.04`.
+
+These builds stay apart, each for its reason: a `test` shard builds one
+package at a time with that package's own features, which a shared build would
+hide; `config-reference` builds the server with its `schema` feature; the
+family demo builds a static musl binary, since the image it tests holds no C
+library; `clippy`, `msrv` and `rustdoc` build no code to run, `msrv` with an
+older compiler; and the coverage lane instruments its build.
+
 **Caches.** Every lane's build cache is saved from `main` only
 (`cache-save-if`), so pull requests restore `main`'s caches and never evict
 them out of the repository's ten-gigabyte cache quota. `rustfmt` and
 `cargo-deny` compile nothing and keep no build cache, and neither does
 `crate-version-guard`, which runs on no push to `main`. A lane that builds what
 another lane saves restores that entry and saves none: `sqlx-offline` and
-`public-surface` read `check`, `instructions` reads `perf-build`, and the
+`public-surface` read `check`, `perf build (base)` reads `perf-build`, and the
 family demo reads `dev`. The `setup-rust` action exports
 `CARGO_BUILD_WARNINGS=warn`, cargo's own default, so a warning fails the build
 only where a command denies it.
@@ -280,17 +311,18 @@ variable is exactly `1`. The ordinary `test` job therefore stays offline and
 fast, and `e2e` sets the variable and runs the packages that own those
 tests, `omop-cdm`, `ferrobridge-server`, `ferrobridge-term`,
 `ferrobridge-testkit` and `ferrobridge-hl7v2`, with
-`cargo nextest run --locked -p … --no-tests=pass`
+`cargo nextest run --archive-file … --no-tests=pass`
 (on a pull request, those of them the change reaches). For
 `ferrobridge-server` it is the only job that runs the suites, those that need
 no container included. The server's lanes
-cover the CDR client, the facade and the ETL. Three shards, `e2e (containers
-1/3)` to `3/3`, each build the same test binaries and run one part of the
-tests through nextest's `--partition count:N/3`, so every test runs in
+cover the CDR client, the facade and the ETL. `build tests` archives the test binaries, and three
+shards, `e2e (containers 1/3)` to `3/3`, each run one part of that archive
+through nextest's `--partition count:N/3`, so every test runs in
 exactly one shard and each shard stays well inside its 30-minute budget. A
 shard uploads the patient summaries its summary and link suites served as
 `eehrxf-documents-e2e-N`, and `fhir-validator` fails when no shard wrote one of
-the link suites. The first shard saves the shared `dev` build cache on `main`.
+the link suites. `build tests` runs the server's doctests and
+saves the shared `dev` build cache on `main`.
 
 Three properties of the job are deliberate. It names packages rather than
 `--workspace`, because a workspace-wide compile schedules the generated crates

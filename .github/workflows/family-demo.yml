@@ -57,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/ci/apt-install.sh musl-tools
-          cargo build --locked -p ferrobridge-server --target x86_64-unknown-linux-musl
+          cargo build --locked -p ferrobridge-server --bin ferrobridge --target x86_64-unknown-linux-musl
           mkdir -p dist/linux_amd64/eehrxf
           cp target/x86_64-unknown-linux-musl/debug/ferrobridge dist/linux_amd64/ferrobridge
           strip dist/linux_amd64/ferrobridge

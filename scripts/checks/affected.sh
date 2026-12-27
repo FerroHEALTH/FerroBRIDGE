@@ -31,6 +31,8 @@
 #   conformance    a package of scripts/checks/conformance.sh is affected
 #   e2e            a package of the container lane is affected
 #   e2e_packages   those of them that are, space-separated
+#   archive_packages  what the build-tests job archives: e2e_packages, and with
+#                  conformance every package that script runs
 #   test_matrix    the test shards as a matrix (JSON, one line)
 #   lint_matrix    the clippy and msrv shards as a matrix (JSON, one line)
 #   console        ferrobridge-console is affected (the console's Node lane
@@ -41,10 +43,8 @@
 #   published      those of them that crates.io carries (the public
 #                  dependencies and the publish dry run)
 #   perf           something ferrobridge-server is built or measured from
-#                  changed (the performance gate, #3350)
+#                  changed (the performance gate and the callgrind lane, #3350)
 #   perf_reason    why, in one line
-#   instructions   something the hot path example is built or measured from
-#                  changed (the callgrind lane)
 #   family         ferrobridge-server is in `built`, or a file of the family
 #                  demo or of the HL7 v2 quickstart changed (the family demo,
 #                  which runs both)
@@ -58,8 +58,8 @@
 # so reaches its normal and build dependants, transitively, and their
 # dev-dependants. A path under a member's tests/ or benches/ is in no
 # library, so it reaches that member and its readers and no dependant, and a
-# reader that names a path only under its own tests/ or benches/ is reached
-# the same way. A path outside every
+# reader that names a path only under its own tests/, benches/ or examples/ is
+# reached the same way. A path outside every
 # member reaches everything unless it is listed as inert below or mapped to
 # the members that read it; an unknown path therefore runs every lane, so a
 # new input is never silently unguarded.
@@ -208,12 +208,13 @@ ci_for() {
   yq -o=json ".jobs |= pick([$pick])" -
 }
 
-# What the three lanes that read the built server need of a change, as output
-# lines: the performance gate, the callgrind lane and the family demo. $3 is
+# What the lanes that read the built server need of a change, as output
+# lines: `perf`, the performance gate and the callgrind lane, which measure
+# one release build (#3487), and the family demo. $3 is
 # the list of changed paths.
 gates() {
   local graph="$1" local_mode="$2" changed="$3" rest reached built named item
-  local perf=false why="" instructions=false family=false
+  local perf=false why="" family=false
   # What ci.yml and the pin matrix mean to the three lanes is asked below. The
   # guards' scripts, the pass lists and the README's badges are read by other
   # lanes and by tests alone; this script decides, so it counts.
@@ -224,17 +225,15 @@ gates() {
   built="${reached%%$'\n'*}"
   named="$(gate_named <<<"$rest")"
   if [[ "$built" = ALL ]]; then
-    perf=true instructions=true family=true
+    perf=true family=true
     why="the change holds a path that reaches every package"
   elif has "$built" ferrobridge-server; then
-    perf=true instructions=true family=true
+    perf=true family=true
     why="the change alters what ferrobridge-server is built from: ${built// /, }"
   elif [[ -n "$named" ]]; then
-    perf=true instructions=true
+    perf=true
     why="the change touches $named, which the gate measures with"
   fi
-  # The example links the testkit, a dev-dependency of the server.
-  if has "$built" ferrobridge-testkit; then instructions=true; fi
   if shows_family <<<"$changed"; then family=true; fi
   if grep -qxF docs/VERSIONS.md <<<"$changed"; then
     item="$(gate_pin <<<"$(pins_diff)")"
@@ -248,13 +247,11 @@ gates() {
       [[ "$perf" = true ]] || why="the change edits the gate's own jobs or the detect job in ci.yml"
       perf=true
     fi
-    if ci_changed detect instructions; then instructions=true; fi
     if ci_changed detect family; then family=true; fi
   fi
   [[ "$perf" = true ]] || why="ferrobridge-server is neither built nor measured from anything the change touches"
   echo "perf=$perf"
   echo "perf_reason=$why"
-  echo "instructions=$instructions"
   echo "family=$family"
 }
 
@@ -394,7 +391,7 @@ shows_family() {
 # where [a, b] in `lib` means b depends on a as a normal or build dependency,
 # in `dev` as a dev-dependency, and an entry of `reads` that a source of `to`
 # names the path `under` of `from` in a string literal (it reads its files),
-# `tests` when that source lies under tests/ or benches/.
+# `tests` when that source lies under tests/, benches/ or examples/.
 reads_in() {
   local repo_dir="$1"
   # Every string literal in a Rust source of the working tree of the
@@ -449,7 +446,7 @@ graph() {
          # nothing of it but those maps (tools/fhir-codegen/src/v2maps/emit.rs).
          | (if $from == "ferrobridge-hl7v2" and $to.name == "fhir-codegen" then "src/map/generated" else $folder end) as $folder
          | {$from, to: $to.name, under: ($dir + (if $folder == "" then "" else "/" + $folder end)),
-            tests: ($file | ltrimstr($to.dir + "/") | test("^(tests|benches)/"))}] | unique)}
+            tests: ($file | ltrimstr($to.dir + "/") | test("^(tests|benches|examples)/"))}] | unique)}
   ' <<<"$metadata"
 }
 
@@ -526,13 +523,19 @@ has() {
 
 # Prints the outputs for the members a change builds anew and those it reaches.
 emit() {
-  local graph="$1" all="$2" built="$3" packages="$4" p e2e="" conformance=false published=""
+  local graph="$1" all="$2" built="$3" packages="$4" p e2e="" archive conformance=false published=""
   for p in $E2E_PACKAGES; do
     if has "$packages" "$p"; then e2e+="${e2e:+ }$p"; fi
   done
   for p in $(conformance_packages); do
     if has "$packages" "$p"; then conformance=true; fi
   done
+  archive="$e2e"
+  if [[ "$conformance" = true ]]; then
+    for p in $(conformance_packages); do
+      if ! has "$archive" "$p"; then archive+="${archive:+ }$p"; fi
+    done
+  fi
   while IFS= read -r p; do
     if has "$built" "$p"; then published+="${published:+ }$p"; fi
   done < <(jq -r '.members[] | select(.published) | .name' <<<"$graph")
@@ -555,6 +558,7 @@ emit() {
   if [[ -n "$e2e" ]]; then flag=true; else flag=false; fi
   echo "e2e=$flag"
   echo "e2e_packages=$e2e"
+  echo "archive_packages=$archive"
   if has "$packages" ferrobridge-console; then flag=true; else flag=false; fi
   echo "console=$flag"
   echo "test_matrix=$(matrix "$graph" "$packages" "$TEST_SHARDS" test_weight)"
@@ -967,12 +971,12 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
     local side="$1"
     if [[ "$side" = new && -n "$ci_new" ]]; then yq "$ci_new" .github/workflows/ci.yml; else cat .github/workflows/ci.yml; fi
   }
-  # gate_check LABEL CHANGED PERF INSTRUCTIONS FAMILY
+  # gate_check LABEL CHANGED PERF FAMILY
   gate_check() {
-    local case_label="$1" case_changed="$2" case_want="$3 $4 $5"
-    got="$(gates "$graph" false "$case_changed" | sed -nE 's/^(perf|instructions|family)=//p' | paste -sd' ' -)"
+    local case_label="$1" case_changed="$2" case_want="$3 $4"
+    got="$(gates "$graph" false "$case_changed" | sed -nE 's/^(perf|family)=//p' | paste -sd' ' -)"
     if [[ "$got" != "$case_want" ]]; then
-      echo "self-test: $case_label: expected perf, instructions and family '$case_want', got '$got'" >&2
+      echo "self-test: $case_label: expected perf and family '$case_want', got '$got'" >&2
       failures=$((failures + 1))
     fi
   }
@@ -982,41 +986,54 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
     scripts/perf/gate.sh .github/workflows/perf.yml .github/actions/perf-attempt/action.yml \
     .github/actions/setup-rust/action.yml scripts/checks/affected.sh rust-toolchain.toml an-unknown-file \
     crates/not-a-member/src/lib.rs; do
-    gate_check "the three lanes run for $want" "$want" true true true
+    gate_check "the three lanes run for $want" "$want" true true
   done
   for want in app/ferrobridge-server/tests/it/etl/person.rs crates/fhirconnect/tests/it/support.rs \
     app/ferrobridge-console/src/main.rs tools/fhir-codegen/src/lib.rs tools/ferrobridge-testkit/tests/it/main.rs \
     conformance/omocl/pass-list.txt website/book/src/reference/cli.md changelog.d/1.fixed.md README.md \
     scripts/checks/featured.sh docs/architecture.md; do
-    gate_check "the three lanes are skipped for $want" "$want" false false false
+    gate_check "the three lanes are skipped for $want" "$want" false false
   done
   # What gate.sh seeds with and the example maps through lies among the tests.
   for want in app/ferrobridge-server/tests/it/repeated/new.yml app/ferrobridge-server/tests/it/hl7v2_fixtures/new.yml; do
-    gate_check "the two measuring lanes run for $want" "$want" true true false
+    gate_check "the two measuring lanes run for $want" "$want" true false
   done
-  gate_check "a fixture both measuring lanes read" tools/ferrobridge-testkit/fixtures/opt/diagnose.opt true true false
-  gate_check "another file of the testkit, which the example links" tools/ferrobridge-testkit/src/lib.rs false true false
-  gate_check "the family demo's own files" e2e/family/run.sh false false true
+  gate_check "a fixture both measuring lanes read" tools/ferrobridge-testkit/fixtures/opt/diagnose.opt true false
+  gate_check "a fixture neither reads" tools/ferrobridge-testkit/fixtures/opt/person.opt false false
+  gate_check "another file of the testkit, which neither links" tools/ferrobridge-testkit/src/lib.rs false false
+  gate_check "the family demo's own files" e2e/family/run.sh false true
   gate_check "a test beside a source" \
-    "$(printf 'app/ferrobridge-server/tests/it/etl/person.rs\napp/ferrobridge-server/src/lib.rs')" true true true
+    "$(printf 'app/ferrobridge-server/tests/it/etl/person.rs\napp/ferrobridge-server/src/lib.rs')" true true
   # shellcheck disable=SC2016 # the backticks are the table's
   pins_text='+| FerroPIX identity source image | `ghcr.io/x` | the gate |'
-  gate_check "a pin the gate runs" docs/VERSIONS.md true false false
+  gate_check "a pin the gate runs" docs/VERSIONS.md true false
   pins_text="$(printf '%s\n' '+## A heading' '+| jscpd | 1 | the duplication guard |')"
-  gate_check "a pin and prose the gate does not read" docs/VERSIONS.md false false false
-  gate_check "ci.yml with no change to a job of theirs" .github/workflows/ci.yml false false false
+  gate_check "a pin and prose the gate does not read" docs/VERSIONS.md false false
+  gate_check "ci.yml with no change to a job of theirs" .github/workflows/ci.yml false false
   ci_new='.jobs.versions.steps[0].name = "changed"'
-  gate_check "a guard's step in ci.yml" .github/workflows/ci.yml false false false
+  gate_check "a guard's step in ci.yml" .github/workflows/ci.yml false false
   ci_new='.jobs.perf.uses = "./other.yml"'
-  gate_check "the gate's job in ci.yml" .github/workflows/ci.yml true false false
-  ci_new='.jobs.instructions.timeout-minutes = 1'
-  gate_check "the callgrind job in ci.yml" .github/workflows/ci.yml false true false
+  gate_check "the gate's job in ci.yml" .github/workflows/ci.yml true false
   ci_new='.jobs.family.uses = "./other.yml"'
-  gate_check "the family job in ci.yml" .github/workflows/ci.yml false false true
+  gate_check "the family job in ci.yml" .github/workflows/ci.yml false true
   ci_new='.jobs.detect.timeout-minutes = 1'
-  gate_check "the detect job in ci.yml" .github/workflows/ci.yml true true true
+  gate_check "the detect job in ci.yml" .github/workflows/ci.yml true true
   ci_new='.env.CARGO_BUILD_JOBS = "9"'
-  gate_check "the environment of every job in ci.yml" .github/workflows/ci.yml true true true
+  gate_check "the environment of every job in ci.yml" .github/workflows/ci.yml true true
+  # What the build-tests job archives holds what its readers run.
+  local archived
+  archive_check() {
+    local case_label="$1" case_packages="$2" case_want="$3"
+    archived="$(emit "$graph" false "$case_packages" "$case_packages" | sed -n 's/^archive_packages=//p' | tr ' ' '\n' | sort | paste -sd' ' -)"
+    if [[ "$archived" != "$case_want" ]]; then
+      echo "self-test: $case_label: expected the archive to hold '$case_want', got '$archived'" >&2
+      failures=$((failures + 1))
+    fi
+  }
+  archive_check "a container package alone" "omop-cdm" "omop-cdm"
+  archive_check "a corpus package brings every corpus package" "omop-cdm omocl" \
+    "$({ echo omop-cdm; conformance_packages | tr ' ' '\n'; } | sort | paste -sd' ' -)"
+  archive_check "neither archives nothing" "fhir-codegen" ""
   local all_members
   all_members="$(jq -r "$MEMBER_NAMES" <<<"$graph")"
   # Every member lands in exactly one shard of each full matrix.
@@ -1109,7 +1126,6 @@ if [[ "$all" = true ]]; then
   emit "$graph" true "$everyone" "$everyone"
   echo "perf=true"
   echo "perf_reason=a push to main and a dispatch measure every time"
-  echo "instructions=true"
   echo "family=true"
   exit 0
 fi

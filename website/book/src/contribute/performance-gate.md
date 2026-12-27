@@ -51,7 +51,10 @@ proven before the tag.
 
 The `perf` workflow builds the release binary of the base and of the head in
 two jobs on two runners at once, so the release lane, which restores no build
-cache, waits for the slower arm's build alone. The base's job builds it in
+cache, waits for the slower arm's build alone. When a push run of `main` built
+the base's commit in the last seven days, the base's job takes the binary that
+run measured (`gate.sh take-base`); the release lane never does. Otherwise it
+builds the base in
 `target/perf-build` from `git archive` of its commit, with that tree's own
 toolchain pin (`gate.sh build-base`), installs `ferrohealth-perf` at its pin
 in `docs/VERSIONS.md`, and packs the binary, the commit, why it is the base
@@ -283,8 +286,8 @@ runner. No specification governs them: they are FerroBRIDGE's own design.
   `allocation-counter`, and the `sqlx::query` events the request sends.
   `BUDGETS` in that file holds each path's ceilings.
 - **CPU instructions.** The `hot path instructions (callgrind)` job builds
-  the example `hot_path_instructions` in release and counts, with
-  callgrind, the instructions of each path's in-process work: the facade's
+  the binary `hot_path_instructions` from the crates of the head's release
+  build and counts, with callgrind, the instructions of each path's in-process work: the facade's
   mapping of the Condition to its composition and back, and the HL7 v2
   face's parse and acknowledgment of an ORU^R01. `perf/instructions.ceilings`
   holds each path's ceiling.

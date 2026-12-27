@@ -98,7 +98,7 @@ jobs:
       - name: Build the server
         env:
           TARGET: ${{ inputs.target }}
-        run: cargo auditable build --release --locked -p ferrobridge-server --target "$TARGET"
+        run: cargo auditable build --release --locked -p ferrobridge-server --bin ferrobridge --target "$TARGET"
 
       - name: Package the binary with its licence, notice, readme and the eehrxf projects
         env:
