@@ -114,7 +114,7 @@ async fn a_temporary_and_an_ended_address_say_so_and_come_back_unchanged()
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
 async fn a_temporary_address_is_stored_as_one_and_its_period_is_named() -> Result<(), Box<dyn Error>>
 {
-    let address = json!([{"use": "temp", "city": "Wisselstede", "period": {"end": "2026-12-31"}}]);
+    let address = json!([{"use": "temp", "city": "Wisselstede", "period": {"end": "2999-12-31"}}]);
     let (status, answer, sent) = updated(&standing(), |resource| {
         resource["address"] = address.clone();
         Some(())
@@ -144,5 +144,143 @@ async fn a_temporary_address_is_stored_as_one_and_its_period_is_named() -> Resul
     let said = judged.to_string();
     assert!(said.contains("Patient.address[0].period"), "{judged}");
     assert!(!said.contains("Patient.address[0].use"), "{judged}");
+    Ok(())
+}
+
+/// What an answer says of an address or a number that has ended.
+const LEAVE_OUT: &str = "Leave out an address or a number that has ended";
+
+/// The path of each error of `outcome`.
+#[expect(clippy::disallowed_types, reason = "the wire assertions are JSON")]
+fn refused(outcome: &serde_json::Value) -> Vec<&str> {
+    outcome["issue"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|issue| issue["severity"] == "error")
+        .filter_map(|issue| issue["expression"][0].as_str())
+        .collect()
+}
+
+/// A sender ends the standing address, or the standing number, because the patient
+/// has moved.
+#[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+async fn an_update_that_ends_the_current_address_or_number_is_refused() -> Result<(), Box<dyn Error>>
+{
+    let person = moved().ok_or("the person has contacts")?;
+    for (list, place, path) in [
+        ("address", 2, "Patient.address[2].period"),
+        ("telecom", 1, "Patient.telecom[1].period"),
+    ] {
+        let (status, answer, sent) = updated(&person, |resource| {
+            resource[list][place]["period"] = json!({"end": "2026-12-01"});
+            Some(())
+        })
+        .await?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{answer}");
+        assert_eq!(vec![path], refused(&answer), "{answer}");
+        assert!(answer.to_string().contains(LEAVE_OUT), "{answer}");
+        assert_eq!(None, sent, "nothing is written");
+    }
+    let (status, answer, sent) = updated(&person, |resource| {
+        resource["address"].as_array_mut()?.remove(2);
+        Some(())
+    })
+    .await?;
+    assert_eq!(StatusCode::OK, status, "{answer}");
+    let sent = sent.ok_or("the CDR was sent a version")?;
+    assert!(
+        !sent.to_string().contains("Nieuwstede"),
+        "leaving the address out takes it out of the record: {sent}"
+    );
+    Ok(())
+}
+
+/// The city of an address that ended is corrected, and its end stays.
+#[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+async fn an_ended_address_is_corrected_and_stays_ended() -> Result<(), Box<dyn Error>> {
+    let person = moved().ok_or("the person has contacts")?;
+    let (status, answer, sent) = updated(&person, |resource| {
+        resource["address"][1]["city"] = json!("Oudestede");
+        Some(())
+    })
+    .await?;
+    assert_eq!(StatusCode::OK, status, "{answer}");
+    let sent = sent.ok_or("the CDR was sent a version")?;
+    let corrected = sent["contacts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|contact| contact.to_string().contains("Oudestede"))
+        .ok_or("the address is in the record")?;
+    assert_eq!(until("2019-07-01", false), corrected["time_validity"]);
+    Ok(())
+}
+
+/// A new patient with a former and a current address: neither the create nor the
+/// dry run nor a Bundle takes the former one for a current one.
+#[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+async fn a_new_patient_with_an_ended_address_is_refused_on_every_way_in()
+-> Result<(), Box<dyn Error>> {
+    let (facade, cdr) = facade().await?;
+    let body = json!({
+        "resourceType": "Patient",
+        "identifier": [{"system": "urn:oid:2.999.1.1", "value": "SYN-0001"}],
+        "address": [
+            {"city": "Oudstede", "period": {"end": "2019"}},
+            {"city": "Nieuwstede", "period": {"start": "2019"}}
+        ],
+        "telecom": [
+            {"system": "phone", "value": "555-0100", "period": {"end": "2019-06-30"}},
+            {"system": "phone", "value": "555-0111", "period": {"end": "2999-12-31"}}
+        ]
+    });
+    let paths = vec!["Patient.address[0].period", "Patient.telecom[0].period"];
+    for (at, answers) in [
+        ("/fhir/Patient", StatusCode::UNPROCESSABLE_ENTITY),
+        ("/fhir/Patient/$validate", StatusCode::OK),
+    ] {
+        let sent = with_body(Method::POST, at, &body, None)?;
+        let (status, answer) = call(app(&facade), sent).await?;
+        assert_eq!(answers, status, "{at}: {answer}");
+        assert_eq!(paths, refused(&answer), "{at}: {answer}");
+        assert!(answer.to_string().contains(LEAVE_OUT), "{at}: {answer}");
+    }
+    let bundle = |kind: &str| {
+        json!({
+            "resourceType": "Bundle",
+            "type": kind,
+            "entry": [{
+                "fullUrl": "urn:uuid:5e0c0f1c-7d55-4a0b-9a0e-3c1f6f2f9d11",
+                "request": {"method": "POST", "url": "Patient"},
+                "resource": body
+            }]
+        })
+    };
+    let batch = with_body(Method::POST, "/fhir", &bundle("batch"), None)?;
+    let (status, answer) = call(app(&facade), batch).await?;
+    assert_eq!(StatusCode::OK, status, "{answer}");
+    let response = &answer["entry"][0]["response"];
+    assert!(
+        response["status"]
+            .as_str()
+            .is_some_and(|status| status.starts_with("422")),
+        "{answer}"
+    );
+    assert_eq!(paths, refused(&response["outcome"]), "{answer}");
+    // A transaction is one contribution to a health record, so it takes no `Patient` at all.
+    let transaction = with_body(Method::POST, "/fhir", &bundle("transaction"), None)?;
+    let (status, answer) = call(app(&facade), transaction).await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{answer}");
+    let asked = cdr.received_requests().await.unwrap_or_default();
+    assert!(
+        asked
+            .iter()
+            .all(|request| !request.url.path().starts_with("/demographic/")),
+        "no person is written"
+    );
     Ok(())
 }

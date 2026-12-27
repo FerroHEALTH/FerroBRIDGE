@@ -21,13 +21,14 @@ use openehr_its::rest::generated::demographic::client::VersionedPartyRevisionHis
 use crate::cdr::Answered;
 use crate::facade::Facade;
 use crate::facade::handlers::Body;
-use crate::facade::ingest::Cause;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::outcome::encoded;
 use crate::facade::party;
 use crate::facade::party::Call;
 use crate::facade::party::Opened;
+use crate::facade::party::not_given;
+use crate::facade::party::not_given::Given;
 use crate::facade::programs::Loaded;
 use crate::facade::reply;
 use crate::facade::reply::Header;
@@ -104,27 +105,30 @@ async fn history(
     let VersionedPartyRevisionHistoryOutcome::Ok { body, .. } = outcome else {
         return Err(party::refused(&upstream).into());
     };
+    let served = (call.cx.facade, call.loaded);
     let mut entries = Vec::new();
+    let mut mapped = false;
+    let mut unmapped = None;
     for item in body.items.iter().rev() {
-        let held = party::get(demographic, class, resource_type, item.version_id.value()).await?;
-        let facade = call.cx.facade;
-        let programs = facade.programs();
-        let accepted = party::accept(&programs, call.loaded, (resource_type, id), &held)?;
-        let resource = match party::render(facade.renders(), &accepted).await {
-            Ok(resource) => Ok(resource),
-            // NOTE: one version whose death contradicts itself hides no other, as in a search; no
-            // specification governs this: our own design.
-            Err(refused) if refused.cause() == Some(Cause::DeathUnclear) => {
-                Err(encoded(refused.issues()).map_err(|error| reply::exception(&error))?)
+        let version = &item.version_id;
+        let address = format!(
+            "{resource_type}/{id}/_history/{}",
+            version.version_tree_id().value()
+        );
+        let given =
+            not_given::given(served, (demographic, class), version.value(), &address).await?;
+        match given {
+            Given::Deleted => {}
+            Given::Not(ref party) if let Some(template) = party.unmapped() => {
+                unmapped = Some(String::from(template));
             }
-            Err(refused) => return Err(refused.into()),
-        };
-        entries.push(entry(
-            call.cx.facade,
-            resource_type,
-            &held.version,
-            resource,
-        ));
+            Given::Resource(_) | Given::Not(_) => mapped = true,
+        }
+        entries.push(entry(call.cx.facade, resource_type, version, given)?);
+    }
+    // A party no version of which is this resource is none, as a read of it answers.
+    if let Some(template) = unmapped.filter(|_| !mapped) {
+        return Err(party::unmapped(call.loaded, (resource_type, id), &template).into());
     }
     let mut bundle = Object::new();
     bundle.insert(
@@ -145,21 +149,22 @@ async fn history(
 /// Returns one `history` Bundle entry: the version, its request and its
 /// response (<https://hl7.org/fhir/R4/bundle.html#history>).
 ///
-/// A version that is not given has the `OperationOutcome` that says why in its
-/// response: an entry has "a resource unless there's a request or response"
-/// (R4 `bdl-5`).
+/// A version that deletes the resource is a `DELETE` with none
+/// (<https://hl7.org/fhir/R4/http.html#history>). One that is not given has the `OperationOutcome` that says why in its
+/// response: an entry has "a resource unless there's a request or response" (R4
+/// `bdl-5`).
 fn entry(
     facade: &Facade,
     resource_type: &str,
     version: &ObjectVersionId,
-    resource: Result<Object, Object>,
-) -> Value {
+    given: Given,
+) -> Result<Value, Refusal> {
     let location = party::location(facade, resource_type, version);
     let id = version.versioned_object_id();
-    let method = if version.version_tree_id().is_first() {
-        "POST"
-    } else {
-        "PUT"
+    let (method, status) = match given {
+        Given::Deleted => ("DELETE", "204"),
+        _ if version.version_tree_id().is_first() => ("POST", "201"),
+        _ => ("PUT", "200"),
     };
     let url = if method == "POST" {
         String::from(resource_type)
@@ -170,10 +175,7 @@ fn entry(
     request.insert(String::from("method"), Value::String(String::from(method)));
     request.insert(String::from("url"), Value::String(url));
     let mut response = Object::new();
-    response.insert(
-        String::from("status"),
-        Value::String(String::from(if method == "POST" { "201" } else { "200" })),
-    );
+    response.insert(String::from("status"), Value::String(String::from(status)));
     response.insert(String::from("location"), Value::String(location.clone()));
     response.insert(
         String::from("etag"),
@@ -181,17 +183,19 @@ fn entry(
     );
     let mut entry = Object::new();
     entry.insert(String::from("fullUrl"), Value::String(location));
-    match resource {
-        Ok(resource) => {
+    match given {
+        Given::Resource(resource) => {
             entry.insert(String::from("resource"), Value::Object(resource));
         }
-        Err(outcome) => {
+        Given::Deleted => {}
+        Given::Not(party) => {
+            let outcome = encoded(&[party.listed()]).map_err(|error| reply::exception(&error))?;
             response.insert(String::from("outcome"), Value::Object(outcome));
         }
     }
     entry.insert(String::from("request"), Value::Object(request));
     entry.insert(String::from("response"), Value::Object(response));
-    Value::Object(entry)
+    Ok(Value::Object(entry))
 }
 
 /// Answers one party version as its resource.

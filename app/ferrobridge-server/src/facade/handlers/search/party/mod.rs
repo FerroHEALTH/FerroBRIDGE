@@ -24,7 +24,6 @@ use axum::response::Response;
 use ferrohealth_smart::resource::Access;
 use ferrohealth_smart::resource::Compartment;
 use ferrohealth_smart::scope::Permission;
-use fhir_types::codec::Object;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_its::rest::generated::query::AdhocQueryExecute;
@@ -33,12 +32,12 @@ use openehr_its::rest::generated::query::ResultSetRow;
 use crate::cdr::CdrClient;
 use crate::facade::Facade;
 use crate::facade::handlers::write;
-use crate::facade::ingest::Cause;
-use crate::facade::ingest::Refused;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::party;
-use crate::facade::party::Held;
+use crate::facade::party::not_given;
+use crate::facade::party::not_given::Given;
+use crate::facade::party::not_given::NotGiven;
 use crate::facade::programs::Loaded;
 use crate::facade::reply;
 use crate::facade::reply::Refusal;
@@ -72,36 +71,32 @@ struct Found {
 }
 
 impl Found {
-    /// Takes the party `held` in: among the matches, or among what is left out
-    /// when its record contradicts itself on the death, so that one such person
-    /// hides no other.
-    async fn take(
-        &mut self,
-        facade: &Facade,
-        loaded: &Loaded,
-        (resource_type, uid): (&str, &str),
-        held: &Held,
-    ) -> Result<(), Refusal> {
-        match rendered(facade, loaded, (resource_type, uid), held).await {
-            Ok(resource) => {
-                let id = FhirResourceId::new(uid).map_err(|error| {
-                    write::refuse(&status::Answer::new(
-                        status::UPSTREAM,
-                        format!("the party uid {uid} is no FHIR id: {error}"),
-                    ))
-                })?;
-                self.matches.push(Match {
-                    id,
-                    resource,
-                    included: Vec::new(),
-                });
+    /// Takes the party `uid` names in as it is `given`: among the matches, or among
+    /// what is left out, so that one party that cannot be given hides no other.
+    fn take(&mut self, (resource_type, uid): (&str, &str), given: Given) -> Result<(), Refusal> {
+        let resource = match given {
+            Given::Resource(resource) => resource,
+            Given::Deleted => {
+                let party = NotGiven::absent(&format!("{resource_type}/{uid}"));
+                self.left_out.push(party.matched());
+                return Ok(());
             }
-            Err(refused) if refused.cause() == Some(Cause::DeathUnclear) => {
-                let address = format!("{resource_type}/{uid}");
-                self.left_out.push(party::unclear::left_out(&address));
+            Given::Not(party) => {
+                self.left_out.push(party.matched());
+                return Ok(());
             }
-            Err(refused) => return Err(refused.into()),
-        }
+        };
+        let id = FhirResourceId::new(uid).map_err(|error| {
+            write::refuse(&status::Answer::new(
+                status::UPSTREAM,
+                format!("the party uid {uid} is no FHIR id: {error}"),
+            ))
+        })?;
+        self.matches.push(Match {
+            id,
+            resource,
+            included: Vec::new(),
+        });
         Ok(())
     }
 }
@@ -215,7 +210,7 @@ async fn by_query(
     let mut found = uids(&rows)?;
     found.truncate(page);
     found.retain(|uid| keep(uid));
-    let (demographic, class) = party::reach(client, loaded)?;
+    let reached = party::reach(client, loaded)?;
     let mut answered = Found {
         matches: Vec::with_capacity(found.len()),
         more,
@@ -223,16 +218,9 @@ async fn by_query(
         left_out: Vec::new(),
     };
     for uid in &found {
-        let held = party::get(demographic, class, resource_type, uid).await?;
-        if served(facade, loaded, &held) {
-            answered
-                .take(facade, loaded, (resource_type, uid), &held)
-                .await?;
-        } else {
-            answered
-                .left_out
-                .push(unmapped((resource_type, uid), &held));
-        }
+        let address = format!("{resource_type}/{uid}");
+        let given = not_given::given((facade, loaded), reached, uid, &address).await?;
+        answered.take((resource_type, uid), given)?;
     }
     Ok(answered)
 }
@@ -249,18 +237,22 @@ async fn by_id(
     request: &Request,
     keep: &(dyn Fn(&str) -> bool + Sync),
 ) -> Result<Found, Refusal> {
-    let mut held = None;
+    let address = format!("{resource_type}/{id}");
+    let mut found = None;
     if request.offset == 0 && keep(id) && HierObjectId::new(id).is_ok() {
         let (demographic, class) = party::reach(client, loaded)?;
-        held = party::find(demographic, class, id)
-            .await?
-            .filter(|found| served(facade, loaded, found));
+        found = match party::find(demographic, class, id).await {
+            Ok(held) => held
+                .filter(|held| party::served(&facade.programs(), loaded, held))
+                .map(Ok),
+            Err(refused) => Some(Err(NotGiven::of(refused, &address)?)),
+        };
     }
     if request.count == 0 {
         return Ok(Found {
             matches: Vec::new(),
             more: false,
-            total: Some(u64::from(held.is_some())),
+            total: Some(u64::from(found.is_some())),
             left_out: Vec::new(),
         });
     }
@@ -270,47 +262,14 @@ async fn by_id(
         total: None,
         left_out: Vec::new(),
     };
-    if let Some(ref found) = held {
-        answered
-            .take(facade, loaded, (resource_type, id), found)
-            .await?;
+    if let Some(found) = found {
+        let given = match found {
+            Ok(held) => not_given::rendered((facade, loaded), &address, &held).await?,
+            Err(party) => Given::Not(party),
+        };
+        answered.take((resource_type, id), given)?;
     }
     Ok(answered)
-}
-
-/// Whether a program of this server reads the definition `held` stands under.
-fn served(facade: &Facade, loaded: &Loaded, held: &Held) -> bool {
-    let programs = facade.programs();
-    party::template_of(held)
-        .and_then(|stored| programs.reader(loaded, stored))
-        .is_some()
-}
-
-/// Says that a party the query named is not in the answer, since it stands under
-/// a definition this server does not map, such as one of a site's own.
-///
-/// One such party must not hide the others, and leaving it out in silence would
-/// read as nobody found. No specification governs this: our own design.
-fn unmapped((resource_type, uid): (&str, &str), held: &Held) -> Issue {
-    Issue::warning(IssueType::NotSupported)
-        .diagnosing(format!(
-            "{resource_type}/{uid} matches and is not in this answer: it is a party of the \
-             template {}, which this server does not map",
-            party::template_of(held).unwrap_or("(none)")
-        ))
-        .at(format!("{resource_type}/{uid}"))
-}
-
-/// Maps one party back as a read maps it.
-async fn rendered(
-    facade: &Facade,
-    loaded: &Loaded,
-    (resource_type, uid): (&str, &str),
-    held: &Held,
-) -> Result<Object, Refused> {
-    let programs = facade.programs();
-    let accepted = party::accept(&programs, loaded, (resource_type, uid), held)?;
-    party::render(facade.renders(), &accepted).await
 }
 
 /// Returns the searchset of what one search found.

@@ -171,7 +171,8 @@ pub(crate) async fn validate(
 }
 
 /// Answers `$validate` of a party resource: the party the create builds, and
-/// the elements it has no place for, which refuse the create.
+/// the elements it has no place for and the addresses and numbers that have
+/// ended, which refuse the create.
 async fn party_of(
     cx: Context<'_>,
     operator: Option<&str>,
@@ -186,9 +187,12 @@ async fn party_of(
         party::admit(cx.access, Permission::Create, resource_type, None)?;
     }
     let document = inbound.document();
-    let built = party::write::build(cx.facade, loaded, document, &jiff::Timestamp::now()).await?;
+    let now = jiff::Timestamp::now();
+    let built = party::write::build(cx.facade, loaded, document, &now).await?;
     let missing = party::write::missing(cx.facade, loaded, document, &built).await?;
-    if let Some(refused) = changing(&party::unkept::issues(document, &missing)) {
+    let mut refused = party::unkept::issues(document, &missing);
+    refused.extend(party::ended::issues(document, None, &now));
+    if let Some(refused) = changing(&refused) {
         return Ok(refused);
     }
     let losses = meaning::losses(document, &built, (&missing, None));

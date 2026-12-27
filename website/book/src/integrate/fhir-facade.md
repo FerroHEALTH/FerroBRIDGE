@@ -1017,9 +1017,15 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   whether a patient has died, look at both forms of `deceased[x]`, not at `active`: a patient
   who died may stay `active` for some time.
 - **A death that contradicts itself.** A record that holds a date of death and says that the
-  person lives is not given: a read and an update answer `422`, and a search and a history give
-  the others and name this one. Correct the record in the CDR; an update over FHIR cannot. The
-  results, the allergies and the rest of that patient are found as before.
+  person lives is not given: a read and an update answer `422`. Correct the
+  record in the CDR; an update over FHIR cannot. The results, the allergies and the rest of that
+  patient are found and written as before.
+- **A person who cannot be given.** One such record hides no other: a search and a history give
+  the others and name this one in an `OperationOutcome`, in a history in the `response` of its
+  version. That holds for a death that contradicts itself, a record that holds something with no
+  FHIR form, a party of a template no mapping reads, and one the CDR names and no longer holds.
+  A version that deletes the person is a `DELETE`. When the CDR or the terminology server does
+  not answer, the search or the history fails as a whole.
 - **What a `Patient` refuses.** `active` `false` and every `link` have no place in the
   record, so a write with one is a `422` that names it and says what to do:
   - `replaced-by`: the patient was merged into another one. Do not send them again without the
@@ -1031,8 +1037,14 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   - `active` `false`: without it the patient reads as one in use.
 - **An address or a number for a time.** An address held as temporary accommodation has the
   `use` `temp`, in both directions. An address and a number have the `period` the record gives
-  their contact, so one that ended has a `period.end`. A `period` you send is not stored, and
-  the answer names it. A `use` of `old`, and of `temp` on a number, is refused.
+  their contact, so one that ended has a `period.end`. A `use` of `old`, and of `temp` on a
+  number, is refused.
+- **An address or a number that has ended.** Do not send one: a write of a `Patient` with a
+  `period` that is over is a `422`, since the record would show the address or the number as
+  the current one. When a patient moves, send the new address and leave the old one out; an
+  update then takes it out of the record. You may send back a `period` the server gave you,
+  unchanged. A `period` that ends later, or that only has a start, is not stored, and the answer
+  names it with `Prefer: return=OperationOutcome`. A day with no time ends in UTC.
 - **What a `Patient` does not show.** FerroEHR's `openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0`
   holds more than the mapping gives, and no answer says so. An update keeps it. It is: the
   reference to the health record; who told of a death; what kind of postal address one is

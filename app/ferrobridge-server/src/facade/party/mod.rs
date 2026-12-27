@@ -34,11 +34,12 @@
 )]
 
 pub(crate) mod ehds;
+pub(crate) mod ended;
 pub(crate) mod names;
+pub(crate) mod not_given;
 pub(crate) mod provision;
 pub(crate) mod read;
 mod replaced;
-pub(crate) mod unclear;
 pub(crate) mod unkept;
 pub(crate) mod write;
 
@@ -56,10 +57,12 @@ use openehr_mapping_core::party::PartyClass;
 use crate::cdr::Answered;
 use crate::cdr::CdrClient;
 use crate::cdr::demographic::Demographic;
+use crate::cdr::error::CdrError;
 use crate::cdr::error::Upstream;
 use crate::facade::Facade;
 use crate::facade::context::Context;
 use crate::facade::handlers::Body;
+use crate::facade::ingest::Cause;
 use crate::facade::ingest::Refused;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
@@ -73,6 +76,7 @@ use crate::terminology::Translator;
 use fhirconnect::engine::demographics::Demographics;
 use fhirconnect::engine::outcome::Outcome;
 use fhirconnect::engine::traverse::error::EngineError;
+use openehr_its::rest::client::ClientError;
 
 /// The label every surface the Demographic API backs carries.
 pub const LABEL: &str = "ITS-REST 1.1.0 Demographic API, DEVELOPMENT";
@@ -356,7 +360,7 @@ async fn fetch(
             let Answered { outcome, upstream } = demographic
                 .$call(uid, None)
                 .await
-                .map_err(|error| client_refusal(&error))?
+                .map_err(|error| unread(&error))?
                 .answered;
             match outcome {
                 $outcome::Ok { body, headers } => Fetched::Held(Held {
@@ -373,6 +377,26 @@ async fn fetch(
         PartyClass::Organisation => fetch_as!(organisation_get, OrganisationGetOutcome),
         PartyClass::Role => fetch_as!(role_get, RoleGetOutcome),
     })
+}
+
+/// Returns the refusal of a read of one party that `error` ended, marked as one that
+/// says something of the party when its body does not decode.
+fn unread(error: &CdrError) -> Refused {
+    let refused = client_refusal(error);
+    match *error {
+        CdrError::Client { ref source, .. } if matches!(**source, ClientError::Body { .. }) => {
+            refused.with_cause(Cause::PartyUnreadable)
+        }
+        _ => refused,
+    }
+}
+
+/// Whether a program of `programs` reads the definition `held` stands under as the
+/// resource `serving` serves.
+pub(crate) fn served(programs: &Programs, serving: &Loaded, held: &Held) -> bool {
+    template_of(held)
+        .and_then(|stored| programs.reader(serving, stored))
+        .is_some()
 }
 
 /// Returns the template `held` stands under, when it names one.
@@ -401,6 +425,19 @@ pub(crate) struct Accepted<'a> {
     pub(crate) version: ObjectVersionId,
 }
 
+/// Returns the `404` of the party `id` names, which stands under `template`, a
+/// definition no mapping reads as the resource `serving` serves.
+fn unmapped(serving: &Loaded, (resource_type, id): (&str, &str), template: &str) -> Refused {
+    Refused::new(
+        StatusCode::NOT_FOUND,
+        Issue::error(IssueType::NotFound).diagnosing(format!(
+            "{resource_type}/{id} is a party of the template {template}, and this server serves \
+             {resource_type} from {}",
+            serving.program().template().id().as_str()
+        )),
+    )
+}
+
 /// Returns the party `held` carries with the program of `programs` that reads it
 /// as the resource `serving` serves.
 ///
@@ -420,14 +457,10 @@ pub(crate) fn accept<'a>(
     );
     let template = template_of(held);
     let Some(reader) = template.and_then(|stored| programs.reader(serving, stored)) else {
-        return Err(Refused::new(
-            StatusCode::NOT_FOUND,
-            Issue::error(IssueType::NotFound).diagnosing(format!(
-                "{resource_type}/{id} is a party of the template {}, and this server serves \
-                 {resource_type} from {}",
-                template.unwrap_or("(none)"),
-                serving.program().template().id().as_str()
-            )),
+        return Err(unmapped(
+            serving,
+            (resource_type, id),
+            template.unwrap_or("(none)"),
         ));
     };
     programs.ready(reader)?;
@@ -440,6 +473,7 @@ pub(crate) fn accept<'a>(
                 ferrohealth_server::run::chain(&error)
             )),
         )
+        .with_cause(Cause::PartyUnreadable)
     })?;
     Ok(Accepted {
         reader,
@@ -489,14 +523,18 @@ pub(crate) async fn render(
 
 /// Returns the refusal of `accepted`, which `error` kept from being rendered.
 pub(crate) fn unrendered(error: &EngineError, accepted: &Accepted<'_>) -> Refused {
-    if unclear::is_unclear(error) {
-        return unclear::refusal(&format!(
+    if not_given::is_death_unclear(error) {
+        return not_given::death_unclear(&format!(
             "{}/{}",
             accepted.reader.program().resource().as_str(),
             accepted.version.versioned_object_id().value()
         ));
     }
-    Refused::of_answer(&status::of_outbound_refusal(error))
+    let refused = Refused::of_answer(&status::of_outbound_refusal(error));
+    if crate::terminology::failed_upstream(error) {
+        return refused;
+    }
+    refused.with_cause(Cause::PartyUnreadable)
 }
 
 /// Returns the resource of `accepted` with its `identifier` alone, which is all

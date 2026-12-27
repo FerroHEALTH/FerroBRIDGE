@@ -735,35 +735,46 @@ async fn a_count_above_the_largest_page_is_capped() -> Result<(), Box<dyn Error>
     Ok(())
 }
 
-/// One person whose death contradicts itself hides no other, by name and by
-/// `_id`.
+/// One person who cannot be given hides no other, by a query and by `_id`: one whose
+/// death contradicts itself and one whose record does not read as a person. One the
+/// CDR names and does not hold is named by the query, and by `_id` is nobody.
 #[tokio::test]
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn a_person_whose_death_is_unclear_is_named_and_hides_no_other() -> Result<(), Box<dyn Error>>
-{
+async fn a_person_who_cannot_be_given_is_named_and_hides_no_other() -> Result<(), Box<dyn Error>> {
     const UNCLEAR: &str = "a1b2c3d4-0000-4000-8000-000000000003";
+    const INVALID: &str = "a1b2c3d4-0000-4000-8000-000000000004";
+    const ABSENT: &str = "a1b2c3d4-0000-4000-8000-000000000005";
     let (facade, cdr) = crate::facade_party_meaning::facade().await?;
     let facade = Arc::into_inner(facade).ok_or("one facade")?;
     let facade = Arc::new(facade.with_party_search(Some(searching(&["Patient"]))));
-    mount_rows(&cdr, &[UID, UNCLEAR, OTHER]).await;
+    mount_rows(&cdr, &[UID, UNCLEAR, INVALID, ABSENT, OTHER]).await;
     let unclear = crate::facade_party_death::died(&serde_json::json!([
         crate::facade_party_death::flag(false),
         crate::facade_party_death::date("DV_DATE", "2026-12-01")
     ]))
     .ok_or("the details have items")?;
+    let invalid = crate::facade_party_death::invalid().ok_or("the person has contacts")?;
     let known = crate::facade_party_update::standing();
-    for (uid, body) in [(UID, &known), (UNCLEAR, &unclear), (OTHER, &known)] {
+    for (uid, body) in [
+        (UID, &known),
+        (UNCLEAR, &unclear),
+        (INVALID, &invalid),
+        (OTHER, &known),
+    ] {
         mount_party(&cdr, "person", body, uid).await;
     }
-    for (query, expected) in [
-        ("identifier=SYN-0001", vec![UID, OTHER]),
+    let by_id = |uid: &str| format!("_id={uid}");
+    for (query, expected, left_out) in [
         (
-            "_id=a1b2c3d4-0000-4000-8000-000000000003",
-            Vec::<&str>::new(),
+            String::from("identifier=SYN-0001"),
+            vec![UID, OTHER],
+            vec![UNCLEAR, INVALID, ABSENT],
         ),
+        (by_id(UNCLEAR), Vec::new(), vec![UNCLEAR]),
+        (by_id(INVALID), Vec::new(), vec![INVALID]),
     ] {
         let (status, body) = get(&facade, &format!("Patient?{query}")).await?;
         assert_eq!(StatusCode::OK, status, "{body}");
@@ -778,11 +789,15 @@ async fn a_person_whose_death_is_unclear_is_named_and_hides_no_other() -> Result
         let found: Vec<_> = of("match").iter().map(|one| one["id"].clone()).collect();
         assert_eq!(expected, found, "{body}");
         let said = serde_json::json!(of("outcome")).to_string();
-        assert!(
-            said.contains(&format!("Patient/{UNCLEAR} matches and is not given")),
-            "{said}"
-        );
-        assert!(!said.contains("2026-12-01"), "no value is told: {said}");
+        for uid in left_out {
+            assert!(
+                said.contains(&format!("Patient/{uid} matches and is not given")),
+                "{said}"
+            );
+        }
+        for value in ["2026-12-01", "last summer"] {
+            assert!(!said.contains(value), "no value is told: {said}");
+        }
     }
     Ok(())
 }

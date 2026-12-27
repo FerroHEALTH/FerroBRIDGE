@@ -214,7 +214,7 @@ fn without_usage(name: &mut Object) {
 /// "If the end of the period has a value of 2012-02-03, then this includes that
 /// whole day" (R4 `datatypes.html`, `Period`), and a year or a month its whole
 /// length. A day with no zone is one of UTC, the zone the bridge dates in.
-fn ended(end: &str, now: &Timestamp) -> Option<bool> {
+pub(super) fn ended(end: &str, now: &Timestamp) -> Option<bool> {
     let first = match end.len() {
         4 => format!("{end}-12-01"),
         7 => format!("{end}-01"),

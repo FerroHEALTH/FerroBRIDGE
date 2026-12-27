@@ -175,6 +175,9 @@ pub enum Cause {
     SeveralValues,
     /// The record holds a date of death and says that the person has not died.
     DeathUnclear,
+    /// The record of a person or an organisation does not read as one, or holds
+    /// something its resource has no form for.
+    PartyUnreadable,
 }
 
 impl Refused {

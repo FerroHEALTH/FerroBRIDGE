@@ -51,6 +51,21 @@ pub(crate) fn date(class: &str, value: &str) -> serde_json::Value {
     node("ELEMENT", "id69", json!({"value": value}))
 }
 
+/// The person of [`standing`] with a number whose time is no date.
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+pub(crate) fn invalid() -> Option<serde_json::Value> {
+    let mut person = standing();
+    person["contacts"].as_array_mut()?.first_mut()?["time_validity"] = json!({
+        "_type": "DV_INTERVAL",
+        "upper": {"_type": "DV_DATE", "value": "last summer"},
+        "lower_unbounded": true,
+        "upper_unbounded": false,
+        "lower_included": false,
+        "upper_included": true
+    });
+    Some(person)
+}
+
 /// The status and the body of `GET Patient/{id}` for `person`.
 #[expect(clippy::disallowed_types, reason = "the wire assertions are JSON")]
 async fn read(
@@ -168,16 +183,19 @@ async fn a_death_that_contradicts_itself_is_refused() -> Result<(), Box<dyn Erro
     Ok(())
 }
 
-/// A version whose death contradicts itself is named in the history, and the
-/// version before it is given.
+/// A version that cannot be given is named in the history, whether its death
+/// contradicts itself or it does not read as a person; one that deletes the person is
+/// a `DELETE`; and the version before them is given.
 #[tokio::test]
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
-async fn a_history_gives_the_versions_beside_one_that_is_unclear() -> Result<(), Box<dyn Error>> {
+async fn a_history_gives_the_versions_beside_the_ones_it_cannot_give() -> Result<(), Box<dyn Error>>
+{
     let unclear =
         died(&json!([flag(false), date("DV_DATE", "2026-12-01")])).ok_or("the details")?;
     let (facade, cdr) = facade().await?;
     let version = |tree: u8| format!("{PARTY}::ferrobridge.test::{tree}");
-    for (tree, person) in [(1, standing()), (2, unclear)] {
+    let unreadable = invalid().ok_or("the person has contacts")?;
+    for (tree, person) in [(1, standing()), (2, unclear), (3, unreadable)] {
         let mut person = person;
         person["uid"]["value"] = json!(version(tree));
         Mock::given(matchers::method("GET"))
@@ -193,6 +211,14 @@ async fn a_history_gives_the_versions_beside_one_that_is_unclear() -> Result<(),
             .mount(&cdr)
             .await;
     }
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path(format!(
+            "/demographic/person/{}",
+            version(4)
+        )))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&cdr)
+        .await;
     let audit = json!({
         "_type": "AUDIT_DETAILS",
         "system_id": "ferrobridge.test",
@@ -219,17 +245,22 @@ async fn a_history_gives_the_versions_beside_one_that_is_unclear() -> Result<(),
         .and(matchers::path(format!(
             "/demographic/versioned_party/{PARTY}/revision_history"
         )))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_json(json!({"_type": "REVISION_HISTORY", "items": [item(1), item(2)]})),
-        )
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({"_type": "REVISION_HISTORY", "items": [item(1), item(2), item(3), item(4)]}),
+        ))
         .mount(&cdr)
         .await;
     let history = http::Request::get(format!("/fhir/Patient/{PARTY}/_history"))
         .body(axum::body::Body::empty())?;
     let (status, history) = call(app(&facade), history).await?;
     assert_eq!(StatusCode::OK, status, "{history}");
-    let [unclear, first] = [&history["entry"][0], &history["entry"][1]];
+    let [deleted, unreadable, unclear, first] = [0, 1, 2, 3].map(|place| &history["entry"][place]);
+    assert_eq!("DELETE", deleted["request"]["method"], "{deleted}");
+    assert!(deleted.get("resource").is_none(), "{deleted}");
+    assert!(unreadable.get("resource").is_none(), "{unreadable}");
+    let said = unreadable["response"]["outcome"].to_string();
+    let named = format!("Patient/{PARTY}/_history/3 is not given");
+    assert!(said.contains(&named), "{unreadable}");
     assert!(unclear.get("resource").is_none(), "{unclear}");
     let said = unclear["response"]["outcome"].to_string();
     assert!(said.contains("has not died"), "{unclear}");

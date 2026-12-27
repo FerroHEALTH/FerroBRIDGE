@@ -81,6 +81,7 @@ pub(crate) async fn create(
         party: built,
         losses,
         person,
+        ..
     } = prepared(
         call,
         &client,
@@ -137,6 +138,7 @@ pub(crate) async fn update(
     let now = jiff::Timestamp::now();
     let Prepared {
         party: built,
+        document,
         losses,
         person,
     } = prepared(
@@ -150,7 +152,13 @@ pub(crate) async fn update(
     let (demographic, class) = opened.party()?;
     let uid = &opened.uid;
     let party = sourced(call.loaded, &built, uid.value())?;
-    let party = kept(call, (resource_type, uid.value()), &latest, (&party, &now)).await?;
+    let party = kept(
+        call,
+        (resource_type, uid.value()),
+        &latest,
+        (&party, &document, &now),
+    )
+    .await?;
     let preceding = preceding(call.cx.headers, &latest.version)?;
     let commit = commit(call.cx.facade, call.loaded, Change::Modification)?;
     let version = commit_party(
@@ -182,18 +190,20 @@ pub(crate) async fn update(
 /// A read shows a part of a party, so a client cannot know what else it holds,
 /// such as the reference to a health record. What the client was shown is the
 /// standing version mapped out and back in ([`openehr_mapping_core::merge`]).
+/// An address or a number that `document`, the resource, ends is refused
+/// ([`party::ended`]).
 /// R4 replaces the resource (<https://hl7.org/fhir/R4/http.html#update>), and says
 /// nothing of what it does not show: our own design.
 ///
 /// # Errors
 ///
-/// Returns a `422` when the standing version does not map back in, or when a
-/// change cannot be told to belong to one of its nodes.
+/// Returns a `422` when an address or a number has ended, when the standing version
+/// does not map back in, or when a change cannot be told to belong to one of its nodes.
 async fn kept(
     call: Call<'_>,
     (resource_type, uid): (&str, &str),
     standing: &party::Held,
-    (built, now): (&CanonicalParty, &jiff::Timestamp),
+    (built, document, now): (&CanonicalParty, &fhir_types::codec::Value, &jiff::Timestamp),
 ) -> Result<CanonicalParty, Refusal> {
     let (facade, loaded) = (call.cx.facade, call.loaded);
     let refused = |why: String| {
@@ -219,6 +229,10 @@ async fn kept(
         })
         .await
         .map_err(|error| Refusal::from(party::unrendered(&error, &accepted)))?;
+    let ended = party::ended::issues(document, Some(shown.value()), now);
+    if !ended.is_empty() {
+        return Err(Refused::of(StatusCode::UNPROCESSABLE_ENTITY, ended).into());
+    }
     let base = facade
         .translator()
         .run(Direction::ToOpenehr, |terminology| {
@@ -411,6 +425,8 @@ async fn delete_version(
 struct Prepared {
     /// The party.
     party: CanonicalParty,
+    /// The resource as it was sent.
+    document: fhir_types::codec::Value,
     /// What the resource holds and the party does not, which a client is told.
     losses: Vec<Warning>,
     /// The person a `Patient` is.
@@ -419,7 +435,8 @@ struct Prepared {
 
 /// Reads `body` as a `resource_type`, the id `id` names for an update, and
 /// builds the party it describes, refused while it names a bound party and when
-/// an element that changes what it says has no place in it ([`meaning`]),
+/// an element that changes what it says has no place in it ([`meaning`]) or, for a
+/// create, when an address or a number has ended ([`party::ended`]),
 /// with the pseudonym of a `Patient` asked through `client`.
 async fn prepared(
     call: Call<'_>,
@@ -433,7 +450,10 @@ async fn prepared(
     }
     let built = build(call.cx.facade, call.loaded, inbound.document(), now).await?;
     let missing = missing(call.cx.facade, call.loaded, inbound.document(), &built).await?;
-    let unkept = party::unkept::issues(inbound.document(), &missing);
+    let mut unkept = party::unkept::issues(inbound.document(), &missing);
+    if id.is_none() {
+        unkept.extend(party::ended::issues(inbound.document(), None, now));
+    }
     if !unkept.is_empty() {
         return Err(Refused::of(StatusCode::UNPROCESSABLE_ENTITY, unkept).into());
     }
@@ -448,6 +468,7 @@ async fn prepared(
     let losses = meaning::losses(inbound.document(), &built, (&missing, None));
     Ok(Prepared {
         party: built.into_value(),
+        document: inbound.document().clone(),
         losses,
         person,
     })
