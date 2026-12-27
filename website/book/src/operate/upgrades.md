@@ -100,6 +100,8 @@ Before the upgrade:
    terminology server ([allergies](hl7v2-face.md#allergies)).
 5. Look which of your senders fill MSH-15 or MSH-16. They get
    [the acknowledgment they ask for](hl7v2-face.md#a-commit-acknowledgment), or none.
+6. Let each FHIR client that reads the element of a refusal read `issue.expression` of the
+   `OperationOutcome`. It stood in `issue.location`.
 
 After it:
 
