@@ -282,10 +282,7 @@ mod tests {
 
     /// A synthetic report that marks its notes by text alone, as the record's
     /// clinical indication and procedure summary come out, and concludes in a code.
-    #[expect(
-        clippy::disallowed_types,
-        reason = "the test's fixture is JSON"
-    )]
+    #[expect(clippy::disallowed_types, reason = "the test's fixture is JSON")]
     fn report() -> Result<DiagnosticReport, Box<dyn core::error::Error>> {
         let note = |kind: &str, words: &str| {
             serde_json::json!({
