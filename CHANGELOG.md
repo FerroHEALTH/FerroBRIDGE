@@ -26,7 +26,9 @@ crates on crates.io.
 
 ## [Unreleased]
 
-## [0.0.44] - 2026-12-27
+## [0.0.44-rc.2] - 2026-12-27
+
+**This is a trial of the release, not the release.** It rehearses how v0.0.44 is built and published. Wait for v0.0.44 before you upgrade.
 
 **HL7 v2 is stored out of the box.** Laboratory results, visits, letters and vaccinations of an HL7 v2 sender become compositions in your openEHR CDR, with the mappings and templates this release brings. You write no mapping. Over FHIR, a write that would lose a status, a dose or a second medicine is refused by name, where it was stored as something else.
 
@@ -823,6 +825,7 @@ What works from the release as it is, and how each lane was tested, is on [What 
 - A list of undated vaccinations that comes again gives one warning that names each RXA-3, and no
   longer one for each (#3385)
 - An `AA` also names the side of a specimen (SPM-9, or OBR-15.5 in an order without an SPM), the modifier of its type (SPM-5), its collection site (SPM-10) and the observation site of a result (OBX-20) when the record does not hold them. The same goes for the additives, amount, quality, appropriateness and container of a specimen (SPM-6, SPM-12, SPM-22, SPM-23, SPM-27, SPM-28), for OBR-9, OBR-45, OBR-46 and OBR-47, and for the probability and mood of a result (OBX-9, OBX-22). A code that says nothing out of the ordinary, such as a good quality, is not named (#3450).
+- A repeated HL7 v2 result costs the bridge about a quarter less work. An element path of a map is resolved once, a value written into a resource copies only what it changes, and a result the record holds already is mapped once where it was mapped twice. What is checked and told is the same (#3456).
 
 ## [0.0.43] - 2026-12-23
 
@@ -9484,8 +9487,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.44...HEAD
-[0.0.44]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.43...v0.0.44
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.44-rc.2...HEAD
+[0.0.44-rc.2]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.43...v0.0.44-rc.2
 [0.0.43]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.42...v0.0.43
 [0.0.42]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.41...v0.0.42
 [0.0.41]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.40...v0.0.41
