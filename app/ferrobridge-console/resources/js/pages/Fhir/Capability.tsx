@@ -14,6 +14,7 @@ import {
     useFormat,
 } from '@ferrohealth/ui';
 
+import { Names } from '@/lib/names';
 import { useConsoleMessages } from '@/lang';
 import { named } from '@/lib/phone';
 import { FhirFrame, configString } from '@/lib/targets';
@@ -77,7 +78,7 @@ export default function FhirCapability({
                                                     { label: t.interactions, value: interactions },
                                                     named(t.searchParameters, search),
                                                     named(t.profiles, profiles),
-                                                    named(t.mappedBy, mappedBy),
+                                                    named(t.mappedBy, mappedBy, <Names text={mappedBy} />),
                                                 ]}
                                             >
                                                 <span className="font-medium">{resource.type}</span>
@@ -89,7 +90,9 @@ export default function FhirCapability({
                                             <TableCell oneLine phone="under" className="text-right tabular-nums">
                                                 {profiles}
                                             </TableCell>
-                                            <TableCell phone="under">{mappedBy}</TableCell>
+                                            <TableCell phone="under">
+                                                <Names text={mappedBy} />
+                                            </TableCell>
                                         </TableRow>
                                     );
                                 })}

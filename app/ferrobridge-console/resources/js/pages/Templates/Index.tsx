@@ -24,6 +24,7 @@ import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { FileTextIcon, RotateCwIcon } from 'lucide-react';
 import { useState } from 'react';
 
+import { Names } from '@/lib/names';
 import { useConsoleMessages } from '@/lang';
 import { fileHref } from '@/lib/mappings';
 import type { Naming, Template, TemplateState } from '@/types/templates';
@@ -55,10 +56,12 @@ function Namings({ title, namings }: Readonly<{ title: string; namings: readonly
                                 href={fileHref('source', naming.path)}
                                 className="min-w-0 font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline"
                             >
-                                {naming.name}
+                                <Names text={naming.name} />
                             </AppLink>
                         ) : (
-                            <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{naming.name}</span>
+                            <span className="min-w-0 font-medium [overflow-wrap:anywhere]">
+                                <Names text={naming.name} />
+                            </span>
                         )}
                         <span className="shrink-0 font-mono text-xs text-muted-foreground">
                             {naming.targets.join(', ')}
@@ -94,7 +97,9 @@ function TemplatePanel({ template }: Readonly<{ template: Template }>) {
         <Card className="self-start">
             <CardHeader>
                 <p className="text-xs font-medium text-muted-foreground">{t.operationalTemplate}</p>
-                <CardTitle className="font-mono [overflow-wrap:anywhere]">{template.id}</CardTitle>
+                <CardTitle className="font-mono [overflow-wrap:anywhere]">
+                    <Names text={template.id} />
+                </CardTitle>
                 <CardDescription>{origin}</CardDescription>
                 {template.held ? (
                     <p className="text-sm">{t.held[template.held.reason](format.moment(template.held.since))}</p>
@@ -161,7 +166,7 @@ export default function TemplatesIndex({ templates }: Readonly<{ templates: Temp
                     onClick={() => setPicked(row.original.id)}
                     className="-mx-1 rounded px-1 text-left font-mono text-xs font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline aria-pressed:bg-muted aria-pressed:underline"
                 >
-                    {row.original.id}
+                    <Names text={row.original.id} />
                 </button>
             ),
         },
