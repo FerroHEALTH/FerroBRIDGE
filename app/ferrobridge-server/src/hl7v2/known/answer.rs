@@ -39,6 +39,10 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
             "this version of the document was not stored, and the one stored before is unchanged: that one states when the document was made and this one names no time (TXA-4, TXA-6): send it again with the time",
         ),
         Why::Allergy => Word::Touched.told(),
+        Why::InPart => (
+            "message-stored-in-part",
+            "this same message came before, and a part of it was not stored then: nothing more of it is stored now, so what is missing has to come in a new message with a new MSH-10",
+        ),
         Why::Busy => (
             "sent-at-the-same-time",
             "another message about the same document or the vaccinations or allergies of the same patient is being stored; send the message again",
@@ -51,7 +55,7 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
 pub(in crate::hl7v2) fn of_refusal(refusal: &Refusal) -> (Code, Vec<Error>) {
     let (code, error) = match refusal.why {
         Why::Busy => (Code::Reject, ErrorCode::Application),
-        Why::DocumentNumber | Why::VaccinationNumber => {
+        Why::DocumentNumber | Why::VaccinationNumber | Why::InPart => {
             (Code::Error, ErrorCode::DuplicateKeyIdentifier)
         }
         Why::Vaccination | Why::Allergy => (Code::Error, ErrorCode::Application),

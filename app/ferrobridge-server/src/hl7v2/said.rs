@@ -79,3 +79,9 @@ pub fn number<'a>(
     };
     Some((issuer, id))
 }
+
+/// Returns the field of `segment` at `position` as written, `None` for an empty one.
+pub(super) fn valued(segment: &Segment, position: usize) -> Option<&str> {
+    let field = segment.field(position).filter(|field| field.is_valued())?;
+    Some(field.written())
+}

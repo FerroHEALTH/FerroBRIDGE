@@ -7,7 +7,7 @@
 use std::net::SocketAddr;
 
 use ferrobridge_hl7v2::map::zone::Zones;
-use ferrobridge_hl7v2::parse::Message;
+use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::ItemId;
 
@@ -26,6 +26,9 @@ use crate::identity::message::MessageKey;
 
 /// The place of one import record in the audit outbox, when it has one.
 pub(super) type Place = Option<Box<dyn ihe_atna::balp::Reserved>>;
+
+/// How the failures queue says that something listed as not stored is stored.
+const STORED: &str = "a later message brought it, and the record holds it now";
 
 /// What one message committed, as its import record names it.
 pub(super) struct Stored<'a> {
@@ -258,6 +261,7 @@ impl Face {
         {
             outcome = commit(known.apply_to(results.apply_to(made()))).await;
         }
+        self.in_part(ready, outcome.as_ref().err()).await?;
         let applied = || known.apply_to(results.apply_to(made()));
         let ingest = applied();
         let arrived = match &outcome {
@@ -279,6 +283,33 @@ impl Face {
             outcome,
             arrived,
         })
+    }
+
+    /// Tells a message that comes again after a part of it was stored from another one
+    /// under its number, which `refused` takes both for.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of the one that comes again, and how the message settles when
+    /// the identity map cannot be read.
+    pub(super) async fn in_part(
+        &self,
+        ready: &Ready,
+        refused: Option<&Refused>,
+    ) -> Result<(), Settled> {
+        let Provenance::Message { key, .. } = &ready.provenance else {
+            return Ok(());
+        };
+        if !refused.is_some_and(Refused::number_reused)
+            || !self.stored_before(&ready.bundle, key).await?
+        {
+            return Ok(());
+        }
+        Err(Settled::Known(Box::new(known::Refusal {
+            why: known::Why::InPart,
+            at: Location::segment("MSH", 1).with_field(10),
+            open: Vec::new(),
+        })))
     }
 
     /// Whether an earlier delivery of the message `key` names, whose maps wrote
@@ -347,6 +378,7 @@ impl Face {
             tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a committed message is not acknowledged: its import record could not be stored");
             return Settled::Unrecorded;
         }
+        let settled = known.settled(Some(&ingested));
         let recorded = match results.record(&self.facade, &ingested).await {
             Ok(true) => known.record(&self.facade, &ingested).await,
             other => other,
@@ -364,6 +396,7 @@ impl Face {
                 return Settled::Unrecorded;
             }
         }
+        Box::pin(self.close(&settled, STORED)).await;
         if let Some(visit) = visit
             && let Err(fault) = visit.remember(&self.facade, Some(&ingested)).await
         {
@@ -385,8 +418,12 @@ impl Face {
         ingest: &Ingest<'_>,
     ) -> Result<(), Settled> {
         known.delete(ingest).await.map_err(Settled::Refused)?;
+        let settled = known.settled(None);
         match known.record_alone(&self.facade).await {
-            Ok(true) => Ok(()),
+            Ok(true) => {
+                Box::pin(self.close(&settled, STORED)).await;
+                Ok(())
+            }
             Ok(false) => Err(Settled::Unrecorded),
             Err(error) => {
                 tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a message is not acknowledged: where the allergies of its patient stand could not be stored");

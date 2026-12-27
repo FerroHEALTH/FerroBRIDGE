@@ -20,12 +20,12 @@ use ferrobridge_hl7v2::parse::{Field, Message, Segment};
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::OriginalContent;
 
-use super::allergy_terms::{is_published, quoted};
+use super::allergy_terms::{is_known, quoted};
 use super::allergy_words::Word;
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::beside::{FORMALISM, written};
 use crate::hl7v2::correction::bundle::of_kind;
-use crate::hl7v2::said::{component, digest, named, number};
+use crate::hl7v2::said::{component, digest, named, number, valued};
 use crate::identity::allergy::{Allergies, Allergy};
 use crate::identity::placed::{Digest, Key};
 use crate::identity::store::Store;
@@ -77,8 +77,8 @@ pub(in crate::hl7v2) struct Place {
     pub(super) url: String,
     /// The segment as it was sent.
     text: String,
-    /// Whether a published coding system holds its allergen.
-    is_published: bool,
+    /// Whether the terminology server knows its allergen.
+    is_known: bool,
 }
 
 /// Returns the allergies of `message` that a mapping takes, by the elements its
@@ -117,9 +117,9 @@ pub(in crate::hl7v2) async fn brought(
             continue;
         };
         // What says that there is an allergy needs no server to say so.
-        let is_published = !is_stated(sent)
+        let is_known = !is_stated(sent)
             && match substance(bundle, *position) {
-                Some(code) => is_published(translator, code).await?,
+                Some(code) => is_known(translator, code).await?,
                 None => false,
             };
         let quoted = quoted((segment, sent), translator).await;
@@ -130,7 +130,7 @@ pub(in crate::hl7v2) async fn brought(
             position: *position,
             url: url.clone(),
             text: written(sent, separator),
-            is_published,
+            is_known,
         });
     }
     Ok(found)
@@ -275,9 +275,11 @@ pub(super) fn said(
                 Err(Word::Nameless)
             } else if act == Act::Delete {
                 Ok(act)
-            } else if is_change && component(segment, STATUS, 1) == Some("E") {
+            } else if is_change && is_erroneous(segment) {
                 Err(Word::Erroneous)
-            } else if place.is_published || is_stated(segment) {
+            } else if is_called_erroneous(message, (place, segment)) {
+                Err(Word::CalledErroneous)
+            } else if place.is_known || is_stated(segment) {
                 Ok(act)
             } else {
                 Err(Word::Undecided)
@@ -291,6 +293,29 @@ pub(super) fn said(
         allergy,
         fields,
     })
+}
+
+/// Whether `segment`, an IAM, calls its allergy erroneous.
+// NOTE: HL7 v2.5.1 table 0438: `E` is erroneous.
+fn is_erroneous(segment: &Segment) -> bool {
+    component(segment, STATUS, 1) == Some("E")
+}
+
+/// Whether another IAM of `message` calls the allergy of `segment`, the one at `place`,
+/// erroneous: it names the same allergen, and no two numbers tell the two apart.
+///
+/// That IAM counts wherever it stands, also in a message whose structure has none.
+fn is_called_erroneous(message: &Message, (place, segment): (&Place, &Segment)) -> bool {
+    let (allergen, number) = (valued(segment, 3), valued(segment, 7));
+    let number = number.filter(|_| place.segment == "IAM");
+    stated(message)
+        .filter(|(id, sequence, _)| {
+            *id == "IAM" && (*id, *sequence) != (place.segment, place.sequence)
+        })
+        .any(|(_, _, other)| {
+            let is_apart = (number.zip(valued(other, 7))).is_some_and(|(own, other)| own != other);
+            is_erroneous(other) && allergen.is_some() && allergen == valued(other, 3) && !is_apart
+        })
 }
 
 /// Returns what `segment` does with its allergy.
@@ -323,9 +348,9 @@ fn shared(segment: &Segment, is_change: bool, store: &dyn Store) -> [Option<Dige
 
 /// Whether `segment` has a severity or a reaction, which only an allergy has.
 ///
-/// A code of a published system is judged by the mapping, which refuses each that
-/// says "none known". Words and a code of the sender's own can say the same, and
-/// nobody can look them up.
+/// A code the terminology server knows is judged by the mapping, which refuses each
+/// that says "none known". Words and any other code can say the same, and nothing
+/// tells.
 // NOTE: HL7 v2.5.1 table 0128: `U` is an unknown severity.
 fn is_stated(segment: &Segment) -> bool {
     let is_valued = segment.field(REACTION).is_some_and(Field::is_valued);
@@ -509,15 +534,15 @@ mod tests {
     use super::{Act, Allergy, Found, Place, Said, Word, deleted, find, said};
     use crate::identity::store::MemoryStore;
 
-    /// What the one `segment` of a message says, whose allergen no published system
-    /// is known to hold.
+    /// What the one `segment` of a message says, whose allergen the terminology
+    /// server does not know.
     fn read(segment: &str) -> (Result<Act, Word>, Allergy) {
         let said = read_as(segment, false);
         (said.act, said.allergy)
     }
 
     /// What the one `segment` of a message says.
-    fn read_as(segment: &str, is_published: bool) -> Said {
+    fn read_as(segment: &str, is_known: bool) -> Said {
         let text =
             format!("MSH|^~\\&|ADT|NORTHLAB|||20261204100000||ADT^A08|1|P|2.5.1\r{segment}\r");
         let message = lex(&text, Charset::Ascii)
@@ -533,7 +558,7 @@ mod tests {
             position: 0,
             url: String::new(),
             text: String::new(),
-            is_published,
+            is_known,
         };
         let store = MemoryStore::default();
         said(&message, &place, ("ADT", "NORTHLAB"), &store).expect("an allergy")
@@ -717,8 +742,8 @@ mod tests {
         for allergy in ["AL1|1||^Penicillin|SV", "AL1|1||PEN^Penicillin^L||Rash"] {
             assert_eq!(Ok(Act::State), read(allergy).0, "{allergy}");
         }
-        let published = "AL1|1||PEN^Penicillin^L^7980^Penicillin^RXNORM";
-        assert_eq!(Ok(Act::State), read_as(published, true).act);
+        let known = "AL1|1||PEN^Penicillin^L^7980^Penicillin^RXNORM";
+        assert_eq!(Ok(Act::State), read_as(known, true).act);
         assert_eq!(Err(Word::Nameless), read("AL1|1|DA||SV|Rash").0);
     }
 }

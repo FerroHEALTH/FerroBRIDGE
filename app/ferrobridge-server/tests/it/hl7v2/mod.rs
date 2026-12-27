@@ -174,19 +174,18 @@ const COMPLETIONS: [(&str, &str); 7] = [
     ("LA", "Legally authenticated"),
 ];
 
-/// Codes of HL7's own tables with the displays HL7 Terminology publishes: names of
-/// coding systems (0396), severities (0128) and clinical statuses (0438).
-const TABLED: [[&str; 3]; 5] = [
-    [
-        "http://terminology.hl7.org/CodeSystem/v2-0396",
-        "RXNORM",
-        "RxNorm",
-    ],
-    [
-        "http://terminology.hl7.org/CodeSystem/v2-0396",
-        "SCT",
-        "SNOMED Clinical Terms",
-    ],
+/// The names of code systems (HL7 table 0396) the registry of the stub settles.
+const NAMED_SYSTEMS: [(&str, &str); 2] = [
+    ("RXNORM", "http://www.nlm.nih.gov/research/umls/rxnorm"),
+    ("SCT", "http://snomed.info/sct"),
+];
+
+/// The codes of an allergy the stub holds: a medicine of RxNorm, two of SNOMED CT, and of
+/// HL7's own tables a severity (0128) and clinical statuses (0438).
+const OF_ALLERGIES: [[&str; 3]; 6] = [
+    [NAMED_SYSTEMS[0].1, "7980", "penicillin G"],
+    [NAMED_SYSTEMS[1].1, "91935009", "Allergy to peanut"],
+    [NAMED_SYSTEMS[1].1, "716186003", "No known allergy"],
     [
         "http://terminology.hl7.org/CodeSystem/v2-0128",
         "SV",
@@ -204,8 +203,9 @@ const TABLED: [[&str; 3]; 5] = [
     ],
 ];
 
-/// A terminology server loaded with [`TRANSLATED`], [`COMPLETIONS`] and [`TABLED`],
-/// alone or in a `batch`. Every other translation states no match, and every other code is not found.
+/// A terminology server loaded with [`TRANSLATED`], [`COMPLETIONS`] and
+/// [`OF_ALLERGIES`], alone or in a `batch`. Every other translation states no match, and
+/// every other code is not found.
 #[derive(Debug, Clone, Copy)]
 struct Tables;
 
@@ -235,7 +235,7 @@ impl Respond for Tables {
                 let completions = COMPLETIONS.map(|(code, display)| [COMPLETION, code, display]);
                 let known = translated
                     .chain(completions)
-                    .chain(TABLED)
+                    .chain(OF_ALLERGIES)
                     .find(|[of, name, _]| system == *of && code == *name);
                 let Some([of, _, display]) = known else {
                     let absent =
@@ -295,6 +295,16 @@ async fn mount_terminology(server: &MockServer, maps: u32) {
         .with_priority(1)
         .mount(server)
         .await;
+    for named in NAMED_SYSTEMS {
+        Mock::given(matchers::method("GET"))
+            .and(matchers::path("/r4/NamingSystem"))
+            .and(matchers::query_param("kind", "codesystem"))
+            .and(matchers::query_param("value", named.0))
+            .respond_with(terminology::code_system_names(&[named]))
+            .with_priority(1)
+            .mount(server)
+            .await;
+    }
     Mock::given(matchers::method("GET"))
         .and(matchers::path("/r4/NamingSystem"))
         .respond_with(terminology::naming_systems(&[]))

@@ -186,6 +186,9 @@ impl Face {
             found = run().await;
         }
         note(tried, &found)?;
+        if let Err(settled) = self.in_part(&ready, found.refused.as_ref()).await {
+            return Ok(Some(settled));
+        }
         if let Err(settled) = registered_since {
             return Ok(Some(settled));
         }

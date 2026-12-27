@@ -35,6 +35,9 @@ use crate::identity::store::StoreError;
 /// the allergies of a patient the bridge may not know yet.
 const PATIENT: &str = "placed.allergies.patient";
 
+/// The words that tell of an allergy kept out of the record for a reason that passes.
+const UNSTORED: [Word; 2] = [Word::NoTemplate, Word::Refused];
+
 /// The allergies of one EHR of the patient, as the message leaves them.
 #[derive(Debug)]
 struct Kept {
@@ -57,7 +60,7 @@ struct Step {
     position: usize,
     /// The `fullUrl` of its entry.
     url: String,
-    /// The fields it states, as a person reads them.
+    /// Its sender and the fields it states, as a person reads them.
     fields: String,
     /// What the message says of it.
     allergy: Allergy,
@@ -68,6 +71,8 @@ struct Step {
     composition: Option<String>,
     /// What the queue knows a thing about it by.
     key: String,
+    /// What the queue knows it by while it is not stored, whatever stands of it.
+    unstored: String,
 }
 
 impl Step {
@@ -128,6 +133,8 @@ pub(super) struct Rows {
     /// What a changed allergy is remembered as once the record says the same, by
     /// what the queue knows it by.
     adopted: BTreeMap<String, ((usize, usize), Allergy)>,
+    /// What the queue lists those under that the record already holds as stated.
+    held: Vec<String>,
     /// The segments the answer names already or that ask for nothing more.
     handled: Vec<(String, usize)>,
 }
@@ -145,6 +152,22 @@ impl Rows {
                 .also_withdrawing(one.ehr_id.clone(), one.container.clone())
                 .withdrawn_at(&one.container, one.version.clone())
         })
+    }
+
+    /// Returns what the queue lists as not stored, for want of the template or by the
+    /// refusal of the CDR, of the allergies the record now holds as the message states
+    /// them, `ingested` being what it stored.
+    pub(super) fn settled(&self, ingested: Option<&Ingested>) -> Vec<String> {
+        let is_stored = |step: &&Step| {
+            let mut stored = ingested.into_iter().flat_map(Ingested::committed);
+            stored.any(|one| one.full_url == step.url)
+        };
+        let stored = (self.pending.iter())
+            .filter(is_stored)
+            .map(|step| &step.unstored);
+        (self.held.iter().chain(stored))
+            .flat_map(|key| UNSTORED.map(|word| format!("{key}/{}", word.told().0)))
+            .collect()
     }
 
     /// Remembers each of `corrected`, changed allergies of which the record says
@@ -362,6 +385,9 @@ impl<'f> Settling<'f> {
             let segment = (id.to_owned(), sequence);
             self.allergies.handled.push(segment);
         }
+        if matches!(fate, Fate::Held) {
+            self.allergies.held.push(step.unstored.clone());
+        }
         if let Some((known, place)) = &step.known {
             let row = match &fate {
                 Fate::Held | Fate::Nothing | Fate::Told(Word::ListDiffers) => {
@@ -381,8 +407,13 @@ impl<'f> Settling<'f> {
                 let (code, reason) = word.told();
                 self.notes
                     .push((at.with_field(word.field()), Note::Allergy(word)));
+                let key = if UNSTORED.contains(&word) {
+                    step.unstored
+                } else {
+                    step.key
+                };
                 self.open.push(Open {
-                    key: format!("{}/{code}", step.key),
+                    key: format!("{key}/{code}"),
                     code,
                     reason: Cow::Owned(format!("{}: {reason}", step.fields)),
                     composition: step.composition,
@@ -400,6 +431,7 @@ impl<'f> Settling<'f> {
                     why: Why::Allergy,
                     at: at.with_field(3),
                     key: step.key,
+                    reason: Cow::Owned(format!("{}: {}", step.fields, Word::Touched.told().1)),
                 });
             }
             Fate::Stored(_) | Fate::Held | Fate::Nothing => {}
@@ -514,20 +546,21 @@ impl<'f> Settling<'f> {
                 allergen, number, ..
             } = &one.allergy;
             let fields = (one.fields.iter()).map(|field| format!("{}-{field}", place.segment));
+            let fields = fields.collect::<Vec<_>>().join(", ");
+            let allergen = allergen.as_ref().or(number.as_ref());
+            let allergen = allergen.map_or_default(ToString::to_string);
+            let unstored = format!("allergy/{}/{patient}/{allergen}", one.allergy.sender);
             let resource = known.and_then(|(known, _)| known.resource.as_deref());
             let step = Step {
                 segment: (place.segment, place.sequence),
                 position: place.position,
                 url: place.url.clone(),
-                fields: fields.collect::<Vec<_>>().join(", "),
+                fields: format!("{}^{}: {fields}", sender.0, sender.1),
                 key: resource.map_or_else(
-                    || {
-                        let allergen = allergen.as_ref().or(number.as_ref());
-                        let allergen = allergen.map_or_default(ToString::to_string);
-                        format!("allergy/{patient}/{allergen}")
-                    },
+                    || unstored.clone(),
                     |resource| format!("allergy/{resource}/{}", one.allergy.content),
                 ),
+                unstored,
                 allergy: one.allergy.clone(),
                 known: known.map(|(known, place)| (known.clone(), *place)),
                 composition: latest.as_ref().and_then(Latest::composition),
@@ -535,7 +568,8 @@ impl<'f> Settling<'f> {
             let fate = decide(&step, (one.act, *found), latest)?;
             self.end(step, fate);
         }
-        self.left_out(facade, (&told, &ehrs), &held, &found).await?;
+        self.left_out(facade, (&told, &ehrs, sender), &held, &found)
+            .await?;
         self.kept_out(ingest, (bundle, unmapped, provenance)).await
     }
 
@@ -568,7 +602,7 @@ impl<'f> Settling<'f> {
     async fn left_out(
         &mut self,
         facade: &Facade,
-        (told, ehrs): (&[(&Place, Said)], &[EhrId]),
+        (told, ehrs, sender): (&[(&Place, Said)], &[EhrId], (&str, &str)),
         held: &[Allergy],
         found: &[Found],
     ) -> Result<(), Unsettled> {
@@ -598,7 +632,7 @@ impl<'f> Settling<'f> {
                 self.open.push(Open {
                     key: format!("allergy/{resource}/{code}"),
                     code,
-                    reason: Cow::Borrowed(reason),
+                    reason: Cow::Owned(format!("{}^{}: {reason}", sender.0, sender.1)),
                     composition,
                 });
             }

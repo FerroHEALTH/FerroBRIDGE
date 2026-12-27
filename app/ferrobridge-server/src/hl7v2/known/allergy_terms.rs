@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! What the terminology server says of the codes of an allergy: whether a
-//! published coding system holds the allergen, and what HL7 calls a code of its
-//! own tables. No specification governs what a receiver takes for an allergen:
+//! What the terminology server says of the codes of an allergy: whether it knows
+//! the allergen, and what HL7 calls a code of its own tables. No specification governs what a receiver takes for an allergen:
 //! our own design, which holds no list of codes or words.
 
 use ferrobridge_hl7v2::parse::Segment;
@@ -14,9 +13,6 @@ use super::allergies::{SEVERITY, STATUS};
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::said::component;
 use crate::terminology::{Direction, Translator};
-
-/// The names of the coding systems (HL7 table 0396).
-const CODING_SYSTEMS: &str = "http://terminology.hl7.org/CodeSystem/v2-0396";
 
 /// Returns what the server calls `code` of `system`, `None` for a code it does not
 /// know and with no server to ask.
@@ -76,62 +72,33 @@ pub(super) async fn quoted((id, sent): (&str, &Segment), translator: &Translator
     quoted.join(". ")
 }
 
-/// Whether a published coding system holds one of the codings of `code`, the
+/// Whether the terminology server knows one of the codings of `code`, the
 /// `CodeableConcept` of an allergen.
 ///
-/// | The system | holds the code when |
-/// |---|---|
-/// | an address | the server knows the code, or registers the system and holds no codes of it |
-/// | a name no registry settled | HL7 table 0396 has the name, and it is no local one |
+/// A name of a coding system that the registry did not settle is no address the
+/// server can be asked about, so its code is not known.
 ///
 /// # Errors
 ///
 /// Returns [`Settled::TableMaps`] when the server does not answer, so the sender
 /// sends the message again.
-// NOTE: HL7 v2.5.1 table 0396: `L` and `99zzz` are local general codes.
-pub(super) async fn is_published(translator: &Translator, code: &Value) -> Result<bool, Settled> {
+pub(super) async fn is_known(translator: &Translator, code: &Value) -> Result<bool, Settled> {
     let codings = code.get("coding").and_then(Value::as_array);
     for coding in codings.unwrap_or_default() {
         let text = |member: &str| coding.get(member).and_then(Value::as_str);
         let (Some(system), Some(code)) = (text("system"), text("code")) else {
             continue;
         };
-        let is_held = if system.contains(':') {
-            is_held(translator, system, code).await?
-        } else {
-            system != "L"
-                && !system.starts_with("99")
-                && (display(translator, CODING_SYSTEMS, system).await)
-                    .map_err(|error| unanswered(&error))?
-                    .is_some()
-        };
-        if is_held {
+        if !system.contains(':') {
+            continue;
+        }
+        let known = display(translator, system, code).await.map_err(|error| {
+            tracing::warn!(error = %crate::indicators::reason(&error), "the terminology server did not say whether it knows the code of an allergen");
+            Settled::TableMaps
+        })?;
+        if known.is_some() {
             return Ok(true);
         }
     }
     Ok(false)
-}
-
-/// Whether the code system at the address `system` holds `code`, as far as the
-/// server can tell.
-async fn is_held(translator: &Translator, system: &str, code: &str) -> Result<bool, Settled> {
-    let known = display(translator, system, code).await;
-    if known.map_err(|error| unanswered(&error))?.is_some() {
-        return Ok(true);
-    }
-    let Some(client) = translator.client() else {
-        return Ok(false);
-    };
-    let served = client.code_system_count(system).await;
-    if served.map_err(|error| unanswered(&error))? > 0 {
-        return Ok(false);
-    }
-    let registered = client.registered_code_system_count(system).await;
-    Ok(registered.map_err(|error| unanswered(&error))? > 0)
-}
-
-/// Returns how a message settles whose codes the server did not answer for.
-fn unanswered<E: std::error::Error + 'static>(error: &E) -> Settled {
-    tracing::warn!(error = %crate::indicators::reason(error), "the terminology server did not say whether an allergen is one of a published coding system");
-    Settled::TableMaps
 }

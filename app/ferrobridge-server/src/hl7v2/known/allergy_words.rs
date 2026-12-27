@@ -21,6 +21,8 @@ pub enum Word {
     NotTaken,
     /// The sender calls it erroneous.
     Erroneous,
+    /// Another segment of the message calls it erroneous.
+    CalledErroneous,
     /// It changes one the record does not hold.
     UnknownUpdate,
     /// It deletes one the record does not hold.
@@ -79,7 +81,7 @@ impl Word {
             ),
             Self::Undecided => (
                 "allergy-in-words",
-                "this allergy is not stored: its allergen is in words, or in a code that no published coding system is known to hold, and without a severity or a reaction nothing shows that it is no statement such as 'no known allergies': send the code of a published coding system, the severity or the reaction",
+                "this allergy is not stored: its allergen is in words, or in a code the terminology server of this receiver does not know, and without a severity or a reaction nothing shows that it is no statement such as 'no known allergies': send a code of a published coding system that this receiver knows, the severity or the reaction",
             ),
             Self::NotTaken => (
                 "allergy-not-taken",
@@ -88,6 +90,10 @@ impl Word {
             Self::Erroneous => (
                 "allergy-erroneous",
                 "the sender calls this allergy erroneous (IAM-17): it is not stored, and one that stands is unchanged, so correct the record by hand",
+            ),
+            Self::CalledErroneous => (
+                "allergy-called-erroneous",
+                "another segment of this message calls this allergy erroneous (IAM-17 E): it is not stored, and one that stands is unchanged, so ask the sender which of the two holds",
             ),
             Self::UnknownUpdate => (
                 "allergy-update-unknown",

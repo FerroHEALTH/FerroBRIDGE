@@ -143,6 +143,11 @@ A lost value that says what a missing one says is only named: `active` of a
 `Patient` that is `true`, and a `use` that marks the current name, number or
 address, as `official` does. A lost `old`, `temp` or `maiden` refuses the write.
 
+An allergen in words, or in a code nobody knows, is stored as sent, since an
+`AllergyIntolerance` states an allergy by itself. The HL7 v2 lane is stricter: there an
+allergy with neither a severity nor a reaction is stored only when the terminology server
+knows its code, and otherwise [goes to a person](../operate/hl7v2-face.md#allergies).
+
 When an illness began or ended may be told in words (`onsetString`,
 `abatementString`, an age or a range). The record holds a date there, so the
 diagnosis is stored and the answer names the element, whose words are not in the

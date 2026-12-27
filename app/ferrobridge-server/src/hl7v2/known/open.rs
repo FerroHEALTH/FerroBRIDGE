@@ -50,6 +50,8 @@ pub(super) struct Changed {
     pub(super) at: Location,
     /// What the queue knows it by.
     pub(super) key: String,
+    /// The reason the queue lists it with.
+    pub(super) reason: Cow<'static, str>,
 }
 
 impl Settling<'_> {
@@ -67,11 +69,11 @@ impl Settling<'_> {
                 continue;
             }
             left.remove(&changed.position);
-            let (code, reason) = answer::of_known(changed.why);
+            let (code, _) = answer::of_known(changed.why);
             self.open.push(Open {
                 key: changed.key,
                 code,
-                reason: Cow::Borrowed(reason),
+                reason: changed.reason,
                 composition: Some(changed.update.binding.versioned_object_uid),
             });
             let at = changed.at.clone();
@@ -92,6 +94,19 @@ impl Settling<'_> {
 }
 
 impl Face {
+    /// Closes in the failures queue what it lists under `keys`, of which the record now
+    /// says what the messages said, naming `how`.
+    pub(in crate::hl7v2) async fn close(&self, keys: &[String], how: &str) {
+        let Some(queue) = self.failures.as_deref() else {
+            return;
+        };
+        if let Err(error) = queue.resolve(Lane::Hl7v2, keys, how).await {
+            // NOTE: no specification governs this: our own design; an entry that stays open is
+            // looked at once more, which loses nothing.
+            tracing::warn!(reason = %crate::indicators::reason(&error), "what the record says now could not be closed in the failures queue");
+        }
+    }
+
     /// Settles which of the changed vaccinations in `known`, those of the
     /// message that is `ready`, a person still has to look at, through an ingest
     /// `made` for each question.
@@ -155,13 +170,8 @@ impl Face {
                 Err(_refused) => {}
             }
         }
-        if run == Run::Delivery
-            && let Some(queue) = self.failures.as_deref()
-            && let Err(error) = queue
-                .resolve(Lane::Hl7v2, &corrected, "the record says it now")
-                .await
-        {
-            tracing::warn!(reason = %crate::indicators::reason(&error), "what a person corrected could not be closed in the failures queue");
+        if run == Run::Delivery {
+            self.close(&corrected, "the record says it now").await;
         }
         known.allergies.adopt(&corrected);
         known.unkept = known

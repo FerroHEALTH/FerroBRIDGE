@@ -546,20 +546,39 @@ These are not stored, and the sender is told which segment and why:
 
 - A code that says that there is no allergy, or that nothing is known of one, such as SNOMED
   CT 716186003.
-- An allergen in words, or in a code that no published coding system is known to hold, that
-  has neither a severity nor a reaction. It can be "NKDA", and the bridge holds no list of
-  such words. Send the code of a published coding system, or the severity or the reaction.
-  A system counts as published when the terminology server registers it or HL7 table 0396
-  names it, and it is not a local one (`L`, `99zzz`). Where the server holds the codes of the
-  system, the code has to be one of them.
-- An allergy the sender calls erroneous (IAM-17 `E`), and an `IAM` without a known action code.
+- An allergen in words, or in a code the terminology server does not know, that has neither a
+  severity nor a reaction. It can be "NKDA", which some senders write as a code under the
+  name of a published system, and the bridge holds no list of such words. A known code is one
+  whose coding system the server registers under the name that was sent, and which the
+  server finds in it (`$lookup`). Send such a code, or the severity or the reaction.
+  **The price:** without RxNorm or SNOMED CT on the terminology server, a bare
+  `7980^Penicillin^RXNORM` is not stored and goes to a person, also when it is right. With a
+  severity or a reaction it is stored, whatever the server holds. A server that does not
+  answer says nothing of the code: the message is answered `AR`, and the sender sends it again.
+- An allergy the sender calls erroneous (IAM-17 `E`), also where another segment of the same
+  message states it, and an `IAM` without a known action code.
 - An allergy whose template the CDR does not serve, and one of which the CDR refuses the
   content (400 or 422).
 
 An allergy never refuses the visit it came with: the rest of the message is stored and
-answered `AA`, and the failures queue lists the allergy by its fields and its MSH-10. The
-sender has to state it again in a new message, since the first one counts as received. A CDR
-that does not answer is another matter: the message is answered `AR` and sent again whole.
+answered `AA`, and the failures queue lists the allergy with its sender (MSH-3 and MSH-4),
+its fields and its MSH-10, which together find the message at the sender. The sender has to state it again in
+a new message, since the first one counts as received. The first one sent again is answered
+`AE` at MSH-10 when only the allergy is left to store, and Failures lists it as
+`message-stored-in-part`. An entry for a missing template (`allergy-without-template`) or a
+refused content (`allergy-refused`) closes by itself when a later message of the sender brings
+that allergy and it is stored. The entry of another allergy that is not stored waits for a
+person. A CDR that does not answer is another matter: the message is answered `AR` and sent again whole.
+
+**Over FHIR it is different.** An `AllergyIntolerance` that is written to the
+[FHIR facade](../integrate/fhir-facade.md#what-a-write-must-keep) is stored as sent, also in
+words or in a code nobody knows, since that resource states an allergy by itself. An `AL1` is
+also where senders write that there is none. A code that says "no known allergy" is refused in
+both. This difference is FerroBRIDGE's own design.
+
+"No known allergies" with a severity or a reaction beside it contradicts itself. In words or an
+unknown code it is stored as an allergy, with both parts to be read
+([#3509](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3509)).
 
 A message without any `AL1` says nothing of the allergies sent before, so nothing is told
 of them. Two senders that state one allergy give two
@@ -937,6 +956,7 @@ ERR-8.
 | The ingest committed the message | `AA` | none |
 | The same message was committed before ([a repeated message](#a-repeated-message)) | `AA` | none, and nothing is committed again |
 | The sender used the MSH-10 of a committed message for another one | `AE` | `205` at MSH^1^10, and nothing is committed |
+| The same message again, of which a part [was not stored](#allergies) the first time and could be now | `AE` | `205` at MSH^1^10, and nothing more is committed. What is missing has to come in a new message |
 | A result that withdraws an earlier one: OBX-11 `D` (deleted) or `W` (posted as wrong) | `AE` | `207` at the first such OBX-11, and nothing is committed |
 | A correction that cannot be made, or a final result sent again with another value and without `C` | `AE` | `207` at OBX-11, or `101` at OBR-3 when the order has no number, and nothing is committed |
 | A document or a vaccination that [came before](#a-document-or-a-vaccination-that-comes-again) in another message, unchanged | `AA` | none, and it is not stored again |
@@ -1237,6 +1257,10 @@ recognises a repeat: our own design.
   answered `AE` at MSH-10, and the failures queue lists the message as
   `message-number-reused`. A sender whose counter starts again meets this
   too, so give it the longest counter it has.
+- A message of which a part was not stored, such as an [allergy](#allergies) without its
+  template, stays a message that was received. Sent again once that part could be stored, it
+  is answered `AE` at MSH-10 and listed as `message-stored-in-part`: the part has to come in a
+  new message.
 - The identity map keeps a digest of the content under the
   `[state.seal] lookup_key`, never the content.
 

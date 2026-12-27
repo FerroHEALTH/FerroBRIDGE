@@ -75,6 +75,8 @@ pub enum Why {
     DocumentTime,
     /// An allergy stands with a change somebody else made. It refuses no message.
     Allergy,
+    /// The message came before, and a part of it was not stored then.
+    InPart,
     /// Another message about the same thing is being stored now.
     Busy,
 }
@@ -399,6 +401,7 @@ impl<'f> Settling<'f> {
                                 "vaccination/{}/{}",
                                 changed.immunization, one.dose.content
                             ),
+                            reason: answer::of_known(why(changed.why)).1.into(),
                         });
                     }
                     continue;
@@ -496,6 +499,12 @@ impl<'f> Settling<'f> {
     /// after the wait.
     pub fn release(&mut self) {
         self.claims.clear();
+    }
+
+    /// Returns what the failures queue lists as not stored of the allergies the record
+    /// now holds, `ingested` being what the message stored.
+    pub(in crate::hl7v2) fn settled(&self, ingested: Option<&Ingested>) -> Vec<String> {
+        self.allergies.settled(ingested)
     }
 
     /// Remembers what a message that stores nothing changes: an allergy it deletes,
