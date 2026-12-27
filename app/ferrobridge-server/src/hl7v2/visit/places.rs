@@ -291,8 +291,10 @@ const ADMITTED_BEFORE: &str = "a later message changed the place of the patient 
 
 /// Whether the A01 or A04 `said` only sends the admission of the visit `record`
 /// again after a transfer, or a message that only names a place, such as an A08, took
-/// the patient elsewhere. A visit the bridge learnt of from such a message has no other
-/// admission to hold it against, so that message counts as the move.
+/// the patient elsewhere.
+///
+/// A visit the bridge learnt of from such a message has no other admission to hold it
+/// against, so that message counts as the move.
 ///
 /// It moves nobody then. The first A01 of a patient who only arrived (A04) is the
 /// admission itself, and so is one that says it took place after that, in
