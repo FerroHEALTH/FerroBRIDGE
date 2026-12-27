@@ -891,8 +891,10 @@ pub(super) mod tests {
             let found = elements(&definition)
                 .into_iter()
                 .find(|found| {
-                    found.get("path").and_then(Value::as_str)
-                        == Some(format!("{kind}.{element}").as_str())
+                    // A choice of types is defined under its name with `[x]`.
+                    let path = found.get("path").and_then(Value::as_str);
+                    let name = path.map(|path| path.strip_suffix("[x]").unwrap_or(path));
+                    name == Some(format!("{kind}.{element}").as_str())
                 })
                 .expect("the element is defined");
             assert_eq!(Some(&Value::Bool(true)), found.get("isModifier"), "{kind}");
@@ -907,13 +909,15 @@ pub(super) mod tests {
                     "{kind}"
                 );
             } else {
-                // R4 4.0.1 says it of MedicationRequest.doNotPerform in the `comment` alone.
+                // R4 4.0.1 says it of MedicationRequest.doNotPerform and of Patient.deceased[x]
+                // in the `comment` alone.
                 let commented =
                     found
                         .get("comment")
                         .and_then(Value::as_str)
                         .is_some_and(|comment| {
                             comment.contains("is not specified, the request is a positive request")
+                                || comment.contains("as a sign of the person being alive")
                         });
                 assert!(
                     found.get("meaningWhenMissing").is_some() || commented,
