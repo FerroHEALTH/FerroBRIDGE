@@ -70,10 +70,14 @@ pub(super) fn mark(body: &mut Object, losses: &[Warning]) {
 ///
 /// openEHR RM 1.1.0 EHR IM, `CARE_ENTRY.protocol`: how the information of an
 /// entry was arrived at, such as the day it was last looked at, which almost
-/// every entry holds. That of an `INSTRUCTION` is how to carry the order out, so
-/// it counts.
+/// every entry holds. That of an `INSTRUCTION` is how to carry the order out, and
+/// that of an `OBSERVATION` how the result was measured, such as at the bedside
+/// (CKM `laboratory_test_result.v1` `at0111`, `at0121`), so both count.
 fn tells_of_the_method(path: &str) -> bool {
-    path.contains("/protocol[") && !path.contains("[openEHR-EHR-INSTRUCTION.")
+    path.contains("/protocol[")
+        && !["[openEHR-EHR-INSTRUCTION.", "[openEHR-EHR-OBSERVATION."]
+            .iter()
+            .any(|entry| path.contains(entry))
 }
 
 /// Tags `body`, read from a finished version, with the word that its author or
@@ -136,6 +140,57 @@ pub(super) fn quote(body: &mut Object, resource_type: &str) {
     });
     if !notes.is_empty() {
         body.insert(String::from("note"), Value::Array(notes));
+    }
+}
+
+/// What the mappings quote under a name that is no element of the resource
+/// ([`fhirconnect::engine::library::quoted`]).
+const QUOTED_NAMES: [&str; 2] = ["diagnostic certainty", "diagnostic status"];
+
+/// Takes the quotes of the record out of the `note` of `body`, which a client
+/// read here and sends back: the record holds what they say in a place of its
+/// own, and a stored quote would stand when that changes.
+///
+/// A line is a quote when it opens with the name of an element of the resource,
+/// or with one of [`QUOTED_NAMES`], as [`quote`] writes it. Every other line of a
+/// note stays.
+pub(crate) fn unquote(body: &mut Object, resource_type: &str) {
+    let Some(schema) = SCHEMAS.type_named(resource_type) else {
+        return;
+    };
+    let is_quote = |line: &str| {
+        line.split_once(QUOTED)
+            .is_some_and(|(name, _)| QUOTED_NAMES.contains(&name) || schema.member(name).is_some())
+    };
+    let Some(notes) = body.get("note").and_then(Value::as_array) else {
+        return;
+    };
+    let text_of = |note: &Value| note.get("text").and_then(Value::as_str).map(str::to_owned);
+    let quotes = |note: &Value| text_of(note).is_some_and(|text| text.lines().any(is_quote));
+    if !notes.iter().any(quotes) {
+        return;
+    }
+    let mut kept = Vec::new();
+    for note in notes {
+        let (Value::Object(members), Some(text)) = (note, text_of(note)) else {
+            kept.push(note.clone());
+            continue;
+        };
+        if !text.lines().any(is_quote) {
+            kept.push(note.clone());
+            continue;
+        }
+        let own: Vec<&str> = text.lines().filter(|line| !is_quote(line)).collect();
+        if own.iter().any(|line| !line.trim().is_empty()) {
+            let mut members = members.clone();
+            members.insert(String::from("text"), Value::String(own.join("\n")));
+            kept.push(Value::Object(members));
+        }
+    }
+    if kept.is_empty() {
+        body.remove("note");
+    } else {
+        body.insert(String::from("note"), Value::Array(kept));
     }
 }
 
@@ -228,7 +283,7 @@ fn object<const N: usize>(members: [(&str, Value); N]) -> Object {
 
 #[cfg(test)]
 mod tests {
-    use super::{RECORDED, extension, is_marked, mark, mark_later_draft, object, quote};
+    use super::{RECORDED, extension, is_marked, mark, mark_later_draft, object, quote, unquote};
     use fhir_types::codec::{Object, Value};
     use fhirconnect::engine::outcome::{Location, Loss, Warning};
 
@@ -305,6 +360,11 @@ mod tests {
                 "/content[openEHR-EHR-INSTRUCTION.medication_order.v3]/protocol[at0005]/items[at0004]",
                 true,
             ),
+            // A result measured at the bedside, whose method was left out.
+            (
+                "/content[openEHR-EHR-OBSERVATION.laboratory_test_result.v1]/protocol[at0004]/items[at0111]",
+                true,
+            ),
         ] {
             let mut body = Object::default();
             mark(&mut body, &[unread(path)]);
@@ -324,6 +384,44 @@ mod tests {
             at(&body, &["note", "0", "text"]).and_then(Value::as_str)
         );
         assert_eq!(None, at(&body, &["note", "1"]));
+    }
+
+    #[test]
+    fn a_quote_that_comes_back_is_taken_out_and_what_a_person_wrote_stays() {
+        let note = |text: &str| Value::Object(object([("text", Value::String(text.to_owned()))]));
+        let mut body = object([(
+            "note",
+            Value::Array(vec![
+                note("verificationStatus in the record: Refuted"),
+                note("A synthetic remark\nclinicalStatus in the record: Unsure"),
+                note("Nothing of this is in the record: ask again"),
+            ]),
+        )]);
+        unquote(&mut body, "AllergyIntolerance");
+        let text = |place: &str| at(&body, &["note", place, "text"]).and_then(Value::as_str);
+        assert_eq!(Some("A synthetic remark"), text("0"));
+        assert_eq!(
+            Some("Nothing of this is in the record: ask again"),
+            text("1")
+        );
+        assert_eq!(None, text("2"));
+    }
+
+    #[test]
+    fn a_quote_the_bridge_adds_leaves_no_note_when_it_comes_back() {
+        let said = extension(
+            RECORDED,
+            "valueCodeableConcept",
+            Value::Object(object([("text", Value::String(String::from("Severe")))])),
+        );
+        let mut body = object([(
+            "_criticality",
+            Value::Object(object([("extension", Value::Array(vec![said]))])),
+        )]);
+        quote(&mut body, "AllergyIntolerance");
+        assert!(at(&body, &["note", "0"]).is_some());
+        unquote(&mut body, "AllergyIntolerance");
+        assert_eq!(None, at(&body, &["note"]));
     }
 
     #[test]

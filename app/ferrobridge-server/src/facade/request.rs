@@ -130,7 +130,7 @@ impl Inbound {
     ///
     /// The errors of [`Inbound::read`] beyond the JSON reader's.
     pub fn of(document: Value, wanted: &str) -> Result<Self, RequestError> {
-        let object = document
+        let mut object = document
             .as_object()
             .ok_or(RequestError::NotAnObject)?
             .clone();
@@ -153,6 +153,7 @@ impl Inbound {
                     reason: refusal.kind.to_string(),
                 }
             })?;
+        crate::facade::handlers::subset::unquote(&mut object, &resource_type);
         let id = object
             .get("id")
             .and_then(Value::as_str)
