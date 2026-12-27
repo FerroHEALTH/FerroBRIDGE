@@ -7,7 +7,7 @@
   "status": "active",
   "experimental": true,
   "publisher": "Cadasto B.V. (FerroBRIDGE)",
-  "description": "Overrides ConceptMap/segment-obx-component-to-observation of hl7.fhir.uv.v2mappings 1.0.0. The guide's row from a repetition of an OBX-5 of type ST, FT or TX into component.valueString carries the remark that markup in such data may not present properly as a Narrative-Condition beside its computable one. The remark states no condition, and a row with a narrative condition never runs, so a result sent as text loses its value. This supplement leaves the remark out, so the row runs on its computable condition alone. The guide's row from OBX-19 into the url of its extension holds that url as a comment and no assignment, so the time itself was written as the url and no reader found the analysis. This supplement states the url as the assignment, as the guide does in its other extension rows. Every other row is the guide's. Recorded on FerroBRIDGE #3050 and #3073.",
+  "description": "Overrides ConceptMap/segment-obx-component-to-observation of hl7.fhir.uv.v2mappings 1.0.0. The guide's row from a repetition of an OBX-5 of type ST, FT or TX into component.valueString carries the remark that markup in such data may not present properly as a Narrative-Condition beside its computable one. The remark states no condition, and a row with a narrative condition never runs, so a result sent as text loses its value. This supplement leaves the remark out, so the row runs on its computable condition alone. The guide's row from OBX-19 into the url of its extension holds that url as a comment and no assignment, so the time itself was written as the url and no reader found the analysis. This supplement states the url as the assignment, as the guide does in its other extension rows. The row of OBX-11 reads the status through FerroTERM's correction of table 0085, since the guide's table map gives a result that is not verified, partial or pending no status. Every other row is the guide's. Recorded on FerroBRIDGE #3050, #3073 and #3074.",
   "group": [
     {
       "element": [
@@ -2015,7 +2015,7 @@
                     },
                     {
                       "url": "mappedVia",
-                      "valueUrl": "ConceptMap/table-hl70085-to-observation-status"
+                      "valueUrl": "ConceptMap/table-hl70085-result-to-observation-status"
                     }
                   ],
                   "url": "http://hl7.org/fhir/uv/v2mappings/StructureDefinition/TypeInfo"

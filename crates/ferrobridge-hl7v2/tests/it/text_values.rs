@@ -28,6 +28,17 @@ async fn run_of(version: &str, visit: Option<&str>, results: &[&str]) -> Mapped 
 /// Maps an ORU^R01 of `version` holding `visit` and `results` through
 /// `corpus`, its table values answered.
 async fn mapped(version: &str, visit: Option<&str>, results: &[&str], corpus: &Maps) -> Mapped {
+    mapped_on(&tables(), version, visit, results, corpus).await
+}
+
+/// Maps what [`mapped`] maps with the table values `tables` answers.
+async fn mapped_on(
+    tables: &support::Tables,
+    version: &str,
+    visit: Option<&str>,
+    results: &[&str],
+    corpus: &Maps,
+) -> Mapped {
     let header = format!(
         "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20260925143000+0200||ORU^R01|MSG00050|P|{version}"
     );
@@ -39,7 +50,7 @@ async fn mapped(version: &str, visit: Option<&str>, results: &[&str], corpus: &M
     segments.push("OBR|1|PLC-1|FIL-1|600-7^Culture^LN");
     segments.extend_from_slice(results);
     let bytes: Vec<&[u8]> = segments.iter().map(|segment| segment.as_bytes()).collect();
-    let (_server, client) = tables().serve().await;
+    let (_server, client) = tables.serve().await;
     map(
         &support::parsed(&fixtures::message(&bytes)),
         corpus,
@@ -98,17 +109,127 @@ async fn the_guide_alone_loses_a_text_and_the_run_names_it() {
     assert_eq!(lost(&mapped), ["OBX[1]-5(1)"]);
 }
 
-// NOTE: R4 Observation.status is 1..1 and the guide's table map of HL7 table 0085 gives `R` no
-// target, so the Observation is left out.
+// NOTE: R4 Observation.status is 1..1 and `N` of HL7 table 0085, "Not asked", has no FHIR status, so
+// the Observation is left out.
 #[tokio::test]
 async fn a_result_whose_status_has_no_translation_is_named_beside_the_one_that_stays() {
     let results = [
         "OBX|1|NM|1^First^L||5.4|mmol/L|||||F",
-        "OBX|2|NM|2^Second^L||6.1|mmol/L|||||R",
+        "OBX|2|NM|2^Second^L||6.1|mmol/L|||||N",
     ];
     let mapped = run("2.5.1", &results, support::shipped()).await;
     assert_eq!(resources(mapped.bundle(), "Observation").len(), 1);
     assert_eq!(lost(&mapped), ["OBX[2]-5(1)"]);
+}
+
+#[tokio::test]
+async fn a_result_nobody_verified_is_preliminary_and_keeps_its_value() {
+    for status in ["R", "S"] {
+        let result = format!("OBX|1|NM|1^First^L||5.4|mmol/L|||||{status}");
+        let mapped = run("2.5.1", &[&result], support::shipped()).await;
+        let observations = resources(mapped.bundle(), "Observation");
+        assert_eq!(observations.len(), 1, "{status}");
+        assert_eq!(
+            observations[0].get("status").and_then(Value::as_str),
+            Some("preliminary"),
+            "{status}"
+        );
+        assert_eq!(lost(&mapped), Vec::<String>::new(), "{status}");
+    }
+}
+
+// The server holds the guide's map of table 0085 and not the one that extends it, as `FerroTERM`
+// before 0.8.5.
+#[tokio::test]
+async fn a_final_result_needs_no_more_than_the_guide_s_own_map() {
+    let guide = support::Tables::default().answer(
+        "table-hl70085-to-observation-status",
+        "F",
+        "http://hl7.org/fhir/observation-status",
+        "final",
+        "Final",
+    );
+    let results = [
+        "OBX|1|NM|1^First^L||5.4|mmol/L|||||F",
+        "OBX|2|NM|2^Second^L||6.1|mmol/L|||||R",
+    ];
+    let mapped = mapped_on(&guide, "2.5.1", None, &results, support::shipped()).await;
+    let observations = resources(mapped.bundle(), "Observation");
+    assert_eq!(observations.len(), 1);
+    assert_eq!(
+        observations[0].get("status").and_then(Value::as_str),
+        Some("final")
+    );
+    assert_eq!(
+        lost(&mapped),
+        ["OBX[2]-5(1)"],
+        "the guide has no status for it"
+    );
+}
+
+/// Each code of the table map at `path` with the codes it becomes.
+fn rows(path: &std::path::Path) -> std::collections::BTreeMap<String, Vec<String>> {
+    let text = std::fs::read_to_string(path).expect("the table map");
+    let map: Value = serde_json::from_str(&text).expect("JSON");
+    let list = |value: &Value, name: &str| {
+        let found = value.get(name).and_then(Value::as_array);
+        found.unwrap_or_default().to_vec()
+    };
+    let code = |value: &Value| {
+        let code = value.get("code").and_then(Value::as_str);
+        code.map(str::to_owned)
+    };
+    list(&map, "group")
+        .iter()
+        .flat_map(|group| list(group, "element"))
+        .filter_map(|element| {
+            let targets: Vec<String> = list(&element, "target").iter().filter_map(code).collect();
+            (!targets.is_empty()).then_some((code(&element)?, targets))
+        })
+        .collect()
+}
+
+#[test]
+fn the_map_of_result_statuses_holds_every_row_of_the_guide_s() {
+    let guide =
+        rows(&support::package().join("ConceptMap-table-hl70085-to-observation-status.json"));
+    let extended = rows(
+        &support::corrected_tables()
+            .join("ConceptMap-table-hl70085-result-to-observation-status.json"),
+    );
+    assert!(guide.contains_key("F"), "{guide:?}");
+    for (code, targets) in &guide {
+        assert_eq!(Some(targets), extended.get(code), "{code}");
+    }
+}
+
+// OBX-6 of a pending test is its unit, and a unit alone is no value.
+#[tokio::test]
+async fn a_pending_test_with_its_unit_holds_no_value() {
+    let result = "OBX|1|NM|1^First^L|||mmol/L|||||I";
+    let mapped = run("2.5.1", &[result], support::shipped()).await;
+    let observations = resources(mapped.bundle(), "Observation");
+    assert_eq!(observations.len(), 1);
+    assert_eq!(
+        observations[0].get("status").and_then(Value::as_str),
+        Some("registered")
+    );
+    assert_eq!(observations[0].get("valueQuantity"), None);
+    assert_eq!(lost(&mapped), Vec::<String>::new());
+}
+
+// A final result without its value is never one a reader sees: its unit stays, which the ingest
+// refuses as a quantity without a number.
+#[tokio::test]
+async fn a_final_result_with_its_unit_alone_is_not_made_to_look_whole() {
+    for status in ["F", "C"] {
+        let result = format!("OBX|1|NM|1^First^L|||mmol/L|||||{status}");
+        let mapped = run("2.5.1", &[&result], support::shipped()).await;
+        let observations = resources(mapped.bundle(), "Observation");
+        let quantity = observations[0].get("valueQuantity").expect("the unit");
+        assert!(quantity.get("unit").is_some(), "{status}");
+        assert_eq!(quantity.get("value"), None, "{status}");
+    }
 }
 
 #[tokio::test]

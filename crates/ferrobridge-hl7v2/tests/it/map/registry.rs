@@ -343,7 +343,7 @@ fn result(test: &str, unit: &str) -> Vec<u8> {
 /// the names no code system was found for.
 async fn systems_of(message: &[u8]) -> (Option<String>, Option<String>, Vec<String>) {
     let tables = tables().answer(
-        "table-hl70085-to-observation-status",
+        "table-hl70085-result-to-observation-status",
         "F",
         "http://hl7.org/fhir/observation-status",
         "final",

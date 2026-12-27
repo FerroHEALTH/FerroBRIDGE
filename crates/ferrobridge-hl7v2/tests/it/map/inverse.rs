@@ -70,6 +70,30 @@ async fn a_patient_writes_back_as_the_pid_its_fields_came_from() {
     );
 }
 
+// NOTE: FerroBRIDGE #3074: the map that extends HL7's gives `final` to `F` and `V`, and `F` is the
+// one HL7's own table map has.
+#[tokio::test]
+async fn the_status_of_a_result_writes_back_as_the_guide_s_code() {
+    let (_server, terminology) = support::terminology().await;
+    let structure = hl7v2_types::legacy::find("ORU_R01", "2.5").expect("the 2.5 ORU_R01");
+    let definition = segment_of(structure, "OBX").expect("ORU_R01 places an OBX");
+    for (status, code) in [("final", "F"), ("preliminary", "P"), ("amended", "A")] {
+        let result = json(&format!(
+            r#"{{"resourceType": "Observation", "status": "{status}"}}"#
+        ));
+        let inverted = segment(&result, definition, support::shipped(), Some(&terminology))
+            .await
+            .expect("the Observation writes back");
+        let written = Writer::new(DELIMITERS).segment(inverted.segment());
+        assert_eq!(
+            Some(code),
+            written.split('|').nth(11),
+            "{written}: {:?}",
+            inverted.outcomes()
+        );
+    }
+}
+
 #[tokio::test]
 async fn the_names_write_back_into_pid_5() {
     let (_server, terminology) = support::terminology().await;

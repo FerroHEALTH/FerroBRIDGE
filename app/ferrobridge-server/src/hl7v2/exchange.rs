@@ -38,8 +38,8 @@ use crate::hl7v2::times::{self, SenderZone};
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
-    Face, Routed, administered, answer, beside, control, document, edit, failed, groups, intake,
-    known, origin, parties, repeat, route_of, untold, vaccination, wait,
+    Face, Routed, administered, answer, beside, control, correction, document, edit, failed,
+    groups, intake, known, origin, parties, repeat, route_of, status, untold, vaccination, wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -405,6 +405,8 @@ impl Face {
     /// Returns [`Settled::Processing`] for an MSH-11 other than `P`,
     /// [`Settled::Specimen`] for a specimen that is not a patient's,
     /// [`Settled::Withdrawn`] for a result that withdraws an earlier one,
+    /// [`Settled::Results`] for a status that comes without its result,
+    /// [`Settled::Status`] for a result that is still to come and holds a value,
     /// [`Settled::DocumentEvent`] for a document message that brings no new
     /// document,
     /// [`Settled::Vaccination`] for an RXA that changes or deletes one sent before,
@@ -434,6 +436,12 @@ impl Face {
         }
         if let Some(sequence) = origin::with_status(message, &origin::WITHDRAWN) {
             return Err(Settled::Withdrawn(sequence));
+        }
+        if let Some(refusal) = correction::stored::status_alone(message) {
+            return Err(Settled::Results(refusal));
+        }
+        if let Some(fault) = status::pending_with_value(message) {
+            return Err(Settled::Status(fault));
         }
         if let Some(at) = groups::ambiguous(message) {
             return Err(Settled::Grouped(at));
@@ -469,8 +477,9 @@ impl Face {
     ///
     /// # Errors
     ///
-    /// Returns [`Settled::Lost`] for a result whose value the run lost, and
-    /// the refusal of [`parties::responsible`].
+    /// Returns [`Settled::Status`] for a result with a value and no status,
+    /// [`Settled::Lost`] for one whose value the run lost, and the refusal of
+    /// [`parties::responsible`].
     pub(super) fn edited(
         &self,
         checked: &mut Checked,
@@ -478,6 +487,9 @@ impl Face {
         mllp: &Mllp,
     ) -> Result<(parties::Responsible, Beside, Vec<Location>), Settled> {
         let beside = beside::keep(parsed.message(), &mut checked.bundle, &mut checked.lost);
+        if let Some(fault) = status::unstated(parsed.message(), &checked.lost) {
+            return Err(Settled::Status(fault));
+        }
         if !checked.lost.is_empty() {
             return Err(Settled::Lost(std::mem::take(&mut checked.lost)));
         }

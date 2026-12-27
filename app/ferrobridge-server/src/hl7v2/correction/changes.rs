@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 
 use super::matching::why;
 use super::plan::{Plan, decide};
+use super::standing::is_outranked;
 use super::stored::{Sent, Unsettled, Why};
 use crate::facade::ingest::nodes::{Change, Part};
 use crate::identity::placed::Digest;
@@ -69,7 +70,13 @@ pub(super) fn taken(
     // The whole report takes the place of the old one when nothing that stands goes with it.
     let whole =
         altered && !planned.iter().any(says_less) && (scattered || planned.iter().any(restates));
-    if covered && !older && report.frame.is_told_by(said) && (!takes || whole) {
+    // With the whole report a result that is not final would take the place of a final one.
+    if covered
+        && !older
+        && !planned.iter().any(is_outranked)
+        && report.frame.is_told_by(said)
+        && (!takes || whole)
+    {
         return Ok(Taken::Whole);
     }
     if !takes {
@@ -129,6 +136,24 @@ pub(super) fn restates(&(_, stood, plan): &Planned<'_, '_>) -> bool {
         Some(Plan::Same | Plan::Kept | Plan::Older) => false,
         None => true,
     }
+}
+
+/// Whether `report` has a result that is not final once each of `planned` is
+/// done to it.
+pub(super) fn leaves_open(report: &Report, planned: &[Planned<'_, '_>]) -> bool {
+    let is_open = |stored: &Stored| stored.finality == Finality::Open;
+    let changed = planned.iter().any(|one| match one {
+        (sent, _, None | Some(Plan::Replace { .. })) => {
+            sent.unit.said.status.finality() == Finality::Open
+        }
+        (_, stood, _) => stood.is_some_and(is_open),
+    });
+    let mut untouched = report.results.iter().filter(|stored| {
+        !planned
+            .iter()
+            .any(|(sent, _, _)| sent.unit.said.what == stored.what)
+    });
+    changed || untouched.any(is_open)
 }
 
 /// Whether a result leaves the one that stands as it is and says less than it.

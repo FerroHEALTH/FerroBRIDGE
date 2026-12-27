@@ -114,6 +114,51 @@ async fn a_value_that_summarises_an_interval_writes_no_row() -> Result<(), Box<d
     Ok(())
 }
 
+/// The status `code` of an analyte.
+fn status(code: &str) -> Value {
+    let value = json!({"_type": "DV_CODED_TEXT", "value": "Synthetic status", "defining_code": {
+        "_type": "CODE_PHRASE", "code_string": code,
+        "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"}}});
+    json!({"_type": "ELEMENT", "archetype_node_id": "at0005", "value": value,
+           "name": {"_type": "DV_TEXT", "value": "Result status"}})
+}
+
+/// Gives the first laboratory result below `node` the status `code`, and says
+/// whether there is one.
+fn restate(node: &mut Value, code: &str) -> bool {
+    let is_analyte = node["archetype_node_id"]
+        .as_str()
+        .is_some_and(|id| id.starts_with("openEHR-EHR-CLUSTER.laboratory_test_analyte.v1"));
+    if is_analyte && let Some(items) = node["items"].as_array_mut() {
+        items.retain(|item| item["archetype_node_id"] != "at0005");
+        items.push(status(code));
+        return true;
+    }
+    match node {
+        Value::Array(items) => items.iter_mut().any(|item| restate(item, code)),
+        Value::Object(members) => members.values_mut().any(|member| restate(member, code)),
+        _ => false,
+    }
+}
+
+#[tokio::test]
+async fn a_result_that_is_not_final_writes_no_row_and_leaves_the_others()
+-> Result<(), Box<dyn Error>> {
+    let rows_with = |code: &'static str| {
+        laboratory_rows(move |composition: &mut Value| {
+            assert!(restate(composition, code), "a result to restate");
+        })
+    };
+    let all = laboratory_rows(|_composition| {}).await?;
+    for last in ["at0018", "at0019", "at0020", "at0021"] {
+        assert_eq!(all, rows_with(last).await?, "{last}");
+    }
+    for open in ["at0015", "at0016", "at0017", "at0022", "at0023"] {
+        assert_eq!(all - 1, rows_with(open).await?, "{open}");
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn an_extreme_of_one_day_has_a_day_and_no_clock() -> Result<(), Box<dyn Error>> {
     let index = template()?;

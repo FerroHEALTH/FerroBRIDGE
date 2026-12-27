@@ -198,9 +198,14 @@ fn with_specimen(taken: &str) -> Result<String, Box<dyn Error>> {
 /// Asserts that `message` is answered `AE` as a data type error at `field`, in a
 /// trial and on delivery alike, and that nothing of it is stored.
 async fn is_unreadable_at(field: &str, message: &str) -> Result<(), Box<dyn Error>> {
-    let running = start(None).await?;
+    let running = Box::pin(start(None)).await?;
     let source = super::trial::source(&face_settings(true), true)?;
-    super::trial::refused_alike(&running, &source, message.as_bytes()).await?;
+    Box::pin(super::trial::refused_alike(
+        &running,
+        &source,
+        message.as_bytes(),
+    ))
+    .await?;
     let ack = running.send(message.as_bytes()).await?;
     assert_eq!(
         vec![format!("MSA|AE|{CONTROL_ID}")],
