@@ -199,7 +199,6 @@ async fn an_update_that_ends_the_current_address_or_number_is_refused() -> Resul
 
 /// The city of an address that ended is corrected, and its end stays.
 #[tokio::test]
-#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
 async fn an_ended_address_is_corrected_and_stays_ended() -> Result<(), Box<dyn Error>> {
     let person = moved().ok_or("the person has contacts")?;
     let (status, answer, sent) = updated(&person, |resource| {

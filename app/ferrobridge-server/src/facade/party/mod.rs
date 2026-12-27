@@ -290,7 +290,7 @@ pub(crate) fn refused(upstream: &Upstream) -> Refused {
 }
 
 /// Returns the refusal a call that reached no documented answer renders as.
-pub(crate) fn client_refusal(error: &crate::cdr::error::CdrError) -> Refused {
+pub(crate) fn client_refusal(error: &CdrError) -> Refused {
     Refused::of_answer(&status::of_client_error(error))
 }
 
