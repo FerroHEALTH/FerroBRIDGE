@@ -26,7 +26,7 @@ use crate::identity::subject::Subject;
 
 /// Returns the refusal of `entry`, which updates a resource of another person.
 pub(super) fn in_another_ehr(entry: &Mapped) -> Refused {
-    anothers().located(&entry.full_url)
+    anothers().at(&entry.full_url)
 }
 
 /// Returns the refusal of a change to a composition of another person.

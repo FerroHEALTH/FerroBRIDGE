@@ -606,7 +606,7 @@ impl Ingest<'_> {
                 };
                 Box::pin(self.replaced(&entry.program, &revision, sent))
                     .await
-                    .map_err(|refused| refused.located(&entry.full_url))?
+                    .map_err(|refused| refused.at(&entry.full_url))?
             };
             let changed = strict_read(&spliced)?;
             if let Some(before) = before {
