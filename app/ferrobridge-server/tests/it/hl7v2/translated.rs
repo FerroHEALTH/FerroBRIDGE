@@ -74,15 +74,6 @@ pub(super) const TRANSLATED: [(&str, &str, [&str; 3]); 21] = [
     ),
     (
         "/table-hl70085-result-to-observation-status",
-        "X",
-        [
-            "http://hl7.org/fhir/observation-status",
-            "cancelled",
-            "Cancelled",
-        ],
-    ),
-    (
-        "/table-hl70085-result-to-observation-status",
         "V",
         ["http://hl7.org/fhir/observation-status", "final", "Final"],
     ),
