@@ -19,7 +19,7 @@ use crate::facade_demographic_e2e::with_body;
 use crate::facade_e2e::app;
 use crate::facade_e2e::call;
 use crate::facade_party_meaning::facade;
-use crate::facade_party_meaning::identifiers;
+use crate::facade_party_meaning::party;
 use crate::facade_party_update::coded;
 use crate::facade_party_update::node;
 use crate::facade_party_update::standing;
@@ -135,11 +135,7 @@ async fn a_temporary_address_is_stored_as_one_and_its_period_is_named() -> Resul
     assert_eq!(vec![json!("at32")], names, "{sent}");
 
     let (facade, _cdr) = facade().await?;
-    let body = json!({
-        "resourceType": "Patient",
-        "identifier": identifiers(),
-        "address": address
-    });
+    let body = party("Patient", &json!({"address": address}));
     let judged = with_body(Method::POST, "/fhir/Patient/$validate", &body, None)?;
     let (_, judged) = call(app(&facade), judged).await?;
     let said = judged.to_string();
@@ -227,9 +223,7 @@ async fn an_ended_address_that_is_corrected_is_refused() -> Result<(), Box<dyn E
 async fn a_new_patient_with_an_ended_address_is_refused_on_every_way_in()
 -> Result<(), Box<dyn Error>> {
     let (facade, cdr) = facade().await?;
-    let body = json!({
-        "resourceType": "Patient",
-        "identifier": identifiers(),
+    let more = json!({
         "address": [
             {"city": "Oudstede", "period": {"end": "2019"}},
             {"city": "Nieuwstede", "period": {"start": "2019"}}
@@ -239,6 +233,7 @@ async fn a_new_patient_with_an_ended_address_is_refused_on_every_way_in()
             {"system": "phone", "value": "555-0111", "period": {"end": "2999-12-31"}}
         ]
     });
+    let body = party("Patient", &more);
     let paths = vec!["Patient.address[0].period", "Patient.telecom[0].period"];
     for (at, answers) in [
         ("/fhir/Patient", StatusCode::UNPROCESSABLE_ENTITY),

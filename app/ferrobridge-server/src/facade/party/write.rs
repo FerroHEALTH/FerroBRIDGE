@@ -500,7 +500,32 @@ pub(crate) async fn build(
             )
         })
         .await
-        .map_err(|error| Refusal::from(crate::facade::ingest::refusal::engine_refusal(&error)))
+        .map_err(|error| {
+            Refusal::from(unnamed(document, &error).map_or_else(
+                || crate::facade::ingest::refusal::engine_refusal(&error),
+                |issue| Refused::new(StatusCode::UNPROCESSABLE_ENTITY, issue),
+            ))
+        })
+}
+
+/// Returns the issue of `document` when `error` is that it built no party and it names
+/// nobody, which R4 allows a `Patient`.
+///
+/// `PARTY.identities` is mandatory (openEHR RM 1.1.0, Demographic IM, the `PARTY` class),
+/// and nothing but the sender can name a party.
+fn unnamed(document: &fhir_types::codec::Value, error: &EngineError) -> Option<Issue> {
+    let kind = document.get("resourceType")?.as_str()?;
+    let schema = fhir_types::r4::schema::SCHEMAS.type_named(kind)?;
+    let is_unnamed = matches!(error, EngineError::PartyBuild { .. })
+        && schema.member("name").is_some()
+        && document.get("name").is_none();
+    is_unnamed.then(|| {
+        Issue::error(IssueType::Required)
+            .diagnosing(format!(
+                "the record holds nobody without a name, so nothing is stored: send `{kind}.name`"
+            ))
+            .at(format!("{kind}.name"))
+    })
 }
 
 /// Returns each element of `document` that `built` does not hold.

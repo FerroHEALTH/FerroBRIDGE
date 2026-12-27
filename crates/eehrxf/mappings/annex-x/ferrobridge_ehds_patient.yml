@@ -59,6 +59,8 @@ mappings:
             value: "local"
           - path: "defining_code/code_string"
             value: "at10"
+          - path: "value"
+            value: "Male"
         fhirCondition:
           targetRoot: "$fhirRoot"
           targetAttribute: "gender"
@@ -78,6 +80,8 @@ mappings:
             value: "local"
           - path: "defining_code/code_string"
             value: "at11"
+          - path: "value"
+            value: "Female"
         fhirCondition:
           targetRoot: "$fhirRoot"
           targetAttribute: "gender"
@@ -97,6 +101,8 @@ mappings:
             value: "local"
           - path: "defining_code/code_string"
             value: "at12"
+          - path: "value"
+            value: "Intersex or indeterminate"
         fhirCondition:
           targetRoot: "$fhirRoot"
           targetAttribute: "gender"
@@ -116,6 +122,8 @@ mappings:
             value: "local"
           - path: "defining_code/code_string"
             value: "at13"
+          - path: "value"
+            value: "Not declared/inadequately described"
         fhirCondition:
           targetRoot: "$fhirRoot"
           targetAttribute: "gender"

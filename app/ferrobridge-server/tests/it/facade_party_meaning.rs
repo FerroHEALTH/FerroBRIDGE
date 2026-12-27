@@ -31,6 +31,8 @@ use wiremock::MockServer;
 use crate::facade_demographic_e2e::with_body;
 use crate::facade_e2e::app;
 use crate::facade_e2e::call;
+use crate::facade_party_update::standing;
+use crate::facade_party_update::updated;
 
 /// The id of a party an update names.
 pub(crate) const PARTY: &str = "8849182c-82ad-4088-a07f-48ead4180515";
@@ -75,7 +77,7 @@ pub(crate) async fn facade_over(
 /// The identifiers of a new person, with the type draft `EEHRxF` Annex X asks of
 /// `EHDSPatient.identifier` (1..1).
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
-pub(crate) fn identifiers() -> serde_json::Value {
+fn identifiers() -> serde_json::Value {
     json!([{
         "type": {"coding": [{
             "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
@@ -88,7 +90,7 @@ pub(crate) fn identifiers() -> serde_json::Value {
 
 /// The body of a `resource_type` with a name, and `more` beside it.
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
-fn party(resource_type: &str, more: &serde_json::Value) -> serde_json::Value {
+pub(crate) fn party(resource_type: &str, more: &serde_json::Value) -> serde_json::Value {
     let mut body = json!({
         "resourceType": resource_type,
         "identifier": identifiers(),
@@ -297,6 +299,86 @@ async fn a_party_write_names_what_it_left_out() -> Result<(), Box<dyn Error>> {
         let at = "/fhir/Practitioner/$validate";
         let (_, judged) = call(app(&facade), with_body(Method::POST, at, &body, None)?).await?;
         assert_eq!(left_out, told(&judged), "{judged}");
+    }
+    Ok(())
+}
+
+/// R4 lets a `Patient` have no name, and the RM holds no `PARTY` without an identity
+/// (RM 1.1.0 Demographic IM, `PARTY.identities`), so the sender is told what to send.
+#[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+async fn a_patient_without_a_name_is_refused_by_that_name() -> Result<(), Box<dyn Error>> {
+    let (facade, _cdr) = facade().await?;
+    let body = json!({"resourceType": "Patient", "identifier": identifiers()});
+    let sent = with_body(Method::POST, "/fhir/Patient", &body, None)?;
+    let (status, answer) = call(app(&facade), sent).await?;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{answer}");
+    assert_eq!(
+        vec![String::from("Patient.name")],
+        named(&answer),
+        "{answer}"
+    );
+    Ok(())
+}
+
+/// R4 `Patient.gender` is one of four codes (`administrative-gender`), and the definition holds a
+/// sex for each. A patient with one is stored with the code and its words, reads back
+/// with it, and can be changed.
+#[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+async fn every_gender_is_stored_reads_back_and_stays() -> Result<(), Box<dyn Error>> {
+    let sex = |person: &serde_json::Value| {
+        let items = person["details"]["items"].as_array()?;
+        items
+            .iter()
+            .find(|item| item["archetype_node_id"] == "id5")
+            .cloned()
+    };
+    for (gender, code, words) in [
+        ("male", "at10", "Male"),
+        ("female", "at11", "Female"),
+        ("other", "at12", "Intersex or indeterminate"),
+        ("unknown", "at13", "Not declared/inadequately described"),
+    ] {
+        let (facade, _cdr) = facade().await?;
+        let body = party("Patient", &json!({"gender": gender}));
+        let judged = with_body(Method::POST, "/fhir/Patient/$validate", &body, None)?;
+        let (status, judged) = call(app(&facade), judged).await?;
+        assert_eq!(StatusCode::OK, status, "{gender}: {judged}");
+        assert!(named(&judged).is_empty(), "{gender}: {judged}");
+        assert!(
+            !told(&judged).contains(&String::from("Patient.gender")),
+            "{gender}: {judged}"
+        );
+
+        let (status, answer, sent) = updated(&standing(), |resource| {
+            resource["gender"] = json!(gender);
+            Some(())
+        })
+        .await?;
+        assert_eq!(StatusCode::OK, status, "{gender}: {answer}");
+        let mut person = sent.ok_or("the CDR was sent a version")?;
+        let held = sex(&person).ok_or("the version holds a sex")?;
+        assert_eq!(
+            json!([code, words]),
+            json!([
+                held["value"]["defining_code"]["code_string"],
+                held["value"]["value"]
+            ]),
+            "{gender}: {held}"
+        );
+
+        person["uid"] = standing()["uid"].clone();
+        let mut shown = json!(null);
+        let (status, answer, sent) = updated(&person, |resource| {
+            shown = resource["gender"].clone();
+            resource["birthDate"] = json!("1966-04-06");
+            Some(())
+        })
+        .await?;
+        assert_eq!(json!(gender), shown, "it reads back");
+        assert_eq!(StatusCode::OK, status, "{gender}: {answer}");
+        assert_eq!(Some(held), sent.as_ref().and_then(sex), "{gender} stays");
     }
     Ok(())
 }
