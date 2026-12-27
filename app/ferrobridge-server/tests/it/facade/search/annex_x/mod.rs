@@ -15,7 +15,6 @@ use ferrobridge_server::consent::exchange::Settings as ExchangeSettings;
 use ferrobridge_server::facade::Facade;
 use ferrobridge_server::facade::endpoint::Endpoints;
 use ferrobridge_server::facade::programs;
-use ferrobridge_server::facade::programs::Programs;
 use ferrobridge_server::facade::search::Limits;
 use ferrobridge_server::identity::PersonId;
 use ferrobridge_server::identity::store::MemoryStore;
@@ -82,7 +81,7 @@ async fn annex_x_over(
     let shared = compiled::compiled().await?;
     compiled::mount_templates(&cdr, &shared.templates).await;
     let client = compiled::client_of(&cdr)?;
-    let compiled = Programs::new(shared.loaded.clone());
+    let compiled = shared.programs.clone();
     crate::conform::checked(&cdr, &compiled).await;
     let store = Arc::new(MemoryStore::default());
     programs::check_parties(&compiled, true)?;

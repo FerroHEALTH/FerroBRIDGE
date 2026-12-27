@@ -10,7 +10,7 @@ use std::path::Path;
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
 use ferrobridge_server::facade::programs;
-use ferrobridge_server::facade::programs::Loaded;
+use ferrobridge_server::facade::programs::Programs;
 use ferrobridge_testkit::fixtures::CKM_EHDS_ARCHETYPES;
 use ferrobridge_testkit::fixtures::CKM_MEDICATION_ARCHETYPES;
 use ferrobridge_testkit::fixtures::CKM_PATIENT_SUMMARY_ARCHETYPES;
@@ -120,8 +120,8 @@ pub(super) async fn mount_list(cdr: &MockServer, held: &[&str]) {
 pub(super) struct Compiled {
     /// The ADL 2 operational templates the stub CDR serves, each by its id.
     pub(super) templates: Vec<(&'static str, String)>,
-    /// The compiled contexts, the party ones included.
-    pub(super) loaded: Vec<Loaded>,
+    /// The compiled contexts, with those that read a party of an earlier definition.
+    pub(super) programs: Programs,
 }
 
 /// Returns the Annex X project compiled against the templates a stub CDR
@@ -185,8 +185,10 @@ async fn compile() -> Result<Compiled, Box<dyn Error>> {
     let indexes =
         programs::fetch_templates(std::slice::from_ref(&set), &client_of(&cdr)?, None).await?;
     let programs = programs::compile_sets(std::slice::from_ref(&set), &indexes)?;
-    let loaded = [programs.loaded(), programs.parties()].concat();
-    Ok(Compiled { templates, loaded })
+    Ok(Compiled {
+        templates,
+        programs,
+    })
 }
 
 /// Returns a client of the stub `cdr`, its Demographic API included.

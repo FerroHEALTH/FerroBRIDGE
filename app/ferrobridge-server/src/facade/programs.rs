@@ -196,7 +196,7 @@ impl Loaded {
 /// programs: it is served over the Demographic API by [`crate::facade::party`],
 /// and every composition lookup here leaves it out (no specification governs
 /// a party context: our own design).
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Programs {
     /// The composition programs, in context-name order.
     loaded: Vec<Loaded>,
