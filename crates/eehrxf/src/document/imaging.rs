@@ -11,6 +11,10 @@
 //! `Organization` authors are the report's performing organizations, which
 //! `dr-comp-author-org` requires; the operator is its custodian.
 
+use fhir_types::r4::codeable_concept::CodeableConcept;
+use fhir_types::r4::diagnostic_report::DiagnosticReport;
+use fhir_types::r4::extension::{Extension, ExtensionValue};
+
 use crate::category::{PRIORITY_SYSTEM, XTEHR_PRIORITY_SYSTEM};
 use crate::crosswalk::imaging::{IMAGING_COMPOSITION, IMAGING_DIAGNOSTIC_REPORT};
 use crate::document::form::{
@@ -18,6 +22,7 @@ use crate::document::form::{
     SectionRule, Slot,
 };
 use crate::document::language::Language;
+use crate::document::section::{EmptyReason, Section};
 use crate::document::{EU_CORE_PATIENT, LOINC};
 
 /// The canonical URL of the HL7 Europe Imaging Report `Bundle` profile.
@@ -129,3 +134,118 @@ pub const IMAGING_REPORT_FORM: Form = Form {
     entries: &[],
     legal_authentication: false,
 };
+
+/// The canonical URL of a report's note in R4, which `DiagnosticReportEuImaging`
+/// slices the report's extensions by.
+const REPORT_NOTE: &str =
+    "http://hl7.org/fhir/5.0/StructureDefinition/extension-DiagnosticReport.note";
+
+/// The canonical URL of the extension that says what a note is.
+const NOTE_TYPE: &str = "http://hl7.org/fhir/StructureDefinition/annotationType";
+
+/// The sections whose content a report states in words, by slice.
+const WORDED: [&str; 6] = [
+    "history",
+    "procedure",
+    "comparison",
+    "findings",
+    "impression",
+    "recommendation",
+];
+
+/// The section of [`WORDED`] that holds the conclusion of the report.
+const IMPRESSION: &str = "impression";
+
+/// What a section the profile requires says when the report has no words for it.
+const NOT_RECORDED: &str = "The record holds nothing for this section.";
+
+/// Returns the sections that hold the words of `report` in `form`, in its order.
+///
+/// A note of the report says by a LOINC code what it is, the code of its section
+/// (`valueset-diagnosticreport-notes`), and the conclusion with its codes is the
+/// impression. A section without words is left out where the profile allows it, and
+/// is empty with the reason `unavailable` where it does not. Any other form has
+/// none. No specification governs which section takes which words: our own design.
+pub(super) fn worded(form: &Form, report: &DiagnosticReport) -> Vec<Section> {
+    if form.composition != IMAGING_COMPOSITION {
+        return Vec::new();
+    }
+    let required = |slice: &str| {
+        form.rules.iter().any(|rule| match rule {
+            SectionRule::Required { slices } => slices.contains(&slice),
+            _ => false,
+        })
+    };
+    IMAGING_SLOTS
+        .iter()
+        .filter(|slot| WORDED.contains(&slot.slice))
+        .filter_map(|slot| {
+            let mut words = notes_of(report, slot.code);
+            if slot.slice == IMPRESSION {
+                words.extend(
+                    report
+                        .conclusion
+                        .as_ref()
+                        .and_then(|text| text.value.clone()),
+                );
+                words.extend(report.conclusion_code.iter().filter_map(words_of));
+            }
+            if words.is_empty() {
+                return required(slot.slice).then(|| {
+                    Section::new(slot, vec![String::from(NOT_RECORDED)])
+                        .empty_because(EmptyReason::Unavailable)
+                });
+            }
+            Some(
+                words
+                    .into_iter()
+                    .fold(Section::new(slot, Vec::new()), Section::with_note),
+            )
+        })
+        .collect()
+}
+
+/// Returns the words of each note of `report` that is of the kind the LOINC code
+/// `code` names, in its order.
+fn notes_of(report: &DiagnosticReport, code: &str) -> Vec<String> {
+    report
+        .extension
+        .iter()
+        .filter(|extension| extension.url == REPORT_NOTE)
+        .filter_map(|extension| match extension.value.as_ref() {
+            Some(ExtensionValue::Annotation(note)) => Some(note),
+            _ => None,
+        })
+        .filter(|note| note.extension.iter().any(|kind| is_kind(kind, code)))
+        .filter_map(|note| note.text.value.clone())
+        .collect()
+}
+
+/// Whether `extension` says that its note is of the kind the LOINC code `code`
+/// names.
+fn is_kind(extension: &Extension, code: &str) -> bool {
+    let Some(ExtensionValue::CodeableConcept(kind)) = extension.value.as_ref() else {
+        return false;
+    };
+    extension.url == NOTE_TYPE
+        && kind.coding.iter().any(|coding| {
+            let system = coding.system.as_ref().and_then(|uri| uri.value.as_deref());
+            let held = coding.code.as_ref().and_then(|code| code.value.as_deref());
+            system == Some(LOINC) && held == Some(code)
+        })
+}
+
+/// Returns the words of `concept`: its text, or the display of its first coding
+/// that has one.
+fn words_of(concept: &CodeableConcept) -> Option<String> {
+    concept
+        .text
+        .as_ref()
+        .and_then(|text| text.value.clone())
+        .or_else(|| {
+            concept
+                .coding
+                .iter()
+                .find_map(|coding| coding.display.as_ref()?.value.clone())
+        })
+}

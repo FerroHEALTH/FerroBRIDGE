@@ -111,6 +111,14 @@ async fn a_diagnosis_recorded_outside_the_summary_template_is_in_the_summary()
         narrative.contains("1 entry from: Consultation, 2026-10-01."),
         "{narrative}"
     );
+    // Where the entry comes from stands in no entry (#3442).
+    for (code, status) in [("11450-4", "additional"), ("48765-2", "generated")] {
+        assert_eq!(
+            status,
+            section(&body, code).ok_or(code)?["text"]["status"],
+            "{code}: {body}"
+        );
+    }
     super::emit("server-summary-ips-elsewhere", &body)?;
     Ok(())
 }

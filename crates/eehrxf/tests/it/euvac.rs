@@ -796,6 +796,21 @@ fn a_left_out_element_is_named_by_its_path_in_the_immunisation_narrative()
             && !narrative.contains("A synthetic body site"),
         "the narrative names no value: {narrative}"
     );
+    // What only the narrative says must not be dropped as generated (#3442).
+    for (held, status) in [
+        (with_left_out(), "additional"),
+        (
+            composition(&[section(
+                IMMUNISATION_LIST,
+                &[recorded(Some(1), &carried(), None)],
+            )]),
+            "generated",
+        ),
+    ] {
+        let bundle = serde_json::to_value(written(&held)?)?;
+        let section = &bundle["entry"][0]["resource"]["section"][0];
+        assert_eq!(section["text"]["status"], status, "{section}");
+    }
     Ok(())
 }
 
