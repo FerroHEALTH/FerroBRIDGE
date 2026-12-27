@@ -280,3 +280,142 @@ async fn a_new_patient_with_an_ended_address_is_refused_on_every_way_in()
     );
     Ok(())
 }
+
+/// An application names the type of an address in words, which the definition admits
+/// (`ADDRESS.name` a `DV_TEXT`). R4 has `Address.use` a modifier, so the words count as the
+/// code does.
+#[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+async fn an_address_that_is_temporary_in_words_has_the_use_temp() -> Result<(), Box<dyn Error>> {
+    let mut person = standing();
+    let words = json!({"_type": "DV_TEXT", "value": "Temporary accommodation"});
+    person["contacts"]
+        .as_array_mut()
+        .ok_or("the person has contacts")?
+        .push(node(
+            "CONTACT",
+            "id11",
+            json!({"addresses": [postal(&words, "Wisselstede")]}),
+        ));
+    let mut shown = json!(null);
+    let (status, answer, sent) = updated(&person, |resource| {
+        shown = resource["address"].clone();
+        Some(())
+    })
+    .await?;
+    assert_eq!(json!([{"use": "temp", "city": "Wisselstede"}]), shown);
+    assert_eq!(StatusCode::OK, status, "{answer}");
+    assert_eq!(Some(unversioned(person)), sent, "nothing changed");
+    Ok(())
+}
+
+/// A sender takes the `period` of an ended address or number out, because it holds again.
+/// The record would keep the end, so the update is refused and not passed over.
+#[tokio::test]
+async fn an_end_that_is_taken_out_is_refused_by_its_path() -> Result<(), Box<dyn Error>> {
+    let person = moved().ok_or("the person has contacts")?;
+    for (list, place, path) in [
+        ("address", 1, "Patient.address[1].period"),
+        ("telecom", 0, "Patient.telecom[0].period"),
+    ] {
+        let (status, answer, sent) = updated(&person, |resource| {
+            let item = resource[list][place].as_object_mut()?;
+            item.remove("period").map(|_period| ())
+        })
+        .await?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{answer}");
+        assert_eq!(vec![path], refused(&answer), "{answer}");
+        assert!(
+            answer
+                .to_string()
+                .contains("would still read as one that has ended"),
+            "{answer}"
+        );
+        assert_eq!(None, sent, "nothing is written");
+    }
+    Ok(())
+}
+
+/// A row that stores the number of a professional, as a site may add it.
+const NUMBER: &str = r#"
+  - name: "telecom"
+    with:
+      fhir: "$resource.telecom"
+      openehr: "$archetype/contacts[id9]/addresses[id10]"
+      type: "NONE"
+    followedBy:
+      mappings:
+        - name: "value"
+          with:
+            fhir: "value"
+            openehr: "details[id11]/items[id12]"
+"#;
+
+/// The site's own mapping of a professional, with [`NUMBER`].
+async fn with_numbers() -> Result<std::sync::Arc<ferrobridge_server::facade::Facade>, Box<dyn Error>>
+{
+    let shipped = std::path::Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/it/fixtures_professional"
+    ));
+    let site = tempfile::tempdir()?;
+    for (file, more) in [
+        ("ferroehr_professional_practitioner.context.yml", ""),
+        ("ferroehr_professional_practitioner.yml", NUMBER),
+    ] {
+        let text = std::fs::read_to_string(shipped.join(file))?;
+        std::fs::write(site.path().join(file), format!("{text}{more}"))?;
+    }
+    let sets = ferrobridge_server::facade::programs::read_sets(&[], Some(site.path()))?;
+    let cdr = wiremock::MockServer::start().await;
+    crate::facade_party_meaning::facade_of(&sets, &cdr.uri(), &cdr).await
+}
+
+/// The number of a professional ended. Where a mapping stores it, the write is refused as
+/// that of a `Patient` is, and `$validate` says so.
+#[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+async fn an_ended_number_of_a_professional_is_refused_where_it_is_stored()
+-> Result<(), Box<dyn Error>> {
+    let facade = with_numbers().await?;
+    for (end, paths) in [
+        ("2019", vec!["Practitioner.telecom[0].period"]),
+        ("2999", Vec::new()),
+    ] {
+        let telecom = json!([{"system": "phone", "value": "555-0100", "period": {"end": end}}]);
+        let name = json!([{"text": "Sanne Wolderink"}]);
+        let body = party("Practitioner", &json!({"name": name, "telecom": telecom}));
+        let judged = with_body(Method::POST, "/fhir/Practitioner/$validate", &body, None)?;
+        let (status, judged) = call(app(&facade), judged).await?;
+        assert_eq!(StatusCode::OK, status, "{end}: {judged}");
+        assert_eq!(paths, refused(&judged), "{end}: {judged}");
+        if paths.is_empty() {
+            continue;
+        }
+        let created = with_body(Method::POST, "/fhir/Practitioner", &body, None)?;
+        let (status, answer) = call(app(&facade), created).await?;
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{answer}");
+        assert_eq!(paths, refused(&answer), "{answer}");
+        assert!(answer.to_string().contains(LEAVE_OUT), "{answer}");
+    }
+    Ok(())
+}
+
+/// The shipped mappings store no number of an organisation, so one that ended shows as
+/// current nowhere: the write is not refused for it, and the answer names the number.
+#[tokio::test]
+#[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
+async fn an_ended_number_that_is_not_stored_refuses_nothing() -> Result<(), Box<dyn Error>> {
+    let (facade, _cdr) = facade().await?;
+    let telecom = json!([{"system": "phone", "value": "555-0100", "period": {"end": "2019"}}]);
+    let body = party("Organization", &json!({"telecom": telecom}));
+    let judged = with_body(Method::POST, "/fhir/Organization/$validate", &body, None)?;
+    let (status, judged) = call(app(&facade), judged).await?;
+    assert_eq!(StatusCode::OK, status, "{judged}");
+    assert!(refused(&judged).is_empty(), "{judged}");
+    assert!(
+        judged.to_string().contains("Organization.telecom[0].value"),
+        "{judged}"
+    );
+    Ok(())
+}
