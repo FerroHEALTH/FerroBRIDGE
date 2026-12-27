@@ -29,6 +29,7 @@ use super::BASE;
 use super::annex_x;
 use super::groups::group_allergy_intolerance;
 use super::groups::group_condition;
+use super::groups::group_device_use;
 use super::groups::group_immunisation;
 use super::groups::group_medication_use;
 use super::groups::group_procedure;
@@ -267,35 +268,45 @@ async fn every_note_of_a_reaction_is_kept_in_its_order() -> Result<(), Box<dyn E
 async fn a_code_that_says_there_is_none_is_refused_and_never_an_entry() -> Result<(), Box<dyn Error>>
 {
     // The IPS code system absent-unknown-uv-ips, and SNOMED CT 716186003 "No known allergy" with
-    // the concepts below it, the retired 160244002, 160245001, 787480003, 787481004 and 787482006.
+    // the concepts below it, the retired 160244002, 160245001, 787480003, 787481004, 787482006 and
+    // 787483001.
     const ABSENT: &str = "http://hl7.org/fhir/uv/ips/CodeSystem/absent-unknown-uv-ips";
     const SNOMED: &str = "http://snomed.info/sct";
+    const NO_ALLERGY: &[&str] = &[
+        "716186003",
+        "409137002",
+        "428197003",
+        "428607008",
+        "429625007",
+        "716220001",
+        "1003774007",
+        "160244002",
+    ];
+    const NO_ALLERGY_OF_THE_IPS: &[&str] = &[
+        "no-allergy-info",
+        "no-known-allergies",
+        "no-known-medication-allergies",
+        "no-known-environmental-allergies",
+        "no-known-food-allergies",
+    ];
     let harness = annex_x().await?;
     for (group, snomed, absent) in [
         (
             group_allergy_intolerance(),
-            &[
-                "716186003",
-                "409137002",
-                "428197003",
-                "428607008",
-                "429625007",
-                "716220001",
-                "1003774007",
-                "160244002",
-            ][..],
-            &[
-                "no-allergy-info",
-                "no-known-allergies",
-                "no-known-medication-allergies",
-                "no-known-environmental-allergies",
-                "no-known-food-allergies",
-            ][..],
+            NO_ALLERGY,
+            NO_ALLERGY_OF_THE_IPS,
         ),
         (
             group_condition(),
             &["160245001"],
             &["no-problem-info", "no-known-problems"],
+        ),
+        // A problem list can say of allergies that there is none, too.
+        (group_condition(), NO_ALLERGY, NO_ALLERGY_OF_THE_IPS),
+        (
+            group_device_use(),
+            &["787483001"],
+            &["no-device-info", "no-known-devices"],
         ),
         (
             group_procedure(),
@@ -328,6 +339,7 @@ async fn a_code_that_says_there_is_none_is_refused_and_never_an_entry() -> Resul
             let none = json!({ "coding": [{ "system": system, "code": code, "display": "None" }]});
             let place = match group.resource_type {
                 "MedicationStatement" => "/contained/0/code",
+                "DeviceUseStatement" => "/contained/0/type",
                 "Immunization" => "/vaccineCode",
                 _ => "/code",
             };
@@ -340,6 +352,19 @@ async fn a_code_that_says_there_is_none_is_refused_and_never_an_entry() -> Resul
                 group.name
             );
         }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_allergy_in_words_alone_is_kept_in_those_words() -> Result<(), Box<dyn Error>> {
+    // No code says what the words mean, and the bridge holds no list of words.
+    let harness = annex_x().await?;
+    for words in ["Strawberries", "NKDA"] {
+        let sent = allergy(json!({ "code": { "text": words } }));
+        assert!(!refused(&told(&harness, &sent).await?), "{words}");
+        let back = read_back(&harness, harness.composition_under(CONTEXT, &sent))?;
+        assert_eq!(json!({ "text": words }), back["code"], "{back}");
     }
     Ok(())
 }

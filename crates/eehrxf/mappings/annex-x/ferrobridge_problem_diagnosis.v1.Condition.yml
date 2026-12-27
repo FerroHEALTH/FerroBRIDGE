@@ -43,8 +43,21 @@ mappings:
       operator: "not of"
       criteria:
         - "160245001"
+        - "716186003"
+        - "409137002"
+        - "428197003"
+        - "428607008"
+        - "429625007"
+        - "716220001"
+        - "1003774007"
+        - "160244002"
         - "no-problem-info"
         - "no-known-problems"
+        - "no-allergy-info"
+        - "no-known-allergies"
+        - "no-known-medication-allergies"
+        - "no-known-environmental-allergies"
+        - "no-known-food-allergies"
 
   - name: "onset"
     with:

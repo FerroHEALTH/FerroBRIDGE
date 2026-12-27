@@ -403,7 +403,8 @@ impl Walk<'_> {
             return;
         }
         let reached = self.held.iter().any(|held| covers(path, held));
-        if (weighs(member, path) || limits_substitution(value, path))
+        let excluded = self.excluded.holds(value);
+        if (weighs(member, path) || limits_substitution(value, path) || excluded)
             && !as_missing(owner, member, value)
             && (!reached || half_a_quantity(value, member.kind, path, &arrived))
         {
@@ -411,7 +412,7 @@ impl Walk<'_> {
                 weight: Weight::Meaning,
                 path: path.to_owned(),
                 code: member.field.is_modifier.then(|| code_of(value)).flatten(),
-                excluded: self.excluded.holds(value),
+                excluded,
             });
             return;
         }
