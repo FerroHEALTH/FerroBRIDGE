@@ -180,7 +180,7 @@ const NAMED_SYSTEMS: [(&str, &str); 2] = [
     ("SCT", "http://snomed.info/sct"),
 ];
 
-/// The codes of an allergy the stub holds: a medicine of RxNorm, two of SNOMED CT, and of
+/// The codes of an allergy the stub holds: a medicine of `RxNorm`, two of SNOMED CT, and of
 /// HL7's own tables a severity (0128) and clinical statuses (0438).
 const OF_ALLERGIES: [[&str; 3]; 6] = [
     [NAMED_SYSTEMS[0].1, "7980", "penicillin G"],

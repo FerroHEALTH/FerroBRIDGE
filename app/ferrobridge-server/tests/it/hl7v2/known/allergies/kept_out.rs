@@ -252,7 +252,7 @@ async fn a_terminology_server_that_does_not_answer_is_no_unknown_code() -> Resul
     running.stop().await
 }
 
-/// IAM-17 `E` counts beside an AL1, which ADT_A01 has no IAM for, and beside an IAM.
+/// IAM-17 `E` counts beside an AL1, which `ADT_A01` has no IAM for, and beside an IAM.
 #[tokio::test]
 async fn an_allergy_the_same_message_calls_erroneous_is_not_stored() -> Result<(), Box<dyn Error>> {
     let erroneous = "IAM|1|DA|7980^Penicillin^RXNORM|||A|77||||||||||E";
