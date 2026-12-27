@@ -50,7 +50,7 @@ const BESIDE: &str = "openEHR-EHR-EVALUATION.adverse_reaction_risk.v2";
 
 /// What else the composition holds.
 #[derive(Clone, Copy)]
-enum Holds {
+pub(super) enum Holds {
     /// The one entry.
     Alone,
     /// An entry of another archetype after it.
@@ -64,7 +64,7 @@ enum Holds {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-struct Answered {
+pub(super) struct Answered {
     /// The harness, whose stub CDR holds what it was sent.
     harness: Harness,
     /// The composition before the update.
@@ -114,7 +114,7 @@ impl Answered {
         clippy::disallowed_types,
         reason = "the test's fixtures and wire assertions are JSON"
     )]
-    async fn committed(&self) -> Result<serde_json::Value, Box<dyn Error>> {
+    pub(super) async fn committed(&self) -> Result<serde_json::Value, Box<dyn Error>> {
         assert_eq!(StatusCode::OK, self.status, "{}", self.body);
         updated(&self.harness).await
     }
@@ -126,7 +126,7 @@ impl Answered {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn stored(
+pub(super) fn stored(
     harness: &Harness,
     group: &Group,
     holds: Holds,
@@ -192,7 +192,7 @@ async fn sent_back_by(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn sent_over(
+pub(super) async fn sent_over(
     caller: Caller,
     harness: Harness,
     stood: serde_json::Value,

@@ -577,7 +577,14 @@ impl Ingest<'_> {
                 entry_path: &binding.entry_path,
             };
             let (rooted, _) = writing_under(&entry.program, &revision)?;
-            if rooted.program().inbound_place() != entry.program.program().inbound_place() {
+            let unquoted = super::replace::quoted::without(&entry.inbound, &rooted, &revision)?;
+            let is_quoting = unquoted.is_some();
+            if let Some(unquoted) = unquoted {
+                entry.inbound = unquoted;
+            }
+            if is_quoting
+                || rooted.program().inbound_place() != entry.program.program().inbound_place()
+            {
                 let order = self.order_under(&rooted, &revision).await?;
                 self.rebuild(entry, rooted, provenance, &order).await?;
             }
@@ -598,6 +605,7 @@ impl Ingest<'_> {
                         .attributions
                         .get(&entry.full_url)
                         .is_some_and(|named| named.place_filled),
+                    quoted: entry.inbound.quoted(),
                 };
                 Box::pin(self.replaced(&entry.program, &revision, sent))
                     .await

@@ -9,6 +9,8 @@
 //! is its `resourceType`, its `id` and `meta.versionId`, the set of
 //! `meta.profile`, and the subject the composition is written into.
 
+use std::collections::BTreeSet;
+
 use fhir_types::codec::Value;
 use fhirconnect::engine::origin::OriginalContent;
 
@@ -98,6 +100,8 @@ pub struct Inbound {
     original_content: Option<OriginalContent>,
     /// What the message the resource came in names for it alone.
     attribution: Option<Attribution>,
+    /// The lines of its notes that quoted the record, which are no longer in the document.
+    quoted: BTreeSet<String>,
 }
 
 impl Inbound {
@@ -130,7 +134,7 @@ impl Inbound {
     ///
     /// The errors of [`Inbound::read`] beyond the JSON reader's.
     pub fn of(document: Value, wanted: &str) -> Result<Self, RequestError> {
-        let mut object = document
+        let object = document
             .as_object()
             .ok_or(RequestError::NotAnObject)?
             .clone();
@@ -153,7 +157,6 @@ impl Inbound {
                     reason: refusal.kind.to_string(),
                 }
             })?;
-        crate::facade::handlers::subset::unquote(&mut object, &resource_type);
         let id = object
             .get("id")
             .and_then(Value::as_str)
@@ -183,6 +186,7 @@ impl Inbound {
             profiles,
             original_content: None,
             attribution: None,
+            quoted: BTreeSet::new(),
         })
     }
 
@@ -213,6 +217,23 @@ impl Inbound {
             original_content: content,
             ..self
         }
+    }
+
+    /// Returns this resource with `document`, which is its own without the lines
+    /// `quoted` of its notes: they quote the version it updates.
+    #[must_use]
+    pub(crate) fn unquoted(self, document: Value, quoted: BTreeSet<String>) -> Self {
+        Self {
+            document,
+            quoted,
+            ..self
+        }
+    }
+
+    /// Returns the lines that quoted the record and were taken out of its notes.
+    #[must_use]
+    pub(crate) const fn quoted(&self) -> &BTreeSet<String> {
+        &self.quoted
     }
 
     /// Returns the content of the source kept as it was written.

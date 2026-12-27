@@ -343,6 +343,9 @@ equal is left out, for example, and `$tofhir` names that in its `outcome`. Two m
   allergy and diagnosis holds it, and it says nothing about the patient, so the tag
   would stand on nearly every resource and warn of nothing. The `protocol` of an
   order says how to carry it out, so that one counts.
+  That of an observation counts as well: a laboratory report that leaves out the test method, or that the
+  test was done at the bedside, has the tag. A single result of it (`Observation`) does not have it for
+  that, since it is read from its own part of the report.
 - **What the bridge sends.** A resource the [outbound lane](fhir-outbound.md) sends
   has no tag. FHIR has the tag keep an incomplete resource from being written over a
   complete one, so a strict endpoint would refuse the update and keep the old value.
@@ -367,6 +370,10 @@ as one of the two is in words. Where FHIR takes a code or a date alone, as for
 stand in the extension
 `https://ferrobridge.eu/fhir/StructureDefinition/recorded-value`, and a `note` quotes
 them. No specification governs these forms: our own design.
+
+An update that sends such a quote back stores no comment. The line is taken out when it equals what the
+version you update holds, and the value it quotes stays in the record, unless the resource states
+another one in its own element. Any other line is stored as it is, and a create keeps every line.
 
 ## Drafts
 

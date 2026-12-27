@@ -199,7 +199,7 @@ pub(super) fn unstated(
 
 /// Returns the openEHR `path` with each step named by its node id alone, without
 /// the name a template tells two nodes of one id apart by.
-fn unnamed(path: &str) -> String {
+pub(super) fn unnamed(path: &str) -> String {
     let mut steps = path.split('[');
     let mut plain = String::from(steps.next().unwrap_or_default());
     for step in steps {
@@ -495,17 +495,19 @@ fn add_context(mapped: &Mapped, stood: &serde_json::Value, event: &mut Members) 
         return;
     };
     let path = format!("/context/{OTHER_CONTEXT}[{}]", node_id(held));
-    if let Some(merged) = beside_items(mapped, &path, held, event.remove(OTHER_CONTEXT)) {
+    let writes = |at: &str| mapped.writes(at);
+    if let Some(merged) = beside_items(&writes, &path, held, event.remove(OTHER_CONTEXT)) {
         event.insert(String::from(OTHER_CONTEXT), merged);
     }
 }
 
-/// Returns `sent`, the node at `path`, with the items of `stood` there that no
-/// row writes, each where it stood.
+/// Returns `sent`, the node at `path`, with the items of `stood` there that
+/// `writes` does not say of their path that a resource writes them, each where it
+/// stood.
 ///
-/// A node `sent` holds itself is never one of them, whatever the rows say of it.
-fn beside_items(
-    mapped: &Mapped,
+/// A node `sent` holds itself is never one of them, whatever `writes` says of it.
+pub(super) fn beside_items(
+    writes: &dyn Fn(&str) -> bool,
     path: &str,
     stood: &serde_json::Value,
     sent: Option<serde_json::Value>,
@@ -519,13 +521,13 @@ fn beside_items(
     for item in listed(stood.get("items")) {
         let id = node_id(&item);
         let at = format!("{path}/items[{id}]");
-        if !said.contains(id) && !mapped.writes(&at) {
+        if !said.contains(id) && !writes(&at) {
             items.push(item);
             continue;
         }
         let place = own.iter().position(|sent| node_id(sent) == id);
         let sent = place.map(|place| own.remove(place));
-        items.extend(beside_items(mapped, &at, &item, sent));
+        items.extend(beside_items(writes, &at, &item, sent));
     }
     items.extend(own);
     if items.is_empty() {
@@ -539,7 +541,7 @@ fn beside_items(
 }
 
 /// Returns the node id of the `LOCATABLE` `node`, empty when it has none.
-fn node_id(node: &serde_json::Value) -> &str {
+pub(super) fn node_id(node: &serde_json::Value) -> &str {
     node.get("archetype_node_id")
         .and_then(serde_json::Value::as_str)
         .unwrap_or_default()
@@ -915,7 +917,12 @@ mod tests {
                 ("at0009", "of another application"),
                 ("at0005", "final")
             ])),
-            beside_items(&mapped, path, &stood, Some(node(&[("at0005", "final")]))),
+            beside_items(
+                &|at| mapped.writes(at),
+                path,
+                &stood,
+                Some(node(&[("at0005", "final")]))
+            ),
             "the number is taken away and the status is the one sent"
         );
     }

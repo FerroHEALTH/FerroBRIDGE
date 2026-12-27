@@ -27,7 +27,7 @@ use super::entry_row;
 use super::group_named;
 
 /// Gives the entry of `composition` the text `words` as its element `code`.
-fn word(composition: &mut Value, code: &str, words: &str) -> Result<(), Box<dyn Error>> {
+pub(super) fn word(composition: &mut Value, code: &str, words: &str) -> Result<(), Box<dyn Error>> {
     let items = composition
         .pointer_mut("/content/0/items/0/data/items")
         .and_then(Value::as_array_mut)
