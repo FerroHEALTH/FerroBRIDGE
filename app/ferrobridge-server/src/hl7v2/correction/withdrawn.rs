@@ -19,7 +19,7 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 
 use super::bundle::{Entry, frame, listed, of_kind, report_of};
 use super::fault::Fault;
-use super::meant::{About, about, gone_from, is_carried_out, means_lost, of_test};
+use super::meant::{About, about, earlier_copies, gone_from, is_carried_out, means_lost, of_test};
 use super::patient::Patient;
 use super::read::{Order, Unit};
 use super::refusal::{Refusal, Unsettled, Why};
@@ -42,6 +42,10 @@ const CORRECTED: &str = "corrected";
 
 /// What the sender and the failures queue are told of a result that is taken back.
 const TAKEN_BACK: &str = "this result is taken back: the record no longer shows it, and the versions before stay readable in the CDR";
+
+/// What the sender and the failures queue are told of an earlier copy of a result that is
+/// taken back.
+const COPY_STANDS: &str = "an earlier copy of this result still stands in the record: the bridge stored it before and does not find it again, so it was not taken back with this one: correct the record by hand";
 
 /// What the digest of a message that takes results back is taken for.
 const MESSAGE: &str = "placed.result.message";
@@ -340,6 +344,16 @@ impl Settling<'_> {
             if !is_repeated && means_lost(&lost, held, &about, (&order.test, &said), unit) {
                 return Err(Fault::Unfound.of(unit));
             }
+            let of = (&order.test, unit);
+            let copies = match about {
+                Ok(About::Standing(report)) => known
+                    .get(report)
+                    .map(|report| earlier_copies(&lost, std::slice::from_ref(report), of)),
+                Ok(About::Done) => Some(earlier_copies(&lost, &gone, of)),
+                Err(_) => None,
+            };
+            let copies = copies.unwrap_or_default();
+            self.tell_copies(facade, ingest, (unit, copies)).await?;
             match about {
                 Ok(About::Standing(report)) => {
                     let one = leaving.entry(report).or_default();
@@ -390,6 +404,49 @@ impl Settling<'_> {
             known,
             leaving,
         })
+    }
+
+    /// Tells of each of `copies`, the type and the id of a report that holds an earlier copy
+    /// of what `unit` takes back, unless its composition was deleted since.
+    async fn tell_copies(
+        &mut self,
+        facade: &Facade,
+        ingest: &Ingest<'_>,
+        (unit, copies): (&Unit, BTreeSet<(String, String)>),
+    ) -> Result<(), Unsettled> {
+        let mut is_any = false;
+        for (kind, id) in copies {
+            // NOTE: no specification governs this: our own design; a report the map does not know
+            // stands nowhere the bridge can name, so there is nothing to correct.
+            let Ok(named) = FhirResourceId::new(&id) else {
+                continue;
+            };
+            let Some(binding) = facade.store().binding_of(&kind, &named).await? else {
+                continue;
+            };
+            let (ehr_id, container) = (binding.ehr(&named)?, binding.container(&named)?);
+            match ingest.finished_version(&ehr_id, &container).await {
+                Ok(None) => continue,
+                Err(refused) if refused.status().is_server_error() => {
+                    return Err(Unsettled::Upstream(refused));
+                }
+                // One that somebody is writing stands too.
+                Ok(Some(_)) | Err(_) => {}
+            }
+            is_any = true;
+            self.open.push(Open {
+                key: format!("withdrawn-copy/{kind}/{id}"),
+                code: "withdrawn-copy-stands",
+                reason: COPY_STANDS.into(),
+                composition: Some(container.value().to_owned()),
+            });
+        }
+        if is_any {
+            let places = unit.segments.iter();
+            let places = places.map(|sequence| Location::segment("OBX", *sequence).with_field(11));
+            self.again.push((places.collect(), COPY_STANDS));
+        }
+        Ok(())
     }
 
     /// Takes the results of `withdrawal` out of the reports they stand in. `reports` are

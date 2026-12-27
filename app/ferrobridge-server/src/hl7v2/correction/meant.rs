@@ -160,6 +160,35 @@ pub(super) fn about(
     Ok(About::Standing(place))
 }
 
+/// Whether one of `known` holds the measurement of a lost result, `report` and `stored`,
+/// in a later copy.
+fn is_stored_again(
+    (_, report, stored): &Found<'_>,
+    known: &[Report],
+    of: (&Digest, &Unit),
+) -> bool {
+    of_test(known, of).any(|(_, other, found)| {
+        let is_older = matches!((found.at, stored.at), (Some(at), Some(lost)) if at < lost);
+        other.frame.takes(&report.frame)
+            && !report.frame.is_of_another_time(&other.frame)
+            && !stored.mark.is_of_another_device(&found.mark)
+            && !is_older
+    })
+}
+
+/// Returns the type and the id of each report of `lost` that holds an earlier copy of the
+/// result `unit` takes out of one of `held`: nothing says where in it that copy stands.
+pub(super) fn earlier_copies(
+    lost: &[Report],
+    held: &[Report],
+    of: (&Digest, &Unit),
+) -> BTreeSet<(String, String)> {
+    of_test(lost, of)
+        .filter(|one| of.1.names(one.2) && is_stored_again(one, held, of))
+        .map(|(_, report, _)| (report.kind.clone(), report.id.clone()))
+        .collect()
+}
+
 /// Whether `unit`, a correction or a withdrawal of the ordered `test`, of whose report the message says
 /// `said`, can mean one of `lost`, the results of its patient that were stored and not
 /// found again. `held` is the report that holds the result it names, among `known`
@@ -174,17 +203,8 @@ pub(super) fn is_lost(
     (test, said): (&Digest, &Frame),
     unit: &Unit,
 ) -> bool {
-    let is_found = |(_, report, stored): &Found<'_>| {
-        of_test(known, (test, unit)).any(|(_, other, found)| {
-            let is_older = matches!((found.at, stored.at), (Some(at), Some(lost)) if at < lost);
-            other.frame.takes(&report.frame)
-                && !report.frame.is_of_another_time(&other.frame)
-                && !stored.mark.is_of_another_device(&found.mark)
-                && !is_older
-        })
-    };
     of_test(lost, (test, unit))
-        .filter(|stored| !is_found(stored))
+        .filter(|stored| !is_stored_again(stored, known, (test, unit)))
         .any(|(_, report, _)| {
             held.is_none_or(|held| !held.frame.takes(said) || report.frame.takes(said))
         })

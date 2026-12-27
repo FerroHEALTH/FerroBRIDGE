@@ -20,7 +20,7 @@ async fn listed(queue: &Queue) -> Result<Vec<(String, State, String)>, Box<dyn E
 }
 
 /// Returns what [`listed`] returns, of the entries with the reason `code`.
-async fn listed_as(
+pub(super) async fn listed_as(
     queue: &Queue,
     code: &str,
 ) -> Result<Vec<(String, State, String)>, Box<dyn Error>> {
@@ -155,7 +155,7 @@ async fn a_final_part_without_a_value_keeps_no_preliminary_value_out() -> Result
 type Listing = (Laboratory, Arc<Queue>, Box<dyn std::any::Any + Send>);
 
 /// Starts a laboratory with a failures queue of its own, `None` without the harness.
-async fn listing() -> Result<Option<Listing>, Box<dyn Error>> {
+pub(super) async fn listing() -> Result<Option<Listing>, Box<dyn Error>> {
     let Some((postgres, store)) = crate::store::sealed_store().await? else {
         return Ok(None);
     };
