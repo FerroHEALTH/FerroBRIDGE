@@ -180,23 +180,21 @@ fn of_specimen(kind: &str, number: Option<&str>) -> Result<Value, Box<dyn Error>
     ))
 }
 
-/// Returns the id of the one specimen and of the one result of `composition`.
+/// Returns the one specimen and the one result the report in `composition` names.
 async fn specimen_and_result(composition: &Value) -> Result<(String, String), Box<dyn Error>> {
-    let include = "DiagnosticReport?_include=DiagnosticReport:specimen\
-                   &_include=DiagnosticReport:result&patient=";
-    let mut both = Vec::new();
-    for kind in ["Specimen", "Observation"] {
-        let harness = laboratory().await?;
-        let held = found(&harness, composition, (include, kind)).await?;
-        let [ref one] = *held.as_slice() else {
-            return Err(format!("{kind}: {held:?}").into());
-        };
-        both.push(one["id"].as_str().ok_or("an id")?.to_owned());
-    }
-    let [ref specimen, ref result] = *both.as_slice() else {
-        return Err("a specimen and a result".into());
+    let harness = laboratory().await?;
+    let search = ("DiagnosticReport?patient=", "DiagnosticReport");
+    let held = found(&harness, composition, search).await?;
+    let [ref report] = *held.as_slice() else {
+        return Err(format!("one report: {held:?}").into());
     };
-    Ok((specimen.clone(), result.clone()))
+    let named = |element: &str| {
+        let reference = report[element][0]["reference"].as_str();
+        reference
+            .map(str::to_owned)
+            .ok_or_else(|| format!("{element}: {report}"))
+    };
+    Ok((named("specimen")?, named("result")?))
 }
 
 #[tokio::test]
