@@ -39,7 +39,8 @@ use crate::hl7v2::visit::stored;
 use crate::hl7v2::wait::Arrival;
 use crate::hl7v2::{
     Face, Routed, administered, answer, beside, control, correction, document, edit, failed,
-    groups, intake, known, origin, parties, repeat, route_of, status, untold, vaccination, wait,
+    groups, intake, known, origin, parties, pending, repeat, route_of, status, untold, vaccination,
+    wait,
 };
 use crate::identity::message::MessageKey;
 use crate::mappings::shipped::messages;
@@ -406,7 +407,8 @@ impl Face {
     /// [`Settled::Specimen`] for a specimen that is not a patient's,
     /// [`Settled::Withdrawn`] for a result that withdraws an earlier one,
     /// [`Settled::Results`] for a status that comes without its result,
-    /// [`Settled::Status`] for a result that is still to come and holds a value,
+    /// [`Settled::Status`] for a result that is still to come and holds a value and
+    /// for a report without a status,
     /// [`Settled::DocumentEvent`] for a document message that brings no new
     /// document,
     /// [`Settled::Vaccination`] for an RXA that changes or deletes one sent before,
@@ -443,6 +445,11 @@ impl Face {
         if let Some(fault) = status::pending_with_value(message) {
             return Err(Settled::Status(fault));
         }
+        if let Some(fault) = status::reports_unstated(message)
+            && self.takes_reports(mllp)
+        {
+            return Err(Settled::Status(fault));
+        }
         if let Some(at) = groups::ambiguous(message) {
             return Err(Settled::Grouped(at));
         }
@@ -462,6 +469,17 @@ impl Face {
         .await
         .map_err(Settled::Unmapped)?;
         Ok((control, mapped))
+    }
+
+    /// Whether a mapping stores the reports of a sender whose source says `mllp`. One
+    /// that stores results alone needs no status of their report.
+    fn takes_reports(&self, mllp: &Mllp) -> bool {
+        let report = "DiagnosticReport";
+        if mllp.profiles.is_empty() {
+            messages::profiles(&self.facade.programs()).contains_key(report)
+        } else {
+            mllp.profiles.contains_key(report)
+        }
     }
 
     /// Claims the profiles in the Bundle of the `checked` message `parsed`, links
@@ -686,6 +704,8 @@ impl Face {
             .other_laboratories
             .clone_from(&responsible.laboratories);
         tally.unread_analyses = times::unread_analyses(message);
+        tally.asides = times::unread_precisions(inbound.parsed());
+        tally.asides.extend(pending::told(message));
         let Checked {
             message_type,
             mut bundle,
@@ -916,6 +936,8 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
         errors.extend(
             (!unread.is_empty()).then(|| answer::left_aside(unread, answer::UNREAD_ANALYSIS)),
         );
+        let asides = tally.asides.iter().cloned();
+        errors.extend(asides.map(|(at, why)| answer::left_aside(at, why)));
     }
     let left_out = tally.left_out.as_deref();
     if let Some(why) = left_out.filter(|_| code == Code::Accept) {

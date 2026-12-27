@@ -359,3 +359,85 @@ async fn a_value_with_a_bound_or_as_text_reaches_the_record_whole() -> Result<()
     );
     Ok(())
 }
+
+// NOTE: HL7 v2.5.1 §7.4.1.25: OBR-25 "is required whenever the OBR is contained in a report message".
+#[tokio::test]
+async fn a_report_without_its_status_is_refused_at_that_field() -> Result<(), Box<dyn Error>> {
+    let without = order("FILLED-2")
+        .strip_suffix('F')
+        .map(str::to_owned)
+        .ok_or("the status is the last field")?;
+    let (running, source) = started().await?;
+    let sent = message(
+        "2.5.1",
+        &[
+            order("FILLED-1"),
+            result("1111-1", "5.4", "mmol/L", "3.5-5.6"),
+            without,
+            result("3333-3", "140", "mmol/L", "135-145"),
+        ],
+    );
+    let tried = super::trial::tried(&running, &source, &sent).await?;
+    let run = running.serving.face.dry_run(&sent).await?;
+    for refused in [tried.refused, run.refused] {
+        let refused = refused.ok_or("it is refused")?;
+        let named: Vec<(&str, Option<&str>)> = refused
+            .errors
+            .iter()
+            .map(|error| (error.code.as_str(), error.location.as_deref()))
+            .collect();
+        assert_eq!(vec![("101", Some("OBR[2]-25"))], named);
+    }
+    let ack = running.send(&sent).await?;
+    assert_eq!(
+        vec![format!("MSA|AE|{CONTROL_ID}")],
+        segments(&ack, "MSA"),
+        "{ack}"
+    );
+    let errors = segments(&ack, "ERR");
+    assert!(
+        matches!(errors.as_slice(), [one] if one.starts_with("ERR||OBR^2^25|101")),
+        "{ack}"
+    );
+    assert_eq!(0, running.contributions().await, "nor is the other report");
+    running.stop().await
+}
+
+/// A text sent with an OBX for each line is a result for each, so none loses its method (OBX-17).
+#[tokio::test]
+async fn each_line_of_one_test_keeps_its_own_method() -> Result<(), Box<dyn Error>> {
+    let line = |number: usize, method: &str| {
+        format!(
+            "OBX|{number}|TX|1111-1^Synthetic 1^LN||Synthetic line {number}||||||F|||20260925130000+0200|||{method}^Synthetic {method}^L"
+        )
+    };
+    let reports = stored(&[
+        order("FILLED-1"),
+        line(1, "METHOD-A"),
+        line(2, "METHOD-B"),
+        line(3, "METHOD-B"),
+    ])
+    .await?;
+    let mut lines = Vec::new();
+    for report in &reports {
+        nodes(
+            report,
+            "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1",
+            &mut lines,
+        );
+    }
+    let methods: Vec<Vec<&str>> = lines
+        .iter()
+        .map(|line| {
+            let text = line.to_string();
+            let named = ["METHOD-A", "METHOD-B"].into_iter();
+            named.filter(|method| text.contains(method)).collect()
+        })
+        .collect();
+    assert_eq!(
+        vec![vec!["METHOD-A"], vec!["METHOD-B"], vec!["METHOD-B"]],
+        methods,
+        "{reports:?}"
+    );
+    Ok(())
+}

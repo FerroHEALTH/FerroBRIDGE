@@ -254,6 +254,15 @@ one. The bridge reads each time in the first of these that is there:
 
 A date without a time needs no zone.
 
+**How precise a time is.** Up to HL7 v2.5.1 a time can carry its degree of precision
+in a second component: `Y`, `L` (month), `D`, `H`, `M` or `S`. It "is either the same as
+or overrides the precision indicated by the first component" (v2.5.1 §2.A.77.2), so
+`19500101^Y` in PID-7 is read as born in 1950, on no day. The same holds for every time
+of a message, and for both ends of a range (SPM-17). A degree that is none of these
+letters, or one that is finer than the time, which HL7 does not allow, is not read: the
+digits of the time say how precise it is, and the `AA` has a warning (`W`) at that
+component.
+
 **When the clock changes,** one hour of the night occurs twice or not at all. A
 time in the hour that occurs twice is read as the first of the two. A time in the
 hour that does not occur takes the offset from before the change. That is the rule
@@ -883,7 +892,9 @@ ERR-8.
 | One test in two groups of results that belong together (OBX-4, OBR-26) | `AE` | `207` at the first such OBX-4 or OBR-26, and nothing is committed |
 | A result whose value the maps carry nowhere: a type or a form they do not map, or a status (OBX-11) that states no result, such as `N` | `AE` | `207` at each OBX-5, and nothing is committed |
 | A result with a value and no status (OBX-11 empty) | `AE` | `101` at that OBX-11, and nothing is committed |
-| A result that is still to come (OBX-11 `I`) and holds a value | `AE` | `207` at that OBX-11, and nothing is committed |
+| A result that is still to come (OBX-11 `I`) and holds a number, a code or a text with a digit in it | `AE` | `207` at that OBX-11, and nothing is committed |
+| A result that is still to come (OBX-11 `I`) and holds a text without a digit, such as "pending" | `AA` | `207` as a warning (`W`) at that OBX-5. The test is stored as Registered, without a value |
+| A report message (ORU, OUL) with an order without its status (OBR-25), when a mapping stores its reports | `AE` | `101` at each such OBR-25, and nothing is committed |
 | A result that is not final (OBX-11 `P`, `R`, `S`, `I`), and a mapping of your own that stores no status | `AE` | `207`, and nothing is committed: the value would read as final. Map `Observation.status` |
 | A report that calls itself final (OBR-25 `F`) with a result that is not | `AA` | `207` as a warning (`W`) at OBR-25 and each such OBX-11. The report is stored as partial |
 | A result that is not final (`P`, `R`, `S`, `I`) and meets a final one of the record | `AA` | `207` as a warning (`W`) at that OBX-11: the final result still stands. With another value it is `AE` |
@@ -938,7 +949,7 @@ never shows a value. No specification governs the choice: it is FerroBRIDGE's ow
 | A reference range (OBX-7) | Its result is stored without it |
 | Fields of an order that change how its result is read: the volume (OBR-9), the danger code (OBR-12), the clinical information (OBR-13), the reason (OBR-31), the comment of the collector (OBR-39), the modifier of the procedure (OBR-45), and what the placer and the filler add to the test, such as its side or the position of the patient (OBR-46, OBR-47) | The record does not hold the field, also when the rest of the segment is stored |
 | The additives, the modifier of the body site, such as the side, and the modifier of the collection method in the specimen source of an order (OBR-15.2, OBR-15.5, OBR-15.6) | As above. The warning names the component |
-| Fields of a result that change how it is read: its probability (OBX-9), the site that was observed (OBX-20) and its mood, such as a goal (OBX-22) | As above |
+| Fields of a result that change how it is read: its probability (OBX-9), the kind of normal range it is held against, such as one of an age or a sex (OBX-10), the site that was observed (OBX-20) and its mood, such as a goal (OBX-22) | As above |
 | Fields of a specimen that change how its results are read: the modifier of its type (SPM-5), the additives (SPM-6), the modifier of the source site, such as the side (SPM-9), the collection site (SPM-10), the amount (SPM-12), the description (SPM-14), the risk (SPM-16), the availability (SPM-20), the reject reason (SPM-21), the quality (SPM-22), the appropriateness (SPM-23), the condition (SPM-24), and the type and the condition of the container (SPM-27, SPM-28) | As above |
 | Each other field of PV1 and PV2 | The message writes the visit, and the visit has no place for the field. The composition keeps both segments as they were sent, in `FEEDER_AUDIT.original_content` |
 | The discharge disposition (PV1-36) | As above. Without PID-29 and PID-30 the warning adds that a death may be stated there alone, so have a person look |
@@ -958,7 +969,7 @@ These are not named, so that a sender does not get a warning for each message:
 | Beds, accounts and bills in a visit: PV1-20 to PV1-35, PV1-40, PV1-41, PV1-46 to PV1-49, PV1-51, PV2-1, PV2-16, PV2-18, PV2-19, PV2-30 and PV2-32 | They say nothing of the patient's care |
 | PD1-12 and PV2-22 with the value `N` | HL7 table 0136 reads it there as normal access |
 | SPM-20 with the value `Y` | The specimen is there |
-| SPM-6 `NONE`, SPM-22 `E` or `G`, SPM-23 `A` or `P`, and OBX-22 `EVN`, alone or as a code of their HL7 table | There is no additive, the specimen is of excellent or good quality and is appropriate or preferred, and the observation was made. The same code of another coding system is named |
+| SPM-6 `NONE`, SPM-22 `E` or `G`, SPM-23 `A` or `P`, OBX-10 `N`, and OBX-22 `EVN`, alone or as a code of their HL7 table | There is no additive, the specimen is of excellent or good quality and is appropriate or preferred, the normal range is the generic one, and the observation was made. The same code of another coding system is named |
 | The set id of a segment, its first field, such as OBX-1 | It numbers the segment. A first field that is no set id, such as PD1-1, is compared as any other |
 | The other fields of `ORC` | Its numbers are in the `FEEDER_AUDIT` |
 | An `OBR` with result lines | Its numbers are in the `FEEDER_AUDIT`, and each line is named by itself |
@@ -1265,6 +1276,9 @@ is. The shipped laboratory mapping stores it with the result:
   A report that its sender calls preliminary stays so, also when each result in it is final,
   and one that was corrected stays corrected. The sender of an open result in such a
   report is told so (`W` at OBR-25 and that OBX-11).
+- **A result in several OBX is as final as its parts.** When one part corrects (`C`) and
+  another is not verified (`R`), the whole takes the place of the result it corrects and is
+  not final, so its final value needs no `C`.
 - **The final result takes the place of the earlier one,** in a new version, as the next
   section says. A result that is not final never takes the place of a final one. The sender
   is told that the final result still stands (`W` at that OBX-11), also when the value is the

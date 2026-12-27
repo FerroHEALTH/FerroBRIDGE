@@ -27,7 +27,7 @@ use super::bundle::{
 use super::changes::{Planned, Taken, alters, leaves_open, left_out, planned, restates, taken};
 use super::matching::{Again, gives_the_time, holding, of_another_device};
 use super::patient::{Patient, of_nobody_else};
-use super::plan::{Plan, Status};
+use super::plan::Plan;
 use super::read::{Order, STATUS_ALONE, Unit, codes, orders};
 use super::recorded::{place, stored};
 use super::standing::{Outranked, outranked};
@@ -259,7 +259,7 @@ impl Sent<'_> {
 
     /// Whether it corrects one sent before.
     pub(super) fn corrects(&self) -> bool {
-        self.unit.said.status == Status::Corrects
+        self.unit.said.status.corrects()
     }
 }
 
@@ -341,10 +341,7 @@ fn readable<'b>(
     key: Option<Key>,
     pairs: Option<&[Option<Entry<'b>>]>,
 ) -> Result<Option<(Vec<Sent<'b>>, Key)>, Unsettled> {
-    let correction = order
-        .units
-        .iter()
-        .find(|unit| unit.said.status == Status::Corrects);
+    let correction = order.units.iter().find(|unit| unit.said.status.corrects());
     let Some(key) = key else {
         return correction.map_or(Ok(None), |_| {
             Err(Unsettled::Refused(Refusal {
@@ -372,7 +369,7 @@ fn readable<'b>(
         if entries.len() == unit.segments.len() {
             let unit = unit.clone();
             sent.push(Sent { unit, entries });
-        } else if unit.said.status == Status::Corrects {
+        } else if unit.said.status.corrects() {
             return Err(unclear(unit));
         }
     }

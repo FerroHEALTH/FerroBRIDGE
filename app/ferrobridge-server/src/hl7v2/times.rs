@@ -17,10 +17,12 @@ use ferrobridge_hl7v2::ack::{Code, Error, Severity};
 use ferrobridge_hl7v2::map::Outcome;
 use ferrobridge_hl7v2::map::convert::{self, ConvertError};
 use ferrobridge_hl7v2::map::zone::{LocalOffset, LocalZone, Occurrence, Zones};
-use ferrobridge_hl7v2::parse::{ErrorCode, Field, Location, Message, Segment};
+use ferrobridge_hl7v2::parse::{ErrorCode, Field, Location, Message, Parsed, Segment, Unplaced};
 use jiff::civil::{Date, DateTime};
 use jiff::tz::{AmbiguousOffset, Offset, TimeZone};
 use jiff::{Timestamp, ToSpan as _};
+
+use crate::hl7v2::correction::answer::Aside;
 
 /// The fields that say when something was that a message tells of, so none can
 /// be from after it: OBX-14, the time of an observation, OBX-19, the time of its
@@ -210,6 +212,24 @@ pub fn unread_analyses(message: &Message) -> Vec<Location> {
         })
         .map(|(sequence, _)| Location::segment("OBX", sequence).with_field(19))
         .collect()
+}
+
+/// What the sender is told of a degree of precision that is not read.
+const UNREAD_PRECISION: &str = "this degree of precision (the second component of the time) is not read: it is none of Y, L, D, H, M and S, or it is finer than the time itself, which HL7 does not allow. The time is stored as precise as its digits are";
+
+/// Returns what the sender of `parsed` is told of each degree of precision (TS.2) that
+/// is not read, none when each is.
+#[must_use]
+pub fn unread_precisions(parsed: &Parsed) -> Vec<Aside> {
+    let unread = parsed.unplaced().iter().filter_map(|one| match one {
+        Unplaced::UnreadPrecision { location } => Some(location.clone()),
+        _ => None,
+    });
+    let unread: Vec<Location> = unread.collect();
+    if unread.is_empty() {
+        return Vec::new();
+    }
+    vec![(unread, UNREAD_PRECISION)]
 }
 
 /// Whether the OBX segments of `message` are results: beside a vaccination and in

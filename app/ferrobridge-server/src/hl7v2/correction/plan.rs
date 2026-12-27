@@ -29,6 +29,8 @@ pub enum Status {
     Final,
     /// It corrects one sent before: `C`, and `A` that amends one.
     Corrects,
+    /// It corrects one sent before, and another part of it is not final.
+    CorrectsOpen,
 }
 
 impl Status {
@@ -47,9 +49,32 @@ impl Status {
     #[must_use]
     pub const fn finality(self) -> Finality {
         match self {
-            Self::Open => Finality::Open,
+            Self::Open | Self::CorrectsOpen => Finality::Open,
             Self::Absent => Finality::Absent,
             Self::Final | Self::Corrects => Finality::Final,
+        }
+    }
+
+    /// Whether it corrects one sent before.
+    #[must_use]
+    pub const fn corrects(self) -> bool {
+        matches!(self, Self::Corrects | Self::CorrectsOpen)
+    }
+
+    /// Returns the status of one result of which a part has this one and another has `other`.
+    ///
+    /// A part that is not final keeps the whole open, and one that corrects makes the whole a
+    /// correction. No specification governs it: our own design.
+    #[must_use]
+    pub fn with(self, other: Self) -> Self {
+        let both = [self, other];
+        let is_open = both.iter().any(|one| one.finality() == Finality::Open);
+        match (both.iter().any(|one| one.corrects()), is_open) {
+            (true, true) => Self::CorrectsOpen,
+            (true, false) => Self::Corrects,
+            (false, true) => Self::Open,
+            (false, false) if both == [Self::Absent, Self::Absent] => Self::Absent,
+            (false, false) => Self::Final,
         }
     }
 }
@@ -111,7 +136,7 @@ pub enum Refusal {
 ///
 /// Returns [`Refusal`] for one a person has to look at.
 pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
-    let corrects = said.status == Status::Corrects;
+    let corrects = said.status.corrects();
     let adds = !said.content.is_subset(&stored.content);
     let older = matches!((stored.at, said.at), (Some(set), Some(at)) if at < set);
     // NOTE: no specification governs this: our own design; the clock of a sender can be wrong, so
@@ -126,6 +151,10 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
     // A final result that nobody corrected and that arrives late is judged as any other.
     if older && (stored.corrected.is_some() || said.status != Status::Final) {
         return Ok(Plan::Older);
+    }
+    // A correction that is not final in full and has no value says nothing of the one that stands.
+    if said.status == Status::CorrectsOpen && said.value.is_none() && stored.value.is_some() {
+        return Ok(if adds { Plan::Kept } else { Plan::Same });
     }
     match (stored.finality, said.status) {
         _ if corrects && stored.content != said.content => Ok(Plan::Replace { corrects }),
@@ -458,6 +487,39 @@ mod tests {
             is_apart(&first, &by("")),
             "silence is no other device"
         );
+    }
+
+    #[test]
+    fn a_result_with_an_open_part_is_not_final_and_still_corrects() {
+        for statuses in [["C", "R"], ["R", "C"], ["A", "P"], ["I", "C"]] {
+            let [first, second] = statuses.map(|status| Status::of(Some(status)));
+            let whole = Said {
+                status: first.with(second),
+                ..said("F", "4.5", 20)
+            };
+            let stands = stored(&said("F", "5.4", 10));
+            assert_eq!(CORRECTS, decide(&stands, &whole), "{statuses:?}");
+            assert_eq!(
+                REPLACES,
+                decide(&stored(&whole), &said("F", "4.6", 30)),
+                "{statuses:?}: the final value needs no C"
+            );
+            let empty = Said {
+                status: first.with(second),
+                ..said("F", "", 20)
+            };
+            assert_eq!(Ok(Plan::Same), decide(&stands, &empty), "{statuses:?}");
+        }
+        let of = |status| Status::of(Some(status));
+        for (first, second, whole) in [
+            ("C", "F", "C"),
+            ("F", "R", "R"),
+            ("X", "X", "X"),
+            ("X", "F", "F"),
+        ] {
+            assert_eq!(of(whole), of(first).with(of(second)), "{first} {second}");
+            assert_eq!(of(whole), of(second).with(of(first)), "{second} {first}");
+        }
     }
 
     #[test]
