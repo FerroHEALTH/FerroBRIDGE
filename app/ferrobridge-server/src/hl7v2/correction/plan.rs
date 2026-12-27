@@ -200,7 +200,11 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
                 Err(Refusal::AbsentWithValue)
             }
         }
-        (Finality::Final, Status::Absent) => Err(Refusal::ValueStands),
+        // A part of what stands is verified, so no result without a verified part replaces it.
+        (Finality::Partly, Status::Open | Status::Absent) if stored.value != said.value => {
+            Err(Refusal::AlreadyFinal)
+        }
+        (Finality::Final | Finality::Partly, Status::Absent) => Err(Refusal::ValueStands),
         // What such a test once brought in its value goes with a correction, as any value does.
         (Finality::Absent, Status::Absent) if stored.value.is_some() && said.value.is_none() => {
             Err(Refusal::ValueStands)
@@ -208,11 +212,6 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
         (Finality::Open, Status::Absent) if stored.value.is_some() && said.value.is_some() => {
             Err(Refusal::AbsentWithValue)
         }
-        // A part of what stands is verified, so no result without a verified part replaces it.
-        (Finality::Partly, Status::Open | Status::Absent) if stored.value != said.value => {
-            Err(Refusal::AlreadyFinal)
-        }
-        (Finality::Partly, Status::Absent) => Err(Refusal::ValueStands),
         (Finality::Partly, Status::Open) => beside_the_value(stored, said, adds, older),
         (Finality::Open | Finality::Partly, _) => Ok(Plan::Replace { corrects: false }),
         (Finality::Absent, _) if said.value.is_some() => Ok(Plan::Replace { corrects: false }),
