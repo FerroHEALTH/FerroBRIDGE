@@ -63,6 +63,8 @@ pub struct Said {
     pub what: Digest,
     /// The value with its unit, `None` without a value.
     pub value: Option<Digest>,
+    /// The number without its unit, `None` for another value.
+    pub number: Option<Digest>,
     /// Each thing it says but the status.
     pub content: BTreeSet<Digest>,
     /// The device that measured it, and what a reader judges it by.
@@ -238,6 +240,7 @@ mod tests {
                 .map(|comment| Digest::of(comment.as_bytes()))
                 .chain(value.clone())
                 .collect(),
+            number: value.clone(),
             value,
             at: format!("2026-12-04T09:{minute:02}:00Z").parse().ok(),
         }
@@ -248,6 +251,7 @@ mod tests {
         Stored {
             what: said.what.clone(),
             value: said.value.clone(),
+            number: said.number.clone(),
             content: said.content.clone(),
             mark: said.mark.clone(),
             finality: said.status.finality(),

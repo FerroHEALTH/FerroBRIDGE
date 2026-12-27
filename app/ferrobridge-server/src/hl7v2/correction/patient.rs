@@ -12,7 +12,8 @@ use fhir_types::codec::Value;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
 use super::bundle::of_kind;
-use super::stored::{Sent, Unsettled, Why};
+use super::refusal::{Unsettled, Why};
+use super::sent::Sent;
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::Ingest;

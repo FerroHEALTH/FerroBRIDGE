@@ -17,13 +17,13 @@ use super::{Analyte, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analy
 use crate::support::{PSEUDONYM_DOMAIN, SOURCE_DOMAIN, pseudonym_of};
 
 /// The number that was merged.
-const OLD: &str = "synthetic-subject-0001";
+pub(super) const OLD: &str = "synthetic-subject-0001";
 
 /// The number of the survivor.
 const NOW: &str = "synthetic-subject-0002";
 
 /// An order of the survivor, stored before the merge.
-const OTHER: Oru<'static> = Oru {
+pub(super) const OTHER: Oru<'static> = Oru {
     control: "ORU-OTHER",
     filler: "FILLED-2",
     patient: NOW,
@@ -54,13 +54,16 @@ fn pseudonym(number: &str) -> String {
 impl Laboratory {
     /// Merges the patient of [`OLD`] into that of [`NOW`] in the patient index
     /// until what this returns is dropped.
-    async fn merged(&self) -> crate::support::Merge {
+    pub(super) async fn merged(&self) -> crate::support::Merge {
         crate::support::merged(&self.answering.0, (NOW, OLD)).await
     }
 
     /// Returns each report in the record kept under the pseudonym of `number`,
     /// none when there is no record.
-    async fn record_of(&self, number: &str) -> Result<Vec<(String, Vec<Analyte>)>, Box<dyn Error>> {
+    pub(super) async fn record_of(
+        &self,
+        number: &str,
+    ) -> Result<Vec<(String, Vec<Analyte>)>, Box<dyn Error>> {
         let person = PersonId::new(PSEUDONYM_DOMAIN, &pseudonym(number))?;
         let Some(ehr) = self.facade.store().ehr_of(&person).await? else {
             return Ok(Vec::new());
